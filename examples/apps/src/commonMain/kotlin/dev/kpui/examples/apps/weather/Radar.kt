@@ -4,12 +4,19 @@ import dev.kpui.CalendarDate
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.Mercator
 import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
 
 /** How much rain a colour of the radar stands for, from [least] millimetres an hour on. */
 enum class RainBand(val least: Float) {
@@ -213,11 +220,41 @@ interface RadarService {
     /** Whether the service knows the rain around [place]; for no other place is it asked. */
     fun covers(place: Place): Boolean
 
+    /**
+     * Whether [place] lies in the country the service is made for. Services reach past their
+     * borders, so two can cover a place: [of] asks the one at home there.
+     */
+    fun atHome(place: Place): Boolean = false
+
     /** The rain around [place], as text. */
     suspend fun fetch(place: Place): String
 
     /** The map that [text] holds; throws for text that is not an answer of the service. */
     fun read(text: String): RadarMap
+
+    companion object {
+        /**
+         * Which of [services] to ask about [place]: the one at home there, else the first
+         * that covers it; `null` when none does.
+         */
+        fun of(services: List<RadarService>, place: Place): RadarService? =
+            services.firstOrNull { it.covers(place) && it.atHome(place) } ?: services.firstOrNull { it.covers(place) }
+
+        // "2026-12-25T20:45+00:00", "2026-12-25T20:45:00+00:00": always UTC, to the minute.
+        internal fun utc(text: String): Long {
+            fun part(from: Int, to: Int) = text.substring(from, to).toInt()
+            val day = CalendarDate(part(0, 4), part(5, 7), part(8, 10)).epochDay
+            return ((day * 24 + part(11, 13)) * 60 + part(14, 16)) * 60_000L
+        }
+
+        /** [millis] as "2026-12-25T20:45", in UTC. */
+        internal fun stamp(millis: Long): String {
+            val minutes = millis / 60_000
+            val day = CalendarDate.ofEpochDay(minutes / 1440)
+            fun two(value: Long) = value.toString().padStart(2, '0')
+            return "${day.year}-${two(day.month.toLong())}-${two(day.day.toLong())}T${two(minutes % 1440 / 60)}:${two(minutes % 60)}"
+        }
+    }
 }
 
 /**
@@ -234,11 +271,43 @@ class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarSe
 
     override fun covers(place: Place): Boolean = covered(place)
 
+    override fun atHome(place: Place): Boolean = inAustria(place.latitude, place.longitude)
+
     override suspend fun fetch(place: Place): String = get(url(place))
 
     override fun read(text: String): RadarMap = parse(text)
 
     companion object {
+        // Austria's outline where another service reaches (north of 47.2° and west of 15.1°,
+        // the borders with Germany, Switzerland and the Czech Republic), as longitudes and
+        // latitudes in turn, and wide to the east and the south. It is rough, some kilometres
+        // off in the mountains: a village at the border gets the neighbour's radar, which
+        // knows it as well.
+        private val AUSTRIA = doubleArrayOf(
+            9.53, 47.27, 9.63, 47.40, 9.56, 47.49, 9.56, 47.52, 9.73, 47.54, 9.76, 47.59, 10.00, 47.57, 10.10, 47.40,
+            10.23, 47.39, 10.20, 47.28, 10.35, 47.30, 10.45, 47.50, 10.45, 47.58, 10.60, 47.57, 10.78, 47.53, 10.98, 47.42,
+            11.26, 47.40, 11.42, 47.52, 11.63, 47.60, 12.00, 47.62, 12.20, 47.61, 12.22, 47.73, 12.45, 47.69, 12.75, 47.67,
+            12.80, 47.60, 12.78, 47.48, 13.08, 47.47, 13.10, 47.65, 12.95, 47.73, 12.985, 47.85, 12.935, 47.94, 12.80, 48.06,
+            12.84, 48.16, 12.95, 48.22, 13.03, 48.27, 13.41, 48.44, 13.49, 48.56, 13.73, 48.52, 13.84, 48.77, 14.06, 48.67,
+            14.33, 48.56, 14.70, 48.59, 14.80, 48.78, 14.96, 49.02, 15.30, 49.00, 17.30, 49.00, 17.30, 45.00, 9.53, 45.00,
+        )
+
+        internal fun inAustria(latitude: Double, longitude: Double): Boolean {
+            // How often a line from the place to the east crosses the outline.
+            var inside = false
+            var before = AUSTRIA.size - 2
+            for (at in AUSTRIA.indices step 2) {
+                val y = AUSTRIA[at + 1]
+                val y0 = AUSTRIA[before + 1]
+                if ((y > latitude) != (y0 > latitude)) {
+                    val x = AUSTRIA[at] + (latitude - y) / (y0 - y) * (AUSTRIA[before] - AUSTRIA[at])
+                    if (x > longitude) inside = !inside
+                }
+                before = at
+            }
+            return inside
+        }
+
         // What the service has data for, a little inside of its edge.
         private const val SOUTH = 45.55
         private const val WEST = 8.15
@@ -286,7 +355,7 @@ class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarSe
          */
         fun parse(text: String): RadarMap {
             val root = Json.parse(text) as? Map<*, *> ?: error("not a radar answer")
-            val times = (root["timestamps"] as? List<*> ?: error("no times")).map { utc(it as String) }.toLongArray()
+            val times = (root["timestamps"] as? List<*> ?: error("no times")).map { RadarService.utc(it as String) }.toLongArray()
             require(times.isNotEmpty()) { "no times" }
             val points = ArrayList<GeoPoint>()
             val rain = ArrayList<List<*>>()
@@ -307,12 +376,150 @@ class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarSe
         }
 
         private const val QUARTERS_AN_HOUR = 4f
+    }
+}
 
-        // "2026-12-25T20:45+00:00": always UTC, to the minute.
-        private fun utc(text: String): Long {
-            fun part(from: Int, to: Int) = text.substring(from, to).toInt()
-            val day = CalendarDate(part(0, 4), part(5, 7), part(8, 10)).epochDay
-            return ((day * 24 + part(11, 13)) * 60 + part(14, 16)) * 60_000L
+/**
+ * The rain of the next two hours over Germany and what lies around it, in cells of a kilometre
+ * and steps of five minutes: the radar composite "RV" of Germany's weather service (Deutscher
+ * Wetterdienst, whose open data [credit] names as its terms ask), which goes on from what its
+ * radars measured. It comes through [Bright Sky](https://brightsky.dev), which serves the DWD's
+ * open data as JSON: no account or key, free for every use. [get] fetches a URL and returns its
+ * body; [now] is the time, from which on the rain is asked for.
+ */
+class DwdRadar(private val get: suspend (url: String) -> String, private val now: () -> Long) : RadarService {
+    override val credit: String = "Rain: Deutscher Wetterdienst, through Bright Sky"
+
+    override fun covers(place: Place): Boolean =
+        place.latitude in SOUTH..NORTH && place.longitude in WEST..EAST
+
+    override suspend fun fetch(place: Place): String = get(url(place, now()))
+
+    override fun read(text: String): RadarMap = parse(text)
+
+    companion object {
+        // Where the DWD's radars see: Germany and a strip around it. The service's grid goes
+        // on to Paris and Vienna, with no rain out there, ever.
+        private const val SOUTH = 47.2
+        private const val WEST = 5.8
+        private const val NORTH = 55.1
+        private const val EAST = 15.1
+
+        // How far the map reaches from the place, in metres, to each side.
+        private const val REACH = 60_000
+
+        private const val FIVE_MINUTES = 5 * 60_000L
+
+        // A hundredth of a millimetre in five minutes, in millimetres an hour.
+        private const val AN_HOUR = 0.12f
+
+        /**
+         * The address of the rain around [place] from [now] on, as plain numbers: the service
+         * packs them otherwise, which saves little of a box this small. The place is rounded
+         * to a twentieth of a degree, so the service learns the region that is looked at, not
+         * where the phone is, and the time to five minutes, as the radar counts.
+         */
+        fun url(place: Place, now: Long): String {
+            val latitude = (place.latitude * 20).roundToInt() / 20.0
+            val longitude = (place.longitude * 20).roundToInt() / 20.0
+            return "https://api.brightsky.dev/radar?lat=$latitude&lon=$longitude&distance=$REACH&format=plain" +
+                "&date=${RadarService.stamp(now / FIVE_MINUTES * FIVE_MINUTES)}"
+        }
+
+        /**
+         * Reads the service's answer: under `radar` a record for each moment, with its
+         * `timestamp` and the rain as rows of numbers from north to south (`precipitation_5`,
+         * hundredths of a millimetre in the five minutes), and under `geometry` the four
+         * corners of what the rows cover. The rows lie in the DWD's own projection, askew on
+         * the map, where the cells are squares; a cell's place is worked out there, between
+         * the corners. A cell with rain and none around it is left out: no shower is a
+         * kilometre wide, but a wind turbine in the radar's beam is, hour after hour.
+         */
+        fun parse(text: String): RadarMap {
+            val root = Json.parse(text) as? Map<*, *> ?: error("not a radar answer")
+            val records = (root["radar"] as? List<*> ?: error("no moments")).map { it as? Map<*, *> ?: error("no moment") }
+            require(records.isNotEmpty()) { "no moments" }
+            val times = LongArray(records.size) { RadarService.utc(records[it]["timestamp"] as? String ?: error("no time")) }
+            val grids = records.map { record -> (record["precipitation_5"] as? List<*> ?: error("no rain")).map { it as? List<*> ?: error("no row") } }
+            val rows = grids[0].size
+            val columns = grids[0].firstOrNull()?.size ?: 0
+            require(rows > 0 && columns > 0) { "no cells" }
+            require(grids.all { grid -> grid.size == rows && grid.all { it.size == columns } }) { "rows of different lengths" }
+
+            // The service lists the corners themselves where GeoJSON has a list of rings.
+            var ring = (root["geometry"] as? Map<*, *>)?.get("coordinates") as? List<*> ?: error("no corners")
+            if (((ring.firstOrNull() as? List<*>)?.firstOrNull()) is List<*>) ring = ring[0] as List<*>
+            val corners = ring.take(4).map { corner ->
+                val at = corner as? List<*> ?: error("no corner")
+                GeoPoint((at[1] as Number).toDouble(), (at[0] as Number).toDouble())
+            }
+            require(corners.size == 4) { "no corners" }
+            // Whatever their order: the two northern ones and the two southern ones, each from the west.
+            val north = corners.sortedByDescending { it.latitude }.take(2).sortedBy { it.longitude }
+            val south = corners.sortedBy { it.latitude }.take(2).sortedBy { it.longitude }
+            val plane = DoubleArray(8)
+            for ((index, corner) in (north + south).withIndex()) toPlane(corner, plane, index * 2)
+            val points = ArrayList<GeoPoint>(rows * columns)
+            for (row in 0 until rows) {
+                val down = (row + 0.5) / rows
+                for (column in 0 until columns) {
+                    val across = (column + 0.5) / columns
+                    fun between(part: Int): Double {
+                        val above = plane[part] + (plane[2 + part] - plane[part]) * across
+                        val below = plane[4 + part] + (plane[6 + part] - plane[4 + part]) * across
+                        return above + (below - above) * down
+                    }
+                    points.add(fromPlane(between(0), between(1)))
+                }
+            }
+            val values = grids.map { grid ->
+                val rain = FloatArray(rows * columns) { ((grid[it / columns][it % columns] as? Number)?.toFloat() ?: 0f).coerceAtLeast(0f) * AN_HOUR }
+                FloatArray(rows * columns) { if (rain[it] > 0f && alone(rain, it, columns, rows)) 0f else rain[it] }
+            }
+            val box = GeoBox(corners.minOf { it.latitude }, corners.minOf { it.longitude }, corners.maxOf { it.latitude }, corners.maxOf { it.longitude })
+            return RadarMap.of(box, points, times, values)
+        }
+
+        // Whether none of the cells around the one [at] has rain.
+        private fun alone(rain: FloatArray, at: Int, columns: Int, rows: Int): Boolean {
+            val row = at / columns
+            val column = at % columns
+            for (r in max(0, row - 1)..min(rows - 1, row + 1)) {
+                for (c in max(0, column - 1)..min(columns - 1, column + 1)) {
+                    if ((r != row || c != column) && rain[r * columns + c] > 0f) return false
+                }
+            }
+            return true
+        }
+
+        // The DWD's grid is a polar stereographic projection of the WGS 84 ellipsoid, seen
+        // from above the North Pole, with 10° east pointing down. Its scale and where its
+        // corner lies do not matter here: the answer's corners give both.
+        private const val MIDDLE_LONGITUDE = 10.0
+        private val ECCENTRICITY = sqrt(1 - (6356752.3142 / 6378137.0).let { it * it })
+
+        // How far from the pole a latitude lies on the plane, up to the scale.
+        private fun fromPole(latitude: Double): Double {
+            val sine = ECCENTRICITY * sin(latitude)
+            return tan(PI / 4 - latitude / 2) / ((1 - sine) / (1 + sine)).pow(ECCENTRICITY / 2)
+        }
+
+        private fun toPlane(point: GeoPoint, into: DoubleArray, at: Int) {
+            val far = fromPole(point.latitude * PI / 180)
+            val turned = (point.longitude - MIDDLE_LONGITUDE) * PI / 180
+            into[at] = far * sin(turned)
+            into[at + 1] = -far * cos(turned)
+        }
+
+        private fun fromPlane(x: Double, y: Double): GeoPoint {
+            val far = hypot(x, y)
+            var latitude = PI / 2 - 2 * atan(far)
+            // The ellipsoid's part, which is small: a few rounds settle it.
+            repeat(6) {
+                val sine = ECCENTRICITY * sin(latitude)
+                latitude = PI / 2 - 2 * atan(far * ((1 - sine) / (1 + sine)).pow(ECCENTRICITY / 2))
+            }
+            return GeoPoint(latitude * 180 / PI, atan2(x, -y) * 180 / PI + MIDDLE_LONGITUDE)
         }
     }
 }
@@ -356,7 +563,7 @@ class SampleRadar(private val now: () -> Long) : RadarService {
             val out = StringBuilder("{\"media_type\":\"application/json\",\"type\":\"FeatureCollection\",\"version\":\"v1\",\"timestamps\":[")
             for (step in 0 until STEPS) {
                 if (step > 0) out.append(',')
-                out.append('"').append(stamp(first + step * Forecast.QUARTER)).append('"')
+                out.append('"').append(RadarService.stamp(first + step * Forecast.QUARTER)).append("+00:00\"")
             }
             out.append("],\"features\":[")
             val kilometre = 1 / 111.2
@@ -399,13 +606,6 @@ class SampleRadar(private val now: () -> Long) : RadarService {
             val front = 2.6 * along * exp(-line * line / 90) + 0.5 * exp(-(line + 14) * (line + 14) / 260)
             val shower = drop(moved - 34, 13 - step * 1.2, 7.0, 5.0, 1.9) + drop(moved - 26, 20 - step * 1.2, 5.0, 4.0, 0.8)
             return (front + shower - 0.03).coerceAtLeast(0.0)
-        }
-
-        private fun stamp(millis: Long): String {
-            val minutes = millis / 60_000
-            val day = CalendarDate.ofEpochDay(minutes / 1440)
-            fun two(value: Long) = value.toString().padStart(2, '0')
-            return "${day.year}-${two(day.month.toLong())}-${two(day.day.toLong())}T${two(minutes % 1440 / 60)}:${two(minutes % 60)}+00:00"
         }
     }
 }

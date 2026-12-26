@@ -1814,8 +1814,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a degree, not for where the phone is. `RadarTest`, screenshots `weather-radar` and
   `weather-radar-dark`. Real answers for five towns (2026-12-26, each in under two seconds, and
   the service lets a web page ask) are read and drawn as the made-up ones are; drizzle looked
-  like a lake on the light map, so the rain has a thin edge. Left: a look on a phone in the
-  rain, and a source for the rest of Europe (Germany's DWD has open radar data).
+  like a lake on the light map, so the rain has a thin edge.
+  **Germany's radar** (2026-12-26): for places in Germany and a strip around it the rain is the
+  Deutscher Wetterdienst's radar composite "RV", two hours ahead in steps of five minutes
+  (`DwdRadar`), through [Bright Sky](https://brightsky.dev), which serves the DWD's open data
+  as JSON without an account and for every use; the DWD's own files hold all of Germany packed
+  with bzip2, far too much for a look at one town. An answer for 60 km around a place is 0.7
+  megabytes of numbers, some ten kilobytes as it comes packed, in a fifth of a second. Its
+  cells lie in the DWD's projection (polar stereographic), from which each is brought onto the
+  map; a cell with rain and none around it is left out, as radars see wind turbines too. Both
+  services reach past their borders, so a place is asked of the one whose country it is in
+  (`RadarService.of`, by a rough outline of Austria): Munich of the DWD, Salzburg of
+  GeoSphere, Zürich of the DWD and Ljubljana of GeoSphere, which alone reach them. Real
+  answers for six German towns are read and drawn. Left: a look on a phone in the rain, and
+  the rest of Europe.
   **Warnings** (2026-12-20): Open-Meteo has none, so they come from
   [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
   account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by

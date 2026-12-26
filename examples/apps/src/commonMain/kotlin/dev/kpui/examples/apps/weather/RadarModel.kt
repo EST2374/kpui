@@ -23,17 +23,26 @@ import java.util.Locale
  * The rain radar of the weather app: the [rain] around a place, the moment of it that is shown
  * ([step]), and where on the map one looks ([camera]).
  *
- * An answer of the service is two and a half megabytes, so the radar is fetched when its page opens
+ * An answer of a service is a megabyte or more, so the radar is fetched when its page opens
  * ([open]) and not with the forecasts, and again only when it is older than [STALE_MILLIS].
  */
 class RadarModel(
-    val service: RadarService,
+    /** Where the rain comes from, a service for each part of the world; see [RadarService.of]. */
+    private val services: List<RadarService>,
     private val clock: () -> Long = System::currentTimeMillis,
     /** The map under the rain; told what to call when it has new names to show. `null` for no map. */
     tiles: ((onNews: () -> Unit) -> MapTiles)? = null,
     /** Where answers are read, which takes a phone some tenths of a second. */
     private val worker: CoroutineDispatcher = Dispatchers.Default,
 ) : Entity() {
+    /** A radar with one [service]. */
+    constructor(
+        service: RadarService,
+        clock: () -> Long = System::currentTimeMillis,
+        tiles: ((onNews: () -> Unit) -> MapTiles)? = null,
+        worker: CoroutineDispatcher = Dispatchers.Default,
+    ) : this(listOf(service), clock, tiles, worker)
+
     /** Counts what the map's tiles had to tell: names to write over them, a credit. */
     var news: Int by state(0)
         private set
@@ -83,8 +92,11 @@ class RadarModel(
     private var fetching: Job? = null
     private var running: Job? = null
 
+    /** The service that knows the rain around [place]; `null` before the page was opened. */
+    val service: RadarService? get() = place?.let { RadarService.of(services, it) }
+
     /** Whether the radar has anything to show for [place]. */
-    fun covers(place: Place): Boolean = service.covers(place)
+    fun covers(place: Place): Boolean = RadarService.of(services, place) != null
 
     /** Shows the rain around [place], fetching it unless what is there is of this place and fresh. */
     fun open(place: Place) {
@@ -108,6 +120,7 @@ class RadarModel(
     private fun fetch(place: Place) {
         stop()
         fetching?.cancel()
+        val service = RadarService.of(services, place) ?: return
         loading = true
         failed = false
         fetching = launch {
@@ -139,9 +152,13 @@ class RadarModel(
         if (playing || rain == null) return
         if (step == last) step = 0
         playing = true
+        // Moments five minutes apart go by faster than quarters of an hour: the same weather in the same time.
+        val times = rain?.times
+        val apart = if (times != null && times.size > 1) times[1] - times[0] else Forecast.QUARTER
+        val each = (STEP_MILLIS * apart / Forecast.QUARTER).coerceIn(LEAST_STEP_MILLIS, STEP_MILLIS)
         running = launch {
             while (step < last) {
-                delay(STEP_MILLIS)
+                delay(each)
                 step++
             }
             playing = false
@@ -221,8 +238,11 @@ class RadarModel(
         /** Radar older than this is fetched again when its page opens: the service has a new one every quarter of an hour. */
         const val STALE_MILLIS = 10 * 60_000L
 
-        /** How long each moment shows while they run. */
+        /** How long a moment shows while they run, when they are a quarter of an hour apart. */
         const val STEP_MILLIS = 600L
+
+        // And when they are less apart, at least.
+        private const val LEAST_STEP_MILLIS = 200L
 
         /** How near the map is at first: some 80 km across a phone. */
         const val ZOOM = 9f

@@ -3,11 +3,13 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.maps.GeoPoint
+import dev.kpui.examples.apps.weather.DwdRadar
 import dev.kpui.examples.apps.weather.GeoBox
 import dev.kpui.examples.apps.weather.GeoSphereRadar
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.RadarMap
 import dev.kpui.examples.apps.weather.RadarModel
+import dev.kpui.examples.apps.weather.RadarService
 import dev.kpui.examples.apps.weather.SampleRadar
 import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
@@ -124,6 +126,64 @@ class RadarTest {
         for (bad in listOf("", "{}", "{\"detail\":\"Too many requests\"}", "{\"timestamps\":[],\"features\":[]}")) {
             assertTrue(runCatching { GeoSphereRadar.parse(bad) }.isFailure, bad)
         }
+    }
+
+    @Test
+    fun readsTheDwdsRadar() {
+        // An answer as Bright Sky sent it on 2026-12-26 for 48.14° N, 11.58° E and 2 km around, shortened to three
+        // moments, with rain put in: the north at first, then one cell alone, then the west.
+        fun moment(time: String, rain: (row: Int, column: Int) -> Int) =
+            "{\"timestamp\":\"2026-12-26T$time:00+00:00\",\"source\":\"RADARCOMP::RV::2026-12-26T10:30:00+00:00\",\"precipitation_5\":" +
+                (0 until 5).joinToString(",", "[", "]") { row -> (0 until 5).joinToString(",", "[", "]") { rain(row, it).toString() } } + "}"
+        val text = "{\"radar\":[" + moment("10:30") { row, _ -> if (row < 2) 50 else 0 } + "," +
+            moment("10:35") { row, column -> if (row == 3 && column == 1) 600 else 0 } + "," +
+            moment("10:40") { _, column -> if (column < 3) 50 else 0 } + "]," +
+            "\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[11.55058,48.16505],[11.54888,48.12302],[11.61166,48.12186],[11.61342,48.16389]]}," +
+            "\"bbox\":[933,667,937,671],\"latlon_position\":{\"x\":1.921,\"y\":2.414}}"
+        val map = DwdRadar.parse(text)
+        assertEquals(1_798_281_000_000L, map.times[0], "10:30 UTC")
+        assertEquals(300_000L, map.times[1] - map.times[0])
+        // Half a millimetre in five minutes is six an hour. The rows go from north to south.
+        assertEquals(6f, map.at(GeoPoint(48.158, 11.58), 0), 0.6f)
+        assertEquals(0f, map.at(GeoPoint(48.127, 11.58), 0), 0.6f)
+        assertFalse(map.steps[1].wet, "a kilometre of rain with none around it is no rain")
+        // The place asked for lies in the third column, as the answer says, so in the rain; two cells east it is dry.
+        assertTrue(map.at(GeoPoint(48.14, 11.58), 2) > 4.5f, "${map.at(GeoPoint(48.14, 11.58), 2)}")
+        assertTrue(map.at(GeoPoint(48.14, 11.606), 2) < 1f, "${map.at(GeoPoint(48.14, 11.606), 2)}")
+        // GeoJSON would have the corners in a list of rings.
+        assertEquals(map.at(GeoPoint(48.14, 11.58), 2), DwdRadar.parse(text.replace("[[11.55058", "[[[11.55058").replace("48.16389]]", "48.16389]]]")).at(GeoPoint(48.14, 11.58), 2))
+        for (bad in listOf("", "{}", "{\"radar\":[]}", "{\"radar\":[{\"timestamp\":\"2026-12-26T10:30:00+00:00\",\"precipitation_5\":[[0]]}]}")) {
+            assertTrue(runCatching { DwdRadar.parse(bad) }.isFailure, bad)
+        }
+    }
+
+    @Test
+    fun aPlaceIsAskedOfTheServiceOfItsCountry() {
+        val munich = Place("Munich", "Bavaria, Germany", 48.14, 11.58)
+        assertEquals(
+            "https://api.brightsky.dev/radar?lat=48.15&lon=11.6&distance=60000&format=plain&date=2026-12-06T12:00",
+            DwdRadar.url(munich, SampleDates.DEC_6_2026_NOON + 4 * 60_000L),
+        )
+        val dwd = DwdRadar({ "" }, { now })
+        val geoSphere = GeoSphereRadar { "" }
+        val both = listOf(dwd, geoSphere)
+        fun at(latitude: Double, longitude: Double) = RadarService.of(both, Place("", "", latitude, longitude))
+        // Both reach Munich and Salzburg; each has the towns of its own country.
+        assertEquals(dwd, RadarService.of(both, munich))
+        assertEquals(dwd, at(52.52, 13.41), "Berlin")
+        assertEquals(dwd, at(48.57, 13.46), "Passau")
+        assertEquals(dwd, at(47.49, 11.10), "Garmisch-Partenkirchen")
+        assertEquals(dwd, at(47.63, 13.00), "Berchtesgaden")
+        assertEquals(geoSphere, at(47.80, 13.04), "Salzburg")
+        assertEquals(geoSphere, at(47.50, 9.75), "Bregenz")
+        assertEquals(geoSphere, at(47.58, 12.17), "Kufstein")
+        assertEquals(geoSphere, RadarService.of(both, graz))
+        // Beyond both countries the one that reaches there is asked.
+        assertEquals(dwd, at(47.37, 8.54), "Zürich")
+        assertEquals(geoSphere, at(46.05, 14.51), "Ljubljana")
+        assertEquals(null, RadarService.of(both, lisbon))
+        val model = RadarModel(both, { now }, worker = Dispatchers.Unconfined)
+        assertTrue(model.covers(munich) && model.covers(graz) && !model.covers(lisbon))
     }
 
     @Test

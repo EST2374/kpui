@@ -59,6 +59,7 @@ import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.viewer.ViewerFile
 import dev.kpui.examples.apps.viewer.ViewerModel
 import dev.kpui.examples.apps.viewer.ViewerView
+import dev.kpui.examples.apps.weather.DwdRadar
 import dev.kpui.examples.apps.weather.GeoSphereRadar
 import dev.kpui.examples.apps.weather.GeoSphereWarnings
 import dev.kpui.examples.apps.weather.OpenMeteo
@@ -134,7 +135,7 @@ internal val webApps: List<WebApp> = listOf(
         val radar = if (host.sample) {
             RadarModel(SampleRadar(::now), ::now)
         } else {
-            RadarModel(GeoSphereRadar(::fetchText), ::now, RadarModel.ground(BrowserHttp, null, ::drawTile))
+            RadarModel(listOf(DwdRadar(::fetchText, ::now), GeoSphereRadar(::fetchText)), ::now, RadarModel.ground(BrowserHttp, null, ::drawTile))
         }
         val model = WeatherModel(service, Kpui.settings("weather"), clock = ::now, warningService = warnings, radar = radar)
         RunningApp(WeatherView(model), resume = model::resume, pause = model::pause)

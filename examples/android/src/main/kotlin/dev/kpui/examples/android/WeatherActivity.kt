@@ -11,6 +11,7 @@ import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.maps.UrlHttp
+import dev.kpui.examples.apps.weather.DwdRadar
 import dev.kpui.examples.apps.weather.GeoSphereRadar
 import dev.kpui.examples.apps.weather.GeoSphereWarnings
 import dev.kpui.examples.apps.weather.OpenMeteo
@@ -44,7 +45,10 @@ class WeatherActivity : Activity() {
             warningService = weatherWarnings(),
             // The map under the rain is the maps app's, from the same tiles on the disk.
             radar = RadarModel(
-                GeoSphereRadar { weatherGet(it, RADAR_TIMEOUT_MILLIS) },
+                listOf(
+                    DwdRadar({ weatherGet(it, RADAR_TIMEOUT_MILLIS) }, System::currentTimeMillis),
+                    GeoSphereRadar { weatherGet(it, RADAR_TIMEOUT_MILLIS) },
+                ),
                 tiles = RadarModel.ground(UrlHttp(), MapsHolder.store(this), ::drawTile),
             ),
         )

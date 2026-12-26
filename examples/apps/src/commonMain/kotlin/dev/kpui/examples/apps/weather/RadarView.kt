@@ -94,7 +94,7 @@ internal class RadarView(
             // Whose map and whose rain it is, always in view.
             div {
                 absolute(); left(6.px); bottom(6.px); right(6.px); col(); itemsStart()
-                val credits = listOfNotNull(model.service.credit, model.mapCredit)
+                val credits = listOfNotNull(model.service?.credit, model.mapCredit)
                 div {
                     id("radar-credit"); col(); px(6.px); py(2.px); rounded(6.px); bg(ground.land.withAlpha(0.9f))
                     for (credit in credits) text(credit) { size(10.px); color(ground.textMuted) }
