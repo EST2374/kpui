@@ -18,6 +18,7 @@ import de.connect2x.trixnity.core.model.events.m.RelatesTo
 import de.connect2x.trixnity.core.model.events.m.room.AvatarEventContent
 import de.connect2x.trixnity.core.model.events.m.room.CreateEventContent
 import de.connect2x.trixnity.core.model.events.m.room.EncryptedMessageEventContent
+import de.connect2x.trixnity.core.model.keys.MegolmMessageValue
 import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
 import de.connect2x.trixnity.core.model.events.m.room.Membership
 import de.connect2x.trixnity.core.model.events.m.room.NameEventContent
@@ -135,6 +136,30 @@ class ChatLogTest {
         vote("2", anna, "1", "b", "a")
         vote("3", ben, "1", "b", "b")
         assertEquals(listOf(1, 2), votes("1"))
+    }
+
+    @Test
+    fun aVoteThatCanNotBeOpenedIsSaidToBeMissing() {
+        fun locked(id: String, from: UserId, about: RelatesTo?) = log.addLast(
+            event(id, from, EncryptedMessageEventContent.MegolmEncryptedMessageEventContent(MegolmMessageValue("x"), sessionId = "s", relatesTo = about)).copy(content = Result.failure(Exception("no key"))),
+        )
+        ask("1", ben)
+        vote("2", ben, "1", "a")
+        vote("3", cleo, "1", "a")
+        assertEquals(listOf(2, 0) to 0, votes("1") to poll("1").unread)
+        // What she picked before may no longer be her vote.
+        locked("4", cleo, RelatesTo.Reference(EventId("1")))
+        locked("5", cleo, RelatesTo.Reference(EventId("1")))
+        assertEquals(listOf(1, 0) to 1, votes("1") to poll("1").unread)
+        // Something else that can't be read is about nothing here.
+        locked("6", ben, null)
+        locked("7", ben, RelatesTo.Reference(EventId("2")))
+        assertEquals(listOf(1, 0) to 1, votes("1") to poll("1").unread)
+        vote("8", cleo, "1", "b")
+        assertEquals(listOf(1, 1) to 0, votes("1") to poll("1").unread)
+        end("9", ben, "1")
+        locked("10", anna, RelatesTo.Reference(EventId("1")))
+        assertEquals(0, poll("1").unread, "too late to be a vote")
     }
 
     @Test

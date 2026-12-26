@@ -26,6 +26,8 @@ data class Poll(
     val secret: Boolean = false,
     /** Whether nobody can vote any more. */
     val ended: Boolean = false,
+    /** How many people's votes this device can't open. They are in no count. */
+    val unread: Int = 0,
 ) {
     /** Whether the user is to see how many picked what. */
     val showsVotes: Boolean get() = ended || !secret

@@ -120,6 +120,9 @@ internal class ChatLog {
                 // The first one counts, by the servers' clocks and not by when it got here.
                 val before = ends[about.eventId]
                 if (before == null || event.originTimestamp < before.originTimestamp) ends[about.eventId] = event
+            } else if (content == null && event.content != null && event.isEncrypted) {
+                // It can't be opened, but says what it is about: if that is a poll, it is most likely a vote.
+                ((event.event.content as? MessageEventContent)?.relatesTo as? RelatesTo.Reference)?.let { votes.getOrPut(it.eventId, ::ArrayList) += event }
             }
         }
         for ((user, ids) in seen) for (id in ids) {
@@ -134,10 +137,12 @@ internal class ChatLog {
         val came = cameAt(me)
         fun poll(of: EventId, asked: PollStart): Poll {
             val until = ends[of]?.originTimestamp
-            // The newest vote of everybody counts.
-            val counted = votes[of].orEmpty().filter { until == null || it.originTimestamp <= until }.sortedBy { it.originTimestamp }
-                .associate { it.sender to (it.content?.getOrNull() as? PollVote)?.picks.orEmpty() }
-            return ((edits[of] as? PollStart) ?: asked).shown(me, counted, ended = until != null)
+            // The newest vote of everybody counts. Where that one can't be opened, what they picked before no longer does.
+            val newest = votes[of].orEmpty().filter { until == null || it.originTimestamp <= until }.sortedBy { it.originTimestamp }
+                .associate { it.sender to it.content?.getOrNull() as? PollVote }
+            val counted = HashMap<UserId, List<String>>()
+            for ((sender, vote) in newest) if (vote != null) counted[sender] = vote.picks
+            return ((edits[of] as? PollStart) ?: asked).shown(me, counted, ended = until != null, unread = newest.size - counted.size)
         }
         for ((index, id) in order.withIndex()) {
             val event = events.getValue(id)

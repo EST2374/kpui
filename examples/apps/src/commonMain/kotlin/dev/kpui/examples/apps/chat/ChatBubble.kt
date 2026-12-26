@@ -367,6 +367,8 @@ private fun Div.pollBody(model: ChatModel, chat: Chat, message: Message, time: S
         text(about) { size(12.px); flex1(); color(meta) }
         div { flexNone(); time(message, time, meta) }
     }
+    // Else the count looks whole, and somebody is told that their vote is missing.
+    if (poll.unread > 0) text(if (poll.unread == 1) "1 more vote can't be read on this device" else "${poll.unread} more votes can't be read on this device") { size(12.px); color(meta) }
 }
 
 private fun votes(count: Int) = if (count == 1) "1 vote" else if (count == 0) "no votes" else "$count votes"

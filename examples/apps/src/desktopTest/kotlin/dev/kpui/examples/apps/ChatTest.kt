@@ -697,6 +697,27 @@ class ChatTest {
     }
 
     @Test
+    fun aPollSaysHowManyVotesCanNotBeRead() {
+        val poll = Poll("Which film?", listOf(PollOption("The long one", 3), PollOption("The short one", 1)))
+        val state = asking(poll)
+        val model = ChatModel(object : ChatBackend by FakeChatBackend() { override val state = state })
+        val window = open { ChatView(model) }
+        model.select("2")
+        window.renderPng()
+        assertTrue(window.shows("4 votes"))
+        assertFalse(window.shows("on this device"))
+        state.value = asking(poll.copy(unread = 1)).value
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("1 more vote can't be read on this device"))
+        state.value = asking(poll.copy(unread = 2, ended = true)).value
+        window.advance(100)
+        window.renderPng()
+        assertTrue(window.shows("Ended, 4 votes"))
+        assertTrue(window.shows("2 more votes can't be read on this device"))
+    }
+
+    @Test
     fun theSearchInAChatWalksThroughItsHits() {
         val window = openChat("1")
         window.click("search-chat")

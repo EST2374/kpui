@@ -546,6 +546,10 @@ Built: `ChatSound` in `examples/apps`, `VoiceEvents`, `VoiceRecording`, `OpusSou
   proposal allows the plain `m.poll.*` only in rooms with extensible events, which do not exist yet.
   Trixnity does not know them, so `Polls.kt` reads and writes them, and `ChatLog` counts the votes:
   the newest of everybody, and none that came after the end.
+- A vote that this device can't open is in no count, and the poll says how many there are ("1 more
+  vote can't be read on this device"). What an encrypted event is about stands outside of it, which is
+  how one about a poll is known. What its sender picked before does not count either: it may be
+  another answer now.
 - The user picks an answer, another one instead, or none again, and ends a poll of their own after a
   question, since that can't be undone. The group's moderators can end others' too, in messengers
   that offer it. A group's chat says who ended which poll.
@@ -557,7 +561,8 @@ Built: `ChatSound` in `examples/apps`, `VoiceEvents`, `VoiceRecording`, `OpusSou
 - Left:
   - The desktop plays Opus only. What else calls itself a voice message can be saved.
   - Whoever sent a voice message does not see whether it was heard.
-  - A vote that this device can't open is not counted, and nobody is told that one is missing.
+  - The end of a poll that this device can't open reads as a vote that is missing, and the poll stays
+    open here.
 - Check: record on the phone, listen on the desktop. Vote from two accounts.
 
 ### C14 · The messenger as a web page

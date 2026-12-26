@@ -804,6 +804,16 @@ private fun appShots(shot: Shot) {
         window.click("manage-@priya")
         window.advance(1_000)
     }
+    // A poll of which this device can't open two of the votes.
+    val asked = FakeChatBackend()
+    val partly = kotlinx.coroutines.flow.MutableStateFlow(
+        asked.state.value.let { all -> all.copy(chats = all.chats.map { chat -> chat.copy(messages = chat.messages.map { one -> one.poll?.let { one.copy(poll = it.copy(unread = 2)) } ?: one }) }) },
+    )
+    val counting = ChatModel(object : dev.kpui.examples.apps.chat.ChatBackend by asked { override val state = partly })
+    shot("chat-phone-poll-unread", 390, 844, ThemeMode.Light, { ChatView(counting, chatThemes(it)) }) { window ->
+        counting.select("2")
+        window.renderPng()
+    }
     phone("chat-phone-poll-ended") { window, model ->
         model.select("2")
         model.sendPoll("2", "Who drives?", listOf("Priya", "Tom", "Me, if nobody else can"))

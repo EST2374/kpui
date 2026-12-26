@@ -57,12 +57,12 @@ internal data class PollStart(
     override val externalUrl: String? get() = null
     override fun copyWith(relatesTo: RelatesTo?) = copy(relatesTo = relatesTo)
 
-    /** What a chat shows of it, after [votes] by who has picked what, for the user [me]. */
-    fun shown(me: UserId, votes: Map<UserId, List<String>>, ended: Boolean): Poll {
+    /** What a chat shows of it, after [votes] by who has picked what, for the user [me]. [unread] people's votes can't be opened. */
+    fun shown(me: UserId, votes: Map<UserId, List<String>>, ended: Boolean, unread: Int = 0): Poll {
         val counts = HashMap<String, Int>()
         for (picks in votes.values) for (id in valid(picks)) counts[id] = (counts[id] ?: 0) + 1
         val mine = valid(votes[me].orEmpty())
-        return Poll(question, answers.map { PollOption(it.text, counts[it.id] ?: 0, mine = it.id in mine, id = it.id) }, most, secret, ended)
+        return Poll(question, answers.map { PollOption(it.text, counts[it.id] ?: 0, mine = it.id in mine, id = it.id) }, most, secret, ended, unread)
     }
 
     // One answer that the poll does not have makes the vote none at all.
