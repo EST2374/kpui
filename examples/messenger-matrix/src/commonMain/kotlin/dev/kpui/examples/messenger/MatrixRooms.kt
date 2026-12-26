@@ -34,6 +34,7 @@ import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.ProfileField
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
+import de.connect2x.trixnity.core.model.events.ClientEvent
 import de.connect2x.trixnity.core.model.events.InitialStateEvent
 import de.connect2x.trixnity.core.model.events.StateEventContent
 import de.connect2x.trixnity.core.model.events.m.DirectEventContent
@@ -217,6 +218,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         private var members: Map<UserId, Person> = emptyMap()
         private var joined: List<Person> = emptyList()
         private var invited: List<Person> = emptyList()
+        private var keptOut: List<Person> = emptyList()
         private var rights: GroupRights? = null
         private var membersOf: Any? = null
         private var asked = false
@@ -296,6 +298,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                     private = room.encrypted,
                     picture = if (room.isDirect) others.firstOrNull()?.picture else faceOf(room.avatarUrl),
                     notes = reading.notes, asked = if (room.isDirect) emptyList() else invited, rights = if (room.isDirect) null else rights,
+                    keptOut = if (room.isDirect) emptyList() else keptOut,
                     closed = if (room.isDirect) others.firstOrNull()?.takeIf { isGone(UserId(it.address)) }?.let { "${it.firstName} is not in this chat any more" } else null,
                 ),
                 log.last, reading.at,
@@ -459,8 +462,16 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
 
         private fun stranger(user: UserId) = Person(user.localpart, hueOf(user.full), user.full)
 
-        private suspend fun person(user: UserId): Person = client.user.getById(id, user).first().let { known ->
-            Person(known?.name?.takeIf { it.isNotBlank() } ?: user.localpart, hueOf(user.full), user.full, faceOf(known?.event?.content?.avatarUrl))
+        private suspend fun person(user: UserId): Person {
+            val known = client.user.getById(id, user).first()
+            val said = known?.event?.content
+            if (said != null && said.displayName.isNullOrBlank() && said.membership != Membership.JOIN && said.membership != Membership.INVITE) {
+                // Not every server still names whom somebody sent away: they are called what they were called before.
+                members[user]?.let { return it }
+                val before = (known.event as? ClientEvent.RoomEvent.StateEvent<*>)?.before as? MemberEventContent
+                return if (before?.displayName.isNullOrBlank()) stranger(user) else Person(before.displayName.orEmpty(), hueOf(user.full), user.full, faceOf(before.avatarUrl))
+            }
+            return Person(known?.name?.takeIf { it.isNotBlank() } ?: user.localpart, hueOf(user.full), user.full, faceOf(known?.event?.content?.avatarUrl))
         }
 
         /** Everybody whose name is needed, those who left too: they are still in what they wrote. */
@@ -474,7 +485,8 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 fun of(membership: Membership) = there[membership].orEmpty().map { members.getValue(it) }.sortedBy { it.name.lowercase() }
                 joined = of(Membership.JOIN)
                 invited = of(Membership.INVITE)
-                rights = if (room.isDirect) null else rights(there[Membership.JOIN].orEmpty() + there[Membership.INVITE].orEmpty())
+                keptOut = of(Membership.BAN)
+                rights = if (room.isDirect) null else rights(there[Membership.JOIN].orEmpty() + there[Membership.INVITE].orEmpty(), there[Membership.BAN].orEmpty())
                 membersOf = of
             }
             // The server names a member only with the first message of theirs that it sends.
@@ -483,7 +495,8 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             return members
         }
 
-        private suspend fun rights(others: List<UserId>): GroupRights {
+        /** What the user may do with the [others] in the room, and with those who are [out] of it for good. */
+        private suspend fun rights(others: List<UserId>, out: List<UserId>): GroupRights {
             val made = client.room.getState<CreateEventContent>(id).first() ?: return GroupRights()
             val levels = client.room.getState<PowerLevelsEventContent>(id).first()?.content
             val mine = client.user.getPowerLevel(me, made, levels)
@@ -491,13 +504,19 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             fun mayChange(kind: KClass<out StateEventContent>) = may(levels?.events?.get(kind) ?: levels?.stateDefault, PowerLevelsEventContent.STATE_DEFAULT)
             val theirs = others.associateWith { client.user.getPowerLevel(it, made, levels) }
             val sends = may(levels?.kick, PowerLevelsEventContent.KICK_DEFAULT)
+            val keeps = may(levels?.ban, PowerLevelsEventContent.BAN_DEFAULT)
+            fun Map<UserId, PowerLevel>.under() = filterValues { it < mine }.keys.map { it.full }
+            // Letting somebody in again takes both rights, so the server's rules have it.
+            val back = if (keeps && sends) out.associateWith { client.user.getPowerLevel(it, made, levels) }.under() else emptyList()
             return GroupRights(
                 change = mayChange(NameEventContent::class) && mayChange(AvatarEventContent::class),
                 add = may(levels?.invite, PowerLevelsEventContent.INVITE_DEFAULT),
                 appoint = mine >= ADMIN && mayChange(PowerLevelsEventContent::class),
                 above = mine > PowerLevel.User(ADMIN),
                 admins = (theirs + (me to mine)).filterValues { it >= ADMIN }.keys.mapTo(HashSet()) { it.full },
-                below = if (sends) theirs.filterValues { it < mine }.keys.mapTo(HashSet()) { it.full } else emptySet(),
+                below = if (sends) theirs.under().toHashSet() else emptySet(),
+                moderators = (theirs + (me to mine)).filterValues { it >= MODERATOR && it < ADMIN }.keys.mapTo(HashSet()) { it.full },
+                keepsOut = if (keeps) (theirs.under() + back).toHashSet() else emptySet(),
             )
         }
 
@@ -753,6 +772,23 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         val users = levels.users - UserId(person.address)
         val now = levels.copy(users = if (admin) users + (UserId(person.address) to ADMIN) else users)
         change(chatId, now) { chat -> (person.address in chat.rights?.admins.orEmpty()) == admin }
+    }
+
+    suspend fun setModerator(chatId: String, person: Person, moderator: Boolean) {
+        val levels = client.api.room.getStateEventContent<PowerLevelsEventContent>(RoomId(chatId)).getOrThrow()
+        val users = levels.users - UserId(person.address)
+        val now = levels.copy(users = if (moderator) users + (UserId(person.address) to MODERATOR) else users)
+        change(chatId, now) { chat -> (person.address in chat.rights?.moderators.orEmpty()) == moderator }
+    }
+
+    suspend fun keepOut(chatId: String, person: Person) {
+        client.api.room.banUser(RoomId(chatId), UserId(person.address)).getOrThrow()
+        until(chatId) { chat -> chat.keptOut.any { it.address == person.address } }
+    }
+
+    suspend fun letIn(chatId: String, person: Person) {
+        client.api.room.unbanUser(RoomId(chatId), UserId(person.address)).getOrThrow()
+        until(chatId) { chat -> chat.keptOut.none { it.address == person.address } }
     }
 
     /** Who is in a group is known only of those who wrote lately, until somebody wants to see them all. */

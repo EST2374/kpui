@@ -664,6 +664,9 @@ class MatrixChats(
     override suspend fun addPeople(chatId: String, people: List<Person>) = inRooms { addPeople(chatId, people) }
     override suspend fun removePerson(chatId: String, person: Person) = inRooms { removePerson(chatId, person) }
     override suspend fun setAdmin(chatId: String, person: Person, admin: Boolean) = inRooms { setAdmin(chatId, person, admin) }
+    override suspend fun setModerator(chatId: String, person: Person, moderator: Boolean) = inRooms { setModerator(chatId, person, moderator) }
+    override suspend fun keepOut(chatId: String, person: Person) = inRooms { keepOut(chatId, person) }
+    override suspend fun letIn(chatId: String, person: Person) = inRooms { letIn(chatId, person) }
     override suspend fun accept(invite: Invite): String = inRooms { accept(invite) }
     override suspend fun decline(invite: Invite) = inRooms { leave(invite.id) }
 

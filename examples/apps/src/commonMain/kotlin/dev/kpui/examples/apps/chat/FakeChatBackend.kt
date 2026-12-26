@@ -240,7 +240,7 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false, private
 
     // In the samples nobody has to be asked twice: whoever is added is there.
     override suspend fun addPeople(chatId: String, people: List<Person>) = note(chatId, "You added ${people.joinToString(" and ") { it.firstName }}") {
-        it.copy(people = it.people + people, rights = it.rights?.run { copy(below = below + people.map { one -> one.address }) })
+        it.copy(people = it.people + people, rights = it.rights?.run { people.map { one -> one.address }.let { new -> copy(below = below + new, keepsOut = if (above) keepsOut + new else keepsOut) } })
     }
 
     override suspend fun removePerson(chatId: String, person: Person) = note(chatId, "You removed ${person.firstName}") { it.copy(people = it.people - person) }
@@ -249,8 +249,22 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false, private
 
     override suspend fun setAdmin(chatId: String, person: Person, admin: Boolean) =
         note(chatId, if (admin) "You made ${person.firstName} an admin" else "${person.firstName} is no longer an admin") {
-            it.copy(rights = it.rights?.run { copy(admins = if (admin) admins + person.address else admins - person.address) })
+            it.copy(rights = it.rights?.run { copy(admins = if (admin) admins + person.address else admins - person.address, moderators = moderators - person.address) })
         }
+
+    override suspend fun setModerator(chatId: String, person: Person, moderator: Boolean) =
+        note(chatId, if (moderator) "You made ${person.firstName} a moderator" else "${person.firstName} is no longer a moderator") {
+            it.copy(rights = it.rights?.run { copy(admins = admins - person.address, moderators = if (moderator) moderators + person.address else moderators - person.address) })
+        }
+
+    override suspend fun keepOut(chatId: String, person: Person) = note(chatId, "You removed ${person.firstName} for good") {
+        it.copy(
+            people = it.people - person, asked = it.asked - person, keptOut = it.keptOut + person,
+            rights = it.rights?.run { copy(admins = admins - person.address, moderators = moderators - person.address) },
+        )
+    }
+
+    override suspend fun letIn(chatId: String, person: Person) = note(chatId, "You allowed ${person.firstName} back") { it.copy(keptOut = it.keptOut - person) }
 
     override suspend fun setGroupPicture(chatId: String, file: PickedFile?) {
         val picture = file?.let { keepFace(it) }
@@ -404,7 +418,7 @@ internal object SamplePeople {
 
 /** What the user may do in a group they made. */
 private fun ownRights(people: List<Person>) =
-    GroupRights(change = true, add = true, appoint = true, above = true, admins = setOf(SamplePeople.me.address), below = people.mapTo(HashSet()) { it.address })
+    people.mapTo(HashSet()) { it.address }.let { GroupRights(change = true, add = true, appoint = true, above = true, admins = setOf(SamplePeople.me.address), below = it, keepsOut = it) }
 
 /** The chats a new installation shows, with one message of every kind the app knows. */
 internal fun sampleChats(): List<Chat> {

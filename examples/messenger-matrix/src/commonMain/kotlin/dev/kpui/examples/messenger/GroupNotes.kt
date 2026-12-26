@@ -22,6 +22,9 @@ internal val StateEvent<*>.before: StateEventContent? get() = unsigned?.previous
 /** From this level on somebody is an admin, as every Matrix app counts it. */
 internal const val ADMIN = 100L
 
+/** From this level on somebody is a moderator: who may send people away and delete what others wrote, unless a room says otherwise. */
+internal const val MODERATOR = 50L
+
 /**
  * Puts into words what happens in a group besides its messages, for the user [me]: who comes and
  * goes, and what it is called. Give it everything that happened, oldest first. What several people
@@ -30,7 +33,7 @@ internal const val ADMIN = 100L
 internal class GroupNotes(private val me: UserId, private val person: (UserId) -> Person) {
     private class Line(val first: TimelineEvent, val after: String?, val kind: Kind, val by: UserId, val whom: ArrayList<UserId>, val what: String = "")
 
-    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin, Ended }
+    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin, Moderator, NoModerator, KeptOut, Allowed, Ended }
 
     private val lines = ArrayList<Line>()
     private val members = HashMap<UserId, Membership>()
@@ -61,8 +64,10 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             is AvatarEventContent -> if (maker == null && (before as? AvatarEventContent)?.url != content.url) line(event, if (content.url.isNullOrEmpty()) Kind.NoPicture else Kind.Picture, by)
             is PowerLevelsEventContent -> if (maker == null && before is PowerLevelsEventContent) {
                 for (user in content.users.keys + before.users.keys) {
-                    val was = before.level(user) >= ADMIN
-                    if (content.level(user) >= ADMIN != was) line(event, if (was) Kind.NoAdmin else Kind.Admin, by, user)
+                    val was = standing(before.level(user))
+                    val now = standing(content.level(user))
+                    // An admin who becomes a moderator reads as that: it says what they are now.
+                    if (now != was) line(event, if (now == 2) Kind.Admin else if (now == 1) Kind.Moderator else if (was == 2) Kind.NoAdmin else Kind.NoModerator, by, user)
                 }
             }
             else -> Unit
@@ -73,6 +78,8 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
     fun ended(event: TimelineEvent, question: String) = line(event, Kind.Ended, event.sender, what = question)
 
     private fun PowerLevelsEventContent.level(user: UserId) = users[user] ?: usersDefault
+
+    private fun standing(level: Long) = if (level >= ADMIN) 2 else if (level >= MODERATOR) 1 else 0
 
     private fun member(event: TimelineEvent, user: UserId, now: Membership, before: StateEventContent?) {
         val by = event.sender
@@ -89,11 +96,11 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             // Whoever makes a group is in it.
             Membership.JOIN -> if (user != maker) line(event, Kind.Came, by, user)
             Membership.LEAVE -> when {
-                was == Membership.BAN -> Unit
+                was == Membership.BAN -> line(event, Kind.Allowed, by, user)
                 user == by -> line(event, if (was == Membership.INVITE) Kind.Declined else Kind.Left, by, user)
                 else -> line(event, if (was == Membership.INVITE) Kind.TookBack else Kind.Removed, by, user)
             }
-            Membership.BAN -> if (was == Membership.JOIN) line(event, Kind.Removed, by, user)
+            Membership.BAN -> line(event, Kind.KeptOut, by, user)
             else -> Unit
         }
     }
@@ -130,6 +137,10 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             Kind.NoPicture -> "$by took the group's picture away"
             Kind.Admin -> if (line.whom.size == 1) "$by made $whom an admin" else "$by made $whom admins"
             Kind.NoAdmin -> if (line.whom.size == 1 && line.whom[0] != me) "$they is no longer an admin" else if (line.whom.size == 1) "You are no longer an admin" else "$they are no longer admins"
+            Kind.Moderator -> if (line.whom.size == 1) "$by made $whom a moderator" else "$by made $whom moderators"
+            Kind.NoModerator -> if (line.whom.size == 1 && line.whom[0] != me) "$they is no longer a moderator" else if (line.whom.size == 1) "You are no longer a moderator" else "$they are no longer moderators"
+            Kind.KeptOut -> "$by removed $whom for good"
+            Kind.Allowed -> "$by allowed $whom back"
         }
     }
 

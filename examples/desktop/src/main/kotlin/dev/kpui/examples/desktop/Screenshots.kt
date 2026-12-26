@@ -785,6 +785,25 @@ private fun appShots(shot: Shot) {
         window.renderPng()
         window.click("pick-@jonas")
     }
+    // Who keeps order in a group, and who is out of it for good.
+    phone("chat-phone-group-kept-out") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        val people = model.chats.first { it.id == "2" }.people
+        model.setModerator("2", people.first { it.firstName == "Priya" }, true)
+        model.keepOut("2", people.first { it.firstName == "Tom" })
+        window.advance(1_000)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 2000f)
+        window.advance(100)
+    }
+    phone("chat-phone-group-manage", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("manage-@priya")
+        window.advance(1_000)
+    }
     phone("chat-phone-poll-ended") { window, model ->
         model.select("2")
         model.sendPoll("2", "Who drives?", listOf("Priya", "Tom", "Me, if nobody else can"))

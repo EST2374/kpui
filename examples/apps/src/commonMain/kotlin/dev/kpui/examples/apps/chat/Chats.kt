@@ -139,6 +139,10 @@ data class GroupRights(
     val admins: Set<String> = emptySet(),
     /** The addresses of those the user may send away. An admin among them can be made one no more. */
     val below: Set<String> = emptySet(),
+    /** The addresses of the moderators, the user's too: they stand between a member and an admin, and may send people away and delete what others wrote. */
+    val moderators: Set<String> = emptySet(),
+    /** The addresses of those the user may keep out of the group, and of those in [Chat.keptOut] they may let in again. */
+    val keepsOut: Set<String> = emptySet(),
 )
 
 /** A conversation with one person or a group. */
@@ -168,6 +172,8 @@ data class Chat(
     val asked: List<Person> = emptyList(),
     /** `null` in a chat of two. */
     val rights: GroupRights? = null,
+    /** Who was sent out of a group for good: nobody can ask them in. */
+    val keptOut: List<Person> = emptyList(),
 ) {
     val last: Message? get() = messages.lastOrNull()
 

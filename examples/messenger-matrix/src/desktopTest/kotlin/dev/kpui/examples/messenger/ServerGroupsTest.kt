@@ -109,6 +109,47 @@ class ServerGroupsTest {
     }
 
     @Test
+    fun aModeratorKeepsOrderAndWhoeverIsRemovedForGoodStaysOut() = runBlocking<Unit> {
+        val (anna, ben, cleo) = people("Anna", "Ben", "Cleo")
+        val id = anna.newGroup("Hikers", listOf(ben.me, cleo.me))
+        ben.join(id)
+        cleo.join(id)
+        val hers = assertNotNull(anna.chat(id, "her rights") { it.rights?.keepsOut?.size == 2 }.rights)
+        assertEquals(emptySet(), hers.moderators)
+        assertEquals(emptySet(), assertNotNull(ben.chat(id, "his rights") { it.rights?.admins?.isNotEmpty() == true }.rights).keepsOut)
+
+        anna.setModerator(id, ben.me, true)
+        assertEquals(setOf(ben.me.address), anna.state.value.chats.single().rights!!.moderators, "at once")
+        val his = assertNotNull(ben.said(id, "Anna made you a moderator").rights)
+        assertEquals(setOf(ben.me.address), his.moderators)
+        assertEquals(setOf(anna.me.address), his.admins)
+        assertFalse(his.appoint)
+        assertEquals(setOf(cleo.me.address), his.below, "not the admin")
+        assertEquals(setOf(cleo.me.address), his.keepsOut)
+        assertEquals(setOf(ben.me.address), cleo.said(id, "Anna made Ben a moderator").rights!!.moderators)
+
+        ben.keepOut(id, cleo.me)
+        assertEquals(listOf("Cleo"), ben.state.value.chats.single().keptOut.map(Person::name))
+        assertEquals(emptyList(), ben.state.value.chats.single().people.filter { it.address == cleo.me.address })
+        cleo.until("no group") { it.chats.isEmpty() }
+        anna.said(id, "Ben removed Cleo for good")
+        val out = anna.chat(id, "who is out") { it.keptOut.size == 1 && cleo.me.address in it.rights!!.keepsOut }
+        assertEquals(listOf("Ben"), out.names())
+        assertEquals("The server does not allow this.", assertFailsWith<ChatProblem> { anna.addPeople(id, listOf(cleo.me)) }.message)
+
+        anna.letIn(id, cleo.me)
+        assertEquals(emptyList(), anna.state.value.chats.single().keptOut)
+        ben.said(id, "Anna allowed Cleo back")
+        anna.addPeople(id, listOf(cleo.me))
+        cleo.join(id)
+        assertEquals(listOf("Ben", "Cleo"), anna.chat(id, "both again") { it.people.size == 2 }.names())
+        anna.setModerator(id, ben.me, false)
+        val plain = assertNotNull(ben.said(id, "You are no longer a moderator").rights)
+        assertEquals(emptySet(), plain.moderators)
+        assertEquals(emptySet(), plain.keepsOut)
+    }
+
+    @Test
     fun aGroupHasItsPictureFromTheStart() = runBlocking<Unit> {
         val (anna, ben) = people("Anna", "Ben")
         val id = anna.newGroup("Hikers", listOf(ben.me), picture("peak.jpg"))

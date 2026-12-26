@@ -1230,6 +1230,53 @@ class ChatTest {
         assertEquals("You removed Jonas", chat("2").notes.last().text)
     }
 
+    @Test
+    fun aModeratorIsMadeAndSomebodyIsRemovedForGood() {
+        val window = openGroup("2")
+        assertFalse(window.shows("Moderator"))
+        window.manage("@tom", "Make moderator")
+        assertEquals(setOf("@tom"), chat("2").rights!!.moderators)
+        assertTrue(window.shows("Moderator"))
+        assertEquals("You made Tom a moderator", chat("2").notes.last().text)
+        window.manage("@tom", "No longer a moderator")
+        assertEquals(emptySet(), chat("2").rights!!.moderators)
+        // An admin is no moderator besides.
+        window.manage("@tom", "Make moderator")
+        window.manage("@tom", "Make admin")
+        assertEquals(emptySet(), chat("2").rights!!.moderators)
+        assertTrue("@tom" in chat("2").rights!!.admins)
+
+        window.manage("@tom", "Remove for good")
+        assertTrue(window.shows("Remove Tom Keller for good?"))
+        window.click("confirm-no")
+        window.renderPng()
+        assertEquals(3, chat("2").people.size)
+        assertFalse(window.shows("Removed for good"))
+        window.manage("@tom", "Remove for good")
+        window.click("confirm-yes")
+        window.renderPng()
+        assertEquals(2, chat("2").people.size)
+        assertEquals(listOf("Tom Keller"), chat("2").keptOut.map { it.name })
+        assertFalse("@tom" in chat("2").rights!!.admins)
+        assertEquals("You removed Tom for good", chat("2").notes.last().text)
+        assertTrue(window.shows("Removed for good"))
+        assertTrue(window.has("let-in"))
+        window.click("add-people")
+        window.renderPng()
+        assertFalse(window.has("pick-@tom"), "nobody can ask him in")
+        window.click("add-cancel")
+        window.renderPng()
+
+        window.click("let-in")
+        window.renderPng()
+        assertEquals(emptyList(), chat("2").keptOut)
+        assertEquals("You allowed Tom back", chat("2").notes.last().text)
+        assertFalse(window.shows("Removed for good"))
+        window.click("add-people")
+        window.renderPng()
+        assertTrue(window.has("pick-@tom"))
+    }
+
     /** Puts [text] into the field [id], in place of what is there. */
     private fun HeadlessWindow.write(id: String, text: String) {
         click(id)

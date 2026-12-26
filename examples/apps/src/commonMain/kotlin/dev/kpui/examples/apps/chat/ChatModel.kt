@@ -920,6 +920,12 @@ class ChatModel(
 
     fun setAdmin(chatId: String, person: Person, admin: Boolean) = ask { backend.setAdmin(chatId, person, admin) }
 
+    fun setModerator(chatId: String, person: Person, moderator: Boolean) = ask { backend.setModerator(chatId, person, moderator) }
+
+    fun keepOut(chatId: String, person: Person) = ask { backend.keepOut(chatId, person) }
+
+    fun letIn(chatId: String, person: Person) = ask { backend.letIn(chatId, person) }
+
     /** Whether a new picture of the user or of a group is on its way to the server. */
     var changingPicture by state(false)
         private set

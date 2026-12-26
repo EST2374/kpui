@@ -310,7 +310,38 @@ class ChatLogTest {
         state(ben, PowerLevelsEventContent(users = mapOf(ben to 100, cleo to 100)), both)
         state(ben, before, PowerLevelsEventContent(users = mapOf(ben to 100, cleo to 50)))
         assertEquals(
-            listOf("Ben called the group “Hikers”", "Ben changed the group's picture", "You took the group's picture away", "Ben made you and Cleo admins", "You are no longer an admin"),
+            listOf(
+                "Ben called the group “Hikers”", "Ben changed the group's picture", "You took the group's picture away", "Ben made you and Cleo admins", "You are no longer an admin",
+                "Cleo is no longer a moderator",
+            ),
+            notes(),
+        )
+    }
+
+    @Test
+    fun aGroupSaysWhoKeepsOrderAndWhoIsOutForGood() {
+        say("1", ben, "Hello")
+        val alone = PowerLevelsEventContent(users = mapOf(ben to 100))
+        val helped = PowerLevelsEventContent(users = mapOf(ben to 100, cleo to 50))
+        val shared = PowerLevelsEventContent(users = mapOf(ben to 100, cleo to 100))
+        state(ben, helped, alone)
+        say("2", ben, "Hello")
+        state(ben, shared, helped)
+        say("3", ben, "Hello")
+        // What they are now is what is said, not what they are no more.
+        state(ben, helped, shared)
+        say("4", ben, "Hello")
+        state(ben, PowerLevelsEventContent(users = mapOf(ben to 100, anna to 75)), helped)
+        say("5", ben, "Hello")
+        state(ben, alone, PowerLevelsEventContent(users = mapOf(ben to 100, anna to 75)))
+        member(ben, cleo, Membership.BAN, Membership.JOIN)
+        member(ben, UserId("@eli:example.org"), Membership.BAN)
+        member(anna, cleo, Membership.LEAVE, Membership.BAN)
+        assertEquals(
+            listOf(
+                "Ben made Cleo a moderator", "Ben made Cleo an admin", "Ben made Cleo a moderator", "Ben made you a moderator", "Cleo is no longer a moderator",
+                "You are no longer a moderator", "Ben removed Cleo and Eli for good", "You allowed Cleo back",
+            ),
             notes(),
         )
     }

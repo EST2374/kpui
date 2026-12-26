@@ -405,18 +405,27 @@ a group, invites and leaving came with C3.
   search), removes them, takes invites back, and makes admins or ends that. It offers only what the
   server would allow (`GroupRights`, from the room's power levels). Who is the only admin reads so before
   leaving.
-- **What happened stands in the chat**: who made the group, came, left or was removed, its new name and
-  picture, new admins. These lines are `Chat.notes` and no messages: they are not unread, don't notify
+- **Moderators** stand between a member and an admin (level 50, as other Matrix apps count it): an admin
+  makes them, and they may remove people and what others wrote. Their row says "Moderator", as an
+  admin's says "Admin".
+- **Removed for good** is a second way to remove somebody (Matrix's ban): nobody can ask them in again.
+  They are listed at the foot of the group's page, where an admin or a moderator allows them back; that
+  asks nobody in. A server that no longer names whom it keeps out leaves them the name they had.
+- **What happened stands in the chat**: who made the group, came, left or was removed, for a while or for
+  good, its new name and picture, new admins and moderators. These lines are `Chat.notes` and no messages: they are not unread, don't notify
   and can't be answered. What several do in a row is one line. A chat of two has none.
 - **Whoever comes later** sees what is written from their invite on. New groups say so to the server
   (`history_visibility: invited`), as the keys of what was before are not passed on, and it would only
   stand there as unreadable. In other apps' groups such messages are left out.
 - Checked: `ChatTest` and `ChatLogTest` without a server; `ServerGroupsTest` with three and four accounts: a
-  group is made, renamed, gets a picture, an admin and somebody new; one is removed, one leaves.
+  group is made, renamed, gets a picture, an admin and somebody new; one is removed, one leaves; a
+  moderator removes somebody for good, the server refuses to ask them in, an admin allows them back.
 - Left:
   - Groups that anybody may join, links to them, and asking to be let in.
-  - Banning somebody, and levels between member and admin: other apps' moderators may do here what
-    their level allows, but are not named.
+  - Somebody who was never in a group can't be kept out of it, and no reason is given with it.
+  - Levels other than the three: whoever has 50 to 99 is a moderator here, whatever that level allows
+    in the room. After a restart, whoever was allowed back is called by their address in the line that
+    says so, where the server did not keep their name.
 - Check: make a group of three accounts, rename it, one leaves.
 
 ### C10 · Privacy and data protection

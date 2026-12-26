@@ -137,6 +137,15 @@ interface ChatBackend {
     /** Makes [person] an [admin] of a group, or no longer one. */
     suspend fun setAdmin(chatId: String, person: Person, admin: Boolean)
 
+    /** Makes [person] a [moderator] of a group, or no longer one. Of an admin it makes a moderator. */
+    suspend fun setModerator(chatId: String, person: Person, moderator: Boolean)
+
+    /** Sends [person] out of a group for good: nobody can ask them in until [letIn]. They are in [Chat.keptOut] then. */
+    suspend fun keepOut(chatId: String, person: Person)
+
+    /** Ends [keepOut]: [person] can be asked in again. It does not ask them. */
+    suspend fun letIn(chatId: String, person: Person)
+
     /** Asks who is in a group and has not written lately. */
     suspend fun loadPeople(chatId: String) = Unit
 

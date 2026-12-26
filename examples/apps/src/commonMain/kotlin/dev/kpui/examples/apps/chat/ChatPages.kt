@@ -279,6 +279,9 @@ internal class PageView(private val model: ChatModel) : View() {
     private var removes by state<Person?>(null)
     private var removing by state(false)
 
+    /** Whether they are also kept out afterwards. */
+    private var forGood by state(false)
+
     /** Who is about to become an admin for good. */
     private var appoints by state<Person?>(null)
     private var appointing by state(false)
@@ -380,7 +383,7 @@ internal class PageView(private val model: ChatModel) : View() {
         profileDialog(model, changing, chat, name, onName = { name = it }, onClose = { changing = false })
         dialog(adding, onClose = { adding = false }, title = "Add people", style = { w(360.px) }) {
             id("add-form")
-            with(picker) { people((chat.people + chat.asked).mapTo(HashSet()) { it.address }) { notify() } }
+            with(picker) { people((chat.people + chat.asked + chat.keptOut).mapTo(HashSet()) { it.address }) { notify() } }
             div {
                 row(); justifyEnd(); gap(8.px)
                 button("Cancel") { id("add-cancel"); onClick { adding = false } }
@@ -394,8 +397,15 @@ internal class PageView(private val model: ChatModel) : View() {
             }
         }
         val gone = removes
-        confirm(removing, "Remove ${gone?.name.orEmpty()}?", "They no longer get what is written in ${chat.name}. What they have, they keep.", "Remove", onClose = { removing = false }) {
-            if (gone != null) model.removePerson(chat.id, gone)
+        val line = "They no longer get what is written in ${chat.name}. What they have, they keep."
+        if (forGood) {
+            confirm(removing, "Remove ${gone?.name.orEmpty()} for good?", "$line Nobody can ask them in again until an admin or a moderator allows it.", "Remove for good", onClose = { removing = false }) {
+                if (gone != null) model.keepOut(chat.id, gone)
+            }
+        } else {
+            confirm(removing, "Remove ${gone?.name.orEmpty()}?", line, "Remove", onClose = { removing = false }) {
+                if (gone != null) model.removePerson(chat.id, gone)
+            }
         }
         val next = appoints
         confirm(appointing, "Make ${next?.name.orEmpty()} an admin?", "They can do everything you can here. You can't take it back later, only they can.", "Make admin", danger = false, onClose = { appointing = false }) {
@@ -414,20 +424,23 @@ internal class PageView(private val model: ChatModel) : View() {
         section("People")
         sheetOfRows {
             if (rights.add) settingRow(AppIcons.Plus, "Add people", "", "add-people", onClick = { picker.begin(); adding = true })
-            personRow(model, model.me, "You", side = 40f) { px(16.px); if (model.me.address in rights.admins) admin() }
+            personRow(model, model.me, "You", side = 40f) { px(16.px); standing(rights, model.me) }
             for (member in chat.people) {
                 val isAdmin = member.address in rights.admins
+                val isModerator = member.address in rights.moderators
                 val below = member.address in rights.below
+                val keepsOut = member.address in rights.keepsOut
                 personRow(model, member, if (member.address in model.checked) "Checked in person" else member.address, side = 40f) {
                     px(16.px); id("member-${member.address}"); cursorPointer(); role(Role.Button); focusable()
                     hover { bg(theme.palette.text.withAlpha(0.04f)) }
                     active { bg(theme.palette.text.withAlpha(0.08f)) }
                     onClick { model.write(member) }
-                    if (isAdmin) admin()
+                    standing(rights, member)
                     val mayAppoint = rights.appoint && (below || !isAdmin)
-                    if (mayAppoint || below) {
+                    if (mayAppoint || below || keepsOut) {
                         val more = tool(AppIcons.MoreVertical, "More about ${member.name}", "manage-${member.address}", filled = true) { menuOf = member.address }.mr((-10).px)
                         more.menu(menuOf == member.address, onClose = { menuOf = null }, placement = Placement.BelowEnd) {
+                            if (mayAppoint && !isAdmin) item(if (isModerator) "No longer a moderator" else "Make moderator") { model.setModerator(chat.id, member, !isModerator) }
                             if (mayAppoint) item(if (isAdmin) "No longer an admin" else "Make admin") {
                                 if (isAdmin || rights.above) {
                                     model.setAdmin(chat.id, member, !isAdmin)
@@ -436,23 +449,37 @@ internal class PageView(private val model: ChatModel) : View() {
                                     appointing = true
                                 }
                             }
-                            if (below) item("Remove from the group", danger = true) { removes = member; removing = true }
+                            if (below) item("Remove from the group", danger = true) { removes = member; forGood = false; removing = true }
+                            if (keepsOut) item("Remove for good", danger = true) { removes = member; forGood = true; removing = true }
                         }
                     }
                 }
             }
         }
-        if (chat.asked.isEmpty()) return
-        section("Asked, and not here yet")
+        if (chat.asked.isNotEmpty()) {
+            section("Asked, and not here yet")
+            sheetOfRows {
+                for (person in chat.asked) personRow(model, person, person.address, side = 40f) {
+                    px(16.px); id("asked-${person.address}")
+                    if (person.address in rights.below) tool(AppIcons.Close, "Take the invite of ${person.name} back", "take-back") { model.removePerson(chat.id, person) }.mr((-10).px)
+                }
+            }
+        }
+        if (chat.keptOut.isEmpty()) return
+        section("Removed for good")
         sheetOfRows {
-            for (person in chat.asked) personRow(model, person, person.address, side = 40f) {
-                px(16.px); id("asked-${person.address}")
-                if (person.address in rights.below) tool(AppIcons.Close, "Take the invite of ${person.name} back", "take-back") { model.removePerson(chat.id, person) }.mr((-10).px)
+            for (person in chat.keptOut) personRow(model, person, person.address, side = 40f) {
+                px(16.px); id("kept-out-${person.address}")
+                if (person.address in rights.keepsOut) button("Allow back") { id("let-in"); label("Allow ${person.name} back"); onClick { model.letIn(chat.id, person) } }
             }
         }
     }
 
-    private fun Div.admin() = text("Admin") { size(13.px); flexNone(); color(theme.palette.textMuted) }
+    // What somebody is in a group besides a member of it.
+    private fun Div.standing(rights: GroupRights, person: Person) {
+        val word = if (person.address in rights.admins) "Admin" else if (person.address in rights.moderators) "Moderator" else return
+        text(word) { size(13.px); flexNone(); color(theme.palette.textMuted) }
+    }
 
     // -----------------------------------------------------------------------------------------
     // The user's devices and their server
