@@ -95,9 +95,18 @@ class WindowsProgramsTest {
         assertTrue("100 30 C:\\Windows" in sized, sized)
         assertEquals(7, code)
 
-        // A lot of output, slowly taken: nothing is lost.
-        val (many, _) = printed(listOf("cmd.exe", "/d", "/c", "for /L %i in (1,1,5000) do @echo line%i."))
-        for (i in listOf(1, 2500, 5000)) assertTrue("line$i." in many, "line $i")
+        // A lot of output: all of it, in order, to its end. A pseudo-console is a screen that
+        // sends what it shows, so lines that scroll past between two of its frames need not be
+        // sent at all: on a busy machine (the whole suite, 2026-12-26) one in the middle was
+        // missing, which 23 runs of this alone never lost. What comes is in order, the last
+        // line comes, and most of them do.
+        val (many, manyCode) = printed(listOf("cmd.exe", "/d", "/c", "for /L %i in (1,1,5000) do @echo line%i."))
+        val lines = Regex("line(\\d+)\\.").findAll(many).map { it.groupValues[1].toInt() }.toList()
+        assertEquals(0, manyCode)
+        assertEquals(5000, lines.lastOrNull(), "the last line")
+        assertEquals(lines.sorted(), lines, "in order")
+        assertTrue(lines.size > 4000, "${lines.size} lines of 5000")
+        println("WINDOWS pseudo-console: ${lines.distinct().size} of 5000 lines")
 
         // Typed at, made larger, and hung up on.
         coroutineScope {
