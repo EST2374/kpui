@@ -66,6 +66,7 @@ import platform.posix.fclose
 import platform.posix.fcntl
 import platform.posix.fflush
 import platform.posix.fileno
+import platform.posix.fstat
 import platform.posix.fwrite
 import platform.posix.lstat
 import platform.posix.mkdir
@@ -113,14 +114,30 @@ object PosixProjectFs : ProjectFs {
 
     override suspend fun read(path: String): String = withContext(Dispatchers.IO) { bytesOf(path, Int.MAX_VALUE) { bytes, size -> bytes.decodeToString(0, size) } }
 
+    override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
+        bytesOf(path, Int.MAX_VALUE, textOnly = true) { bytes, size -> if (looksBinary(bytes, size)) null else bytes.decodeToString(0, size) }
+    }
+
+    private fun looksBinary(bytes: ByteArray, size: Int): Boolean {
+        for (i in 0 until minOf(size, BINARY_START)) if (bytes[i] == 0.toByte()) return true
+        return false
+    }
+
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { bytesOf(path, atMost) { bytes, size -> bytes.copyOf(size) } }
 
-    // Hands the file to [use] in the array it was read into, which is longer than the file.
-    private inline fun <T> bytesOf(path: String, atMost: Int, use: (bytes: ByteArray, size: Int) -> T): T {
+    // Hands the file to [use] in the array it was read into, which is longer than the file; with
+    // [textOnly] no more than the start of one that is no text.
+    private inline fun <T> bytesOf(path: String, atMost: Int, textOnly: Boolean = false, use: (bytes: ByteArray, size: Int) -> T): T {
         val fd = platform.posix.open(path, O_RDONLY or O_CLOEXEC)
         if (fd < 0) fail("Cannot read", path)
         try {
-            var bytes = ByteArray(64 * 1024)
+            // One byte more than the file has, so that its end is seen without a larger array. A file
+            // that says it is empty may be one of the kernel's.
+            val expected = memScoped {
+                val info = alloc<stat>()
+                if (fstat(fd, info.ptr) == 0) info.st_size.coerceIn(0, atMost.toLong().coerceAtMost(LARGEST_AT_ONCE)) else 0L
+            }
+            var bytes = ByteArray(maxOf(expected.toInt() + 1, BINARY_START))
             var size = 0
             while (true) {
                 if (size == bytes.size) bytes = bytes.copyOf(bytes.size * 2)
@@ -130,7 +147,9 @@ object PosixProjectFs : ProjectFs {
                     fail("Cannot read", path)
                 }
                 if (count == 0L) break
+                val isStart = size == 0
                 size += count.toInt()
+                if (textOnly && isStart && looksBinary(bytes, size)) break
                 if (size > atMost) throw IllegalStateException("Cannot read $path: ${largerThan(atMost)}")
             }
             return use(bytes, size)
@@ -423,6 +442,9 @@ object PosixProjectFs : ProjectFs {
 
     private fun fail(what: String, path: String): Nothing =
         throw IllegalStateException("$what $path: ${strerror(errno)?.toKString() ?: "error $errno"}")
+
+    // How much room a file gets at once for the size it says it has.
+    private const val LARGEST_AT_ONCE = 64L * 1024 * 1024
 
     // 0777, less the umask.
     private const val FOLDER_MODE = 511u

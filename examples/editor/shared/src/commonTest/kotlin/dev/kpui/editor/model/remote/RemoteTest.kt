@@ -355,6 +355,34 @@ class RemoteTest {
     }
 
     @Test
+    fun aSearchHearsThatAPictureIsNoText() = runTest {
+        val disk = TestDisk("/work/app/App.kt" to "fun main() {}\n", "/work/app/logo.png" to "PNG\u0000", "/work/secret.txt" to "x")
+        val host = RemoteHost("/work/app", disk, TOKEN, emptyList(), ::counting)
+        val asked = ArrayList<String>()
+        for (older in listOf(false, true)) {
+            asked.clear()
+            // An older computer does not know the question.
+            val way: () -> LspTransport = {
+                val through = pipeTo(host)()
+                object : LspTransport by through {
+                    override suspend fun send(message: String) {
+                        asked += message
+                        through.send(if (older) message.replace("readIfText", "unheardOf") else message)
+                    }
+                }
+            }
+            val project = RemoteProject.connect(way, TOKEN, backgroundScope, ::counting)
+            repeat(2) {
+                assertEquals("fun main() {}\n", project.fs.readIfText("/work/app/App.kt"))
+                assertNull(project.fs.readIfText("/work/app/logo.png"))
+            }
+            assertFailsWith<LspException> { project.fs.readIfText("/work/secret.txt") }
+            assertEquals(if (older) 1 else 5, asked.count { "readIfText" in it }, "an older one is asked once")
+            project.close()
+        }
+    }
+
+    @Test
     fun anOlderComputerSaysThatItCannotDoIt() = runTest {
         val unknown: suspend (String, Map<String, Any?>) -> Any? = { method, _ -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method") }
         val git = RemoteGit(commits = true, splits = true, unknown, unknown)

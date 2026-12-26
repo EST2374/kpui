@@ -17,6 +17,13 @@ interface ProjectFs {
     suspend fun read(path: String): String
 
     /**
+     * The text of the file at [path], or `null` when it looks like none ([BINARY_START]): what a
+     * search in every file of a project reads. An implementation that can tell from the file's
+     * start leaves the rest of a picture unread.
+     */
+    suspend fun readIfText(path: String): String? = read(path).takeUnless(::looksBinary)
+
+    /**
      * The file at [path] as it is, for what is no text. Fails for one of more than [atMost]
      * bytes, before all of it was read where that is known: it has to fit into memory, and
      * maybe through a network. By default an implementation reads nothing but text.
@@ -103,6 +110,15 @@ interface ProjectFs {
  * a folder; [isLink] where that is known and it is a link to one somewhere else.
  */
 data class FsEntry(val name: String, val path: String, val isDirectory: Boolean, val isLink: Boolean = false)
+
+/** How much of a file's start tells whether it is a text: one with a NUL in it is none, as Git and grep have it. */
+const val BINARY_START: Int = 4096
+
+/** Whether [text] has a NUL among its first characters ([BINARY_START]). */
+fun looksBinary(text: String): Boolean {
+    for (i in 0 until minOf(text.length, BINARY_START)) if (text[i] == '\u0000') return true
+    return false
+}
 
 /** Why a file is not read by [ProjectFs.readBytes] that may have [atMost] bytes and has more. */
 fun largerThan(atMost: Int): String = "it is larger than ${fileSize(atMost.toLong())}"

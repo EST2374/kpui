@@ -1815,7 +1815,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             val files = index.files
             val result = withContext(Dispatchers.Default) {
-                ProjectSearch.search(files, query, { path -> open[path] ?: Rope.of(fs.read(path)) })
+                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) })
             }
             findResult = result
             finding = false
@@ -1839,7 +1839,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val open = HashMap<String, Rope>()
             for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
             val result = withContext(Dispatchers.Default) {
-                ProjectSearch.search(files, query, { path -> open[path] ?: Rope.of(fs.read(path)) }, limit = Int.MAX_VALUE)
+                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = Int.MAX_VALUE)
             }
             var matches = 0
             var changed = 0
@@ -2098,7 +2098,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
         val result = withContext(Dispatchers.Default) {
-            ProjectSearch.search(files, SearchQuery(name, matchCase = true, wholeWord = true), { path -> open[path] ?: Rope.of(fs.read(path)) }, limit = MAX_OWN_USAGES)
+            ProjectSearch.search(files, SearchQuery(name, matchCase = true, wholeWord = true), { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = MAX_OWN_USAGES)
         }
         val out = ArrayList<LspLocation>()
         for (file in result.files) {

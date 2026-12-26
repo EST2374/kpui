@@ -193,6 +193,19 @@ class RemoteProject private constructor(
         override suspend fun read(path: String): String =
             request("read", mapOf("path" to path)).asString() ?: throw RemoteException("The host sent no text for $path")
 
+        // Whether the computer's editor knows the question; an older one sends every picture whole.
+        private var knowsTexts = true
+
+        override suspend fun readIfText(path: String): String? {
+            if (knowsTexts) try {
+                return request("readIfText", mapOf("path" to path)).asString()
+            } catch (failure: LspException) {
+                if (failure.code != LspException.METHOD_NOT_FOUND) throw failure
+                knowsTexts = false
+            }
+            return super.readIfText(path)
+        }
+
         override suspend fun readBytes(path: String, atMost: Int): ByteArray = try {
             val sent = request("readBytes", mapOf("path" to path, "atMost" to atMost)).asString() ?: throw RemoteException("The host sent nothing for $path")
             Base64.decode(sent)

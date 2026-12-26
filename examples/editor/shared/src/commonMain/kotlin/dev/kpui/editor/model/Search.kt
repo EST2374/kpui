@@ -28,6 +28,48 @@ data class SearchQuery(
         }
     }
 
+    // What finds this query's matches instead of [pattern], which is for replacing them. A text
+    // needs no regular expression, and whole words are not looked for with a lookbehind: that takes
+    // Kotlin/Native a time that grows with the square of the text, minutes for a long one.
+    private val scan: TextScan? by lazy { if (regex) null else TextScan(text, matchCase, wholeWord) }
+    private val beforeWordEnd: Regex? by lazy {
+        try {
+            val source = "(?:$text)(?![\\p{L}\\p{N}_])"
+            if (matchCase) Regex(source) else Regex(source, RegexOption.IGNORE_CASE)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Every match in [text], at most [limit], as ranges of offsets; empty matches are skipped. */
+    fun findAll(text: String, limit: Int): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        val scan = scan
+        if (scan != null) {
+            var at = scan.next(text, 0)
+            while (at >= 0) {
+                out.add(at until at + this.text.length)
+                if (out.size >= limit) break
+                at = scan.next(text, at + this.text.length)
+            }
+            return out
+        }
+        val pattern = (if (wholeWord) beforeWordEnd else pattern) ?: return out
+        var from = 0
+        while (from <= text.length) {
+            val match = (pattern.find(text, from) ?: break).range
+            if (wholeWord && !TextScan.startsWord(text, match.first)) {
+                from = match.first + 1
+                continue
+            }
+            from = if (match.isEmpty()) match.first + 1 else match.last + 1
+            if (match.isEmpty()) continue
+            out.add(match)
+            if (out.size >= limit) break
+        }
+        return out
+    }
+
     /**
      * The text that replaces a match of this query: [replacement] literally, or with `$1` and
      * the like for the groups of a regular expression.
@@ -43,14 +85,8 @@ data class SearchQuery(
 object Search {
     /** Every match of [query] in [rope], at most [limit], as ranges of offsets; empty matches are skipped. */
     fun findAll(rope: Rope, query: SearchQuery, limit: Int = 10_000): List<IntRange> {
-        val pattern = query.pattern ?: return emptyList()
-        val out = ArrayList<IntRange>()
-        for (match in pattern.findAll(rope.toString())) {
-            if (match.range.isEmpty()) continue
-            out.add(match.range)
-            if (out.size >= limit) break
-        }
-        return out
+        if (query.pattern == null) return emptyList()
+        return query.findAll(rope.toString(), limit)
     }
 
     /**

@@ -157,6 +157,7 @@ class RemoteHost(
                 when (method) {
                     "list" -> fs.list(path).map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
                     "read" -> fs.read(path)
+                    "readIfText" -> fs.readIfText(path)
                     // Asked for by whoever has the token, but never more than a picture may have.
                     "readBytes" -> Base64.encode(fs.readBytes(path, (params["atMost"].asInt() ?: 0).coerceIn(0, PictureFile.MAX_BYTES)))
                     "write" -> {

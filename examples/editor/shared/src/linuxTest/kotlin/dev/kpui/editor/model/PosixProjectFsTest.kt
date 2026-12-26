@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.cstr
@@ -45,6 +46,21 @@ class PosixProjectFsTest {
         assertEquals(text, PosixProjectFs.read("$root/Main.kt"))
         PosixProjectFs.write("$root/Main.kt", "short")
         assertEquals("short", PosixProjectFs.read("$root/Main.kt"))
+    }
+
+    @Test
+    fun onlyATextIsReadForASearch() = runBlocking {
+        val path = "$root/file"
+        // Longer than what is looked at, with a letter of two bytes across its end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("", "short", long, "x".repeat(BINARY_START), "x".repeat(BINARY_START) + "\u0000 far behind")) {
+            PosixProjectFs.write(path, text)
+            assertEquals(text, PosixProjectFs.readIfText(path))
+        }
+        for (binary in listOf("\u0000", "PNG\u0000", "x".repeat(BINARY_START - 1) + "\u0000" + long)) {
+            PosixProjectFs.write(path, binary)
+            assertNull(PosixProjectFs.readIfText(path))
+        }
     }
 
     @Test

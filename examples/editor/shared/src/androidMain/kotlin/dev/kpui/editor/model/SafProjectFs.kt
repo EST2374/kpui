@@ -19,6 +19,8 @@ class SafProjectFs(private val resolver: ContentResolver) : ProjectFs {
 
     override suspend fun read(path: String): String = withContext(Dispatchers.IO) { resolver.readText(Uri.parse(path)) }
 
+    override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) { resolver.readIfText(Uri.parse(path)) }
+
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { resolver.readBytes(Uri.parse(path), atMost) }
 
     override suspend fun write(path: String, text: String) {
@@ -63,6 +65,8 @@ class SafDocumentTree(private val resolver: ContentResolver, private val uri: Ur
 
     override suspend fun read(id: String): String = withContext(Dispatchers.IO) { resolver.readText(uriOf(id)) }
 
+    override suspend fun readIfText(id: String): String? = withContext(Dispatchers.IO) { resolver.readIfText(uriOf(id)) }
+
     override suspend fun readBytes(id: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { resolver.readBytes(uriOf(id), atMost) }
 
     override suspend fun write(id: String, text: String) {
@@ -103,6 +107,11 @@ class SafDocumentTree(private val resolver: ContentResolver, private val uri: Ur
 private fun ContentResolver.readText(uri: Uri): String {
     val stream = openInputStream(uri) ?: error("Cannot open $uri")
     return stream.use { it.readBytes().decodeToString() }
+}
+
+private fun ContentResolver.readIfText(uri: Uri): String? {
+    val stream = openInputStream(uri) ?: error("Cannot open $uri")
+    return stream.use { it.readIfText() }
 }
 
 private fun ContentResolver.readBytes(uri: Uri, atMost: Int): ByteArray {

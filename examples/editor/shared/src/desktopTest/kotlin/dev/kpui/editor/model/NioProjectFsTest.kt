@@ -45,6 +45,22 @@ class NioProjectFsTest {
     }
 
     @Test
+    fun onlyATextIsReadForASearch() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor")
+        val path = "$root/file"
+        // Longer than what is looked at, with a letter of two bytes across its end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("", "short", long, "x".repeat(BINARY_START), "x".repeat(BINARY_START) + "\u0000 far behind")) {
+            NioProjectFs.write(path, text)
+            assertEquals(text, NioProjectFs.readIfText(path))
+        }
+        for (binary in listOf("\u0000", "PNG\u0000", "x".repeat(BINARY_START - 1) + "\u0000" + long)) {
+            NioProjectFs.write(path, binary)
+            assertNull(NioProjectFs.readIfText(path))
+        }
+    }
+
+    @Test
     fun saysWhatAPathNamesAndWhyAFolderCannotBeListed() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor Über 日本")
         root.resolve("src").createDirectory()

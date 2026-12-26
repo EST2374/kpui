@@ -2983,7 +2983,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     bar's options (regular expression, case, words); the matches are listed by file in the tool
     window under the editors, each with its line and the match marked, and Enter opens one
     with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
-    most). Picture `ide-find-in-files`.
+    most). Several files are read and searched at a time, a text without a regular expression
+    (`TextScan`), and no more than the start of a picture is read (`ProjectFs.readIfText`): this
+    repository's 1,900 files take 0.05 s on the JVM and 0.2 s in the native program on 4 cores,
+    after 1.4 s and 2.1 s. Picture `ide-find-in-files`.
   - [x] Replace in Files: Ctrl+Shift+R opens the same tool window with a field for what
     replaces each match (`$1` and the like for a regular expression's groups); the list shows
     what each match becomes, and Replace all changes the open files in their editors, as one

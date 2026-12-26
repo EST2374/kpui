@@ -40,6 +40,10 @@ object NioProjectFs : ProjectFs {
 
     override suspend fun read(path: String): String = withContext(Dispatchers.IO) { saying("Cannot read", path) { Path.of(path).readText() } }
 
+    override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
+        saying("Cannot read", path) { Files.newInputStream(Path.of(path)).use { it.readIfText() } }
+    }
+
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) {
         saying("Cannot read", path) {
             // One byte more than allowed says that there is more, however the file grows meanwhile.

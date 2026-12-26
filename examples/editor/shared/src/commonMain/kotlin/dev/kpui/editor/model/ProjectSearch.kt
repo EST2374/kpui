@@ -1,8 +1,12 @@
 package dev.kpui.editor.model
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** One match of a search in the project: where it is, and its line to show. */
 class ProjectHit(
@@ -32,49 +36,95 @@ class ProjectSearchResult(val query: SearchQuery, val files: List<ProjectFileHit
 /**
  * IntelliJ's Find in Files (Ctrl+Shift+F): the matches of a [SearchQuery] in every file of a
  * project, file by file. The texts come from [read], which gives an open file's text as it is
- * in its editor, changes included, and reads the others; a file that cannot be read, or looks
- * binary (a NUL among its first characters), is left out.
+ * in its editor, changes included, and reads the others ([ProjectFs.readIfText]); a file that
+ * cannot be read, or looks binary, is left out.
  */
 object ProjectSearch {
     /** The longest a [ProjectHit.preview] gets, in characters. */
     const val PREVIEW = 160
 
-    /** Searches [files] for [query], at most [limit] matches; checks for cancellation between files. */
+    // How many files are read and searched at a time: a disk answers several at once, and so does
+    // a computer that a phone asks.
+    private const val AT_ONCE = 8
+
+    /**
+     * Searches [files] for [query], at most [limit] matches: several files at a time, so [read] is
+     * called from several threads where the caller's dispatcher has them. The matches come in the
+     * order of the files' paths all the same.
+     */
     suspend fun search(
         files: List<FileIndex.File>,
         query: SearchQuery,
-        read: suspend (String) -> Rope?,
+        read: suspend (String) -> String?,
         limit: Int = 2000,
     ): ProjectSearchResult {
         if (query.pattern == null) return ProjectSearchResult(query, emptyList(), truncated = false)
+        val sorted = files.map { it.relative.lowercase() to it }.sortedBy { it.first }.map { it.second }
+        // One more than are wanted says that there are more.
+        val most = if (limit == Int.MAX_VALUE) limit else limit + 1
+        val searched = arrayOfNulls<List<ProjectHit>>(sorted.size)
+        val lock = Mutex()
+        var next = 0
+        // The files before this one are all searched, and that many matches are in them: once these
+        // are enough, no later file counts.
+        var done = 0
+        var before = 0L
+        coroutineScope {
+            repeat(minOf(AT_ONCE, sorted.size)) {
+                launch {
+                    while (true) {
+                        val at = lock.withLock { if (before >= most || next == sorted.size) -1 else next++ }
+                        if (at < 0) break
+                        val hits = hitsIn(sorted[at], query, read, most)
+                        lock.withLock {
+                            searched[at] = hits
+                            while (done < sorted.size) {
+                                before += searched[done]?.size ?: break
+                                done++
+                            }
+                        }
+                    }
+                }
+            }
+        }
         val found = ArrayList<ProjectFileHits>()
         var total = 0
-        var truncated = false
-        for (file in files.sortedBy { it.relative.lowercase() }) {
-            currentCoroutineContext().ensureActive()
-            val rope = try {
-                read(file.path)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                null
-            } ?: continue
-            if (looksBinary(rope)) continue
-            val ranges = Search.findAll(rope, query, limit = limit - total + 1)
-            if (ranges.isEmpty()) continue
-            val hits = ArrayList<ProjectHit>(ranges.size)
-            for (range in ranges) {
-                if (total == limit) {
-                    truncated = true
-                    break
-                }
-                hits.add(hitAt(rope, range.first, range.last + 1 - range.first))
-                total++
-            }
-            if (hits.isNotEmpty()) found.add(ProjectFileHits(file, hits))
-            if (truncated) break
+        for (at in 0 until done) {
+            val hits = searched[at].orEmpty()
+            if (hits.isEmpty()) continue
+            if (total == limit) return ProjectSearchResult(query, found, truncated = true)
+            found.add(ProjectFileHits(sorted[at], hits.take(limit - total)))
+            if (hits.size > limit - total) return ProjectSearchResult(query, found, truncated = true)
+            total += hits.size
         }
-        return ProjectSearchResult(query, found, truncated)
+        return ProjectSearchResult(query, found, truncated = false)
+    }
+
+    private suspend fun hitsIn(file: FileIndex.File, query: SearchQuery, read: suspend (String) -> String?, limit: Int): List<ProjectHit> {
+        currentCoroutineContext().ensureActive()
+        val text = try {
+            read(file.path)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        } ?: return emptyList()
+        if (looksBinary(text)) return emptyList()
+        val ranges = query.findAll(text, limit)
+        if (ranges.isEmpty()) return emptyList()
+        val hits = ArrayList<ProjectHit>(ranges.size)
+        var line = 0
+        var start = 0
+        for (range in ranges) {
+            while (true) {
+                val end = text.indexOf('\n', start)
+                if (end < 0 || end >= range.first) break
+                start = end + 1
+                line++
+            }
+            hits.add(hitAt(text, line, start, range.first, range.last + 1 - range.first))
+        }
+        return hits
     }
 
     /**
@@ -84,7 +134,7 @@ object ProjectSearch {
      */
     fun replaceIn(text: String, query: SearchQuery, replacement: String): Pair<String, Int> {
         val pattern = query.pattern ?: return text to 0
-        val matches = Search.findAll(Rope.of(text), query, limit = Int.MAX_VALUE)
+        val matches = query.findAll(text, limit = Int.MAX_VALUE)
         if (matches.isEmpty()) return text to 0
         val out = StringBuilder(text.length)
         var from = 0
@@ -106,23 +156,16 @@ object ProjectSearch {
         return pattern.matchEntire(found)?.let { query.replacementFor(it, replacement) } ?: replacement
     }
 
-    /** The match at [offset] of [length] characters in [rope], with its line to show. */
-    fun hitAt(rope: Rope, offset: Int, length: Int): ProjectHit {
-        val line = rope.lineOf(offset)
-        val start = rope.lineStart(line)
-        val text = rope.line(line)
-        val column = offset - start
-        var from = 0
-        while (from < column && (text[from] == ' ' || text[from] == '\t')) from++
+    /** The match at [offset] of [length] characters in [text], on the line [line] that starts at [start], with that line to show. */
+    fun hitAt(text: String, line: Int, start: Int, offset: Int, length: Int): ProjectHit {
+        var from = start
+        while (from < offset && (text[from] == ' ' || text[from] == '\t')) from++
         // A long line shows a little before the match and as much after it as fits.
-        if (column - from > PREVIEW / 3) from = column - PREVIEW / 3
-        val until = minOf(text.length, from + maxOf(PREVIEW, column - from + length))
-        return ProjectHit(line, column, offset, length, text.substring(from, until), column - from)
-    }
-
-    private fun looksBinary(rope: Rope): Boolean {
-        val end = minOf(rope.length, 4096)
-        for (i in 0 until end) if (rope[i] == '\u0000') return true
-        return false
+        if (offset - from > PREVIEW / 3) from = offset - PREVIEW / 3
+        val most = minOf(text.length, from + maxOf(PREVIEW, offset - from + length))
+        var until = from
+        while (until < most && text[until] != '\n') until++
+        if (until > from && until < text.length && text[until] == '\n' && text[until - 1] == '\r') until--
+        return ProjectHit(line, offset - start, offset, length, text.substring(from, until), offset - from)
     }
 }
