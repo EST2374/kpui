@@ -38,6 +38,8 @@ import dev.kpui.editor.model.Imports
 import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
+import dev.kpui.editor.model.ExtractVariable
+import dev.kpui.editor.model.Extraction
 import dev.kpui.editor.model.StickyLines
 import dev.kpui.editor.model.SurroundWith
 import dev.kpui.editor.model.Template
@@ -934,6 +936,7 @@ class CodeView : View() {
             EditCommand.Generate -> showGenerate()
             EditCommand.SurroundWith -> showSurroundWith()
             EditCommand.Unwrap -> showUnwrap()
+            EditCommand.ExtractVariable -> extractVariable()
             EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
                 val (open, close) = languageAtCaret().blockComment ?: return
@@ -3014,6 +3017,7 @@ class CodeView : View() {
                 if (generates()) edits(EditCommand.Generate, mnemonic = 'g')
                 if (SurroundWith.of(tokenizer).isNotEmpty()) edits(EditCommand.SurroundWith, mnemonic = 's')
                 if (unwrappings().isNotEmpty()) edits(EditCommand.Unwrap, mnemonic = 'w')
+                if (ExtractVariable.knows(tokenizer)) edits(EditCommand.ExtractVariable, mnemonic = 'v')
                 edits(EditCommand.Reformat, mnemonic = 'f')
                 if (tokenizer.lineComment != null || tokenizer.blockComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
             }
@@ -3078,6 +3082,50 @@ class CodeView : View() {
             val edits = ways[picked.first()].edits
             doc.replaceRanges(edits.map { it.start until it.end }, edits.map { it.text })
         }
+    }
+
+    /**
+     * Makes a variable of the selected expression, or of one around the caret, as Ctrl+Alt+V does in
+     * IntelliJ: a list says which where there are several, and then whether the same expression further
+     * down in the block becomes the variable as well. A caret stands in each of its names, so that what is typed
+     * names it everywhere.
+     */
+    fun extractVariable() {
+        if (readOnly) return
+        hideHover()
+        closeCompletion()
+        val doc = document
+        val caret = doc.primary.head
+        if (!ExtractVariable.knows(tokenizer)) return note("Extract variable does not know this language", caret)
+        val extract = ExtractVariable(currentHighlighter())
+        val found = extract.expressions(doc.primary.start, doc.primary.end)
+        when {
+            found.isEmpty() -> note(if (doc.primary.isEmpty) "No expression here" else "Select a whole expression", caret)
+            found.size == 1 -> extractVariable(extract, found[0])
+            else -> picker = Picker(spotAt(caret), "Expression", found.map { shortened(it.text) }, null, 0) { picked -> extractVariable(extract, found[picked.first()]) }
+        }
+    }
+
+    private fun extractVariable(extract: ExtractVariable, expression: Extraction) {
+        val doc = document
+        val why = extract.refusal(expression)
+        if (why != null) return note(why, doc.primary.head)
+        fun make(all: Boolean) {
+            val made = extract.extract(expression, all)
+            doc.replaceRanges(made.edits.map { it.start until it.end }, made.edits.map { it.text })
+            doc.selectRanges(made.names)
+            refresh(reveal = true)
+        }
+        val count = extract.occurrences(expression).size
+        if (count == 1) return make(all = false)
+        doc.select(expression.from, expression.until)
+        picker = Picker(spotAt(expression.from), "Extract variable", listOf("Replace this one only", "Replace all $count"), null, 0) { picked -> make(all = picked.first() == 1) }
+    }
+
+    // [code] on one line, its middle left out where it is long.
+    private fun shortened(code: String): String {
+        val line = code.replace(SPACES, " ")
+        return if (line.length <= EXPRESSION_LENGTH) line else line.take(EXPRESSION_LENGTH / 2) + "…" + line.takeLast(EXPRESSION_LENGTH / 2)
     }
 
     // Whether Generate knows the file's language.
@@ -4163,7 +4211,7 @@ class CodeView : View() {
             m.primary && event.key == "a" && !shift -> doc.selectAll()
             m.primary && event.key == "c" && !shift -> event.window.clipboardText = doc.copy()
             m.primary && event.key == "x" && !shift && editable -> event.window.clipboardText = doc.cut()
-            m.primary && event.key == "v" && !shift && editable -> event.window.clipboardText?.let {
+            m.primary && event.key == "v" && !shift && !m.alt && editable -> event.window.clipboardText?.let {
                 doc.paste(it)
                 scheduleAutoImport()
             }
@@ -4848,6 +4896,10 @@ class CodeView : View() {
         const val MAX_COMPARED = 500_000
         const val BRACKET_SCAN = 20_000
         const val HOVER_MILLIS = 500L
+
+        // How much of an expression the list of them shows.
+        const val EXPRESSION_LENGTH = 60
+        val SPACES = Regex("\\s+")
 
         // At most this many lines stay at the top, over no more than this share of the rows.
         const val STICKY_LINES = 5

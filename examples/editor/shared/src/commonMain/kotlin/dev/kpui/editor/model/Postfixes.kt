@@ -104,7 +104,7 @@ object Postfixes {
     }
 
     // JavaScript goes with semicolons and without; the lines above say which.
-    private fun usesSemicolons(rope: Rope, language: Tokenizer): Boolean {
+    internal fun usesSemicolons(rope: Rope, language: Tokenizer): Boolean {
         if (language !is ScriptTokenizer) return true
         var lines = 0
         for (line in 0 until minOf(rope.lineCount, 500)) {
@@ -550,9 +550,9 @@ internal class CodeBefore(private val highlighter: Highlighter, private val dot:
         }
     }
 
-    private companion object {
+    companion object {
         // More than any expression has that somebody wants a postfix behind.
-        const val MOST = 4_000
+        private const val MOST = 4_000
 
         val OPENING = setOf("(", "[", "{")
         val CLOSING = setOf(")", "]", "}")

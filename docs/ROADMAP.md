@@ -3511,6 +3511,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     and for a page's headings). At most five and no more than a quarter of the rows, the outermost
     first; a click goes there, and the caret never hides behind them. A box in the settings turns
     them off. Pictures `sticky-*`.
+  - [x] Extract Variable (Ctrl+Alt+V, `ExtractVariable`): the selected expression, or one of those
+    around the caret, becomes a variable before its statement, on request in every place of the
+    block; a caret in each of its names lets the user name it. For the nine languages with postfix
+    templates, from their tokens. Where the variable would need braces first, or a loop works the
+    value out each time, it says so. Tried at 2,763 places of real code: the parsers of Kotlin, Go,
+    Rust, Python, JavaScript and Java accept what it wrote. Not done: Inline, Extract Method.
+    Pictures `extract-*`, `extracted-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

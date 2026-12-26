@@ -38,6 +38,9 @@ enum class EditCommand(
     /** Ctrl+Shift+Delete: an `if`, a loop, a `try` and the like taken away from around the caret. */
     Unwrap,
 
+    /** Ctrl+Alt+V: the expression at the caret, or the selected one, becomes a variable. */
+    ExtractVariable,
+
     /** Ctrl+Alt+O: the imports sorted, duplicates and (in Kotlin) unused ones taken out. */
     OptimizeImports,
 
