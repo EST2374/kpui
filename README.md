@@ -292,8 +292,8 @@ several of the apps on their own phone. Not there yet:
   selected and edited), and texts in other languages than English in the example apps
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS; Safari (unchecked); the GPU renderer and native windows on macOS
-- screen readers on Windows and macOS (unchecked; Android has TalkBack, Linux AT-SPI, and the
-  browser builds a tree for them that no screen reader has read yet)
+- screen readers on macOS (unchecked; Android has TalkBack, Linux AT-SPI, Windows UI Automation
+  in native windows, and the browser builds a tree for them that no screen reader has read yet)
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in

@@ -148,7 +148,7 @@ winget install --id MSYS2.MSYS2 -e
 ```
 
 ```powershell
-C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm; pacman -S --noconfirm --needed mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-fontconfig mingw-w64-x86_64-icu mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf"
+C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm; pacman -S --noconfirm --needed mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-icu mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf"
 ```
 
 They are the `mingw64` environment's, which link against msvcrt as Kotlin/Native's own MinGW
@@ -165,8 +165,23 @@ otherwise):
 ```
 
 The tests and the run task put `C:\msys64\mingw64\bin` and wgpu-native's directory on `PATH`;
-a program started by hand needs them there too. The first start takes about a minute while
-fontconfig builds its cache of `C:\Windows\Fonts`; later ones about a second. The gallery test
+a program started by hand needs them there too. To hand the gallery to a machine without MSYS2, pack it:
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:native:windowsZip
+```
+
+`examples\native\build\dist\kpui-gallery-windows-x86_64.zip` holds `kpui-gallery.exe`,
+`wgpu_native.dll` and the MSYS2 DLLs the program imports (read from its PE headers, and theirs
+in turn), with their licences in `licenses\`: MSYS2's package database says which package each
+DLL is from and which of its files are licence texts, and `licenses\README.txt` lists them with
+where each package's sources are. The `native-windows` job of [the workflow](../.github/workflows/windows-macos.yml)
+builds it, runs the tests of `kpui-native`, and starts the unpacked gallery with `--bench` and
+only Windows' own directories on `PATH`. Fonts are found with DirectWrite, as Skia finds them
+for the JVM on the same machine, so nothing reads `C:\Windows\Fonts` at the start: the gallery
+shows its first frame in under a second. The gallery test
 holds the native pictures to the JVM's screenshots of the same machine, which on Windows have
 DirectWrite's glyphs, hinted otherwise than FreeType's: there it allows a mean of 0.6 per
-channel and checks no single pixel. No screen reader yet (AccessKit's Windows adapter is open).
+channel and checks no single pixel. Screen readers reach the native windows through AccessKit's
+Windows adapter (UI Automation): `accesskit.dll` goes into the zip and on the tests' `PATH`; see
+[ACCESSIBILITY.md](ACCESSIBILITY.md).

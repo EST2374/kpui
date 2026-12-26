@@ -16,9 +16,7 @@ import dev.kpui.native.wgpu.*
 import kotlinx.cinterop.*
 
 internal actual fun windowAccessibility(host: SdlWindow, eventType: UInt): WindowAccessibility? =
-    NativeAccessibility.create(host, eventType)
-
-internal actual val weightTiesGoHeavier: Boolean = false
+    NativeAccessibility.create(host, eventType, null)
 
 private fun videoDriver(): String? = SDL_GetCurrentVideoDriver()?.toKString()
 

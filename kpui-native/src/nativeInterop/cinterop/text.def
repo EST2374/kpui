@@ -1,16 +1,17 @@
-# FreeType draws glyphs and outlines, HarfBuzz shapes, fontconfig finds fonts, ICU splits text
-# into directions and finds line breaks, libpng reads and writes PNG.
+# FreeType draws glyphs and outlines, HarfBuzz shapes, ICU splits text into directions and finds
+# line breaks, libpng reads and writes PNG. Fonts are found by fontconfig on Linux
+# (fontconfig.def) and by DirectWrite on Windows (dwrite.def).
 headers = ft2build.h freetype/freetype.h freetype/ftoutln.h freetype/ftstroke.h freetype/ftbitmap.h \
-    freetype/ftsynth.h freetype/tttables.h freetype/ftmodapi.h freetype/ftlcdfil.h \
-    hb.h hb-ft.h hb-ot.h fontconfig/fontconfig.h png.h
-headerFilter = ft2build.h freetype/** hb.h hb-*.h fontconfig/** png.h pngconf.h pnglibconf.h
+    freetype/ftsynth.h freetype/tttables.h freetype/ftmodapi.h freetype/ftlcdfil.h freetype/ftmm.h \
+    hb.h hb-ft.h hb-ot.h png.h
+headerFilter = ft2build.h freetype/** hb.h hb-*.h png.h pngconf.h pnglibconf.h
 # On Windows MSYS2's (kpui-native/build.gradle.kts names its lib directory).
 # The system's libraries (Arch and Fedora keep them in /usr/lib, Debian and Ubuntu in the
 # multiarch directory). They are newer than the glibc of Kotlin/Native's sysroot and need symbols
 # only the system's glibc has, which the program runs with: those are left for run time.
 # linuxArm64 is always cross-compiled: its programs name the directory of the build's arm64
 # sysroot themselves (gradle/linux-arm64-sysroot.gradle.kts, roadmap M11).
-linkerOpts = -lfreetype -lharfbuzz -lfontconfig -licuuc -lpng16
+linkerOpts = -lfreetype -lharfbuzz -licuuc -lpng16
 linkerOpts.linux = --allow-shlib-undefined
 linkerOpts.linux_x64 = -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib
 

@@ -1,14 +1,14 @@
 # Working on kpui-native
 
-Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, fontconfig, ICU), the SDL3 host
-and the WebGPU renderer (roadmap M6). The root `AGENTS.md` applies; these are the facts of this
-module.
+Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, ICU; fonts found by fontconfig on
+Linux and DirectWrite on Windows), the SDL3 host and the WebGPU renderer (roadmap M6). The root
+`AGENTS.md` applies; these are the facts of this module.
 
 Test with `./gradlew :kpui-native:linuxX64Test` and look at the pictures in
 `build/native-gallery/`; `/native-check` runs the whole round. The code is in `nativeMain` and
 `nativeTest`, shared by every target: no file may depend on the CPU or the OS. What differs per
-OS is declared in `nativeMain/Platform.kt` and given in `linuxMain` (AccessKit's Unix adapter,
-Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice of weights).
+OS is declared in `nativeMain/Platform.kt` and given in `linuxMain` (Wayland and X11 surfaces,
+fontconfig) and `mingwMain` (the `HWND` surface and AccessKit's adapter on it, DirectWrite).
 
 - Each OS builds its own targets, since the bindings come from the build machine's headers:
   Linux `linuxX64` and `linuxArm64`, Windows `mingwX64` (only with `-Pkpui.allNativeTargets`,
@@ -17,7 +17,16 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   `FT_Long` and `FT_Pos` are `Int` on Windows and `Long` on Linux, so pass them with
   `convert()`. A `.def` names Linux-only linker options as `linkerOpts.linux`.
 
-- `kpui-native` links the system's FreeType, HarfBuzz, fontconfig, ICU and libpng (headers via
+- Fonts are found as Skia finds them for the JVM on the same system, which native text is held
+  against: `findSystemFont` and `findFallbackFonts` (`Platform.kt`) ask fontconfig on Linux
+  (`fontconfig.def`, `SystemFonts.linux.kt`) and DirectWrite on Windows (`dwrite.def`,
+  `SystemFonts.mingw.kt`); `FreeTypeFonts` opens the files they name. DirectWrite is COM: its C
+  glue calls methods by their slots in the interfaces' tables, since Kotlin/Native's MinGW
+  `dwrite.h` does not compile as C. Windows programs link no fontconfig. DirectWrite names an
+  instance of a variable font by its axis values, not by the face index as fontconfig does:
+  `FoundFont.variations` carries them, and `FreeTypeFonts` sets them on both FreeType and
+  HarfBuzz (and keys the face by them).
+- `kpui-native` links the system's FreeType, HarfBuzz, fontconfig (Linux), ICU and libpng (headers via
   `pkg-config`; on Debian/Ubuntu the `-dev` packages that CI installs). Its bindings are made
   from the headers on the build machine, so code must not depend on a field's signedness that
   changed between versions (FreeType 2.14 made outline counts unsigned): assign with `convert()`.
@@ -31,11 +40,14 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
   callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
-- `kpui-native` loads AccessKit (`libaccesskit.so`, screen readers through AT-SPI) with
-  `dlopen`, so nothing links it and only the functions in `accesskit.def`'s C part are bound;
-  a new AccessKit function goes there, with its address looked up in `kpui_ak_load`. The root
+- `kpui-native` loads AccessKit (`libaccesskit.so`, screen readers through AT-SPI, with
+  `dlopen`; `accesskit.dll`, UI Automation, with `LoadLibrary`), so nothing links it and only
+  the functions in `accesskit.def`'s C part are bound; a new AccessKit function goes there, with
+  its address looked up in `kpui_ak_load`, and what differs on Windows under `_WIN32`. The root
   project fetches it (`gradle/accesskit.gradle.kts`) into `build/accesskit/`, which the tests'
-  and debug programs' run paths name.
+  and debug programs' run paths name (on Windows their `PATH`). `NativeAccessibility` is shared:
+  Windows' adapter subclasses the window's HWND, so it is made before the window is shown, and
+  `NativeAccessibilityTest` opens a real window there (SDL's offscreen driver has no HWND).
 - `linuxArm64` (roadmap M11) is cross-compiled against Debian's arm64 packages, which the root
   project fetches into `~/.gradle/kpui/linux-arm64-sysroot/` (see the root AGENTS.md); its include
   directories are named in `build.gradle.kts` (`headers`), since pkg-config cannot look into a

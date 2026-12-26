@@ -27,8 +27,8 @@ issue, linked next to the item.
 
 Further gaps that the advantages depend on: input methods compose in place on the desktop
 and on Android (M7, parts 1 and 2), but not yet natively on Windows or macOS; screen
-readers on Android and on Linux, native and on the JVM (M8, parts 1 and 2), but not yet checked
-on Windows, on macOS or, with a real screen reader, in the browser.
+readers on Android, on Linux, native and on the JVM, and in native Windows windows (M8, parts 1
+and 2), but not yet checked on macOS or, with a real screen reader, on Windows and in the browser.
 
 ## What comes next
 
@@ -1095,7 +1095,7 @@ host.
   fontconfig, ICU, libpng and SDL3 are MSYS2's mingw64 packages, which link against msvcrt as
   Kotlin/Native's toolchain does, and wgpu-native's MSVC release is linked through its import
   library. The code all systems share is in `nativeMain`; `Platform.kt` holds what differs: the
-  WebGPU surface (the window's `HWND` there), the screen reader adapter (none on Windows yet),
+  WebGPU surface (the window's `HWND` there), the screen reader adapter,
   and how a weight a family lacks is chosen (on Windows the nearest on the OpenType scale, ties
   going heavier, as DirectWrite and so the JVM's Skia choose it: Segoe UI's Medium is its
   Semibold). All 26 tests of `kpui-native` pass there; the gallery matches the JVM's screenshots
@@ -1104,10 +1104,26 @@ host.
   `examples/native` builds `kpui-gallery.exe` (3.8 MB) and opens an SDL window drawn with
   WebGPU (Vulkan on an RTX 3070 Ti: 0.55 ms a gallery frame at twice the resolution). Its first
   frame comes after about 1.3 s and a 166 MB working set, against 198 ms on Linux: fontconfig
-  reads the whole of `C:\Windows\Fonts` (the very first start builds its cache, 53 s), which
-  DirectWrite would not. Open on Windows: DirectWrite font discovery, IME with a real input
-  method (M7), AccessKit's Windows adapter (M8), the zip with its DLLs and fontconfig's
-  configuration, and the CI job.
+  reads the whole of `C:\Windows\Fonts` (the very first start builds its cache, 53 s).
+
+  On 2026-12-22 (Windows 11, Radeon RX 9060 XT): the zip (`:examples:native:windowsZip`: the
+  program, wgpu-native and the MSYS2 DLLs it imports, read from their PE headers) runs on its
+  own, with only Windows' directories on `PATH`; the CI job `native-windows` in
+  `windows-macos.yml` builds it, runs the tests and starts the unpacked gallery that way. Fonts
+  are found with DirectWrite now, the second of the two ways above, as Skia finds them for the
+  JVM there: `GetFirstMatchingFont` for a family's face, the system's `IDWriteFontFallback` for a
+  character a face lacks, and FreeType opens the files they name. Windows programs link no
+  fontconfig; Linux keeps it (`findSystemFont` in `Platform.kt`). The gallery matches the JVM's
+  screenshots exactly as closely as with fontconfig (means 0.448, 0.448, 0.458: the same files),
+  and its first frame comes after 0.87 s with 167 MB instead of 0.97 s with 196 MB, with no
+  cache to build on the first start. AccessKit's Windows adapter tells screen readers about the
+  windows (M8, part 2e). After the review on 2026-12-26: DirectWrite lists each named instance
+  of a variable font (Windows' Cascadia Mono, which `monospace` maps to, Segoe UI Variable) as
+  a font of its own in one file, so its values on the axes are read from `IDWriteFontFace5`
+  and set on FreeType's face and HarfBuzz's font; bold code text was drawn regular before
+  (`WindowsFontsTest`). A fallback font gets the bold or oblique the system makes of it, as a
+  family's face does. The zip carries the licences of all it ships in `licenses/`, MSYS2's
+  read from its package database. Open on Windows: IME with a real input method (M7).
 
 ### M7 · IME
 
@@ -1174,7 +1190,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields), part 2c (the JVM window) and part 2d (the browser) done
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields), part 2c (the JVM window), part 2d (the browser) and part 2e (native Windows) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -1255,7 +1271,20 @@ Checked on Linux with AT-SPI through the ATK wrapper (`kpui-core/scripts/check-a
 not yet with Orca itself; the wrapper sets no slider value through AT-SPI's Value interface,
 which is its own limit. Left: NVDA and VoiceOver on the JVM window (unchecked, no such machine
 here), TalkBack's movement by character and word, loose texts through the Text interface,
-macOS and Windows native, and Tab following the tree.
+macOS native, and Tab following the tree.
+
+**Part 2e done: native Windows** (2026-12-22; steps in [ACCESSIBILITY.md](ACCESSIBILITY.md)).
+`kpui-native`'s windows speak UI Automation through AccessKit's Windows adapter, the same
+`NativeAccessibility` as on Linux, now in `nativeMain`. Decisions: the subclassing adapter, which
+hooks the window procedure of the HWND SDL made, since SDL owns the window procedure; it is made
+while the window is still hidden, as AccessKit requires. The library is AccessKit's MinGW build
+of `accesskit.dll`, which needs no more than the system and msvcrt (the MSVC build needs Visual
+C++'s runtime), loaded with `LoadLibrary` as `libaccesskit.so` is with `dlopen`. Activation
+comes on the UI thread from `WM_GETOBJECT` and is queued as on Linux; AccessKit answers with a
+placeholder until the first full update. Window bounds and focus need no calls: the adapter
+asks the HWND. `NativeAccessibilityTest` runs on Windows too, in a real window. Checked with
+UI Automation's own client on Windows 11: the gallery's 92 nodes with their roles and names,
+"+" invoked and a field's text set from outside; NVDA and Narrator themselves not yet.
 
 **Part 2d done: the browser** (ARCHITECTURE.md, "Semantics"; steps in
 [ACCESSIBILITY.md](ACCESSIBILITY.md)). `BrowserWindow` lays its semantics over the canvas as

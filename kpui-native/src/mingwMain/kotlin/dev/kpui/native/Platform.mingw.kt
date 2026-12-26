@@ -8,10 +8,12 @@ import dev.kpui.native.sdl.SDL_PROP_WINDOW_WIN32_INSTANCE_POINTER
 import dev.kpui.native.wgpu.*
 import kotlinx.cinterop.*
 
-// AccessKit's Windows adapter (UI Automation) is not bound yet: windows run without a screen reader.
-internal actual fun windowAccessibility(host: SdlWindow, eventType: UInt): WindowAccessibility? = null
-
-internal actual val weightTiesGoHeavier: Boolean = true
+// AccessKit's Windows adapter, which subclasses the window to answer UI Automation. SDL's offscreen
+// driver, which the tests use, has no HWND: those windows have no screen reader.
+internal actual fun windowAccessibility(host: SdlWindow, eventType: UInt): WindowAccessibility? {
+    val hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(host.sdl), SDL_PROP_WINDOW_WIN32_HWND_POINTER, null) ?: return null
+    return NativeAccessibility.create(host, eventType, hwnd)
+}
 
 // Windows' desktop has no layers a program could put a surface in.
 internal actual fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface? = null

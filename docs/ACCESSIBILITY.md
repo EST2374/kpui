@@ -2,7 +2,8 @@
 
 What kpui tells screen readers, how an app adds to it, and how to check it by hand (roadmap
 M8). Screen readers reach kpui on Android (TalkBack), in native Linux windows (Orca, through
-AT-SPI), in the JVM's window, and in a browser's page (as ARIA elements over the canvas). How it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md), "Semantics".
+AT-SPI), in native Windows windows (NVDA and Narrator, through UI Automation), in the JVM's
+window, and in a browser's page (as ARIA elements over the canvas). How it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md), "Semantics".
 
 ## What an app gets without doing anything
 
@@ -221,6 +222,30 @@ gallery's roles, names, states, values and heading levels; a press and a focus f
 reach the window; Tab moves the page's focus with the window's; the mouse still reaches the
 canvas.
 
+## Checking with NVDA or Narrator (Windows, native)
+
+On Windows the native program loads `accesskit.dll`, AccessKit's Windows adapter, which answers
+UI Automation for the window: from next to the program (the zip has it) or from `PATH` (the run
+task and the tests put `build\accesskit\<version>\lib` there). Without it the program runs
+without a screen reader, as on Linux.
+
+1. Run the gallery: `.\gradlew.bat "-Pkpui.allNativeTargets" :examples:native:runReleaseExecutableMingwX64`,
+   or `kpui-gallery.exe` from the zip.
+2. Start Narrator (Win+Ctrl+Enter) or NVDA, and check the same as with Orca above.
+3. Without a screen reader, UI Automation itself shows the tree, in PowerShell while the gallery
+   runs:
+
+   ```powershell
+   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+   $A = [System.Windows.Automation.AutomationElement]
+   $w = $A::RootElement.FindFirst("Children", (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, "kpui Gallery")))
+   $w.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition) | % { $_.Current.ControlType.ProgrammaticName + " " + $_.Current.Name }
+   ```
+
+   On 2026-12-22 this listed the gallery's 92 nodes (buttons, check boxes, radio buttons, the
+   to-do field) under the framework "kpui"; invoking "+" through its `InvokePattern` counted up,
+   and its `ValuePattern` set the to-do field's text.
+
 ## Not done yet
 
 - Text fields on Android tell their selection and take one from TalkBack, but do not yet move by
@@ -228,8 +253,8 @@ canvas.
 - Loose texts reach AT-SPI as names, not through its Text interface, so Orca reads them whole.
 - The JVM window was checked on Linux only; with NVDA (Java Access Bridge) and VoiceOver it is
   untested, and on macOS Skiko may need `initializeCAccessible` for VoiceOver to find it. The
-  native programs tell screen readers something on Linux only; Windows and macOS come with M6's
-  part 6.
+  native Windows host was checked through UI Automation, not yet with NVDA or Narrator
+  speaking; the native macOS host comes with M6's part 6.
 - Tab follows the order of painting, not the semantics tree (the same for the components).
 - In the browser no screen reader itself was tried yet.
 - The JVM window has no way to announce a live region (`liveRegion()`); Android, the browser and
