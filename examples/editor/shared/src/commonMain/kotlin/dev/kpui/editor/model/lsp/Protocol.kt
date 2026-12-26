@@ -454,6 +454,16 @@ class ServerCapabilities internal constructor(json: Any?) {
     /** Whether a change in one file can change the problems of another, for a server that is asked for them. */
     val problemsCrossFiles: Boolean = json["diagnosticProvider"]["interFileDependencies"].asBoolean() ?: false
 
+    // The names of files whose renaming the server wants to hear of beforehand. What it says of folders
+    // is not to be relied on: TypeScript's names none and yet knows what a folder's new name means.
+    private val renames: List<Regex> = json["workspace"]["fileOperations"]["willRename"]["filters"].asList()?.mapNotNull { filter ->
+        val pattern = filter["pattern"]["glob"].asString()?.takeIf { filter["pattern"]["matches"].asString() != "folder" }
+        pattern?.let { runCatching { Regex(FileWish.regexOf(it)) }.getOrNull() }
+    } ?: emptyList()
+
+    /** Whether the server says what other files must say once the file at [path] is elsewhere (`workspace/willRenameFiles`). */
+    fun tellsRename(path: String): Boolean = path.replace('\\', '/').let { slashed -> renames.any { it.matches(slashed) } }
+
     private fun enabled(value: Any?): Boolean = value == true || value is Map<*, *>
 }
 

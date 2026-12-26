@@ -77,20 +77,24 @@ import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
+import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.lsp.CallItem
 import dev.kpui.editor.model.lsp.CallTree
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspDocument
+import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspPosition
 import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.ServerState
 import dev.kpui.editor.model.lsp.Severity
+import dev.kpui.editor.model.lsp.TextEdit
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
 import dev.kpui.editor.model.lsp.positionOf
+import dev.kpui.editor.model.lsp.rangesOf
 import dev.kpui.editor.pdf.Pdfs
 import dev.kpui.editor.svg.VectorPicture
 import kotlinx.coroutines.CancellationException
@@ -98,6 +102,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -1365,7 +1370,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 indexStale = false
             }
         }
-        it.hasCode = { paths -> paths.any(::hasCode) }
+        it.hasCode = { paths -> paths.any { path -> hasCode(path) || serverKnows(path) } }
         it.move = { paths, folder, make ->
             if (paths.size > 1) refuseTwice(paths, folder, make)
             if (make) fs.createFolder(folder)
@@ -1451,6 +1456,66 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun hasCode(path: String): Boolean =
         MovedCode.reads(PathText.name(path)) || index.files.any { PathText.isInside(it.path, path) && MovedCode.reads(it.name) }
 
+    // The files that go along when what is at [path] does, without those that [MovedCode] sees to.
+    private fun filesFor(path: String): List<String> =
+        index.files.filter { PathText.isInside(it.path, path) }.map { it.path }.ifEmpty { listOf(path) }.filterNot { MovedCode.reads(PathText.name(it)) }
+
+    // Whether a language server says what follows from another path for what is at [path], as TypeScript's and Rust's do.
+    private fun serverKnows(path: String): Boolean = languages.tellsRenames(filesFor(path))
+
+    // What a language server wants changed, by path, and the text of the open files that it said it of.
+    private class ServerChanges(val edits: Map<String, List<TextEdit>>, val texts: Map<String, Rope>, val problem: String?)
+
+    // Asks the language servers what the code must say after [moves], which are still to come. A
+    // server that takes long or fails does not keep the files from moving.
+    private suspend fun askServers(moves: List<Pair<String, String>>): ServerChanges? {
+        val files = moves.flatMap { filesFor(it.first) }
+        if (!languages.tellsRenames(files)) return null
+        note("Asking what has to change…", stays = true)
+        val texts = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (editor.path == path && !editor.loading && !editor.isNoText) texts[path] = editor.code.document.rope
+        val edit = try {
+            withTimeoutOrNull(SERVER_WAIT_MILLIS) { languages.willRename(moves, files) } ?: return ServerChanges(emptyMap(), texts, "The language server did not answer")
+        } catch (failure: LspException) {
+            return ServerChanges(emptyMap(), texts, failure.message)
+        } finally {
+            codeNote = null
+        }
+        val edits = LinkedHashMap<String, List<TextEdit>>()
+        for ((uri, changes) in edit.changes) languages.pathOf(uri)?.takeIf { !MovedCode.reads(PathText.name(it)) }?.let { edits[it] = changes }
+        return ServerChanges(edits, texts, if (edit.skipped > 0) "The language server wanted more than the editor can do" else null)
+    }
+
+    // Makes [changes] in the files, which are where [moves] put them by now.
+    private suspend fun followServers(changes: ServerChanges, moves: List<Pair<String, String>>) {
+        var changed = 0
+        var problem = changes.problem
+        for ((before, edits) in changes.edits) {
+            val path = moves.firstNotNullOfOrNull { (from, to) -> PathText.moved(before, from, to) } ?: before
+            val name = PathText.name(path)
+            try {
+                val editor = editors[path]?.takeIf { it.path == path && !it.loading && !it.isNoText }
+                if (editor != null) {
+                    val rope = editor.code.document.rope
+                    // The places are in the text that the server was asked about.
+                    if (rope !== changes.texts[before]) error("it was changed meanwhile")
+                    val (ranges, texts) = rangesOf(rope, edits)
+                    editor.code.change(ranges.mapIndexed { i, range -> TextChange(range.first, range.last + 1, texts[i]) })
+                } else {
+                    fs.write(path, applyEdits(fs.read(path), edits))
+                }
+                changed++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                problem = "$name: ${failure.message}"
+            }
+        }
+        symbolsStale = true
+        tabsChanged++
+        note(if (problem != null) "Could not change every import. $problem" else if (changed == 0) "No import had to change" else "Changed imports in ${count(changed, "file")}")
+    }
+
     private fun isPackaged(path: String): Boolean = path.endsWith(".kt") || path.endsWith(".java")
 
     // Held while the code follows a move: the next one starts from what the files say after it.
@@ -1521,6 +1586,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private suspend fun rename(moves: List<Pair<String, String>>, code: Boolean): List<String> {
         // A move before this one is still being followed.
         codeFollows.withLock { }
+        val asked = if (code) askServers(moves) else null
         val done = ArrayList<Pair<String, String>>()
         try {
             for (move in moves) {
@@ -1535,9 +1601,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 followGit()
                 // In the same folder a Kotlin or Java file is in the same package.
                 val means = done.filter { (from, to) -> PathText.parent(from) != PathText.parent(to) || !isPackaged(from) }
-                if (code && means.isNotEmpty()) launch {
+                // Where one did not move, what a server said of all of them is not true.
+                val served = asked?.takeIf { done.size == moves.size }
+                if (code && (means.isNotEmpty() || served != null)) launch {
                     try {
-                        followCode(means)
+                        if (served != null) codeFollows.withLock { followServers(served, done) }
+                        if (means.isNotEmpty()) followCode(means)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -4737,7 +4806,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val folder = if (asked.kind == FilePrompt.Rename) PathText.parent(asked.at) ?: root else asked.at
             val inside = if (PathText.isInside(folder, root)) rootName + folder.substring(root.trimEnd('/', '\\').length) else rootName
             // A Kotlin or Java file's own name means nothing to its package; a folder's and a header's do.
-            if (asked.kind == FilePrompt.Rename && hasCode(asked.at) && !isPackaged(asked.at)) {
+            if (asked.kind == FilePrompt.Rename && (hasCode(asked.at) && !isPackaged(asked.at) || serverKnows(asked.at))) {
                 checkbox(nameFollows, "Change packages and imports to match", style = { id("nameFollows"); keepFocus(); py(2.px) }) { nameFollows = it }
             }
             text(wrong ?: "In $inside") { textSize(11.px); textColor(if (wrong != null) palette.danger else palette.textMuted) }
@@ -5041,6 +5110,9 @@ enum class BottomTool { Problems, Usages, Calls, Find, Log, Terminal, Debug }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L
+
+// How long files wait for what a language server says of their new names. TypeScript's reads the whole project for it.
+private const val SERVER_WAIT_MILLIS = 10_000L
 
 // How long the status bar says what became of the imports.
 private const val NOTE_MILLIS = 8000L

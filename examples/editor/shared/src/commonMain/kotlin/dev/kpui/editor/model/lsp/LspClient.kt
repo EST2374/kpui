@@ -283,6 +283,10 @@ class LspClient(
         return WorkspaceEdit.from(rpc.request("textDocument/rename", at(uri, position) + ("newName" to newName)))
     }
 
+    /** The edits that go with the files' new names, each from a URI to another, asked for before they get them. */
+    suspend fun willRename(files: List<Pair<String, String>>): WorkspaceEdit? =
+        WorkspaceEdit.from(rpc.request("workspace/willRenameFiles", mapOf("files" to files.map { (from, to) -> mapOf("oldUri" to from, "newUri" to to) })))
+
     /** The signatures of the call around [position], or `null` outside a call. */
     suspend fun signatureHelp(uri: String, position: LspPosition): SignatureHelp? {
         if (!capabilities.signatureHelp) return null
@@ -389,6 +393,7 @@ class LspClient(
                 "configuration" to true,
                 "applyEdit" to true,
                 "workspaceEdit" to mapOf("documentChanges" to true),
+                "fileOperations" to mapOf("willRename" to true),
                 "semanticTokens" to mapOf("refreshSupport" to true),
                 "diagnostics" to mapOf("refreshSupport" to true),
                 "inlayHint" to mapOf("refreshSupport" to true),

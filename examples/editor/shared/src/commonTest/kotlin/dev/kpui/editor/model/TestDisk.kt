@@ -90,7 +90,11 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
         folders += path
     }
 
+    /** Called before something gets another name. */
+    var beforeRename: () -> Unit = {}
+
     override suspend fun rename(from: String, to: String) {
+        beforeRename()
         if (failWrites) error("Cannot rename $from: the disk is read-only")
         if (from in stuck) error("Cannot rename $from: permission denied")
         if (!exists(from)) error("Cannot rename $from: it is not there")

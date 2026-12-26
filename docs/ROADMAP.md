@@ -3278,7 +3278,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (one step to undo), the others on disk, and the status bar says how many. A tick turns it
     off. It looks at names, not types. Tried on this repository: with `Color.kt` and
     `Geometry.kt` of kpui-core, `Rope.kt` and three packages in other places it still compiled.
-    Not done: C# namespaces, TypeScript and Python, class names in quotes, manifests and build files.
+    Not done: C# namespaces, class names in quotes, manifests and build files.
+  - [x] The same for languages whose server knows it (`workspace/willRenameFiles`: TypeScript 7's,
+    rust-analyzer, Pyright for folders), asked before a file or folder is moved or gets another
+    name. A server that takes more than ten seconds or fails holds nothing up; the status bar
+    says so. Only a server that runs is asked, so one file of the language must have been open.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held

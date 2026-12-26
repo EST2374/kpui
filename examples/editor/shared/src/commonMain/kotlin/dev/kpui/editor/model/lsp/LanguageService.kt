@@ -190,6 +190,27 @@ class LanguageService(
         for (server in servers.values) server.comeBack(asked = true)
     }
 
+    /** Whether a server that runs says what the code must say once one of [files] is elsewhere ([willRename]). */
+    fun tellsRenames(files: List<String>): Boolean = servers.any { (spec, server) -> server.isReady && files.any { spec.handles(it) && server.capabilities.tellsRename(it) } }
+
+    /**
+     * What the servers that run would change in the code when files or folders go where [moves]
+     * says, each from a path to another, and [files] are all that go. To be asked before they
+     * do: the places are in the files as they are, under the names they have.
+     */
+    suspend fun willRename(moves: List<Pair<String, String>>, files: List<String>): WorkspaceEdit {
+        val changes = LinkedHashMap<String, List<TextEdit>>()
+        var skipped = 0
+        for ((spec, server) in servers.toList()) {
+            if (!server.isReady || files.none { spec.handles(it) && server.capabilities.tellsRename(it) }) continue
+            val edit = server.client?.willRename(moves.map { (from, to) -> uris.uriOf(from) to uris.uriOf(to) }) ?: continue
+            // Two servers' edits of one file would not know of each other: the first one's count.
+            for ((uri, edits) in edit.changes) if (edits.isNotEmpty() && uri !in changes) changes[uri] = edits
+            skipped += edit.skipped
+        }
+        return WorkspaceEdit(changes, skipped)
+    }
+
     /** Stops every server. */
     suspend fun stop() {
         watch?.close()

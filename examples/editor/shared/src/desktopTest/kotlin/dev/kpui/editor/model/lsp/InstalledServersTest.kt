@@ -134,6 +134,35 @@ class InstalledServersTest {
     }
 
     @Test
+    fun newNamesOfFilesAreFollowed() {
+        val main = "import { twice } from \"./lib\";\nimport { far } from \"./deep/far\";\n\ntwice(far);\n"
+        val files = mapOf("main.ts" to main, "lib.ts" to "import { far } from \"./deep/far\";\n$LIB", "deep/far.ts" to "export const far = 1;\n", "tsconfig.json" to "{}")
+        withService("TypeScript 7", "main.ts", files) { service, lsp ->
+            val folder = File(lsp.path).parent
+            withTimeout(60_000) { while (!lsp.isReady) delay(50) }
+            assertTrue(service.tellsRenames(listOf("$folder/lib.ts")) && !service.tellsRenames(listOf("$folder/notes.txt")))
+            suspend fun after(from: String, to: String, vararg moved: String): Map<String, String> {
+                val edit = withTimeout(60_000) { service.willRename(listOf("$folder/$from" to "$folder/$to"), moved.map { "$folder/$it" }) }
+                return edit.changes.entries.associate { (uri, edits) -> uri.substringAfterLast('/') to applyEdits(files.entries.first { it.key.endsWith(uri.substringAfterLast('/')) }.value, edits).lines().first { "import" in it && "./" in it && it !in files.values.joinToString("\n") } }
+            }
+            assertEquals(mapOf("main.ts" to "import { twice } from \"./deep/twice\";", "lib.ts" to "import { far } from \"./far\";"), after("lib.ts", "deep/twice.ts", "lib.ts"))
+            assertEquals(mapOf("main.ts" to "import { far } from \"./near/far\";", "lib.ts" to "import { far } from \"./near/far\";"), after("deep", "near", "deep/far.ts"))
+        }
+        val rust = mapOf("Cargo.toml" to "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n", "src/main.rs" to "mod tea;\n\nfn main() {\n    tea::brew();\n}\n", "src/tea.rs" to "pub fn brew() {}\n")
+        withService("rust-analyzer", "src/main.rs", rust) { service, lsp ->
+            val folder = File(lsp.path).parent
+            // It answers with nothing until it has read the project.
+            withTimeout(60_000) {
+                while (true) {
+                    val edits = service.willRename(listOf("$folder/tea.rs" to "$folder/cup.rs"), listOf("$folder/tea.rs")).changes[lsp.uri]
+                    if (edits != null && edits.size == 2) return@withTimeout assertEquals("mod cup;\n\nfn main() {\n    cup::brew();\n}\n", applyEdits(rust.getValue("src/main.rs"), edits))
+                    delay(200)
+                }
+            }
+        }
+    }
+
+    @Test
     fun callsAreFound() {
         val go = "package main\n\nfunc low() int { return 1 }\n\nfunc mid() int { return low() + low() }\n\nfunc main() { mid() }\n"
         withServer("gopls", "main.go", mapOf("go.mod" to "module x\n\ngo 1.22\n", "main.go" to go)) { lsp -> findsCalls(lsp, go) }
@@ -237,7 +266,9 @@ class InstalledServersTest {
     }
 
     // The [files] in a folder of their own and [open] of them with the default server called [name].
-    private fun withServer(name: String, open: String, files: Map<String, String>, test: suspend (LspDocument) -> Unit) {
+    private fun withServer(name: String, open: String, files: Map<String, String>, test: suspend (LspDocument) -> Unit) = withService(name, open, files) { _, lsp -> test(lsp) }
+
+    private fun withService(name: String, open: String, files: Map<String, String>, test: suspend (LanguageService, LspDocument) -> Unit) {
         val folder = Files.createTempDirectory("kpui-server").toFile().canonicalFile
         try {
             for ((path, text) in files) File(folder, path).apply { parentFile.mkdirs() }.writeText(text)
@@ -252,7 +283,7 @@ class InstalledServersTest {
                     // Nothing is said of an extra one that is missing.
                     if (state == null || state is ServerState.Failed && state.isMissing) println("$name is not installed; skipped")
                     else if (state is ServerState.Failed) error("${state.reason}: ${state.details}")
-                    else test(lsp)
+                    else test(service, lsp)
                     service.stop()
                 } finally {
                     scope.cancel()

@@ -5,6 +5,15 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.MemoryStore
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.TestDisk
+import dev.kpui.editor.model.lsp.FakeLanguageServer
+import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.MemoryTransport
+import dev.kpui.editor.model.lsp.asList
+import dev.kpui.editor.model.lsp.asString
+import dev.kpui.editor.model.lsp.get
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -20,6 +29,7 @@ class FileMoverTest {
     private val staleReads = ArrayList<StaleRead>()
     private var host: HeadlessWindow? = null
     private val clock = VirtualClock()
+    private val serverScope = CoroutineScope(SupervisorJob() + clock)
 
     @BeforeTest
     fun checkStaleReads() {
@@ -29,6 +39,7 @@ class FileMoverTest {
     @AfterTest
     fun reset() {
         host?.dispose()
+        serverScope.cancel()
         Kpui.staleReadCheck = null
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
@@ -49,8 +60,8 @@ class FileMoverTest {
         "$src/ui/Colors.kt" to "val red = 1\n",
     )
 
-    private fun open(theme: Theme = Theme.light(), width: Int = 1000, height: Int = 640, scale: Float = 1f): Pair<IdeView, HeadlessWindow> {
-        val bench = Workbench(fs, emptyList(), "/home/me", MemoryStore(), fs::exists)
+    private fun open(theme: Theme = Theme.light(), width: Int = 1000, height: Int = 640, scale: Float = 1f, servers: List<LanguageServerSpec> = emptyList()): Pair<IdeView, HeadlessWindow> {
+        val bench = Workbench(fs, servers, "/home/me", MemoryStore(), fs::exists)
         val window = HeadlessWindow(width, height, scale = scale, clock = clock) { Themed(theme, bench) }
         host = window
         bench.start(StartPlan(root, emptyList(), emptyList(), emptyList()))
@@ -290,6 +301,80 @@ class FileMoverTest {
         assertTrue("import app.model.User" in editor.code.document.rope.toString(), "one step to undo")
     }
 
+    // A project in TypeScript, whose server says what a file's new place means, with Main.ts open.
+    private fun openWithServer(answer: (FakeLanguageServer) -> Any?): Triple<IdeView, HeadlessWindow, FakeLanguageServer> {
+        fs.contents["$root/web/main.ts"] = MAIN
+        fs.contents["$root/web/page.ts"] = "import { user } from \"./user\";\n"
+        fs.contents["$root/web/user.ts"] = "export const user = 1;\n"
+        val (client, end) = MemoryTransport.pair()
+        val server = FakeLanguageServer(end)
+        server.start(serverScope)
+        server.answer = { method, _ -> if (method == "workspace/willRenameFiles") answer(server) else null }
+        val (ide, window) = open(servers = listOf(LanguageServerSpec("Fake", mapOf(".ts" to "typescript")) { client }))
+        ide.open("$root/web/main.ts")
+        settle(window, 20)
+        return Triple(ide, window, server)
+    }
+
+    private fun edits(vararg files: String): Any = mapOf("documentChanges" to files.map { file ->
+        mapOf("textDocument" to mapOf("uri" to "file://$root/web/$file", "version" to null), "edits" to listOf(mapOf("range" to FakeLanguageServer.range(0, 22, to = 28), "newText" to "./model/user")))
+    })
+
+    private fun moveUser(ide: IdeView, window: HeadlessWindow) {
+        ide.select("$root/web/user.ts")
+        ide.openMoveFile()
+        settle(window)
+        window.type("web/model")
+        assertTrue(window.shows("Change packages and imports to match"))
+        window.press("newFolder")
+    }
+
+    @Test
+    fun aLanguageServerSaysWhatTheImportsAreThen() {
+        val (ide, window, server) = openWithServer { edits("main.ts", "page.ts") }
+        val editor = ide.activeEditor!!
+        moveUser(ide, window)
+        followed(window, "Changed imports in 2 files")
+        val asked = server.messages.first { it["method"].asString() == "workspace/willRenameFiles" }["params"]["files"].asList()!!.single()
+        assertEquals("file://$root/web/user.ts" to "file://$root/web/model/user.ts", asked["oldUri"].asString() to asked["newUri"].asString())
+        assertEquals("export const user = 1;\n", fs.contents["$root/web/model/user.ts"])
+        assertEquals("import { user } from \"./model/user\";\n", fs.contents["$root/web/page.ts"])
+        assertEquals("import { user } from \"./model/user\";\n\nuser;\n", editor.code.document.rope.toString())
+        editor.code.document.undo()
+        assertEquals(MAIN, editor.code.document.rope.toString(), "one step to undo")
+    }
+
+    @Test
+    fun aServerThatDoesNotAnswerKeepsNoFileFromMoving() {
+        val (ide, window, server) = openWithServer { null }
+        server.unanswered += "workspace/willRenameFiles"
+        moveUser(ide, window)
+        assertTrue(window.shows("Asking what has to change…"))
+        assertTrue("$root/web/user.ts" in fs.contents)
+        repeat(12) {
+            clock.advance(1000)
+            settle(window)
+        }
+        followed(window, "Could not change every import. The language server did not answer")
+        assertTrue("$root/web/model/user.ts" in fs.contents)
+        assertEquals(MAIN, ide.activeEditor!!.code.document.rope.toString())
+    }
+
+    @Test
+    fun whatWasTypedMeanwhileIsNotGarbled() {
+        val (ide, window) = openWithServer { edits("main.ts", "page.ts") }
+        val code = ide.activeEditor!!.code
+        val document = code.document
+        fs.beforeRename = {
+            document.replaceRanges(listOf(0 until 0), listOf("// new\n"))
+            code.refresh()
+        }
+        moveUser(ide, window)
+        followed(window, "Could not change every import. main.ts: it was changed meanwhile")
+        assertEquals("// new\n$MAIN", document.rope.toString())
+        assertEquals("import { user } from \"./model/user\";\n", fs.contents["$root/web/page.ts"])
+    }
+
     @Test
     fun withoutTheTickNothingButTheFileMoves() {
         code()
@@ -374,5 +459,9 @@ class FileMoverTest {
             window.dispose()
             host = null
         }
+    }
+
+    private companion object {
+        const val MAIN = "import { user } from \"./user\";\n\nuser;\n"
     }
 }

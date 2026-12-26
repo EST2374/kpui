@@ -65,6 +65,7 @@ class FakeLanguageServer(
         "signatureHelpProvider" to mapOf("triggerCharacters" to listOf("(", ",")),
         "renameProvider" to mapOf("prepareProvider" to true),
         "documentFormattingProvider" to true,
+        "workspace" to mapOf("fileOperations" to mapOf("willRename" to mapOf("filters" to listOf(mapOf("scheme" to "file", "pattern" to mapOf("glob" to "**/*.{ts,rs}")))))),
         "codeActionProvider" to mapOf("resolveProvider" to true),
         "semanticTokensProvider" to mapOf(
             "legend" to mapOf("tokenTypes" to listOf("class", "property", "parameter", "function", "variable"), "tokenModifiers" to emptyList<String>()),
