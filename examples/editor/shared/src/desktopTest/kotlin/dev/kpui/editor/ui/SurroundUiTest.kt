@@ -155,6 +155,53 @@ class SurroundUiTest {
     }
 
     @Test
+    fun theKeysTakeTheLoopAwayAgain() {
+        val (ide, window) = open("/work/tea/Tea.kt")
+        val code = ide.activeEditor!!.code
+        val doc = code.document
+        doc.toggleBookmark(5)
+        window.click("code")
+        doc.setCaret(tea.indexOf("steep"))
+        window.key(Keys.Delete, Modifiers(control = true, shift = true))
+        settle(window, 300)
+        assertEquals(tea, doc.rope.toString())
+        assertEquals(listOf("Unwrap for (cup in cups)"), code.pickerRows())
+        window.key(Keys.Enter)
+        settle(window, 300)
+        val bare = tea.replace("    for (cup in cups) {\n        cup.fill(water)\n        cup.steep(minutes = 4)\n    }\n", "    cup.fill(water)\n    cup.steep(minutes = 4)\n")
+        assertEquals(bare, doc.rope.toString())
+        assertEquals(bare.indexOf("steep"), doc.primary.head, "the caret stays with its word")
+        assertEquals(listOf(4), doc.bookmarks)
+        doc.undo()
+        assertEquals(tea, doc.rope.toString(), "one step takes it all back")
+        doc.setCaret(tea.indexOf("serve"))
+        window.key(Keys.Delete, Modifiers(control = true, shift = true))
+        settle(window)
+        assertFalse(code.pickerOpen)
+        assertTrue(window.shows("Nothing to unwrap here"))
+        assertEquals(tea, doc.rope.toString())
+    }
+
+    @Test
+    fun theRightClickOffersItOnlyWhereThereIsSomething() {
+        val (ide, window) = open("/work/tea/Tea.kt")
+        val code = ide.activeEditor!!.code
+        for ((place, isThere) in listOf("cup.fill" to true, "serve" to false)) {
+            code.document.setCaret(tea.indexOf(place))
+            code.refresh()
+            settle(window)
+            val row = window.find { it.text?.contains(place) == true && window.boundsOf("code").contains(it.bounds.center) }.first()
+            window.window.mouseDown(row.bounds.x + row.bounds.width - 6f, row.bounds.center.y, MouseButton.Right)
+            window.window.mouseUp(row.bounds.x + row.bounds.width - 6f, row.bounds.center.y, MouseButton.Right)
+            settle(window, 300)
+            assertTrue(window.shows("Surround with…"))
+            assertEquals(isThere, window.shows("Unwrap or remove…"), place)
+            window.key(Keys.Escape)
+            settle(window, 300)
+        }
+    }
+
+    @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
         for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
@@ -167,6 +214,10 @@ class SurroundUiTest {
             code.pickRow(code.pickerRows().indexOf("try / catch"))
             settle(window, 400)
             window.screenshot(File(out, "surround-after-$name.png"))
+            code.document.setCaret(code.document.rope.toString().indexOf("cup.fill"))
+            code.showUnwrap()
+            settle(window, 400)
+            window.screenshot(File(out, "unwrap-$name.png"))
             window.dispose()
         }
         host = null

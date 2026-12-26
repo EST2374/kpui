@@ -35,6 +35,9 @@ enum class EditCommand(
     /** Ctrl+Alt+T: an `if`, a loop, a `try` and the like around the lines of the selection. */
     SurroundWith,
 
+    /** Ctrl+Shift+Delete: an `if`, a loop, a `try` and the like taken away from around the caret. */
+    Unwrap,
+
     /** Ctrl+Alt+O: the imports sorted, duplicates and (in Kotlin) unused ones taken out. */
     OptimizeImports,
 

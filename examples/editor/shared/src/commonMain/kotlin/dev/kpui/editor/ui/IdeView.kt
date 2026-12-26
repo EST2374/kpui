@@ -2761,6 +2761,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             menu("Code", mnemonic = 'c') {
                 action(EditAction(EditCommand.Generate), mnemonic = 'g')
                 action(EditAction(EditCommand.SurroundWith), mnemonic = 's')
+                action(EditAction(EditCommand.Unwrap), mnemonic = 'u')
                 action(EditAction(EditCommand.ShowActions), mnemonic = 'a')
                 action(EditAction(EditCommand.ParameterInfo), mnemonic = 'p')
                 separator()

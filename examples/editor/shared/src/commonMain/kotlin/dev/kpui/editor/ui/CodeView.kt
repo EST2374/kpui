@@ -53,6 +53,8 @@ import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
+import dev.kpui.editor.model.Unwrap
+import dev.kpui.editor.model.Unwrapping
 import dev.kpui.editor.model.Words
 import dev.kpui.editor.model.mapThrough
 import dev.kpui.editor.model.lsp.CallItem
@@ -872,6 +874,7 @@ class CodeView : View() {
             }
             EditCommand.Generate -> showGenerate()
             EditCommand.SurroundWith -> showSurroundWith()
+            EditCommand.Unwrap -> showUnwrap()
             EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
                 val (open, close) = languageAtCaret().blockComment ?: return
@@ -2821,6 +2824,7 @@ class CodeView : View() {
                 separator()
                 if (generates()) edits(EditCommand.Generate, mnemonic = 'g')
                 if (SurroundWith.of(tokenizer).isNotEmpty()) edits(EditCommand.SurroundWith, mnemonic = 's')
+                if (unwrappings().isNotEmpty()) edits(EditCommand.Unwrap, mnemonic = 'w')
                 edits(EditCommand.Reformat, mnemonic = 'f')
                 if (tokenizer.lineComment != null || tokenizer.blockComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
             }
@@ -2860,6 +2864,30 @@ class CodeView : View() {
             val made = SurroundWith.surround(currentHighlighter(), lines, around[picked.first()], doc.indentUnit)
             doc.replaceRanges(made.edits.map { it.start until it.end }, made.edits.map { it.text })
             visit(made.stops, made.caret)
+        }
+    }
+
+    // What can be taken away around the caret.
+    private fun unwrappings(): List<Unwrapping> =
+        if (Unwrap.knows(tokenizer)) Unwrap.at(currentHighlighter(), document.primary.head) else emptyList()
+
+    /**
+     * Opens the list of the blocks around the caret that can be taken away, as Ctrl+Shift+Delete
+     * does in IntelliJ, the innermost first: "Unwrap" leaves what is in one, "Remove" does not.
+     */
+    fun showUnwrap() {
+        if (readOnly) return
+        hideHover()
+        closeCompletion()
+        val doc = document
+        val ways = unwrappings()
+        if (ways.isEmpty()) {
+            note(if (Unwrap.knows(tokenizer)) "Nothing to unwrap here" else "Unwrap knows Kotlin, Java, C#, C, C++, JavaScript and TypeScript", doc.primary.head)
+            return
+        }
+        picker = Picker(spotAt(doc.primary.head), "Unwrap or remove", ways.map { it.name }, null, 0) { picked ->
+            val edits = ways[picked.first()].edits
+            doc.replaceRanges(edits.map { it.start until it.end }, edits.map { it.text })
         }
     }
 
@@ -3829,7 +3857,8 @@ class CodeView : View() {
                 if (word) doc.deleteWordLeft() else doc.backspace()
                 completion?.let { completion = filtered(it) }
             }
-            event.key == Keys.Delete && editable -> if (word) doc.deleteWordRight() else doc.deleteForward()
+            // With Shift too it is Unwrap, a command of the window.
+            event.key == Keys.Delete && editable && !(word && m.shift) -> if (word) doc.deleteWordRight() else doc.deleteForward()
             event.key == Keys.Enter && editable && (shift && !word && !m.alt || word && !shift) -> {
                 edit(
                     when {
