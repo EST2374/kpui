@@ -1808,12 +1808,14 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   which covers the world, has given no forecast since 2026 and is for personal and educational
   use. GeoSphere's points lie askew on the map, so `RadarMap` brings them onto a grid of its own
   and draws outlines of six strengths (marching squares), which stay sharp at every zoom. The
-  map is the maps app's (`VectorTiles`, the same tiles on the disk). An answer is some two
-  megabytes before packing, so it is fetched when the page opens and again after ten minutes,
-  not with the forecasts, and asks for a box rounded to a twentieth of a degree, not for where
-  the phone is. `RadarTest`, screenshots `weather-radar` and `weather-radar-dark`. Left: a look
-  at a real answer on a phone in the rain, and a source for the rest of Europe (Germany's DWD
-  has open radar data).
+  map is the maps app's (`VectorTiles`, the same tiles on the disk). An answer is two and a
+  half megabytes, which the service does not pack, so it is fetched when the page opens and
+  again after ten minutes, not with the forecasts, and asks for a box rounded to a twentieth of
+  a degree, not for where the phone is. `RadarTest`, screenshots `weather-radar` and
+  `weather-radar-dark`. Real answers for five towns (2026-12-26, each in under two seconds, and
+  the service lets a web page ask) are read and drawn as the made-up ones are; drizzle looked
+  like a lake on the light map, so the rain has a thin edge. Left: a look on a phone in the
+  rain, and a source for the rest of Europe (Germany's DWD has open radar data).
   **Warnings** (2026-12-20): Open-Meteo has none, so they come from
   [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
   account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by

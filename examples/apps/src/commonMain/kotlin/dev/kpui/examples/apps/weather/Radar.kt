@@ -247,7 +247,8 @@ class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarSe
 
         // How far the map reaches from the place, in degrees: some 60 km
         // to the north and the south and 40 to the sides, as a phone is taller than it is wide.
-        // The answer has a point for each square kilometre: two megabytes as it is, before packing.
+        // The answer has a point for each square kilometre: two and a half megabytes, which
+        // the service does not pack.
         private const val REACH_LATITUDE = 0.55
         private const val REACH_LONGITUDE = 0.55
 

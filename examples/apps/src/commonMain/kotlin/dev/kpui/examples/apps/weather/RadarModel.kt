@@ -23,7 +23,7 @@ import java.util.Locale
  * The rain radar of the weather app: the [rain] around a place, the moment of it that is shown
  * ([step]), and where on the map one looks ([camera]).
  *
- * An answer of the service is a megabyte or two, so the radar is fetched when its page opens
+ * An answer of the service is two and a half megabytes, so the radar is fetched when its page opens
  * ([open]) and not with the forecasts, and again only when it is older than [STALE_MILLIS].
  */
 class RadarModel(

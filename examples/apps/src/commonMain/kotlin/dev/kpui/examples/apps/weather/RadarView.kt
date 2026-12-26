@@ -25,6 +25,9 @@ private val bandColors = listOf(rgb(0xA6D3F2), rgb(0x68B0E8), rgb(0x3585D6), rgb
 
 /** How strongly the rain covers the map: streets and names stay readable through it. */
 private const val COVER = 0.7f
+// The line around all rain: how wide, and in which band's colour.
+private const val EDGE = 1.5f
+private const val EDGE_BAND = 2
 
 /**
  * The radar's page under its top bar: the map with the rain at one moment, and below it (beside it in
@@ -125,6 +128,8 @@ internal class RadarView(
             absolute(); left(left.px); top(top.px); size(w.px, h.px); overflowHidden(); opacity(COVER)
             canvas({ size(w.px, h.px) }) {
                 for (band in paths.indices) path(paths[band], fill = bandColors[band])
+                // Without an edge the lightest rain looks like one of the map's lakes.
+                if (paths.isNotEmpty()) path(paths[0], stroke = bandColors[EDGE_BAND], strokeWidth = EDGE)
             }
         }
         // Past the radar's map the ground is dimmed: no rain there means nobody knows.
