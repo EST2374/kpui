@@ -72,6 +72,10 @@ apply(from = rootProject.file("gradle/web-fonts.gradle.kts"))
 
 kotlin.sourceSets.named("wasmJsMain") { resources.srcDir(tasks.named("collectFonts")) }
 
+// What reads and draws the PDF reader's documents (gradle/pdfjs.gradle.kts), in `pdfjs/` beside the page's script.
+apply(from = rootProject.file("gradle/pdfjs.gradle.kts"))
+kotlin.sourceSets.named("wasmJsMain") { resources.srcDir(tasks.named("pdfJsFiles")) }
+
 // The page's service worker and how the page speaks to it, which it shares with the editor (examples/editor/web).
 kotlin.sourceSets.named("wasmJsMain") {
     kotlin.srcDir(rootProject.file("examples/web-offline/kotlin"))

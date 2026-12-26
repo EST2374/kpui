@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.pdf
 
 import dev.kpui.Entity
 import dev.kpui.Nav
+import dev.kpui.PickedFile
 import dev.kpui.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -27,8 +28,9 @@ sealed interface PdfStatus {
 
 /**
  * The PDF reader of APPS-ROADMAP.md (W7): a document from [PdfSource] (a file another app
- * sent, or one chosen with [picker]), the page shown, a jump to a page by its number, and a
- * search through the text where the platform can read it.
+ * sent, one chosen with [picker], or a file dropped onto the reader where the platform reads
+ * such files), the page shown, a jump to a page by its number, and a search through the text
+ * where the platform can read it.
  *
  * The page a document was left at is kept in [settings] (U2) under the document's
  * [PdfDocument.id], so it opens there the next time.
@@ -39,6 +41,8 @@ class PdfModel(
     private val picker: PdfPicker? = null,
     /** Opens an address a link of a document leads to: the browser, the mail app. */
     private val openAddress: ((String) -> Unit)? = null,
+    /** Makes a document of a file that was dropped onto the reader; `null` where files are not dropped. */
+    private val fromFile: ((PickedFile) -> PdfSource)? = null,
 ) : Entity() {
     val nav = Nav(PdfScreen.Reader)
 
@@ -107,6 +111,14 @@ class PdfModel(
         this.source = source
         status = PdfStatus.Opening
         load(null)
+    }
+
+    /** Whether a file dropped onto the reader is opened ([openFile]). */
+    val takesFiles: Boolean get() = fromFile != null
+
+    /** Shows the document in [file], which was dropped onto the reader. */
+    fun openFile(file: PickedFile) {
+        fromFile?.let { open(it(file)) }
     }
 
     /** Lets the user choose a document. */

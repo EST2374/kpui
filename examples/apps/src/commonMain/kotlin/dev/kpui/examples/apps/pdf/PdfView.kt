@@ -46,8 +46,11 @@ internal fun fitted(page: PdfPage, width: Float, height: Float): Rect {
  * The PDF reader (APPS-ROADMAP.md, W7): the pages side by side in a pager, each one zoomed
  * with two fingers or a double tap, a bar that says where one is and jumps to a page, all
  * pages small to choose from, and a search that marks what it found on the pages.
+ *
+ * With [onClose] the reader shows inside another app, which opened a document of its own in it:
+ * its bar begins with the way back there.
  */
-class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
+class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val onClose: (() -> Unit)? = null) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("PDF reader")
 
@@ -81,6 +84,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        // A file's first PDF, or what else was dropped, which then says that it is none.
+        if (model.takesFiles) onFileDrop { event ->
+            (event.files.firstOrNull { it.name.endsWith(".pdf", ignoreCase = true) } ?: event.files.firstOrNull())?.let(model::openFile)
+        }
         navHost(model.nav, back = model::back) { screen ->
             when (screen) {
                 PdfScreen.Reader -> reader()
@@ -126,7 +133,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
 
     private fun Div.topBar(document: PdfDocument?) = div {
         val palette = theme.palette
-        row(); itemsCenter(); h(56.px); pl(20.px); pr(8.px); gap(2.px); flexNone()
+        row(); itemsCenter(); h(56.px); pl(if (onClose == null) 20.px else 8.px); pr(8.px); gap(2.px); flexNone()
+        if (onClose != null) barButton("close", AppIcons.Back, "Back") { onClose() }
         text(document?.name ?: "PDF reader") { flex1(); size(if (document == null) 22.px else 16.px); weight(FontWeight.Medium); ellipsis() }
         if (document != null) {
             barButton("search", AppIcons.Search, "Search") { if (model.searching) model.closeSearch() else model.openSearch() }

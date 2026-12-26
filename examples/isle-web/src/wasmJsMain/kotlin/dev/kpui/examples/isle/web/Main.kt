@@ -62,7 +62,7 @@ fun main() {
             takeKeyboard()
             showMessage(null)
             exposeForTests(window.renderer.name.lowercase())
-            keepForOffline(base, viewerSamples)
+            keepForOffline(base, viewerSamples + WebPdfs.needed)
             if (shown.name != backupApp.entry.name) startAgainAfterBackups()
         } catch (e: Throwable) {
             showMessage("${shown.name} could not start: ${e.message}")

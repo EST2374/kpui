@@ -363,6 +363,60 @@ class PdfTest {
         assertTrue(second.closed)
     }
 
+    @Test
+    fun aDroppedFileOpensWhereThePlatformReadsFiles() {
+        val read = ArrayList<String>()
+        val model = PdfModel(null, SettingsStore.inMemory(), fromFile = { file ->
+            read += file.name
+            PdfSource { if (file.name.endsWith(".pdf", ignoreCase = true)) PdfOpening.Opened(SamplePdf(file.name, pageCount = 2)) else PdfOpening.Failed("It is not a PDF.") }
+        })
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { PdfView(model, pdfThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.settle()
+        fun file(name: String) = PickedFile(name, 3) { ByteArray(3) }
+        // Of several the document is meant, wherever it is among them.
+        assertTrue(window.window.dropFiles(195f, 400f, emptyList(), files = listOf(file("note.txt"), file("Ticket.PDF"), file("other.pdf"))))
+        window.settle()
+        assertEquals(listOf("Ticket.PDF"), read)
+        assertTrue(window.shows("Ticket.PDF"))
+        assertTrue(window.shows("1 / 2"))
+        // What is none says so itself, in place of a drop that does nothing.
+        assertTrue(window.window.dropFiles(195f, 400f, emptyList(), files = listOf(file("note.txt"))))
+        window.settle()
+        assertTrue(window.shows("It is not a PDF."))
+
+        // A reader that is not given files leaves them to whatever is around it.
+        val other = open()
+        assertFalse(other.model.takesFiles)
+        assertFalse(other.window.window.dropFiles(195f, 400f, emptyList(), files = listOf(file("Ticket.pdf"))))
+        window.dispose()
+    }
+
+    @Test
+    fun insideAnotherAppItsBarLeadsBackThere() {
+        var closed = 0
+        val model = PdfModel(PdfSource { PdfOpening.Opened(SamplePdf()) }, SettingsStore.inMemory())
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { PdfView(model, pdfThemes(ThemeMode.Light), onClose = { closed++ }) }
+        host = window
+        model.start()
+        window.settle()
+        assertTrue(window.shows("kpui handbook.pdf"))
+        window.click("close")
+        assertEquals(1, closed)
+        // Its own pages keep their own way back.
+        model.openPages()
+        window.slide()
+        window.click("pages-back")
+        window.slide()
+        assertEquals(PdfScreen.Reader, model.nav.top)
+        assertEquals(1, closed)
+
+        val alone = open()
+        assertTrue(runCatching { alone.window.boundsOf("close") }.isFailure, "by itself the reader has nowhere to go back to")
+        window.dispose()
+    }
+
     // Lets the pictures asked for load: the loader works off the UI thread.
     private fun HeadlessWindow.loaded() {
         awaitUntil {
