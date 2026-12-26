@@ -1950,13 +1950,16 @@ class KeyboardModel(
             val split = if (known || open) null else list.split(typed, neighbours, LoneWords.of(spoken.language), landings)
             // Two words that are likelier than any one: offered, where a space may not make them.
             val two = split != null && (correction == null || split.score < correction.score)
-            val best = better ?: if (two) split.words.takeIf { split.sure } else correction?.word
+            // Or a German compound the list lacks, with a slip in one of its words.
+            val joined = if (known || open || correction != null || split?.sure == true || spoken.language != KeyboardLanguage.German) null else list.compound(typed, neighbours, landings)
+            val best = better ?: (if (two) split.words.takeIf { split.sure } else correction?.word) ?: joined?.takeIf { it.sure }?.word
             // A word that stood there before is changed only by who picks another.
             if (best != null && autoCorrect && !untouched) offer(best, corrects = true)
             if (best != null || !known || own != null) offer(typed, isTyped = true)
             if (best != null) offer(best)
             if (own != null) offer(own.meant)
             if (split != null && best == null) likely += split.words to split.score
+            if (joined != null && best == null) likely += joined.word to joined.score
             if (!known) corrections.mapTo(likely) { it.word to it.score }
             // A word that is one, but may be another's slip, is offered that one.
             if (known && best == null && !open) list.nearest(typed, corrections)?.let {

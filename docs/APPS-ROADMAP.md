@@ -3011,6 +3011,15 @@ among what replaces Samsung's apps; this builds it.
   The other keys step back meanwhile, each word ticks, and the finger may leave the key's row. A thumb that rolls, one on its
   way up to the letters and one that rests on the key while another types take no word (`KeyboardModel.wiping`,
   `WipeWordsTest`). What was taken is kept nowhere once the finger lifts. No switch: held still, the backspace does what it did.
+- **Slips in words put together** (2026-12-26, sprint 8). German writes words together, and the list has the fewest of them:
+  of 476 compounds from messages it lacks 221. A slip in one stayed ("Hausaufgabenhfet"), and a few that were right were
+  taken for the nearest word of the list ("Teetasse" became "Terrasse", "Postkasten" became "Postkarten"). A word now stays where
+  it reads as two or three words of the list, with what joins them and without the ending a word loses before the next
+  ("Wollmütze"; `WordList.isJoined`). Where one part is a word and the other is one with a slip, the whole is put right
+  (`WordList.compound`): by a space where two letters are swapped or the finger was nearer the key beside than the middle of
+  its own, and no second word is as near; offered in the strip otherwise ("Schneehode": "Hose" or "Hofe"). Only where German is
+  written. Simulated messages full of such words, typed by scattering thumbs: 102 wrong words of 1,528 where there were 168,
+  none where every key was hit, and none more in everyday German, English and mixed messages (`CompoundSlipsTest`).
 
 ### W11 · Log viewer and database client
 

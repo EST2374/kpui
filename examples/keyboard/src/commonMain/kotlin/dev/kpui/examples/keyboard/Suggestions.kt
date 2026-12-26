@@ -438,7 +438,7 @@ class WordList private constructor(
      * word that reads like one is changed only where the finger was all but on another key: one
      * the list has, but hardly ever sees ("ind" for "und"), one that differs from the
      * correction in its ending alone ("tierischem" is not "tierischen"), and one made of two
-     * others ("Schneeregen"). A usual word is changed only into one of the hundred that are in every
+     * or three others ([isJoined]: "Schneeregen", "Teetasse", which is no "Terrasse"). A usual word is changed only into one of the hundred that are in every
      * other sentence, where the finger was all but on another key ("det" for "der", "yo" for "to"),
      * and never one that is common itself ("mir" for "mit").
      *
@@ -451,7 +451,7 @@ class WordList private constructor(
         // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
         // "Heu" for "hsu", is no likelier than the frequent one two slips away).
         val candidates = if (typed.length <= 3) corrections.take(1) else corrections
-        val compound = own < 0 && isCompound(typed)
+        val compound = own < 0 && isJoined(typed.lowercase())
         return candidates.firstOrNull {
             val most = when {
                 own >= USUAL -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - FAR_MORE_USUAL) * PER_FREQUENCY, USUAL_MOST)
@@ -509,18 +509,80 @@ class WordList private constructor(
         return best
     }
 
-    private fun isAbbreviation(index: Int): Boolean = spelling[index] == ODD && odd.getValue(index).none { it.isLowerCase() }
-
-    /** Whether [word] is two words of the list written as one, as German makes its nouns. */
-    private fun isCompound(word: String): Boolean {
-        val small = word.lowercase()
-        for (cut in PART..small.length - PART) {
-            if (frequency(small.substring(cut)) < PART_FREQUENCY) continue
+    /**
+     * The compound [typed] was meant as, where the list has neither it nor a word near it: two
+     * words written as one, as German makes its nouns, one of them as the list has it and the
+     * other with a slip in it ("Hausaufgabenhfet"). `null` where [typed] reads as words put
+     * together as it stands ([isJoined]): the list lacks far more compounds than it has, and
+     * one that is right must stay.
+     *
+     * It is [Compound.sure], and a space writes it, where two letters are swapped or the finger
+     * was nearer the key beside than its own key's middle, and no other word is as near the
+     * part: which of two words was put together nothing tells. A letter more or less is how the
+     * forms of one word differ, and never a slip here.
+     */
+    fun compound(typed: String, keys: KeyNeighbours, landings: List<Landing?> = emptyList()): Compound? {
+        val small = typed.lowercase()
+        if (small.length < 2 * PART - 1 || small.any { !it.isLetter() } || frequency(small) >= 0 || isJoined(small)) return null
+        val landed = landings.takeIf { it.size == small.length }
+        var best: Compound? = null
+        // [wrong] is the part with the slip, from [from] on; [first] and [second] are the two as they were typed.
+        fun consider(first: String, second: String, wrong: String, from: Int) {
+            if (wrong.length < PART - 1 || frequency(wrong) >= 0) return
+            val near = corrections(wrong, keys, PART_TRIED, landed?.subList(from, from + wrong.length) ?: emptyList())
+                .filter { it.word.length >= PART && it.frequency >= PART_USUAL && it.word.any { c -> c.isLowerCase() } }
+            val slip = near.firstOrNull() ?: return
+            val alone = near.none { !it.word.equals(slip.word, ignoreCase = true) && it.score < slip.score + PART_AHEAD }
+            if (slip.cost > if (alone) PART_ALONE else PART_SLIP) return
+            val meant = slip.word.lowercase()
+            val joined = if (from == 0) meant + first.substring(wrong.length) + second else first + meant
+            if (onlyEnding(wrong, meant) || onlyEnding(small, joined)) return
+            val sure = alone && (slip.cost <= PART_SURE || swapped(wrong, meant))
+            val word = when {
+                frequency(joined) >= 0 -> spelled(joined)
+                capitalFor(if (from == 0) second else meant) != null -> joined.replaceFirstChar { it.uppercaseChar() }
+                else -> joined
+            }
+            val found = Compound(word, slip.cost, slip.frequency, sure)
+            if (best.let { it == null || !it.sure && sure || it.sure == sure && found.score < it.score }) best = found
+        }
+        for (cut in PART - 1..small.length - (PART - 1)) {
             val first = small.substring(0, cut)
-            if (JOINTS.any { first.endsWith(it) && first.length - it.length >= PART && frequency(first.dropLast(it.length)) >= PART_FREQUENCY }) return true
+            val second = small.substring(cut)
+            // The slip is in the first word, before what joins the two.
+            if (second.length >= PART && (isPart(small, cut, small.length) || isJoined(second))) {
+                for (joint in JOINTS) if (first.endsWith(joint)) consider(first, second, first.dropLast(joint.length), 0)
+            }
+            if (cut >= PART && (begins(small, 0, cut) || isJoined(first))) consider(first, second, second, cut)
+        }
+        return best
+    }
+
+    /**
+     * Whether [small] reads as words of the list one after the other: two or three, with what
+     * may join them between ("Geburtstagskuchen"), and all but the last also without the ending
+     * the word has by itself ("Wollmütze", "Wohnzimmer", "Geschichtsbuch"). A word of three
+     * letters counts where it is a usual one ("Teetasse"): the list has many that are none.
+     */
+    internal fun isJoined(small: String, from: Int = 0, before: Int = 0): Boolean {
+        for (end in from + SHORT_PART..small.length) {
+            if (end == small.length) return before > 0 && isPart(small, from, end)
+            if (before == MOST_PARTS - 1 || small.length - end < SHORT_PART) continue
+            if (begins(small, from, end) && isJoined(small, end, before + 1)) return true
         }
         return false
     }
+
+    /** Whether [small] from [from] to [to] is a word as it stands before another: as it is, with what joins the two, or without its ending. */
+    private fun begins(small: String, from: Int, to: Int): Boolean = JOINTS.any { joint ->
+        val stem = to - joint.length
+        stem - from >= SHORT_PART && small.startsWith(joint, stem) &&
+            (isPart(small, from, stem) || stem - from >= PART && DROPPED.any { frequency(small.substring(from, stem) + it) >= 1 })
+    }
+
+    private fun isPart(small: String, from: Int, to: Int): Boolean = frequency(small.substring(from, to)) >= if (to - from < PART) SHORT_FREQUENCY else 1
+
+    private fun isAbbreviation(index: Int): Boolean = spelling[index] == ODD && odd.getValue(index).none { it.isLowerCase() }
 
     private class Packed(val letters: CharArray, val starts: IntArray, val frequencies: ByteArray, val spelling: ByteArray, val odd: Map<Int, String>)
 
@@ -714,10 +776,37 @@ class WordList private constructor(
         // How frequent the few hundred words are that make up half of all that is written.
         private const val EVERYWHERE = 140
 
-        // The parts of a compound: how long and how usual, and what may stand between them.
+        // The parts of a compound: how long, how usual those of two words typed without their
+        // space, and what may stand between them.
         private const val PART = 4
         private const val PART_FREQUENCY = 90
         private val JOINTS = listOf("", "s", "n", "en", "es", "er")
+
+        // A compound that is kept as it was typed: how short its words may be and how usual
+        // those are, how many there are, and the endings a word loses before the next.
+        private const val SHORT_PART = 3
+        private const val SHORT_FREQUENCY = 90
+        private const val MOST_PARTS = 3
+        private val DROPPED = listOf("e", "en", "n")
+
+        // One with a slip in a part: how usual the word meant is, how many words near the part
+        // are looked at, how far behind the next of them must be in [Correction.score] for it
+        // to be the only one ("Winter" before the name "Wolter", but not "Hose" before "Hofe"),
+        // and the most a slip costs: for a space to put it right (less than a key hit in its
+        // middle comes to for the one beside it), with a word like it and without.
+        private const val PART_USUAL = 60
+        private const val PART_TRIED = 6
+        private const val PART_AHEAD = 40f
+        private const val PART_SURE = 0.5f
+        private const val PART_SLIP = 0.6f
+        private const val PART_ALONE = 0.8f
+
+        /** Whether [typed] is [meant] with two letters next to each other the wrong way round. */
+        private fun swapped(typed: String, meant: String): Boolean {
+            if (typed.length != meant.length) return false
+            val at = typed.indices.firstOrNull { typed[it] != meant[it] } ?: return false
+            return at + 1 < typed.length && typed[at] == meant[at + 1] && typed[at + 1] == meant[at] && typed.regionMatches(at + 2, meant, at + 2, typed.length - at - 2)
+        }
 
         // What two words cost that lack the space between them, how likely the bar must have
         // been meant for a letter above it to be taken for one, and how usual the other word
@@ -781,6 +870,12 @@ data class Correction(val word: String, val cost: Float, val frequency: Int) {
      * meant, whatever frequent word a neighbouring key would make of it ("in").
      */
     val score: Float get() = cost * WordList.COST - frequency - if (cost <= KeyNeighbours.MARK_ONLY) 100f else 0f
+}
+
+/** A compound of two words, one typed with a slip that costs [cost]; the word it was meant as is as usual as [frequency]. */
+data class Compound(val word: String, val cost: Float, val frequency: Int, val sure: Boolean) {
+    /** Lower is better, as [Correction.score]. */
+    val score: Float get() = cost * WordList.COST - frequency
 }
 
 /** Two words typed as one, [cost] apart from what was typed, the rarer of them as usual as [frequency]. */
