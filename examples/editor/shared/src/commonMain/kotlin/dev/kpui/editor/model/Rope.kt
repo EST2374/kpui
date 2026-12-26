@@ -166,6 +166,9 @@ class Rope private constructor(private val root: Node) {
 
     override fun toString(): String = substring(0, length)
 
+    /** Hands the text to [take], piece by piece. */
+    internal fun forEachPiece(take: (String) -> Unit) = root.forEachPiece(take)
+
     override fun equals(other: Any?): Boolean =
         other is Rope && other.length == length && other.toString() == toString()
 
@@ -180,6 +183,13 @@ class Rope private constructor(private val root: Node) {
 
         /** A rope of [text], balanced. */
         fun of(text: CharSequence): Rope = Rope(build(text))
+
+        /** A rope of [pieces], each of at most [CHUNK] characters and with no half of one at its ends. */
+        internal fun ofPieces(pieces: List<String>): Rope =
+            if (pieces.isEmpty()) Empty else Rope(balanced(pieces.map { Leaf(it) }, 0, pieces.size))
+
+        /** The texts of [ropes], one after the other. */
+        internal fun joined(ropes: List<Rope>): Rope = Rope(ropes.fold(Empty.root) { all, next -> join(all, next.root) })
     }
 }
 
@@ -220,6 +230,16 @@ private fun balanced(nodes: List<Node>, from: Int, to: Int): Node {
     if (to - from == 1) return nodes[from]
     val middle = (from + to) ushr 1
     return Branch(balanced(nodes, from, middle), balanced(nodes, middle, to))
+}
+
+private fun Node.forEachPiece(take: (String) -> Unit) {
+    when (this) {
+        is Leaf -> take(text)
+        is Branch -> {
+            left.forEachPiece(take)
+            right.forEachPiece(take)
+        }
+    }
 }
 
 private fun appendRange(node: Node, start: Int, end: Int, out: StringBuilder) {

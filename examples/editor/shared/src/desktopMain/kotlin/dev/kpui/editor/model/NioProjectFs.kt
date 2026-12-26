@@ -5,6 +5,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.UncheckedIOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.AccessDeniedException
 import java.nio.file.ClosedWatchServiceException
 import java.nio.file.FileAlreadyExistsException
@@ -39,6 +41,20 @@ object NioProjectFs : ProjectFs {
     }
 
     override suspend fun read(path: String): String = withContext(Dispatchers.IO) { saying("Cannot read", path) { Path.of(path).readText() } }
+
+    override suspend fun readRope(path: String): FileText = withContext(Dispatchers.IO) {
+        saying("Cannot read", path) {
+            FileChannel.open(Path.of(path)).use { file ->
+                val size = file.size()
+                if (size < FileText.LARGE) return@use null
+                FileText.readInParts(size) { at, bytes, count ->
+                    val into = ByteBuffer.wrap(bytes, 0, count)
+                    while (into.hasRemaining()) if (file.read(into, at + into.position()) < 0) break
+                    into.position()
+                }
+            }
+        }
+    } ?: FileText(read(path))
 
     override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
         saying("Cannot read", path) { Files.newInputStream(Path.of(path)).use { it.readIfText() } }

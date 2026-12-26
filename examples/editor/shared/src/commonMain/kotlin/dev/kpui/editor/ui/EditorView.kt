@@ -347,7 +347,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     // number keeps an older one that comes late from undoing a newer one. Both belong to
     // whoever holds the lock.
     private val writing = Mutex()
-    private var onDisk: FileMark? = null
+    // The mark is worked out when it is first asked for, which a large file that is only read never is.
+    private var onDisk: Lazy<FileMark>? = null
     private var written = 0
     private var saves = 0
 
@@ -654,10 +655,10 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 // Building the rope of a large file takes milliseconds too: off the UI thread.
                 val (rope, style) = withContext(Dispatchers.Default) {
                     val style = async { EditorConfig.styleOf(files, path) }
-                    val text = files.read(path)
-                    writing.withLock { onDisk = FileMark.of(text) }
-                    damaged = '\uFFFD' in text
-                    Rope.of(text) to style.await()
+                    val text = files.readRope(path)
+                    writing.withLock { onDisk = lazy { FileMark.of(text.rope) } }
+                    damaged = text.isDamaged
+                    text.rope to style.await()
                 }
                 show(name, rope, path, style = style)
             } catch (cancelled: CancellationException) {
@@ -746,12 +747,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                     if (!asked) {
                         if (damaged) throw IllegalStateException("the file is not UTF-8, and characters would be lost. Ctrl+S saves it all the same")
                         // Reading it also fails where it was deleted: it does not come back unasked.
-                        if (onDisk != FileMark.of(files.read(target))) throw ChangedOnDisk()
+                        if (onDisk?.value != FileMark.of(files.read(target))) throw ChangedOnDisk()
                     }
                     // What another program wrote is asked for only where that is known.
                     if (asked && changedOnDisk) files.history?.keep(target, StateEnd.Replaced, next = text) { files.readIfText(target) }
                     files.write(target, text)
-                    onDisk = FileMark.of(text)
+                    onDisk = lazyOf(FileMark.of(text))
                     written = number
                 }
             }
@@ -860,7 +861,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val found = withContext(Dispatchers.Default) {
             var text = readOrNull(files, path) ?: return@withContext null
             // As after every save of its own, of which the disk's watcher tells too.
-            if (FileMark.of(text) == onDisk) return@withContext Found(FileMark.of(text), null, false)
+            if (FileMark.of(text) == onDisk?.value) return@withContext Found(FileMark.of(text), null, false)
             val here = rope.toString()
             // Many programs empty a file and then fill it: the first part of what was there is
             // more likely half a file than a change.
@@ -870,12 +871,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             }
             val mark = FileMark.of(text)
             // Typed and taken back, or typed there and here alike, is no change to ask about.
-            val asks = modified && text != here && FileMark.of(here) != onDisk
+            val asks = modified && text != here && FileMark.of(here) != onDisk?.value
             val edits = if (asks) null else lineEdits(here, text)
             Found(mark, edits, '\uFFFD' in text)
         } ?: return@withLock true
         if (filePath != path || loading) return@withLock true
-        if (found.mark == onDisk) {
+        if (found.mark == onDisk?.value) {
             // The other program took its change back.
             if (changedOnDisk) {
                 changedOnDisk = false
@@ -893,7 +894,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
         code.takeOver(found.edits)
         files.history?.keep(path, StateEnd.Replaced) { rope.toString() }
-        onDisk = found.mark
+        onDisk = lazyOf(found.mark)
         // A save that waits for the lock has the old text.
         written = ++saves
         damaged = found.damaged

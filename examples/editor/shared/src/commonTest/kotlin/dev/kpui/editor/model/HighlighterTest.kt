@@ -32,6 +32,13 @@ class HighlighterTest {
     }
 
     @Test
+    fun textWithoutALanguageReadsOnlyTheLineAskedFor() {
+        val lines = Highlighter(Rope.of("a b\n".repeat(1000)), PlainTokenizer)
+        assertEquals("a b", lines.tokens(900, Tokens()))
+        assertEquals(1, lines.knownLines)
+    }
+
+    @Test
     fun readingLineByLineTokenizesEachLineOnce() {
         var read = 0
         val counting = object : Tokenizer by KotlinTokenizer {

@@ -17,6 +17,12 @@ interface ProjectFs {
     suspend fun read(path: String): String
 
     /**
+     * The whole text of the file at [path] for an editor, which keeps it as a rope. An
+     * implementation that can read a large file in several places at the same time does.
+     */
+    suspend fun readRope(path: String): FileText = FileText(read(path))
+
+    /**
      * The text of the file at [path], or `null` when it looks like none ([BINARY_START]): what a
      * search in every file of a project reads. An implementation that can tell from the file's
      * start leaves the rest of a picture unread.

@@ -8,6 +8,9 @@ interface Tokenizer {
     /** Tokenizes [line], which starts in [state], into [out]; returns the state it ends in. */
     fun tokenize(line: CharSequence, state: Int, out: Tokens): Int
 
+    /** Whether a line hands nothing on to the next, so that each one starts in state 0 and the lines before it need not be read. */
+    val readsLinesAlone: Boolean get() = false
+
     /** The language's keywords, which completion without a server proposes as well. */
     val keywords: Set<String> get() = emptySet()
 
@@ -119,6 +122,8 @@ object PlainTokenizer : Tokenizer {
         return 0
     }
 
+    override val readsLinesAlone: Boolean get() = true
+
     override val isIndentedByBrackets: Boolean get() = false
 
     override val completes: Boolean get() = false
@@ -148,6 +153,7 @@ class Highlighter(rope: Rope, private val tokenizer: Tokenizer) {
     /** The state line [line] starts in. */
     fun stateAt(line: Int): Int {
         require(line in 0 until rope.lineCount) { "Line $line outside 0..<${rope.lineCount}" }
+        if (tokenizer.readsLinesAlone) return 0
         while (known <= line) {
             val previous = known - 1
             startNext(tokenizer.tokenize(rope.line(previous), starts[previous], scratch))

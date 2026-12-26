@@ -52,4 +52,19 @@ class TextScanTest {
         assertEquals(100_000, SearchQuery("count", wholeWord = true).findAll(text, Int.MAX_VALUE).size)
         assertEquals(100_000, SearchQuery("cou\\w+", wholeWord = true, regex = true).findAll(text, 100_000).size)
     }
+
+    @Test
+    fun aLongTextReadInPiecesHasTheSameMatches() {
+        val border = 1 shl 18
+        // One match ends at the border of the first two pieces, one lies over it, one starts at it; and words that only look whole there.
+        for (shift in -4..1) {
+            val text = "x".repeat(border + shift - 1) + " word words word" + "-".repeat(border) + "wordword aword word"
+            val rope = Rope.of(text)
+            for (whole in listOf(false, true)) for (wanted in listOf("word", "WORD", "s w", "dw")) {
+                val query = SearchQuery(wanted, wholeWord = whole)
+                assertEquals(query.findAll(text, 100), query.findAll(rope, 100), "$wanted at $shift, whole words: $whole")
+                assertEquals(query.findAll(text, 2), query.findAll(rope, 2))
+            }
+        }
+    }
 }

@@ -72,6 +72,7 @@ import platform.posix.lstat
 import platform.posix.mkdir
 import platform.posix.opendir
 import platform.posix.pipe
+import platform.posix.pread
 import platform.posix.readdir
 import platform.posix.rewind
 import platform.posix.rmdir
@@ -113,6 +114,29 @@ object PosixProjectFs : ProjectFs {
     }
 
     override suspend fun read(path: String): String = withContext(Dispatchers.IO) { bytesOf(path, Int.MAX_VALUE) { bytes, size -> bytes.decodeToString(0, size) } }
+
+    override suspend fun readRope(path: String): FileText = withContext(Dispatchers.IO) {
+        val fd = platform.posix.open(path, O_RDONLY or O_CLOEXEC)
+        if (fd < 0) fail("Cannot read", path)
+        try {
+            val size = memScoped {
+                val info = alloc<stat>()
+                if (fstat(fd, info.ptr) == 0) info.st_size else 0L
+            }
+            if (size < FileText.LARGE) null else FileText.readInParts(size) { at, bytes, count ->
+                var done = 0
+                while (done < count) {
+                    val read = bytes.usePinned { pread(fd, it.addressOf(done), (count - done).convert(), at + done) }
+                    if (read < 0L && errno == EINTR) continue
+                    if (read <= 0L) break
+                    done += read.toInt()
+                }
+                done
+            }
+        } finally {
+            close(fd)
+        }
+    } ?: FileText(read(path))
 
     override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
         bytesOf(path, Int.MAX_VALUE, textOnly = true) { bytes, size -> if (looksBinary(bytes, size)) null else bytes.decodeToString(0, size) }

@@ -71,6 +71,35 @@ data class SearchQuery(
     }
 
     /**
+     * Every match in [rope], at most [limit], as ranges of offsets. A text is looked for piece by
+     * piece, so that a long file is not copied into one string first and one with many matches is
+     * read only as far as [limit] goes; a regular expression may match across any number of lines
+     * and needs all of it.
+     */
+    fun findAll(rope: Rope, limit: Int): List<IntRange> {
+        val scan = scan
+        if (scan == null || rope.length <= PIECE) return findAll(rope.toString(), limit)
+        val out = ArrayList<IntRange>()
+        val length = text.length
+        var at = 0
+        while (at < rope.length) {
+            // The character before the piece and the one after its last match tell whole words.
+            val before = maxOf(0, at - 1)
+            val border = minOf(rope.length, at + PIECE)
+            val piece = rope.substring(before, minOf(rope.length, border + length))
+            var found = scan.next(piece, at - before)
+            at = border
+            while (found >= 0 && before + found < border) {
+                out.add(before + found until before + found + length)
+                if (out.size >= limit) return out
+                at = maxOf(border, before + found + length)
+                found = scan.next(piece, found + length)
+            }
+        }
+        return out
+    }
+
+    /**
      * The text that replaces a match of this query: [replacement] literally, or with `$1` and
      * the like for the groups of a regular expression.
      */
@@ -79,6 +108,10 @@ data class SearchQuery(
         val pattern = pattern ?: return replacement
         return pattern.replace(match.value, replacement)
     }
+
+    private companion object {
+        const val PIECE = 1 shl 18
+    }
 }
 
 /** Finding and replacing in a [Document]: the operations of the find bar. */
@@ -86,7 +119,7 @@ object Search {
     /** Every match of [query] in [rope], at most [limit], as ranges of offsets; empty matches are skipped. */
     fun findAll(rope: Rope, query: SearchQuery, limit: Int = 10_000): List<IntRange> {
         if (query.pattern == null) return emptyList()
-        return query.findAll(rope.toString(), limit)
+        return query.findAll(rope, limit)
     }
 
     /**
