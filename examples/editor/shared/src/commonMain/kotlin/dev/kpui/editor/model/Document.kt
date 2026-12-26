@@ -276,7 +276,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         finishComposition()
         val br = lineBreak
         replaceSelections(Group.None) { sel ->
-            val segments = rowSegments(rowOf(sel.end))
+            val segments = foldedSegments(rope.lineOf(sel.end))
             val end = if (segments == null) rope.lineEnd(rope.lineOf(sel.end)) else segments[segments.size - 1]
             Replacement(end, end, br + indentAfter(rope.lineOf(end), language))
         }
@@ -291,7 +291,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val br = lineBreak
         replaceSelections(Group.None) { sel ->
             // Above what the row shows: a folded block's first line, with the caret after its end.
-            val line = lineAtRow(rowOf(sel.start))
+            val line = rope.lineOf(sel.start).let { if (folds.isEmpty()) it else rows.lineAt(rows.rowOf(it)) }
             val start = rope.lineStart(line)
             val indent = indentOfLine(line)
             Replacement(start, start, "$indent$br", anchorInText = indent.length)
@@ -681,8 +681,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
                 Motion.Right -> nextStop(h)
                 Motion.WordLeft -> wordLeft(h)
                 Motion.WordRight -> wordRight(h)
-                Motion.LineStart -> smartLineStart(h)
-                Motion.LineEnd -> rope.lineEnd(rope.lineOf(h))
+                // Of the row first; again, of the line.
+                Motion.LineStart -> rowOf(h).let { if (beginsLine(it) || h == rowStart(it)) smartLineStart(h) else rowStart(it) }
+                Motion.LineEnd -> rowOf(h).let { row ->
+                    val end = if (goesOn(row)) previousStop(rowEnd(row)) else h
+                    if (end > h) end else rope.lineEnd(rope.lineOf(h))
+                }
                 Motion.DocumentStart -> 0
                 Motion.DocumentEnd -> rope.length
                 Motion.Up, Motion.Down, Motion.PageUp, Motion.PageDown -> {
@@ -1377,20 +1381,73 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             return FoldRows(rope, folds).also { foldRows = it; rowsFor = rope; rowsOfFolds = folds }
         }
 
-    /** How many rows the editor shows: the lines, less the ones folded away. */
-    val rowCount: Int get() = if (folds.isEmpty()) rope.lineCount else rows.count
+    /**
+     * How many columns a row has at most: a longer line goes on in the rows below its first, as with
+     * IntelliJ's soft wrap; 0 for lines of any length.
+     */
+    var wrapWidth: Int = 0
+        set(value) {
+            if (value == field) return
+            field = value
+            wrapRows = null
+        }
 
-    /** The row that shows [offset]. */
+    private var wrapRows: WrapRows? = null
+    private var wrapsRope: Rope? = null
+    private var wrapsFolds: List<Fold>? = null
+
+    // How the lines fall into rows where long ones are broken, or null while none are.
+    private val wraps: WrapRows?
+        get() {
+            if (wrapWidth <= 0 || rope.length > WrapRows.LONGEST_TEXT) return null
+            val kept = wrapRows
+            if (kept != null && wrapsRope === rope && wrapsFolds === folds && kept.tab == tabSize) return kept
+            return WrapRows(rope, if (folds.isEmpty()) null else rows, wrapWidth, tabSize, kept).also { wrapRows = it; wrapsRope = rope; wrapsFolds = folds }
+        }
+
+    /** Whether each row is a line, with nothing folded and no line broken. */
+    val rowsAreLines: Boolean get() = folds.isEmpty() && wraps == null
+
+    /** How many rows the editor shows: the lines, less the ones folded away, and more for those that are broken. */
+    val rowCount: Int get() = wraps?.count ?: if (folds.isEmpty()) rope.lineCount else rows.count
+
+    /** The row that shows [offset]; where a line is broken, the one that begins there. */
     fun rowOf(offset: Int): Int {
-        val line = rope.lineOf(offset.coerceIn(0, rope.length))
+        val at = offset.coerceIn(0, rope.length)
+        wraps?.let { return it.rowOf(at) }
+        val line = rope.lineOf(at)
         return if (folds.isEmpty()) line else rows.rowOf(line)
     }
 
-    /** The first line of [row]. */
-    fun lineAtRow(row: Int): Int = if (folds.isEmpty()) row else rows.lineAt(row)
+    /** The line that [row] begins in. */
+    fun lineAtRow(row: Int): Int {
+        val wraps = wraps ?: return if (folds.isEmpty()) row else rows.lineAt(row)
+        return rope.lineOf(wraps.startOf(row))
+    }
 
-    /** The pieces of text a row with folds in it shows, see [FoldRows.segments]; null for a plain line. */
-    fun rowSegments(row: Int): IntArray? = if (folds.isEmpty()) null else rows.segments(row)
+    /** The last line that [row] shows or that is folded away in it. */
+    fun lastLineAtRow(row: Int): Int = if (rowsAreLines) row else rope.lineOf(rowEnd(row))
+
+    /** Where the text of [row] begins. */
+    fun rowStart(row: Int): Int = wraps?.startOf(row) ?: rope.lineStart(lineAtRow(row))
+
+    // Where it ends: at the line's end, or where the next row goes on.
+    private fun rowEnd(row: Int): Int = rowSegments(row)?.last() ?: rope.lineEnd(lineAtRow(row))
+
+    /** Whether [row] begins with a line, not in the middle of one. */
+    fun beginsLine(row: Int): Boolean = wraps == null || rowStart(row).let { it == rope.lineStart(rope.lineOf(it)) }
+
+    /** Whether the line that [row] ends in goes on in the next one. */
+    fun goesOn(row: Int): Boolean = wraps?.goesOn(row) == true
+
+    /** By how many columns [row] stands in to go on with a line as far in as it begins; 0 for the row it begins in. */
+    fun rowIndent(row: Int): Int = wraps?.indentOf(row) ?: 0
+
+    /** The pieces of text a row shows, see [FoldRows.segments]; null for a plain line in one row. */
+    fun rowSegments(row: Int): IntArray? = (wraps ?: return if (folds.isEmpty()) null else rows.segments(row)).segments(row)
+
+    /** The pieces of text that show of [line] and of what is folded away behind it, in however many rows; null where nothing is. */
+    fun foldedSegments(line: Int): IntArray? = if (folds.isEmpty()) null else rows.segments(rows.rowOf(line))
 
     /** What [row] shows, tabs as spaces, with [Folding.PLACEHOLDER] for each fold in it. */
     fun rowText(row: Int): String {
@@ -1401,7 +1458,8 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             expandInto(rope.lineStart(line), rope.lineEnd(line), 0, out)
             return out.toString()
         }
-        var column = 0
+        var column = rowIndent(row)
+        repeat(column) { out.append(' ') }
         var i = 0
         while (i < segments.size) {
             column = expandInto(segments[i], segments[i + 1], column, out)
@@ -1416,9 +1474,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
 
     /** The column of [offset] in the text of its row ([rowText]); inside a fold, its placeholder's start. */
     fun rowColumn(offset: Int): Int {
-        if (folds.isEmpty()) return columnOf(offset)
-        val segments = rows.segments(rows.rowOf(rope.lineOf(offset))) ?: return columnOf(offset)
-        var column = 0
+        return if (rowsAreLines) columnOf(offset) else rowColumn(rowOf(offset), offset)
+    }
+
+    /** The column of [offset] in [row], also at its end, where [rowOf] is the row that the line goes on in. */
+    fun rowColumn(row: Int, offset: Int): Int {
+        val segments = rowSegments(row) ?: return columnOf(offset)
+        var column = rowIndent(row)
         var i = 0
         while (i < segments.size) {
             val start = segments[i]
@@ -1435,19 +1497,22 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** The offset in [row] nearest to [column] of its [rowText]; on a placeholder, the side of it nearer to [column]. */
     fun offsetAtRowColumn(row: Int, column: Int): Int {
         val segments = rowSegments(row) ?: return offsetAtColumn(lineAtRow(row), column)
-        var col = 0
+        var col = rowIndent(row)
         var i = 0
         while (i < segments.size) {
             var at = segments[i]
             val end = segments[i + 1]
             while (at < end) {
-                val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + 1
-                if (next > column) return if (column - col > next - column) at + 1 else at
+                // A sign of two characters is two columns wide, as in [columnOf].
+                val behind = min(nextStop(at), end)
+                val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + behind - at
+                if (next > column) return if (column - col > next - column) behind else at
                 col = next
-                at++
+                at = behind
             }
             i += 2
-            if (i >= segments.size) return end
+            // The end of a row is the beginning of the next where the line goes on.
+            if (i >= segments.size) return if (goesOn(row)) previousStop(end) else end
             val past = col + Folding.PLACEHOLDER.length
             if (column < past) return if (column - col <= (past - col) / 2) end else segments[i]
             col = past
@@ -1458,7 +1523,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** The fold whose placeholder covers [column] of [row], or null. */
     fun foldAtRowColumn(row: Int, column: Int): Fold? {
         val segments = rowSegments(row) ?: return null
-        var col = 0
+        var col = rowIndent(row)
         var i = 0
         while (i + 2 < segments.size) {
             col = columnAfter(segments[i], segments[i + 1], col)
@@ -1668,11 +1733,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         var at = start
         var col = 0
         while (at < end) {
-            val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + 1
+            val behind = nextStop(at)
+            // A sign of two characters is two columns wide, as in [columnOf].
+            val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + behind - at
             // Past the middle of a tab or a character, the caret goes after it.
-            if (next > column) return if (column - col > next - column) nextStop(at) else at
+            if (next > column) return if (column - col > next - column) behind else at
             col = next
-            at = nextStop(at)
+            at = behind
         }
         return end
     }

@@ -3523,6 +3523,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `${ }` of strings too, and the declaration goes; from one of several uses for that one alone as well.
     It refuses where the variable, or something its value is made of, gets another value in between, and
     says so first where a call would be made several times. Pictures `inline-*`.
+  - [x] Long lines go on below (IntelliJ's soft wrap, `WrapRows`): by default in Markdown, AsciiDoc and
+    plain text, for all other files by a setting, for one file by "Wrap long lines" in the View menu. A
+    line breaks behind a space and goes on as far in as it begins, behind the sign of a list. Rows
+    are what the view, the carets, Home and End, the folds and a screen reader count with. After an
+    edit only the lines that changed are counted again: 0.2 ms in a text of half a megabyte. Texts of more
+    than 2 million characters and lines of more than 100,000 are not wrapped. Pictures `wrap-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

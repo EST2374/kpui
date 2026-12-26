@@ -407,6 +407,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.OptimizeImports -> "Optimize Imports"
             EditCommand.ExtendSelection -> "Extend selection"
             EditCommand.ShrinkSelection -> "Shrink selection"
+            EditCommand.SoftWrap -> "Wrap long lines"
             EditCommand.Fold -> "Collapse"
             EditCommand.Unfold -> "Expand"
             EditCommand.FoldAll -> "Collapse all"

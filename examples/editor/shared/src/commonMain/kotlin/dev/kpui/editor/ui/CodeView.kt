@@ -948,6 +948,7 @@ class CodeView : View() {
             EditCommand.ShrinkSelection -> shrinkSelection()
             EditCommand.Fold -> foldAtCaret()
             EditCommand.Unfold -> unfoldAtCaret()
+            EditCommand.SoftWrap -> softWrap = !softWrap
             EditCommand.FoldAll -> doc.fold(Blocks.all(doc.rope, currentHighlighter()))
             EditCommand.UnfoldAll -> doc.unfoldAll()
             EditCommand.Reformat -> reformat()
@@ -1049,7 +1050,7 @@ class CodeView : View() {
     private fun toggleFold(line: Int) {
         val doc = document
         val row = doc.rowOf(doc.rope.lineStart(line))
-        val segments = doc.rowSegments(row)
+        val segments = doc.foldedSegments(line)
         if (segments != null && doc.lineAtRow(row) == line) {
             doc.unfoldAt(segments[1])
         } else {
@@ -1129,6 +1130,7 @@ class CodeView : View() {
             highlighter.rope = text
         }
         doc.tabSize = tabSize
+        doc.wrapWidth = wrapColumns
         doc.indentUnit = indentation ?: " ".repeat(tabSize)
         val lines = highlighter
         val colors = CodeColors.forTheme(theme)
@@ -1155,8 +1157,9 @@ class CodeView : View() {
         val primaryLine = text.lineOf(primary.head)
         val primaryRow = doc.rowOf(primary.head)
         val primaryAuthor = authors.getOrNull(primaryLine)?.id
-        val folded = doc.folds.isNotEmpty()
-        val columns: ((Int) -> Int)? = if (folded) doc::rowColumn else null
+        // Whether rows are something else than lines: folded or broken.
+        val folded = !doc.rowsAreLines
+        val lineOfPrimaryRow = doc.lineAtRow(primaryRow)
         val more = Tokens()
         // The name at a lone caret: IntelliJ marks where else it appears, so a reader sees at
         // a glance where a variable is used.
@@ -1204,25 +1207,32 @@ class CodeView : View() {
                 // A row is a line, or with folds a line followed by the ends of its folds.
                 val line = if (folded) doc.lineAtRow(row) else row
                 val segments = if (folded) doc.rowSegments(row) else null
+                // A long line goes on in rows that have no number and nothing else beside them.
+                val begins = !folded || doc.beginsLine(row)
+                val goesOn = folded && doc.goesOn(row)
+                val standsIn = if (folded) doc.rowIndent(row) else 0
                 val content = lines.tokens(line, tokens)
                 val coloured = if (semantic.count == 0) tokens else overlaid.also { semantic.overlay(line, tokens, it) }
                 val lineStart = text.lineStart(line)
                 val lineEnd = lineStart + content.length
                 val lineProblems = if (problems.isEmpty()) null else problems[line]?.let { lineProblems(it, lineStart, content.length) }
+                val rowStart = if (segments == null) lineStart else segments[0]
                 val uses = if (named == null) null else usesIn(content, tokens, named)
                 val indent = indentColumns(text, line, content, tab)
                 val rowEnd = if (segments == null) lineEnd else segments[segments.size - 1]
                 val marks = LineMarks.collect(
-                    lineStart, rowEnd, content, tab, selections, primary, composition, bracket, found, lineProblems,
-                    uses = uses, guides = guideColumns(indent, indentStep),
-                    columns = if (segments == null) null else columns, placeholders = placeholderColumns(segments),
+                    rowStart, rowEnd, content, tab, selections, primary, composition, bracket, found, lineProblems,
+                    uses = uses, guides = guideColumns(if (begins) indent else min(indent, standsIn), indentStep),
+                    columns = if (segments == null) null else { offset -> doc.rowColumn(row, offset) }, placeholders = placeholderColumns(row, segments),
+                    textStart = lineStart, goesOn = goesOn,
                 )
                 // The caret's line stays in its side's colour: whose it is matters more there.
                 val fight = if (open.isEmpty()) null else open.firstOrNull { line >= it.fromLine && line < it.toLine }
                 val behind = when {
                     heldAt != null && line == heldAt.line -> colors.held
                     fight != null -> conflictColor(fight, line, fight === here, colors)
-                    hasFocus && marks.carets.isNotEmpty() -> colors.currentLine
+                    // All of a line, in however many rows.
+                    hasFocus && (marks.carets.isNotEmpty() || (goesOn || !begins) && selections.any { it.head in lineStart..lineEnd }) -> colors.currentLine
                     else -> null
                 }
                 if (behind != null) {
@@ -1237,18 +1247,20 @@ class CodeView : View() {
                 gutter.absolute(); gutter.left(0.px); gutter.top(0.px); gutter.bottom(0.px); gutter.w(gutterWidth.px)
                 gutter.row(); gutter.itemsCenter()
                 gutter.bg(if (behind == null) theme.palette.window else theme.palette.window.mix(behind.withAlpha(1f), behind.alpha / 255f))
-                if (authorsWidth > 0f) authorOf(gutter, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
+                if (authorsWidth > 0f) if (!begins) gutter.div { w(authorsWidth.px); shrink0() } else authorOf(gutter, authors.getOrNull(line), line, primaryAuthor, authorsWidth, colors)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
-                val place = if (runs == null) null else runPlaceAt(line, lines)
+                val place = if (runs == null || !begins) null else runPlaceAt(line, lines)
                 // What a fold hides stops all the same: the dot is at the row that hides it.
-                val stop = if (breakpoints.isEmpty()) -1 else (if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line).let { last -> breakpoints.firstOrNull { it in line..last } ?: -1 }
-                if (place != null) runMarker(gutter, place, numbers, colors) else if (stopping) stopMarker(gutter, line, stop, bound, numbers, worst, row == primaryRow && hasFocus, colors) else gutter.text("${line + 1}") {
+                val last = if (folded) doc.lastLineAtRow(row) else line
+                val isPrimary = hasFocus && line == lineOfPrimaryRow
+                val stop = if (breakpoints.isEmpty() || !begins) -1 else breakpoints.firstOrNull { it in line..last } ?: -1
+                if (place != null) runMarker(gutter, place, numbers, colors) else if (stopping && begins) stopMarker(gutter, line, stop, bound, numbers, worst, isPrimary, colors) else gutter.text(if (begins) "${line + 1}" else "") {
                     w(numbers.px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
                             worst >= 0 -> colors.of(SEVERITIES[worst])
-                            row == primaryRow && hasFocus -> colors.text
+                            isPrimary -> colors.text
                             else -> colors.gutter
                         },
                     )
@@ -1259,15 +1271,12 @@ class CodeView : View() {
                     it.absolute(); it.left(authorsWidth.px); it.top(0.px); it.bottom(0.px); it.w((RIBBON_WIDTH + 6f).px)
                 })
                 // What a fold hides is marked at its row, as a change is.
-                if (bookmarks.isNotEmpty()) {
-                    val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
-                    if (bookmarks.any { it in line..last }) bookmarkRibbon(gutter, authorsWidth, colors)
-                }
+                if (begins && bookmarks.any { it in line..last }) bookmarkRibbon(gutter, authorsWidth, colors)
                 // The arrow that folds the block opening on the line, or opens the row's folds.
-                val foldable = segments != null || Blocks.opens(text, lines, line, content, tokens)
-                val marker = foldMarker(gutter, line, foldable, segments != null, colors)
+                val hides = begins && doc.foldedSegments(line) != null
+                val foldable = hides || begins && Blocks.opens(text, lines, line, content, tokens)
+                val marker = foldMarker(gutter, line, foldable, hides, colors)
                 if (changed.isNotEmpty()) {
-                    val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
                     changeAt(changed, line, last)?.let { changeStrip(marker, it, line, if (foldable) STRIP_HIT_WIDTH else FOLD_WIDTH, colors) }
                 }
                 val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(max(1f, rowWidth()).px); ml(gutterWidth.px) }
@@ -1277,7 +1286,8 @@ class CodeView : View() {
                 if (segments == null) {
                     addPieces(code, content, coloured, colors, tab, pieces, hints = hints)
                 } else {
-                    var column = 0
+                    var column = standsIn
+                    if (column > 0) code.add(Text(" ".repeat(column)).also { it.singleLine(); it.shrink0() })
                     var i = 0
                     while (i < segments.size) {
                         val at = text.lineOf(segments[i])
@@ -1292,12 +1302,12 @@ class CodeView : View() {
                     }
                 }
                 if (hints != null) while (hints.next < hints.columns.size) code.add(hintBox(hints, hints.next++, colors))
-                heldAt?.values?.get(line)?.let { said -> code.add(Text(said).also { it.singleLine(); it.shrink0(); it.ml((size * 2).px); it.color(if (line == heldAt.line) colors.text else colors.gutter); it.italic() }) }
+                if (!goesOn) heldAt?.values?.get(line)?.let { said -> code.add(Text(said).also { it.singleLine(); it.shrink0(); it.ml((size * 2).px); it.color(if (line == heldAt.line) colors.text else colors.gutter); it.italic() }) }
                 add(gutter)
             }
             if (above.isNotEmpty()) stickyBox(document, above, authorsWidth, numbers, colors)
             // After the list, which knows where it is scrolled to once it was painted.
-            document.add(ScrollWatch().also { it.absolute(); it.left(0.px); it.top(0.px); it.size(1.px) })
+            document.add(ScrollWatch(softWrap && wrappedIn > 0f).also { it.absolute(); it.left(0.px); it.top(0.px); it.size(1.px) })
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (card != null) hoverBox(this, card, colors)
             }.at(card?.at)
@@ -1342,7 +1352,7 @@ class CodeView : View() {
         return {
             val range = scroll.maxScrollX
             when {
-                scroll.scrollX <= 0f -> 0f
+                scroll.scrollX <= 0f || wrapColumns > 0 -> 0f
                 // Not painted since: what was measured belongs to the old file or font size.
                 scrolledThen && range == rangeThen -> then
                 else -> max(then, range + listWidth - gutterWidth)
@@ -1354,10 +1364,39 @@ class CodeView : View() {
     internal var onScrolled: ((line: Int?) -> Unit)? = null
     private var scrolledTo = 0f
 
+    /** Whether a line longer than the view is wide goes on below, in rows of its own, instead of scrolling sideways. */
+    var softWrap: Boolean by state(false)
+
+    // Has the lines broken where the view ends now, once it was painted and its width is known. What was at the
+    // top of the view stays there.
+    private fun wrapLines(cx: Window, wraps: Boolean) {
+        val width = if (!wraps || listWidth <= 0f) 0 else max(LEAST_WRAP, ((listWidth - gutterWidth - CARET_ROOM) / cx.text.layout(" ", codeStyle()).width).toInt())
+        if (width == wrappedAt && document.wrapWidth == width) return
+        wrappedAt = width
+        this@CodeView.launch {
+            val doc = document
+            if (width != wrappedAt || doc.wrapWidth == width) return@launch
+            val row = (scroll.scrollY / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
+            val top = doc.rowStart(row)
+            doc.wrapWidth = width
+            wrapColumns = width
+            val rows = doc.rowOf(top) - row
+            for (spot in openSpots()) spot.row = doc.rowOf(doc.primary.head)
+            if (row > 0 || width > 0) scroll.scrollTo(if (width > 0) 0f else scroll.scrollX, if (row == 0) scroll.scrollY else max(0f, scroll.scrollY + rows * lineHeight))
+        }
+    }
+
+    private var wrapColumns: Int by state(0)
+
+    // How wide the view is, as a state: with another width the lines are broken again.
+    private var wrappedIn: Float by state(0f)
+    private var wrappedAt = 0
+
     // Nothing to see: scrolling paints the view again without rendering it, and this notices.
-    private inner class ScrollWatch : Div() {
+    private inner class ScrollWatch(private val wraps: Boolean) : Div() {
         override fun paint(origin: Point, cx: Window) {
             super.paint(origin, cx)
+            wrapLines(cx, wraps)
             keepAbove()
             val now = scroll.scrollY
             if (now == scrolledTo) return
@@ -1413,10 +1452,9 @@ class CodeView : View() {
     private fun linesAbove(): Int {
         val doc = document
         val rows = doc.rowCount
-        val folded = doc.folds.isNotEmpty()
         val room = roomAbove()
         if (room == 0 || blocks.count == 0 || !stickyLines) return 0
-        return min(room, blocks.at(scroll.scrollY / lineHeight, stuckNow) { row -> if (row >= rows) doc.rope.lineCount else if (folded) doc.lineAtRow(row) else row })
+        return min(room, blocks.at(scroll.scrollY / lineHeight, stuckNow) { row -> if (row >= rows) doc.rope.lineCount else doc.lineAtRow(row) })
     }
 
     // Scrolling paints the code again without rendering it, so what stays above it is looked up while painting.
@@ -2206,7 +2244,7 @@ class CodeView : View() {
     internal fun takeOver(edits: List<Edit>) {
         val doc = document
         val row = (scroll.scrollY / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
-        val top = doc.rope.lineStart(doc.lineAtRow(row))
+        val top = doc.rowStart(row)
         // Their places in the text are not worth following into another program's text.
         completion = null
         snippet = null
@@ -3717,6 +3755,7 @@ class CodeView : View() {
             trackScroll(scroll)
             onSizeChange {
                 listWidth = it.width
+                wrappedIn = it.width
                 listHeight = it.height
             }
             trackFocus(focus)
@@ -4386,43 +4425,54 @@ class CodeView : View() {
         val lastRow = ((scroll.scrollY + height) / rowHeight).toInt().coerceIn(firstRow, rows - 1)
         // The lines of those rows, folded ones too: a screen reader reads what is folded away.
         var first = doc.lineAtRow(firstRow)
-        var last = if (lastRow + 1 < rows) doc.lineAtRow(lastRow + 1) - 1 else rope.lineCount - 1
+        var last = doc.lastLineAtRow(lastRow)
         if (caretLine < first) first = caretLine
         if (caretLine > last) last = caretLine
         shownLines = first..last
         val text = StringBuilder()
-        val starts = IntArray(last - first + 1)
-        val boxes = FloatArray(starts.size * 2)
+        // A line that goes on in the rows below is one line of text and several of boxes.
+        val starts = ArrayList<Int>()
+        val boxes = ArrayList<Float>()
+        val placed = IntArray(last - first + 1)
         var size = 0
         for (line in first..last) size += rope.lineEnd(line) - rope.lineStart(line) + 1
         // One x for each offset, the text's end included: a line's last is before its line break.
         val xs = FloatArray(size)
         var at = 0
         val style = codeStyle()
+        val left = gutterWidth - scroll.scrollX
         for (line in first..last) {
-            val index = line - first
             val content = rope.line(line)
-            starts[index] = text.length
-            boxes[index * 2] = (if (doc.folds.isEmpty()) line else doc.rowOf(rope.lineStart(line))) * rowHeight - scroll.scrollY
-            boxes[index * 2 + 1] = rowHeight
-            val expanded = expandLine(content, tab)
-            val layout = window.text.layout(expanded, style)
-            val left = gutterWidth - scroll.scrollX
-            // A caret before each character, then one before the line break (or the end).
-            val hints = if (doc.folds.isEmpty()) hintsIn(line) else null
-            for (i in 0..content.length) {
-                val column = columnIn(content, i, tab).coerceAtMost(expanded.length)
-                xs[at++] = left + layout.caretX(column) + (hints?.shift(column) ?: 0f)
+            val lineStart = rope.lineStart(line)
+            val top = doc.rowOf(lineStart)
+            placed[line - first] = text.length
+            // Of a line that is folded away, or has something folded behind it, only where its row is.
+            val rowsOfIt = if (doc.lineAtRow(top) == line && doc.foldedSegments(line) == null) doc.rowOf(lineStart + content.length) - top + 1 else 1
+            for (row in top until top + rowsOfIt) {
+                val from = if (rowsOfIt == 1) 0 else doc.rowStart(row) - lineStart
+                val isLast = row == top + rowsOfIt - 1
+                val until = if (isLast) content.length else doc.rowStart(row + 1) - lineStart
+                starts += text.length + from
+                boxes += row * rowHeight - scroll.scrollY
+                boxes += rowHeight
+                val expanded = if (rowsOfIt == 1) expandLine(content, tab) else doc.rowText(row)
+                val layout = window.text.layout(expanded, style)
+                // A caret before each character, then one before the line break (or the end).
+                val hints = if (doc.folds.isEmpty()) hintsIn(row) else null
+                for (i in from until if (isLast) until + 1 else until) {
+                    val column = (if (rowsOfIt == 1) columnIn(content, i, tab) else doc.rowColumn(row, lineStart + i)).coerceAtMost(expanded.length)
+                    xs[at++] = left + layout.caretX(column) + (hints?.shift(column) ?: 0f)
+                }
             }
             text.append(content)
             if (line < last) text.append('\n')
         }
         fun place(offset: Int): Int {
             val line = rope.lineOf(offset).coerceIn(first, last)
-            return starts[line - first] + (offset - rope.lineStart(line)).coerceIn(0, rope.line(line).length)
+            return placed[line - first] + (offset - rope.lineStart(line)).coerceIn(0, rope.line(line).length)
         }
         val primary = document.primary
-        return AccessibilityText(text.toString(), place(primary.anchor), place(primary.head), xs, starts, boxes)
+        return AccessibilityText(text.toString(), place(primary.anchor), place(primary.head), xs, starts.toIntArray(), boxes.toFloatArray())
     }
 
     // An offset into the lines a screen reader was given, as an offset into the document.
@@ -4483,18 +4533,19 @@ class CodeView : View() {
         val all = inlayHints
         if (all.count == 0) return null
         val doc = document
-        val segments = if (doc.folds.isEmpty()) null else doc.rowSegments(row)
+        val segments = doc.rowSegments(row)
+        val goesOn = doc.goesOn(row)
         val line = doc.lineAtRow(row)
         val start = if (segments == null) doc.rope.lineStart(line) else segments[0]
         val end = if (segments == null) doc.rope.lineEnd(line) else segments[segments.size - 1]
         val first = all.indexFrom(start)
-        if (first == all.count || all.offset(first) > end) return null
         var last = first
-        while (last < all.count && all.offset(last) <= end) last++
+        while (last < all.count && (all.offset(last) < end || all.offset(last) == end && !goesOn)) last++
+        if (last == first) return null
         // What a fold hides has no hints either.
         val shown = (first until last).filter { index -> segments == null || (0 until segments.size step 2).any { all.offset(index) in segments[it]..segments[it + 1] } }
         if (shown.isEmpty()) return null
-        return RowHints(IntArray(shown.size) { doc.rowColumn(all.offset(shown[it])) }, shown.map { all.label(it) }, BooleanArray(shown.size) { all.isLeading(shown[it]) }, fontSize)
+        return RowHints(IntArray(shown.size) { doc.rowColumn(row, all.offset(shown[it])) }, shown.map { all.label(it) }, BooleanArray(shown.size) { all.isLeading(shown[it]) }, fontSize)
     }
 
     // Where the caret before [column] of [row] is, from the row's start; [expanded] is the row's text.
@@ -4577,12 +4628,12 @@ class CodeView : View() {
     }
 
     // Start and end columns of each placeholder of a row with [segments].
-    private fun placeholderColumns(segments: IntArray?): IntArray {
+    private fun placeholderColumns(row: Int, segments: IntArray?): IntArray {
         if (segments == null || segments.size <= 2) return LineMarks.None
         val out = IntArray(segments.size - 2)
         var i = 0
         while (i + 2 < segments.size) {
-            val column = document.rowColumn(segments[i + 1])
+            val column = document.rowColumn(row, segments[i + 1])
             out[i] = column
             out[i + 1] = column + Folding.PLACEHOLDER.length
             i += 2
@@ -4932,6 +4983,10 @@ class CodeView : View() {
         const val EXPRESSION_LENGTH = 60
         val SPACES = Regex("\\s+")
 
+        // How few columns a wrapped row has at least, and the room behind it for the caret, in pixels.
+        const val LEAST_WRAP = 10
+        const val CARET_ROOM = 8f
+
         // At most this many lines stay at the top, over no more than this share of the rows.
         const val STICKY_LINES = 5
         const val STICKY_SHARE = 4
@@ -5056,22 +5111,27 @@ internal class LineMarks(
             guides: IntArray = None,
             columns: ((Int) -> Int)? = null,
             placeholders: IntArray = None,
+            textStart: Int = lineStart,
+            goesOn: Boolean = false,
         ): LineMarks {
             // A row with folds counts its columns through them, see Document.rowColumn.
             fun column(offset: Int) = if (columns != null) columns(offset) else columnIn(content, offset - lineStart, tab)
             val endColumn = column(lineEnd)
+            // The end of a row whose line goes on is the beginning of the next one.
+            val last = if (goesOn) lineEnd - 1 else lineEnd
+            val pastEnd = if (goesOn) endColumn else endColumn + 1
             var selected = None
             var carets = None
             var caretPrimary = -1
             for (sel in selections) {
                 if (sel.end < lineStart) continue
-                if (sel.start > lineEnd) break
-                if (!sel.isEmpty && sel.start <= lineEnd && sel.end > lineStart) {
+                if (sel.start > last) break
+                if (!sel.isEmpty && sel.end > lineStart) {
                     val from = column(max(sel.start, lineStart))
-                    val to = if (sel.end > lineEnd) endColumn + 1 else column(sel.end)
+                    val to = if (sel.end > lineEnd) pastEnd else column(sel.end)
                     selected += intArrayOf(from, to)
                 }
-                if (sel.head in lineStart..lineEnd) {
+                if (sel.head in lineStart..last) {
                     carets += column(sel.head)
                     if (sel == primary) caretPrimary = column(sel.head)
                 }
@@ -5082,7 +5142,7 @@ internal class LineMarks(
                 while (i < composition.size) {
                     val start = composition[i]
                     val end = composition[i + 1]
-                    if (end > start && start <= lineEnd && end >= lineStart) composed += intArrayOf(column(max(start, lineStart)), column(min(end, lineEnd)))
+                    if (end > start && start <= last && end >= lineStart) composed += intArrayOf(column(max(start, lineStart)), column(min(end, lineEnd)))
                     i += 2
                 }
             }
@@ -5101,7 +5161,7 @@ internal class LineMarks(
                     if (matches[mid].last < lineStart) lo = mid + 1 else hi = mid
                 }
                 var i = lo
-                while (i < matches.size && matches[i].first <= lineEnd) {
+                while (i < matches.size && matches[i].first <= last) {
                     val m = matches[i]
                     found += intArrayOf(column(max(m.first, lineStart)), column(min(m.last + 1, lineEnd)))
                     i++
@@ -5109,20 +5169,24 @@ internal class LineMarks(
             }
             var marked = None
             if (problems != null) {
-                marked = IntArray(problems.size)
                 var i = 0
                 while (i < problems.size) {
-                    marked[i] = column(problems[i])
                     // A problem that ends past the line's last character marks one column after it.
-                    marked[i + 1] = if (problems[i + 1] > lineEnd) endColumn + 1 else column(problems[i + 1])
-                    marked[i + 2] = problems[i + 2]
+                    if (problems[i] <= last && problems[i + 1] > lineStart) {
+                        marked += intArrayOf(column(max(problems[i], lineStart)), if (problems[i + 1] > lineEnd) pastEnd else column(problems[i + 1]), problems[i + 2])
+                    }
                     i += 3
                 }
             }
             var used = None
             if (uses != null) {
-                used = IntArray(uses.size)
-                for (i in uses.indices) used[i] = columnIn(content, uses[i], tab)
+                var i = 0
+                while (i < uses.size) {
+                    val from = max(textStart + uses[i], lineStart)
+                    val to = min(textStart + uses[i + 1], lineEnd)
+                    if (from < to) used += intArrayOf(column(from), column(to))
+                    i += 2
+                }
             }
             return LineMarks(selected, carets, caretPrimary, composed, brackets, found, marked, used, guides, placeholders)
         }

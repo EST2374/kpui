@@ -308,6 +308,14 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Whether the file is still being written. */
     val isSaving: Boolean get() = writes > 0
 
+    /** Whether the settings have long lines of this file go on below; [EditCommand.SoftWrap] changes it for the file until they do. */
+    internal var wraps: Boolean = false
+        set(value) {
+            if (value == field) return
+            field = value
+            code.softWrap = value
+        }
+
     /** Whether the names of parameters and types that a language server adds show in the code. */
     var hints: Boolean = false
         set(value) {

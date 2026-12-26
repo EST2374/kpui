@@ -1165,7 +1165,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.code.otherFiles = { otherTexts(editor) }
                 editor.code.projectClasses = { projectClasses(editor.path.orEmpty()) }
                 tell(editor, path)
-                apply(settings, editor)
+                apply(settings, editor, path)
                 editor.open(path)
                 closedBookmarks.remove(path)?.let { editor.restoreBookmarks(it) }
                 closedBreakpoints.remove(path)?.let { editor.restoreBreakpoints(it) }
@@ -1370,7 +1370,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             editor.showsBar = false
             editor.code.onFocus = { focusedIn(path) }
             editor.code.otherFiles = { otherTexts(editor) }
-            apply(settings, editor)
+            apply(settings, editor, path)
             editor.show(path.substringAfterLast('/').substringAfterLast('\\'), text)
             editors[path] = editor
         }
@@ -1888,19 +1888,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun changeSettings(settings: EditorSettings) {
         if (settings == this.settings) return
         this.settings = settings
-        for (editor in editors.values) apply(settings, editor)
+        for ((path, editor) in editors) apply(settings, editor, path)
         terminals?.fontSize = settings.fontSize
         commits?.follow(settings)
         onSettingsChange?.invoke(settings)
     }
 
-    private fun apply(settings: EditorSettings, editor: EditorView) {
+    private fun apply(settings: EditorSettings, editor: EditorView, path: String) {
         editor.code.fontSize = settings.fontSize
         editor.tabSize = settings.tabSize
         editor.autoSave = settings.autoSave
         editor.pageSide = settings.pageSide
         editor.hints = settings.hints
         editor.code.stickyLines = settings.stickyLines
+        editor.wraps = settings.wraps(path)
     }
 
     /** Lists the declarations of the file in front, as Ctrl+F12 does; nothing without a file. */
@@ -3012,6 +3013,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(SplitRight, mnemonic = 's')
                 action(Unsplit, label = "Unsplit", mnemonic = 'u')
                 separator()
+                action(EditAction(EditCommand.SoftWrap), mnemonic = 'w')
                 action(ZoomIn, mnemonic = 'i')
                 action(ZoomOut, mnemonic = 'd')
                 separator()
@@ -5154,6 +5156,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 { if (now.tabSize < 16) changeSettings(now.copy(tabSize = now.tabSize + 1)) })
             checkbox(now.autoSave, "Save files automatically") { changeSettings(now.copy(autoSave = it)) }
             checkbox(now.hints, "Show names of parameters and types in the code") { changeSettings(now.copy(hints = it)) }
+            checkbox(now.wrapText, "Wrap long lines in Markdown and text files") { changeSettings(now.copy(wrapText = it)) }
+            checkbox(now.wrapCode, "Wrap long lines in all other files") { changeSettings(now.copy(wrapCode = it)) }
             checkbox(now.stickyLines, "Keep the lines of the class and function in view at the top") { changeSettings(now.copy(stickyLines = it)) }
             text("For every open file; not kept after the editor closes yet.") { textColor(palette.textMuted); textSize(12.px) }
         }

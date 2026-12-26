@@ -216,6 +216,10 @@ data class EditorSettings(
     val hints: Boolean = true,
     /** Whether the lines that begin the class and the function in view stay at the top while the code scrolls. */
     val stickyLines: Boolean = true,
+    /** Whether long lines go on below in files that are written to be read: Markdown, AsciiDoc, plain text. */
+    val wrapText: Boolean = true,
+    /** Whether they do in all other files. */
+    val wrapCode: Boolean = false,
 ) {
     init {
         require(fontSize in MIN_FONT..MAX_FONT) { "fontSize $fontSize outside $MIN_FONT..$MAX_FONT" }
@@ -225,8 +229,11 @@ data class EditorSettings(
     /** One step larger or smaller, within the limits. */
     fun zoom(steps: Int): EditorSettings = copy(fontSize = (fontSize + steps).coerceIn(MIN_FONT, MAX_FONT))
 
+    /** Whether long lines go on below in the file [name]. */
+    fun wraps(name: String): Boolean = if (name.substringAfterLast('.', "").lowercase() in TEXT_FILES) wrapText else wrapCode
+
     /** The settings as text, one `name=value` a line, for keeping them across starts. */
-    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n$PAGE_SIDE=${pageSide.name}\n$HINTS=$hints\n$STICKY_LINES=$stickyLines\n"
+    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n$PAGE_SIDE=${pageSide.name}\n$HINTS=$hints\n$STICKY_LINES=$stickyLines\n$WRAP_TEXT=$wrapText\n$WRAP_CODE=$wrapCode\n"
 
     companion object {
         const val MIN_FONT = 8f
@@ -239,6 +246,9 @@ data class EditorSettings(
         private const val PAGE_SIDE = "pageSide"
         private const val HINTS = "hints"
         private const val STICKY_LINES = "stickyLines"
+        private const val WRAP_TEXT = "wrapText"
+        private const val WRAP_CODE = "wrapCode"
+        private val TEXT_FILES = setOf("md", "markdown", "txt", "rst", "adoc", "asciidoc")
 
         /**
          * Reads what [encode] wrote. A setting that is missing or that this version does not
@@ -256,6 +266,8 @@ data class EditorSettings(
                 pageSide = PageSide.entries.firstOrNull { it.name == values[PAGE_SIDE] } ?: default.pageSide,
                 hints = values[HINTS]?.toBooleanStrictOrNull() ?: default.hints,
                 stickyLines = values[STICKY_LINES]?.toBooleanStrictOrNull() ?: default.stickyLines,
+                wrapText = values[WRAP_TEXT]?.toBooleanStrictOrNull() ?: default.wrapText,
+                wrapCode = values[WRAP_CODE]?.toBooleanStrictOrNull() ?: default.wrapCode,
             )
         }
     }

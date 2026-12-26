@@ -53,6 +53,9 @@ enum class EditCommand(
     /** Ctrl+Shift+W: back to what was selected before the last Ctrl+W. */
     ShrinkSelection(readsOnly = true),
 
+    /** Long lines of this file go on below, or no more. */
+    SoftWrap(readsOnly = true),
+
     /** Ctrl+Minus: the block at the caret folds; again, the block around it. */
     Fold(readsOnly = true),
 
