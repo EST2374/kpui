@@ -97,6 +97,11 @@ class HistoryUiTest {
         // It is a change like any other.
         document.undo()
         assertTrue("fun total()" in document.rope.toString())
+        // A file that is opened shows, and not under a comparison.
+        tool.select(0)
+        ide.open("$root/src/Item.kt")
+        window.renderFrame()
+        assertNull(tool.selected)
         window.click("closeBottom")
         assertNull(ide.bottomTool)
     }

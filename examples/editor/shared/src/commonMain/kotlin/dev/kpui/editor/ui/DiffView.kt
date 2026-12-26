@@ -25,6 +25,9 @@ internal interface DiffSource {
     /** The file, or `null` when none shows. */
     val path: String?
 
+    /** What stands over the lines; the file's name where nothing else says more. */
+    val title: String? get() = null
+
     /** The size of the code, and how wide its tabs are. */
     val fontSize: Float
     val tabSize: Int
@@ -179,11 +182,11 @@ internal class DiffView(private val source: DiffSource) : View() {
         return div {
             id("comparison")
             col(); sizeFull(); minW(0.px); minH(0.px); bg(palette.surface)
-            label("Changes in ${path?.let { PathText.name(it) }.orEmpty()}")
+            label(source.title ?: "Changes in ${path?.let { PathText.name(it) }.orEmpty()}")
             if (path == null) return@div
             div {
                 row(); itemsCenter(); gap(if (phone) 4.px else 8.px); h(if (phone) 48.px else 32.px); pl(12.px); pr(6.px); shrink0(); borderB(1.px); borderColor(palette.border)
-                text(PathText.name(path)) { medium(); maxLines(1); minW(0.px); ellipsis() }
+                text(source.title ?: PathText.name(path)) { medium(); maxLines(1); minW(0.px); ellipsis() }
                 if (found != null) {
                     val colors = CodeColors.forTheme(theme)
                     if (found.added > 0) text("+${found.added}") { textColor(colors.addedName); shrink0(); textSize(12.px) }

@@ -2874,6 +2874,8 @@ class CodeView : View() {
                 scheduleAutoImport()
                 refresh(reveal = true)
             }
+            val compare = onCompareClipboard
+            if (compare != null) command(CompareWithClipboard, enabled = !lastWindow?.clipboardText.isNullOrEmpty(), mnemonic = 'o') { lastWindow?.clipboardText?.let(compare) }
             if (named) {
                 separator()
                 item("Go to declaration", DECLARATION_KEYS, mnemonic = 'd') { goToDeclaration() }
@@ -3372,6 +3374,9 @@ class CodeView : View() {
             if (found.size > 1 && show != null) show(name, found) else goTo(found[0], offset)
         }
     }
+
+    /** Called with the clipboard's text to compare the file with it; without it the menu does not offer that. */
+    internal var onCompareClipboard: ((String) -> Unit)? = null
 
     /** Gives the function at [offset] to [onHierarchy], as Ctrl+Alt+H does. */
     fun showCallHierarchy(offset: Int = document.primary.head) {

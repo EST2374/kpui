@@ -3498,6 +3498,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     file in the tool window. The list follows the files while it is open, and in the code such a
     comment has a colour of its own from its mark on. Not done: marks of one's own choice.
     Pictures `todo-*`.
+  - [x] Two texts of one's own choice beside each other (`OwnComparison`): the clipboard and what
+    is selected in the file in front or all of it ("Compare with clipboard" in the Edit menu and
+    the code's), two files chosen in the tree, or the one there and the file in front. Not done:
+    taking single changes over. Pictures `compare-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

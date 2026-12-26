@@ -734,6 +734,61 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tool.open(path, settings)
     }
 
+    /** Two texts that somebody compares, over the editors, or `null`. */
+    var comparison: OwnComparison? by state(null)
+        private set
+
+    private fun compare(from: String, old: DiffSide, to: String, new: DiffSide) {
+        if (onPhone) leaveGit()
+        commits?.closeComparison()
+        log?.show(null)
+        past?.select(null)
+        drawerOpen = false
+        val shown = comparison ?: OwnComparison({ settings }) { closeComparison() }.also { comparison = it }
+        shown.show(from, old, to, new)
+    }
+
+    private fun closeComparison() {
+        if (comparison == null) return
+        comparison = null
+        focusCode()
+    }
+
+    /** Shows what differs between [clipboard] and what is selected in the file in front, or all of it (IntelliJ's Compare with Clipboard). */
+    fun compareWithClipboard(clipboard: String) {
+        val editor = activeEditor?.takeIf { !it.loading && !it.isNoText } ?: return
+        val path = files.activePath ?: return
+        val doc = editor.code.document
+        val text = if (doc.primary.isEmpty) doc.rope.toString() else doc.textOf(doc.primary)
+        // How the lines end is nothing that the clipboard tells.
+        compare("Clipboard", DiffSide({ clipboard.replace("\r\n", "\n") }, { null }), PathText.name(path), DiffSide({ text.replace("\r\n", "\n") }, { null }))
+    }
+
+    /** Shows what differs between the files at [from] and [to], as they are in their editors where they are open. */
+    fun compareFiles(from: String, to: String) {
+        fun side(path: String): DiffSide {
+            val text = editors[path]?.takeIf { !it.loading && !it.isNoText }?.code?.document?.rope
+            return DiffSide({ text?.toString() ?: fs.readIfText(path) ?: "\u0000" }, { fs.readBytes(path, PictureFile.MAX_BYTES) })
+        }
+        // Where the names are the same, the folders tell them apart.
+        val same = PathText.name(from) == PathText.name(to)
+        fun name(path: String) = if (same) path.removePrefix(root).trimStart('/', '\\') else PathText.name(path)
+        compare(name(from), side(from), name(to), side(to))
+    }
+
+    // The two files that can be compared: both chosen in the tree, or the one there and the file in front.
+    private fun comparable(): Pair<String, String>? {
+        val chosen = choice.paths
+        val front = files.activePath
+        val pair = when {
+            chosen.size == 2 -> chosen[0] to chosen[1]
+            chosen.size == 1 && front != null && front != chosen[0] -> chosen[0] to front
+            else -> return null
+        }
+        fun isFile(path: String) = path == front || tree.entryAt(path)?.isDirectory == false
+        return pair.takeIf { isFile(it.first) && isFile(it.second) }
+    }
+
     /** What is marked with `TODO` in the project's files, from the first time it is asked for. */
     var todos: TodoTool? by state(null)
         private set
@@ -1071,6 +1126,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun open(path: String, record: Boolean = true) {
         // What lies over the editors makes room for the file.
         commits?.closeComparison()
+        log?.show(null)
+        past?.select(null)
+        comparison = null
         if (onPhone) leaveGit()
         val from = currentPlace()
         // The focus goes with the file in front while the code has it, as in IntelliJ: after
@@ -1100,6 +1158,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     // The side that was looked at last, if that was of functions or types too.
                     showHierarchy(item, hierarchy?.side?.takeIf { it.isOfTypes == side.isOfTypes } ?: side, ask)
                 }
+                editor.code.onCompareClipboard = { compareWithClipboard(it) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.written = { name -> writtenIn(name) }
                 editor.code.projectTypes = projectTypes
@@ -1359,6 +1418,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun activate(index: Int, group: Int = activeGroup) {
         val from = currentPlace()
         activeGroup = group.coerceIn(0, groupList.lastIndex)
+        comparison = null
         files.activate(index)
         files.activePath?.let { path ->
             selected = path
@@ -2426,6 +2486,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
             onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
             onAction<ShowTodos> { toggleTodos() }
+            if (activeEditor?.isNoText == false) onAction<CompareWithClipboard> { window.clipboardText?.takeIf { it.isNotEmpty() }?.let { compareWithClipboard(it) } }
             onAction<FindInFile> { activeEditor?.openFind() }
             onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
             onAction<ReloadProject> {
@@ -2536,7 +2597,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     child(toDo)
                 }
             } else phoneBar(this, editor, path)
-            if (committing == null && history == null && earlier == null && toDo == null) div {
+            val own = comparison?.takeIf { committing == null && history == null && earlier == null && toDo == null }
+            if (own != null) div {
+                id("phoneComparison")
+                col(); flex1(); minW(0.px); minH(0.px)
+                onBack { closeComparison() }
+                child(own)
+            }
+            if (committing == null && history == null && earlier == null && toDo == null && own == null) div {
                 id("phoneEditor")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (editor != null) {
@@ -2929,6 +2997,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(EditAction(EditCommand.JoinLines), mnemonic = 'j')
                 action(EditAction(EditCommand.ToggleCase))
                 separator()
+                action(CompareWithClipboard, mnemonic = 'c')
+                separator()
                 action(EditAction(EditCommand.ExtendSelection), mnemonic = 'x')
                 action(EditAction(EditCommand.ShrinkSelection))
             }
@@ -3212,6 +3282,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (past != null) onAction<FileHistory> { openLog(past) }
             val earlier = selected?.takeIf { fs.history != null && !choice.isSeveral && this@IdeView.tree.entryAt(it)?.isDirectory == false }
             if (earlier != null) onAction<EarlierTexts> { openHistory(earlier) }
+            // Always there: two fingers on a touchpad choose the row and open the menu in one frame,
+            // whose entries know the handlers of the frame before.
+            onAction<CompareFiles> { comparable()?.let { (from, to) -> compareFiles(from, to) } }
             contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
                 action(NewFile, mnemonic = 'n')
                 action(NewFolder, mnemonic = 'f')
@@ -3222,6 +3295,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
                 separator()
                 action(CopyPath, mnemonic = 'c')
+                val both = comparable()
+                if (both != null) action(CompareFiles, label = if (choice.isSeveral) "Compare files" else "Compare with ${PathText.name(both.second)}", mnemonic = 'o')
                 if (past != null) action(FileHistory, label = "Git history", mnemonic = 'h')
                 if (earlier != null) action(EarlierTexts, label = "Local history", mnemonic = 'l')
                 if (hasShells) action(OpenInTerminal, mnemonic = 't')
@@ -3236,6 +3311,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val compared = commits?.takeIf { commitOpen && it.isComparing }?.comparison
                 ?: log?.takeIf { bottom == BottomTool.Log && it.shown != null }?.comparison
                 ?: past?.takeIf { bottom == BottomTool.History && it.selected != null }?.comparison
+                ?: comparison
             div { col(); flex1(); minW(0.px); minH(0.px); if (compared != null) child(compared) else editorArea(this) }
             if (bottom != null) bottomPanel(this, bottom)
         }

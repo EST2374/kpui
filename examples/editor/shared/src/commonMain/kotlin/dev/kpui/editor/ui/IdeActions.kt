@@ -282,6 +282,16 @@ object EarlierTexts : Action {
     override val label: String get() = "Local history of the file"
 }
 
+/** Shows what differs between the clipboard and what is selected in the file in front, or all of it. */
+object CompareWithClipboard : Action {
+    override val label: String get() = "Compare with clipboard"
+}
+
+/** Shows what differs between the two files chosen in the project's tree, or the one there and the file in front. */
+object CompareFiles : Action {
+    override val label: String get() = "Compare files"
+}
+
 /** Lists what is marked with `TODO` and `FIXME` in the project's files, or hides that again (IntelliJ's TODO). */
 object ShowTodos : Action {
     override val label: String get() = "TODO"
