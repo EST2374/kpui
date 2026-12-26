@@ -275,7 +275,11 @@ scale and shape keys. An image texture on the base colour is drawn on the triang
 PNG, a JPEG or a WebP; one small sheet of colour fields, the usual way of colouring low-poly
 models, costs nothing extra. Metallic and rough materials, normal maps and glowing parts come
 across too. <code>smoothEdges = true</code> inside <code>scene3d</code>, before what it is meant
-for, takes the steps out of slanted outlines. Turn on <em>Backface Culling</em> in the materials of closed
+for, takes the steps out of slanted outlines.
+<code>Camera.framing(center, radius, width, height)</code> makes the camera from what it should
+show, a ball that fills the canvas or a part of it, seen from a <code>yaw</code> and a
+<code>pitch</code>; <code>camera.pixelsPerUnit(distance, height)</code> says how large a unit of
+the scene is drawn. Turn on <em>Backface Culling</em> in the materials of closed
 shapes and keep a figure to a few thousand triangles, since the 3D work is done on the CPU for
 every renderer. A file that cannot be read throws a <code>ModelFormatException</code> that says
 why. The gallery's walking figure is made by a script,

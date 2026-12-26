@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Camera.framing(center, radius, width, height, into, yaw, pitch, fieldOfView)`
+  makes a 3D camera from what it should show, a ball of the scene that fills the canvas or a
+  part of it, and `Camera.pixelsPerUnit(distance, height)` tells how many pixels a unit of the
+  scene takes at a distance.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

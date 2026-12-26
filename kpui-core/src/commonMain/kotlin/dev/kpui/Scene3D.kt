@@ -34,6 +34,63 @@ class Camera(
         require(near > 0f && far > near) { "A camera needs 0 < near < far, not $near and $far" }
         require(fieldOfView > 0f && fieldOfView < 180f) { "A field of view between 0° and 180°, not $fieldOfView" }
     }
+
+    /**
+     * How many pixels a unit of the scene takes on a canvas [height] px high, [distance] in
+     * front of the camera, measured along the way it looks: to make a thing as large as
+     * something drawn beside it in 2D, or to turn a drag in pixels into a way in the scene.
+     */
+    fun pixelsPerUnit(distance: Float, height: Float): Float =
+        height / (2f * distance * tan(fieldOfView * PI.toFloat() / 360f))
+
+    companion object {
+        /**
+         * A camera made from what it should show: the ball of [radius] around [center] fills
+         * [into], a part of a canvas [width] × [height] px large (all of it unless said), with
+         * the ball's middle in the middle of [into] and its rim at the nearer sides.
+         *
+         *     canvas({ sizeFull() }) {
+         *         scene3d(Camera.framing(Point3D.Origin, 1f, width, height, yaw = 30f, pitch = 20f)) { mesh(house) }
+         *     }
+         *
+         * The camera looks from [yaw] degrees round the upright axis (0 from the front, the
+         * side of +z; 90 from the right, +x) and from [pitch] degrees above level ground,
+         * between -90 and 90. With [into] away from the canvas's middle it is moved sideways
+         * and still looks the same way, so that upright edges stay as upright as before; a
+         * ball far from the middle is drawn a little wider than [into] there, as every wide
+         * view stretches its sides.
+         */
+        fun framing(
+            center: Point3D,
+            radius: Float,
+            width: Float,
+            height: Float,
+            into: Rect = Rect(0f, 0f, width, height),
+            yaw: Float = 0f,
+            pitch: Float = 0f,
+            fieldOfView: Float = 45f,
+        ): Camera {
+            require(radius > 0f) { "A ball to show needs a radius above 0, not $radius" }
+            require(pitch > -90f && pitch < 90f) { "A pitch between -90° and 90°, not $pitch" }
+            require(width > 0f && height > 0f && into.width > 0f && into.height > 0f) { "A canvas and a part of it with a size, not $width × $height and $into" }
+            // The canvas's height in pixels at a distance of 1, and the ball's radius on it.
+            val focal = height / (2f * tan(fieldOfView * PI.toFloat() / 360f))
+            val shown = min(into.width, into.height) / 2f
+            // Its rim is where the lines of sight touch it, which is nearer than its middle.
+            val depth = radius * sqrt(1f + (focal / shown) * (focal / shown))
+            val turn = yaw * PI.toFloat() / 180f
+            val tilt = pitch * PI.toFloat() / 180f
+            // From the ball towards the camera, and the camera's right and up for that.
+            val back = Point3D(sin(turn) * cos(tilt), sin(tilt), cos(turn) * cos(tilt))
+            val right = Point3D(cos(turn), 0f, -sin(turn))
+            val up = back cross right
+            // Where the ball's middle should lie, from the canvas's middle, as lengths at its depth.
+            val aside = (into.x + into.width / 2f - width / 2f) * depth / focal
+            val below = (into.y + into.height / 2f - height / 2f) * depth / focal
+            val position = center + back * depth - right * aside + up * below
+            return Camera(position, position - back * depth, fieldOfView, near = max(depth - radius, depth / 100f) / 4f, far = depth * 100f)
+        }
+    }
 }
 
 /** A lamp at [position] that lights what is within [range] of it, less with distance. */
