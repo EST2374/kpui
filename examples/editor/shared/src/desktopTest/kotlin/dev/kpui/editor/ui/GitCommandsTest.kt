@@ -104,13 +104,16 @@ class GitCommandsTest {
         // Only the coupons' branch has commits of its own, until one of them is brought over.
         var coupons = listOf(GitCommit("e1f2a3b4c5", listOf("e2f3a4b5c6"), "Mina", "6 days ago", subject = "Print the coupon"), GitCommit("e2f3a4b5c6", listOf("d1"), "Mina", "7 days ago", subject = "Add the coupon"))
 
+        // The one of them that does not fit.
+        var misfit = "e1f2a3b4c5"
+
         override suspend fun has(root: String, commit: GitCommit): Boolean = !commit.id.startsWith("e")
 
-        // The first of them does not fit.
         override suspend fun apply(root: String, commit: GitCommit, how: GitApply): String? {
             against?.let { return it }
+            if (commit.id == done) return how.isDone(commit)
             asked += "${how.title} ${commit.id}"
-            if (commit == coupons.firstOrNull()) {
+            if (commit.id == misfit) {
                 beforeMerge = disk.contents.getValue(cart)
                 disk.contents[cart] = "class Cart {\n<<<<<<< HEAD\n    val a = 1\n=======\n    val a = 2\n>>>>>>> e1f2a3b (Print the coupon)\n}\n"
                 disk.contents["$root/.git/MERGE_MSG"] = "Print the coupon\n"
@@ -162,7 +165,11 @@ class GitCommandsTest {
             return List(before.lines().size - 1) { if (it in 4..6) mina else jon }
         }
 
-        override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = if (commit.id == "u1") listOf(GitCommitFile(notes, GitChange.Added)) else if (commit.id.startsWith("5")) {
+        // A commit that has nothing left to do.
+        var done: String? = null
+        var lookedAt: GitCommit? = null
+
+        override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = if (commit.also { lookedAt = it }.id == "u1") listOf(GitCommitFile(notes, GitChange.Added)) else if (commit.id.startsWith("5")) {
             held.getValue(commit.id).filter { it.value != GitChange.Untracked }.map { GitCommitFile(it.key, it.value) }
         } else listOf(
             GitCommitFile("$root/src/Cart.kt", GitChange.Modified), GitCommitFile("$root/src/Coupon.kt", GitChange.Added),
@@ -1345,6 +1352,105 @@ class GitCommandsTest {
         assertNull(log.isHere)
     }
 
+    // A click on the row that says [text], maybe with Ctrl or Shift held. The details beside the list say it too.
+    private fun HeadlessWindow.clickRow(text: String, modifiers: Modifiers = Modifiers.None) {
+        val at = find { it.text == text }.minBy { it.bounds.x }.bounds
+        window.mouseDown(at.x + 5f, at.y + 5f, modifiers = modifiers)
+        window.mouseUp(at.x + 5f, at.y + 5f, modifiers = modifiers)
+        renderFrame()
+    }
+
+    @Test
+    fun takesSeveralCommitsAtOnce() {
+        val (ide, window) = open(commit = false)
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() && log.branches.isNotEmpty() }
+        fun chosen() = log.chosen.map { it.id.take(2) }
+        window.clickRow("Step 1")
+        window.clickRow("Merge the coupons", Modifiers(control = true))
+        assertEquals(listOf("a1", "d1"), chosen())
+        assertNull(log.selected)
+        // Two that lie apart are compared, the upper one with the lower one.
+        until(window, "how they differ") { log.files.size == 3 && window.shows("How the upper one differs from the lower one:") }
+        assertEquals(GitCommit("a1b2c3d4e5", listOf("d1")), git.lookedAt)
+        window.clickText("Cart.kt")
+        until(window, "the comparison") { window.shows("from d1 to a1b2c3d4") }
+        window.clickRow("Step 3", Modifiers(control = true))
+        assertTrue(window.shows("They do not follow each other. Two of them can be compared."))
+        assertNull(log.shown)
+        assertEquals(emptyList(), log.files)
+        window.clickRow("Step 3", Modifiers(control = true))
+        assertEquals(listOf("a1", "d1"), chosen())
+
+        // With Shift all in between, by the mouse and by the keys; what follows each other shows as one.
+        window.clickRow("Step 1")
+        window.clickRow(window.find { it.text?.startsWith("Take the ") == true }.first().text!!, Modifiers(shift = true))
+        assertEquals(listOf("b1", "c1", "d1"), chosen())
+        window.window.keyDown(Keys.Down, Modifiers(shift = true))
+        window.renderFrame()
+        assertEquals(listOf("c1", "d1"), chosen())
+        until(window, "their files") { log.files.size == 3 && window.shows("What they changed together:") }
+        assertEquals(GitCommit("c1d2e3f4a5", listOf("d2")), git.lookedAt)
+        window.click("copyId")
+        assertEquals("c1d2e3f4a5\nd1", window.window.clipboardText)
+
+        // Each is taken back in a commit of its own, the last one first; one that is gone already is no hindrance.
+        window.window.keyDown(Keys.Up, Modifiers(shift = true))
+        window.renderFrame()
+        git.done = "c1d2e3f4a5"
+        window.click("revert")
+        until(window, "the new commits") { log.done == "Took back 2 commits, each in a new one" && log.commits.first().subject == "Revert \"Step 1\"" }
+        assertEquals(listOf("revert b1c2d3e4f5", "revert d1"), git.asked)
+        assertEquals(listOf("b1", "c1", "d1"), chosen())
+
+        // The arrows to the sides follow the lines.
+        log.select(log.commits[1])
+        window.click("commits")
+        log.select(log.commits[1])
+        window.renderFrame()
+        window.window.keyDown(Keys.Right)
+        assertEquals(listOf("a1"), chosen())
+        window.window.keyDown(Keys.Left)
+        assertEquals(log.commits[1], log.selected)
+
+        // Those that are not pushed can become one.
+        log.select(log.commits.take(2))
+        window.renderFrame()
+        window.click("joinCommits")
+        until(window, "the plan") { ide.rewriter?.plan != null }
+        assertEquals(listOf(CommitFate.Join, CommitFate.Keep), ide.rewriter!!.plan!!.let { listOf(it.fateOf(0), it.fateOf(1)) })
+        assertEquals("Revert \"Take the discount off the total\"\n\nRevert \"Step 1\"", ide.rewriter!!.plan!!.messageOf(1))
+    }
+
+    @Test
+    fun bringsSeveralCommitsOverUpToOneThatDoesNotFit() {
+        val (ide, window) = open(commit = false)
+        git.coupons = listOf(GitCommit("e0f1a2b3c4", listOf("e1f2a3b4c5"), "Mina", "5 days ago", subject = "Fold the coupon")) + git.coupons
+        git.misfit = "e1f2a3b4c5"
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the branches") { log.branches.isNotEmpty() }
+        log.choose(git.all.last(), new = true)
+        until(window, "what is new") { log.commits.size == 3 }
+        window.clickText("Add the coupon")
+        window.window.keyDown("a", Modifiers(control = true))
+        until(window, "where they are") { log.chosen.size == 3 && log.isHere == false }
+        window.click("cherryPick")
+        until(window, "the commit") { ide.commitOpen && ide.commits!!.message == "Print the coupon" }
+        assertEquals(listOf("cherry-pick e2f3a4b5c6", "cherry-pick e1f2a3b4c5"), git.asked)
+        assertEquals("1 of 3 commits is done. e1f2a3b4 waits to be committed.", log.done)
+        // The one that is left can be gone on with.
+        assertEquals(listOf("Fold the coupon"), log.chosen.map { it.subject })
+        // What Git has against one of them ends it as well.
+        git.status = git.status.copy(applying = null)
+        log.select(log.commits)
+        git.against = "error: No space left"
+        log.apply(GitApply.CherryPick)
+        until(window, "the refusal") { log.refused == "0 of 2 commits are done. error: No space left" }
+        assertEquals(2, log.chosen.size)
+    }
+
     @Test
     fun drawsTheLinesBetweenTheCommits() {
         val (ide, window) = open(commit = false)
@@ -1950,6 +2056,10 @@ class GitCommandsTest {
             until(window, "where it is") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
             pass(window, 600)
             window.screenshot(File(out, "log-all-$name.png"))
+            ide.log!!.select(ide.log!!.commits.subList(2, 4))
+            until(window, "what they changed") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
+            window.renderFrame()
+            window.screenshot(File(out, "log-several-$name.png"))
             ide.log!!.choose(null)
             window.click("closeBottom")
             window.window.dispatch(ToggleAuthors)

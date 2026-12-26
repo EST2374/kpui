@@ -3477,8 +3477,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     back ("Revert", also a merge) or brought over from another branch ("Cherry-pick"), each in a new
     commit; one that does not fit goes on in the commit's panel, as a merge does. Lines beside the
     commits lead from each to those before it (`CommitLines`), and "All branches" in the list
-    shows those of every branch and tag in one. Not done: several commits at once. Pictures
-    `log-*`.
+    shows those of every branch and tag in one. Several commits are selected with Ctrl and Shift as
+    files are: they show what they changed together, or how two of them differ, and are taken
+    back, brought over or joined in one go. Pictures `log-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

@@ -459,6 +459,13 @@ private suspend fun checkLog(git: Git, root: String, run: (command: String) -> U
     assertEquals(listOf(GitCommitFile("$app/old.kt", GitChange.Added)), git.changes(app, first))
     assertEquals(listOf(GitCommitFile("$app/twig.kt", GitChange.Added)), git.changes(app, merge))
     assertEquals(listOf(GitCommitFile("$root/beside", GitChange.Deleted)), git.changes(root, commits.single { it.subject.startsWith("Outside") }))
+    // Several as if they were one, also from the first of all on, and two that lie apart.
+    assertEquals(listOf(GitCommitFile("$app/new ä*.kt", GitChange.Added)), git.changes(app, listOf(renamed, first).asOne()!!))
+    assertEquals(null, listOf(renamed, first).asOne()!!.let { git.textAt(app, "$app/new ä*.kt", it.parents.single()) })
+    assertEquals(
+        listOf(GitCommitFile("$app/new ä*.kt", GitChange.Modified, "$app/old.kt"), GitCommitFile("$app/twig.kt", GitChange.Added)),
+        git.changes(app, listOf(merge, first).asOne()!!),
+    )
     val numbers = (1..20).joinToString("") { "$it\n" }
     assertEquals(numbers, git.textAt(app, "$app/old.kt", first.id))
     assertEquals(numbers + "21\n", git.textAt(app, "$app/new ä*.kt", renamed.id))

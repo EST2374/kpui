@@ -6,7 +6,8 @@ import dev.kpui.editor.model.PathText
 /**
  * What is chosen in the project's tree: one row, or several as a file manager lets one choose
  * them. [front] is the row that the keys go on from; what opens, is renamed or has its Git
- * history shown is that one. [rows] are the paths that show, from the top.
+ * history shown is that one. [rows] are the paths that show, from the top. In the log they are
+ * the ids of the commits.
  */
 internal class TreeChoice(private val rows: () -> List<String>) : Entity() {
     /** The row that was chosen last, or `null` without one. */

@@ -701,7 +701,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 focusCode()
             }
             it.onClose = { hideLog() }
-            it.onRewrite = { commit -> editCommits(commit) }
+            it.onRewrite = { oldest, joined -> editCommits(oldest, joined) }
             it.save = { saved(editors.keys.toList()) }
             it.onChanged = { otherFiles() }
             it.onConflict = { openCommit() }
@@ -753,8 +753,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var rewriter: CommitRewriter? by state(null)
         private set
 
-    /** Asks what is to become of the last commits, from [oldest] on: another message, another place, one with the one before, or none. */
-    fun editCommits(oldest: GitCommit) {
+    /**
+     * Asks what is to become of the last commits, from [oldest] on: another message, another place,
+     * one with the one before, or none. Those with an id of [joined] are to go into the one before already.
+     */
+    fun editCommits(oldest: GitCommit, joined: Set<String> = emptySet()) {
         val git = fs.git?.takeIf { it.commits } ?: return
         val tool = rewriter ?: CommitRewriter(git, root).also {
             it.save = { saved(editors.keys.toList()) }
@@ -762,7 +765,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             it.onConflict = { openCommit() }
             rewriter = it
         }
-        tool.open(oldest)
+        tool.open(oldest, joined)
     }
 
     // In a tab like a program's, but not one of [runs]: Shift+F10 is no key to push with.

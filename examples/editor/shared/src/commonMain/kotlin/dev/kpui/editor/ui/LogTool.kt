@@ -11,6 +11,8 @@ import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.asOne
+import dev.kpui.editor.model.isOneLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,7 +21,8 @@ import kotlinx.coroutines.delay
  * The commits of the project at [root], in the tool window under the editors (Alt+9), or those of
  * one [file]: what each says and which files it changed. A file that is selected shows what the
  * commit changed in it, over the editors ([DiffView]); in a file's own history the commit alone
- * is enough for that.
+ * is enough for that. Several commits can be selected, as files are in a file manager: they show
+ * what they changed together, or how two of them differ.
  */
 class LogTool internal constructor(private val fs: ProjectFs, private val git: Git, private val root: String) : View() {
     private val compared = object : DiffSource {
@@ -30,7 +33,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
 
         override fun buttons(row: Div, height: Px) {
             val file = shown ?: return
-            row.text("in ${selected?.shortId.orEmpty()}") { textColor(theme.palette.textMuted); textSize(12.px); shrink0() }
+            row.text(if (chosen.size == 1 || chosen.isOneLine) "in ${ids()}" else "from ${chosen.last().shortId} to ${chosen.first().shortId}") { textColor(theme.palette.textMuted); textSize(12.px); shrink0() }
             row.button("Open file", ButtonVariant.Ghost) { id("openFile"); h(height); shrink0(); onClick { open(file.path) } }
         }
     }
@@ -63,7 +66,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     var onlyNew: Boolean by state(false)
         private set
 
-    /** Whether the current branch has [selected], or `null` until that is known. */
+    /** Whether the current branch has what is [chosen], or `null` until that is known and where it has only some of them. */
     var isHere: Boolean? by state(null)
         private set
 
@@ -83,11 +86,14 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     var query: String by state("")
         private set
 
-    /** The commit whose files show, or `null`. */
-    var selected: GitCommit? by state(null)
+    /** The commits that are selected, the last one first. */
+    var chosen: List<GitCommit> by state(emptyList())
         private set
 
-    /** The files that [selected] changed. */
+    /** The commit that is selected, or `null` without one and with several. */
+    val selected: GitCommit? get() = chosen.singleOrNull()
+
+    /** The files that differ by what is [chosen]. */
     var files: List<GitCommitFile> by state(emptyList())
         private set
 
@@ -101,8 +107,8 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     /** Called to show a file in the editor. */
     internal var onOpen: (path: String) -> Unit = {}
 
-    /** Called to change the commits from the given one up to the last. */
-    internal var onRewrite: (GitCommit) -> Unit = {}
+    /** Called to change the commits from the given one up to the last; those with the given ids are to go into the one before. */
+    internal var onRewrite: (oldest: GitCommit, joined: Set<String>) -> Unit = { _, _ -> }
 
     /** Writes what is unsaved; says why it cannot, or `null`. */
     internal var save: suspend () -> String? = { null }
@@ -130,6 +136,8 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     private var looking: Job? = null
     private var comparing: Job? = null
     private val list = FocusHandle()
+    private val listScroll = ScrollHandle()
+    private val choice = TreeChoice { commits.map { it.id } }
 
     /** Shows the history of the file at [path], or the whole project's. */
     fun open(path: String?, settings: EditorSettings) {
@@ -223,7 +231,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     internal fun refresh() {
         readBranches()
         read(0, atLeast = commits.size)
-        selected?.let { place(it) }
+        if (chosen.isNotEmpty()) place(chosen)
     }
 
     /** Looks for [text] in the messages, once it is typed. */
@@ -248,11 +256,13 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
                 commits = commits.take(skip) + found.take(count)
                 more = found.size > count
                 lines = if (typed.isEmpty() && file == null) CommitLines.of(commits, more) else emptyList()
-                val now = selected
                 val asked = wanted
                 wanted = null
                 if (asked != null) commits.firstOrNull { it.id == asked.id }?.let { select(it, asked.path) }
-                else if (now != null) select(commits.firstOrNull { it.id == now.id })
+                else if (chosen.isNotEmpty()) {
+                    val before = chosen.mapTo(HashSet()) { it.id }
+                    keep(commits.filter { it.id in before })
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -264,24 +274,47 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
 
     /** Shows what [commit] says and changed; over the editors what it changed in the file at [path], as in a file's history. */
     fun select(commit: GitCommit?, path: String? = if (file == null) null else commit?.path) {
-        if (commit?.id == selected?.id) {
-            selected = commit
-            return
-        }
-        selected = commit
+        choice.only(commit?.id)
+        take(listOfNotNull(commit), path)
+    }
+
+    /** Selects every one of [some], in the order of the list. */
+    fun select(some: List<GitCommit>) {
+        if (some.size < 2) return select(some.firstOrNull())
+        val ids = some.mapTo(HashSet()) { it.id }
+        val shown = commits.filter { it.id in ids }
+        choice.all(shown.map { it.id })
+        take(shown)
+    }
+
+    // Leaves those selected that are there still, without another row in front while all are.
+    private fun keep(some: List<GitCommit>) = if (some.size == chosen.size) take(some) else select(some)
+
+    // After Ctrl or Shift chose others.
+    private fun chose() {
+        val ids = choice.paths.toSet()
+        take(commits.filter { it.id in ids })
+        showFront()
+    }
+
+    private fun take(now: List<GitCommit>, path: String? = if (file == null) null else now.firstOrNull()?.path) {
+        val isSame = now.map { it.id } == chosen.map { it.id }
+        chosen = now
+        if (isSame) return
         files = emptyList()
         isHere = null
         refused = null
-        if (commit != null) done = null
+        if (now.isNotEmpty()) done = null
         looking?.cancel()
         placing?.cancel()
         // In a file's history its changes show for each commit; else they were another commit's.
-        if (commit == null || file == null) show(null)
-        if (commit == null) return
-        place(commit)
+        if (now.isEmpty() || file == null) show(null)
+        if (now.isEmpty()) return
+        place(now)
+        val one = now.asOne() ?: return show(null)
         looking = launch {
             try {
-                files = git.changes(root, commit)
+                files = git.changes(root, one)
                 if (path != null) show(files.firstOrNull { it.path == path })
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -291,15 +324,17 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
     }
 
-    // Asks whether the current branch has [commit], where the list does not say so.
-    private fun place(commit: GitCommit) {
+    // Asks whether the current branch has [some], where the list does not say so.
+    private fun place(some: List<GitCommit>) {
         placing?.cancel()
         val typed = query.trim()
         // One that is found by its id may be from anywhere.
-        if (branch == null && !everywhere && (typed.isEmpty() || !commit.id.startsWith(typed, ignoreCase = true))) isHere = true
+        if (branch == null && !everywhere && (typed.isEmpty() || some.none { it.id.startsWith(typed, ignoreCase = true) })) isHere = true
         else placing = launch {
             try {
-                isHere = git.has(root, commit)
+                val first = git.has(root, some.first())
+                // One after the other, up to the first that differs.
+                isHere = if (some.drop(1).all { git.has(root, it) == first }) first else null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -309,12 +344,14 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
     }
 
     /**
-     * Makes a commit on the current branch that does what [selected] did, or takes it back, as
-     * [how] says. Where it does not fit it goes on where commits are made.
+     * Makes a commit on the current branch that does what the [chosen] one did, or takes it back,
+     * as [how] says; of several one for each, in the order they need. One that does not fit goes
+     * on where commits are made, and those after it stay selected.
      */
     fun apply(how: GitApply) {
-        val commit = selected
-        if (busy || commit == null) return
+        // The last one is the first to be taken back.
+        val order = if (how == GitApply.Revert) chosen else chosen.reversed()
+        if (busy || order.isEmpty()) return
         refused = null
         done = null
         busy = true
@@ -322,7 +359,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             try {
                 // Git would say the same in more words, and what waits is not this one.
                 val waits = git.files(root)?.waitsFor
-                refused = if (waits != null) "A $waits waits to be committed already" else save() ?: made(commit, how)
+                refused = if (waits != null) "A $waits waits to be committed already" else save() ?: made(order, how)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -334,20 +371,40 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
     }
 
-    private suspend fun made(commit: GitCommit, how: GitApply): String? {
-        val against = git.apply(root, commit, how)
-        val now = git.files(root)
-        if (against != null && now?.applying == null) return against
-        if (against != null) onConflict()
-        else done = if (how == GitApply.Revert) "Took back ${commit.shortId} in a new commit" else "Brought ${commit.shortId} to ${now?.branch}"
+    private suspend fun made(order: List<GitCommit>, how: GitApply): String? {
+        var made = 0
+        for ((at, commit) in order.withIndex()) {
+            val against = git.apply(root, commit, how)
+            if (against == null) made++
+            // Of several one may be there already.
+            if (against == null || order.size > 1 && against == how.isDone(commit)) continue
+            val waits = git.files(root)?.applying != null
+            val before = "$made of ${order.size} commits ${if (made == 1) "is" else "are"} done."
+            // Those that are left can be gone on with.
+            if (order.size > 1) select(order.drop(if (waits) at + 1 else at))
+            if (!waits) return if (order.size == 1) against else "$before $against"
+            if (order.size > 1) done = "$before ${commit.shortId} waits to be committed."
+            onConflict()
+            return null
+        }
+        val branch = git.files(root)?.branch
+        val what = if (order.size == 1) order[0].shortId else if (made == 1) "1 commit" else "$made commits"
+        done = when {
+            made == 0 -> if (how == GitApply.Revert) "Nothing of them is left to take back" else "All that they changed is here already"
+            how == GitApply.Revert -> if (made == 1) "Took back $what in a new commit" else "Took back $what, each in a new one"
+            else -> "Brought $what to $branch"
+        }
         return null
     }
 
-    /** Shows what [selected] changed in [changed], over the editors; `null` shows the editors again. */
+    // What is selected, in a word or two.
+    private fun ids(): String = selected?.shortId ?: "${chosen.size} commits"
+
+    /** Shows what the [chosen] changed in [changed], over the editors; `null` shows the editors again. */
     fun show(changed: GitCommitFile?) {
         shown = changed
         comparing?.cancel()
-        val commit = selected
+        val commit = chosen.asOne()
         if (changed == null || commit == null) return comparison.clear()
         comparing = launch {
             val before = commit.parents.firstOrNull()
@@ -364,7 +421,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         DiffSide({ id?.let { git.textAt(root, path, it) }.orEmpty() }, { id?.let { git.bytesAt(root, path, it) } })
 
     /** Goes back by one step on a phone, where the changes, the commit and the list fill the screen in turn. */
-    internal fun back() = if (shown != null) show(null) else if (selected != null) select(null) else onClose()
+    internal fun back() = if (shown != null) show(null) else if (chosen.isNotEmpty()) select(null) else onClose()
 
     // The file as it is now, which may have another name or be gone.
     private fun open(path: String) {
@@ -474,19 +531,42 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         val rowOf = HashMap<Any, Int>()
         if (beside != null) for ((number, commit) in commits.withIndex()) rowOf[commit.id] = number
         val colors = if (theme.isDark) DARK_LINES else LIGHT_LINES
-        val height = if (phone) 56.px else 24.px
+        val height = rowHeight(phone)
+        val picked = choice.paths.toSet()
+        val front = choice.front
         val rows = commits.map { TreeRow(it.id, "", 0) } + if (more) listOf(TreeRow(MORE, "", 0)) else emptyList()
         box.tree(
-            rows, selected?.id,
-            onSelect = { row -> if (row.key == MORE) read(commits.size) else select(byId[row.key]) },
+            rows, front,
+            onSelect = { row ->
+                if (row.key == MORE) read(commits.size) else {
+                    select(byId[row.key])
+                    showFront()
+                }
+            },
             onToggle = {},
             rowHeight = height,
-            style = { id("commits"); flex1(); trackFocus(list); label("Commits") },
+            style = { id("commits"); flex1(); trackFocus(list); label("Commits"); listKeys(this) },
         ) { row ->
             val commit = byId[row.key]
             if (commit == null) {
                 text(if (reading) "Asking Git…" else "Show more") { textColor(palette.accent) }
                 return@tree
+            }
+            if (commit.id != front && commit.id in picked) {
+                bg(palette.selection)
+                hover { bg(palette.selection) }
+                selected(true)
+            }
+            // Taken here, since it says whether Ctrl or Shift was held.
+            onMouseDown { event ->
+                choice.press(commit.id, event)
+                chose()
+                event.propagate()
+            }
+            onClick { event ->
+                choice.release(commit.id)
+                chose()
+                event.propagate()
             }
             rowOf[row.key]?.let { beside?.get(it) }?.let { drawLines(this, it, height, colors) }
             if (phone) {
@@ -507,6 +587,45 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             text(commit.author) { textColor(palette.textMuted); maxLines(1); ellipsis(); w(120.px); shrink0() }
             text(commit.age) { textColor(palette.textMuted); maxLines(1); ellipsis(); w(100.px); shrink0() }
         }
+    }
+
+    private fun rowHeight(phone: Boolean): Px = if (phone) 56.px else 24.px
+
+    // Shift with the arrows selects several; the arrows to the sides follow the lines.
+    private fun listKeys(tree: Div) {
+        tree.trackScroll(listScroll)
+        fun extend(by: Int) {
+            choice.extend(by)
+            chose()
+        }
+        tree.onKey("shift-down") { extend(1) }
+        tree.onKey("shift-up") { extend(-1) }
+        tree.onKey("shift-end") { extend(commits.size) }
+        tree.onKey("shift-home") { extend(-commits.size) }
+        tree.onKey("primary-a") {
+            choice.everything()
+            chose()
+        }
+        fun go(to: GitCommit?) {
+            if (to == null) return
+            select(to)
+            showFront()
+        }
+        tree.onKey("right") { go(at()?.let { now -> commits.firstOrNull { it.id == now.parents.firstOrNull() } }) }
+        tree.onKey("left") { go(at()?.let { now -> commits.lastOrNull { now.id in it.parents } }) }
+    }
+
+    // The commit that the keys go on from.
+    private fun at(): GitCommit? = commits.firstOrNull { it.id == choice.front }
+
+    // Scrolls the list until the row in front shows.
+    private fun showFront() {
+        val height = rowHeight(windowSizeClass() == SizeClass.Compact).value
+        val top = commits.indexOfFirst { it.id == choice.front } * height
+        if (top < 0f) return
+        // What the rows are longer than the list is what can be scrolled.
+        val bottom = top + height - ((commits.size + if (more) 1 else 0) * height - listScroll.maxScrollY)
+        if (top < listScroll.scrollY) listScroll.scrollToY(top) else if (bottom > listScroll.scrollY) listScroll.scrollToY(bottom)
     }
 
     // The commit as a dot, and the lines that lead to it and past it, from edge to edge of the row.
@@ -540,10 +659,11 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         }
     }
 
-    // What the selected commit says, over its files.
+    // What the selected commit says, or which ones are selected, over their files.
     private fun details(box: Div, phone: Boolean = false) {
         val palette = theme.palette
         val colors = CodeColors.forTheme(theme)
+        val some = chosen
         val commit = selected
         val changed = files
         box.div {
@@ -551,29 +671,45 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
             col(); minH(0.px)
             if (phone) flex1() else { w(400.px); shrink0() }
             val told = done?.takeIf { !phone }
-            if (commit == null) {
+            if (some.isEmpty()) {
                 text(told ?: "Select a commit to see what it changed") { px(12.px); py(6.px); textColor(palette.textMuted) }
                 return@div
             }
             div {
                 col(); gap(4.px); px(12.px); pb(6.px); shrink0(); maxH(if (phone) 260.px else 130.px); overflowYScroll()
-                selectableText(if (commit.body.isEmpty()) commit.subject else commit.subject + "\n\n" + commit.body.replace("\t", "    ")) { wFull() }
+                selectableText(
+                    if (commit == null) some.take(MOST_SUBJECTS).joinToString("\n") { it.subject } + if (some.size > MOST_SUBJECTS) "\n…" else ""
+                    else if (commit.body.isEmpty()) commit.subject else commit.subject + "\n\n" + commit.body.replace("\t", "    "),
+                ) { wFull() }
             }
             div {
                 row(); itemsCenter(); gap(2.px); pl(12.px); pr(6.px); pb(6.px); shrink0()
-                text("${commit.shortId}, ${commit.author}, ${commit.age}") { maxLines(1); ellipsis(); flex1(); minW(0.px); textColor(palette.textMuted) }
+                text(if (commit == null) ids() else "${commit.shortId}, ${commit.author}, ${commit.age}") { maxLines(1); ellipsis(); flex1(); minW(0.px); textColor(palette.textMuted) }
                 fun command(key: String, name: String, says: String?, press: (ClickEvent) -> Unit) = button(name, ButtonVariant.Ghost) {
                     id(key); h(if (phone) 40.px else 22.px); px(6.px); textSize(12.px); shrink0(); keepFocus(); enabled(!busy)
                     if (says != null) tooltip(says)
                     onClick { press(it) }
                 }
                 // Not a merge, whose two sides Git would have to put together once more.
-                if (isHere == true && commit.parents.size < 2) {
-                    command("editCommits", "Edit…", "Change the message, join, move or leave out the commits from this one to the last") { onRewrite(commit) }
+                val merges = some.any { it.parents.size > 1 }
+                if (isHere == true && !merges && commit != null) {
+                    command("editCommits", "Edit…", "Change the message, join, move or leave out the commits from this one to the last") { onRewrite(commit, emptySet()) }
                 }
-                if (isHere == true) command("revert", "Revert", "Take back what it changed, in a new commit") { apply(GitApply.Revert) }
-                if (isHere == false && commit.parents.size < 2) command("cherryPick", "Cherry-pick", "Make the same change on ${here()}, in a new commit") { apply(GitApply.CherryPick) }
-                command("copyId", "Copy id", null) { it.window.clipboardText = commit.id }
+                if (isHere == true && !merges && commit == null && some.isOneLine) {
+                    command("joinCommits", "Join…", "Make one commit of them") { onRewrite(some.last(), some.dropLast(1).mapTo(HashSet()) { it.id }) }
+                }
+                val each = if (commit == null) "in a new commit for each" else "in a new commit"
+                if (isHere == true) command("revert", "Revert", "Take back what ${if (commit == null) "they" else "it"} changed, $each") { apply(GitApply.Revert) }
+                if (isHere == false && !merges) command("cherryPick", "Cherry-pick", "Make the same change on ${here()}, $each") { apply(GitApply.CherryPick) }
+                command("copyId", if (commit == null) "Copy ids" else "Copy id", null) { it.window.clipboardText = some.joinToString("\n") { one -> one.id } }
+            }
+            if (commit == null) {
+                val says = when {
+                    some.isOneLine -> "What they changed together:"
+                    some.size == 2 -> "How the upper one differs from the lower one:"
+                    else -> "They do not follow each other. Two of them can be compared."
+                }
+                text(says) { px(12.px); pb(6.px); shrink0(); textColor(palette.textMuted) }
             }
             if (told != null) text(told) { px(12.px); pb(6.px); shrink0(); textColor(palette.textMuted) }
             val against = refused
@@ -607,6 +743,7 @@ class LogTool internal constructor(private val fs: ProjectFs, private val git: G
         const val MOST_NAMES = 4
         const val TYPING_MILLIS = 250L
         const val MOST_BRANCHES = 200
+        const val MOST_SUBJECTS = 50
 
         // So wide is a column of the lines between the commits, and so many of them show.
         const val LINE_STEP = 12f

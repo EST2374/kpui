@@ -47,8 +47,8 @@ class CommitRewriter internal constructor(private val git: Git, private val root
     private var own: Int by state(0)
     private var asking: Job? = null
 
-    /** Shows the commits from the last one down to [oldest], which is selected. */
-    fun open(oldest: GitCommit) {
+    /** Shows the commits from the last one down to [oldest], which is selected; those with an id of [joined] go into the one before. */
+    fun open(oldest: GitCommit, joined: Set<String> = emptySet()) {
         if (busy) return
         plan = null
         refused = null
@@ -70,7 +70,7 @@ class CommitRewriter internal constructor(private val git: Git, private val root
                 return@work if (next != null) "A merge was made after this commit. Only what came after that can be changed."
                 else if (all.size < MOST) "The commit is not in this branch" else "The commit is too far back"
             }
-            plan = RewritePlan(line)
+            plan = line.indices.fold(RewritePlan(line)) { plan, at -> if (line[at].id in joined) plan.decide(at, CommitFate.Join) else plan }
             selected = line.size - 1
             null
         }

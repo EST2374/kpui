@@ -235,7 +235,11 @@ enum class GitApply(val title: String) {
     CherryPick("cherry-pick"),
 
     /** The change taken back; the commit itself stays where it is. */
-    Revert("revert"),
+    Revert("revert");
+
+    /** What [Git.apply] says where [commit] has nothing left to do, and no commit was made. */
+    fun isDone(commit: GitCommit): String =
+        if (this == Revert) "Nothing of ${commit.shortId} is left to take back" else "All that ${commit.shortId} changed is here already"
 }
 
 /** What a repository can do with the one it came from. */
@@ -732,7 +736,7 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         val isDone = if (waits != null) waits == how else against.lineSequence().none { it.startsWith("error:") || it.startsWith("fatal:") }
         if (!isDone || git(root, "diff", "--cached", "--name-only") != "") return against
         if (waits != null) refusal(root, arguments[0], "--quit")?.let { return it }
-        return if (how == GitApply.Revert) "Nothing of ${commit.shortId} is left to take back" else "All that ${commit.shortId} changed is here already"
+        return how.isDone(commit)
     }
 
     override suspend fun abortApply(root: String, how: GitApply): String? = refusal(root, if (how == GitApply.Revert) "revert" else "cherry-pick", "--abort")
