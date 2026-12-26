@@ -41,8 +41,10 @@ import dev.kpui.examples.apps.pdf.PdfOpening
 import dev.kpui.examples.apps.pdf.PdfSource
 import dev.kpui.examples.apps.pdf.PdfView
 import dev.kpui.examples.apps.pdf.SamplePdf
+import dev.kpui.examples.apps.phone.MadeUpCalls
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.apps.phone.PhoneWithCalls
 import dev.kpui.examples.apps.phone.SampleCalls
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
@@ -162,8 +164,12 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(NotesView(model), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
-        val model = PhoneModel(host.asker, pageContacts, callLog = NamedCalls(SampleCalls(now()), pageContacts), dates = BrowserDates, settings = Kpui.settings("phone"))
-        RunningApp(PhoneView(model), resume = model::resume)
+        // A call placed here is made up too: it is answered, goes on until it is hung up, and is in the log then.
+        val log = SampleCalls(now())
+        lateinit var model: PhoneModel
+        val line = MadeUpCalls(BrowserDates, log) { model.contacts.contacts }
+        model = PhoneModel(host.asker, pageContacts, line, NamedCalls(log, pageContacts), BrowserDates, Kpui.settings("phone"))
+        RunningApp(PhoneWithCalls(PhoneView(model), line), resume = model::resume)
     },
     WebApp(entry("contacts", "Contacts", "An address book, kept in this browser", ContactsIcon, "people", "address book"), "People", 185f) { host ->
         val model = PhoneModel(host.asker, pageContacts, dates = BrowserDates, settings = Kpui.settings("contacts"), contactsOnly = true)
