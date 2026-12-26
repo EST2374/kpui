@@ -26,6 +26,10 @@ object SurroundWith {
         JavaTokenizer -> JAVA
         CSharpTokenizer -> CSHARP
         CTokenizer -> C_CPP
+        is ScriptTokenizer -> SCRIPT
+        RustTokenizer -> RUST
+        GoTokenizer -> GO
+        PythonTokenizer -> PYTHON
         else -> emptyList()
     }
 
@@ -35,6 +39,11 @@ object SurroundWith {
      * partner: the first line of a loop means all of it. `null` where there is only empty space.
      */
     fun lines(rope: Rope, from: Int, to: Int, highlighter: Highlighter? = null): IntRange? {
+        val lines = inBrackets(rope, from, to, highlighter) ?: return null
+        return if (highlighter?.languageAt(0) == PythonTokenizer) PythonBlocks(rope).whole(lines) else lines
+    }
+
+    private fun inBrackets(rope: Rope, from: Int, to: Int, highlighter: Highlighter?): IntRange? {
         var first = rope.lineOf(from)
         var last = rope.lineOf(to)
         // A selection of whole lines ends at the start of the next one.
@@ -77,9 +86,10 @@ object SurroundWith {
         var before = indent + written.text.substring(0, at)
         var grown = 0
         val tokens = Tokens()
+        val hasDirectives = highlighter.languageAt(0).let { it == CTokenizer || it == CSharpTokenizer }
         for (line in lines) {
             val text = highlighter.tokens(line, tokens)
-            val stays = text.isBlank() || text.startsWith("#") ||
+            val stays = text.isBlank() || hasDirectives && text.startsWith("#") ||
                 line > lines.first && highlighter.startsInside(line) && tokens.count > 0 && tokens.kind(0) in IN_STRING
             val put = if (stays) before else before + indentUnit
             if (!stays) grown += indentUnit.length
@@ -143,5 +153,56 @@ object SurroundWith {
         Surround("C++: for each", "for (const auto& \${1:item} : \${2:items}) {\n$SELECTION\n}$0"),
         Surround("C++: try / catch", "try {\n$SELECTION\n} catch (const \${1:std::exception}& e) {\n\t$0\n}"),
         Surround("{ }", "{\n$SELECTION\n}$0"),
+    )
+
+    private val SCRIPT = listOf(
+        Surround("if", "if ($1) {\n$SELECTION\n}$0"),
+        Surround("if / else", "if ($1) {\n$SELECTION\n} else {\n\t$0\n}"),
+        Surround("while", "while ($1) {\n$SELECTION\n}$0"),
+        Surround("do / while", "do {\n$SELECTION\n} while ($1);$0"),
+        Surround("for", "for (\${1:let i = 0}; \${2:i < length}; \${3:i++}) {\n$SELECTION\n}$0"),
+        Surround("for each", "for (const \${1:item} of \${2:items}) {\n$SELECTION\n}$0"),
+        Surround("try / catch", "try {\n$SELECTION\n} catch (\${1:error}) {\n\t$0\n}"),
+        Surround("try / finally", "try {\n$SELECTION\n} finally {\n\t$0\n}"),
+        Surround("try / catch / finally", "try {\n$SELECTION\n} catch (\${1:error}) {\n\t$2\n} finally {\n\t$0\n}"),
+        Surround("arrow function", "const \${1:name} = ($2) => {\n$SELECTION\n};$0"),
+        Surround("{ }", "{\n$SELECTION\n}$0"),
+    )
+
+    private val RUST = listOf(
+        Surround("if", "if $1 {\n$SELECTION\n}$0"),
+        Surround("if / else", "if $1 {\n$SELECTION\n} else {\n\t$0\n}"),
+        Surround("if let", "if let \${1:Some(value)} = \${2:option} {\n$SELECTION\n}$0"),
+        Surround("for", "for \${1:item} in \${2:items} {\n$SELECTION\n}$0"),
+        Surround("while", "while $1 {\n$SELECTION\n}$0"),
+        Surround("while let", "while let \${1:Some(value)} = \${2:option} {\n$SELECTION\n}$0"),
+        Surround("loop", "loop {\n$SELECTION\n}$0"),
+        Surround("unsafe", "unsafe {\n$SELECTION\n}$0"),
+        Surround("closure", "let \${1:name} = |$2| {\n$SELECTION\n};$0"),
+        Surround("{ }", "{\n$SELECTION\n}$0"),
+    )
+
+    private val GO = listOf(
+        Surround("if", "if $1 {\n$SELECTION\n}$0"),
+        Surround("if / else", "if $1 {\n$SELECTION\n} else {\n\t$0\n}"),
+        Surround("for", "for \${1:i := 0}; \${2:i < n}; \${3:i++} {\n$SELECTION\n}$0"),
+        Surround("for range", "for \${1:_, item} := range \${2:items} {\n$SELECTION\n}$0"),
+        Surround("for (while)", "for $1 {\n$SELECTION\n}$0"),
+        Surround("go func", "go func() {\n$SELECTION\n}()$0"),
+        Surround("defer func", "defer func() {\n$SELECTION\n}()$0"),
+        Surround("func", "\${1:name} := func($2) {\n$SELECTION\n}$0"),
+        Surround("{ }", "{\n$SELECTION\n}$0"),
+    )
+
+    private val PYTHON = listOf(
+        Surround("if", "if $1:\n$SELECTION$0"),
+        Surround("if / else", "if $1:\n$SELECTION\nelse:\n\t$0"),
+        Surround("for", "for \${1:item} in \${2:items}:\n$SELECTION$0"),
+        Surround("while", "while $1:\n$SELECTION$0"),
+        Surround("with", "with \${1:open(path)} as \${2:file}:\n$SELECTION$0"),
+        Surround("try / except", "try:\n$SELECTION\nexcept \${1:Exception} as error:\n\t$0"),
+        Surround("try / finally", "try:\n$SELECTION\nfinally:\n\t$0"),
+        Surround("try / except / finally", "try:\n$SELECTION\nexcept \${1:Exception} as error:\n\t$2\nfinally:\n\t$0"),
+        Surround("def", "def \${1:name}($2):\n$SELECTION$0"),
     )
 }

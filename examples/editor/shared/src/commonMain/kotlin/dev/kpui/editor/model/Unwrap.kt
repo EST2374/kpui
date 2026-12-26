@@ -22,12 +22,15 @@ object Unwrap {
     private val KOTLIN_WORDS = setOf("init", "get", "set", "object", "constructor", "when", "return", "throw", "else", "class", "interface", "fun")
 
     /** Whether the language that [tokenizer] reads is known here. */
-    fun knows(tokenizer: Tokenizer): Boolean =
-        tokenizer == KotlinTokenizer || tokenizer == JavaTokenizer || tokenizer == CSharpTokenizer || tokenizer == CTokenizer || tokenizer is ScriptTokenizer
+    fun knows(tokenizer: Tokenizer): Boolean = when (tokenizer) {
+        KotlinTokenizer, JavaTokenizer, CSharpTokenizer, CTokenizer, RustTokenizer, GoTokenizer, PythonTokenizer, is ScriptTokenizer -> true
+        else -> false
+    }
 
     /** What can be taken away around [offset] of the text that [highlighter] reads, the innermost first. */
     fun at(highlighter: Highlighter, offset: Int): List<Unwrapping> {
         val rope = highlighter.rope
+        if (highlighter.languageAt(0) == PythonTokenizer) return PythonBlocks(rope).unwrappings(highlighter, rope.lineOf(offset), LEVELS)
         val reader = Reader(rope, highlighter)
         val out = ArrayList<Unwrapping>()
         var place = offset
@@ -44,12 +47,21 @@ object Unwrap {
         return out
     }
 
+    /** What [header] says, on one line and not too long for a list. */
+    internal fun shortened(header: String): String {
+        val text = header.trim().replace(SPACES, " ")
+        return if (text.length > LONGEST_NAME) text.take(LONGEST_NAME - 1) + "…" else text
+    }
+
     // A block from its `{` to its `}`; [word] is the keyword before it or null, and [start] where that begins.
     private class Block(val word: String?, val start: Int, val open: Int, val close: Int, val name: String)
 
     private class Reader(val rope: Rope, val highlighter: Highlighter) {
         val isKotlin = highlighter.languageAt(0) == KotlinTokenizer
         val tokens = Tokens()
+
+        // Where a condition has no parentheses around it.
+        val headers = highlighter.languageAt(0).let { if (it == RustTokenizer || it == GoTokenizer) BlockHeaders(rope, it) else null }
 
         // The last `{` on [line] whose block goes on past it, or -1.
         fun lastOpening(line: Int): Int {
@@ -104,10 +116,10 @@ object Unwrap {
 
         private fun isPart(c: Char) = c.isLetterOrDigit() || c == '_'
 
-        private fun name(start: Int, open: Int): String {
-            val text = rope.substring(start, open).trim().replace(SPACES, " ")
-            return if (text.isEmpty()) "{ }" else if (text.length > LONGEST_NAME) text.take(LONGEST_NAME - 1) + "…" else text
-        }
+        private fun name(start: Int, open: Int): String = shortened(rope.substring(start, open)).ifEmpty { "{ }" }
+
+        // One of a list of values goes on with a comma.
+        private fun isValue(close: Int): Boolean = spaceBehind(close + 1).let { it < rope.length && rope[it] == ',' }
 
         // The block that opens at [open]; null where it is none that can go, as a function's or a class's.
         fun blockAt(open: Int): Block? {
@@ -115,6 +127,10 @@ object Unwrap {
             val end = spaceBefore(open)
             if (end == 0) return null
             fun block(word: String?, start: Int) = Block(word, start, open, close, name(start, open))
+            if (headers != null) {
+                val (word, start) = headers.before(open) ?: return null
+                return if (word.isNotEmpty()) block(word, start) else if (startsLine(open) && !isValue(close)) block(null, open) else null
+            }
             if (rope[end - 1] == ')') {
                 val paren = Brackets.match(rope, end, highlighter)?.takeIf { it.first == end - 1 }?.second ?: return null
                 val wordEnd = spaceBefore(paren)
@@ -131,11 +147,7 @@ object Unwrap {
             if (word in WITHOUT || word in FOLLOWING && word != "catch") return block(word, start)
             // A block of its own. In Kotlin it is what a function without a body gets, and in others an
             // object may look the same behind anything but these.
-            if (!isKotlin && word.isEmpty() && rope[end - 1] in "{};" && startsLine(open)) {
-                // One of a list of values goes on with a comma.
-                val behind = spaceBehind(close + 1)
-                return if (behind < rope.length && rope[behind] == ',') null else block(null, open)
-            }
+            if (!isKotlin && word.isEmpty() && rope[end - 1] in "{};" && startsLine(open)) return if (isValue(close)) null else block(null, open)
             return if (isKotlin && word.isNotEmpty() && rope.lineOf(end) == rope.lineOf(open)) call(start, open, close) else null
         }
 
@@ -156,6 +168,7 @@ object Unwrap {
             val word = wordAt(at)
             if (word !in FOLLOWING || (word == "else") == (block.word == "try" || block.word == "catch")) return null
             // Its brace comes after the word, and what is in parentheses there.
+            if (headers != null) return headers.braceOf(at).let { if (it < 0) null else blockAt(it) }
             var open = spaceBehind(at + word.length)
             if (word == "else" && wordAt(open) == "if") open = spaceBehind(open + 2)
             if (open < rope.length && rope[open] == '(') open = spaceBehind((Brackets.match(rope, open + 1, highlighter)?.second ?: return null) + 1)

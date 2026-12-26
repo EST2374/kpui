@@ -2869,7 +2869,7 @@ class CodeView : View() {
         val around = SurroundWith.of(tokenizer)
         val lines = SurroundWith.lines(doc.rope, doc.primary.start, doc.primary.end, currentHighlighter())
         if (around.isEmpty() || lines == null) {
-            note(if (around.isEmpty()) "Surround with knows Kotlin, Java, C#, C and C++" else "No code here to surround", doc.primary.head)
+            note(if (around.isEmpty()) "Surround with does not know this language" else "No code here to surround", doc.primary.head)
             return
         }
         // What will be surrounded can be more than was selected.
@@ -2896,7 +2896,7 @@ class CodeView : View() {
         val doc = document
         val ways = unwrappings()
         if (ways.isEmpty()) {
-            note(if (Unwrap.knows(tokenizer)) "Nothing to unwrap here" else "Unwrap knows Kotlin, Java, C#, C, C++, JavaScript and TypeScript", doc.primary.head)
+            note(if (Unwrap.knows(tokenizer)) "Nothing to unwrap here" else "Unwrap does not know this language", doc.primary.head)
             return
         }
         picker = Picker(spotAt(doc.primary.head), "Unwrap or remove", ways.map { it.name }, null, 0) { picked ->

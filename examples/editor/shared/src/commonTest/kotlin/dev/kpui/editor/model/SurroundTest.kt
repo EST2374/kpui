@@ -73,15 +73,38 @@ class SurroundTest {
     }
 
     @Test
+    fun inPythonALineComesWithItsBlock() {
+        val code = "def f():\n    if a:\n        b()\n\n        c()\n    elif d:\n        e(1,\n  2)\n    # why\n    g()\n"
+        fun at(what: String) = lines(code.replace(what, "$what[]"), PythonTokenizer)
+        assertEquals(1..7, at("if a:"))
+        assertEquals(2..2, at("b()"))
+        assertEquals(6..7, at("e(1,"))
+        assertEquals(1..7, at("elif d:"), "a clause comes with all of it")
+        assertEquals(null, at("# why"), "a comment alone is no block")
+        assertEquals(9..9, at("g()"))
+        assertEquals(1..9, lines(code.replace("c()", "[c()").replace("g()", "g()]"), PythonTokenizer), "from the inside to the outside")
+        assertEquals(0..2, lines("@a[]\ndef b():\n    c()\nd()\n", PythonTokenizer))
+        assertEquals(0..2, lines("@a\ndef b():[]\n    c()\nd()\n", PythonTokenizer))
+        assertEquals(
+            "try:\n    a = \"\"\"\n  b\n\"\"\"\n    # why\n    if c:\n        d()\nexcept <Exception> as error:\n    |\ne()\n",
+            surrounded("[a = \"\"\"\n  b\n\"\"\"\n# why\nif c:]\n    d()\ne()\n", "try / except", PythonTokenizer),
+        )
+    }
+
+    @Test
     fun theOtherLanguagesAndTheirBraces() {
         assertEquals("    using (<>)\r\n    {\r\n        A();\r\n    }|\r\n}\r\n", surrounded("    [A();]\r\n}\r\n", "using", CSharpTokenizer))
         assertEquals("do {\n    a();\n} while (<>);|", surrounded("[a();]", "do / while", JavaTokenizer))
         assertEquals("if (<>) {\n    a();\n#ifdef X\n    b();\n#endif\n}|", surrounded("[a();\n#ifdef X\nb();\n#endif]", "if", CTokenizer))
+        assertEquals("if let <Some(value)> = <option> {\n    a();\n}|", surrounded("[a();]", "if let", RustTokenizer))
+        assertEquals("\tfor <_, item> := range <items> {\n\t\ta()\n\t}|\n", surrounded("\t[a()]\n", "for range", GoTokenizer, unit = "\t"))
+        assertEquals("for (const <item> of <items>) {\n    a();\n}|", surrounded("[a();]", "for each", ScriptTokenizer.TypeScript))
         assertTrue(SurroundWith.of(PlainTokenizer).isEmpty())
         // Each of them stands around the lines, with its brackets in pairs.
-        for (tokenizer in listOf(KotlinTokenizer, JavaTokenizer, CSharpTokenizer, CTokenizer)) for (with in SurroundWith.of(tokenizer)) {
+        val all = listOf(KotlinTokenizer, JavaTokenizer, CSharpTokenizer, CTokenizer, ScriptTokenizer.JavaScript, RustTokenizer, GoTokenizer, PythonTokenizer)
+        for (tokenizer in all) for (with in SurroundWith.of(tokenizer)) {
             val made = surrounded("[a()]", with.name, tokenizer)
-            assertTrue("\n    a()\n" in made && made.count { it == '|' } == 1, "${with.name}: $made")
+            assertTrue(("\n    a()\n" in made || tokenizer == PythonTokenizer && made.endsWith(":\n    a()|")) && made.count { it == '|' } == 1 + with.body.count { it == '|' }, "${with.name}: $made")
             assertEquals(made.count { it in "([{" }, made.count { it in ")]}" }, with.name)
         }
     }

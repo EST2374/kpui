@@ -166,6 +166,57 @@ class UnwrapTest {
     }
 
     @Test
+    fun rustHasNoParenthesesAroundItsConditions() {
+        val code = "fn a() {\n    'outer: for (i, x) in xs.iter().enumerate() {\n        if let Cup { size, .. } = x {\n            fill(size)|;\n        } else if x.iter().any(|y| { *y > 0 }) {\n            b();\n        } else {\n            c();\n        }\n    }\n}\n"
+        val ways = ways(code.replace("(|y|", "(\u0001y\u0001"), RustTokenizer).map { it.first to it.second.replace('\u0001', '|') }
+        assertEquals(listOf("Unwrap if let Cup { size, .. } = x", "Unwrap 'outer: for (i, x) in xs.iter().enumerate()"), ways.map { it.first })
+        assertEquals("fn a() {\n    'outer: for (i, x) in xs.iter().enumerate() {\n        fill(size);\n    }\n}\n", ways[0].second)
+        val between = ways("if a {\n    1\n} else if let Some(b) = c {\n    |2\n} else {\n    3\n}\n", RustTokenizer)
+        assertEquals("if a {\n    1\n} else {\n    3\n}\n", between.first { it.first == "Remove else if let Some(b) = c" }.second)
+        assertEquals(listOf("Unwrap if a && b" to "c();\n"), ways("if a\n    && b\n{\n    c()|;\n}\n", RustTokenizer))
+        assertEquals(listOf("Unwrap loop", "Unwrap unsafe", "Unwrap while let Some(x) = y.pop()", "Unwrap { }"), ways("x();\n{\n  while let Some(x) = y.pop() {\n    unsafe {\n      loop {\n        a()|\n      }\n    }\n  }\n}\n", RustTokenizer).map { it.first })
+        // None of these can go, or it is a value.
+        for (stays in listOf(
+            "impl Brew for Cup {\n    a|\n}\n", "match a {\n    B => {\n        c()|\n    }\n}\n", "let a = if b {\n    c|\n} else {\n    d\n};\n",
+            "let Some(a) = b else {\n    return|;\n};\n", "fn a<T>() where T: B {\n    c|\n}\n", "fn a<T>()\nwhere\n    T: B,\n{\n    c|\n}\n", "unsafe fn a() {\n    b|\n}\n", "let a = Cup {\n    size: 1|,\n};\n", "a.map(move {\n    b|\n})\n",
+        )) assertEquals(emptyList(), ways(stays, RustTokenizer), stays)
+    }
+
+    @Test
+    fun goEndsAStatementWithItsLine() {
+        val code = "func a() {\n\tx := 1\n\tif err := f(x); err != nil {\n\t\tb()|\n\t} else if x > 1 &&\n\t\tx < 3 {\n\t\tc()\n\t}\n}\n"
+        assertEquals(listOf("Unwrap if err := f(x); err != nil" to "func a() {\n\tx := 1\n\tb()\n}\n"), ways(code, GoTokenizer))
+        assertEquals("Remove else if x > 1 && x < 3", ways(code.replace("|", "").replace("c()", "c()|"), GoTokenizer).first().first)
+        assertEquals(listOf("Unwrap for _, n := range []int{1, 2}" to "x := 1\ng(n)\n"), ways("x := 1\nfor _, n := range []int{1, 2} {\n\tg(n)|\n}\n", GoTokenizer))
+        assertEquals(listOf("Unwrap { }", "Unwrap for", "Unwrap for i := 0; i < 3; i++"), ways("for i := 0; i < 3; i++ {\n\tfor {\n\t\ti++\n\t\t{\n\t\t\ta()|\n\t\t}\n\t}\n}\n", GoTokenizer).map { it.first })
+        for (stays in listOf(
+            "switch a {\ncase 1:\n\tb()|\n}\n", "go func() {\n\ta()|\n}()\n", "type A struct {\n\tb| int\n}\n", "a := []B{\n\t{\n\t\t1|,\n\t},\n}\n",
+            "func (a *A) b() error {\n\tc()|\n}\n", "select {\ncase <-a:\n\tb|\n}\n",
+        )) assertEquals(emptyList(), ways(stays, GoTokenizer), stays)
+    }
+
+    @Test
+    fun pythonIsUnwrappedByHowFarItsLinesStandIn() {
+        val code = "def a():\n    for x in f(\n            y):\n        if x:\n            # why\n            b(x)|\n\n            c = \"\"\"\n  as it is\n\"\"\"\n        elif y:\n            d()\n        else:\n            e()\n    f()\n"
+        val ways = ways(code, PythonTokenizer)
+        assertEquals(listOf("Unwrap if x", "Unwrap for x in f( y)"), ways.map { it.first })
+        assertEquals("def a():\n    for x in f(\n            y):\n        # why\n        b(x)\n\n        c = \"\"\"\n  as it is\n\"\"\"\n    f()\n", ways[0].second)
+        val last = ways(code.replace("|", "").replace("e()", "e()|"), PythonTokenizer)
+        assertEquals(listOf("Unwrap else", "Remove else", "Unwrap if x"), last.take(3).map { it.first })
+        assertEquals(true, last[0].second.endsWith("        elif y:\n            d()\n        e()\n    f()\n"), last[0].second)
+        assertEquals(true, last[1].second.endsWith("        elif y:\n            d()\n    f()\n"), last[1].second)
+
+        // What a try needs stays with it.
+        val tried = "try:\n    a()\nexcept A:\n    b()|\nelse:\n    c()\nfinally:\n    d()"
+        assertEquals(listOf("Unwrap try" to "a()\nc()\nd()"), ways(tried, PythonTokenizer))
+        assertEquals("try:\n    a()\nexcept A:\n    b()\nelse:\n    c()\n", ways(tried.replace("|", "") + "|", PythonTokenizer).first().second)
+        assertEquals(listOf("Unwrap async with a as b"), ways("async with a as b:  # so: \n    c()|\n", PythonTokenizer).map { it.first })
+        for (stays in listOf("class A:\n    b = 1|\n", "def a():\n    b()|\n", "if a: b()|\n", "a = {\n    1: 2|\n}\n", "if a:|\n", "else:\n    a()|\n", "match a:\n    case 1:\n        b()|\n", "|", "# a|\n")) {
+            assertEquals(emptyList(), ways(stays, PythonTokenizer), stays)
+        }
+    }
+
+    @Test
     fun functionsClassesAndValuesStay() {
         assertEquals(emptyList(), ways("class A {\n    init {\n        b()|\n    }\n}\n"))
         assertEquals(emptyList(), ways("fun a() {\n    b()|\n}\n"))

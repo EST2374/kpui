@@ -3052,14 +3052,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     with `javac`. Pictures `ide-generate-java`, `ide-generate-java-menu`.
   - [x] Surround with (Ctrl+Alt+T, the right click, the Code menu): `if`, loops, `try`, `using`,
     `lock` and the like around the selected lines, or around the statement that begins at the
-    caret's line, in Kotlin, Java, C#, C and C++ (`SurroundWith`). Whole lines go in, as many
-    as it takes for the brackets to have their partners; Tab goes through the gaps. Not done:
-    a part of a line. Pictures `surround-*`.
+    caret's line, in Kotlin, Java, C#, C, C++, JavaScript, TypeScript, Rust, Go and Python
+    (`SurroundWith`). Whole lines go in, as many as it takes for the brackets to have their
+    partners, in Python for each statement to have its block (`PythonBlocks`); Tab goes through
+    the gaps. Not done: a part of a line. Pictures `surround-*`.
   - [x] Unwrap or remove (Ctrl+Shift+Delete, the right click, the Code menu): takes an `if`, a
     loop, a `try` or a plain block away from around the caret and leaves what is in it, or takes
-    an `else`, `catch` or `else if` out with it, in Kotlin, Java, C#, C, C++, JavaScript and
-    TypeScript (`Unwrap`). In Kotlin also a call with a block, as `run { }`. Not done: what has no
-    braces, an `if` whose value is used, Python. Pictures `unwrap-*`.
+    an `else`, `catch` or `else if` out with it, in the same languages (`Unwrap`). In Kotlin also a
+    call with a block, as `run { }`. Not done: a body without braces, or in Python on the line of
+    its `if`, and an `if` whose value is used. Pictures `unwrap-*`.
   - [x] Java with a language server: the editor starts Eclipse's `jdtls` where it is installed,
     for problems, completion, usages and renaming, also in a folder without a build file
     (`JdtlsTest`, skipped without it). Its newest builds need Java 25.
