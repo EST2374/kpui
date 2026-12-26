@@ -1941,9 +1941,14 @@ class KeyboardModel(
             val slip = own?.takeIf { it.sure && !list.isUsual(typed) }
             val home = if (elsewhere > list.frequency(typed)) spoken.other ?: list else list
             // A word in place of another, a key beside ("hast di"): what the user wrote after the word before tells.
-            val told = if (open || !field.learns) null else wordBefore(typed)?.let { nextWords.meant(it, typed, list.isEverywhere(typed) || spoken.other?.isEverywhere(typed) == true, neighbours, landings) }
+            val before = if (open || !field.learns) null else wordBefore(typed)
+            val told = before?.let { nextWords.meant(it, typed, list.isEverywhere(typed) || spoken.other?.isEverywhere(typed) == true, neighbours, landings) }
             val better = slip?.meant ?: told ?: if (known && !open) home.capitalFor(typed) ?: home.withApostrophe(typed) else null
-            var corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, 4, landings) else emptyList()
+            // Of the words a word that is none may be, the one the user wrote after the word before is
+            // likelier than its letters say: looked for among twice as many.
+            val followed = before?.takeIf { !known && nextWords.knows(it) }
+            var corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, if (followed != null) 2 * NEAR else NEAR, landings) else emptyList()
+            if (followed != null) corrections = nextWords.likelier(followed, corrections).take(NEAR)
             // The first word of a message, or one between the others, may be the other language's with a slip in it.
             val strange = if (known || typed.length < 2) null else spoken.other?.corrections(typed, neighbours, 2, landings)
             if (strange != null) corrections = (corrections + strange.map { it.copy(frequency = it.frequency - STRANGE) }).sortedBy { it.score }
@@ -1965,6 +1970,11 @@ class KeyboardModel(
             if (split != null && best == null) likely += split.words to split.score
             if (joined != null && best == null) likely += joined.word to joined.score
             if (!known) corrections.mapTo(likely) { it.word to it.score }
+            // What the user wrote after the word before so far, a key beside what was typed, is offered where it is not put in.
+            if (told == null) before?.let { nextWords.near(it, typed, neighbours, landings) }?.let {
+                offer(typed, isTyped = true)
+                offer(it)
+            }
             // A word that is one, but may be another's slip, is offered that one.
             if (known && best == null && !open) list.nearest(typed, corrections)?.let {
                 offer(typed, isTyped = true)
@@ -2259,6 +2269,9 @@ class KeyboardModel(
 
         // How often it is looked what a finger that draws would write.
         const val LOOK_MILLIS = 70L
+
+        // How many words are looked for that a typed word may have been meant as.
+        const val NEAR = 4
 
         // How many words are looked for that a stroke may mean, how many the user wrote after
         // the word before count as likelier, and by how much.

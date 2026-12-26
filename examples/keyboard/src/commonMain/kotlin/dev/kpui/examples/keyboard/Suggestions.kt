@@ -1482,6 +1482,9 @@ class NextWords(private val settings: SettingsStore) {
         if (unsaved > 0) save()
     }
 
+    /** Whether anything was typed after [previous]. */
+    fun knows(previous: String): Boolean = previous.lowercase() in pairs
+
     /** The words typed after [previous], most often first. */
     fun after(previous: String, limit: Int): List<String> =
         pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
@@ -1497,25 +1500,59 @@ class NextWords(private val settings: SettingsStore) {
      */
     fun meant(previous: String, typed: String, everywhere: Boolean, keys: KeyNeighbours, landings: List<Landing?>): String? {
         if (landings.size != typed.length) return null
+        return beside(previous, typed, keys, landings) { times, own ->
+            val unseen = own + if (everywhere) UNSEEN_EVERYWHERE else UNSEEN
+            if (times <= unseen) 0f else min(KeyNeighbours.AT_EDGE + (ln(times / unseen) - SURE) * PER_LIKELIER, MOST)
+        }
+    }
+
+    /**
+     * The word to offer beside [typed] after [previous]: one the user wrote there before, and
+     * more than twice as often, which is a key beside or two letters the other way round
+     * away, wherever the finger landed. Not put in for [typed], as what was [meant] is.
+     */
+    fun near(previous: String, typed: String, keys: KeyNeighbours, landings: List<Landing?>): String? =
+        beside(previous, typed, keys, landings.takeIf { it.size == typed.length }) { times, own -> if (times >= OFTEN && times > 2 * own) BESIDE else 0f }
+
+    // The word after [previous] that is nearest to [typed] on the keys, of those as long, where
+    // [most] says how far each may be for how often it and [typed] were written there.
+    private inline fun beside(previous: String, typed: String, keys: KeyNeighbours, landings: List<Landing?>?, most: (times: Int, own: Int) -> Float): String? {
         val after = pairs[previous.lowercase()] ?: return null
         var own = 0
         for ((word, times) in after) if (word.equals(typed, ignoreCase = true)) own += times
-        val unseen = own + if (everywhere) UNSEEN_EVERYWHERE else UNSEEN
         val small = typed.lowercase()
         var best: String? = null
         var least = Float.MAX_VALUE
         for ((word, times) in after) {
-            if (word.length != small.length || times <= unseen || word.equals(small, ignoreCase = true)) continue
-            val likelier = ln(times / unseen) - SURE
-            if (likelier <= 0f) continue
-            val most = min(KeyNeighbours.AT_EDGE + likelier * PER_LIKELIER, MOST)
-            val cost = keys.distance(small, word.lowercase(), most, landings)
-            if (cost > KeyNeighbours.MARK_ONLY && cost <= most && cost < least) {
+            if (word.length != small.length || word.equals(small, ignoreCase = true)) continue
+            val limit = most(times, own)
+            if (limit <= 0f) continue
+            val cost = keys.distance(small, word.lowercase(), limit, landings)
+            if (cost > KeyNeighbours.MARK_ONLY && cost <= limit && cost < least) {
                 least = cost
                 best = word
             }
         }
         return best
+    }
+
+    /**
+     * [corrections] of a word that is none, the likeliest first, with those the user wrote
+     * after [previous] before likelier by how often: "mit mur" is "mit mir" to who writes that,
+     * whatever "nur" is to the list.
+     */
+    fun likelier(previous: String, corrections: List<Correction>): List<Correction> {
+        val after = pairs[previous.lowercase()] ?: return corrections
+        var raised = false
+        val all = corrections.map { correction ->
+            var times = 0
+            for ((word, n) in after) if (word.equals(correction.word, ignoreCase = true)) times += n
+            if (times < OFTEN) correction else {
+                raised = true
+                correction.copy(frequency = correction.frequency + min((ln(times.toFloat()) * PER_TIMES).toInt(), RAISED_MOST))
+            }
+        }
+        return if (raised) all.sortedBy { it.score } else corrections
     }
 
     /** [next] was not what was typed after [previous] after all: a correction that was taken back. */
@@ -1583,6 +1620,15 @@ class NextWords(private val settings: SettingsStore) {
         const val SURE = 2f
         const val PER_LIKELIER = 0.044f
         const val MOST = 0.4f
+
+        // How often a word was written after another to be offered there or to count as
+        // likelier, how far on the keys one that is offered may be (a key beside from its
+        // middle, not a letter more or less), and how much more usual each doubling makes a
+        // word there: as much as in the list, up to what sets a usual word apart from a rare one.
+        const val OFTEN = 3
+        const val BESIDE = 0.75f
+        const val PER_TIMES = 13f
+        const val RAISED_MOST = 40
     }
 }
 
