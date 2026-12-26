@@ -166,6 +166,30 @@ class WgpuRendererTest {
     }
 
     @Test
+    fun plainQuads() {
+        // Those of one colour on whole pixels take a way of their own through the shader, cut to
+        // their clip; at a scale of 1.5 some of their edges and clips lie between pixels.
+        val scene = Scene().apply {
+            quad(Rect(0f, 0f, 160f, 100f), Corners.Zero, rgb(0xF0F1F3))
+            quad(Rect(10f, 10f, 50f, 30f), Corners.Zero, rgba(0x2F6FEB80))
+            quad(Rect(30f, 20f, 50f, 30f), Corners.Zero, rgba(0xD63B3040))
+            pushClip(Rect(90f, 10f, 40f, 30f))
+            quad(Rect(80f, 5f, 30f, 20f), Corners.Zero, rgb(0x0F9D6E))
+            quad(Rect(120f, 31f, 40f, 40f), Corners.Zero, rgba(0x7C3AEDC0))
+            quad(Rect(10f, 60f, 20f, 20f), Corners.Zero, rgb(0x000000))
+            popClip()
+            pushClip(Rect(10.5f, 60.25f, 40f, 20f))
+            quad(Rect(5f, 55f, 30f, 40f), Corners.Zero, rgb(0xE0672B))
+            popClip()
+            quad(Rect(60f, 60f, 0f, 20f), Corners.Zero, rgb(0x000000))
+            // A border without a width or without a colour is none.
+            quad(Rect(70f, 60f, 30f, 20f), Corners.Zero, rgb(0x1B1D21), Edges(0f, 0f, 0f, 0f), rgb(0xFF0000))
+            quad(Rect(110f, 60f, 30f, 20f), Corners.Zero, rgb(0x1B1D21), Edges(2f, 2f, 2f, 2f), rgba(0xFF000000))
+        }
+        for (scale in listOf(1f, 1.5f, 2f)) check("plain-quads-$scale", scene, (160 * scale).toInt(), (100 * scale).toInt(), scale)
+    }
+
+    @Test
     fun linesThinnerThanAPixel() {
         // An underline at a scale of 1: 0.7 pixels, between two rows of pixels.
         val scene = Scene().apply {
