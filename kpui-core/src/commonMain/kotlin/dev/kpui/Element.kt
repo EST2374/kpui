@@ -51,6 +51,15 @@ abstract class Element {
     protected val keptNode: LayoutNode? get() = if (::node.isInitialized) node else null
 
     /**
+     * For an element whose style was changed after it was laid out, by the element that made
+     * it and keeps it (a list's box for the rows out of sight): its node is laid out again,
+     * and with it the boxes around.
+     */
+    internal fun restyled() {
+        if (::node.isInitialized) node.invalidateLayout()
+    }
+
+    /**
      * Called when the view that made this element renders again: the element and everything
      * below it are about to be replaced. Hands the text layouts they kept back to [cache], see
      * [TextLayoutCache.remember]. Views embedded below keep their own elements and are left out.
@@ -1563,10 +1572,11 @@ open class Div : Element(), Styled, ParentElement {
 
         // The children start where the layout put them, untransformed: each of them makes its
         // own box painted from this, so a chain of containers applies a transform once.
-        val childOrigin = Point(
-            origin.x + node.x + s.translateX - scrollX,
-            origin.y + node.y + s.translateY - scrollY,
-        )
+        val childX = origin.x + node.x + s.translateX - scrollX
+        val childY = origin.y + node.y + s.translateY - scrollY
+        // A box in the corner of the one around it (a view's own box, the first of a column)
+        // starts its children where it was told to start: the same point, not another one.
+        val childOrigin = if (childX == origin.x && childY == origin.y) origin else Point(childX, childY)
         // What is painted may read the values, as a `Canvas` that asks for the theme.
         val outerValues = cx.inherited
         val values = provided

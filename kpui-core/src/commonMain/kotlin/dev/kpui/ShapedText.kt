@@ -77,6 +77,12 @@ internal class RunPaint(
 }
 
 /**
+ * Whether a layout of the same text at [width] would be this one: it was made without a width,
+ * [width] holds its widest line, and no line of it is placed by the width it is given.
+ */
+internal fun TextLayout.staysAt(width: Float): Boolean = this is ShapedTextLayout && widthFree && this.width <= width
+
+/**
  * A text broken into lines of glyphs, see [ShapedTextSystem]. Unlike the result of a platform's
  * own text layout it says what it consists of, down to glyph ids and positions, so any renderer
  * can draw it; painted through [Scene.text], it becomes one [DrawOp.Glyphs] per run.
@@ -99,6 +105,14 @@ class ShapedTextLayout internal constructor(
     override val minIntrinsicWidth: Float get() = shaped.minIntrinsicWidth
     override val maxIntrinsicWidth: Float get() = shaped.maxIntrinsicWidth
     override val firstBaseline: Float get() = lines[0].baseline
+
+    /**
+     * Whether this layout, made without a width, is line for line what a layout at any width
+     * that holds it would be: its lines run from the left edge, none ends in an ellipsis. Then
+     * a text measured without a width needs no second layout at the width it was given, which
+     * most texts would otherwise get (see [staysAt]).
+     */
+    internal var widthFree = false
 
     // A colour is boxed where a `Fill` is asked for; once here instead of once per frame.
     private val fill: Fill = color
@@ -816,6 +830,9 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         val paragraphs = shaped.paragraphs
         val lines = ArrayList<TextLine>(paragraphs.size)
         var top = 0f
+        // A width moves lines that are centred, at the right or run from the right, and decides
+        // where an ellipsis goes; every other line is the same at any width it fits in.
+        var widthFree = !bounded && style.align == TextAlign.Start
 
         outer@ for (index in paragraphs.indices) {
             val paragraph = paragraphs[index]
@@ -832,6 +849,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                     to = paragraph.trimmed(from, paragraph.fitClusters(from, maxWidth - run.advance))
                     dots = run
                 }
+                if (paragraph.rtl || dots != null) widthFree = false
                 val line = line(paragraph, from, to, dots, top, style, font, metrics, maxWidth, styles, paints)
                 lines.add(line)
                 top += line.height
@@ -843,10 +861,12 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         // The string the runs were shaped from, which an equal one from the cache is not: a
         // field's value after a backspace is new, its shape from when it was typed. With the
         // other string the caret found no runs and went to the start of the line.
-        return ShapedTextLayout(
+        val layout = ShapedTextLayout(
             shaped.text, shaped, lines.toTypedArray(), style.color, style.underline, style.strikethrough, metrics,
             style.shadow,
         )
+        layout.widthFree = widthFree
+        return layout
     }
 
     private fun line(

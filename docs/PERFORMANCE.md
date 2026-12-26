@@ -81,6 +81,18 @@ What the numbers say:
   kpui's frame (its `replay`) and evidently most of Compose's; Compose then needs 4 ms more
   latency for the line it composes while scrolling. But Compose allocates 13 kB per frame there against kpui's 44 kB,
   and slightly less in `steadyLazy`.
+  Since 2026-12-26 kpui allocates about a fifth less in the scrolling scenarios: every text was
+  laid out twice, a list made the two boxes for its rows out of sight again with every row, and
+  a resting pointer cost a list and a set a frame. Bytes do not depend on the machine, so these
+  are from one machine before and after, the middle one of three runs each:
+  `textHeavy` / `scroll` 47.8 kB to 39.4 kB, `bigList` / `steadyLazy` 15.8 kB to 13.5 kB,
+  `feed` / `scroll` 15.8 kB to 12.4 kB, `bigList` / `steady` 2.2 kB to 1.9 kB, `smallChange`
+  5.5 kB to 4.7 kB, the first frame of 10 000 rows 105 MB to 101 MB. (The table above is
+  older and from the laptop; the code grew since, hence 47.8 kB where it says 44.) Of the
+  39 kB the editor still allocates, 12 kB are a rectangle and a point for each of the 210
+  rows painted, which the API of an element is made of, and most of the rest is the new line:
+  a dozen `Text` elements with a `Style` (256 bytes), a layout node and a layout each, where
+  Compose reuses the nodes of the line that left. Frame times were not measured again.
 - **Not measured.** Drawing on the GPU (a Compose window draws with Skia's GPU back end, kpui
   with Skia or with WebGPU, which takes `textHeavy` from 40 ms to 7 ms); latency in a real window,
   where both wait for the display's next refresh and Compose animates wheel scrolling over

@@ -492,10 +492,21 @@ class VirtualList internal constructor(
         if (end < count) add(filler(after, AFTER, (count - end) * unit).also { after = it })
     }
 
-    /** [kept] if it has [height] already, so that its layout stays; otherwise a new box. */
+    /**
+     * The box for the items out of sight: [kept] where there is one, with its layout if it has
+     * [height] already and laid out again otherwise. The height follows the average of the
+     * rows measured, so it changes with nearly every row that comes in: a new box each time
+     * was most of what scrolling a list made.
+     */
     private fun filler(kept: Div?, key: String, height: Float): Div {
-        val current = kept?.style?.height
-        if (kept != null && current is Px && current.value == height) return kept
+        if (kept != null) {
+            val current = kept.style.height
+            if (current !is Px || current.value != height) {
+                kept.style.height = Px(height)
+                kept.restyled()
+            }
+            return kept
+        }
         val box = Div()
         box.id(key)
         box.style.height = Px(height)

@@ -2,7 +2,9 @@ package dev.kpui
 
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.math.ceil
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -139,6 +141,121 @@ class ShapedTextTest {
 
     /** What is drawn of a line, left to right: the characters its glyphs came from. */
     private fun TextLine.drawn() = runs.joinToString("") { run -> run.glyphs.map { it.toChar() }.joinToString("") }
+
+    /** Everything of a line that is drawn, pressed or measured. */
+    private fun TextLine.all() = listOf(
+        start, end, top, height, baseline, left, width, caretEnd, exactBaseline, visibleWidth, leading, isRtl,
+        runX.toList(), runs.map { listOf(it.start, it.end, it.advance, it.level) }, drawn(),
+    )
+
+    @Test
+    fun aLayoutWithoutAWidthIsTheOneAtAnyWidthThatHoldsIt() {
+        // What `Text` relies on to lay a text out once: measured without a width, it gets the
+        // room it asked for, and the layout at that width is the same line for line.
+        val texts = listOf(
+            "hello world", "hello   ", "  indent", "a\nlonger line\n\nend ", "fi-fi fi", "*tall* and low",
+            "abc DEF ghi ", "",
+        )
+        for (text in texts) {
+            val free = layout(text)
+            for (width in listOf(free.width, ceil(free.width), free.width + 37.5f)) {
+                assertTrue(free.staysAt(width), "\"$text\" at $width")
+                val bounded = layout(text, maxWidth = width)
+                assertEquals(free.lines.map { it.all() }, bounded.lines.map { it.all() }, "\"$text\" at $width")
+                assertEquals(free.width, bounded.width)
+                assertEquals(free.height, bounded.height)
+            }
+        }
+        // An ellipsis that nothing is cut off for is none.
+        assertTrue(layout("one", maxLines = 1, ellipsis = true).staysAt(15f))
+    }
+
+    @Test
+    fun aLayoutThatAWidthWouldMoveOrCutIsNotTakenForTheOneAtThatWidth() {
+        val size = TextStyle(fontSize = 10f)
+        // Too narrow: it wraps.
+        assertFalse(layout("hello world").staysAt(54f))
+        // Centred and at the end, a line is placed by the width.
+        assertFalse(layout("hello", style = size.copy(align = TextAlign.Center)).staysAt(100f))
+        assertFalse(layout("hello", style = size.copy(align = TextAlign.End)).staysAt(100f))
+        // A paragraph from the right starts at the right edge.
+        assertFalse(layout("HELLO", style = size.copy(direction = TextDirection.Rtl)).staysAt(100f))
+        assertFalse(layout("abc\n\u05E9\u05DC\u05D5\u05DD", style = size.copy(direction = TextDirection.Auto)).staysAt(100f))
+        // The ellipsis takes its room from the width.
+        assertFalse(layout("one\ntwo", maxLines = 1, ellipsis = true).staysAt(100f))
+        // And one made at a width says nothing about another width.
+        assertFalse(layout("hello", maxWidth = 100f).staysAt(100f))
+    }
+
+    /** Counts the layouts a window asks its text system for; its cache answers the rest. */
+    private class Counting(private val system: TextSystem) : TextSystem {
+        var layouts = 0
+
+        override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
+            layouts++
+            return system.layout(text, style, maxWidth, maxLines, ellipsis)
+        }
+
+        override fun layout(
+            text: String, style: TextStyle, runs: List<StyleRun>, maxWidth: Float, maxLines: Int, ellipsis: Boolean,
+        ): TextLayout {
+            layouts++
+            return system.layout(text, style, runs, maxWidth, maxLines, ellipsis)
+        }
+    }
+
+    private class CountingHost(override val textSystem: TextSystem) : WindowHost {
+        override var clipboardText: String? = null
+
+        override fun requestFrame() {}
+        override fun requestFrameAfter(delayMillis: Long) {}
+        override fun setCursor(cursor: Cursor) {}
+        override fun setTextInputActive(active: Boolean) {}
+    }
+
+    private class Page(private val content: Div.() -> Unit) : View() {
+        override fun render(): Element = div { sizeFull(); textSize(10.px); content() }
+    }
+
+    @Test
+    fun aTextThatGetsTheRoomItAskedForIsLaidOutOnce() {
+        val counting = Counting(system)
+        val window = Window(CountingHost(counting), Page {
+            div {
+                row()
+                text("one ")
+                text("two") { px(4.px) }
+                text("three") { span(0, 2) { bold() } }
+            }
+            // In a column a text is as wide as the column, and still the layout it was measured with.
+            text("a line of its own")
+        })
+        val scene = window.draw(200f, 200f)
+        assertEquals(4, counting.layouts, "one layout a text")
+        val texts = scene.ops.filterIsInstance<DrawOp.Glyphs>().associate { it.text to it.x }
+        // "three" is two runs, its first two letters bold.
+        assertEquals(mapOf("one " to 0f, "two" to 24f, "th" to 43f, "ree" to 53f, "a line of its own" to 0f), texts)
+        // And none in the frames after.
+        window.draw(200f, 200f)
+        assertEquals(4, counting.layouts)
+        window.dispose()
+    }
+
+    @Test
+    fun aTextTheWidthPlacesIsLaidOutAtThatWidth() {
+        val counting = Counting(system)
+        val window = Window(CountingHost(counting), Page {
+            text("mid") { textCenter() }
+            text("wraps where the box ends") { w(60.px) }
+        })
+        val glyphs = window.draw(200f, 200f).ops.filterIsInstance<DrawOp.Glyphs>()
+        // 15 wide in the middle of 200.
+        assertEquals(92.5f, glyphs.single { it.text == "mid" }.x)
+        assertEquals(listOf("wraps where ", "the box ends"), glyphs.filter { it.text != "mid" }.map { it.text })
+        // Both were told their width and laid out at it, once.
+        assertEquals(2, counting.layouts)
+        window.dispose()
+    }
 
     @Test
     fun aSingleLineIsAsWideAsItsGlyphs() {

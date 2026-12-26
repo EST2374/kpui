@@ -140,9 +140,25 @@ interface TextLayout {
 @ExperimentalKpuiApi
 class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private data class Key(
-        val text: String, val style: TextStyle, val maxWidth: Float, val maxLines: Int, val ellipsis: Boolean,
-        val runs: List<StyleRun>? = null, val ownSize: Boolean = false,
+        var text: String, var style: TextStyle, var maxWidth: Float, var maxLines: Int, var ellipsis: Boolean,
+        var runs: List<StyleRun>? = null, val ownSize: Boolean = false,
     )
+
+    // The one key that changes: what a layout is looked up with. Most questions were asked in
+    // this frame before (a text is measured more than once), and those make no key at all;
+    // the keys in the maps are made when an answer is stored and stay as they are.
+    private val asked = Key("", TextStyle(), 0f, 0, false)
+
+    private fun asked(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean, runs: List<StyleRun>?): Key {
+        val key = asked
+        key.text = text
+        key.style = style
+        key.maxWidth = maxWidth
+        key.maxLines = maxLines
+        key.ellipsis = ellipsis
+        key.runs = runs
+        return key
+    }
 
     private var current = HashMap<Key, TextLayout>()
     private var previous = HashMap<Key, TextLayout>()
@@ -156,8 +172,8 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private var rescaled = false
 
     override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout {
+        current[asked(text, style, maxWidth, maxLines, ellipsis, null)]?.let { return it }
         val key = Key(text, style, maxWidth, maxLines, ellipsis)
-        current[key]?.let { return it }
         val layout = previous[key] ?: system.layout(text, scaled(style), maxWidth, maxLines, ellipsis)
         current[key] = layout
         return layout
@@ -172,8 +188,8 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
         ellipsis: Boolean,
     ): TextLayout {
         if (runs.isEmpty()) return layout(text, style, maxWidth, maxLines, ellipsis)
+        current[asked(text, style, maxWidth, maxLines, ellipsis, runs)]?.let { return it }
         val key = Key(text, style, maxWidth, maxLines, ellipsis, runs)
-        current[key]?.let { return it }
         // The runs keep their sizes: a text system takes the size of the whole text.
         val layout = previous[key] ?: system.layout(text, scaled(style), runs, maxWidth, maxLines, ellipsis)
         current[key] = layout

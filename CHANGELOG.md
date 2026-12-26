@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a frame allocates less, a fifth less where a list or a page of text scrolls
+  (docs/PERFORMANCE.md). A text is laid out once instead of twice where it gets the room it
+  asked for, which is most texts; `list` and `uniformList` keep the boxes that stand for the
+  rows out of sight; a pointer resting over the window costs a frame nothing; the desktop's
+  renderer shares the corners of boxes that have the same. Nothing looks or behaves differently.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

@@ -4100,8 +4100,50 @@ class Window(private val host: WindowHost, private val root: View) {
         return null
     }
 
+    // The hitboxes under the pointer as [updateHover] last found them, topmost first. Nearly
+    // every frame finds the same ones: comparing them with these takes no list and no set,
+    // which a frame with the pointer over the window made each time before.
+    private var hoverChain = arrayOfNulls<ElementId>(8)
+    private var hoverCount = 0
+
+    /** Whether the hitbox at [top] and its interactive ancestors are those of [hoverChain]. */
+    private fun hoverIsAsBefore(top: Int): Boolean {
+        var index = top
+        var n = 0
+        while (index >= 0) {
+            if (n >= hoverCount || hitboxes.ids[index] != hoverChain[n]) return false
+            n++
+            index = hitboxes.parents[index]
+        }
+        return n == hoverCount
+    }
+
     private fun updateHover() {
-        val chain = mouse?.let { hoverChainAt(it) } ?: emptyList()
+        val point = mouse
+        val top = if (point == null) -1 else hitboxes.indexAt(point.x, point.y)
+        if (!hoverIsAsBefore(top)) hoverChanged(chainFrom(top))
+        var wanted = Cursor.Default
+        var index = top
+        while (index >= 0) {
+            val element = hitboxes.elements[index]!!
+            val own = if (element.enabled) element.style.cursor else Cursor.Default
+            if (own != null) {
+                wanted = own
+                break
+            }
+            index = hitboxes.parents[index]
+        }
+        if (wanted != cursor) {
+            cursor = wanted
+            host.setCursor(wanted)
+        }
+    }
+
+    private fun hoverChanged(chain: List<Hitbox>) {
+        if (chain.size > hoverChain.size) hoverChain = arrayOfNulls(chain.size * 2)
+        hoverChain.fill(null, 0, hoverCount)
+        for (i in chain.indices) hoverChain[i] = chain[i].id
+        hoverCount = chain.size
         val now = HashSet<ElementId>(chain.size)
         for (hitbox in chain) now.add(hitbox.id)
         val on = chain.firstOrNull()?.id
@@ -4128,13 +4170,6 @@ class Window(private val host: WindowHost, private val root: View) {
                 if (hitbox.element.redrawsOnHover) invalidate(hitbox.id)
                 hitbox.element.hoverHandler?.invoke(true)
             }
-        }
-        val wanted = chain.firstNotNullOfOrNull { hitbox ->
-            if (hitbox.element.enabled) hitbox.element.style.cursor else Cursor.Default
-        } ?: Cursor.Default
-        if (wanted != cursor) {
-            cursor = wanted
-            host.setCursor(wanted)
         }
     }
 
