@@ -3516,8 +3516,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     block; a caret in each of its names lets the user name it. For the nine languages with postfix
     templates, from their tokens. Where the variable would need braces first, or a loop works the
     value out each time, it says so. Tried at 2,763 places of real code: the parsers of Kotlin, Go,
-    Rust, Python, JavaScript and Java accept what it wrote. Not done: Inline, Extract Method.
+    Rust, Python, JavaScript and Java accept what it wrote. Not done: Extract Method.
     Pictures `extract-*`, `extracted-*`.
+  - [x] Inline Variable (Ctrl+Alt+N, `InlineVariable`): the way back from Extract Variable, in the same
+    languages. The value stands where the variable was, in parentheses where it needs them and in the
+    `${ }` of strings too, and the declaration goes; from one of several uses for that one alone as well.
+    It refuses where the variable, or something its value is made of, gets another value in between, and
+    says so first where a call would be made several times. Pictures `inline-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

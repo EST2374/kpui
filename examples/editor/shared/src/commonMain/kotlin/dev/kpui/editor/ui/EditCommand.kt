@@ -41,6 +41,9 @@ enum class EditCommand(
     /** Ctrl+Alt+V: the expression at the caret, or the selected one, becomes a variable. */
     ExtractVariable,
 
+    /** Ctrl+Alt+N: the value of the variable at the caret stands where the variable is used. */
+    InlineVariable,
+
     /** Ctrl+Alt+O: the imports sorted, duplicates and (in Kotlin) unused ones taken out. */
     OptimizeImports,
 

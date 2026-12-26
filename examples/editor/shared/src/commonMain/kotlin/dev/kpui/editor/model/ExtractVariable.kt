@@ -14,7 +14,7 @@ class Extracted internal constructor(internal val edits: List<Edit>, val names: 
 class ExtractVariable(private val highlighter: Highlighter) {
     private val rope = highlighter.rope
     private val language = highlighter.languageAt(0)
-    private val code = CodePieces(highlighter)
+    internal val code = CodePieces(highlighter)
 
     // Whether a line can end a statement, or only a semicolon does.
     private val linesEnd = language == KotlinTokenizer || language is ScriptTokenizer || language == GoTokenizer || language == PythonTokenizer
@@ -219,6 +219,13 @@ class ExtractVariable(private val highlighter: Highlighter) {
             // `a + b` of `a + b + c`.
             if (exact) for (end in from + 1 until to) if (levels[end] == level) add(operands[from].first, operands[end].last, joins = true)
         }
+    }
+
+    // Whether the pieces [first] to [last] are more than one value with what is called on it: in the middle of
+    // others they need parentheses.
+    internal fun isJoined(first: Int, last: Int): Boolean {
+        val operands = ArrayList<Operand>()
+        return !read(Segment(first, last), operands, ArrayList()) || operands.size != 1 || operands[0].first < operands[0].core && !operands[0].isMade
     }
 
     // Reads the operands of [segment] and the operators between them; false where something is not understood,
@@ -435,7 +442,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
         if (language == PythonTokenizer && !isFirstOnLine(first)) throw Refused(block)
     }
 
-    private fun isFirstOnLine(at: Int): Boolean = rope.substring(rope.lineStart(code.line(at)), code.from(at)).isBlank()
+    internal fun isFirstOnLine(at: Int): Boolean = rope.substring(rope.lineStart(code.line(at)), code.from(at)).isBlank()
 
     // Whether [text] stands between the pieces [from] and [until], not in brackets.
     private fun holds(from: Int, until: Int, text: String): Boolean {
@@ -457,7 +464,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
     }
 
     // Whether the `{` at [open] begins the branches of Kotlin's `when` or Rust's `match`.
-    private fun isOfBranches(open: Int): Boolean = when (language) {
+    internal fun isOfBranches(open: Int): Boolean = when (language) {
         KotlinTokenizer -> code.text(open - 1) == "when" || code.text(open - 1) == ")" && code.text(code.partner(open - 1) - 1) == "when"
         RustTokenizer -> {
             var i = open - 1
@@ -468,7 +475,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
     }
 
     // Whether the arrow at [at] ends the parameters of the Kotlin lambda that [open] begins.
-    private fun isLambdaArrow(at: Int, open: Int): Boolean {
+    internal fun isLambdaArrow(at: Int, open: Int): Boolean {
         if (language != KotlinTokenizer || open < 0) return false
         if (isOfBranches(open)) return false
         for (i in open + 1 until at) if (code.isSign(i) && code.text(i) !in LAMBDA_PARAMETERS) return false
@@ -487,7 +494,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
     }
 
     // Whether the `{` at [open] begins values, not statements.
-    private fun isLiteral(open: Int): Boolean {
+    internal fun isLiteral(open: Int): Boolean {
         val before = code.text(open - 1)
         return when {
             language == KotlinTokenizer -> false
@@ -511,7 +518,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
     }
 
     // Whether the colon at [at] ends a `case`.
-    private fun isCase(at: Int): Boolean {
+    internal fun isCase(at: Int): Boolean {
         var i = at - 1
         while (i >= 0 && !(code.isSign(i) && (code.text(i) in "{};?"))) {
             if (code.text(i) == "case" || code.text(i) == "default") return true
@@ -521,7 +528,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
     }
 
     // Whether the `{` at [open] begins the members of a type.
-    private fun isType(open: Int): Boolean {
+    internal fun isType(open: Int): Boolean {
         var i = open - 1
         while (i >= 0) {
             val text = code.text(i)
@@ -535,7 +542,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
     }
 
     // Whether a statement ends between the pieces [last] and [first], which follow each other, because a line does.
-    private fun breaks(last: Int, first: Int): Boolean {
+    internal fun breaks(last: Int, first: Int): Boolean {
         if (code.lastLine(last) >= code.line(first)) return false
         val next = code.text(first)
         if (code.text(last) == "}" && code.kind(first) == PieceKind.Word && next in GOES_ON) return false
@@ -563,16 +570,16 @@ class ExtractVariable(private val highlighter: Highlighter) {
     fun occurrences(expression: Extraction): List<IntRange> = find(expression, statement(expression)).map { code.from(it) until code.until(it + expression.last - expression.first) }
 
     // Where the block ends that the statement of piece [at] is in, as a piece: Python's says it by how far its lines are in.
-    private fun end(at: Int, open: Int): Int {
+    internal fun end(at: Int, open: Int): Int {
         if (language != PythonTokenizer) return end(open)
         val indent = indentOf(at)
         for (i in at + 1 until code.size) if (code.line(i) != code.line(i - 1) && indentOf(i) < indent && code.around(i) < 0) return i
         return code.size
     }
 
-    private fun indentOf(at: Int): Int = rope.line(code.line(at)).let { it.length - it.trimStart().length }
+    internal fun indentOf(at: Int): Int = rope.line(code.line(at)).let { it.length - it.trimStart().length }
 
-    private fun end(open: Int): Int = if (open < 0) code.size else code.partner(open).let { if (it < 0) code.size else it }
+    internal fun end(open: Int): Int = if (open < 0) code.size else code.partner(open).let { if (it < 0) code.size else it }
 
     private fun find(expression: Extraction, statement: Statement): List<Int> {
         val count = expression.last - expression.first + 1
@@ -594,7 +601,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
         (!code.isString(a) || rope.substring(code.from(a), code.until(a)) == rope.substring(code.from(b), code.until(b)))
 
     // Whether the pieces [first] to [last] are a value of their own there, not the end or the beginning of another.
-    private fun standsAlone(first: Int, last: Int, joins: Boolean): Boolean {
+    internal fun standsAlone(first: Int, last: Int, joins: Boolean): Boolean {
         val before = code.text(first - 1)
         val after = code.text(last + 1)
         // `fun boil(4)`, `Cup boil(4)`: declared there.

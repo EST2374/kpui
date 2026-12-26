@@ -39,6 +39,7 @@ import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.ExtractVariable
+import dev.kpui.editor.model.InlineVariable
 import dev.kpui.editor.model.Extraction
 import dev.kpui.editor.model.StickyLines
 import dev.kpui.editor.model.SurroundWith
@@ -937,6 +938,7 @@ class CodeView : View() {
             EditCommand.SurroundWith -> showSurroundWith()
             EditCommand.Unwrap -> showUnwrap()
             EditCommand.ExtractVariable -> extractVariable()
+            EditCommand.InlineVariable -> inlineVariable()
             EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
                 val (open, close) = languageAtCaret().blockComment ?: return
@@ -3017,7 +3019,10 @@ class CodeView : View() {
                 if (generates()) edits(EditCommand.Generate, mnemonic = 'g')
                 if (SurroundWith.of(tokenizer).isNotEmpty()) edits(EditCommand.SurroundWith, mnemonic = 's')
                 if (unwrappings().isNotEmpty()) edits(EditCommand.Unwrap, mnemonic = 'w')
-                if (ExtractVariable.knows(tokenizer)) edits(EditCommand.ExtractVariable, mnemonic = 'v')
+                if (ExtractVariable.knows(tokenizer)) {
+                    edits(EditCommand.ExtractVariable, mnemonic = 'v')
+                    edits(EditCommand.InlineVariable, mnemonic = 'n')
+                }
                 edits(EditCommand.Reformat, mnemonic = 'f')
                 if (tokenizer.lineComment != null || tokenizer.blockComment != null) edits(EditCommand.LineComment, mnemonic = 'l')
             }
@@ -3120,6 +3125,32 @@ class CodeView : View() {
         if (count == 1) return make(all = false)
         doc.select(expression.from, expression.until)
         picker = Picker(spotAt(expression.from), "Extract variable", listOf("Replace this one only", "Replace all $count"), null, 0) { picked -> make(all = picked.first() == 1) }
+    }
+
+    /**
+     * Puts the value of the local variable at the caret where it is used and takes the variable away, as
+     * Ctrl+Alt+N does in IntelliJ; at one of several uses a list asks whether only that one, and where
+     * a call would be made several times then, it says so first.
+     */
+    fun inlineVariable() {
+        if (readOnly) return
+        hideHover()
+        closeCompletion()
+        val doc = document
+        val caret = doc.primary.head
+        if (!ExtractVariable.knows(tokenizer)) return note("Inline variable does not know this language", caret)
+        val found = InlineVariable(currentHighlighter()).at(caret)
+        val why = found.refusal
+        if (why != null) return note(why, caret)
+        fun put(all: Boolean) {
+            val edits = found.edits(all)
+            doc.replaceRanges(edits.map { it.start until it.end }, edits.map { it.text })
+            refresh(reveal = true)
+        }
+        if (found.uses == 1 || !found.isAtUse && !found.repeats) return put(all = true)
+        val title = if (found.repeats) "Each place works out ${found.name} again" else "Inline ${found.name}"
+        val rows = listOfNotNull("This one only".takeIf { found.isAtUse }, "All ${found.uses}, and remove the variable")
+        picker = Picker(spotAt(caret), title, rows, null, 0) { picked -> put(all = picked.first() == rows.lastIndex) }
     }
 
     // [code] on one line, its middle left out where it is long.
