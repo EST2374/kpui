@@ -264,6 +264,19 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false, private
         )
     }
 
+    override suspend fun setOpen(chatId: String, open: Boolean) =
+        note(chatId, if (open) "You turned on joining by link" else "You turned off joining by link") { it.copy(link = if (open) GROUP_LINK + chatId else null) }
+
+    override fun isGroupLink(text: String): Boolean = text.startsWith(GROUP_LINK) && text.length > GROUP_LINK.length
+
+    // In the samples every link leads somewhere: to the group it is of, or to one that is new here.
+    override suspend fun join(link: String): String {
+        if (!isGroupLink(link)) return super.join(link)
+        held.value.chats.firstOrNull { it.link == link }?.let { return it.id }
+        val people = listOf(SamplePeople.nora, SamplePeople.leo)
+        return add(Chat(newId(), "Book Club", 265f, emptyList(), group = true, people = people, notes = listOf(Note(newId(), "You joined", dates.now())), rights = GroupRights(add = true, admins = setOf(SamplePeople.nora.address)), link = link))
+    }
+
     override suspend fun letIn(chatId: String, person: Person) = note(chatId, "You allowed ${person.firstName} back") { it.copy(keptOut = it.keptOut - person) }
 
     override suspend fun setGroupPicture(chatId: String, file: PickedFile?) {
@@ -416,9 +429,12 @@ internal object SamplePeople {
     )
 }
 
+/** How the link of a sample group starts. */
+internal const val GROUP_LINK = "https://chat.example/g/"
+
 /** What the user may do in a group they made. */
 private fun ownRights(people: List<Person>) =
-    people.mapTo(HashSet()) { it.address }.let { GroupRights(change = true, add = true, appoint = true, above = true, admins = setOf(SamplePeople.me.address), below = it, keepsOut = it) }
+    people.mapTo(HashSet()) { it.address }.let { GroupRights(change = true, add = true, appoint = true, above = true, opens = true, admins = setOf(SamplePeople.me.address), below = it, keepsOut = it) }
 
 /** The chats a new installation shows, with one message of every kind the app knows. */
 internal fun sampleChats(): List<Chat> {

@@ -411,17 +411,26 @@ a group, invites and leaving came with C3.
 - **Removed for good** is a second way to remove somebody (Matrix's ban): nobody can ask them in again.
   They are listed at the foot of the group's page, where an admin or a moderator allows them back; that
   asks nobody in. A server that no longer names whom it keeps out leaves them the name they had.
+- **A group with a link**: who may (an admin, in a group made here) lets anybody come in who has the
+  group's link, and takes that back. Everybody in the group can copy the link. It is the kind other
+  Matrix apps write and read (`https://matrix.to/#/…`); pasted into the field where people are looked
+  for, it offers to join. Nothing is asked of a server before the user says so. Whoever comes this
+  way reads what is written from then on, like everybody who comes later. `GroupLink` reads the links.
 - **What happened stands in the chat**: who made the group, came, left or was removed, for a while or for
-  good, its new name and picture, new admins and moderators. These lines are `Chat.notes` and no messages: they are not unread, don't notify
-  and can't be answered. What several do in a row is one line. A chat of two has none.
+  good, its new name and picture, new admins and moderators, and that joining by link was turned on or
+  off. These lines are `Chat.notes` and no messages: they are not unread, don't notify and can't be
+  answered. What several do in a row is one line. A chat of two has none.
 - **Whoever comes later** sees what is written from their invite on. New groups say so to the server
   (`history_visibility: invited`), as the keys of what was before are not passed on, and it would only
   stand there as unreadable. In other apps' groups such messages are left out.
 - Checked: `ChatTest` and `ChatLogTest` without a server; `ServerGroupsTest` with three and four accounts: a
   group is made, renamed, gets a picture, an admin and somebody new; one is removed, one leaves; a
-  moderator removes somebody for good, the server refuses to ask them in, an admin allows them back.
+  moderator removes somebody for good, the server refuses to ask them in, an admin allows them back;
+  somebody comes in with the link of an open group, and nobody does once it is closed again.
 - Left:
-  - Groups that anybody may join, links to them, and asking to be let in.
+  - Asking to be let into a group (Matrix's knock), and a list of groups to find one in. A link that
+    is tapped in another app does not open this one yet: it is copied and pasted.
+  - A link can't be made new: who has it has it for as long as the group is open.
   - Somebody who was never in a group can't be kept out of it, and no reason is given with it.
   - Levels other than the three: whoever has 50 to 99 is a moderator here, whatever that level allows
     in the room. After a restart, whoever was allowed back is called by their address in the line that

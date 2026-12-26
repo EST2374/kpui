@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.FakeChatBackend
+import dev.kpui.examples.apps.chat.GROUP_LINK
 import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.Message
 import dev.kpui.examples.apps.chat.MessageState
@@ -55,6 +56,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -1296,6 +1298,56 @@ class ChatTest {
         window.click("add-people")
         window.renderPng()
         assertTrue(window.has("pick-@tom"))
+    }
+
+    @Test
+    fun aGroupIsOpenedToWhoeverHasItsLink() {
+        val window = openGroup("2")
+        assertNull(chat("2").link)
+        assertTrue(window.shows("Only who is asked can join"))
+        assertFalse(window.has("copy-link"))
+        window.click("open")
+        window.renderPng()
+        val link = assertNotNull(chat("2").link)
+        assertTrue(window.shows("Anybody with the link can join"))
+        assertEquals("You turned on joining by link", chat("2").notes.last().text)
+        window.click("copy-link")
+        window.renderPng()
+        assertEquals(link, window.window.clipboardText)
+        assertEquals("Link copied. Anybody who has it can join.", model.said)
+        window.click("open")
+        window.renderPng()
+        assertNull(chat("2").link)
+        assertFalse(window.has("copy-link"))
+
+        // Whoever may not decide it sees the link, and no switch.
+        assertFalse(openGroup("6").has("open"))
+    }
+
+    @Test
+    fun aPastedLinkLeadsIntoItsGroup() {
+        val window = open()
+        model.show(ChatTab.People)
+        window.renderPng()
+        assertFalse(window.has("join-group"))
+        val before = model.chats.size
+        window.clickText("Name, @address or a group's link")
+        window.window.textInput("  ${GROUP_LINK}readers ")
+        window.advance(1_000)
+        window.renderPng()
+        assertTrue(window.shows("Join this group"))
+        assertFalse(window.shows("Nobody by that name."))
+        window.click("join-group")
+        window.advance(1_000)
+        window.renderPng()
+        assertEquals(before + 1, model.chats.size)
+        assertEquals("Book Club", model.shown?.name)
+        assertEquals("${GROUP_LINK}readers", model.shown?.link)
+        // The same link again is the same group.
+        model.joinGroup("${GROUP_LINK}readers")
+        assertEquals(before + 1, model.chats.size)
+        model.joinGroup("https://example.org/")
+        assertEquals("There is no group behind this link.", model.said)
     }
 
     /** Puts [text] into the field [id], in place of what is there. */

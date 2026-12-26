@@ -150,6 +150,40 @@ class ServerGroupsTest {
     }
 
     @Test
+    fun whoeverHasTheLinkOfAnOpenGroupComesIn() = runBlocking<Unit> {
+        val (anna, ben, dora) = people("Anna", "Ben", "Dora")
+        val id = anna.newGroup("Hikers", listOf(ben.me))
+        ben.join(id)
+        val closed = anna.chat(id, "her rights") { it.rights?.opens == true }
+        assertNull(closed.link)
+        assertFalse(ben.chat(id, "his rights") { it.rights?.admins?.isNotEmpty() == true }.rights!!.opens)
+        val made = "https://matrix.to/#/$id?via=probe.test"
+        assertTrue(dora.isGroupLink(made))
+        assertEquals("This group takes only whom it asks. Ask somebody who is in it.", assertFailsWith<ChatProblem> { dora.join(made) }.message)
+
+        anna.setOpen(id, true)
+        assertEquals(made, anna.state.value.chats.single().link, "at once")
+        assertEquals(made, ben.said(id, "Anna turned on joining by link").link, "for him to pass on")
+        anna.send(id, NewMessage("Before she came"))
+        ben.message(id, "Before she came")
+        assertEquals(id, dora.join(made))
+        val hers = dora.said(id, "You joined")
+        assertEquals("Hikers", hers.name)
+        assertEquals(listOf("Anna", "Ben", "Dora"), (anna.chat(id, "three") { it.people.size == 2 }.names() + "Anna").sorted())
+        ben.said(id, "Dora joined")
+        anna.send(id, NewMessage("Welcome"))
+        assertEquals("Welcome", dora.message(id, "Welcome").text)
+        assertTrue(dora.state.value.chats.single().messages.none { it.text == "Before she came" }, "what was written before is not hers")
+        assertEquals(id, dora.join(made), "again is no harm")
+
+        anna.setOpen(id, false)
+        assertNull(dora.said(id, "Anna turned off joining by link").link)
+        val (eli) = people("Eli")
+        assertFailsWith<ChatProblem> { eli.join(made) }
+        assertEquals("There is no group behind this link.", assertFailsWith<ChatProblem> { eli.join("https://example.org/") }.message)
+    }
+
+    @Test
     fun aGroupHasItsPictureFromTheStart() = runBlocking<Unit> {
         val (anna, ben) = people("Anna", "Ben")
         val id = anna.newGroup("Hikers", listOf(ben.me), picture("peak.jpg"))

@@ -16,7 +16,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
         topBar("People")
         div {
             row(); px(12.px); pb(10.px); flexNone()
-            searchField(query, placeholder = "Name or @address", field = { includeComposition() }, style = { flex1(); minW(0.px) }) {
+            searchField(query, placeholder = "Name, @address or a group's link", field = { includeComposition() }, style = { flex1(); minW(0.px) }) {
                 query = it
                 model.lookFor(it)
             }
@@ -36,6 +36,19 @@ internal class PeopleView(private val model: ChatModel) : View() {
                     if (model.inviteLink.isNotEmpty()) tile("Invite link", AppIcons.Copy, "invite-link") {
                         it.window.clipboardText = model.inviteLink
                         model.say("Link copied. It works once, for seven days.")
+                    }
+                }
+            }
+            val link = model.isGroupLink(query)
+            if (link) {
+                section("A group's link")
+                settingRow(ChatIcons.People, "Join this group", "You read what is written from then on", "group-link") {
+                    button("Join", ButtonVariant.Primary) {
+                        id("join-group"); h(44.px)
+                        onClick {
+                            model.joinGroup(query)
+                            query = ""
+                        }
                     }
                 }
             }
@@ -67,7 +80,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
                     onClick { model.write(person) }
                 }
             }
-            if (here.isEmpty() && contacts.isEmpty() && found.isEmpty()) {
+            if (here.isEmpty() && contacts.isEmpty() && found.isEmpty() && !link) {
                 div {
                     p(24.px); row(); justifyCenter(); flexNone()
                     val whoElse = if (model.inviteLink.isEmpty()) "" else " Whoever isn't here yet can come with an invite link."
@@ -348,6 +361,7 @@ internal class PageView(private val model: ChatModel) : View() {
                         person.address in model.checked -> settingRow(AppIcons.Lock, "Private", "Checked in person", "private")
                         else -> settingRow(AppIcons.Lock, "Private", "Make sure it is really ${person.firstName}", "private", onClick = { model.compare(person) }) { forth() }
                     }
+                    if (chat.group) joining(chat)
                 }
                 val pictures = chat.messages.filter { it.picture != null || it.file?.kind == ChatFile.Kind.Picture }
                 if (pictures.isNotEmpty()) {
@@ -471,6 +485,26 @@ internal class PageView(private val model: ChatModel) : View() {
             for (person in chat.keptOut) personRow(model, person, person.address, side = 40f) {
                 px(16.px); id("kept-out-${person.address}")
                 if (person.address in rights.keepsOut) button("Allow back") { id("let-in"); label("Allow ${person.name} back"); onClick { model.letIn(chat.id, person) } }
+            }
+        }
+    }
+
+    // Whether anybody comes in who has the group's link, for who may decide that; the link for everybody.
+    private fun ParentElement.joining(chat: Chat) {
+        val link = chat.link
+        val decides = chat.rights?.opens == true
+        if (!decides && link == null) return
+        val line = if (link != null) "Anybody with the link can join" else "Only who is asked can join"
+        settingRow(ChatIcons.Link, "Join by link", line, "open", onClick = if (decides) ({ model.setOpen(chat.id, link == null) }) else null) {
+            if (decides) switch(link != null, style = { id("switch"); label("Join by link") }) { model.setOpen(chat.id, it) }
+        }
+        if (link != null) settingRow(AppIcons.Copy, "Copy the link", "", "copy-link").apply {
+            role(Role.Button); cursorPointer(); focusable()
+            hover { bg(theme.palette.text.withAlpha(0.04f)) }
+            active { bg(theme.palette.text.withAlpha(0.08f)) }
+            onClick {
+                it.window.clipboardText = link
+                model.say("Link copied. Anybody who has it can join.")
             }
         }
     }

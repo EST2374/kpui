@@ -32,6 +32,7 @@ import de.connect2x.trixnity.clientserverapi.model.room.CreateRoom
 import de.connect2x.trixnity.core.MatrixServerException
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.ProfileField
+import de.connect2x.trixnity.core.model.RoomAliasId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
 import de.connect2x.trixnity.core.model.events.ClientEvent
@@ -46,6 +47,7 @@ import de.connect2x.trixnity.core.model.events.m.room.EncryptionEventContent
 import de.connect2x.trixnity.core.model.events.m.room.HistoryVisibilityEventContent
 import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
 import de.connect2x.trixnity.core.model.events.m.room.Membership
+import de.connect2x.trixnity.core.model.events.m.room.JoinRulesEventContent
 import de.connect2x.trixnity.core.model.events.m.room.NameEventContent
 import de.connect2x.trixnity.core.model.events.m.room.PowerLevelsEventContent
 import de.connect2x.trixnity.core.model.events.m.room.get
@@ -64,6 +66,7 @@ import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.Poll
 import dev.kpui.examples.apps.chat.ReadyFile
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -219,6 +222,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         private var joined: List<Person> = emptyList()
         private var invited: List<Person> = emptyList()
         private var keptOut: List<Person> = emptyList()
+        private var open = false
         private var rights: GroupRights? = null
         private var membersOf: Any? = null
         private var asked = false
@@ -299,6 +303,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                     picture = if (room.isDirect) others.firstOrNull()?.picture else faceOf(room.avatarUrl),
                     notes = reading.notes, asked = if (room.isDirect) emptyList() else invited, rights = if (room.isDirect) null else rights,
                     keptOut = if (room.isDirect) emptyList() else keptOut,
+                    link = if (open && !room.isDirect) GroupLink.to(id.full, me.domain) else null,
                     closed = if (room.isDirect) others.firstOrNull()?.takeIf { isGone(UserId(it.address)) }?.let { "${it.firstName} is not in this chat any more" } else null,
                 ),
                 log.last, reading.at,
@@ -335,7 +340,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 log.addLast(event)
                 notice(event)
                 open(event)
-                if (event.event.content is MemberEventContent || event.event.content is PowerLevelsEventContent) membersOf = null
+                if (event.event.content.let { it is MemberEventContent || it is PowerLevelsEventContent || it is JoinRulesEventContent }) membersOf = null
             }
         }
 
@@ -486,6 +491,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 joined = of(Membership.JOIN)
                 invited = of(Membership.INVITE)
                 keptOut = of(Membership.BAN)
+                open = client.room.getState<JoinRulesEventContent>(id).first()?.content?.joinRule is JoinRulesEventContent.JoinRule.Public
                 rights = if (room.isDirect) null else rights(there[Membership.JOIN].orEmpty() + there[Membership.INVITE].orEmpty(), there[Membership.BAN].orEmpty())
                 membersOf = of
             }
@@ -515,6 +521,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 above = mine > PowerLevel.User(ADMIN),
                 admins = (theirs + (me to mine)).filterValues { it >= ADMIN }.keys.mapTo(HashSet()) { it.full },
                 below = if (sends) theirs.under().toHashSet() else emptySet(),
+                opens = mayChange(JoinRulesEventContent::class),
                 moderators = (theirs + (me to mine)).filterValues { it >= MODERATOR && it < ADMIN }.keys.mapTo(HashSet()) { it.full },
                 keepsOut = if (keeps) (theirs.under() + back).toHashSet() else emptySet(),
             )
@@ -789,6 +796,25 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     suspend fun letIn(chatId: String, person: Person) {
         client.api.room.unbanUser(RoomId(chatId), UserId(person.address)).getOrThrow()
         until(chatId) { chat -> chat.keptOut.none { it.address == person.address } }
+    }
+
+    suspend fun setOpen(chatId: String, open: Boolean) {
+        val rule = if (open) JoinRulesEventContent.JoinRule.Public else JoinRulesEventContent.JoinRule.Invite
+        change(chatId, JoinRulesEventContent(rule)) { chat -> (chat.link != null) == open }
+    }
+
+    suspend fun join(link: String): String {
+        val to = GroupLink.parse(link) ?: throw ChatProblem("There is no group behind this link.")
+        val via = to.via.ifEmpty { null }
+        val joined = if (to.named) client.api.room.joinRoom(RoomAliasId(to.room), via) else client.api.room.joinRoom(RoomId(to.room), via)
+        val id = joined.getOrElse { e ->
+            throw when ((e as? MatrixServerException)?.statusCode) {
+                HttpStatusCode.Forbidden -> ChatProblem("This group takes only whom it asks. Ask somebody who is in it.", e)
+                HttpStatusCode.NotFound -> ChatProblem("There is no group behind this link.", e)
+                else -> e
+            }
+        }
+        return arrived(id)
     }
 
     /** Who is in a group is known only of those who wrote lately, until somebody wants to see them all. */

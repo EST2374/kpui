@@ -851,7 +851,8 @@ class ChatModel(
     fun lookFor(query: String) {
         looking?.cancel()
         found = emptyList()
-        if (query.trim().length < LEAST_TO_LOOK_FOR) return
+        // A link is nobody's name, and no server has to see it before the user follows it.
+        if (query.trim().length < LEAST_TO_LOOK_FOR || isGroupLink(query)) return
         looking = launch {
             delay(LOOK_MILLIS)
             val people = try {
@@ -925,6 +926,14 @@ class ChatModel(
     fun keepOut(chatId: String, person: Person) = ask { backend.keepOut(chatId, person) }
 
     fun letIn(chatId: String, person: Person) = ask { backend.letIn(chatId, person) }
+
+    fun setOpen(chatId: String, open: Boolean) = ask { backend.setOpen(chatId, open) }
+
+    /** Whether [text] is a link to a group, which [joinGroup] follows. */
+    fun isGroupLink(text: String): Boolean = backend.isGroupLink(text.trim())
+
+    /** Comes into the group that [link] leads to, and shows it. */
+    fun joinGroup(link: String) = ask { showChat(backend.join(link.trim())) }
 
     /** Whether a new picture of the user or of a group is on its way to the server. */
     var changingPicture by state(false)

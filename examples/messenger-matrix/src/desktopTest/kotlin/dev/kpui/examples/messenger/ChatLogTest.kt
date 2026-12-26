@@ -18,6 +18,7 @@ import de.connect2x.trixnity.core.model.events.m.RelatesTo
 import de.connect2x.trixnity.core.model.events.m.room.AvatarEventContent
 import de.connect2x.trixnity.core.model.events.m.room.CreateEventContent
 import de.connect2x.trixnity.core.model.events.m.room.EncryptedMessageEventContent
+import de.connect2x.trixnity.core.model.events.m.room.JoinRulesEventContent
 import de.connect2x.trixnity.core.model.keys.MegolmMessageValue
 import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
 import de.connect2x.trixnity.core.model.events.m.room.Membership
@@ -362,12 +363,22 @@ class ChatLogTest {
         member(ben, cleo, Membership.BAN, Membership.JOIN)
         member(ben, UserId("@eli:example.org"), Membership.BAN)
         member(anna, cleo, Membership.LEAVE, Membership.BAN)
+        say("6", ben, "Hello")
+        val asked = JoinRulesEventContent(JoinRulesEventContent.JoinRule.Invite)
+        val anybody = JoinRulesEventContent(JoinRulesEventContent.JoinRule.Public)
+        state(ben, anybody, asked)
+        state(ben, anybody, anybody)
+        say("7", ben, "Hello")
+        state(anna, asked, anybody)
+        // A server that does not say what was before: a group that is closed was closed.
+        state(anna, asked)
+        assertEquals(listOf("Ben turned on joining by link", "You turned off joining by link"), notes().takeLast(2))
         assertEquals(
             listOf(
                 "Ben made Cleo a moderator", "Ben made Cleo an admin", "Ben made Cleo a moderator", "Ben made you a moderator", "Cleo is no longer a moderator",
                 "You are no longer a moderator", "Ben removed Cleo and Eli for good", "You allowed Cleo back",
             ),
-            notes(),
+            notes().dropLast(2),
         )
     }
 

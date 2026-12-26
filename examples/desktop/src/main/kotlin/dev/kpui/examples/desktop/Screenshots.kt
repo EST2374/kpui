@@ -804,6 +804,20 @@ private fun appShots(shot: Shot) {
         window.click("manage-@priya")
         window.advance(1_000)
     }
+    // A group that anybody comes into who has its link, and such a link pasted where people are looked for.
+    phone("chat-phone-group-link") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        model.setOpen("2", true)
+        window.advance(1_000)
+    }
+    phone("chat-phone-join-link", ThemeMode.Dark) { window, model ->
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.clickText("Name, @address or a group's link")
+        window.window.textInput("https://chat.example/g/readers")
+        window.advance(1_000)
+    }
     // A poll of which this device can't open two of the votes.
     val asked = FakeChatBackend()
     val partly = kotlinx.coroutines.flow.MutableStateFlow(

@@ -209,6 +209,7 @@ internal object ChatIcons {
     const val Down = "M6 9l6 6 6-6"
     const val Forth = "M9 5l7 7-7 7"
     const val Import = "M12 4v10M8 10.5l4 4 4-4M5 19.5h14"
+    const val Link = "M10 13.5a4.5 4.5 0 0 0 6.8.5l2.7-2.7a4.5 4.5 0 0 0-6.4-6.4L11.6 6.4M14 10.5a4.5 4.5 0 0 0-6.8-.5l-2.7 2.7a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5"
 }
 
 /** A small heading over a group of rows. */

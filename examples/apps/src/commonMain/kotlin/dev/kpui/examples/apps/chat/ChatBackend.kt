@@ -146,6 +146,15 @@ interface ChatBackend {
     /** Ends [keepOut]: [person] can be asked in again. It does not ask them. */
     suspend fun letIn(chatId: String, person: Person)
 
+    /** Lets anybody come into a group who has its [Chat.link], or again only whom somebody asks. */
+    suspend fun setOpen(chatId: String, open: Boolean)
+
+    /** Whether [text] is a link to a group, such as [Chat.link]: something that [join] takes. */
+    fun isGroupLink(text: String): Boolean = false
+
+    /** Comes into the group that [link] leads to, and returns its id. */
+    suspend fun join(link: String): String = throw ChatProblem("There is no group behind this link.")
+
     /** Asks who is in a group and has not written lately. */
     suspend fun loadPeople(chatId: String) = Unit
 

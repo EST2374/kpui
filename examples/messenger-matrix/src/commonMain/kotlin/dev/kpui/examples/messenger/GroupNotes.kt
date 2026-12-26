@@ -12,6 +12,7 @@ import de.connect2x.trixnity.core.model.events.m.room.CreateEventContent
 import de.connect2x.trixnity.core.model.events.m.room.MemberEventContent
 import de.connect2x.trixnity.core.model.events.m.room.Membership
 import de.connect2x.trixnity.core.model.events.m.room.NameEventContent
+import de.connect2x.trixnity.core.model.events.m.room.JoinRulesEventContent
 import de.connect2x.trixnity.core.model.events.m.room.PowerLevelsEventContent
 import dev.kpui.examples.apps.chat.Note
 import dev.kpui.examples.apps.chat.Person
@@ -33,7 +34,7 @@ internal const val MODERATOR = 50L
 internal class GroupNotes(private val me: UserId, private val person: (UserId) -> Person) {
     private class Line(val first: TimelineEvent, val after: String?, val kind: Kind, val by: UserId, val whom: ArrayList<UserId>, val what: String = "")
 
-    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin, Moderator, NoModerator, KeptOut, Allowed, Ended }
+    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin, Moderator, NoModerator, KeptOut, Allowed, Opened, Closed, Ended }
 
     private val lines = ArrayList<Line>()
     private val members = HashMap<UserId, Membership>()
@@ -62,6 +63,11 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             is MemberEventContent -> member(event, UserId(state.stateKey), content.membership, before)
             is NameEventContent -> if (maker == null && content.name.isNotBlank() && (before as? NameEventContent)?.name != content.name) line(event, Kind.Renamed, by, what = content.name)
             is AvatarEventContent -> if (maker == null && (before as? AvatarEventContent)?.url != content.url) line(event, if (content.url.isNullOrEmpty()) Kind.NoPicture else Kind.Picture, by)
+            is JoinRulesEventContent -> if (maker == null) {
+                val was = (before as? JoinRulesEventContent)?.joinRule is JoinRulesEventContent.JoinRule.Public
+                val now = content.joinRule is JoinRulesEventContent.JoinRule.Public
+                if (now != was) line(event, if (now) Kind.Opened else Kind.Closed, by)
+            }
             is PowerLevelsEventContent -> if (maker == null && before is PowerLevelsEventContent) {
                 for (user in content.users.keys + before.users.keys) {
                     val was = standing(before.level(user))
@@ -141,6 +147,8 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             Kind.NoModerator -> if (line.whom.size == 1 && line.whom[0] != me) "$they is no longer a moderator" else if (line.whom.size == 1) "You are no longer a moderator" else "$they are no longer moderators"
             Kind.KeptOut -> "$by removed $whom for good"
             Kind.Allowed -> "$by allowed $whom back"
+            Kind.Opened -> "$by turned on joining by link"
+            Kind.Closed -> "$by turned off joining by link"
         }
     }
 
