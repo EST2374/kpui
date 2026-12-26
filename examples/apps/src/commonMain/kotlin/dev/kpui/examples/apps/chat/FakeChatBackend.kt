@@ -132,12 +132,18 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
         moveToTop(chatId)
         startClock()
         launch {
-            delay(300)
+            // A file goes there piece by piece.
+            for (part in 1..PARTS) {
+                delay(300L / PARTS)
+                if (!offline && message.file != null) updateMessage(chatId, message.id) { it.copy(progress = part.toFloat() / PARTS) }
+            }
+            // The user may have stopped it.
+            if (held.value.chats.firstOrNull { it.id == chatId }?.messages?.any { it.id == message.id } != true) return@launch
             if (offline) {
-                updateMessage(chatId, message.id) { it.copy(state = MessageState.Failed) }
+                updateMessage(chatId, message.id) { it.copy(state = MessageState.Failed, progress = null) }
                 return@launch
             }
-            updateMessage(chatId, message.id) { it.copy(state = MessageState.Sent) }
+            updateMessage(chatId, message.id) { it.copy(state = MessageState.Sent, progress = null) }
             delay(700)
             updateMessage(chatId, message.id) { it.copy(state = MessageState.Read) }
             delay(400)
@@ -168,7 +174,7 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
             messages = chat.messages.mapNotNull { message ->
                 when {
                     message.id != messageId || !message.mine -> message
-                    message.state == MessageState.Failed -> null
+                    message.state == MessageState.Failed || message.state == MessageState.Sending -> null
                     else -> message.copy(text = "", deleted = true, picture = null, file = null, voice = null, poll = null, reactions = emptyList(), replyTo = null)
                 }
             },
@@ -350,6 +356,8 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false) : ChatB
     }
 
     private companion object {
+        const val PARTS = 5
+
         val replies = listOf(
             "Sounds good 👍",
             "Haha, true",

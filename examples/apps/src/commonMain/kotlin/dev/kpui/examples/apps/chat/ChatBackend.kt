@@ -78,7 +78,7 @@ interface ChatBackend {
     /** Changes the words of the user's own message, for everyone. */
     suspend fun edit(chatId: String, messageId: String, text: String)
 
-    /** Takes back the user's own message, for everyone. One that was never sent is just gone. */
+    /** Takes back the user's own message, for everyone. One that the server does not have yet is just gone, and is not sent any more. */
     suspend fun delete(chatId: String, messageId: String)
 
     /** Puts [emoji] under a message in place of another one of the user's, or takes it away again. */

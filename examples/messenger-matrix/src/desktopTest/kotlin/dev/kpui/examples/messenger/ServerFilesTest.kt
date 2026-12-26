@@ -16,6 +16,8 @@ import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.runBlocking
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
+import okio.ForwardingSink
+import okio.buffer
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -36,11 +38,19 @@ class ServerFilesTest {
     private val open = ArrayList<MatrixChats>()
     private val folder: File = Files.createTempDirectory("chats").toFile()
 
-    /** What any device here gave the server as a file. */
+    /** What any device here gave the server as a file, and the server took. */
     private val uploads = ConcurrentLinkedQueue<ByteArray>()
 
     @Volatile
     private var online = true
+
+    /** How long 8 KB of a file take to the server, in milliseconds. */
+    @Volatile
+    private var slow = 0L
+
+    /** How much of files left through [slow]. */
+    @Volatile
+    private var left = 0L
 
     @AfterTest
     fun close() {
@@ -56,9 +66,19 @@ class ServerFilesTest {
                     val request = it.request()
                     val body = request.body?.takeIf { request.url.encodedPath.endsWith("/media/v3/upload") } ?: return@addInterceptor it.proceed(request)
                     // It can be read only once.
-                    val bytes = Buffer().also(body::writeTo).readByteArray()
-                    uploads += bytes
+                    val buffer = Buffer()
+                    val line = object : ForwardingSink(buffer) {
+                        override fun write(source: Buffer, byteCount: Long) {
+                            if (slow > 0) Thread.sleep(slow * byteCount / 8192)
+                            super.write(source, byteCount)
+                            left += byteCount
+                        }
+                    }.buffer()
+                    body.writeTo(line)
+                    line.flush()
+                    val bytes = buffer.readByteArray()
                     it.proceed(request.newBuilder().method(request.method, bytes.toRequestBody(body.contentType())).build())
+                        .also { answer -> if (answer.isSuccessful) uploads += bytes }
                 }
             }
         }
@@ -115,6 +135,46 @@ class ServerFilesTest {
         ben.send(id, NewMessage(got.text, file = again, forwarded = true))
         anna.chat(id, "it a second time") { chat -> chat.messages.count { it.file?.name == "garden.jpg" } == 2 }
         assertEquals(6, uploads.size)
+    }
+
+    @Test
+    fun aFileOnItsWayShowsHowFarItIsAndCanBeStopped() = runBlocking<Unit> {
+        val anna = device().signedIn(account(address, "anna"))
+        val ben = device().signedIn(account(address, "ben"))
+        val id = anna.meet(ben)
+        suspend fun film(name: String) = anna.prepare(PickedFile(name, null, "video/mp4") { Random(5).nextBytes(12_000_000) }, original = false)
+        fun MatrixChats.sending(name: String) = state.value.chats.first { it.id == id }.messages.firstOrNull { it.file?.name == name }
+
+        slow = 2
+        val seen = ArrayList<Float>()
+        anna.send(id, NewMessage("", file = film("first.mp4")))
+        anna.chat(id, "the first film") { chat ->
+            val message = chat.messages.firstOrNull { it.file?.name == "first.mp4" }
+            message?.progress?.let {
+                assertTrue(it <= left / 12e6f, "$it of it, and only $left bytes left")
+                if (it != seen.lastOrNull()) seen += it
+            }
+            message?.isOut == true
+        }
+        assertTrue(seen.size > 5 && seen == seen.sorted(), "the way there: $seen")
+        assertEquals(null, anna.sending("first.mp4")?.progress)
+
+        anna.send(id, NewMessage("", file = film("second.mp4")))
+        anna.chat(id, "a part of the second film") { chat -> chat.messages.any { it.file?.name == "second.mp4" && (it.progress ?: 0f) > 0.2f } }
+        anna.delete(id, anna.sending("second.mp4")!!.id)
+        anna.chat(id, "that it is gone") { chat -> chat.messages.none { it.file?.name == "second.mp4" } }
+
+        // It holds up nothing, and one that waits behind others can be stopped as well.
+        anna.send(id, NewMessage("", file = film("third.mp4")))
+        anna.send(id, NewMessage("Not this"))
+        anna.send(id, NewMessage("But this"))
+        val waits = anna.chat(id, "that they wait") { chat -> chat.messages.any { it.text == "But this" } }.messages.first { it.text == "Not this" }
+        assertEquals(MessageState.Sending, waits.state)
+        anna.delete(id, waits.id)
+        ben.message(id, "But this")
+        val there = ben.state.value.chats.first { it.id == id }.messages
+        assertEquals(listOf("first.mp4", "third.mp4", null), there.map { it.file?.name })
+        assertEquals(listOf(true, true), uploads.map { it.size >= 12_000_000 }, "nothing of the stopped one is on the server")
     }
 
     @Test

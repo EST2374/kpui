@@ -3,6 +3,7 @@ package dev.kpui.examples.messenger
 import de.connect2x.trixnity.client.store.RoomOutboxMessage
 import de.connect2x.trixnity.client.store.TimelineEvent
 import de.connect2x.trixnity.client.store.TimelineEvent.Gap.GapBefore
+import de.connect2x.trixnity.clientserverapi.model.media.FileTransferProgress
 import de.connect2x.trixnity.core.model.EventId
 import de.connect2x.trixnity.core.model.RoomId
 import de.connect2x.trixnity.core.model.UserId
@@ -220,6 +221,22 @@ class ChatLogTest {
         // The server's list can be faster than its answer: then only the transaction tells.
         log.addLast(event("2", anna, Text("two"), transaction = "t2"))
         assertEquals(listOf("1", "2", "t3"), read(outbox = outbox).messages.map { it.id })
+    }
+
+    @Test
+    fun aFileOnItsWaySaysHowMuchOfItIsThere() {
+        val file = waiting("t1", "one")
+        fun progress(outbox: RoomOutboxMessage<*> = file) = read(outbox = listOf(outbox)).messages.single().progress
+        assertEquals(null, progress(), "it waits")
+        file.mediaUploadProgress.value = FileTransferProgress(5_000_000, 10_000_000)
+        assertEquals(0.28f, progress(), "in steps, and only what has left for certain")
+        file.mediaUploadProgress.value = FileTransferProgress(500_000, 500_000)
+        assertEquals(0f, progress(), "it may still be here")
+        file.mediaUploadProgress.value = FileTransferProgress(30_000, null)
+        assertEquals(null, progress())
+        val failed = waiting("t2", "two", error = RoomOutboxMessage.SendError.NoMediaPermission)
+        failed.mediaUploadProgress.value = FileTransferProgress(30_000, 100_000)
+        assertEquals(null, progress(failed))
     }
 
     @Test

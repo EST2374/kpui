@@ -13,6 +13,10 @@ internal class BubbleActions(
     val view: (Message) -> Unit,
     /** A tap on a file. */
     val save: (Message, Window) -> Unit,
+    /** A tap on what is on its way: it is not to be sent after all. */
+    val stop: (Message) -> Unit,
+    /** Whether there is no network, so nothing is under way. */
+    val offline: Boolean = false,
     /** The words a search looks for, marked in the text. */
     val marks: String = "",
     /** The message a jump led to. */
@@ -171,6 +175,7 @@ private fun Div.pictureBody(
             onClick { actions.view(message) }
         }
         draw()
+        if (message.uploads) div { absolute(); inset(0.px); center(); onItsWay(message, actions, 52f) }
         if (message.text.isEmpty()) {
             div {
                 absolute(); right(6.px); bottom(6.px); px(7.px); py(2.px); roundedFull(); bg(rgba(0, 0, 0, 0.55f))
@@ -179,6 +184,25 @@ private fun Div.pictureBody(
         }
     }
     if (message.text.isNotEmpty()) div { w(PICTURE_WIDTH.px); maxW(Fraction(1f)); textBody(message, time, meta, 2f, actions?.marks.orEmpty()) }
+}
+
+/** Whether its file is on the way to the server, or waits for one. */
+private val Message.uploads: Boolean get() = state == MessageState.Sending && file != null
+
+/** In place of a file that is on its way, or over it: how much of it is there, around a cross that stops it. */
+private fun Div.onItsWay(message: Message, actions: BubbleActions?, side: Float) = div {
+    val palette = theme.palette
+    id("stop-sending"); relative(); size(side.px); roundedFull(); row(); center(); flexNone(); bg(palette.surface)
+    role(Role.Button); label("Stop sending ${message.file?.name}")
+    if (actions != null) {
+        cursorPointer(); focusable(); keepFocus()
+        active { bg(palette.surface.mix(palette.text, 0.10f)) }
+        onClick { actions.stop(message) }
+    }
+    // It turns while it is under way and nobody can say how far. Without a network nothing happens.
+    val turns = message.progress == 0f && actions?.offline == false
+    progressCircle(if (turns) null else message.progress ?: 0f, (side - 6f).px, 3.px) { absolute(); left(3.px); top(3.px) }
+    icon(AppIcons.Close) { size((side * 0.36f).px); stroke(2.2f); color(palette.text) }
 }
 
 /** A file that is no picture: what it is, and a tap that saves it. */
@@ -193,7 +217,8 @@ private fun Div.fileBody(model: ChatModel, message: Message, file: ChatFile, tim
             active { opacity(0.7f) }
             onClick { actions.save(message, it.window) }
         }
-        div {
+        if (message.uploads) onItsWay(message, actions, 44f)
+        else div {
             size(44.px); inside(12f); row(); center(); flexNone(); bg(palette.accent)
             val sign = if (file.kind == ChatFile.Kind.Video) AppIcons.Play else if (file.kind == ChatFile.Kind.Sound) AppIcons.Volume else ChatIcons.File
             icon(sign) { size(20.px); if (file.kind != ChatFile.Kind.Video) stroke(1.8f); color(palette.onAccent) }

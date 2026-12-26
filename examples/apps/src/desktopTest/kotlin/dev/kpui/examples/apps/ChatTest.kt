@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.jetbrains.skia.Bitmap
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.zip.ZipInputStream
@@ -1935,6 +1936,71 @@ class ChatTest {
         window.advance(1_000)
         window.renderPng()
         assertFalse(window.has("large"))
+    }
+
+    @Test
+    fun aFileOnItsWayCanBeStopped() {
+        val window = open()
+        model.select("2")
+        val before = model.chats.first { it.id == "2" }.messages
+        fun last() = model.chats.first { it.id == "2" }.messages.last()
+        for ((name, original) in listOf("tree.png" to false, "plan.pdf" to true)) {
+            model.attach("2", listOf(PickedFile(name, null) { picture() }), original)
+            window.until("the file") { !model.attaching("2") }
+            model.send("2")
+            window.advance(130)
+            window.renderPng()
+            assertEquals(0.4f, last().progress)
+            File("build/chat").mkdirs()
+            File("build/chat/sending-$name.png").writeBytes(window.renderPng())
+            window.tap("stop-sending")
+            assertEquals(before, model.chats.first { it.id == "2" }.messages)
+            window.advance(5_000)
+            assertEquals(before, model.chats.first { it.id == "2" }.messages, "nobody answers what was never sent")
+        }
+
+        model.setDraft("2", "Too early")
+        model.send("2")
+        model.delete("2", last().id)
+        window.advance(5_000)
+        assertEquals(before, model.chats.first { it.id == "2" }.messages)
+
+        model.attach("2", listOf(PickedFile("plan.pdf", 3) { byteArrayOf(1, 2, 3) }), originals = true)
+        window.until("the file") { !model.attaching("2") }
+        model.send("2")
+        window.advance(320)
+        window.renderPng()
+        assertTrue(last().isOut && last().progress == null && !window.has("stop-sending"), "${last()}")
+    }
+
+    @Test
+    fun filesDroppedOnAChatWaitBesideItsDraft() {
+        val folder = kotlin.io.path.createTempDirectory("chat").toFile()
+        val picture = File(folder, "tree.png").apply { writeBytes(picture()) }
+        val window = open()
+        model.select("2")
+        window.renderPng()
+        val before = model.chats.first { it.id == "2" }.messages
+        assertFalse(window.shows("Nothing is sent yet"))
+        window.window.dragFiles(200f, 300f)
+        window.advance(300)
+        val held = window.renderPng()
+        File("build/chat").mkdirs()
+        File("build/chat/drop.png").writeBytes(held)
+        assertTrue(window.shows("Nothing is sent yet"))
+        assertTrue(window.window.dropFiles(200f, 300f, listOf(folder.path, picture.path)))
+        window.until("the picture") { model.attached("2").singleOrNull()?.ready != null }
+        assertEquals("tree.png" to "Folders can't be sent", model.attached("2").single().name to model.said)
+        window.advance(300)
+        window.renderPng()
+        assertFalse(window.shows("Nothing is sent yet"))
+        assertEquals(before, model.chats.first { it.id == "2" }.messages)
+
+        // Not while something else is written, which takes no files along.
+        model.edit("2", before.last { it.mine }.id)
+        window.renderPng()
+        assertFalse(window.window.dropFiles(200f, 300f, listOf(picture.path)))
+        folder.deleteRecursively()
     }
 
     @Test

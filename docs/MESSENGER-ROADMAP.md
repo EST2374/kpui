@@ -300,6 +300,15 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
 - The plus beside the words picks up to ten files (K5) as "Pictures and videos" or as "Files, as they
   are". They wait beside the draft, where each can be taken out again, and go with the next message:
   one file has the words as its caption, several go before them.
+- On the desktop files can also be dropped on an open chat. While they are held over it, it names who
+  they are for; let go they wait beside the draft like picked ones, and nothing is sent yet. Folders
+  are refused, and so is everything while a message is edited or a voice message recorded.
+- **What is on its way shows how much of it the server has**, as a ring around a cross that stops it.
+  The ring only shows what has left for certain: up to 2 MB count as sent in Ktor while they still
+  wait, so for a photo it turns instead. Without a network it rests.
+  What was stopped is gone here and never reaches the others, and what waits behind it goes on. "Don't
+  send" in the menu does the same for words that still wait. Had the server got it in that very
+  moment, it is deleted for everyone instead.
 - **A photo tells nothing but itself.** It is drawn anew with at most 2048 pixels on its longer side,
   so the place, the time and the camera in it stay behind. "Files, as they are" sends the original,
   and a video or a picture that moves goes as it is as well.
@@ -322,10 +331,8 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
 - Traps in Trixnity 5.13: its own store for media is in memory, so what waited was gone after a start,
   and a message whose file is gone holds up every one behind it for ever (`MatrixRooms.dropLost`).
 - Left:
-  - A sending can't be stopped, and nothing says how far it is.
   - A video keeps what the camera wrote into it, and has no picture in the chat.
   - Sounds and videos are saved, not played.
-  - Files dropped onto the chat's window on the desktop.
   - HEIC from another app's user shows only its small picture on the desktop; what kpui sends is JPEG or PNG.
 - Check: a photo with a place in it from the phone to the desktop, and a PDF back (`ServerFilesTest`,
   and by hand on an Android 11 emulator).

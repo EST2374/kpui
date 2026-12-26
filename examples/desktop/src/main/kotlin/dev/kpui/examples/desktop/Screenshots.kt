@@ -669,7 +669,7 @@ private fun appShots(shot: Shot) {
         window.renderPng()
     }
     // Pictures and files: sent, waiting beside the draft, and a picture large.
-    fun files(name: String, mode: ThemeMode, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
+    fun files(name: String, mode: ThemeMode, wait: Long = 1_000, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
         fun attach(vararg files: Pair<String, ByteArray>, originals: Boolean = false) {
             model.attach("2", files.map { (file, bytes) -> PickedFile(file, bytes.size.toLong()) { bytes } }, originals)
             // They are read on another thread, which the shot's clock doesn't move.
@@ -693,11 +693,21 @@ private fun appShots(shot: Shot) {
             Thread.sleep(5)
             window.renderPng()
         }
-        window.advance(1_000)
+        window.advance(wait)
     }
     files("chat-phone-files", ThemeMode.Light) { _, _ -> }
     files("chat-phone-files-dark", ThemeMode.Dark) { _, _ -> }
     files("chat-phone-picture", ThemeMode.Light) { window, _ -> window.click("picture") }
+    // Two on their way, each with how much of it is there, and files held over the chat.
+    files("chat-phone-sending", ThemeMode.Dark, wait = 0) { window, model ->
+        model.send("2")
+        window.advance(130)
+    }
+    shot("chat-drop", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(), chatThemes(it)) }) { window ->
+        window.window.dragFiles(800f, 400f)
+        window.advance(300)
+        window.renderPng()
+    }
     phone("chat-phone-people") { _, model -> model.show(ChatTab.People) }
     phone("chat-phone-you", ThemeMode.Dark) { _, model -> model.show(ChatTab.You) }
     phone("chat-phone-info") { _, model ->

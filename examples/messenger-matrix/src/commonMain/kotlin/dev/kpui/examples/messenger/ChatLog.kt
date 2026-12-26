@@ -166,6 +166,7 @@ internal class ChatLog {
                 waiting.eventId?.full ?: waiting.transactionId, if (content is RoomMessageEventContent) words(content, me, person) else "", mine = true,
                 at = waiting.createdAt.toEpochMilliseconds(), file = (content as? RoomMessageEventContent)?.let(::file), voice = (content as? RoomMessageEventContent)?.let(::voiceOf), poll = (content as? PollStart)?.shown(me, emptyMap(), ended = false),
                 state = if (waiting.sendError != null) MessageState.Failed else if (waiting.sentAt != null) MessageState.Sent else MessageState.Sending,
+                progress = if (waiting.sendError == null && waiting.sentAt == null) waiting.uploaded() else null,
                 replyTo = content.relatesTo?.replyTo?.eventId?.full,
             )
         }
@@ -241,3 +242,19 @@ internal class ChatLog {
         const val ENCRYPTED = "m.room.encrypted"
     }
 }
+
+/**
+ * How much of its file the server has at least, 0 to 1, or `null` while nothing is under way. It
+ * goes in steps: each is a new state of the chat, and nobody sees more of them.
+ */
+internal fun RoomOutboxMessage<*>.uploaded(): Float? {
+    val progress = mediaUploadProgress.value ?: return null
+    val total = progress.total?.takeIf { it > 0 } ?: return null
+    return ((progress.transferred - READ_AHEAD) * UPLOAD_STEPS / total).coerceIn(0, UPLOAD_STEPS) / UPLOAD_STEPS.toFloat()
+}
+
+private const val UPLOAD_STEPS = 25L
+
+// What Ktor counts as sent although it only waits to be: two buffers of a megabyte each. Without this
+// a photo would look sent at once and then take its time.
+private const val READ_AHEAD = 2L shl 20

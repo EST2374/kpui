@@ -43,6 +43,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private var pulling by state(false)
     private var pull by state(0f)
 
+    // Files are held over the conversation, to be let go.
+    private var filesOver by state(false)
+
     // The message a jump led to, ringed for a moment.
     private var found by state<String?>(null)
     private var finding: Job? = null
@@ -50,16 +53,39 @@ internal class ConversationView(private val model: ChatModel) : View() {
     override fun render(): Element {
         val chat = (if (compact) model.selected else model.shown) ?: return div {}
         return div {
-            col(); flex1(); minW(0.px); minH(0.px)
+            col(); flex1(); minW(0.px); minH(0.px); relative()
+            if (takesFiles(chat)) {
+                onFileDrop { event ->
+                    model.attachDropped(chat.id, event.paths)
+                    composer.focus()
+                }
+                onFilesOver { filesOver = it }
+            }
             if (searching == chat.id) searchBar(chat) else header(chat)
             timeline(chat)
             composerBar(chat)
+            if (takesFiles(chat)) dropHint(chat)
             messageMenu(chat)
             pictureViewer(chat)
             pollDialog(chat)
             confirm(ending, "End this poll?", "Nobody can vote after that, and it can't be opened again.", "End poll", danger = false, onClose = { ending = false }) {
                 model.endPoll(chat.id, ends)
             }
+        }
+    }
+
+    /** Whether files dropped on the window go beside the draft of [chat]. */
+    private fun takesFiles(chat: Chat): Boolean = chat.closed == null && !model.recording && model.editing == null
+
+    /** What letting go does, while files are held over the conversation. */
+    private fun Div.dropHint(chat: Chat) = div {
+        val palette = theme.palette
+        id("drop-hint"); absolute(); inset(8.px); center(); drop(palette.window.withAlpha(0.8f), 18f); border(2.px, palette.accent)
+        animate(if (filesOver) 1f else 0f, if (filesOver) 150 else 100) { t -> opacity(t); if (t == 0f) hidden() }
+        div {
+            col(); itemsCenter(); gap(4.px); px(24.px); py(18.px); drop(18f); bg(palette.surface); raisedEdge()
+            text(if (chat.group) "Drop for ${chat.name}" else "Drop for ${chat.firstName}") { size(17.px); weight(FontWeight.Medium) }
+            text("Nothing is sent yet") { size(13.px); color(palette.textMuted) }
         }
     }
 
@@ -215,6 +241,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 menuOn = message.id to bounds
             },
             jump = ::jump, view = { zoom = PhotoZoom(); viewing = it }, save = { message, window -> model.save(chat.id, message, window) },
+            stop = { model.delete(chat.id, it.id) }, offline = model.offline,
             marks = if (searching == chat.id) words.trim() else "", found = found,
         )
         val rows = rows(chat)
@@ -646,6 +673,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             })
         }
         if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+        else if (message.state == MessageState.Sending && message.mine) add(Entry("stop", "Don't send", AppIcons.Close, danger = true) { model.delete(chat.id, message.id) })
         else if (message.mine && message.isOut) {
             if (message.text.isNotEmpty() && message.picture == null && message.file == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
             add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })

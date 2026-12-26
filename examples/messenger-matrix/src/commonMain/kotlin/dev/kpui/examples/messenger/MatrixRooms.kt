@@ -83,7 +83,10 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -228,7 +231,9 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             val outbox: Flow<List<RoomOutboxMessage<*>>> = client.room.getOutbox(id).flatten(Duration.ZERO)
             val typing = client.room.usersTyping.map { all -> all[id]?.users.orEmpty().any { it != me } }.distinctUntilChanged()
             val quiet = muted.map { id in it }.distinctUntilChanged()
-            val signs = combine(typing, quiet, changes) { writes, isQuiet, _ -> writes to isQuiet }
+            // A step of an upload is a change like others: what it is at stands in the message itself.
+            val uploads = outbox.flatMapLatest { all -> if (all.isEmpty()) flowOf(Unit) else all.map { one -> one.mediaUploadProgress.map { one.uploaded() }.distinctUntilChanged() }.merge() }
+            val signs = combine(typing, quiet, changes, uploads) { writes, isQuiet, _, _ -> writes to isQuiet }
             combine(client.room.getById(id), seen, outbox, signs) { room, who, waiting, (writes, isQuiet) ->
                 Now(room, who, waiting, writes, isQuiet)
             }.conflate().collect { now ->
@@ -606,10 +611,11 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
 
     suspend fun delete(chatId: String, messageId: String) {
         val id = RoomId(chatId)
-        val message = chat(chatId)?.messages?.firstOrNull { it.id == messageId } ?: return
-        // The server never had it.
-        if (message.state == MessageState.Failed) client.room.cancelSendMessage(id, messageId)
-        else client.api.room.redactEvent(id, EventId(messageId)).getOrThrow()
+        if (messageId.startsWith("$")) return client.api.room.redactEvent(id, EventId(messageId)).map { }.getOrThrow()
+        // One that waits or is on its way; that ends with it. It may just have arrived all the same.
+        val waiting = client.room.getOutbox(id, messageId).first() ?: return
+        val there = waiting.eventId
+        if (there == null) client.room.cancelSendMessage(id, messageId) else client.api.room.redactEvent(id, there).getOrThrow()
     }
 
     // One after the other: what a tap means depends on what the one before it did.

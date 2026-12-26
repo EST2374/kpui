@@ -74,6 +74,8 @@ data class Message(
     val at: Long,
     /** Says something about the user's [mine] only. */
     val state: MessageState = MessageState.Sent,
+    /** How much of its file the server has at least, 0 to 1, while it is [MessageState.Sending] and under way. */
+    val progress: Float? = null,
     /** Who wrote it, in a group; `null` in a chat of two, where [mine] says it. */
     val sender: Person? = null,
     /** The message it answers. */

@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.VoiceListener
 import dev.kpui.examples.apps.messages.VoiceModel
 import dev.kpui.examples.apps.messages.VoicePlayer
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -393,6 +394,17 @@ class ChatModel(
                 }
             }
         }
+    }
+
+    /** Puts the files at [paths], dropped on the chat, beside its draft; pictures without the place they were taken, like those that are picked. */
+    fun attachDropped(chatId: String, paths: List<String>) = ask {
+        val files = withContext(Dispatchers.Default) {
+            paths.map(::File).filter { it.isFile }.map { file ->
+                PickedFile(file.name, file.length(), ChatFile.typeOf(file.name)) { withContext(Dispatchers.Default) { file.readBytes() } }
+            }
+        }
+        if (files.size < paths.size) say("Folders can't be sent")
+        if (files.isNotEmpty()) attach(chatId, files, originals = false)
     }
 
     fun detach(id: Int) {
