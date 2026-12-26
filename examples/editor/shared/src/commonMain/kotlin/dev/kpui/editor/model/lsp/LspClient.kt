@@ -29,6 +29,9 @@ class LspClient(
 ) {
     private val rpc = JsonRpc(transport)
 
+    /** Whether the server finds what extends a type; see [ServerOptions]. */
+    val findsSubtypes: Boolean get() = options.findsSubtypes
+
     /** What the server can do; empty until [start] returns. */
     var capabilities: ServerCapabilities = ServerCapabilities(null)
         private set
@@ -218,16 +221,28 @@ class LspClient(
     }
 
     /** The function at [position], to ask for its [incomingCalls] and [outgoingCalls]; several where a name stands for more than one. */
-    suspend fun prepareCallHierarchy(uri: String, position: LspPosition): List<CallItem> {
+    suspend fun prepareCallHierarchy(uri: String, position: LspPosition): List<HierarchyItem> {
         if (!capabilities.callHierarchy) return emptyList()
-        return CallItem.list(rpc.request("textDocument/prepareCallHierarchy", at(uri, position)))
+        return HierarchyItem.list(rpc.request("textDocument/prepareCallHierarchy", at(uri, position)))
     }
 
     /** Who calls [item]. */
-    suspend fun incomingCalls(item: CallItem): List<Call> = Call.list(rpc.request("callHierarchy/incomingCalls", mapOf("item" to item.json)), "from")
+    suspend fun incomingCalls(item: HierarchyItem): List<Call> = Call.list(rpc.request("callHierarchy/incomingCalls", mapOf("item" to item.json)), "from")
 
     /** What [item] calls. */
-    suspend fun outgoingCalls(item: CallItem): List<Call> = Call.list(rpc.request("callHierarchy/outgoingCalls", mapOf("item" to item.json)), "to")
+    suspend fun outgoingCalls(item: HierarchyItem): List<Call> = Call.list(rpc.request("callHierarchy/outgoingCalls", mapOf("item" to item.json)), "to")
+
+    /** The type at [position], to ask for its [subtypes] and [supertypes]. */
+    suspend fun prepareTypeHierarchy(uri: String, position: LspPosition): List<HierarchyItem> {
+        if (!capabilities.typeHierarchy) return emptyList()
+        return HierarchyItem.list(rpc.request("textDocument/prepareTypeHierarchy", at(uri, position)))
+    }
+
+    /** What extends or implements [item]. */
+    suspend fun subtypes(item: HierarchyItem): List<HierarchyItem> = HierarchyItem.list(rpc.request("typeHierarchy/subtypes", mapOf("item" to item.json)))
+
+    /** What [item] extends and implements. */
+    suspend fun supertypes(item: HierarchyItem): List<HierarchyItem> = HierarchyItem.list(rpc.request("typeHierarchy/supertypes", mapOf("item" to item.json)))
 
     /** Where what is at [position] is used, with its declaration if [includeDeclaration]. */
     suspend fun references(uri: String, position: LspPosition, includeDeclaration: Boolean = true): List<LspLocation> {
@@ -405,6 +420,7 @@ class LspClient(
                 "definition" to mapOf("linkSupport" to true),
                 "implementation" to mapOf("linkSupport" to true),
                 "callHierarchy" to emptyMap<String, Any?>(),
+                "typeHierarchy" to emptyMap<String, Any?>(),
                 "inlayHint" to emptyMap<String, Any?>(),
                 "typeDefinition" to mapOf("linkSupport" to true),
                 "references" to emptyMap<String, Any?>(),

@@ -41,16 +41,17 @@ class LanguageServerSpec(
  * maps in maps, where what is not in there stays as the server has it; whether its proposals may
  * have places to fill in ([snippets]), without which some servers propose nothing at all;
  * the [initialization] options of its own that it gets at the start; and the notifications it
- * gets right [afterStart], by name.
+ * gets right [afterStart], by name. A server without [findsSubtypes] says that it can and names none.
  */
 class ServerOptions(
     val settings: Map<String, Any?> = emptyMap(),
     val snippets: Boolean = false,
     val initialization: Map<String, Any?>? = null,
     val afterStart: List<String> = emptyList(),
+    val findsSubtypes: Boolean = true,
 ) {
     internal fun toJson(): Map<String, Any?> =
-        mapOf("settings" to settings, "snippets" to snippets, "initialization" to initialization, "afterStart" to afterStart)
+        mapOf("settings" to settings, "snippets" to snippets, "initialization" to initialization, "afterStart" to afterStart, "findsSubtypes" to findsSubtypes)
 
     internal companion object {
         fun from(json: Any?): ServerOptions = ServerOptions(
@@ -58,6 +59,7 @@ class ServerOptions(
             json["snippets"].asBoolean() ?: false,
             json["initialization"].asObject(),
             json["afterStart"].asList()?.mapNotNull { it.asString() } ?: emptyList(),
+            json["findsSubtypes"].asBoolean() ?: true,
         )
     }
 }
@@ -521,6 +523,9 @@ class LspDocument internal constructor(
     /** What the server can do. */
     val capabilities: ServerCapabilities get() = server.capabilities
 
+    /** Whether what the server says of what extends a type can be believed ([ServerOptions.findsSubtypes]). */
+    val findsSubtypes: Boolean get() = server.client?.findsSubtypes ?: true
+
     internal fun publish(found: List<Diagnostic>) {
         diagnostics = found
         onDiagnostics(found)
@@ -671,13 +676,21 @@ class LspDocument internal constructor(
     /** Where the type of what is at [offset] is declared. */
     suspend fun typeDefinition(offset: Int): List<LspLocation> = if (!isReady) emptyList() else server.client?.typeDefinition(uri, position(offset)) ?: emptyList()
 
-    /** The function at [offset], from which [calls] goes on; see [LspClient.prepareCallHierarchy]. */
-    suspend fun callHierarchy(offset: Int): List<CallItem> = if (!isReady) emptyList() else server.client?.prepareCallHierarchy(uri, position(offset)) ?: emptyList()
+    /** The type at [offset], from which [around] goes on; see [LspClient.prepareTypeHierarchy]. */
+    suspend fun typeHierarchy(offset: Int): List<HierarchyItem> = if (!isReady) emptyList() else server.client?.prepareTypeHierarchy(uri, position(offset)) ?: emptyList()
 
-    /** Who calls [item], or with [callers] false what it calls; also once this file is closed. */
-    suspend fun calls(item: CallItem, callers: Boolean): List<Call> {
+    /** The function at [offset], from which [around] goes on; see [LspClient.prepareCallHierarchy]. */
+    suspend fun callHierarchy(offset: Int): List<HierarchyItem> = if (!isReady) emptyList() else server.client?.prepareCallHierarchy(uri, position(offset)) ?: emptyList()
+
+    /** What is one step from [item] on that [side]; also once this file is closed. */
+    suspend fun around(item: HierarchyItem, side: HierarchySide): List<Call> {
         val client = server.client ?: return emptyList()
-        return if (callers) client.incomingCalls(item) else client.outgoingCalls(item)
+        return when (side) {
+            HierarchySide.Callers -> client.incomingCalls(item)
+            HierarchySide.Callees -> client.outgoingCalls(item)
+            HierarchySide.Subtypes -> client.subtypes(item).map { Call(it, emptyList()) }
+            HierarchySide.Supertypes -> client.supertypes(item).map { Call(it, emptyList()) }
+        }
     }
 
     /** Where what is at [offset] is used. */

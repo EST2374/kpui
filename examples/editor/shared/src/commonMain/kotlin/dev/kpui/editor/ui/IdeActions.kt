@@ -302,6 +302,11 @@ object ShowCallHierarchy : Action {
     override val label: String get() = "Call hierarchy"
 }
 
+/** Shows what extends or implements the type at the caret, and what that extends, as a tree (IntelliJ's Ctrl+H). */
+object ShowTypeHierarchy : Action {
+    override val label: String get() = "Type hierarchy"
+}
+
 /** Goes to where the type of the name at the caret is declared. */
 object GoToType : Action {
     override val label: String get() = "Go to type declaration"
@@ -467,6 +472,7 @@ object IdeKeys {
             bind("alt-f7", FindUsages)
             bind("primary-alt-b", GoToImplementation)
             bind("primary-alt-h", ShowCallHierarchy)
+            bind("primary-h", ShowTypeHierarchy)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
             bind("primary-shift-m", GoToBracket)

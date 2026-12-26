@@ -54,28 +54,31 @@ data class LspLocation(val uri: String, val range: LspRange) {
     }
 }
 
-/** A function in a call hierarchy: its [name], what the server adds to it ([detail]), and where its name is. */
-class CallItem internal constructor(val name: String, val detail: String?, val location: LspLocation, internal val json: Any?) {
-    /** Whether both are the same function. */
-    fun isSame(other: CallItem): Boolean = name == other.name && location == other.location
+/** A function in a call hierarchy or a type in one of types: its [name], what the server adds to it ([detail]), and where its name is. */
+class HierarchyItem internal constructor(val name: String, val detail: String?, val location: LspLocation, internal val json: Any?) {
+    /** Whether both are the same. */
+    fun isSame(other: HierarchyItem): Boolean = name == other.name && location == other.location
 
     internal companion object {
-        fun from(json: Any?): CallItem? {
+        fun from(json: Any?): HierarchyItem? {
             val uri = json["uri"].asString() ?: return null
             val range = LspRange.from(json["selectionRange"]) ?: LspRange.from(json["range"]) ?: return null
-            return CallItem(json["name"].asString() ?: return null, json["detail"].asString(), LspLocation(uri, range), json)
+            return HierarchyItem(json["name"].asString() ?: return null, json["detail"].asString(), LspLocation(uri, range), json)
         }
 
-        fun list(json: Any?): List<CallItem> = json.asList()?.mapNotNull { from(it) } ?: emptyList()
+        fun list(json: Any?): List<HierarchyItem> = json.asList()?.mapNotNull { from(it) } ?: emptyList()
     }
 }
 
-/** The function at the other end of a call, [item], and the [places] of the calls, in the file of the one that calls. */
-class Call internal constructor(val item: CallItem, val places: List<LspRange>) {
+/**
+ * One step in a hierarchy: the function at the other end of a call, [item], and the [places] of the calls, in
+ * the file of the one that calls. Between types there is only the [item].
+ */
+class Call internal constructor(val item: HierarchyItem, val places: List<LspRange>) {
     internal companion object {
         // [end] is "from" where the callers were asked for, "to" for what a function calls.
         fun list(json: Any?, end: String): List<Call> = json.asList()?.mapNotNull { call ->
-            CallItem.from(call[end])?.let { Call(it, call["fromRanges"].asList()?.mapNotNull { range -> LspRange.from(range) } ?: emptyList()) }
+            HierarchyItem.from(call[end])?.let { Call(it, call["fromRanges"].asList()?.mapNotNull { range -> LspRange.from(range) } ?: emptyList()) }
         } ?: emptyList()
     }
 }
@@ -401,6 +404,7 @@ class ServerCapabilities internal constructor(json: Any?) {
     val typeDefinition: Boolean = enabled(json["typeDefinitionProvider"])
     val inlayHints: Boolean = enabled(json["inlayHintProvider"])
     val callHierarchy: Boolean = enabled(json["callHierarchyProvider"])
+    val typeHierarchy: Boolean = enabled(json["typeHierarchyProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
 
     /** Whether the server tells the signatures of a call (`textDocument/signatureHelp`). */

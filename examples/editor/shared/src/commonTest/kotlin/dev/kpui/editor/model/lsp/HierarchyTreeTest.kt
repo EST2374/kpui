@@ -6,10 +6,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-class CallTreeTest {
+class HierarchyTreeTest {
     private fun range(line: Int) = LspRange(LspPosition(line, 4), LspPosition(line, 8))
 
-    private fun item(name: String, line: Int) = CallItem(name, null, LspLocation("file:///$name.kt", range(line)), null)
+    private fun item(name: String, line: Int) = HierarchyItem(name, null, LspLocation("file:///$name.kt", range(line)), null)
 
     // load is called by start and by reload, start by main; load also calls itself.
     private val main = item("main", 1)
@@ -22,12 +22,12 @@ class CallTreeTest {
         "start" to listOf(Call(main, listOf(range(10)))),
     )
 
-    private fun tree(callers: Boolean = true) = CallTree(load, callers) { item, _ ->
+    private fun tree(side: HierarchySide = HierarchySide.Callers) = HierarchyTree(load, side) { item, _ ->
         asked++
-        this.callers[item.name] ?: emptyList()
+        callers[item.name] ?: emptyList()
     }
 
-    private fun CallTree.shown() = rows().map { "  ".repeat(it.depth) + it.item.name }
+    private fun HierarchyTree.shown() = rows().map { "  ".repeat(it.depth) + it.item.name }
 
     @Test
     fun eachStepIsAskedForOnceItIsUnfolded() = runTest {
@@ -70,7 +70,7 @@ class CallTreeTest {
         assertEquals(LspLocation("file:///start.kt", range(20)), tree.rows()[3].target)
         assertEquals(load.location, tree.top.target)
         // The calls of a callee are in the file above, so it is gone to itself.
-        val callees = tree(callers = false)
+        val callees = tree(HierarchySide.Callees)
         callees.open(callees.top)
         assertEquals(start.location, callees.rows()[3].target)
     }

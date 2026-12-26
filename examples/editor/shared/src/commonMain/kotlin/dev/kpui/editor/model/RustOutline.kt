@@ -105,16 +105,9 @@ internal class RustOutline(rope: Rope) {
         var angles = 0
         while (i < to) {
             if (code.text(i + 1) == ":" && angles == 0 && code.text(i - 1).let { it != ":" }) add(i, SymbolKind.Property, depth)
-            angles = maxOf(0, angles + angles(i))
+            angles = maxOf(0, angles + code.angles(i))
             i = code.after(i)
         }
-    }
-
-    private fun angles(at: Int): Int {
-        if (code.kind(at) != TokenKind.Operator) return 0
-        val text = code.text(at)
-        if (text == "->" || text == "=>") return 0
-        return text.count { it == '<' } - text.count { it == '>' }
     }
 
     // The type that an `impl` whose head is from [from] to [to] is for: what is behind `for`, or all there is.
@@ -127,7 +120,7 @@ internal class RustOutline(rope: Rope) {
                 if (code.text(i) == "for") name = null
                 else if (code.isName(i) || code.kind(i) == TokenKind.Keyword && code.text(i) != "dyn" && code.text(i) != "mut") name = code.text(i)
             }
-            angles = maxOf(0, angles + angles(i))
+            angles = maxOf(0, angles + code.angles(i))
         }
         return name
     }

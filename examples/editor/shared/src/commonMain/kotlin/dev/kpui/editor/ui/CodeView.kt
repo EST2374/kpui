@@ -52,12 +52,15 @@ import dev.kpui.editor.model.TestResult
 import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
+import dev.kpui.editor.model.TypeHeaders
 import dev.kpui.editor.model.Tokens
 import dev.kpui.editor.model.Unwrap
 import dev.kpui.editor.model.Unwrapping
 import dev.kpui.editor.model.Words
 import dev.kpui.editor.model.mapThrough
-import dev.kpui.editor.model.lsp.CallItem
+import dev.kpui.editor.model.lsp.Call
+import dev.kpui.editor.model.lsp.HierarchyItem
+import dev.kpui.editor.model.lsp.HierarchySide
 import dev.kpui.editor.model.lsp.CompletionItem
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.InlayHints
@@ -65,6 +68,7 @@ import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspRange
+import dev.kpui.editor.model.lsp.ProjectTypes
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.ServerSnippet
@@ -454,8 +458,8 @@ class CodeView : View() {
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
 
-    /** Shows the calls around a function, for [showCallHierarchy]; the file is where to ask for them. */
-    var onCallHierarchy: ((file: LspDocument, function: CallItem) -> Unit)? = null
+    /** Shows what is around a function or a type, for [showCallHierarchy] and [showTypeHierarchy]; [ask] gives each further step. */
+    var onHierarchy: ((item: HierarchyItem, side: HierarchySide, ask: suspend (HierarchyItem, HierarchySide) -> List<Call>) -> Unit)? = null
 
     /** Shows the implementations Ctrl+Alt+B found, where there is more than one to go to. */
     var onImplementations: ((name: String, found: List<LspLocation>) -> Unit)? = null
@@ -509,6 +513,9 @@ class CodeView : View() {
 
     /** What the file is called: the language of what [onRun] starts comes from it. */
     var fileName: String by state("")
+
+    // The file as locations name it.
+    private val fileUri: String? get() = language?.uri ?: projectTypes?.uriOf(filePath)
 
     /** How the tests of the file ended the last time they ran, by [testKey]; the arrows beside them say it. */
     var testStates: Map<String, TestState> by state(emptyMap())
@@ -565,6 +572,12 @@ class CodeView : View() {
      * nothing there.
      */
     var declared: (suspend (name: String) -> List<Declared>)? = null
+
+    /**
+     * What the project's types extend, for the hierarchy of types and going to what implements one
+     * where no server knows it; [filePath] says which language is asked about.
+     */
+    var projectTypes: ProjectTypes? = null
 
     /**
      * Where the word [name] is written in the project's files: what Alt+F7 lists where no
@@ -2814,9 +2827,10 @@ class CodeView : View() {
                 separator()
                 item("Go to declaration", DECLARATION_KEYS, mnemonic = 'd') { goToDeclaration() }
                 val known = language?.capabilities
-                if (known?.implementation == true) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
+                if (known?.implementation == true || hasOwnTypes) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
                 if (known?.typeDefinition == true) command(GoToType, mnemonic = 'y') { goToType() }
-                if (known?.callHierarchy == true && onCallHierarchy != null) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
+                if (known?.callHierarchy == true && onHierarchy != null) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
+                if ((known?.typeHierarchy == true || hasOwnTypes) && onHierarchy != null) command(ShowTypeHierarchy, mnemonic = 'e') { showTypeHierarchy() }
                 command(FindUsages, mnemonic = 'u') { findUsages() }
                 if (!readOnly && language != null) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
             }
@@ -3274,38 +3288,80 @@ class CodeView : View() {
 
     /**
      * Goes to what implements the type or the function at [offset], as Ctrl+Alt+B does; several
-     * go to [onImplementations]. Only a language server knows them.
+     * go to [onImplementations]. Where no server knows them there are still those of a type, from
+     * the project's files.
      */
     fun goToImplementation(offset: Int = document.primary.head) {
-        findPlaces(offset, "No implementations of", { it.implementation(offset) }) { name, found ->
+        val name = nameAt(offset)
+        val ask: suspend (LspDocument?) -> List<LspLocation> = { lsp ->
+            lsp?.implementation(offset).orEmpty().ifEmpty {
+                if (name == null || lsp?.capabilities?.implementation == true && lsp.findsSubtypes) emptyList() else {
+                    val type = ownType(name)
+                    type?.let { projectTypes?.around(it, HierarchySide.Subtypes) }.orEmpty().map { it.item.location }
+                }
+            }
+        }
+        findPlaces(offset, "No implementations of", ask) { name, found ->
             val show = onImplementations
             if (found.size > 1 && show != null) show(name, found) else goTo(found[0], offset)
         }
     }
 
-    /** Gives the function at [offset] to [onCallHierarchy], as Ctrl+Alt+H does. */
+    /** Gives the function at [offset] to [onHierarchy], as Ctrl+Alt+H does. */
     fun showCallHierarchy(offset: Int = document.primary.head) {
         val lsp = language ?: return
+        showHierarchy(offset, HierarchySide.Callers, "No function to show the calls of", lsp::around) { lsp.callHierarchy(offset).firstOrNull() }
+    }
+
+    /** Gives the type at [offset] to [onHierarchy], as Ctrl+H does. */
+    fun showTypeHierarchy(offset: Int = document.primary.head) {
+        val lsp = language?.takeIf { it.capabilities.typeHierarchy }
+        val own = projectTypes
+        if (lsp == null && own == null) return
+        val name = nameAt(offset)
+        val ask: suspend (HierarchyItem, HierarchySide) -> List<Call> = { item, side ->
+            // The server knows only the types that it named itself.
+            val said = if (lsp == null || item.json == null) null else lsp.around(item, side)
+            if (said == null || said.isEmpty() && side == HierarchySide.Subtypes && lsp?.findsSubtypes == false) own?.around(item, side).orEmpty() else said
+        }
+        showHierarchy(offset, HierarchySide.Subtypes, "No type to show the hierarchy of", ask) {
+            lsp?.typeHierarchy(offset)?.firstOrNull() ?: name?.let { ownType(it) }
+        }
+    }
+
+    // Whether the types of this file's language can be read from the project's files.
+    private val hasOwnTypes: Boolean get() = projectTypes != null && TypeHeaders.reads(tokenizer)
+
+    private suspend fun ownType(name: String): HierarchyItem? = projectTypes?.named(name, filePath)
+
+    private fun showHierarchy(
+        offset: Int, side: HierarchySide, nothing: String,
+        ask: suspend (HierarchyItem, HierarchySide) -> List<Call>, prepare: suspend () -> HierarchyItem?,
+    ) {
         hideHover()
         closeCompletion()
         launch {
             val found = try {
-                lsp.callHierarchy(offset).firstOrNull()
+                prepare()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 null
             }
-            if (found == null) note("No function to show the calls of", offset) else onCallHierarchy?.invoke(lsp, found)
+            if (found == null) note(nothing, offset) else onHierarchy?.invoke(found, side, ask)
         }
     }
 
     /** Goes to where the type of what is at [offset] is declared. */
-    fun goToType(offset: Int = document.primary.head) = findPlaces(offset, "No type found for", { it.typeDefinition(offset) }) { _, found -> goTo(found[0], offset) }
+    fun goToType(offset: Int = document.primary.head) {
+        if (language == null) return
+        findPlaces(offset, "No type found for", { it?.typeDefinition(offset).orEmpty() }) { _, found -> goTo(found[0], offset) }
+    }
 
-    // Asks the server for places and does something with them; what is at [offset] already is none.
-    private fun findPlaces(offset: Int, nothing: String, ask: suspend (LspDocument) -> List<LspLocation>, then: (name: String, found: List<LspLocation>) -> Unit) {
-        val lsp = language ?: return
+    // Asks for places and does something with them; what is at [offset] already is none.
+    private fun findPlaces(offset: Int, nothing: String, ask: suspend (LspDocument?) -> List<LspLocation>, then: (name: String, found: List<LspLocation>) -> Unit) {
+        val lsp = language
+        if (lsp == null && !hasOwnTypes) return
         hideHover()
         closeCompletion()
         val (start, end) = document.wordAt(offset)
@@ -3319,14 +3375,14 @@ class CodeView : View() {
                 emptyList()
             }
             val rope = document.rope
-            val others = found.distinct().filter { it.uri != lsp.uri || rope.offsetsOf(it.range).let { place -> offset < place.first || offset > place.last + 1 } }
+            val others = found.distinct().filter { it.uri != fileUri || rope.offsetsOf(it.range).let { place -> offset < place.first || offset > place.last + 1 } }
             if (others.isEmpty()) note("$nothing $name", offset) else then(name, others)
         }
     }
 
     private fun goTo(target: LspLocation, from: Int) {
         when {
-            target.uri == language?.uri -> showOffset(document.rope.offsetsOf(target.range).first)
+            target.uri == fileUri -> showOffset(document.rope.offsetsOf(target.range).first)
             onNavigate?.invoke(target) != true -> note("Declared in ${target.uri.substringAfterLast('/')}, outside the project", from)
         }
     }

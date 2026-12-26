@@ -87,16 +87,10 @@ internal class ScriptOutline(rope: Rope, tokenizer: Tokenizer) {
             val text = code.text(i)
             if (text == ";") return -1
             if (text == "{" && angles == 0) return i
-            angles = maxOf(0, angles + angles(i))
+            angles = maxOf(0, angles + code.angles(i))
             i = code.after(i)
         }
         return -1
-    }
-
-    // How many angle brackets token [at] opens, or closes where that is less than none.
-    private fun angles(at: Int): Int {
-        val text = code.text(at)
-        return if (code.kind(at) != TokenKind.Operator || text == "=>") 0 else text.count { it == '<' } - text.count { it == '>' }
     }
 
     private fun members(from: Int, to: Int, depth: Int, commas: Boolean) {
@@ -106,7 +100,7 @@ internal class ScriptOutline(rope: Rope, tokenizer: Tokenizer) {
         var angles = 0
         while (i < to) {
             if (begins(i, from) || commas && angles == 0 && code.text(i - 1) == ",") member(i, to, depth)
-            if (commas) angles = maxOf(0, angles + angles(i))
+            if (commas) angles = maxOf(0, angles + code.angles(i))
             i = code.after(i)
         }
     }

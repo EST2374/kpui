@@ -57,7 +57,7 @@ class ServerCommand(
         val defaults: List<ServerCommand> = listOf(
             ServerCommand("Kotlin LSP", mapOf(".kt" to "kotlin", ".kts" to "kotlin"), listOf("kotlin-lsp", "--stdio"),
                 help = "Unpack the newest build from https://github.com/Kotlin/kotlin-lsp/releases and link its bin/intellij-server as ~/.local/bin/kotlin-lsp.",
-                options = { _, _ -> ServerOptions(mapOf("jetbrains" to mapOf("kotlin" to mapOf("hints" to mapOf("parameters" to true))))) }),
+                options = { _, _ -> ServerOptions(mapOf("jetbrains" to mapOf("kotlin" to mapOf("hints" to mapOf("parameters" to true)))), findsSubtypes = false) }),
             // csharp-ls is built for one .NET version; rolling forward lets it run on a newer one,
             // which is often the only one installed.
             ServerCommand("csharp-ls", mapOf(".cs" to "csharp", ".csx" to "csharp"), listOf("csharp-ls"), mapOf("DOTNET_ROLL_FORWARD" to "Major"),

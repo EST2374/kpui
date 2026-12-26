@@ -176,15 +176,45 @@ class InstalledServersTest {
         withTimeout(60_000) { while (!lsp.isReady) delay(50) }
         val low = withTimeout(60_000) { lsp.callHierarchy(source.indexOf("low")) }.single()
         assertEquals("low", low.name)
-        val callers = CallTree(low, callers = true, lsp::calls)
+        val callers = HierarchyTree(low, HierarchySide.Callers, lsp::around)
         callers.open(callers.top)
         val mid = callers.rows()[1]
         assertEquals("mid" to 2, mid.item.name to mid.call!!.places.size)
         callers.open(mid)
         assertEquals(listOf("low", "mid", "main"), callers.rows().map { it.item.name })
-        val callees = CallTree(mid.item, callers = false, lsp::calls)
+        val callees = HierarchyTree(mid.item, HierarchySide.Callees, lsp::around)
         callees.open(callees.top)
         assertEquals(listOf("mid", "low"), callees.rows().map { it.item.name })
+    }
+
+    @Test
+    fun typesAreFound() {
+        withServer("clangd", "main.cpp", mapOf("main.cpp" to "struct Base {};\nstruct Middle : Base {};\nstruct Low : Middle {};\n")) { lsp ->
+            findsTypes(lsp, "struct Base {};\nstruct ".length, listOf("Low"), listOf("Base"))
+        }
+        val go = "package main\n\ntype Base interface{ A() }\n\ntype Middle interface {\n\tBase\n\tB()\n}\n\ntype Low struct{}\n\nfunc (Low) A() {}\nfunc (Low) B() {}\n\nfunc main() {}\n"
+        withServer("gopls", "main.go", mapOf("go.mod" to "module x\n\ngo 1.22\n", "main.go" to go)) { lsp -> findsTypes(lsp, go.indexOf("Middle"), listOf("Low"), listOf("Base")) }
+        val project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n"
+        val sharp = "class Base { }\nclass Middle : Base { }\nclass Low : Middle { }\n"
+        withServer("csharp-ls", "Main.cs", mapOf("x.csproj" to project, "Main.cs" to sharp)) { lsp -> findsTypes(lsp, sharp.indexOf("Middle"), listOf("Low"), listOf("Base")) }
+    }
+
+    private suspend fun findsTypes(lsp: LspDocument, middle: Int, below: List<String>, above: List<String>) {
+        withTimeout(60_000) { while (!lsp.isReady) delay(50) }
+        // A server that still reads the project knows of no type.
+        var item: HierarchyItem? = null
+        withTimeout(60_000) {
+            while (item == null) {
+                item = lsp.typeHierarchy(middle).firstOrNull()
+                if (item == null) delay(200)
+            }
+        }
+        assertEquals("Middle", item!!.name)
+        for ((side, names) in listOf(HierarchySide.Subtypes to below, HierarchySide.Supertypes to above)) {
+            val tree = HierarchyTree(item, side, lsp::around)
+            tree.open(tree.top)
+            assertEquals(names, tree.top.calls!!.map { it.item.name }, "$side")
+        }
     }
 
     @Test

@@ -67,6 +67,7 @@ class OfflineNavigationTest {
         var at = -1
         repeat(nth + 1) { at = text.indexOf(piece, at + 1) }
         code.document.setCaret(at + 1)
+        code.refresh()
         return code
     }
 
@@ -268,6 +269,56 @@ class OfflineNavigationTest {
         ide.openStructure()
         settle(window)
         assertTrue(window.shows("steep") && window.shows("in Leaf") && window.shows("age"))
+    }
+
+    @Test
+    fun ctrlHAndCtrlAltBKnowTypesWithoutAServerToo() {
+        val files = MemoryFs(
+            "/work/zoo/src/Animal.kt" to "package zoo\n\ninterface Named\n\nabstract class Animal(val name: String) : Named, Comparable<Animal>\n",
+            "/work/zoo/src/Cats.kt" to "package zoo\n\nopen class Cat(name: String) : Animal(name)\n\nclass Lion : Cat(\"Lion\") {\n    val prey: Animal? = null\n}\n",
+            "/work/zoo/src/Dog.java" to "package zoo;\n\npublic class Dog extends Animal {\n    Dog() { super(\"Dog\"); }\n}\n",
+            "/work/zoo/web/animal.ts" to "class Bird extends Animal {}\n",
+        )
+        val ide = IdeView(files, "/work/zoo")
+        val window = HeadlessWindow(1100, 700, clock = clock) { Themed(Theme.light(), ide) }
+        host = window
+        settle(window)
+        ide.open("/work/zoo/src/Cats.kt")
+        settle(window)
+        // From where the type is only named, too.
+        val code = caretOn(ide, "Animal?")
+        window.window.keyDown("h", Modifiers(control = true))
+        settle(window)
+        settle(window)
+        fun shown() = ide.hierarchy!!.rows().map { "  ".repeat(it.depth) + it.item.name }
+        assertEquals(listOf("Animal", "  Cat", "  Dog"), shown(), "Kotlin's and Java's, not TypeScript's")
+        assertTrue(window.shows("Types around Animal") && window.shows("2 subtypes") && window.shows("Dog.java:3"))
+        window.screenshot(File("build/editor/ide-type-hierarchy-offline.png"))
+        window.find { it.text == "Cat" }.last().bounds.let { window.click(it.x + 2f, it.y + 2f) }
+        window.window.keyDown(Keys.Right)
+        settle(window)
+        settle(window)
+        assertEquals(listOf("Animal", "  Cat", "    Lion", "  Dog"), shown())
+        window.click("hierarchy-Supertypes")
+        settle(window)
+        settle(window)
+        assertEquals(listOf("Animal", "  Comparable", "  Named"), shown())
+        // What a library has is shown where the project names it.
+        assertTrue(window.shows("Animal.kt:5") && window.shows("Animal.kt:3"))
+        window.clickText("Animal.kt:3")
+        settle(window)
+        assertEquals("/work/zoo/src/Animal.kt", ide.files.activePath)
+        ide.open("/work/zoo/src/Cats.kt")
+        settle(window)
+        caretOn(ide, "Cat(name").goToImplementation()
+        settle(window)
+        settle(window)
+        assertEquals(code.document.rope.toString().indexOf("Lion"), code.document.primary.head, "the only one is gone to")
+        caretOn(ide, "Animal?").goToImplementation()
+        settle(window)
+        settle(window)
+        assertEquals(listOf("Cats.kt", "Dog.java"), ide.usages!!.locations.map { it.uri.substringAfterLast('/') })
+        assertTrue(window.shows("Implementations of Animal"))
     }
 
     @Test

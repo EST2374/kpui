@@ -85,6 +85,13 @@ internal class CodeTokens(rope: Rope, tokenizer: Tokenizer) {
         else -> false
     }
 
+    /** How many angle brackets token [at] opens, or closes where that is less than none; not the `>` of an arrow. */
+    fun angles(at: Int): Int {
+        if (kind(at) != TokenKind.Operator) return 0
+        val text = texts[at]
+        return if (text == "->" || text == "=>") 0 else text.count { it == '<' } - text.count { it == '>' }
+    }
+
     private companion object {
         val MARKS = "()[]{},;<>".associateWith { it.toString() }
     }

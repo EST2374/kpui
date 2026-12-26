@@ -1,13 +1,31 @@
 package dev.kpui.editor.model.lsp
 
+/** Which way a hierarchy goes from a function or a type. */
+enum class HierarchySide {
+    /** Who calls a function. */
+    Callers,
+
+    /** What a function calls. */
+    Callees,
+
+    /** What extends or implements a type. */
+    Subtypes,
+
+    /** What a type extends and implements. */
+    Supertypes;
+
+    /** Whether it is of types, not of functions. */
+    val isOfTypes: Boolean get() = this == Subtypes || this == Supertypes
+}
+
 /**
- * The calls around the function [root]: with [callers] who calls it, who calls those and so on,
- * else what it calls and what that calls. Each step is asked for with [ask] once it is unfolded,
- * since in a large project the whole tree has no end.
+ * What is around the function or type [root] on one [side]: who calls it, who calls those and so
+ * on, or what extends it and what extends that. Each step is asked for with [ask] once it is
+ * unfolded, since in a large project the whole tree has no end.
  */
-class CallTree(val root: CallItem, val callers: Boolean, private val ask: suspend (CallItem, Boolean) -> List<Call>) {
-    /** A function in the tree, [depth] steps from the root. */
-    inner class Node internal constructor(val item: CallItem, val call: Call?, private val above: Node?) {
+class HierarchyTree(val root: HierarchyItem, val side: HierarchySide, private val ask: suspend (HierarchyItem, HierarchySide) -> List<Call>) {
+    /** A function or type in the tree, [depth] steps from the root. */
+    inner class Node internal constructor(val item: HierarchyItem, val call: Call?, private val above: Node?) {
         val depth: Int = if (above == null) 0 else above.depth + 1
 
         /** What is under it; `null` until it was asked for. */
@@ -23,9 +41,9 @@ class CallTree(val root: CallItem, val callers: Boolean, private val ask: suspen
         /** Whether there is, or may be, something under it. */
         val canOpen: Boolean get() = !isRecursive && calls?.isEmpty() != true
 
-        /** Where to go for it: a caller's first call, and of what is called where it is declared. */
+        /** Where to go for it: a caller's first call, and of all else where it is declared. */
         val target: LspLocation
-            get() = call?.places?.firstOrNull()?.takeIf { callers }?.let { LspLocation(item.location.uri, it) } ?: item.location
+            get() = call?.places?.firstOrNull()?.takeIf { side == HierarchySide.Callers }?.let { LspLocation(item.location.uri, it) } ?: item.location
     }
 
     /** The root's node. */
@@ -46,7 +64,7 @@ class CallTree(val root: CallItem, val callers: Boolean, private val ask: suspen
     suspend fun open(node: Node) {
         if (!node.canOpen) return
         if (node.calls == null) {
-            val found = ask(node.item, callers)
+            val found = ask(node.item, side)
             // Asked for twice, the first answer stays: what is unfolded under it would be gone.
             if (node.calls == null) node.calls = found.sortedBy { it.item.name.lowercase() }.map { Node(it.item, it, node) }
         }

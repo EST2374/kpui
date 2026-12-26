@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Fold
 import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.lsp.FakeLanguageServer
+import dev.kpui.editor.model.lsp.HierarchySide
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.ServerOptions
@@ -122,10 +123,10 @@ class LanguageTest {
         "/work/kpui/src/main/Util.kt" to "fun twice(x: Int) = 2 * x\n",
     )
 
-    private fun ide(installed: Boolean = true): IdeView {
+    private fun ide(installed: Boolean = true, options: ServerOptions = ServerOptions()): IdeView {
         val transport = newServer()
         fs = project()
-        return IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { if (installed) transport else null }))
+        return IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin"), options = { options }) { if (installed) transport else null }))
     }
 
     private fun open(ide: IdeView, theme: Theme = Theme.light(), scale: Float = 1f, file: String = "/work/kpui/src/main/App.kt"): HeadlessWindow {
@@ -840,11 +841,11 @@ class LanguageTest {
         window.window.click(at.x, at.y)
         window.window.keyDown("h", Modifiers(control = true, alt = true))
         settle(window, 150)
-        assertEquals(BottomTool.Calls, ide.bottomTool)
+        assertEquals(BottomTool.Hierarchy, ide.bottomTool)
         assertTrue(window.shows("Calls of twice") && window.shows("1 caller") && window.shows("App.kt:2") && window.shows("2 calls"))
         window.screenshot(File("build/editor/ide-calls.png"))
         // Unfolded, main is called by nobody.
-        val main = ide.calls!!.rows()[1]
+        val main = ide.hierarchy!!.rows()[1]
         assertTrue(main.canOpen)
         assertEquals("main", main.item.name)
         // The caller is gone to where it calls.
@@ -861,10 +862,77 @@ class LanguageTest {
         window.clickText("Util.kt:1")
         settle(window, 150)
         assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
-        window.click("calls-Callees")
+        window.click("hierarchy-Callees")
         settle(window, 150)
         assertTrue(window.shows("It calls nothing"))
-        assertFalse(ide.calls!!.callers)
+        assertEquals(HierarchySide.Callees, ide.hierarchy!!.side)
+    }
+
+    @Test
+    fun ctrlHShowsWhatExtendsAType() {
+        val ide = ide()
+        val window = open(ide)
+        fun item(name: String, uri: String, line: Int) =
+            mapOf("name" to name, "kind" to 5, "uri" to uri, "range" to FakeLanguageServer.range(line, 0, to = 9), "selectionRange" to FakeLanguageServer.range(line, 4, to = 9), "data" to name)
+        val before = server.answer
+        server.answer = { method, params ->
+            val of = ((params as? Map<*, *>)?.get("item") as? Map<*, *>)?.get("data")
+            when (method) {
+                "textDocument/prepareTypeHierarchy" -> listOf(item("Shape", util, 0))
+                "typeHierarchy/subtypes" -> if (of == "Shape") listOf(item("Square", app, 1), item("Circle", app, 0)) else emptyList<Any>()
+                "typeHierarchy/supertypes" -> listOf(item("Any", util, 0))
+                else -> before(method, params)
+            }
+        }
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("h", Modifiers(control = true))
+        settle(window, 150)
+        assertEquals(BottomTool.Hierarchy, ide.bottomTool)
+        assertTrue(window.shows("Types around Shape") && window.shows("2 subtypes") && window.shows("Subtypes") && !window.shows("Callers"))
+        assertEquals(listOf("Shape", "Circle", "Square"), ide.hierarchy!!.rows().map { it.item.name })
+        window.screenshot(File("build/editor/ide-type-hierarchy.png"))
+        window.clickText("App.kt:2")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath)
+        assertEquals(1, ide.activeEditor!!.code.document.let { it.rope.lineOf(it.primary.head) })
+        window.click("hierarchy-Supertypes")
+        settle(window, 150)
+        assertTrue(window.shows("1 supertype"))
+        // Asked again it stays on that side; the calls of a function begin with the callers.
+        ide.activeEditor!!.code.showTypeHierarchy()
+        settle(window, 150)
+        assertEquals(HierarchySide.Supertypes, ide.hierarchy!!.side)
+    }
+
+    // Kotlin's server says that it knows what extends a type and names nothing.
+    @Test
+    fun whatExtendsATypeIsReadFromTheFilesWhereTheServerDoesNotFindIt() {
+        val ide = ide(options = ServerOptions(findsSubtypes = false))
+        kotlinx.coroutines.runBlocking { fs.write("/work/kpui/src/main/Util.kt", "open class Shape : Any()\n") }
+        kotlinx.coroutines.runBlocking { fs.write("/work/kpui/src/main/App.kt", "class Circle : Shape()\n\nval round = Circle()\n") }
+        val before = server.answer
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/prepareTypeHierarchy" -> listOf(mapOf("name" to "Shape", "kind" to 5, "uri" to util, "range" to FakeLanguageServer.range(0, 0, to = 24), "selectionRange" to FakeLanguageServer.range(0, 11, to = 16)))
+                "typeHierarchy/subtypes", "textDocument/implementation" -> emptyList<Any>()
+                "typeHierarchy/supertypes" -> listOf(mapOf("name" to "TheServersAny", "kind" to 5, "uri" to util, "range" to FakeLanguageServer.range(0, 0, to = 24), "selectionRange" to FakeLanguageServer.range(0, 11, to = 16)))
+                else -> before(method, params)
+            }
+        }
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        code.document.setCaret(17)
+        code.refresh()
+        code.showTypeHierarchy()
+        settle(window, 150)
+        assertEquals(listOf("Shape", "Circle"), ide.hierarchy!!.rows().map { it.item.name })
+        window.click("hierarchy-Supertypes")
+        settle(window, 150)
+        assertEquals(listOf("Shape", "TheServersAny"), ide.hierarchy!!.rows().map { it.item.name }, "what the server does know is its to say")
+        code.goToImplementation()
+        settle(window, 150)
+        assertEquals(6, code.document.primary.head)
     }
 
     @Test

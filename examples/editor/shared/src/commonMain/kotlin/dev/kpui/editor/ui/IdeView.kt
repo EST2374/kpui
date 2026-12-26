@@ -79,8 +79,10 @@ import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.TextChange
-import dev.kpui.editor.model.lsp.CallItem
-import dev.kpui.editor.model.lsp.CallTree
+import dev.kpui.editor.model.lsp.Call
+import dev.kpui.editor.model.lsp.HierarchyItem
+import dev.kpui.editor.model.lsp.HierarchySide
+import dev.kpui.editor.model.lsp.HierarchyTree
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
@@ -89,6 +91,7 @@ import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspPosition
 import dev.kpui.editor.model.lsp.LspRange
+import dev.kpui.editor.model.lsp.ProjectTypes
 import dev.kpui.editor.model.lsp.ServerState
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.TextEdit
@@ -165,6 +168,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Every file of the project, for go-to-file; listed when that first opens. */
     val index = FileIndex(fs, root)
+
+    // The types of the project by what its files say, for where no language server knows them.
+    private val projectTypes = ProjectTypes({ languages.uriOf(it) }) {
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+            indexed++
+        }
+        // The texts of the open files as they are now, taken on the UI thread.
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        ProjectTypes.Sources(index.files) { path -> open[path] ?: Rope.of(fs.read(path)) }
+    }
 
     /** The editor groups, left to right, each with its tabs; one or two. */
     val groups: List<OpenFiles> get() = groupList
@@ -322,14 +338,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** What Find usages found last, or `null`. */
     var usages: Usages? by state(null)
 
-    /** The calls that the tool window under the editors shows, once a function's were asked for. */
-    var calls: CallTree? by state(null)
+    /** What is around a function or a type, for the tool window under the editors, once it was asked for. */
+    var hierarchy: HierarchyTree? by state(null)
         private set
-    private var askCalls: LspDocument? = null
+    private var askHierarchy: (suspend (HierarchyItem, HierarchySide) -> List<Call>)? = null
 
-    // Counts up when a tree of calls was unfolded or folded, or an answer came.
-    private var callsChanged by state(0)
-    private var callsAsked by state(0)
+    // Counts up when that tree was unfolded or folded, or an answer came.
+    private var hierarchyChanged by state(0)
+    private var hierarchyAsked by state(0)
         private set
 
     /** What Find in Files (Ctrl+Shift+F) looks for. */
@@ -987,9 +1003,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onImplementations = { name, found -> showUsages(name, found, "implementation") }
-                editor.code.onCallHierarchy = { file, function -> showCalls(file, function, callers = calls?.callers ?: true) }
+                editor.code.onHierarchy = { item, side, ask ->
+                    // The side that was looked at last, if that was of functions or types too.
+                    showHierarchy(item, hierarchy?.side?.takeIf { it.isOfTypes == side.isOfTypes } ?: side, ask)
+                }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.written = { name -> writtenIn(name) }
+                editor.code.projectTypes = projectTypes
                 editor.code.otherFiles = { otherTexts(editor) }
                 editor.code.projectClasses = { projectClasses(editor.path.orEmpty()) }
                 tell(editor, path)
@@ -1152,28 +1172,28 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    /** Shows who calls [function], or what it calls, in the tool window under the editors; [file] is where to ask. */
-    fun showCalls(file: LspDocument, function: CallItem, callers: Boolean) {
-        askCalls = file
-        val tree = CallTree(function, callers) { item, up -> file.calls(item, up) }
-        calls = tree
+    /** Shows what is around [item] on that [side] in the tool window under the editors; [ask] gives each step. */
+    fun showHierarchy(item: HierarchyItem, side: HierarchySide, ask: suspend (HierarchyItem, HierarchySide) -> List<Call>) {
+        askHierarchy = ask
+        val tree = HierarchyTree(item, side, ask)
+        hierarchy = tree
         bottomSelected = tree.top
-        bottomTool = BottomTool.Calls
-        openCalls(tree, tree.top)
+        bottomTool = BottomTool.Hierarchy
+        openHierarchy(tree, tree.top)
     }
 
-    private fun openCalls(tree: CallTree, node: CallTree.Node) {
+    private fun openHierarchy(tree: HierarchyTree, node: HierarchyTree.Node) {
         launch {
-            callsAsked++
+            hierarchyAsked++
             try {
                 tree.open(node)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                note("The calls could not be asked for: ${failure.message}")
+                note("The hierarchy could not be asked for: ${failure.message}")
             } finally {
-                callsAsked--
-                callsChanged++
+                hierarchyAsked--
+                hierarchyChanged++
             }
         }
     }
@@ -2363,6 +2383,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<GoToImplementation> { activeEditor?.code?.goToImplementation() }
                 onAction<GoToType> { activeEditor?.code?.goToType() }
                 onAction<ShowCallHierarchy> { activeEditor?.code?.showCallHierarchy() }
+                onAction<ShowTypeHierarchy> { activeEditor?.code?.showTypeHierarchy() }
                 onAction<FindInFilesAction> { openFindInFiles() }
                 onAction<ReplaceInFilesAction> { openReplaceInFiles() }
             }
@@ -2663,9 +2684,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     bottomTool = if (bottomTool == BottomTool.Usages) null else BottomTool.Usages
                 }
             }
-            if (calls != null) {
-                stripeButton(this, "H", "Calls (${keysOf(ShowCallHierarchy)})", bottomTool == BottomTool.Calls) {
-                    bottomTool = if (bottomTool == BottomTool.Calls) null else BottomTool.Calls
+            hierarchy?.let { tree ->
+                stripeButton(this, "H", if (tree.side.isOfTypes) "Types (${keysOf(ShowTypeHierarchy)})" else "Calls (${keysOf(ShowCallHierarchy)})", bottomTool == BottomTool.Hierarchy) {
+                    bottomTool = if (bottomTool == BottomTool.Hierarchy) null else BottomTool.Hierarchy
                 }
             }
             stripeButton(this, "S", "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
@@ -2815,6 +2836,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(GoToImplementation, mnemonic = 'i')
                 action(GoToType, mnemonic = 'y')
                 action(ShowCallHierarchy, mnemonic = 'h')
+                action(ShowTypeHierarchy, mnemonic = 'a')
                 action(FindUsages, mnemonic = 'u')
                 separator()
                 action(NavigateBack, mnemonic = 'b')
@@ -3118,7 +3140,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val palette = theme.palette
         val height = bottomHeight
         val found = usages
-        val tree = calls
+        val tree = hierarchy
         val files = if (tool == BottomTool.Problems) problemFiles() else emptyList()
         box.div {
             id("bottom")
@@ -3144,13 +3166,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 textSize(12.px)
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
                 if (found != null) bottomTab(this, "${found.what.replaceFirstChar { it.uppercase() }}s of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
-                if (tree != null) bottomTab(this, "Calls of ${tree.root.name}", tool == BottomTool.Calls) { bottomTool = BottomTool.Calls }
+                if (tree != null) bottomTab(this, (if (tree.side.isOfTypes) "Types around " else "Calls of ") + tree.root.name, tool == BottomTool.Hierarchy) { bottomTool = BottomTool.Hierarchy }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
                 if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
                 if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
                 if (debug != null) bottomTab(this, "Debug", tool == BottomTool.Debug) { bottomTool = BottomTool.Debug }
                 if (tool == BottomTool.Terminal) terminalTabs(this)
-                if (tool == BottomTool.Calls && tree != null) callsSides(this, tree)
+                if (tool == BottomTool.Hierarchy && tree != null) hierarchySides(this, tree)
                 spacer()
                 val summary = when (tool) {
                     BottomTool.Terminal, BottomTool.Log, BottomTool.Debug -> ""
@@ -3163,7 +3185,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     BottomTool.Usages -> found?.let { u ->
                         "${count(u.locations.size, u.what)} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
                     } ?: ""
-                    BottomTool.Calls -> tree?.let { callsSummary(it) } ?: ""
+                    BottomTool.Hierarchy -> tree?.let { hierarchySummary(it) } ?: ""
                     BottomTool.Find -> findResult?.takeIf { !finding }?.let { r ->
                         "${count(r.count, "match")}${if (r.truncated) " or more" else ""} in ${count(r.files.size, "file")}"
                     } ?: if (finding) "Looking…" else ""
@@ -3183,7 +3205,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 BottomTool.Debug -> debug?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
-                BottomTool.Calls -> tree?.let { callsTree(this, it) }
+                BottomTool.Hierarchy -> tree?.let { hierarchyTree(this, it) }
                 BottomTool.Find -> findPanel(this)
             }
         }
@@ -4013,79 +4035,82 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    // Beside the tool windows' names: the callers, or what is called.
-    private fun callsSides(box: Div, tree: CallTree) {
-        fun side(name: String, callers: Boolean) {
-            box.button(name, if (tree.callers == callers) ButtonVariant.Primary else ButtonVariant.Ghost) {
-                id("calls-$name"); h(24.px); keepFocus()
-                onClick { askCalls?.let { if (tree.callers != callers) showCalls(it, tree.root, callers) } }
+    // Beside the tool windows' names: which way to go.
+    private fun hierarchySides(box: Div, tree: HierarchyTree) {
+        for (side in HierarchySide.entries) if (side.isOfTypes == tree.side.isOfTypes) {
+            box.button(side.name, if (tree.side == side) ButtonVariant.Primary else ButtonVariant.Ghost) {
+                id("hierarchy-${side.name}"); h(24.px); keepFocus()
+                onClick { askHierarchy?.let { if (tree.side != side) showHierarchy(tree.root, side, it) } }
             }
         }
-        side("Callers", true)
-        side("Callees", false)
     }
 
-    private fun callsSummary(tree: CallTree): String {
-        callsChanged
+    private fun hierarchySummary(tree: HierarchyTree): String {
+        hierarchyChanged
         val found = tree.top.calls
         return when {
-            callsAsked > 0 -> "Looking…"
+            hierarchyAsked > 0 -> "Looking…"
             found == null -> ""
-            found.isEmpty() -> if (tree.callers) "Nothing calls it" else "It calls nothing"
-            else -> count(found.size, if (tree.callers) "caller" else "callee")
+            found.isEmpty() -> when (tree.side) {
+                HierarchySide.Callers -> "Nothing calls it"
+                HierarchySide.Callees -> "It calls nothing"
+                HierarchySide.Subtypes -> "Nothing extends it"
+                HierarchySide.Supertypes -> "It extends nothing"
+            }
+            else -> count(found.size, tree.side.name.lowercase().removeSuffix("s"))
         }
     }
 
-    /** The functions around one, each unfolding to its own callers or callees. */
-    private fun callsTree(box: Div, tree: CallTree) {
-        callsChanged
+    /** The functions or types around one, each unfolding to those around it. */
+    private fun hierarchyTree(box: Div, tree: HierarchyTree) {
+        hierarchyChanged
         val palette = theme.palette
         val rows = tree.rows().map { TreeRow(it, "", it.depth, expandable = it.canOpen, expanded = it.isOpen) }
-        box.tree(
+        // Enter and the arrows unfold; F4 goes there, as in IntelliJ. Heard around the tree, whose
+        // own keys a handler on it would take away.
+        val around = box.div()
+        around.flex1().col().minH(0.px).onKeyDown { event ->
+            val chosen = bottomSelected as? HierarchyTree.Node
+            if (event.key == "f4" && chosen != null) goToStep(chosen) else event.propagate()
+        }
+        around.tree(
             rows, bottomSelected,
             onSelect = { bottomSelected = it.key },
             onToggle = { row ->
-                val node = row.key as CallTree.Node
+                val node = row.key as HierarchyTree.Node
                 if (node.isOpen) {
                     tree.close(node)
-                    callsChanged++
+                    hierarchyChanged++
                 } else {
-                    openCalls(tree, node)
+                    openHierarchy(tree, node)
                 }
             },
-            onOpen = { row -> goToCall(row.key as CallTree.Node) },
+            onOpen = { row -> goToStep(row.key as HierarchyTree.Node) },
             rowHeight = 24.px,
-            style = {
-                flex1(); textSize(12.px)
-                // Enter unfolds; F4 goes there, as in IntelliJ.
-                onKeyDown { event ->
-                    val chosen = bottomSelected as? CallTree.Node
-                    if (event.key == "f4" && chosen != null) goToCall(chosen) else event.propagate()
-                }
-            },
+            style = { flex1(); textSize(12.px) },
         ) { row ->
-            val node = row.key as CallTree.Node
+            val node = row.key as HierarchyTree.Node
             val times = node.call?.places?.size ?: 0
             val (name, folder) = relativeName(node.target.uri)
             div {
                 row(); itemsCenter(); gap(6.px); flex1(); minW(0.px)
                 // A double click goes there, as in IntelliJ; the arrow is what unfolds.
-                onMouseDown { event -> if (event.clickCount == 2 && event.pointer != PointerKind.Touch) goToCall(node) else event.propagate() }
+                onMouseDown { event -> if (event.clickCount == 2 && event.pointer != PointerKind.Touch) goToStep(node) else event.propagate() }
                 text(node.item.name) { medium(); fontFamily("monospace"); shrink0() }
                 // A finger's tap on the row unfolds it, so the place takes one of its own.
                 div {
                     shrink0(); cursorPointer(); hover { textColor(palette.accent) }; textColor(palette.textMuted)
-                    onClick { goToCall(node) }
+                    onClick { goToStep(node) }
                     text("$name:${node.target.range.start.line + 1}")
                 }
                 if (times > 1) text(count(times, "call")) { textColor(palette.textMuted); shrink0() }
-                if (node.isRecursive) text("calls itself") { textColor(palette.textMuted); shrink0() }
+                if (node.isRecursive) text(if (tree.side.isOfTypes) "stands above already" else "calls itself") { textColor(palette.textMuted); shrink0() }
                 if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); maxLines(1) }
             }
         }
     }
 
-    private fun goToCall(node: CallTree.Node) {
+    private fun goToStep(node: HierarchyTree.Node) {
         val target = node.target
         if (navigate(target)) focusCode() else note("${target.uri.substringAfterLast('/')} is outside the project")
     }
@@ -5107,7 +5132,7 @@ private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Calls, Find, Log, Terminal, Debug }
+enum class BottomTool { Problems, Usages, Hierarchy, Find, Log, Terminal, Debug }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L

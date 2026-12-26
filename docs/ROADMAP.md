@@ -3245,7 +3245,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `InlayHints`, `RowHints`). A setting turns it off. Of a file of more than 5,000 lines only the
     beginning has them.
   - [x] Ctrl+Alt+H shows who calls the function at the caret, who calls those and so on, or what it
-    calls, as a tree that asks the language server for each step when it is unfolded (`CallTree`).
+    calls, as a tree that asks the language server for each step when it is unfolded (`HierarchyTree`).
+  - [x] Ctrl+H shows what extends the type at the caret, or what it extends (`textDocument/prepareTypeHierarchy`;
+    clangd, gopls, csharp-ls and Java's answer it). Where no server does, and for the subtypes that
+    Kotlin's never names, the headers of the project's types are read (`TypeHeaders`, `ProjectTypes`; by
+    name, so without imports; not in Go, and without types inside functions). Ctrl+Alt+B on a type goes by
+    them too. Pictures `ide-type-hierarchy`, `ide-type-hierarchy-offline`.
   - [x] Language servers for HTML, CSS, JSON, YAML and shell scripts, those of VS Code, as extras: where
     one is missing the status bar says nothing. Their proposals have places to fill in that Tab goes
     through (`ServerSnippet`), and a `-` belongs to a name in these languages. Not done: the schemas
