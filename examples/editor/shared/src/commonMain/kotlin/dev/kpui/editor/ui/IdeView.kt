@@ -79,6 +79,7 @@ import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.TextChange
+import dev.kpui.editor.model.lineEdits
 import dev.kpui.editor.model.readAtOnce
 import dev.kpui.editor.model.lsp.Call
 import dev.kpui.editor.model.lsp.HierarchyItem
@@ -712,10 +713,58 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return tool
     }
 
+    /** The earlier texts of the project's files, from the first time they are asked for. */
+    var past: HistoryTool? by state(null)
+        private set
+
+    /** Shows the texts that the file at [path] had before in the tool window under the editors, or for `null` the files that were deleted. */
+    fun openHistory(path: String?) {
+        val history = fs.history ?: return
+        val tool = past ?: HistoryTool(fs, history, root).also {
+            it.onText = { file -> editors[file]?.takeIf { editor -> !editor.loading }?.code?.document?.rope?.toString() }
+            it.onBringBack = ::bringBack
+            it.onClose = { hideHistory() }
+            past = it
+        }
+        if (onPhone) closeCommit()
+        log?.show(null)
+        drawerOpen = false
+        bottomTool = BottomTool.History
+        tool.open(path, settings)
+    }
+
+    private fun hideHistory() {
+        past?.select(null)
+        bottomTool = null
+        if (!onPhone) focusCode()
+    }
+
+    // As a change in the editor where the file is there, which undo takes back.
+    private suspend fun bringBack(path: String, text: String): String? = try {
+        if (fs.isFolder(path) == null) {
+            fs.createFile(path)
+            fs.write(path, text)
+            filesChanged { tree.reveal(path) }
+        }
+        open(path)
+        settled(listOf(path))
+        val editor = editors[path]
+        if (editor == null) "The file could not be opened" else {
+            val here = editor.code.document.rope.toString()
+            if (editor.error == null) editor.code.change(withContext(Dispatchers.Default) { lineEdits(here, text) }.map { TextChange(it.start, it.end, it.text) })
+            editor.error
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        failure.message ?: "The file could not be written"
+    }
+
     // On a phone they lie over the editor, and not beside it: a file that opens is to be seen.
     private fun leaveGit() {
         closeCommit()
         if (bottomTool == BottomTool.Log) hideLog()
+        if (bottomTool == BottomTool.History) hideHistory()
     }
 
     // A file that is new to Git has none yet.
@@ -2360,6 +2409,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
             onCloseProject?.let { close -> onAction<CloseProject> { close() } }
+            if (fs.history != null) {
+                files.activePath?.let { file -> onAction<EarlierTexts> { openHistory(file) } }
+                onAction<DeletedFiles> { openHistory(null) }
+            }
             if (gitStatus != null && fs.git?.commits == true) {
                 onAction<OpenCommit> { openCommit() }
                 onAction<OpenBranches> { openBranches() }
@@ -2420,7 +2473,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             handleActions(this, phone = true)
             val committing = commits?.takeIf { commitOpen }
             val history = log?.takeIf { committing == null && bottomTool == BottomTool.Log }
-            if (committing != null || history != null) div {
+            val earlier = past?.takeIf { committing == null && bottomTool == BottomTool.History }
+            if (committing != null || history != null || earlier != null) div {
                 id("phoneGit")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (committing != null) {
@@ -2429,9 +2483,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 } else if (history != null) {
                     onBack { history.back() }
                     child(if (history.shown != null) history.comparison else history)
+                } else if (earlier != null) {
+                    onBack { earlier.back() }
+                    child(if (earlier.selected != null) earlier.comparison else earlier)
                 }
             } else phoneBar(this, editor, path)
-            if (committing == null && history == null) div {
+            if (committing == null && history == null && earlier == null) div {
                 id("phoneEditor")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (editor != null) {
@@ -2773,6 +2830,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val canClose = onCloseProject != null
         val managesFiles = fs.managesFiles
         val hasGit = gitStatus != null
+        val keepsTexts = fs.history != null
         val hasShells = shells != null
         val debugs = hasShells && links != null
         val commitsHere = fs.git?.commits == true
@@ -2803,6 +2861,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(CloseTab, label = "Close tab", mnemonic = 'l')
                 action(ReloadProject, mnemonic = 'd')
                 separator()
+                if (keepsTexts) {
+                    action(EarlierTexts, label = "Local history", mnemonic = 'h')
+                    action(DeletedFiles, label = "Deleted files…")
+                    separator()
+                }
                 action(OpenSettings, label = "Settings…", mnemonic = 't')
             }
             menu("Edit", mnemonic = 'e') {
@@ -3098,6 +3161,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val hasShells = shells != null
             val past = selected?.takeIf { !choice.isSeveral && hasHistory(it) && this@IdeView.tree.entryAt(it)?.isDirectory == false }
             if (past != null) onAction<FileHistory> { openLog(past) }
+            val earlier = selected?.takeIf { fs.history != null && !choice.isSeveral && this@IdeView.tree.entryAt(it)?.isDirectory == false }
+            if (earlier != null) onAction<EarlierTexts> { openHistory(earlier) }
             contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
                 action(NewFile, mnemonic = 'n')
                 action(NewFolder, mnemonic = 'f')
@@ -3109,6 +3174,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 separator()
                 action(CopyPath, mnemonic = 'c')
                 if (past != null) action(FileHistory, label = "Git history", mnemonic = 'h')
+                if (earlier != null) action(EarlierTexts, label = "Local history", mnemonic = 'l')
                 if (hasShells) action(OpenInTerminal, mnemonic = 't')
             }
         }
@@ -3120,6 +3186,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             col(); flex1(); minW(0.px); minH(0.px)
             val compared = commits?.takeIf { commitOpen && it.isComparing }?.comparison
                 ?: log?.takeIf { bottom == BottomTool.Log && it.shown != null }?.comparison
+                ?: past?.takeIf { bottom == BottomTool.History && it.selected != null }?.comparison
             div { col(); flex1(); minW(0.px); minH(0.px); if (compared != null) child(compared) else editorArea(this) }
             if (bottom != null) bottomPanel(this, bottom)
         }
@@ -3179,13 +3246,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (tree != null) bottomTab(this, (if (tree.side.isOfTypes) "Types around " else "Calls of ") + tree.root.name, tool == BottomTool.Hierarchy) { bottomTool = BottomTool.Hierarchy }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
                 if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
+                if (past != null) bottomTab(this, "Local history", tool == BottomTool.History) { bottomTool = BottomTool.History }
                 if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
                 if (debug != null) bottomTab(this, "Debug", tool == BottomTool.Debug) { bottomTool = BottomTool.Debug }
                 if (tool == BottomTool.Terminal) terminalTabs(this)
                 if (tool == BottomTool.Hierarchy && tree != null) hierarchySides(this, tree)
                 spacer()
                 val summary = when (tool) {
-                    BottomTool.Terminal, BottomTool.Log, BottomTool.Debug -> ""
+                    BottomTool.Terminal, BottomTool.Log, BottomTool.History, BottomTool.Debug -> ""
                     BottomTool.Problems -> {
                         val all = files.flatMap { it.second }
                         val errors = all.count { it.severity == Severity.Error }
@@ -3205,6 +3273,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     when (tool) {
                         BottomTool.Terminal -> hideTerminal()
                         BottomTool.Log -> hideLog()
+                        BottomTool.History -> hideHistory()
                         else -> bottomTool = null
                     }
                 } }
@@ -3212,6 +3281,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             when (tool) {
                 BottomTool.Terminal -> terminals?.let { child(it) }
                 BottomTool.Log -> log?.let { child(it) }
+                BottomTool.History -> past?.let { child(it) }
                 BottomTool.Debug -> debug?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
@@ -5134,7 +5204,7 @@ private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Hierarchy, Find, Log, Terminal, Debug }
+enum class BottomTool { Problems, Usages, Hierarchy, Find, Log, History, Terminal, Debug }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L

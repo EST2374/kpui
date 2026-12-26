@@ -103,6 +103,9 @@ interface ProjectFs {
 
     /** What Git knows about the files here; `null`, as by default, where nobody can ask it. */
     val git: Git? get() = null
+
+    /** The texts that the files here had before, or `null`, as by default, where nobody keeps them ([RecordedFs]). */
+    val history: LocalHistory? get() = null
 }
 
 /**

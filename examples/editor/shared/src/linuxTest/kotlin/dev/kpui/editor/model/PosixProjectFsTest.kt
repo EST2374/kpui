@@ -8,14 +8,17 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import platform.posix.mkdir
 import platform.posix.mkdtemp
+import platform.posix.stat
 import platform.posix.system
 
 @OptIn(ExperimentalForeignApi::class)
@@ -46,6 +49,17 @@ class PosixProjectFsTest {
         assertEquals(text, PosixProjectFs.read("$root/Main.kt"))
         PosixProjectFs.write("$root/Main.kt", "short")
         assertEquals("short", PosixProjectFs.read("$root/Main.kt"))
+    }
+
+    @Test
+    fun keepsTheHistoryInAFolderOfTheUsersOwn() = runBlocking {
+        checkHistoryStore(FolderHistoryStore("$root/state/history")) {
+            memScoped {
+                val info = alloc<stat>()
+                stat("$root/state/history", info.ptr)
+                (info.st_mode.toInt() and 0x1ff).toString(8)
+            }
+        }
     }
 
     @Test

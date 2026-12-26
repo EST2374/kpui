@@ -277,6 +277,16 @@ object FileHistory : Action {
     override val label: String get() = "Git history of the file"
 }
 
+/** Shows the texts that the file in front had before, with Git or without (IntelliJ's Local History). */
+object EarlierTexts : Action {
+    override val label: String get() = "Local history of the file"
+}
+
+/** Lists the files that were deleted from the editor, to bring one back. */
+object DeletedFiles : Action {
+    override val label: String get() = "Deleted files"
+}
+
 /** Shows beside each line of the file in front who wrote it and when, or hides that again. */
 object ToggleAuthors : Action {
     override val label: String get() = "Annotate with Git blame"

@@ -18,6 +18,7 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
+import dev.kpui.editor.model.StateEnd
 import dev.kpui.editor.model.TextPage
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
@@ -739,6 +740,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                         // Reading it also fails where it was deleted: it does not come back unasked.
                         if (onDisk != FileMark.of(files.read(target))) throw ChangedOnDisk()
                     }
+                    // What another program wrote is asked for only where that is known.
+                    if (asked && changedOnDisk) files.history?.keep(target, StateEnd.Replaced, next = text) { files.readIfText(target) }
                     files.write(target, text)
                     onDisk = FileMark.of(text)
                     written = number
@@ -881,6 +884,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             return@withLock true
         }
         code.takeOver(found.edits)
+        files.history?.keep(path, StateEnd.Replaced) { rope.toString() }
         onDisk = found.mark
         // A save that waits for the lock has the old text.
         written = ++saves

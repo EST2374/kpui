@@ -3480,6 +3480,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     shows those of every branch and tag in one. Several commits are selected with Ctrl and Shift as
     files are: they show what they changed together, or how two of them differ, and are taken
     back, brought over or joined in one go. Pictures `log-*`.
+  - [x] The texts that a file had before, with Git or without, since the editor saves by itself
+    ("Local history" in the File menu and in the tree's; `LocalHistory`, `RecordedFs`): what was
+    there before the editor changed the file, at most one in a minute, before another program or
+    Git did, and before it was deleted. Each is compared with the file as it is and brought back
+    as a change that undo takes back; "Deleted files" lists those. They are kept for thirty days,
+    the older the fewer, in `~/.local/state/kpui-editor/history/` or in the app's own folder. Not
+    done: the web page; from a phone those of a project on a computer, which the computer keeps.
+    Pictures `history-*`.
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

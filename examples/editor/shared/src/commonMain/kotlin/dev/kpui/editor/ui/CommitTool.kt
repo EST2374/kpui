@@ -14,6 +14,7 @@ import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.StateEnd
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 
@@ -507,7 +508,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
         done = null
         work {
             // What is unsaved belongs to what is taken back; else it would be written over it later.
-            save(listOf(path)) ?: git.rollback(root, path, now)
+            save(listOf(path))?.let { return@work it }
+            fs.history?.keep(path, StateEnd.Replaced) { fs.readIfText(path) }
+            git.rollback(root, path, now)
         }
     }
 
