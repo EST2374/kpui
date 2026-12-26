@@ -964,6 +964,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             val selected = code.document.textOf(selection)
             if ('\n' !in selected) findText = selected
         }
+        // Opening the bar gives its field the focus; asked for again, from the code or from the field, it is given anew.
+        if (findOpen) findField.focusAnew()
         findOpen = true
         replaceOpen = replace
         updateSearch(jump = false)
@@ -974,6 +976,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         findOpen = false
         code.search = null
     }
+
+    private val findField = FocusHandle()
 
     private fun query() = SearchQuery(findText, matchCase, wholeWord, regex)
 
@@ -1225,7 +1229,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             div {
                 row(); itemsCenter(); gap(4.px)
                 textInput(findText, { findText = it; updateSearch() }) {
-                    includeComposition(); id("find-text"); w(200.px); placeholder("Find")
+                    includeComposition(); trackFocus(findField); selectAllOnFocus(); id("find-text"); w(200.px); placeholder("Find")
                     onSubmit { findNext() }
                 }
                 toggle(".*", regex) { regex = !regex; updateSearch() }

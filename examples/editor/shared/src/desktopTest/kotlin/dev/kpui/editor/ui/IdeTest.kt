@@ -475,11 +475,21 @@ class IdeTest {
         window.key("f", Modifiers(control = true, shift = true))
         assertEquals(BottomTool.Find, ide.bottomTool)
         assertEquals("fun", ide.findQuery.text)
-        // Typing in its field looks again.
-        window.window.textInput("c")
+        // Typing in its field looks for something else: the word is selected.
+        for (c in "funcs") {
+            window.window.textInput("$c")
+            settle(window)
+        }
         repeat(4) { settle(window) }
+        assertEquals("funcs", ide.findQuery.text)
         assertTrue(window.shows("Nothing found"))
-        window.key(Keys.Backspace)
+        // Asked for from its field it takes the word again and selects it again.
+        window.key("f", Modifiers(control = true, shift = true))
+        settle(window)
+        window.window.textInput("f")
+        settle(window)
+        assertEquals("f", ide.findQuery.text)
+        window.window.textInput("un")
         repeat(4) { settle(window) }
         assertEquals("fun", ide.findQuery.text)
         assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
@@ -508,7 +518,7 @@ class IdeTest {
         settle(window)
         window.window.textInput("c")
         repeat(4) { settle(window) }
-        assertEquals("func", ide.findQuery.text, "typed into the field, not into the code")
+        assertEquals("c", ide.findQuery.text, "typed into the field in place of the word, not into the code")
     }
 
     @Test

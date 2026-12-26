@@ -247,6 +247,8 @@ internal class PdfView : View() {
     private var isSearching by state(false)
     private var searching: Job? = null
 
+    private val findField = FocusHandle()
+
     /** Opens the field, with the selected text to look for. */
     fun openFind() {
         if (file?.document?.tellsText != true) return
@@ -255,6 +257,7 @@ internal class PdfView : View() {
             val text = texts[from.page]?.text?.substring(from.offset, to.offset).orEmpty()
             if (text.length <= LONGEST_SEARCH) findText = text.replace('\n', ' ')
         }
+        if (findOpen) findField.focusAnew()
         findOpen = true
         search()
     }
@@ -372,7 +375,7 @@ internal class PdfView : View() {
                 }
             }
             textInput(findText, { findText = it; search() }) {
-                includeComposition(); id("pdf-find-text"); w(180.px); placeholder("Find")
+                includeComposition(); trackFocus(findField); selectAllOnFocus(); id("pdf-find-text"); w(180.px); placeholder("Find")
                 onSubmit { findNext(forward = true) }
             }
             val count = when {

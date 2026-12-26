@@ -3539,6 +3539,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     when something is saved. 100 MB took 0.5 s to read on the JVM and 0.9 s in the native program, now 0.1 s in both.
     Typing at the end of a log no longer reads all lines above it (1.4 s for the first character of 100 MB), and finding a
     text in it reads piece by piece (`SearchQuery.findAll`) instead of copying the whole file into one string.
+  - [x] What a find field opens with is selected: typing takes its place, in the editor's bar, in a PDF's and in Find in
+    Files, also when they are asked for again while they are open, from the code or from the field itself (`focusAnew`).
   - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
     `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
     another message, go into the one below, change its place or be left out. It says how many of them

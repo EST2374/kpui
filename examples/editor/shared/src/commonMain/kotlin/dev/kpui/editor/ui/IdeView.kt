@@ -1933,7 +1933,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val text = if (!sel.isEmpty) doc.textOf(sel) else doc.wordAt(sel.head).let { (a, b) -> doc.rope.substring(a, b) }
             if (text.isNotBlank() && '\n' !in text) findQuery = findQuery.copy(text = text)
         }
-        findField.focus()
+        findField.focusAnew()
         bottomTool = BottomTool.Find
         bottomSelected = null
         findInFiles(findQuery)
@@ -4132,7 +4132,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         box.div {
             row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
             textField(query.text, "Text to find", style = {
-                id("findInFiles"); trackFocus(findField); autoFocus(); includeComposition(); w(320.px); fontFamily("monospace")
+                id("findInFiles"); trackFocus(findField); autoFocus(); selectAllOnFocus(); includeComposition(); w(320.px); fontFamily("monospace")
                 // Down goes into the matches, as in IntelliJ; the field keeps its other keys.
                 onKeyDown { event -> if (event.key == Keys.Down) findMatches.focus() else event.propagate() }
             }) { findInFiles(findQuery.copy(text = it)) }

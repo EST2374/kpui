@@ -449,6 +449,42 @@ class EditingTest {
     }
 
     @Test
+    fun theFindBarOpensWithTheSelectionToTypeOver() {
+        val editor = EditorView()
+        editor.show("a.txt", "one two\none two\n")
+        val window = open(editor)
+        val document = editor.code.document
+        editor.focus()
+        window.renderFrame()
+        document.select(0, 3)
+        editor.code.refresh()
+        window.key("f", ctrl)
+        window.renderFrame()
+        assertTrue(window.shows("1 of 2"))
+        window.type("two")
+        assertEquals("two", editor.code.search?.text, "typing takes the place of the selection")
+        assertEquals(4, document.primary.start)
+        // From the code, with the bar still open, the field has the focus again.
+        editor.focus()
+        document.select(0, 3)
+        editor.code.refresh()
+        window.key("f", ctrl)
+        window.renderFrame()
+        window.type("t")
+        assertEquals("t", editor.code.search?.text)
+        assertEquals("one two\none two\n", document.rope.toString())
+        // And from the field itself all of it is selected once more.
+        window.type("wo")
+        document.setCaret(0)
+        window.key("f", ctrl)
+        window.type("o")
+        assertEquals("o", editor.code.search?.text)
+        window.key(Keys.Escape)
+        window.renderFrame()
+        assertTrue(editor.isFocused, "closed, the code has the focus again")
+    }
+
+    @Test
     fun theFindBarFindsSelectsAndReplaces() {
         val editor = EditorView()
         editor.show("Main.kt", "val a = foo\nval b = foo + Foo\nfoo()")
