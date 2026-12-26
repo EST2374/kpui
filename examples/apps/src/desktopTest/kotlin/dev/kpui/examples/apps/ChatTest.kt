@@ -488,6 +488,43 @@ class ChatTest {
     }
 
     @Test
+    fun voiceMessagesInARowPlayOneAfterTheOther() = withSound { window, model, server, sound ->
+        fun said(millis: Long) = NewMessage("", voice = Voice(millis), file = ReadyFile(ChatFile("a.ogg", ChatFile.Kind.Sound, "audio/ogg"), byteArrayOf((millis / 1_000).toByte())))
+        for (millis in listOf(5_000L, 6_000L, 7_000L)) server.send("1", said(millis))
+        server.send("1", NewMessage("That is all"))
+        server.send("1", said(8_000))
+        window.advance(100)
+        window.renderPng()
+        val (first, second, third) = model.chats.first { it.id == "1" }.messages.takeLast(5)
+
+        model.play(first)
+        window.advance(100)
+        sound.played.single().listener.ended()
+        window.advance(100)
+        window.renderPng()
+        assertEquals(second.id to true, model.voice.key to model.voice.playing)
+        assertEquals(listOf(5, 6), sound.played.map { it.bytes.single().toInt() })
+        assertTrue(sound.played[0].released && sound.played[1].plays)
+
+        // Stopped is stopped, and the user's own choice counts.
+        model.play(second)
+        window.advance(100)
+        assertFalse(model.voice.playing)
+        model.play(first)
+        window.advance(100)
+        model.play(third)
+        window.advance(100)
+        assertEquals(third.id to true, model.voice.key to model.voice.playing)
+        assertEquals(3, sound.played.count { it.released }, "only one at a time")
+
+        // Words end the row: the next one may be about them.
+        sound.played.last().listener.ended()
+        window.advance(500)
+        assertEquals(third.id to false, model.voice.key to model.voice.playing)
+        assertEquals(4, sound.played.size)
+    }
+
+    @Test
     fun aRecordingThatCannotBeIsSaid() = withSound { window, model, _, sound ->
         sound.problem = "No microphone here."
         window.click("record")

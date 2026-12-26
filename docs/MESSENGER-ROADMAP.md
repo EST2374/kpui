@@ -517,6 +517,8 @@ Built: `ChatSound` in `examples/apps`, `VoiceEvents`, `VoiceRecording`, `OpusSou
   long one is and how loud over that time goes with it, so its bubble shows that before the sound is
   here. The microphone is held only while the bar with the time stands there; leaving the chat throws
   the recording away, and on a phone, leaving the app stops it and keeps it.
+- Voice messages right behind each other play one after the other. Anything else in between ends
+  that, and so does stopping one.
 - Element marks a voice message in the form of an older draft (MSC3245, `org.matrix.msc3245.voice` in a
   sound), and so does this. Trixnity drops the marks, so `VoiceSerializer` keeps them.
 - One encoder for Android and the desktop: Concentus, Opus in Java. The JVM has none and Android one only
@@ -535,8 +537,7 @@ Built: `ChatSound` in `examples/apps`, `VoiceEvents`, `VoiceRecording`, `OpusSou
   vote in an encrypted group. Both servers' tests also send what another messenger sends.
 - Left:
   - The desktop plays Opus only. What else calls itself a voice message can be saved.
-  - Whoever sent a voice message does not see whether it was heard, and one after the other has to be
-    started by hand.
+  - Whoever sent a voice message does not see whether it was heard.
   - A vote that this device can't open is not counted, and nobody is told that one is missing.
 - Check: record on the phone, listen on the desktop. Vote from two accounts.
 

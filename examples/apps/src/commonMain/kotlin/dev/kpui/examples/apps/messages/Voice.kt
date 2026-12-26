@@ -52,9 +52,9 @@ object NoAudio : MessageAudio {
  * bubble shows: whether it plays, where it is, how long it runs. One plays at a time, as in
  * the phone's own messages app; starting another stops it. While it plays, a coroutine reads
  * the player's position a few times a second; on a [dev.kpui.VirtualClock] only when the test
- * moves it.
+ * moves it. [onEnded] hears the key of one that played to its end, once the model is done with it.
  */
-class VoiceModel(private val audio: MessageAudio) : Entity() {
+class VoiceModel(private val audio: MessageAudio, private val onEnded: (String) -> Unit = {}) : Entity() {
     /** The sound that is loaded, or `null` when none is. */
     var key: String? by state(null)
         private set
@@ -171,6 +171,7 @@ class VoiceModel(private val audio: MessageAudio) : Entity() {
             changePlaying(false)
             ended = true
             position = duration
+            key?.let(onEnded)
         }
 
         override fun paused() {

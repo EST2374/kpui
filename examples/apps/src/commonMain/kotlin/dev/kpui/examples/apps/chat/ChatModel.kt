@@ -620,7 +620,21 @@ class ChatModel(
             if (message.file == null) return SilentPlayer(message.voice?.millis ?: 0, listener)
             return FetchedPlayer(sound ?: return null, chat.id, message, listener)
         }
-    })
+    }, onEnded = ::playWhatFollows)
+
+    /**
+     * After the voice message [key] the one right behind it plays, as somebody who says a lot says
+     * it in several. Anything else in between ends that: it may be what the next one is about.
+     */
+    private fun playWhatFollows(key: String) {
+        // Not from inside the player that has just ended: starting the next one frees it.
+        launch {
+            if (voice.key != key || voice.playing) return@launch
+            val messages = selected?.messages ?: return@launch
+            val at = messages.indexOfFirst { it.id == key }
+            if (at >= 0) messages.getOrNull(at + 1)?.sound()?.let(voice::play)
+        }
+    }
 
     /** Plays the voice message of the open chat, or stops it where it is. */
     fun play(message: Message) {
