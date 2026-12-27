@@ -87,6 +87,8 @@ code, pre { font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira 
   transition: box-shadow 0.25s, transform 0.25s, background 0.25s;
 }
 .btn:hover { color: #fff; background: rgb(36 86 216 / 0.6); transform: translateY(-2px); box-shadow: 0 0 44px 0 rgb(106 156 255 / 0.7), inset 0 0 18px -6px rgb(106 156 255 / 0.7); }
+/* Where it rose from still counts as the button, or it would tremble with the pointer on its lower edge. */
+.btn:hover::after { content: ""; position: absolute; inset: 0 0 -5px; }
 .btn:active { transform: none; }
 .btn.lamp { color: #1b1405; background: var(--lamp); border-color: var(--lamp); box-shadow: 0 0 40px -4px rgb(255 223 160 / 0.6); }
 .btn.lamp:hover { color: #1b1405; background: #fff1d2; box-shadow: 0 0 64px 0 rgb(255 223 160 / 0.75); }
@@ -240,13 +242,20 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 .where .on { order: -1; color: var(--lamp); font-size: 0.9rem; font-weight: 500; }
 
 /* ---- Apps: a hand of phones ---- */
-.fan { display: flex; justify-content: center; perspective: 1500px; padding: 20px 0 10px; }
-.fan figure { flex: 0 0 23%; margin: 0 -1.9%; transition: transform 0.55s cubic-bezier(0.2, 0.9, 0.2, 1); transform: translateY(calc(var(--n) * var(--n) * 17px)) rotate(calc(var(--n) * 5deg)); z-index: calc(5 - max(var(--n), -1 * var(--n))); }
+.fan { display: flex; justify-content: center; perspective: 1500px; padding: 20px 0 34px; }
+/* The figure and the link over it stay where they are, and only the phone in them moves, which the pointer
+   does not feel: one that came to the front from under the pointer would lose it, go back and get it again. */
+.fan figure { position: relative; flex: 0 0 23%; margin: 0 -1.9%; pointer-events: none; transform: translateY(calc(var(--n) * var(--n) * 17px)) rotate(calc(var(--n) * 5deg)); z-index: calc(5 - max(var(--n), -1 * var(--n))); }
+.fan a { position: absolute; inset: 0 0 auto; aspect-ratio: 780 / 1600; border-radius: 34px 8px 34px 34px; pointer-events: auto; outline: none; }
+/* As far up as the phone rises. */
+.fan a::before { content: ""; position: absolute; inset: -30px 0 0; border-radius: inherit; }
+.phone { transition: transform 0.55s cubic-bezier(0.2, 0.9, 0.2, 1); }
 /* In front under the pointer, and for whoever goes through them with Tab; a click alone does not keep one there. */
-.fan figure:is(:hover, :has(a:focus-visible)) { transform: translateY(-20px) scale(1.05); z-index: 9; }
-.fan a { display: block; border-radius: 34px 8px 34px 34px; }
+.fan figure:is(:hover, :has(a:focus-visible)) { z-index: 9; }
+.fan figure:is(:hover, :has(a:focus-visible)) .phone { transform: translateY(-20px) rotate(calc(var(--n) * -5deg)) scale(1.05); }
 .fan img { width: 100%; border-radius: 34px 8px 34px 34px; border: 1.5px solid rgb(138 164 255 / 0.35); box-shadow: 0 30px 80px -20px #000; transition: box-shadow 0.4s, border-color 0.4s; }
 .fan figure:is(:hover, :has(a:focus-visible)) img { border-color: var(--lamp); box-shadow: 0 0 60px -4px rgb(255 154 107 / 0.6); }
+.fan figure:has(a:focus-visible) img { outline: 2px solid var(--lamp); outline-offset: 3px; }
 .fan figcaption { margin-top: 16px; text-align: center; font-size: 0.93rem; color: var(--muted); opacity: 0; transition: opacity 0.3s; }
 .fan figure:is(:hover, :has(a:focus-visible)) figcaption { opacity: 1; }
 .fan figcaption strong { display: block; color: #fff; font: 650 1.1rem "Funnel Display", sans-serif; }
@@ -320,7 +329,7 @@ tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .views i, .layers i, .btn, .fan figure { transition: none; }
+  .views i, .layers i, .btn, .phone { transition: none; }
 }
 
 @media (max-width: 1080px) {
@@ -334,7 +343,8 @@ tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
   .where, .more { grid-template-columns: 1fr 1fr; }
   /* A row to push with the thumb, one phone after the other. */
   .fan { justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; gap: 18px; margin-inline: -20px; padding-inline: 20px; }
-  .fan figure, .fan figure:is(:hover, :has(a:focus-visible)) { flex: 0 0 min(66%, 300px); margin: 0; transform: none; scroll-snap-align: center; }
+  .fan figure { flex: 0 0 min(66%, 300px); margin: 0; transform: none; scroll-snap-align: center; }
+  .fan figure:is(:hover, :has(a:focus-visible)) .phone { transform: none; }
   .fan figcaption { opacity: 1; }
 }
 @media (max-width: 600px) {
