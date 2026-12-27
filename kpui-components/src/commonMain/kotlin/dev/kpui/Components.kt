@@ -479,7 +479,13 @@ fun ParentElement.radio(
 // Switch
 // ---------------------------------------------------------------------------------------------
 
-/** An on/off switch whose thumb slides when [checked] changes. */
+/** How far a switch's thumb keeps from the end of its track. */
+private const val SWITCH_INSET = 2f
+
+/**
+ * An on/off switch whose thumb slides when [checked] changes. The style rules `switch` and
+ * `switch.thumb` may give the track and the thumb other sizes: the thumb goes from end to end.
+ */
 fun switch(
     checked: Boolean,
     enabled: Boolean = true,
@@ -505,13 +511,20 @@ fun switch(
         current.styles.apply(this, "switch")
         if (checked) current.styles.apply(this, "switch.on")
         div {
-            absolute(); top(2.px); size(16.px)
+            size(16.px)
             roundedFull()
             bg(Color.White)
             shadowSm()
-            animate(target, 140) { progress -> left(Px(2f + 16f * progress)) }
             current.styles.apply(this, "switch.thumb")
             if (checked) current.styles.apply(this, "switch.thumb.on")
+            // The rules may have made the thumb larger, and the track too (a rule or [style]). The
+            // thumb stands in the middle of its height and as far from either end when it gets there.
+            val across = (this.style.width as? Px)?.value ?: 16f
+            val high = (this.style.height as? Px)?.value ?: 16f
+            absolute(); top(Fraction(0.5f)); mt(Px(-high / 2f))
+            animate(target, 140) { progress ->
+                left(Fraction(progress)); ml(Px(SWITCH_INSET - progress * (across + 2f * SWITCH_INSET)))
+            }
         }
         style()
     }

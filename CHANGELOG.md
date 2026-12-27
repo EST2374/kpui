@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a `switch` that a style rule or its own style makes larger slides its thumb to
+  the end of the track. It always moved by 16 px, so in kpui Chat, whose switches are 48 px wide, the
+  thumb of one that is on stood 6 px from the right end instead of 2.
 - `kpui-core`: `zoomPan` zooms with a mouse and a touchpad. Ctrl and the wheel zoom about the
   pointer, a notch a quarter more or a fifth less; a touchpad's pinch does where the platform
   sends it as the wheel with Ctrl (a browser); a double click does what a double tap does.
