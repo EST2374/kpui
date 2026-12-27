@@ -318,6 +318,31 @@ class ChatCapture(private val file: ChatFile = MemoryChatFile()) {
         if (loaded) return
         loaded = true
         val lines = file.read()
+        // A mark and a delete speak of the messages before their line. Going through those for each
+        // of them made a file of 100,000 messages and 5,000 such lines take eight seconds to read,
+        // at every start. So they are kept until the end, or until a line needs them done first:
+        // which ids are gone, and for a conversation how many messages each mark saw and up to when.
+        val gone = HashSet<String>()
+        val marks = HashMap<String, ArrayList<LongArray>>()
+        fun settle() {
+            for ((key, seen) in marks) {
+                val kept = messages[key] ?: continue
+                var next = seen.lastIndex
+                var any = false
+                var upTo = 0L
+                for (i in kept.indices.reversed()) {
+                    while (next >= 0 && seen[next][0] > i) {
+                        upTo = if (any) maxOf(upTo, seen[next][1]) else seen[next][1]
+                        any = true
+                        next--
+                    }
+                    if (any && !kept[i].read && kept[i].at <= upTo) kept[i] = kept[i].copy(read = true)
+                }
+            }
+            marks.clear()
+            if (gone.isNotEmpty()) for (kept in messages.values) kept.removeAll { it.id in gone }
+            gone.clear()
+        }
         for (line in lines) {
             val f = line.split('\t').map(::unescape)
             try {
@@ -330,6 +355,8 @@ class ChatCapture(private val file: ChatFile = MemoryChatFile()) {
                         val flags = f[4].toInt()
                         val n = f[1].toLong()
                         nextMessage = maxOf(nextMessage, n + 1)
+                        // An id that was deleted and is used again: the delete was for the one before.
+                        if ("$ID_PREFIX$n" in gone) settle()
                         messages.getOrPut(f[2]) { ArrayList() } += CapturedMessage(
                             "$ID_PREFIX$n", f[2], f[7], f[3].toLong(), own = flags and OWN != 0,
                             sender = f[6].ifEmpty { null }, number = f[5].ifEmpty { null },
@@ -339,12 +366,11 @@ class ChatCapture(private val file: ChatFile = MemoryChatFile()) {
                     "r" -> {
                         val upTo = f[2].toLong()
                         val kept = messages[f[1]] ?: continue
-                        for (i in kept.indices) if (!kept[i].read && kept[i].at <= upTo) kept[i] = kept[i].copy(read = true)
+                        marks.getOrPut(f[1]) { ArrayList() } += longArrayOf(kept.size.toLong(), upTo)
                         stale++
                     }
                     "x" -> {
-                        val id = ID_PREFIX + f[1]
-                        for (kept in messages.values) kept.removeAll { it.id == id }
+                        gone += ID_PREFIX + f[1]
                         f.getOrNull(2)?.let { repeated += it }
                         // Message 0 is none: a line that only carries what it repeated.
                         if (f[1] != "0") stale += 2
@@ -355,6 +381,7 @@ class ChatCapture(private val file: ChatFile = MemoryChatFile()) {
                 // rest is still good.
             }
         }
+        settle()
         for (kept in messages.values) kept.sortBy { it.at }
         // A file that a newer app began (another version on its first line) holds lines this one
         // skips; writing it afresh would drop them, so it is only added to (UPDATES-ROADMAP.md,
