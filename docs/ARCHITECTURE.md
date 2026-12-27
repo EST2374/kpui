@@ -137,6 +137,14 @@ ends its coroutines; the key makes a new one when it comes back. Releasing the o
 the views it made. A child whose state has to outlast being hidden is kept in a field of the
 parent and embedded with `child(view)`, as before.
 
+A window is known to every entity it shows and to `Kpui`'s list of windows, both of which
+outlive it, so an open window is never collected. Hosts close theirs with `Window.dispose()`.
+Android closes none: it takes a `View` out of its window and may put it back later. So
+`KpuiView` calls `Window.detach()` there, which gives up those claims but keeps the views, their
+state and element state, and `attach()` when it comes back, after which everything renders
+again, since nobody told the window what changed. When its activity is destroyed the window is
+disposed, and `setKpuiContent` releases the view it had made for the activity.
+
 ### The stale-read check
 
 A view that reads something other than `state` in `render` shows out-of-date elements without
@@ -395,6 +403,16 @@ absolute positioning against the padding box. Sizes are border-box.
 `layoutNode` either measures a node (results are cached per node and constraint set) or performs
 the final layout and writes `x`, `y`, `width`, `height`. Available space is a float: finite to
 wrap at, `0` for min-content, infinity for max-content.
+
+A column or a block that takes its width from its content (a dialog, a popover, a box that its
+parent does not stretch) knows that width only once every child was asked for its own, and
+`minW` may widen it further. The children it then stretches are asked a second time, at the
+width they get, and the column's height is made of those answers: a row whose text is `flex1()`
+beside a button has no room for the text when asked alone, and would otherwise stay as high as
+the text with a letter on each line. Only children whose width changes are asked again, so a
+column whose children are all as wide as it costs nothing more. What is still not as in CSS: a
+row asked for its content's width gives a `flex1()` child none (CSS counts the child's own
+content), so a box that holds nothing wider than such a row needs a width or a `minW`.
 
 A box that runs from the right (`LayoutNode.rtl`, which a `Div` sets when its text direction
 is `Rtl`) is laid out from the left and its children are then mirrored inside it,
@@ -1388,6 +1406,17 @@ screen than 60 Hz to look even, and is left to the system. Android drops the wis
 second after the last frame that had it, so an animation that begins without a touch may run
 that long at the lower rate; a touch makes the screen fast at once.
 
+Some phones pass over a view's wish (Samsung's One UI 9 does). So a view that fills its window
+and holds no Android view asks a second way (`CalmScreen`, Android 12 and later): once only slow
+canvases have moved for a second, the window's `preferredRefreshRate` becomes the slowest rate
+from 30 Hz up that shows each of their pictures equally long and that the screen reaches without
+going dark: 30 Hz for 30 pictures a second, 48 Hz for 24. The system takes that literally, so the
+wish goes as soon as a finger comes down, a second frame in a row is drawn for something else, or
+the window loses the focus. An app that sets a rate for its window itself keeps it. While the
+screen really is that slow, a canvas is woken half a refresh before its time, not the usual 4 ms:
+with those a phone on its battery drew one picture in nine too few, since a timer that comes too
+late for a refresh waits 33 ms for the next.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
@@ -1889,6 +1918,12 @@ roadmap (M5) for the numbers.
 
 **Windows.** `DesktopWindow` draws through a `DesktopSurface`: an AWT component that shows the
 frames and takes the input. Skia's (`SkiaDesktopSurface`, Skiko's layer) is the default.
+Skiko shows a frame in step with the screen and waits for that on the event thread. For a window
+that nobody sees, a Wayland desktop gives no such step, and Xwayland lets a frame go after a
+second; nothing says that the window is unseen. So `UnseenWindow` takes it from two frames that
+waited that long: from then on frames are few and do not wait (Skiko's `renderImmediately`),
+but for a rare pair that tries, until its second is quick or focus or the pointer comes. The
+first of the pair says nothing: a frame waits for the one before it to be shown, not for itself.
 Another module brings its own with a `DesktopSurfaceFactory`, found by `ServiceLoader` and
 picked by name with `KPUI_RENDERER` (or the property `kpui.renderer`); one that cannot draw
 here returns `null`, and the window draws with Skia after saying why. `kpui-wgpu`'s, `gpu`,
@@ -1977,11 +2012,20 @@ of a frame that run for everything on screen are written to reuse memory:
 - Layout works in a `LayoutEngine` that the window keeps. A length that is not known is NaN
   instead of a boxed `null`, a size is two floats packed into a `Long`, and the flex items and
   lines of a container live on stacks that it takes from and gives back to.
-- `Text` paints from the layout it kept, with a few float operations.
+- `Text` paints from the layout it kept, with a few float operations. A text is laid out
+  once: measured without a width and then given the room it asked for, as most are, it keeps
+  that layout, which is line for line the one at the width it got (`TextLayout.staysAt`; not
+  for lines the width places, centred ones or those from the right, nor for an ellipsis).
+- A list keeps the two boxes that stand for its rows out of sight and gives them another
+  height, instead of making them again with every row that scrolls in.
+- The hitboxes under the pointer are compared with those of the frame before as they are; a
+  list and a set of them are made only in the frame in which they changed.
 
 What still allocates in a steady frame is what is new in it: the elements of a row that
-scrolls into a `uniformList`, a restyled `Div`'s copy of its style, a rectangle per painted
-`Div`. `./gradlew :benchmarks:run` reports the bytes per frame, and `BenchmarksTest` fails if
+scrolls into a `uniformList`, each with its `Style` and its layout node, a restyled `Div`'s
+copy of its style, and a rectangle and a point per painted `Div` (`paintedBounds` and the
+origin its children are painted from: both are objects in the API of an element).
+`./gradlew :benchmarks:run` reports the bytes per frame, and `BenchmarksTest` fails if
 the steady scenarios start allocating like they used to.
 
 ## Blocks and chains

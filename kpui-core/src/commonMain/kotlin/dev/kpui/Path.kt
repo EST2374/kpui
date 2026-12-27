@@ -284,6 +284,8 @@ class Path {
             var lastCommand = ' '
             while (tokens.hasMore()) {
                 if (tokens.peekIsCommand()) command = tokens.nextCommand()
+                // It takes no numbers, so going on with it would never end.
+                else if (command == 'Z' || command == 'z') throw IllegalArgumentException("Expected a command after 'z' in SVG path data")
                 else if (command == 'M') command = 'L'
                 else if (command == 'm') command = 'l'
                 val relative = command.isLowerCase()

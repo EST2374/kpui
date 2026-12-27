@@ -132,10 +132,47 @@ fn clip_coverage(p: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> f32 {
 // clip, clip radii, gradient line, stop positions, four stop colours, stop count.
 // ---------------------------------------------------------------------------------------------
 
+struct QuadVaryings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) instance: u32,
+    // The colour of a plain quad, premultiplied; its alpha is negative for any other.
+    @location(1) @interpolate(flat) plain: vec4<f32>,
+}
+
+// Most of a window's pixels belong to plain quads, the grounds of its panes and rows: one
+// colour, no border, no round corner, edges and clip between pixels. Such a quad covers each
+// of its pixels whole. It is cut to its clip here, so that a pixel of it costs no more than its
+// colour, instead of eight reads and the distance to two boxes.
+fn quad_is_plain(base: u32) -> bool {
+    let b = instances[base];
+    let clip = instances[base + 4u];
+    return instances[base + 12u].x <= 1.0
+        && all(instances[base + 1u] <= vec4<f32>(0.0))
+        && all(instances[base + 5u] <= vec4<f32>(0.0))
+        && (instances[base + 3u].a <= 0.0 || all(instances[base + 2u] <= vec4<f32>(0.0)))
+        && all(b == floor(b)) && all(clip == floor(clip));
+}
+
 @vertex
-fn quad_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
-    let b = instances[i * 13u];
-    return place(b.xy - vec2<f32>(1.0), b.xy + b.zw + vec2<f32>(1.0), v, i);
+fn quad_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> QuadVaryings {
+    let base = i * 13u;
+    let b = instances[base];
+    var lo = b.xy - vec2<f32>(1.0);
+    var hi = b.xy + b.zw + vec2<f32>(1.0);
+    var plain = vec4<f32>(-1.0);
+    if (quad_is_plain(base)) {
+        let clip = instances[base + 4u];
+        lo = max(b.xy, clip.xy);
+        hi = max(lo, min(b.xy + b.zw, clip.zw));
+        let fill = instances[base + 8u];
+        plain = vec4<f32>(fill.rgb * fill.a, fill.a);
+    }
+    let placed = place(lo, hi, v, i);
+    var out: QuadVaryings;
+    out.position = placed.position;
+    out.instance = i;
+    out.plain = plain;
+    return out;
 }
 
 fn fill_at(base: u32, p: vec2<f32>) -> vec4<f32> {
@@ -169,7 +206,10 @@ fn fill_at(base: u32, p: vec2<f32>) -> vec4<f32> {
 }
 
 @fragment
-fn quad_fragment(input: Varyings) -> @location(0) vec4<f32> {
+fn quad_fragment(input: QuadVaryings) -> @location(0) vec4<f32> {
+    if (input.plain.a >= 0.0) {
+        return input.plain;
+    }
     let base = input.instance * 13u;
     let p = input.position.xy;
     let clip = clip_coverage(p, instances[base + 4u], instances[base + 5u]);

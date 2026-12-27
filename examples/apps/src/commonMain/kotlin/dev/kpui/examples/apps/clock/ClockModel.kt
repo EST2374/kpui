@@ -138,7 +138,10 @@ class ClockModel(
     private val platform: ClockPlatform = RecordedClockPlatform(),
     private val notifications: NotificationHost = RecordedNotifications(),
 ) : Entity() {
-    /** The moment the screen shows, moved on by [tick]. */
+    /**
+     * The moment the screen shows, moved on by [tick]: every second while the page counts
+     * seconds, otherwise once the minutes on it change ([restartTicking]).
+     */
     var now: Long by state(time.now())
         private set
 
@@ -148,6 +151,8 @@ class ClockModel(
         set(value) {
             tabState = value
             settings[TAB] = value.name
+            // The page before may have shown minutes only.
+            tick()
             restartTicking()
         }
 
@@ -489,7 +494,9 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** The timer's length as typed, up to six digits read as hours, minutes and seconds ("130" is 1:30). */
-    var timerDigits: String by state(settings[TIMER_DIGITS] ?: "")
+    // What is saved may be anything, after a restored backup or another version of the app: a length that is none
+    // failed every time the timer's page was drawn, so the clock did not open again.
+    var timerDigits: String by state(settings[TIMER_DIGITS]?.takeIf { saved -> saved.length <= 6 && saved.all { it in '0'..'9' } } ?: "")
         private set
 
     /** When the running timer ends, or `null` when it does not run. */
@@ -708,7 +715,10 @@ class ClockModel(
         }
     }
 
-    // A second while the clocks show seconds; a frame's worth for the stopwatch's hundredths.
+    // Looks at the time once a second, a frame's worth for the stopwatch's hundredths, but moves
+    // [now] on, and has the screen drawn, only when something on it changes with that. Waiting
+    // for the next minute instead would show the old time after a laptop woke up or its clock
+    // was set.
     private fun restartTicking() {
         ticking?.cancel()
         ticking = null
@@ -717,9 +727,26 @@ class ClockModel(
             while (true) {
                 val fast = tab == ClockTab.Stopwatch && stopwatchRuns
                 delay(if (fast) FAST_TICK else 1000L - time.now().mod(1000L))
-                tick()
+                if (countsSeconds || minutesChanged()) tick()
             }
         }
+    }
+
+    // Whether seconds run on the screen: the stopwatch's, the timer's, or how long ago it ended.
+    private val countsSeconds: Boolean
+        get() = when (ringing) {
+            is Ringing.TimerEnds -> true
+            is Ringing.AlarmRings -> false
+            null -> tab == ClockTab.Stopwatch && stopwatchRuns || tab == ClockTab.Timer && timerEndsAt != null
+        }
+
+    // Whether the time of day reads differently than at [now], or the time until the next alarm:
+    // a snoozed one rings at any second, not at a full minute.
+    private fun minutesChanged(): Boolean {
+        val at = time.now()
+        if (at.floorDiv(MINUTE) != now.floorDiv(MINUTE)) return true
+        val next = nextAlarm?.second ?: return false
+        return minutesUntil(at, next) != minutesUntil(now, next)
     }
 
     /** Writes everything down and tells the platform and the notifications. */
@@ -893,6 +920,7 @@ class ClockModel(
         private const val LATE = 5 * 60_000L
 
         private const val FAST_TICK = 33L
+        private const val MINUTE = 60_000L
         private const val DAY = 86_400_000L
 
         private const val TAB = "tab"
@@ -925,11 +953,10 @@ internal fun two(n: Int): String = if (n < 10) "0$n" else "$n"
 
 /** Up to six typed digits read as hours, minutes and seconds from the right: "130" is 1 min 30 s. */
 fun digitsToMillis(digits: String): Long {
-    val padded = digits.padStart(6, '0')
-    val h = padded.substring(0, 2).toLong()
-    val m = padded.substring(2, 4).toLong()
-    val s = padded.substring(4, 6).toLong()
-    return ((h * 60 + m) * 60 + s) * 1000L
+    // Anything else than a digit counts as 0, and of more than six the last.
+    val padded = digits.takeLast(6).padStart(6, '0')
+    fun number(from: Int) = (padded[from].digitToIntOrNull() ?: 0) * 10L + (padded[from + 1].digitToIntOrNull() ?: 0)
+    return ((number(0) * 60 + number(2)) * 60 + number(4)) * 1000L
 }
 
 /** [seconds] as the timer's digits: 90 is "130", an hour and a half "13000". */

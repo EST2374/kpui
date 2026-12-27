@@ -2550,6 +2550,62 @@ class WindowTest {
     }
 
     @Test
+    fun aUniformListScrolledAwayAndBackHasItsRowsWhereTheyBelong() {
+        // The boxes that stand for the rows out of sight are kept and resized, taken out at
+        // either end of the list and put back: the rows follow every time.
+        val (window, _, _) = window {
+            div {
+                uniformList(count = 1_000, itemHeight = 20.px, block = { h(100.px) }) { index -> text("Row $index") }
+            }
+        }
+        fun tops() = window.redraw().ops.filterIsInstance<DrawOp.Text>().associate { it.layout.text to it.y }
+        assertEquals(0f, tops()["Row 0"])
+        window.scroll(10f, 10f, 0f, 2_000f)
+        assertEquals(0f, tops()["Row 100"])
+        window.scroll(10f, 10f, 0f, 30f)
+        assertEquals(-10f, tops()["Row 101"])
+        // To the end, where no row is left below: the last one ends at the foot of the list.
+        window.scroll(10f, 10f, 0f, 1_000_000f)
+        assertEquals(80f, tops()["Row 999"])
+        // To the top, where none is left above, and down again to where it was first.
+        window.scroll(10f, 10f, 0f, -1_000_000f)
+        assertEquals(0f, tops()["Row 0"])
+        window.scroll(10f, 10f, 0f, 2_000f)
+        val again = tops()
+        assertEquals(0f, again["Row 100"])
+        assertEquals(80f, again["Row 104"])
+    }
+
+    @Test
+    fun hoverFollowsWhatIsScrolledUnderAPointerThatRests() {
+        val (window, view, host) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    div { h(100.px); flexNone(); onHover { log.add("a $it") } }
+                    div { h(100.px); flexNone(); cursorPointer(); onHover { log.add("b $it") } }
+                }
+            }
+        }
+        window.mouseMove(10f, 10f)
+        window.redraw()
+        assertEquals(listOf("a true"), view.log)
+        // Frames in which nothing moved say nothing again.
+        window.redraw()
+        window.redraw()
+        assertEquals(listOf("a true"), view.log)
+        assertEquals(Cursor.Default, host.lastCursor)
+        window.scroll(10f, 10f, 0f, 100f)
+        window.redraw()
+        assertEquals(listOf("a true", "a false", "b true"), view.log)
+        assertEquals(Cursor.Pointer, host.lastCursor)
+        window.scroll(10f, 10f, 0f, -100f)
+        window.redraw()
+        assertEquals(listOf("a true", "a false", "b true", "b false", "a true"), view.log)
+        assertEquals(Cursor.Default, host.lastCursor)
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {
@@ -4016,6 +4072,45 @@ class WindowTest {
     }
 
     @Test
+    fun onACalmScreenTheTimerLeavesRoomForTheRefreshItAimsAt() {
+        var paints = 0
+        var every = 33L
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(every)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        fun frame(millis: Long) {
+            window.testNanos = millis * 1_000_000L
+            window.draw(200f, 200f, timeNanos = millis * 1_000_000L)
+        }
+        // 30 pictures a second at 30 Hz: 4 ms before a refresh, a busy phone's timer missed it.
+        window.calmRefreshNanos = 33_333_333L
+        frame(1_000)
+        frame(1_033)
+        assertEquals(listOf(17L, 17L), host.laterFrames)
+        assertEquals(2, paints)
+        // 24 at 48 Hz: between the refresh meant and the one before it, which paints nothing.
+        window.calmRefreshNanos = 20_833_333L
+        every = 41L
+        frame(1_066)
+        assertEquals(31L, host.laterFrames.last())
+        frame(1_087)
+        assertEquals(3, paints)
+        frame(1_108)
+        assertEquals(4, paints)
+        // A screen that is fast again has its next refresh soon.
+        window.calmRefreshNanos = 0L
+        frame(1_150)
+        assertEquals(37L, host.laterFrames.last())
+        window.dispose()
+    }
+
+    @Test
     fun aCanvasOutOfSightAsksForNoFrameAndMovesOnOnceItIsSeen() {
         var paints = 0
         var seen = false
@@ -4121,6 +4216,45 @@ class WindowTest {
         assertEquals(listOf(30, 30, 20, 15, 12, 10), listOf(33L, 34L, 50L, 66L, 83L, 100L).map(::rate))
         // None at all, every frame of a screen, 24 a second, once a second.
         for (millis in listOf(0L, 8L, 16L, 40L, 41L, 42L, 500L, 1000L)) assertEquals(0, rate(millis), "$millis ms")
+    }
+
+    @Test
+    fun aCalmScreenRefreshesAsSeldomAsThePictureAllows() {
+        val phone = floatArrayOf(120f, 96f, 60f, 48f, 30f, 24f, 10f)
+        fun rate(millis: Long, rates: FloatArray = phone) = calmRefreshRate(millis * 1_000_000L, rates)
+        assertEquals(listOf(30f, 60f, 48f, 48f, 48f), listOf(33L, 50L, 41L, 42L, 83L).map(::rate))
+        assertEquals(60f, rate(33, floatArrayOf(60f, 90f, 120f)))
+        assertEquals(59.94f, rate(33, floatArrayOf(119.88f, 59.94f)), "a screen that is a little off")
+        assertEquals(0f, rate(41, floatArrayOf(60f, 120f)), "24 a second need the fast one")
+        assertEquals(0f, rate(33, floatArrayOf(60f)), "nothing slower to ask for")
+        assertEquals(0f, rate(0))
+    }
+
+    @Test
+    fun aScreenIsCalmOnceOnlyASlowCanvasMovedForAWhile() {
+        val calm = CalmScreen()
+        var now = 0L
+        fun frames(count: Int, pace: Long = 33L, touched: Boolean = false): Long {
+            repeat(count) {
+                now += if (pace == 0L) 8L else pace
+                val before = calm.paceNanos
+                assertEquals(calm.frame(pace * 1_000_000L, now * 1_000_000L, touched), calm.paceNanos != before)
+            }
+            return calm.paceNanos / 1_000_000L
+        }
+        assertEquals(0L, frames(20), "not at once")
+        assertEquals(33L, frames(20))
+        assertEquals(33L, frames(1, pace = 0L), "a clock shows its next minute")
+        assertEquals(33L, frames(1))
+        assertEquals(0L, frames(2, pace = 0L), "something moves")
+        assertEquals(0L, frames(20))
+        assertEquals(33L, frames(20))
+        assertEquals(0L, frames(1, touched = true))
+        assertEquals(0L, frames(60, touched = true), "a finger that rests")
+        assertEquals(33L, frames(40))
+        assertTrue(calm.stop())
+        assertFalse(calm.stop())
+        assertEquals(0L, frames(20))
     }
 
     @Test
@@ -5267,6 +5401,40 @@ class WindowTest {
         assertTrue(built <= 2, "only rows coming into reach are built, not $built")
         window.scroll(10f, 10f, 0f, -15f)
         assertEquals(0f, window.redraw().textTops()["Row 0"])
+    }
+
+    @Test
+    fun aListScrolledAwayAndBackHasItsRowsWhereTheyBelong() {
+        // As for the uniform list: the boxes for the rows out of sight are kept and resized.
+        val (window, _, _) = window {
+            div {
+                list(count = 300, block = { h(100.px) }) { index ->
+                    h(mixedHeight(index).px)
+                    text("Row $index")
+                }
+            }
+        }
+        assertEquals(0f, window.redraw().textTops()["Row 0"])
+        // Rows 0 to 29 are 600 tall together.
+        repeat(20) {
+            window.scroll(10f, 10f, 0f, 30f)
+            window.redraw()
+        }
+        assertEquals(0f, window.redraw().textTops()["Row 30"])
+        // Twice: the rows down there are measured only when they are built, which moves the
+        // end by what their heights differ from the guess.
+        repeat(2) {
+            window.scroll(10f, 10f, 0f, 1_000_000f)
+            window.redraw()
+        }
+        // The last row is 30 tall and ends at the foot.
+        assertEquals(70f, window.redraw().textTops()["Row 299"])
+        window.scroll(10f, 10f, 0f, -1_000_000f)
+        window.redraw()
+        val top = window.redraw().textTops()
+        assertEquals(0f, top["Row 0"])
+        assertEquals(10f, top["Row 1"])
+        assertEquals(30f, top["Row 2"])
     }
 
     @Test

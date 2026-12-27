@@ -666,6 +666,29 @@ class ComponentsTest {
     }
 
     @Test
+    fun aSwitchKeepsItsThumbAsFarFromEitherEndAtAnySize() {
+        // The usual size, a larger one of a theme's rules (kpui Chat's), and one of its own.
+        for ((track, thumb) in listOf(Size(36f, 20f) to 16f, Size(48f, 28f) to 24f, Size(60f, 40f) to 20f)) {
+            val sized = Theme.light().styled { rule("switch") { w(track.width.px); h(track.height.px) }; rule("switch.thumb") { size(thumb.px) } }
+            for (on in listOf(false, true)) {
+                val page = object : View() {
+                    override fun render(): Element = surface {
+                        p(10.px); itemsStart()
+                        themed(sized) { switch(on, style = { id("switch") }) {} }
+                    }
+                }
+                val window = HeadlessWindow(200, 100, clock = VirtualClock()) { page }
+                val ends = window.boundsOf("switch")
+                val disc = window.renderFrame().ops.filterIsInstance<DrawOp.Quad>().last { it.fill == Color.White && it.bounds.width == thumb }.bounds
+                val gap = if (on) ends.right - disc.right else disc.x - ends.x
+                assertEquals(2f, gap, 0.01f, "a thumb of $thumb in $track, on: $on")
+                assertEquals(ends.center.y, disc.center.y, 0.01f, "the middle of $track")
+                window.dispose()
+            }
+        }
+    }
+
+    @Test
     fun darkModeSwapsThePalette() {
         ThemeManager.mode = ThemeMode.Dark
         frame()

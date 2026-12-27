@@ -207,6 +207,8 @@ class PhoneView(
                     div {
                         id("dial-backspace"); w(56.px); h(56.px); row(); center(); cursorPointer()
                         active { bg(palette.surfacePressed) }
+                        role(Role.Button); label("Delete the last digit")
+                        onAccessibilityAction(AccessibilityAction.Default) { dial.backspace(); dial.lift() }
                         onMouseDown { dial.backspace() }
                         onMouseUp { dial.lift() }
                         icon(AppIcons.Backspace) { size(26.px); stroke(1.8f); color(palette.textMuted) }
@@ -220,6 +222,11 @@ class PhoneView(
         val palette = theme.palette
         id("key-$key"); flex1(); h(56.px); col(); center(); cursorPointer()
         drop(palette.surface, 16f); active { opacity(0.6f) }
+        // The key acts when the finger goes down, so nothing says that it is a button: a screen
+        // reader is told, and presses it by going down and up at once.
+        role(Role.Button)
+        label(when (key) { '*' -> "Star"; '#' -> "Hash"; '0' -> "0, hold for plus"; else -> key.toString() })
+        onAccessibilityAction(AccessibilityAction.Default) { dial.press(key); dial.lift() }
         onMouseDown { event ->
             // The tick of the key, as the phone's own dial pad has it (K4); the line plays the tone.
             event.window.performHaptic(Haptic.KeyPress)

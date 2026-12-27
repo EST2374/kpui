@@ -4,6 +4,10 @@ import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 /**
  * [hintCff] against FreeType's CFF engine, on a font made for it (no machine has the same CJK
@@ -92,6 +96,39 @@ class CffHintingTest {
         val table = Table(font.toUint8Array())
         val cff = assertNotNull(CffFont.read(table, 1000))
         assertEquals(0, assertNotNull(hintCff(cff, table, 0, 14f)).commands.size)
+    }
+
+    // A damaged table says what it likes about where its parts are. Read as it was, some of
+    // these took seconds each, in which a page drew nothing: they went through megabytes that
+    // the table does not have, a byte at a time.
+    @Test
+    fun aDamagedTableIsReadAtOnce() {
+        val bytes = font
+        var read = 0
+        val took = measureTime {
+            for (at in bytes.indices) for (value in intArrayOf(0x00, 0xFF, 0x1D, 0x0A)) {
+                val damaged = bytes.copyOf().also { it[at] = value.toByte() }
+                val table = Table(damaged.toUint8Array())
+                val cff = CffFont.read(table, 1000) ?: continue
+                read++
+                for (size in floatArrayOf(9f, 48f)) for (glyph in 0..2) hintCff(cff, table, glyph, size)
+            }
+        }
+        assertTrue(read > bytes.size, "$read tables were read")
+        assertTrue(took < 60.seconds, "took $took")
+    }
+
+    @Test
+    fun aTableThatEndsEarlyIsNoFontOrHasNoGlyph() {
+        val bytes = font
+        for (length in 0 until bytes.size) {
+            val table = Table(bytes.copyOf(length).toUint8Array())
+            val cff = CffFont.read(table, 1000) ?: continue
+            for (glyph in 0..2) hintCff(cff, table, glyph, 16f)
+        }
+        // An INDEX whose offsets take no bytes, or more than four, is none.
+        assertNull(CffFont.read(Table(bytes.copyOf().also { it[6] = 0 }.toUint8Array()), 1000))
+        assertNull(CffFont.read(Table(bytes.copyOf().also { it[6] = 9 }.toUint8Array()), 1000))
     }
 }
 

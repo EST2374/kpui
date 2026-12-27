@@ -55,8 +55,9 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
     // over the page's own. Only the pages around the one shown are kept.
     private var details: Map<Int, Tiling> by state(emptyMap())
 
-    // Each page's stage as its paper last painted: the tiles are laid out on it. Read when a
-    // zoom settles, which comes after the page has been painted, and not by `render`.
+    // Each page's stage as it was last laid out, which is its size without the zoom: the tiles
+    // are laid out on it. Read when a zoom settles, which comes after the page has been
+    // painted, and not by `render`.
     private val stages = HashMap<Int, Size>()
 
     private var password by state("")
@@ -68,7 +69,9 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
      * at, so a page is as sharp as the zoom up to [MAX_ZOOM].
      */
     internal fun sharpen(index: Int, zoom: Float) {
-        val detail = if (zoom < 1.2f) 1 else ceil(zoom).toInt().coerceIn(2, MAX_DETAIL)
+        // A hair over a whole zoom is that zoom: fingers that end at 4 end at 4.0000005, where
+        // tiles for 5 would be too small to be drawn.
+        val detail = if (zoom < 1.2f) 1 else ceil(zoom - 0.01f).toInt().coerceIn(2, MAX_DETAIL)
         val stage = stages[index]
         val tiling = if (detail > 1 && stage != null) Tiling(detail, stage.width, stage.height) else null
         if (details[index] == tiling) return
@@ -212,12 +215,11 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
         val tiling = details[index]
         val mark = theme.palette.accent
         zoomPan(maxZoom = MAX_ZOOM, onZoomChange = { zoom -> sharpen(index, zoom) }, block = { flex1() }) {
-            div {
+            stage({ width, height -> if (stages[index]?.let { it.width == width && it.height == height } != true) stages[index] = Size(width, height) }) {
                 flex1(); relative(); m(8.px)
                 // The paper, there before the page's picture has come, and under a page that
                 // leaves its background out.
                 canvas(block = { absolute(); inset(0.px) }) {
-                    stages[index] = Size(width, height)
                     quad(fitted(page, width, height), Color.White)
                 }
                 img(PagePicture(document.picture(index), document.pages[index])) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
@@ -227,6 +229,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
                     // A tap on a link follows it; anywhere else it is the page's (a double tap zooms).
                     div {
                         id("links"); absolute(); inset(0.px)
+                        // Not a button: it would be one without a name, as large as the page.
+                        role(Role.None)
                         onClick { event ->
                             val paper = fitted(page, event.bounds.width, event.bounds.height)
                             val x = (event.localPosition.x - paper.x) / paper.width * page.width
@@ -432,6 +436,20 @@ private class PagePicture(private val picture: ImageRequest, private val page: P
         return picture.load(max(1, ceil(paper.width).toInt()), max(1, ceil(paper.height).toInt()))
     }
 }
+
+/**
+ * A page's stage, which tells [laidOut] its size whenever it is painted: the size it has
+ * without the zoom, while what is painted on it is as large as the zoom makes it. A zoom of two
+ * fingers ends on a page painted large, and tiles cut for that size would lie nowhere.
+ */
+private class Stage(private val laidOut: (Float, Float) -> Unit) : Div() {
+    override fun paint(origin: Point, cx: Window) {
+        laidOut(node.width, node.height)
+        super.paint(origin, cx)
+    }
+}
+
+private fun ParentElement.stage(laidOut: (Float, Float) -> Unit, block: Stage.() -> Unit): Stage = add(Stage(laidOut).apply(block))
 
 /**
  * The tiles of a page zoomed into. They lie where the paper was on a stage of [width] ×

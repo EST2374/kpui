@@ -180,7 +180,7 @@ val WEEKDAY_LETTER = listOf("M", "T", "W", "T", "F", "S", "S")
  * "Alarm in 3 min", "Alarm in less than a minute"; more than a day says the days.
  */
 fun untilText(now: Long, at: Long): String {
-    val minutes = ((at - now + 59_999) / 60_000).coerceAtLeast(0)
+    val minutes = minutesUntil(now, at)
     if (minutes < 1) return "Alarm in less than a minute"
     val days = minutes / (24 * 60)
     val hours = minutes / 60 % 24
@@ -192,3 +192,6 @@ fun untilText(now: Long, at: Long): String {
     }
     return "Alarm in " + parts.joinToString(" ")
 }
+
+/** The minutes [untilText] counts from [now] to [at], a begun one as a whole; none once it has passed. */
+internal fun minutesUntil(now: Long, at: Long): Long = ((at - now + 59_999) / 60_000).coerceAtLeast(0)

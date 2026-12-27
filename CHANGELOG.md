@@ -6,6 +6,47 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-gpu`: a path with a gradient or a clip (a Lottie's layers) costs the processor less in every
+  frame it changes. Of a shape wider than the clip it is seen through only what the clip's shapes
+  can show is worked on and kept in the atlas, colours that run straight down or straight across a
+  shape are looked up once for a row or a column, and the colours of a gradient are not laid out
+  again while they are the same. The pixels are the same as before.
+- `kpui-components`: a `switch` that a style rule or its own style makes larger slides its thumb to
+  the end of the track. It always moved by 16 px, so in kpui Chat, whose switches are 48 px wide, the
+  thumb of one that is on stood 6 px from the right end instead of 2.
+- `kpui-core`: `zoomPan` zooms with a mouse and a touchpad. Ctrl and the wheel zoom about the
+  pointer, a notch a quarter more or a fifth less; a touchpad's pinch does where the platform
+  sends it as the wheel with Ctrl (a browser); a double click does what a double tap does.
+  Zoomed, the wheel alone moves the content, and what it cannot move goes on to what is around.
+  Until now only two fingers and a double tap zoomed, so on a computer nothing did.
+- `kpui-core` on Android: an activity that is closed gives its memory back. Its window stayed in
+  kpui's list of open windows until the process ended, and the activity, its views, models and
+  pictures with it. `KpuiView` lets go of all of that when it leaves its window and takes it up
+  again if it comes back, and the view `setKpuiContent { }` made is released with its activity
+  (not when the activity is only made anew, for a rotation), which ends its coroutines and
+  subscriptions.
+- `kpui-core`: a frame allocates less, a fifth less where a list or a page of text scrolls
+  (docs/PERFORMANCE.md). A text is laid out once instead of twice where it gets the room it
+  asked for, which is most texts; `list` and `uniformList` keep the boxes that stand for the
+  rows out of sight; a pointer resting over the window costs a frame nothing; the desktop's
+  renderer shares the corners of boxes that have the same. Nothing looks or behaves differently.
+- `kpui-core`: a column or a block that takes its width from its content, or from `minW`, lays its
+  children out as high as they are at that width. A `dialog` or a `popover` with a row whose text
+  is `flex1()` beside a button was as high as that text with a letter on each line, and had empty
+  room under its content; `maxLines(1)` on such a text or a width for the box, set to get round
+  it, can go.
+- `kpui-native`: `decodeImage` refuses a PNG whose header claims more pixels than its data can
+  hold before it takes the memory for them; a file of a hundred bytes could ask for two gigabytes.
+- `kpui-native`: a text of emoji alone has a line's height. Where the machine's colour emoji are a
+  font of bitmaps (Noto Color Emoji on most Linux desktops) such a line had no height at all: a
+  label of one emoji took no room, and a text field that held only emoji could not be clicked.
+- `kpui-web`: a damaged PNG no longer ends or hangs the page. A header that claims more pixels
+  than the file's data can hold had the page ask for more memory than a browser gives, which ends
+  it for good, and a chunk with a length that cannot be was read without end. Both are no picture
+  now: `decodeImage` throws `IllegalArgumentException`, as it does for other damaged files.
+- `kpui-web`: a font file with a damaged `CFF ` or `CBLC` table no longer holds the page up, for
+  seconds to minutes a font, while it looked for hints and bitmaps where the table has none.
+  Such a face is drawn without its own hints.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
@@ -117,6 +158,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core` on Android: while nothing but a slow canvas moves (`nextFrame(afterMillis)`), the
+  whole screen refreshes less often, on phones too that pass over the rate a view asks for: 30
+  times a second for a scene at 30 frames, 48 for one at 24, instead of 120. A touch, or anything
+  else that moves, has the fast screen back at once. An app that sets its window's
+  `preferredRefreshRate` keeps its own.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
@@ -1068,6 +1114,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   others instead.
 - `kpui-components`: a `slider` that is given a height (`style = { h(44.px) }`, a finger's size)
   keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
+- `kpui-gpu`, `kpui-native`, `kpui-wgpu`, `kpui-web`: an area of one colour with straight edges on
+  whole pixels, which most of a window is, is drawn without working out its corners, its border and
+  its clip for each pixel. Scrolling takes the graphics unit less time.
+- `kpui-core` on Linux: a window on a workspace that is not shown no longer holds up its program
+  on Wayland. Every frame waited there for a screen that never came, about a second each on the
+  event thread, so a program that was started unseen loaded its data at that pace. Such a window
+  now draws four frames a second at most and does not wait for them.
+- `kpui-core`: `Path.svg` says that a number behind `z` is a mistake (`IllegalArgumentException`), as
+  for any other. It never ended and took all memory.
 - `kpui-core`: a tab in a text is a gap up to the next stop, one every eight spaces, as in a
   browser. So far it was drawn as the box of a missing glyph.
 

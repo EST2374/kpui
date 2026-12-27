@@ -66,10 +66,24 @@ class SkiaSceneRenderer internal constructor(
     private fun rrect(
         x: Float, y: Float, width: Float, height: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
-    ): RRect = RRect.makeComplexLTRB(
-        x, y, x + width, y + height,
-        floatArrayOf(topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft),
-    )
+    ): RRect = RRect.makeComplexLTRB(x, y, x + width, y + height, radii(topLeft, topRight, bottomRight, bottomLeft))
+
+    // The corners of the outlines drawn last, eight numbers a set as Skia takes them. The boxes
+    // of a page share a few sets, and each box made its own in every frame; an outline only
+    // reads its array, so the boxes can share that too.
+    private val keptRadii = arrayOfNulls<FloatArray>(KEPT_RADII)
+    private var nextRadii = 0
+
+    private fun radii(topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float): FloatArray {
+        for (i in 0 until KEPT_RADII) {
+            val kept = keptRadii[i] ?: break
+            if (kept[0] == topLeft && kept[2] == topRight && kept[4] == bottomRight && kept[6] == bottomLeft) return kept
+        }
+        val made = floatArrayOf(topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft)
+        keptRadii[nextRadii] = made
+        nextRadii = (nextRadii + 1) % KEPT_RADII
+        return made
+    }
 
     private fun resetPaint() {
         paint.shader = null
@@ -476,6 +490,9 @@ class SkiaSceneRenderer internal constructor(
     }
 
     private companion object {
+        /** How many sets of corners are kept: more than the boxes of a page have between them. */
+        const val KEPT_RADII = 8
+
         val EVERYTHING = SkiaRect(-1e6f, -1e6f, 1e6f, 1e6f)
         const val KEPT_BLURS = 64
     }

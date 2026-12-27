@@ -418,6 +418,9 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Whether [dispose] was called: nothing is drawn in it any more. */
     internal val isDisposed: Boolean get() = disposed
 
+    // Whether the entities this window shows know it, see [detach].
+    private var attached = true
+
     // Tree-walk state, valid during layout and paint.
     internal var currentId: ElementId? = null
         private set
@@ -757,9 +760,20 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
+    /**
+     * The time between two refreshes while the screen refreshes less often for this window
+     * ([CalmScreen]), 0 otherwise; the host says so before each frame.
+     */
+    internal var calmRefreshNanos = 0L
+
     /** [wakeView] with the screen's refresh nearest the time [millis] after this frame. */
-    internal fun wakeViewAfter(millis: Long) =
-        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + millis * 1_000_000L - WAKE_EARLY_NANOS), millis * 1_000_000L)
+    internal fun wakeViewAfter(millis: Long) {
+        val every = millis * 1_000_000L
+        // With 33 ms from one refresh to the next, a timer a few milliseconds before the one meant
+        // often comes too late for it, and the picture stands still for two: halfway is safe.
+        val early = max(WAKE_EARLY_NANOS, min(calmRefreshNanos, every) / 2)
+        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + every - early), every)
+    }
 
     /** Marks the views whose time to paint again has come ([wakeView]); at the start of a frame. */
     private fun wakeViews() {
@@ -1184,6 +1198,30 @@ class Window(private val host: WindowHost, private val root: View) {
         return true
     }
 
+    /**
+     * The screen let go of what this window is drawn in, and it may never come back: nothing
+     * that outlives the window holds on to it any more. Hosts that are not told about the end
+     * of a window call this, so that the window, its views and all they keep can be collected.
+     * It keeps everything it has, and no change draws it until [attach].
+     */
+    internal fun detach() {
+        if (!attached) return
+        attached = false
+        if (disposed) return
+        Kpui.unregister(this)
+        for (cache in viewCaches.values) cache.letGo()
+    }
+
+    /** Takes back what [detach] let go of. All views render again: nobody told the window what changed. */
+    internal fun attach() {
+        if (attached) return
+        attached = true
+        if (disposed) return
+        for (cache in viewCaches.values) cache.takeHold()
+        Kpui.register(this)
+        refresh()
+    }
+
     fun dispose() {
         disposed = true
         Kpui.unregister(this)
@@ -1217,6 +1255,15 @@ class Window(private val host: WindowHost, private val root: View) {
      * only to get deterministic animations, e.g. in tests.
      */
     fun draw(width: Float, height: Float, scale: Float = 1f, timeNanos: Long = nowNanos()): Scene {
+        if (!attached && !disposed) {
+            // Drawn into a picture while it is on no screen: a frame claims entities as it goes.
+            attach()
+            try {
+                return draw(width, height, scale, timeNanos)
+            } finally {
+                detach()
+            }
+        }
         // Its handlers run like those of a key, before the frame.
         finishSequenceInTime()
         // So do a long press whose time has come and the next step of a fling.
@@ -4100,8 +4147,50 @@ class Window(private val host: WindowHost, private val root: View) {
         return null
     }
 
+    // The hitboxes under the pointer as [updateHover] last found them, topmost first. Nearly
+    // every frame finds the same ones: comparing them with these takes no list and no set,
+    // which a frame with the pointer over the window made each time before.
+    private var hoverChain = arrayOfNulls<ElementId>(8)
+    private var hoverCount = 0
+
+    /** Whether the hitbox at [top] and its interactive ancestors are those of [hoverChain]. */
+    private fun hoverIsAsBefore(top: Int): Boolean {
+        var index = top
+        var n = 0
+        while (index >= 0) {
+            if (n >= hoverCount || hitboxes.ids[index] != hoverChain[n]) return false
+            n++
+            index = hitboxes.parents[index]
+        }
+        return n == hoverCount
+    }
+
     private fun updateHover() {
-        val chain = mouse?.let { hoverChainAt(it) } ?: emptyList()
+        val point = mouse
+        val top = if (point == null) -1 else hitboxes.indexAt(point.x, point.y)
+        if (!hoverIsAsBefore(top)) hoverChanged(chainFrom(top))
+        var wanted = Cursor.Default
+        var index = top
+        while (index >= 0) {
+            val element = hitboxes.elements[index]!!
+            val own = if (element.enabled) element.style.cursor else Cursor.Default
+            if (own != null) {
+                wanted = own
+                break
+            }
+            index = hitboxes.parents[index]
+        }
+        if (wanted != cursor) {
+            cursor = wanted
+            host.setCursor(wanted)
+        }
+    }
+
+    private fun hoverChanged(chain: List<Hitbox>) {
+        if (chain.size > hoverChain.size) hoverChain = arrayOfNulls(chain.size * 2)
+        hoverChain.fill(null, 0, hoverCount)
+        for (i in chain.indices) hoverChain[i] = chain[i].id
+        hoverCount = chain.size
         val now = HashSet<ElementId>(chain.size)
         for (hitbox in chain) now.add(hitbox.id)
         val on = chain.firstOrNull()?.id
@@ -4128,13 +4217,6 @@ class Window(private val host: WindowHost, private val root: View) {
                 if (hitbox.element.redrawsOnHover) invalidate(hitbox.id)
                 hitbox.element.hoverHandler?.invoke(true)
             }
-        }
-        val wanted = chain.firstNotNullOfOrNull { hitbox ->
-            if (hitbox.element.enabled) hitbox.element.style.cursor else Cursor.Default
-        } ?: Cursor.Default
-        if (wanted != cursor) {
-            cursor = wanted
-            host.setCursor(wanted)
         }
     }
 

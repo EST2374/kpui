@@ -462,6 +462,66 @@ class PdfTest {
     }
 
     @Test
+    fun aPageZoomedWithTwoFingersIsTiledToo() {
+        val asked = ArrayList<Pair<Int, Rect>>()
+        Kpui.images.clear()
+        val sample = SamplePdf(name = "pinched.pdf", pictures = { document, page, region ->
+            object : ImageRequest() {
+                override val key: Any = Triple(document.id, page, region)
+                override suspend fun load(width: Int, height: Int): Image? {
+                    asked.add(page to region)
+                    return null
+                }
+            }
+        })
+        val window = open(PdfSource { PdfOpening.Opened(sample) }).window
+        window.loaded()
+        asked.clear()
+
+        // Two fingers move apart to four times their distance, frame by frame, and lift: the
+        // zoom ends where the page is painted large already, unlike a double tap's, which is
+        // known before the page has grown.
+        val page = window.boundsOf("pager")
+        val x = page.x + page.width * 0.25f
+        val y = page.y + page.height * 0.2f
+        fun now() = window.timeNanos / 1_000_000L
+        window.window.touchDown(0, x - 20f, y, now())
+        window.window.touchDown(1, x + 20f, y, now())
+        for (step in 1..10) {
+            window.advance(16)
+            window.window.touchMove(0, x - 20f - 6f * step, y, now())
+            window.window.touchMove(1, x + 20f + 6f * step, y, now())
+            window.renderFrame()
+        }
+        window.window.touchUp(0, x - 80f, y, now())
+        window.window.touchUp(1, x + 80f, y, now())
+        window.loaded()
+        val tiles = asked.filter { it.second != WHOLE_PAGE }
+        assertTrue(tiles.isNotEmpty(), "tiles in view: $asked")
+        // Tiles for a zoom of 4, which the steps' sum may miss by a hair: six columns of nine
+        // rows, of which those around the fingers load.
+        assertTrue(tiles.all { abs(it.second.width - 1f / 6) < 1e-4f && abs(it.second.height - 1f / 9) < 1e-4f }, "$tiles")
+        assertTrue(tiles.size < 54 / 2 && tiles.all { it.second.x < 0.6f && it.second.y < 0.6f }, "$tiles")
+
+        // Further in from there, the page painted at its zoom all the while.
+        asked.clear()
+        window.window.touchDown(0, x - 20f, y, now())
+        window.window.touchDown(1, x + 20f, y, now())
+        for (step in 1..10) {
+            window.advance(16)
+            window.window.touchMove(0, x - 20f - step, y, now())
+            window.window.touchMove(1, x + 20f + step, y, now())
+            window.renderFrame()
+        }
+        window.window.touchUp(0, x - 30f, y, now())
+        window.window.touchUp(1, x + 30f, y, now())
+        window.loaded()
+        // Half as much again: the reader's most, a zoom of 6.
+        val finer = asked.filter { it.second != WHOLE_PAGE }
+        assertTrue(finer.isNotEmpty() && finer.all { abs(it.second.width - 1f / 9) < 1e-4f }, "$finer")
+    }
+
+    @Test
     fun backClosesWhatIsOpenFromTheTopDown() {
         val (window, model) = open().let { it.window to it.model }
         model.openSearch()

@@ -46,7 +46,7 @@ class Text(content: String) : Element(), Styled {
     private var maxLines = Int.MAX_VALUE
     private var ellipsis = false
     private var oneLine = false
-    private var resolved = TextStyle()
+    private var resolved = Unresolved
 
     // What the last layout and paint of this element worked out. A view that is not rendered
     // again lays out and paints the same element many times, mostly to the same result.
@@ -258,7 +258,7 @@ class Text(content: String) : Element(), Styled {
         return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
             val layout = when {
                 oneLine -> cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, 1, ellipsis).also { natural = it }
-                knownWidth != null -> cx.text.layout(content, textStyle, runs, knownWidth, maxLines, ellipsis)
+                knownWidth != null -> layoutAt(knownWidth, cx)
                 // With its ellipsis: where a hard break cuts the text off, the ellipsis takes room
                 // at any width, and painting needs that room to show every letter before it.
                 availableWidth.isInfinite() ->
@@ -276,10 +276,20 @@ class Text(content: String) : Element(), Styled {
             // A paragraph from the right is the mirror image of its box: padding and border too.
             rtl = textStyle.direction == TextDirection.Rtl
             // At the width painting lays it out at, so the layout comes from the cache.
-            baseline = BaselineFunction { width, _ ->
-                cx.text.layout(content, textStyle, runs, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
-            }
+            baseline = BaselineFunction { width, _ -> layoutAt(width, cx).firstBaseline }
         }
+    }
+
+    /**
+     * The layout in a box [width] wide inside. Most texts were measured without a width and
+     * then given the room they asked for: that layout is the one at this width too, line for
+     * line ([staysAt]), so no second one is made of every such text.
+     */
+    private fun layoutAt(width: Float, cx: Window): TextLayout {
+        if (oneLine) return cx.text.layout(content, resolved, runs, Float.POSITIVE_INFINITY, maxLines, ellipsis)
+        val free = natural
+        if (free != null && free.staysAt(width)) return free
+        return cx.text.layout(content, resolved, runs, width, maxLines, ellipsis)
     }
 
     /**
@@ -407,7 +417,8 @@ class Text(content: String) : Element(), Styled {
     override fun keepText(cache: TextLayoutCache) {
         val runs = runs.takeIf { it.isNotEmpty() }
         natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, ellipsis, it, runs) }
-        painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it, runs) }
+        // The same layout twice is found again as the first: a new element is measured before it is painted.
+        painted?.let { if (it !== natural) cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it, runs) }
     }
 
     /** The stretches of [content] with the look [spans] give them on top of [base]. */
@@ -504,7 +515,7 @@ class Text(content: String) : Element(), Styled {
         val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (start + end)).coerceAtLeast(0f)
         var layout = painted
         if (layout == null || width != paintedWidth) {
-            layout = cx.text.layout(content, resolved, runs, width, maxLines, ellipsis)
+            layout = layoutAt(width, cx)
             painted = layout
             paintedWidth = width
         }
@@ -548,6 +559,9 @@ class Text(content: String) : Element(), Styled {
         const val FOCUS_RING = 1.5f
     }
 }
+
+// What a text's style is before its first layout: one for all of them, they are never read.
+private val Unresolved = TextStyle()
 
 /** The key of the element that stands for a span that takes clicks, among its text's siblings. */
 private data class LinkKey(val text: Int, val span: Int)
@@ -1027,6 +1041,10 @@ class UniformList(
     private var builtFrom = 0
     private var builtTo = 0
 
+    // The boxes as tall as the rows above and below those built, see [spacer].
+    private var above: Div? = null
+    private var below: Div? = null
+
     init {
         style.overflowY = Overflow.Scroll
     }
@@ -1078,9 +1096,9 @@ class UniformList(
         builtTo = to
 
         clearChildren()
-        if (from > 0) add(filler("kpui.before", from * itemHeight))
+        if (from > 0) add(spacer(above, "kpui.before", from * itemHeight).also { above = it })
         for (i in rows.indices) add(rows[i])
-        if (to < count) add(filler("kpui.after", (count - to) * itemHeight))
+        if (to < count) add(spacer(below, "kpui.after", (count - to) * itemHeight).also { below = it })
     }
 
     private fun filler(key: Any, height: Float): Div {
@@ -1090,10 +1108,25 @@ class UniformList(
         return box
     }
 
+    /**
+     * The box that stands for the rows out of sight: [kept] with the height they have now. A
+     * list that is scrolled changes both of its boxes with every row that comes in, so they
+     * are kept and resized instead of made again.
+     */
+    private fun spacer(kept: Div?, key: String, height: Float): Div {
+        if (kept == null) return filler(key, height)
+        val current = kept.style.height
+        if (current !is Px || current.value != height) {
+            kept.style.height = Px(height)
+            kept.restyled()
+        }
+        return kept
+    }
+
     override fun paintOverlay(bounds: Rect, cx: Window) {
         val state = cx.state(elementId)
         val previous = state.slots[VIEWPORT] as? Float
-        state.slots[VIEWPORT] = bounds.height
+        if (previous != bounds.height) state.slots[VIEWPORT] = bounds.height
         // If the guess was too small, rows are missing at the bottom: draw again.
         if (previous == null || previous < bounds.height) cx.requestAnimationFrame()
         // A ScrollHandle's offset is applied while the list is painted, after its rows were

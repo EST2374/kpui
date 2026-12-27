@@ -23,9 +23,13 @@ internal fun decodePng(bytes: ByteArray): Pixels? {
         val length = u32(bytes, at)
         val name = CharArray(4) { (bytes[at + 4 + it].toInt() and 0xFF).toChar() }.concatToString()
         val body = at + 8
-        if (body + length > bytes.size) return null
+        // A length from two thousand million on is a negative number here, and one of minus
+        // twelve had the next chunk begin where this one does: a page that read such a file
+        // never came back.
+        if (length < 0 || length > bytes.size - body) return null
         when (name) {
             "IHDR" -> {
+                if (length < 13) return null
                 width = u32(bytes, body)
                 height = u32(bytes, body + 4)
                 depth = bytes[body + 8].toInt() and 0xFF
@@ -53,6 +57,11 @@ internal fun decodePng(bytes: ByteArray): Pixels? {
     var offset = 0
     for (part in data) { part.copyInto(compressed, offset); offset += part.size }
     val bitsPerPixel = channels * depth
+    val rawSize = ((width.toLong() * bitsPerPixel + 7) / 8 + 1) * height
+    // The header can claim any size, and the page ends for good when it asks for more memory
+    // than there is. What the data can become says how much the picture really has: deflate
+    // makes at most 1032 bytes of one.
+    if (width.toLong() * height * 4 > Int.MAX_VALUE || rawSize > MOST_OF_A_BYTE * compressed.size + 1024) return null
     val stride = (width * bitsPerPixel + 7) / 8
     val raw = ByteArray((stride + 1) * height)
     // The zlib stream: two header bytes, then deflate.
@@ -119,6 +128,9 @@ internal fun decodePng(bytes: ByteArray): Pixels? {
     }
     return Pixels(width, height, argb)
 }
+
+// How many bytes deflate can make of one at most (zlib's technical details: 1032 to 1).
+private const val MOST_OF_A_BYTE = 1032L
 
 private fun u32(bytes: ByteArray, at: Int): Int =
     ((bytes[at].toInt() and 0xFF) shl 24) or ((bytes[at + 1].toInt() and 0xFF) shl 16) or
