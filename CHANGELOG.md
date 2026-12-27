@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Camera.framing(center, radius, width, height, into, yaw, pitch, fieldOfView)`
+  makes a 3D camera from what it should show, a ball of the scene that fills the canvas or a
+  part of it, and `Camera.pixelsPerUnit(distance, height)` tells how many pixels a unit of the
+  scene takes at a distance.
 - `kpui-core`: `opacity(...)` and `rotate(...)` work on a `text`, an `img`, an `icon` and a
   `canvas`. They compiled there and did nothing: only a `div` faded and turned. Each paints
   into a layer now, as a `div` does, turned around the middle of its box; text or an icon that

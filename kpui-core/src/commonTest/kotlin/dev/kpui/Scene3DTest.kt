@@ -1052,6 +1052,55 @@ class Scene3DTest {
     // -----------------------------------------------------------------------------------------
 
     @Test
+    fun aCameraIsMadeFromWhatItShouldShow() {
+        val center = Point3D(3f, 1f, -2f)
+        // The whole canvas, from the front and from above the right; then its lower right quarter.
+        for (into in listOf(Rect(0f, 0f, 100f, 100f), Rect(50f, 50f, 40f, 30f))) {
+            for ((yaw, pitch) in listOf(0f to 0f, 40f to 25f, -120f to -10f)) {
+                val camera = Camera.framing(center, 2f, 100f, 100f, into, yaw, pitch)
+                var middle: Point? = null
+                var top: Point? = null
+                var side: Point? = null
+                val back = (camera.position - camera.target).normalized()
+                val right = (Point3D(0f, 1f, 0f) cross back).normalized()
+                val up = back cross right
+                triangles(camera) {
+                    middle = project(center)
+                    top = project(center + up * 2f)
+                    side = project(center + right * 2f)
+                }
+                val shown = minOf(into.width, into.height) / 2f
+                val name = "into $into from $yaw, $pitch"
+                assertEquals(into.x + into.width / 2f, middle!!.x, 0.01f, name)
+                assertEquals(into.y + into.height / 2f, middle!!.y, 0.01f, name)
+                // The ball's widest ring lies a little behind where the eye sees its rim.
+                val ring = shown - (middle!!.y - top!!.y)
+                assertTrue(ring > 0f && ring < shown * 0.1f, "$name: its top is ${middle!!.y - top!!.y} px above its middle, of $shown")
+                assertEquals(middle!!.y - top!!.y, side!!.x - middle!!.x, 0.01f, name)
+                assertEquals(middle!!.y, side!!.y, 0.01f, name)
+            }
+        }
+        // Seen from the front it stands on +z, from the right on +x, from above higher than the ball.
+        assertTrue(Camera.framing(center, 2f, 100f, 100f).position.z > center.z + 2f)
+        assertTrue(Camera.framing(center, 2f, 100f, 100f, yaw = 90f).position.x > center.x + 2f)
+        assertTrue(Camera.framing(center, 2f, 100f, 100f, pitch = 60f).position.y > center.y + 2f)
+    }
+
+    @Test
+    fun aCameraTellsHowLargeAUnitIs() {
+        // Ten in front of a camera with a right angle from top to bottom, a canvas of 100 shows 20 units.
+        val camera = Camera(Point3D(0f, 0f, 10f), fieldOfView = 90f)
+        assertEquals(5f, camera.pixelsPerUnit(10f, 100f), 0.001f)
+        var origin: Point? = null
+        var above: Point? = null
+        triangles(camera) {
+            origin = project(Point3D.Origin)
+            above = project(Point3D(0f, 1f, 0f))
+        }
+        assertEquals(camera.pixelsPerUnit(10f, 100f), origin!!.y - above!!.y, 0.001f)
+    }
+
+    @Test
     fun aPointIsProjectedThroughTheCamera() {
         var origin: Point? = null
         var right: Point? = null

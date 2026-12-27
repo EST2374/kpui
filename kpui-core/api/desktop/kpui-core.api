@@ -185,6 +185,7 @@ public final class dev/kpui/Breakpoints {
 }
 
 public final class dev/kpui/Camera {
+	public static final field Companion Ldev/kpui/Camera$Companion;
 	public fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;FFFLdev/kpui/Point3D;)V
 	public synthetic fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;FFFLdev/kpui/Point3D;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFar ()F
@@ -193,6 +194,12 @@ public final class dev/kpui/Camera {
 	public final fun getPosition ()Ldev/kpui/Point3D;
 	public final fun getTarget ()Ldev/kpui/Point3D;
 	public final fun getUp ()Ldev/kpui/Point3D;
+	public final fun pixelsPerUnit (FF)F
+}
+
+public final class dev/kpui/Camera$Companion {
+	public final fun framing (Ldev/kpui/Point3D;FFFLdev/kpui/Rect;FFF)Ldev/kpui/Camera;
+	public static synthetic fun framing$default (Ldev/kpui/Camera$Companion;Ldev/kpui/Point3D;FFFLdev/kpui/Rect;FFFILjava/lang/Object;)Ldev/kpui/Camera;
 }
 
 public final class dev/kpui/Canvas : dev/kpui/Element, dev/kpui/Styled {

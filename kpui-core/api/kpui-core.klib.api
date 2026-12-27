@@ -1036,6 +1036,12 @@ final class dev.kpui/Camera { // dev.kpui/Camera|null[0]
         final fun <get-target>(): dev.kpui/Point3D // dev.kpui/Camera.target.<get-target>|<get-target>(){}[0]
     final val up // dev.kpui/Camera.up|{}up[0]
         final fun <get-up>(): dev.kpui/Point3D // dev.kpui/Camera.up.<get-up>|<get-up>(){}[0]
+
+    final fun pixelsPerUnit(kotlin/Float, kotlin/Float): kotlin/Float // dev.kpui/Camera.pixelsPerUnit|pixelsPerUnit(kotlin.Float;kotlin.Float){}[0]
+
+    final object Companion { // dev.kpui/Camera.Companion|null[0]
+        final fun framing(dev.kpui/Point3D, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Rect = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ...): dev.kpui/Camera // dev.kpui/Camera.Companion.framing|framing(dev.kpui.Point3D;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Rect;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+    }
 }
 
 final class dev.kpui/Canvas : dev.kpui/Element, dev.kpui/Styled { // dev.kpui/Canvas|null[0]
