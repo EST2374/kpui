@@ -1602,9 +1602,9 @@ class NextWords(private val settings: SettingsStore) {
     /** Whether anything was typed after [previous]. */
     fun knows(previous: String): Boolean = previous.lowercase() in pairs
 
-    /** The words typed after [previous], most often first. */
-    fun after(previous: String, limit: Int): List<String> =
-        pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
+    /** The words typed after [previous] at least [least] times, most often first. */
+    fun after(previous: String, limit: Int, least: Int = 1): List<String> =
+        pairs[previous.lowercase()]?.entries?.filter { it.value >= least }?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
 
     /**
      * The word [typed] was meant as after [previous]: one the user wrote there many times as
@@ -1719,33 +1719,37 @@ class NextWords(private val settings: SettingsStore) {
         settings.setLines(KEY, pairs.flatMap { (previous, after) -> after.map { (next, n) -> "$previous\t$next\t$n" } })
     }
 
-    private companion object {
-        const val KEY = "keyboard.next"
-        const val LIMIT = 5000
-        const val UNSAVED = 50
+    companion object {
+        /** Stands for the word before a sentence's first, which has none. */
+        const val START = "."
+
+        private const val KEY = "keyboard.next"
+        private const val LIMIT = 5000
+        private const val UNSAVED = 50
 
         // A word written after another, and one never written there: that counts as written
         // half a time, and once where it is a word that is written everywhere.
-        const val UNSEEN = 0.5f
-        const val UNSEEN_EVERYWHERE = 1f
+        private const val UNSEEN = 0.5f
+        private const val UNSEEN_EVERYWHERE = 1f
 
         // How many times as often (as a logarithm) the other word must have been written there
         // for a finger on the edge between the two keys: a right word made wrong is worse
         // than a slip that stays. Then what each step more lets the finger be nearer its own
         // key's middle, as in [KeyNeighbours], and the furthest: never where it is not known
         // where the finger was (0.45 for a neighbour).
-        const val SURE = 2f
-        const val PER_LIKELIER = 0.044f
-        const val MOST = 0.4f
+        private const val SURE = 2f
+        private const val PER_LIKELIER = 0.044f
+        private const val MOST = 0.4f
 
-        // How often a word was written after another to be offered there or to count as
-        // likelier, how far on the keys one that is offered may be (a key beside from its
-        // middle, not a letter more or less), and how much more usual each doubling makes a
-        // word there: as much as in the list, up to what sets a usual word apart from a rare one.
-        const val OFTEN = 3
-        const val BESIDE = 0.75f
-        const val PER_TIMES = 13f
-        const val RAISED_MOST = 40
+        /** How often a word was written after another to be offered there or to count as likelier. */
+        internal const val OFTEN = 3
+
+        // How far on the keys one that is offered may be (a key beside from its middle, not a
+        // letter more or less), and how much more usual each doubling makes a word there: as
+        // much as in the list, up to what sets a usual word apart from a rare one.
+        private const val BESIDE = 0.75f
+        private const val PER_TIMES = 13f
+        private const val RAISED_MOST = 40
     }
 }
 

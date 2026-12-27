@@ -2977,6 +2977,14 @@ among what replaces Samsung's apps; this builds it.
   "schieße". One that is a key beside a usual word is left out on purpose: as a slip of "Jacke" it would be sent. Short words
   that are mostly slips of usual ones ("hatt" of "hat") are not in it either. Simulated messages come out letter for
   letter as before (`WordListTest`).
+- **What sentences begin with** (2026-12-27). A sentence's first word has none before it, so the pairs of words said nothing
+  about it. They now know a beginning too (`NextWords.START`): in a field that writes sentences, which it says by asking for
+  their capitals, the first word of a message, of a line and after a sentence's end counts as written after it. A slip there
+  is told like any other ("wir" for "wie" with the finger on the edge between the two keys), and what the user began with
+  three times or more stands in the strip before the first letter; less often may be chance, and an empty field is what
+  everyone who looks on sees. Not in a search, a name or a field that asks not to learn, and forgotten with the rest. What
+  it does for slips is small: with thumbs that scatter 12 logical pixels 148 of 1,920 first words came out wrong where there
+  were 177, with 9 pixels 49 for 59, and no run had more wrong words than before (`FirstWordsTest`).
 
 ### W11 · Log viewer and database client
 
