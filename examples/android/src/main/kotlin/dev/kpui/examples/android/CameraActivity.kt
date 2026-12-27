@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.camera.CaptureMode
 import dev.kpui.examples.apps.camera.CaptureOutput
 import dev.kpui.examples.apps.camera.OutputPlace
 import dev.kpui.examples.apps.camera.ScannedCode
+import dev.kpui.examples.apps.camera.VideoLimits
 import dev.kpui.examples.apps.launcher.AppJob
 import java.io.File
 
@@ -33,6 +34,8 @@ import java.io.File
  * to take again, and hands it over into their `EXTRA_OUTPUT` (or as a small picture, or a
  * video of the media store, for an app that gave none). The place an app names has to be one
  * that app could have written itself ([CaptureOutput]): the camera does not lend it its rights.
+ * A video keeps to the length, the size and the quality they ask for (`EXTRA_DURATION_LIMIT`,
+ * `EXTRA_SIZE_LIMIT`, `EXTRA_VIDEO_QUALITY`).
  */
 class CameraActivity : Activity() {
     private lateinit var view: KpuiView
@@ -42,11 +45,27 @@ class CameraActivity : Activity() {
 
     private val video get() = intent?.action == MediaStore.ACTION_VIDEO_CAPTURE || intent?.action == MediaStore.INTENT_ACTION_VIDEO_CAMERA
 
+    /** How long, how large and how good a video the app that asks for one wants. */
+    private val limits by lazy {
+        val extras = intent?.extras
+        if (intent?.action != MediaStore.ACTION_VIDEO_CAPTURE || extras == null) return@lazy VideoLimits()
+        // Apps put the size in as an int as well as the long it should be.
+        @Suppress("DEPRECATION")
+        val bytes = (extras.get(MediaStore.EXTRA_SIZE_LIMIT) as? Number)?.toLong()
+        VideoLimits(
+            seconds = extras.getInt(MediaStore.EXTRA_DURATION_LIMIT).takeIf { it > 0 },
+            bytes = bytes?.takeIf { it > 0 },
+            // 0 for a message, 1 for the best; without a word, the best.
+            small = extras.getInt(MediaStore.EXTRA_VIDEO_QUALITY, 1) == 0,
+        )
+    }
+
     private val model by lazy {
-        camera = AndroidCamera(this, view, requested, onReview = ::review, onDeliver = ::deliver, onOpenCode = ::openCode, onGallery = ::gallery)
+        camera = AndroidCamera(this, view, requested, onReview = ::review, onDeliver = ::deliver, onOpenCode = ::openCode, onGallery = ::gallery, limits = limits)
         CameraModel(
             camera, Kpui.settings("camera"), AndroidAsker(this) { view },
             request = requested, startIn = if (video) CaptureMode.Video else CaptureMode.Photo,
+            limits = limits,
         )
     }
 

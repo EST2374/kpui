@@ -2098,10 +2098,20 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `VIDEO_CAMERA` opens in video; `VIDEO_CAPTURE` records one video into the cache, shows its
   length to keep or retake, and hands it into the caller's `EXTRA_OUTPUT`, or into
   `DCIM/Camera` with its address in the answer. Tests in `CameraTest`, screenshots
-  `camera-video` and `camera-exposure`. Not yet: `EXTRA_DURATION_LIMIT` and
-  `EXTRA_VIDEO_QUALITY`, a photo while filming, pausing a video, 4K and 60 frames,
-  stabilisation; the level's direction and the video's turn are guesses until checked on the
-  S24.
+  `camera-video` and `camera-exposure`. Not yet: 4K and 60 frames, stabilisation; the level's
+  direction and the video's turn are guesses until checked on the S24.
+- While filming (2026-12-25): the button on the right holds the video and goes on with it in the
+  same file (`MediaRecorder.pause`), and the time over the preview stands still meanwhile; the
+  one on the left takes a photo and the video goes on, without the shutter's sound, which the
+  video would hold. The photo has the video's shape and is as large as the camera's largest
+  video, which Android promises as a third stream beside preview and recording; a camera that
+  takes no third stream films as before and shows no button for it. The screen stays on while a
+  video runs or the self-timer counts: it went dark after the phone's screen timeout, which sent
+  the app away and ended the video. `VIDEO_CAPTURE` keeps to what the asking app says:
+  `EXTRA_DURATION_LIMIT` (the end stands beside the time, held time does not count),
+  `EXTRA_SIZE_LIMIT`, and `EXTRA_VIDEO_QUALITY` 0 or a small size as 640 pixels wide at
+  1 Mbit/s. Tests in `CameraTest`, screenshot `camera-video-paused`. Left: how photo and video
+  look on the S24, and whether the video misses a frame at a photo.
 
 ### W7 · PDF reader (maybe)
 
