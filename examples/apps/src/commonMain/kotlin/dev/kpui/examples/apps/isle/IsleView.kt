@@ -52,8 +52,9 @@ class IsleView(
 
     override fun render(): Element = themed(model.themes) {
         id("isle"); sizeFull(); relative(); overflowHidden()
-        // The sky lies behind the status bar, and is never pale up there.
-        reportContentBehindBars(dark = true, color = theme.palette.surface)
+        // The sky lies behind the status bar, and is never pale up there. The stage says its
+        // colour with each frame: the scene alone does not tell what is under a 3D picture.
+        reportContentBehindBars(dark = true, color = stage.skyBehindBar ?: IsleSky.at(model.minute.toFloat(), 0f).top)
         textColor(theme.palette.text)
         textSize(theme.metrics.fontSize)
         // Back leaves a search in the sky first, and the sky after it.

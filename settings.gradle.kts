@@ -66,6 +66,7 @@ include(":examples:android")
 // The Android code of the apps, for the development APK above and for the released apps
 // (UPDATES-ROADMAP.md, R1): one APK with an id of its own per app, a product flavor each.
 include(":examples:android-shared")
+include(":examples:status-bar-teller")
 include(":examples:released-apps")
 include(":examples:isle-android")
 include(":examples:keyboard")

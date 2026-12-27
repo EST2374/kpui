@@ -3129,6 +3129,7 @@ public final class dev/kpui/SystemAppearance {
 public final class dev/kpui/SystemAppearanceKt {
 	public static final fun reportContentBehindBars-GKXrQ6I (ZI)V
 	public static final fun reportContentBehindBars-hCK7bRE (ZZI)V
+	public static final fun reportPageBehindBars-GKXrQ6I (ZI)V
 }
 
 public final class dev/kpui/Terminal : dev/kpui/Entity {
@@ -4026,6 +4027,7 @@ public final class dev/kpui/android/KpuiShareProvider : android/content/ContentP
 }
 
 public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/WindowHost {
+	public static final field Companion Ldev/kpui/android/KpuiView$Companion;
 	public fun <init> (Landroid/content/Context;)V
 	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
 	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -4069,6 +4071,11 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V
+}
+
+public final class dev/kpui/android/KpuiView$Companion {
+	public final fun getOnStatusBarGround ()Lkotlin/jvm/functions/Function3;
+	public final fun setOnStatusBarGround (Lkotlin/jvm/functions/Function3;)V
 }
 
 public final class dev/kpui/android/KpuiViewKt {

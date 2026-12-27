@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.statusbar
 
+import dev.kpui.Color
 import dev.kpui.Entity
 import dev.kpui.Image
 import dev.kpui.SettingsStore
@@ -164,6 +165,39 @@ enum class QuickTile(val title: String) {
  */
 data class Backdrop(val light: Boolean, val uneven: Boolean = !light)
 
+/**
+ * What the app in front shows where the bar lies, for the bar to look like it: its [color], and
+ * whether that is [dark], which asks for light signs. Only kpui's own apps tell; Android does not
+ * say it of others.
+ */
+data class BarGround(val color: Color, val dark: Boolean)
+
+/**
+ * Which of kpui's apps is in front and what it shows behind the bar, told by the apps as they come
+ * and go. An app that is left goes on saying so after the next one is there, so only the word of
+ * the one that spoke last counts. [changed] hears the ground the bar is to have, `null` where no
+ * kpui app is in front.
+ */
+class BarGrounds(private val changed: (BarGround?) -> Unit) {
+    private var front: Any? = null
+
+    /** [app] is in front and shows [ground] there; `null` if it does not know or is not below the bar. */
+    fun tell(app: Any, ground: BarGround?) {
+        front = app
+        changed(ground)
+    }
+
+    /** [app] cannot be seen any more. */
+    fun left(app: Any) = leftIf { it == app }
+
+    /** The apps that [gone] picks cannot be seen any more, as those of a process that ended. */
+    fun leftIf(gone: (Any) -> Boolean) {
+        if (front?.let(gone) != true) return
+        front = null
+        changed(null)
+    }
+}
+
 /** The one switch of the status bar, off until the user turns it on in the launcher's settings. */
 object StatusBarSwitch {
     /** The settings store the launcher and the overlay share. */
@@ -254,9 +288,13 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
 
     /**
      * The wallpaper the bar shows through to, on the home screen; `null` elsewhere, where the
-     * phone's own bar is still drawn below it and the bar covers it in the theme's colour.
+     * phone's own bar is still drawn below it and the bar covers it: in the colour of the app
+     * there, where that is known ([ground]), else in the theme's.
      */
     var backdrop: Backdrop? by state(null)
+
+    /** What the app in front shows where the bar lies, `null` where that is not known. */
+    var ground: BarGround? by state(null)
 
     /** Where the cutout is, or `null`. */
     var cutout: Cutout? by state(null)

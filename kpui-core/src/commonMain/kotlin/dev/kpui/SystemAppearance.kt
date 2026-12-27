@@ -33,8 +33,8 @@ object SystemAppearance {
 
     /**
      * Whether the UI behind the system bars is dark, so their icons should be light, for every
-     * window that did not say so itself with [reportContentBehindBars] (the components'
-     * `surface { }` does). The Android host goes by it where the colours drawn behind a bar do
+     * window that did not say so itself with [reportPageBehindBars] (the components'
+     * `surface { }` does) or [reportContentBehindBars]. The Android host goes by it where the colours drawn behind a bar do
      * not tell; `null` leaves the bars alone there.
      */
     var contentIsDark: Boolean? by globalState(null)
@@ -79,8 +79,8 @@ enum class MotionPreference {
  * [dark], so that the bars get light icons, and its [color], which becomes the background of
  * the window. The Android host looks at what is drawn behind each bar first and goes by [dark]
  * where that does not tell: over a picture, a 3D scene or the wallpaper, and on a colour of
- * middling brightness, such as a blue sky. Call it in the `render` of a window's root; the
- * components' `surface { }` does, from the theme. Each window keeps what it was told, so two
+ * middling brightness, such as a blue sky. Call it in the `render` of a window's root, where the
+ * content knows better than its theme ([reportPageBehindBars]). Each window keeps what it was told, so two
  * activities or windows with different themes leave each other's bars alone, and telling it
  * renders nothing again. Outside a window's frame it does nothing.
  *
@@ -100,6 +100,22 @@ fun reportContentBehindBars(dark: Boolean, darkBehindButtons: Boolean, color: Co
     window.contentIsDark = dark
     window.contentIsDarkBehindButtons = darkBehindButtons
     window.contentColor = color
+    window.contentIsPage = false
+}
+
+/**
+ * Says how a page looks behind the system bars where nothing else is drawn on it: its theme, as
+ * the components' `surface { }` does. Unlike [reportContentBehindBars], which is the last word
+ * wherever the drawn colours do not tell, this is only what to start from there: the Android
+ * host looks at the pixels behind a bar when a picture, a map or a 3D scene comes to lie there,
+ * and gives the bar the signs that can be read on them.
+ */
+fun reportPageBehindBars(dark: Boolean, color: Color) {
+    val window = Kpui.windowDrawingHere() ?: return
+    window.contentIsDark = dark
+    window.contentIsDarkBehindButtons = dark
+    window.contentColor = color
+    window.contentIsPage = true
 }
 
 /** Maps a text size, in logical pixels, to the size it is shaped and drawn at. */
