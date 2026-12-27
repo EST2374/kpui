@@ -439,13 +439,21 @@ class Scene3DScope internal constructor() {
      * drawn before every higher one, whatever the distances; within a layer, back to front.
      * With [castsShadow] it also throws its shadow on the ground, as [Lighting.shadows] says;
      * that costs about as much again as the mesh itself, more with a soft rim ([castShadow]
-     * says how to spare some of it).
+     * says how to spare some of it). The mesh's colours, or its picture's, are multiplied by
+     * [tint]: `Color.White.withAlpha(0.5f)` shows it half faded. The shadow does not fade with it.
      */
-    fun mesh(mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true, layer: Int = 0, castsShadow: Boolean = false) {
+    fun mesh(
+        mesh: Mesh,
+        transform: Transform3D? = null,
+        lit: Boolean = true,
+        layer: Int = 0,
+        castsShadow: Boolean = false,
+        tint: Color = Color.White,
+    ) {
         val model = transform?.m
         val level = levelOf(layer)
-        if (!reuse(mesh, model, lit, level, WHITE)) {
-            if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, WHITE, shadow = false, smooth = smoothEdges)
+        if (tint.argb ushr 24 != 0 && !reuse(mesh, model, lit, level, tint.argb)) {
+            if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, tint.argb, shadow = false, smooth = smoothEdges)
             kept()
         }
         if (castsShadow) castShadow(mesh, transform)
@@ -1558,7 +1566,8 @@ class Scene3DScope internal constructor() {
                 }
                 if (finish != null) {
                     vn[k * 3] = nx; vn[k * 3 + 1] = ny; vn[k * 3 + 2] = nz
-                    vo[k] = if (plain != null) plain[i] else argb
+                    val own = if (plain != null) plain[i] else argb
+                    vo[k] = if (tint == WHITE) own else tinted(own, tint)
                 }
                 val sun = max(0f, nx * sunX + ny * sunY + nz * sunZ)
                 lr = ambientR + lightR * sun
@@ -2360,6 +2369,12 @@ private const val LAMP = 12
 
 // Outside the class: a private function of a companion object is reached through an accessor,
 // a call per use on Android's runtime, and these run once a vertex.
+/** [color] times [tint], channel by channel. */
+private fun tinted(color: Int, tint: Int): Int {
+    fun channel(shift: Int) = (((color ushr shift) and 0xFF) * ((tint ushr shift) and 0xFF) + 127) / 255 shl shift
+    return channel(24) or channel(16) or channel(8) or channel(0)
+}
+
 private fun argb(r: Float, g: Float, b: Float, a: Float): Int =
     (channel(a) shl 24) or (channel(r) shl 16) or (channel(g) shl 8) or channel(b)
 

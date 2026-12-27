@@ -150,6 +150,29 @@ fun avatar(name: String, hue: Float, diameter: Px): Div = div {
 fun ParentElement.avatar(name: String, hue: Float, diameter: Px): Div =
     add(dev.kpui.examples.apps.avatar(name, hue, diameter))
 
+/** The colour of what heads a page: [picture]'s own, none for a grey one, or that of an [avatar] with [hue]. */
+fun headColor(picture: Image?, hue: Float): Color? = if (picture != null) picture.mainColor else hsla(hue, 0.60f, 0.55f)
+
+/**
+ * The light of the one thing that heads a page, in its own [color], on the page behind it
+ * (docs/LOOK.md, "a glow"): strongest behind the thing itself, which is [size] wide and has its
+ * middle [middle] below the top of this element, and gone at about twice that size. It goes first
+ * into the page, which has to be `relative()`, so that it lies under the top bar too. Where the
+ * page scrolls, [scrolled] says how far, and the light goes along. On a page that does not, it
+ * may go into a box around the thing alone: it shines out of it.
+ */
+fun ParentElement.headGlow(color: Color?, size: Float, middle: Float, scrolled: () -> Float = { 0f }) {
+    if (color == null) return
+    // Light on a white page tires sooner than on a dark one.
+    val light = color.withAlpha(if (theme.isDark) 0.20f else 0.16f)
+    val radius = size * 1.2f
+    val blur = size * 0.85f
+    canvas({ absolute(); left(0.px); right(0.px); top(0.px); h((middle + radius + blur).px) }) {
+        val y = middle - scrolled()
+        if (y + radius + blur > 0f) soft(Rect(width / 2f - radius, y - radius, 2f * radius, 2f * radius), light, blur)
+    }
+}
+
 /**
  * A stand-in for album art: a diagonal blend of two hues with the title's initials. The apps
  * ship no images, so every cover is drawn.

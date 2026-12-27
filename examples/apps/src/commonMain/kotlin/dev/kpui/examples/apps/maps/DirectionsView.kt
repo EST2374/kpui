@@ -572,7 +572,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                     if (rest + pull > full - PEEK) drag.stand()
                     letGo(full, rest + pull, velocity)
                 }
-                onClick { if (!drag.wasDrag && directions.collapsed) directions.expand() }
+                onClick { if (directions.collapsed) directions.expand() }
                 div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); mb(2.px); bg(palette.borderStrong) }
                 if (chosen != null) detailsHeader(chosen) else listHeader()
             }
@@ -608,7 +608,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     }
 
     private fun Div.closeButton() {
-        iconTap("routes-close", AppIcons.Close, "Close the directions") { if (!drag.wasDrag) directions.close() }
+        iconTap("routes-close", AppIcons.Close, "Close the directions") { directions.close() }
     }
 
     private fun Div.list(low: Boolean = false) = div {
@@ -747,7 +747,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.detailsHeader(route: Itinerary) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(4.px); px(6.px); pb(6.px); flexNone(); borderB(1.px); borderColor(palette.border)
-        iconTap("route-back", AppIcons.Back, "Back to the routes") { if (!drag.wasDrag) directions.unchoose() }
+        iconTap("route-back", AppIcons.Back, "Back to the routes") { directions.unchoose() }
         div {
             col(); flex1(); minW(0.px)
             text("${directions.clockTime(route.start)} – ${directions.clockTime(route.end)}") { size(16.px); weight(FontWeight.Medium) }
@@ -758,13 +758,13 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val state = model.offline.state
         val kept = directions.isSaved && state != OfflineState.Missing && state != OfflineState.Saving
         iconTap("route-save", if (kept) RouteIcons.Saved else RouteIcons.Save, if (kept) "Saved for offline" else "Save for offline") {
-            if (!drag.wasDrag) directions.save()
+            directions.save()
         }
         // Travelling it: the map follows the phone along the route, a leg at a time.
         button(variant = ButtonVariant.Primary) {
             id("route-start"); flexNone(); pl(10.px); pr(14.px)
             role(Role.Button); label("Start")
-            onClick { if (!drag.wasDrag) directions.startJourney() }
+            onClick { directions.startJourney() }
             icon(RouteIcons.Go) { size(17.px); stroke(2f); color(theme.palette.onAccent) }
             text("Start")
         }

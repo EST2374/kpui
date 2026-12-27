@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One part of a widget that takes taps (renderWidget): as large as the widget, with a padding
+     that leaves the part's place. Taps beside it go through to what is under it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/kpui_widget_place"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:id="@+id/kpui_widget_part"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</FrameLayout>

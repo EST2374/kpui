@@ -1155,7 +1155,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     frame: `animate` moves a style, not a value of the app. *Would help:* `onDrag` with the
     lift's velocity, and a value that glides (`animated(0f)` in an entity, with a fling's
     decay as one of its curves).
-    *Since then:* `onDrag { }` has the lift's velocity. A value that glides is still open.
+    *Since then:* `onDrag { }` has the lift's velocity, and the map is moved by one: no flags,
+    and a finger that trembles on a tap no longer moves it. A value that glides is still open.
 132. **What made W8 easy:** a tile is an `ImageRequest` of twenty lines, and the loader did
     the rest: a few at a time, none twice, cancelled when the map has moved on, kept within
     its memory. Placing everything from one element in the box's middle (`left(50.percent)`,
@@ -1531,10 +1532,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the smoke fade, so there are six and eight copies of their meshes in steps of alpha.
     *Would help:* a `color` or `opacity` on `mesh(...)`; `Scene3DScope` has a tint inside
     already, for `softShadow`.
+    *Done:* `mesh(..., tint = )`; the beam and the smoke are one mesh each and fade evenly.
 182. **A picture cannot lie on a 3D face (isle).** The apps' icons on their tiles are mosaics of
     24 by 24 coloured squares. It became a look of its own, but it was not a choice. *Would
     help:* an `Image` on a plane in `scene3d`, or at least an image in `PaintScope`, which draws
-    text and paths but no pictures.
+    text and paths but no pictures. *Done:* `Mesh.picture` (223).
 183. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
     instead of moving it; on the desktop, with the mouse, all was well. Same cause as launcher 2:
     the map's `onScrollWheel` (the wheel zooms) made `Window.canScroll` count the map as
@@ -1573,7 +1575,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     a drag that may start on a button, which must then not be clicked; `claimPress` does that
     but is internal, and `holdPress` only keeps the press from scrolling. Workaround: a
     `dragged` flag the click handlers look at. *Would help:* a public `claimPress`.
-    *Done:* `Window.claimPress()` is public, and `onDrag { }` claims by itself.
+    *Done:* `Window.claimPress()` is public, and `onDrag { }` claims by itself. The bar, its
+    panel, the player's card, the launcher and Isle use it and have lost their flags.
 189. **`KpuiView` in a service works, but nothing says how (H17).** `setContent` in a window of
     the `WindowManager` needed no activity. Learned by trying: ask for
     `FLAG_HARDWARE_ACCELERATED`, and `requestFocus()` for back. The panel also wrote its empty
@@ -1639,6 +1642,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     button in the header checks `wasDrag` first. *Would help:* `claimPress()` public, or a
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
+    *Since then:* `SheetDrag` is one `onDrag(DragAxis.Vertical)`, and no button asks whether it
+    was a tap. The sheet with a peek height is still open.
 197. **A canvas cannot turn anything, and cannot keep a picture (W8).** The vector map needs
     street names along their streets, strokes with round ends and dashes, and some thousands
     of outlines a tile that must not be sent to the scene again in every frame of a drag.
@@ -1893,7 +1898,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     two thirds of the island's triangles were icons. Workaround: squares of one colour are
     joined both ways, and a tile that turns its back leaves its icon out, which takes two
     thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
-    draw triangles from a bitmap).
+    draw triangles from a bitmap). *Done:* `Mesh.picture(image, width, height)`. The icons are
+    as sharp as on any home screen now and 18 triangles each; before Android 10, which draws no
+    pictures on triangles, they stay mosaics.
 224. **No way to open a scroll on one of its rows (settings, SE3).** The ringtone list has a
     hundred sounds on a Pixel and should open on the one set, as Android's does.
     `Window.scrollIntoView` takes an `ElementId`, which a view does not have for a row it
@@ -2057,7 +2064,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     heights and margins of the kpui view repeated in four XML files; when one side changes the
     other must follow, and only a finger notices. *Would help:* the picture together with the
     places of its elements (`renderWidget(...)`: the bitmap, and for each element with an `id`, a
-    label and an `onClick` its box), from which a host makes the transparent views itself.
+    label and an `onClick` its box), from which a host makes the transparent views itself. *Done:*
+    `renderWidget` in `dev.kpui.android`, which the calendar's, the steps' and the weather's widgets
+    use; their layout files are gone but for the weather's two clocks.
 241. **A notification's button reaches only a process that already listens (calendar).** Android
     starts the app for the press of "Done" on a task's reminder, without any activity.
     `Kpui.notifications.respond` keeps a response until somebody asks for its channel, which is right

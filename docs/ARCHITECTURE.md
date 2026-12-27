@@ -1570,6 +1570,10 @@ between bands: a decal in a higher layer stays over the wall it lies on, as in t
 `Scene.triangles` keeps them as a third array (`depths`); renderers without a depth buffer
 never look at them. The shadows cast lie flat in their layer and get none.
 
+`mesh(m, t, tint = c)` multiplies the mesh's colours by `c` where its vertices are lit, so a thing
+that fades is one mesh. The tint is part of what tells whether a call can be copied from the last
+frame: a mesh that fades is worked out again, its shadow is not.
+
 A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
 `Lighting.shadows`) goes through the same steps a second time, but each of its points first
 slides along the sunlight onto the ground plane, and the result is coloured with the shadows'
@@ -1667,7 +1671,7 @@ own, since the common tests also run where nothing decodes.
 
 For a sheet of colour fields that is all there is to see. The reader compares the picture with
 what the corners say at the middle of every triangle and its sides (`finer`), and where they
-differ the mesh carries the picture as well (`Mesh.picture`, internal: a `TrianglePicture`, each
+differ the mesh carries the picture as well (its `picture`, internal: a `TrianglePicture`, each
 vertex's place in it and its colour without it). `scene3d` then works out a second colour per
 vertex, the light without the picture's colour, and hands the scene both, with the picture and
 the places per triangle (`Scene.triangles` with `TrianglePictures`). Skia and Android draw runs of
@@ -1681,6 +1685,10 @@ triangles at a side cut it at the same vertex, so that no gap opens), except whe
 morph targets hold the mesh. Light above white cannot brighten a picture, since a vertex colour
 ends at 1. And fog tints a picture with its colour rather than covering it. What the material makes of
 the picture's alpha (nothing, a cutoff, blending) is settled in the pixels once.
+
+`Mesh.picture(image, width, height)` puts any image on a rectangle the same way, cut into 4 by 4
+squares for the perspective's sake. Nothing reads the image's pixels there, so where no picture
+can be drawn on triangles (Android before 10) it is one colour, which the caller names.
 
 ### Finishes: light at each pixel (roadmap K17)
 

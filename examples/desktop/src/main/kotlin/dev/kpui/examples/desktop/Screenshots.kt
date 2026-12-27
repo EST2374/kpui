@@ -22,6 +22,8 @@ import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.DrawerOrder
 import dev.kpui.examples.apps.launcher.GuideStep
+import dev.kpui.examples.apps.launcher.CommandEvent
+import dev.kpui.examples.apps.launcher.CommandRunner
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -38,6 +40,10 @@ import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactSource
+import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.SampleContacts
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
@@ -51,6 +57,7 @@ import dev.kpui.examples.apps.toolbox.AppIconLayer
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.toolbox.appIcon
 import dev.kpui.examples.gallery.GalleryView
+import kotlinx.coroutines.flow.flowOf
 import java.awt.Rectangle
 import java.awt.RenderingHints
 import java.awt.TexturePaint
@@ -163,6 +170,12 @@ private class RightToLeft(private val inner: View) : View() {
     }
 }
 
+/** What `df -h` says on a phone. */
+private fun sampleOutput() = flowOf(
+    CommandEvent.Output("Filesystem       Size  Used Avail Use%\ntmpfs            3.6G  2.1M  3.6G   1%\n/dev/block/dm-9  1.1G  1.1G     0 100%\n/dev/fuse        226G   97G  129G  43%\n"),
+    CommandEvent.Ended(0),
+)
+
 /**
  * The launcher on a phone: its home screen, the drawer, a search, an app's menu after a long
  * press, the edit mode, an app being dragged and folders. Its clock is fixed, so the shots do not change
@@ -176,9 +189,12 @@ private fun launcherShots(shot: Shot) {
         height: Int = 800,
         catalog: SampleCatalog = SampleCatalog(),
         guide: Boolean = false,
+        runner: CommandRunner? = null,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
-        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide)
+        val model = LauncherModel(
+            catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide, commandRunner = runner,
+        )
         shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
@@ -190,12 +206,32 @@ private fun launcherShots(shot: Shot) {
         model.openDrawer()
         window.advance(600)
     }
+    // The apps of a work profile, in a tab of their own.
+    launcher("launcher-drawer-work", catalog = SampleCatalog().apply { workLabels = listOf("Mail", "Calendar", "Contacts", "Files", "Notes", "Browser") }) { window, model ->
+        model.openDrawer()
+        model.showWork(true)
+        window.advance(600)
+    }
     launcher("launcher-search") { window, model ->
         model.openDrawer()
         window.advance(600)
         window.renderPng()
         window.clickText("Search apps")
         window.window.textInput("ca")
+    }
+    // A command in the search, with what it wrote and two that were kept, and what the phone is like.
+    val kept = "kpui-launcher 3\ndock\nset commands on\ncmd uptime\ncmd ping%20-c%203%20kpui.dev\n"
+    for ((name, typed) in listOf("launcher-commands" to "> df -h", "launcher-commands-kept" to ">", "launcher-device-values" to "wifi")) {
+        launcher(name, layout = kept, runner = { sampleOutput() }) { window, model ->
+            model.openDrawer()
+            window.advance(600)
+            window.renderPng()
+            window.clickText("Search apps")
+            window.window.textInput(typed)
+            window.renderPng()
+            if (typed != "wifi") window.window.keyDown("enter")
+            window.advance(200)
+        }
     }
     launcher("launcher-menu") { window, model ->
         model.openDrawer()
@@ -304,6 +340,8 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
         window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 300f)
+        window.renderPng()
         window.window.click("search-engine")
         window.advance(600)
     }
@@ -314,6 +352,19 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         window.window.scroll(195f, 500f, 0f, 2000f)
         window.advance(100)
+    }
+    // The apps that the drawer leaves out, two of them picked.
+    launcher("launcher-hidden-apps") { window, model ->
+        model.setHidden("sample.browser", true)
+        model.setHidden("sample.files", true)
+        model.openHiddenApps()
+        window.advance(600)
+    }
+    // The page of one app, from its menu, with another name for it.
+    launcher("launcher-name-and-icon") { window, model ->
+        model.renameApp("sample.maps", "Atlas")
+        model.openAppLook(model.apps.first { it.id == "sample.maps" })
+        window.advance(600)
     }
     // On its side the cards keep to the middle, and scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
@@ -386,6 +437,22 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-widget-narrow", layout = narrow) { window, _ ->
         window.advance(600)
     }
+    // The same widget pulled by its handle a row further down, over an app, which makes room.
+    launcher("launcher-widget-resize", layout = narrow.replace(" sample.camera sample.music", " - sample.music").replace(" sample.terminal", " -")) { window, model ->
+        model.startEditing()
+        window.advance(600)
+        window.renderPng()
+        val handle = window.window.boundsOf("resize-bottom-sample-SmallWeather-1")
+        val row = window.window.boundsOf("widget-sample-SmallWeather-1").height / 2
+        val x = handle.x + handle.width / 2
+        val y = handle.y + handle.height / 2
+        window.window.mouseDown(x, y, touch = true)
+        window.window.mouseMove(x, y + 20f)
+        window.renderPng()
+        window.window.mouseMove(x, y + row)
+        window.renderPng()
+        window.advance(400)
+    }
     launcher("launcher-widget-narrow-edit", layout = narrow) { window, model ->
         model.startEditing()
         window.advance(600)
@@ -431,8 +498,9 @@ private fun launcherShots(shot: Shot) {
         window.window.touchMove(0, x + 20f, y + 20f, window.timeNanos / 1_000_000)
         window.renderPng()
         val first = window.window.boundsOf("drawer-cell-0-sample.browser")
-        window.window.touchMove(0, first.x + first.width / 2 + 10f, first.y + first.height / 2 + 10f, window.timeNanos / 1_000_000)
+        window.window.touchMove(0, first.x + 6f, first.y + first.height / 2, window.timeNanos / 1_000_000)
         window.renderPng()
+        window.advance(350)
     }
     launcher("launcher-folder-onto") { window, _ ->
         liftMaps(window)
@@ -454,6 +522,16 @@ private fun launcherShots(shot: Shot) {
     val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page - - - - - - - - sample.mail folder:1\n" +
         "folder folder:1 n:Kpui%20Suite " + many.joinToString(" ") + "\n"
+    // Folders in the drawer, in the user's order.
+    val drawerFolders = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser sample.camera sample.music\n" +
+        "set drawer-order custom\ndrawer sample.mail drawer-folder:1 sample.maps drawer-folder:2\n" +
+        "drawer-folder drawer-folder:1 n:Day%20to%20day sample.calendar sample.weather sample.clock\n" +
+        "drawer-folder drawer-folder:2 n:Tools sample.calculator sample.terminal sample.files sample.recorder sample.translate\n"
+    launcher("launcher-drawer-folders", layout = drawerFolders) { window, model ->
+        model.badges = mapOf("sample.calendar" to 2, "sample.weather" to 1)
+        model.openDrawer()
+        window.advance(600)
+    }
     launcher("launcher-folder-many", layout = withManyApps) { window, model ->
         model.openFolder("folder:1")
         window.renderPng()
@@ -702,11 +780,11 @@ private fun appShots(shot: Shot) {
     phone("phone-contacts", ThemeMode.Light, PermissionState.Granted)
     phone("phone-contacts-dark", ThemeMode.Dark, PermissionState.Granted)
     // A contact's page (T7): numbers, buttons and the calls with them.
-    fun contactPage(name: String, mode: ThemeMode, id: Long) {
+    fun contactPage(name: String, mode: ThemeMode, id: Long, people: ContactSource = SampleContacts()) {
         val model = PhoneModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }).apply { tab = PhoneTab.Contacts }
+        }, people).apply { tab = PhoneTab.Contacts }
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -717,6 +795,17 @@ private fun appShots(shot: Shot) {
     }
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
+    // One with a photo: the light behind it is the photo's own colour.
+    val portrait = org.jetbrains.skia.Surface.makeRasterN32Premul(256, 256).run {
+        fun paint(argb: Long) = org.jetbrains.skia.Paint().apply { color = argb.toInt() }
+        canvas.clear(0xFF2F8F83.toInt())
+        canvas.drawCircle(128f, 104f, 52f, paint(0xFFE2B08F))
+        canvas.drawCircle(128f, 262f, 96f, paint(0xFF3B4252))
+        Image(256, 256, makeImageSnapshot())
+    }
+    val withPhoto = SampleContacts(listOf(Contact(1, "Mira Holm", listOf(PhoneNumber("0170 5550123", "Mobile")), photo = portrait)))
+    contactPage("phone-contact-photo", ThemeMode.Light, 1, withPhoto)
+    contactPage("phone-contact-photo-dark", ThemeMode.Dark, 1, withPhoto)
     // kpui's own contact editor (T7): a contact with two numbers, a new one being typed with an
     // e-mail address, and the question before a contact is deleted.
     fun contactEditor(name: String, mode: ThemeMode, id: Long?, deleting: Boolean = false) {

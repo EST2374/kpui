@@ -173,14 +173,14 @@ internal fun Div.savedOnMap(model: MapsModel, camera: MapCamera, width: Float, h
 // How wide the plate of a saved place's sign is.
 private const val PLATE = 28f
 
-/** The star on the card of [place], which saves it or says that it is saved; the card is dragged by [drag]. */
-internal fun Div.placeStar(model: MapsModel, place: MapPlace, drag: SheetDrag) = div {
+/** The star on the card of [place], which saves it or says that it is saved. */
+internal fun Div.placeStar(model: MapsModel, place: MapPlace) = div {
     val palette = theme.palette
     val saved = model.savedPlaces.of(place)
     id("place-star"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
     role(Role.Button); label(if (saved != null) "Saved as ${saved.title}, change" else "Save this place")
     active { bg(palette.surfacePressed) }
-    onClick { if (!drag.wasDrag) model.savedPlaces.edit(place) }
+    onClick { model.savedPlaces.edit(place) }
     icon(saved?.tag?.icon ?: AppIcons.Star) { size(20.px); stroke(1.9f); color(if (saved != null) palette.accent else palette.textMuted) }
 }
 

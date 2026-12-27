@@ -17,6 +17,8 @@ import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
+import dev.kpui.examples.apps.headColor
+import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageHeight
@@ -82,6 +84,7 @@ class PhoneView(
 
     // The contact list, moved by the letter bar beside it.
     private val contactScroll = ListHandle()
+    private val contactPageScroll = ListHandle()
 
     /** The letter under the finger on the letter bar while it is held, shown large beside it. */
     private var heldLetter: Char? by state(null)
@@ -408,6 +411,7 @@ class PhoneView(
             onMouseDown { pick(it) }
             onMouseMove { if (it.isDragging) pick(it) else it.propagate() }
             onMouseUp { heldLetter = null }
+            onPressCancel { heldLetter = null }
             for (letter in letters) {
                 text(letter.toString()) {
                     h(slotHeight.px); size(11.px); weight(FontWeight.Medium)
@@ -489,8 +493,11 @@ class PhoneView(
         val palette = theme.palette
         val first = contact.numbers.firstOrNull()
         div {
-            col(); flex1(); minH(0.px)
+            col(); flex1(); minH(0.px); relative()
             onBack { model.closeContact() }
+            headGlow(headColor(contact.photo, contact.hue), size = 112f, middle = 60f + 8f + 56f) {
+                if (contactPageScroll.firstVisibleIndex == 0) contactPageScroll.firstVisibleOffset else Float.POSITIVE_INFINITY
+            }
             div {
                 row(); itemsCenter(); h(60.px); px(8.px); flexNone()
                 if (!listBeside()) roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() }
@@ -507,7 +514,7 @@ class PhoneView(
             if (calls.isNotEmpty()) rows += "calls"
             rows.addAll(calls)
             list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else if (r is Birthday) "birthday" else r.toString() } },
-                estimatedHeight = 64.px, block = { id("contact-page"); flex1() }) { index ->
+                estimatedHeight = 64.px, handle = contactPageScroll, block = { id("contact-page"); flex1() }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> div {
                         col(); itemsCenter(); gap(10.px); pt(8.px); pb(20.px)

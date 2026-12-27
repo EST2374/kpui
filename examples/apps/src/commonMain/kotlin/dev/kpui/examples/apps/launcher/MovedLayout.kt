@@ -33,7 +33,16 @@ fun movedLayout(text: String?, installed: (String) -> Boolean): MovedLayout? {
         folders = layout.folders.map { folder -> folder.copy(apps = folder.apps.filterNot(::isPin).map(::name)) },
         launches = layout.launches.filterKeys { !isPin(it) }.mapKeys { name(it.key) },
         drawer = layout.drawer.map(::name),
+        drawerFolders = layout.drawerFolders.map { folder -> folder.copy(apps = folder.apps.map(::name)) },
+        settings = layout.settings.mapValues { (key, value) ->
+            if (key == LauncherSettings.HIDDEN_APPS) value.split(',').joinToString(",", transform = ::name) else value
+        },
+        // A picture of the user's own stays with the launcher that kept it.
+        looks = layout.looks.mapKeys { name(it.key) }
+            .mapValues { (_, look) -> if (look.icon?.pack == null) look.copy(icon = null) else look }
+            .filterValues { it != AppLook() },
         kids = layout.kids.copy(apps = layout.kids.apps.map(::name)),
+        choices = layout.choices.mapValues { name(it.value) },
     )
     val widgets = layout.widgets.orEmpty().keys.count { it != LauncherModel.CLOCK }
     val places = layout.dock + layout.pages.orEmpty().flatten().filterNotNull() + layout.folders.flatMap { it.apps }

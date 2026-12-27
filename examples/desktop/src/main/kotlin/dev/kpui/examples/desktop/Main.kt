@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.ShellRunner
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.FolderNoteStore
@@ -326,7 +327,11 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "launcher" -> run {
             // Made-up apps: the desktop has none a phone launcher could show.
-            val model = LauncherModel(SampleCatalog(suite = true), systemClock, store = PreferencesStore, guideNewUsers = true)
+            val model = LauncherModel(
+                SampleCatalog(suite = true), systemClock, store = PreferencesStore, guideNewUsers = true,
+                // Windows has no such shell, and so no commands.
+                commandRunner = if (File("/bin/sh").canExecute()) ShellRunner("/bin/sh", File(System.getProperty("user.home"))) else null,
+            )
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
         }
         "isle" -> run {

@@ -1057,6 +1057,7 @@ public final class dev/kpui/Icon : dev/kpui/Element, dev/kpui/Styled {
 public final class dev/kpui/Image {
 	public fun <init> (IILjava/lang/Object;)V
 	public final fun getHeight ()I
+	public final fun getMainColor-pBnECoE ()Ldev/kpui/Color;
 	public final fun getPlatformImage ()Ljava/lang/Object;
 	public final fun getWidth ()I
 }
@@ -1496,6 +1497,8 @@ public final class dev/kpui/Mesh$Companion {
 	public static synthetic fun extrude-CBkLLDk$default (Ldev/kpui/Mesh$Companion;Ldev/kpui/Path;FIFILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun lathe-e8HseIU (Ljava/util/List;IIZ)Ldev/kpui/Mesh;
 	public static synthetic fun lathe-e8HseIU$default (Ldev/kpui/Mesh$Companion;Ljava/util/List;IIZILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun picture-fMo4Jxs (Ldev/kpui/Image;FFII)Ldev/kpui/Mesh;
+	public static synthetic fun picture-fMo4Jxs$default (Ldev/kpui/Mesh$Companion;Ldev/kpui/Image;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun plane-CBkLLDk (FFII)Ldev/kpui/Mesh;
 	public static synthetic fun plane-CBkLLDk$default (Ldev/kpui/Mesh$Companion;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun roundedBox-CEF0BCc (FFFFII)Ldev/kpui/Mesh;
@@ -2395,8 +2398,8 @@ public final class dev/kpui/Scene3DScope {
 	public final fun getWidth ()F
 	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
 	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
-	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZ)V
-	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
+	public final fun mesh-fHICWn0 (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZI)V
+	public static synthetic fun mesh-fHICWn0$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZIILjava/lang/Object;)V
 	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
 	public final fun setMendOverlaps (Z)V
 	public final fun setSmoothEdges (Z)V
@@ -3277,6 +3280,8 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun isMultiLine ()Z
 	public final fun isPassword ()Z
 	public final fun isReadOnly ()Z
+	public final fun literal (Z)Ldev/kpui/TextInput;
+	public static synthetic fun literal$default (Ldev/kpui/TextInput;ZILjava/lang/Object;)Ldev/kpui/TextInput;
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun minLines (I)Ldev/kpui/TextInput;
 	public final fun onEnter (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
@@ -3313,6 +3318,7 @@ public final class dev/kpui/TextInputKt {
 public final class dev/kpui/TextKind : java/lang/Enum {
 	public static final field Code Ldev/kpui/TextKind;
 	public static final field Line Ldev/kpui/TextKind;
+	public static final field Literal Ldev/kpui/TextKind;
 	public static final field Password Ldev/kpui/TextKind;
 	public static final field Prose Ldev/kpui/TextKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
@@ -4068,5 +4074,11 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 public final class dev/kpui/android/KpuiViewKt {
 	public static final fun drawBehindSystemBars (Landroid/app/Activity;)V
 	public static final fun setKpuiContent (Landroid/app/Activity;Lkotlin/jvm/functions/Function0;)Ldev/kpui/android/KpuiView;
+}
+
+public final class dev/kpui/android/KpuiWidgetKt {
+	public static final fun renderWidget (Landroid/content/Context;Ldev/kpui/Size;Landroid/app/PendingIntent;Lkotlin/jvm/functions/Function1;ZLandroid/widget/RemoteViews;Lkotlin/jvm/functions/Function1;)Landroid/widget/RemoteViews;
+	public static synthetic fun renderWidget$default (Landroid/content/Context;Ldev/kpui/Size;Landroid/app/PendingIntent;Lkotlin/jvm/functions/Function1;ZLandroid/widget/RemoteViews;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Landroid/widget/RemoteViews;
+	public static final fun widgetSize (Landroid/os/Bundle;Ldev/kpui/Size;)Ldev/kpui/Size;
 }
 

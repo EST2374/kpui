@@ -169,7 +169,7 @@ class Mesh {
     internal var indices = IntArray(3 * 16)
 
     /**
-     * A picture on the mesh, as a model's file brings one ([Model3D]), or none: [places] says
+     * A picture on the mesh, from [Mesh.picture] or a model's file ([Model3D]), or none: [places] says
      * where in it each vertex lies (two floats) and [plain] the vertex's colour apart from it;
      * [colors] then has the picture's own colour there in it, for renderers that draw no
      * pictures on triangles. Vertices added one by one know no place in it and end it.
@@ -653,6 +653,41 @@ class Mesh {
                     }
                 }
             }
+            return mesh
+        }
+
+        /**
+         * [image] on a rectangle [width] wide (x) and [height] tall (y), centred on the origin and
+         * facing the viewer (+z): a sign on a wall, an app's icon on a tile, a photo in its frame.
+         * It is stretched to fill it and takes the scene's light. What is clear in it shows what
+         * lies behind, so draw it after that, on a higher `layer` where the two nearly touch.
+         *
+         * The rectangle is cut into [segments] by [segments] squares, however fine the image: a
+         * triangle carries its part of it evenly, without the perspective, so one that comes
+         * close to the camera at a slant needs them to look straight. A small one does with fewer.
+         *
+         * Before Android 10 no picture can be drawn on triangles: they show [color] there. The
+         * other renderers never do.
+         */
+        fun picture(image: Image, width: Float, height: Float, segments: Int = 4, color: Color = Color.White): Mesh {
+            require(segments >= 1) { "A picture needs at least one segment" }
+            val mesh = Mesh()
+            val across = segments + 1
+            val places = FloatArray(across * across * 2)
+            for (row in 0..segments) for (column in 0..segments) {
+                val u = column.toFloat() / segments
+                val v = row.toFloat() / segments
+                val at = mesh.vertex(width * (u - 0.5f), height * (0.5f - v), 0f, 0f, 0f, 1f, color)
+                places[at * 2] = u
+                places[at * 2 + 1] = v
+            }
+            // Row by row from the top, anticlockwise seen from the front.
+            for (row in 0 until segments) for (column in 0 until segments) {
+                val a = row * across + column
+                val b = a + across
+                mesh.triangle(a, b, b + 1).triangle(a, b + 1, a + 1)
+            }
+            mesh.paint(TrianglePicture(image, PictureRepeat.Clamp, PictureRepeat.Clamp), places, IntArray(across * across) { Color.White.argb })
             return mesh
         }
 

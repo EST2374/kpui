@@ -530,6 +530,44 @@ class ContactsTest {
     }
 
     @Test
+    fun aContactsPageTakesTheColourOfWhatHeadsIt() {
+        fun photo(color: Int): Image {
+            val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(96, 96)
+            surface.canvas.clear(color)
+            return Image(96, 96, surface.makeImageSnapshot())
+        }
+        val numbers = List(9) { PhoneNumber("0650 123456$it", "Mobile") }
+        val source = SampleContacts(
+            listOf(
+                Contact(1, "Anna Sky", numbers, photo = photo(0xFF2060D0.toInt())),
+                Contact(2, "Bert Grey", numbers, photo = photo(0xFF808080.toInt())),
+                Contact(3, "Cora Plain", numbers),
+            ),
+        )
+        val (window, model) = openPhone(source)
+
+        /** The page beside the portrait on the left, clear of any text. */
+        fun beside(id: Long, before: () -> Unit = {}): Color {
+            model.open(model.contacts.contacts.first { it.id == id })
+            window.advance(0)
+            before()
+            val picture = org.jetbrains.skia.Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(window.renderPng()))
+            val scale = picture.width / 390
+            return Color(picture.getColor(115 * scale, 124 * scale))
+        }
+        fun strength(color: Color) = maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue)
+
+        val plain = beside(2)
+        val blue = beside(1)
+        assertTrue(blue.blue - blue.red > 15, "the photo's blue: $blue")
+        assertTrue(strength(plain) < 10, "a grey photo gives none: $plain")
+        assertTrue(strength(beside(3)) > 15, "the colour of the initials")
+        // The light goes with the portrait when the page scrolls.
+        val scrolled = beside(1) { window.window.scroll(200f, 500f, 0f, 400f); window.advance(16) }
+        assertTrue(strength(scrolled) < 10, "$scrolled")
+    }
+
+    @Test
     fun deletingAContactAsksFirst() {
         val source = SampleContacts()
         val (window, model) = openPhone(source)

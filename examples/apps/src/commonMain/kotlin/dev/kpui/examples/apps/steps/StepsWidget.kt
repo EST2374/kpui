@@ -34,7 +34,7 @@ data class StepsWidgetContent(
     val goalSteps: Int,
     val hint: String? = null,
 ) {
-    /** The whole of it for a screen reader, which hears nothing of a picture. */
+    /** The whole of it for a screen reader, as a sentence. */
     val spoken: String get() = hint ?: "$steps steps today, $left, $distance"
 
     companion object {
@@ -75,6 +75,7 @@ class StepsWidget(private val says: StepsWidgetContent, private val width: Float
     override fun render(): Element = themed(look) {
         val palette = theme.palette
         sizeFull(); drop(palette.surface, 24f); overflowHidden(); textColor(palette.text)
+        role(Role.Image); label(says.spoken)
         when {
             says.hint != null -> {
                 row(); center(); gap(10.px); px(14.px)

@@ -32,9 +32,6 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
     private var room = 0f
 
     private var down = false
-    private var dragging = false
-    private var from = Point(0f, 0f)
-    private var at = Point(0f, 0f)
     private var pressed = -1
     private var pinched = 1f
 
@@ -317,38 +314,40 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
         onMouseDown { event ->
             if (event.button != MouseButton.Left) { event.propagate(); return@onMouseDown }
             down = true
-            dragging = false
-            from = event.localPosition
-            at = from
-            if (!model.wholeSky) pressed = starAt(at)
+            if (!model.wholeSky) pressed = starAt(event.localPosition)
             notify()
         }
-        onMouseMove { event ->
-            if (!down || !event.isDragging) return@onMouseMove
-            val p = event.localPosition
-            if (!dragging && abs(p.x - from.x) < SLOP && abs(p.y - from.y) < SLOP) return@onMouseMove
-            if (!dragging && !model.wholeSky && !searching) field.hold()
-            dragging = true
-            pressed = -1
-            // What a search gathered stays where it is.
-            if (!model.wholeSky && !searching) field.drag(p.x - at.x, p.y - at.y)
-            at = p
-            notify()
+        onDrag { drag ->
+            // Not after a long press, which opened a menu.
+            if (!down) return@onDrag
+            when (drag.phase) {
+                GesturePhase.Start -> {
+                    pressed = -1
+                    if (!model.wholeSky && !searching) field.hold()
+                    notify()
+                }
+                // What a search gathered stays where it is.
+                GesturePhase.Move -> if (!model.wholeSky && !searching) {
+                    field.drag(drag.deltaX, drag.deltaY)
+                    notify()
+                }
+                GesturePhase.End -> {
+                    finish()
+                    if (model.wholeSky || searching) return@onDrag
+                    val out = field.pulledOut && !drag.cancelled
+                    go(field.release(drag.velocityX, drag.velocityY))
+                    if (out) model.goHome()
+                }
+            }
         }
         onMouseUp { event ->
             if (!down) return@onMouseUp
-            val dragged = dragging
             finish()
-            if (dragged) {
-                if (model.wholeSky || searching) return@onMouseUp
-                val out = field.pulledOut
-                go(field.release(event.velocityX, event.velocityY))
-                if (out) model.goHome()
-            } else if (event.button == MouseButton.Left) tap(event.localPosition)
+            if (event.button == MouseButton.Left) tap(event.localPosition)
         }
         onPressCancel { if (down) { finish(); go(field.release(0f, 0f)) } }
         onLongPress { event ->
-            if (dragging || model.wholeSky) return@onLongPress
+            if (model.wholeSky) return@onLongPress
             val star = field.stars.getOrNull(starAt(event.localPosition)) ?: return@onLongPress
             finish()
             performHaptic(Haptic.LongPress)
@@ -368,7 +367,6 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
 
     private fun finish() {
         down = false
-        dragging = false
         pressed = -1
         notify()
     }
@@ -407,7 +405,6 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
     }
 
     private companion object {
-        const val SLOP = 8f
         const val ICON = 48f
         const val NAME = 74f
 
