@@ -1275,6 +1275,7 @@ class LauncherView(
         row(); justifyCenter(); itemsCenter(); flexNone()
         for (i in 0 until count) div {
             id("$key-$i")
+            label("Page ${i + 1} of $count"); selected(i == current)
             p(6.px); cursorPointer()
             control()
             onClick { if (!takeSwallowedClick()) show(i) }

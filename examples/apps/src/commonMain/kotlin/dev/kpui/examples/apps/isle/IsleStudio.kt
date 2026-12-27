@@ -60,7 +60,7 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
                 text(IsleModel.clockText(model.minute)) { size(44.px); weight(FontWeight.Light); lineHeight(1.2f) }
             }
             spacer()
-            progressCircle(model.minute / 1440f, 36.px, 4.px)
+            progressCircle(model.minute / 1440f, 36.px, 4.px) { label("How much of the day is over") }
             button(if (model.playing) "Stop" else "Play a day", if (model.playing) ButtonVariant.Default else ButtonVariant.Primary) {
                 id("play-day"); h(44.px); drop(16f); onClick { model.playDay() }
             }

@@ -75,6 +75,10 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
                         id("tone-$key"); flex1(); h(60.px); row(); center(); roundedFull(); cursorPointer()
                         active { bg(Color.White.withAlpha(0.15f)) }
                         onMouseDown { model.tone(key) }
+                        // It acts as the finger goes down, so a screen reader is told that it is a button.
+                        role(Role.Button)
+                        label(when (key) { '*' -> "Star"; '#' -> "Hash"; else -> key.toString() })
+                        onAccessibilityAction(AccessibilityAction.Default) { model.tone(key) }
                         text(key.toString()) { size(28.px); color(Color.White) }
                     }
                 }
@@ -120,6 +124,7 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
             active { opacity(0.8f) }
             icon(path) { size(34.px); color(Color.White) }
         }
-        if (label != null) text(label) { size(13.px); color(muted) }
+        // The red button has no word under it: everybody knows it, a screen reader has to be told.
+        if (label != null) text(label) { size(13.px); color(muted) } else label("End the call")
     }
 }
