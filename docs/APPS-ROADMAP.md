@@ -2160,6 +2160,24 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Back closes the search** (2026-12-23). The reader is the first screen of its `navHost`,
   which asks for back only while another lies below: with the search open, back closed the
   document. The search's bar takes back itself now, and `PdfTest` presses the window's back.
+- **Real documents in the browser** (2026-12-26). A browser gives a page no way to draw a PDF,
+  so the page of `examples/isle-web` brings PDF.js, Mozilla's library that is Firefox's own
+  reader (Apache License 2.0; `gradle/pdfjs.gradle.kts` fetches its release from the npm
+  registry by checksum, and it lies in `pdfjs/` beside the page, 4.7 MB, of which a visitor
+  loads 1.9 MB when the first document is opened and nothing before). `WebPdf.kt` is the
+  reader's `PdfDocument` on it and `kpui-pdf.mjs` its few lines of JavaScript: pages and tiles
+  drawn at the size they show at, the search (capitals and line ends do not count, a word in
+  several pieces is found, a box on each line), links to pages and addresses, passwords. The
+  reader's page (`?app=pdf`) still starts with the made-up handbook; "Open a PDF" asks for a
+  file, and one dropped onto the reader opens (`PdfModel.openFile`). In the files app a PDF of
+  the user's folder opens in the reader, which lies over the files until one goes back, in
+  place of a tab of the browser. The service worker keeps the library, so documents open
+  without a network. `WebPdfTest` reads a document `make_documents.py` writes (sizes, pixels,
+  search boxes on ink, links, password, damaged files, a drop, the files app) in Chromium and
+  Firefox. Left: without a network, text that needs one of Adobe's character maps (East Asian
+  text of older documents) is missing, since the 169 maps are not kept; forms, outlines and
+  copying text; and a page cannot be zoomed with a mouse, since `zoomPan` knows two fingers
+  and a double tap only.
 
 ### W8 · Maps (maybe)
 

@@ -319,3 +319,6 @@ The example keyboard's word lists (`examples/keyboard-android/src/main/assets/ke
 made from the Android Open Source Project's LatinIME dictionaries, also under the Apache License
 2.0, and its list of emoji from emojibase-data (MIT License) with the names of Unicode CLDR
 (Unicode License v3); their `NOTICE.txt` says where they come from and how they were changed.
+The page of the example apps (`examples/isle-web`) serves [PDF.js](https://mozilla.github.io/pdf.js/)
+(Apache License 2.0) unchanged, for its PDF reader, with the licence files of the library and
+of the fonts, character maps and decoders it brings beside it.

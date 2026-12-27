@@ -10,18 +10,28 @@ import dev.kpui.examples.apps.files.FilesModel
 import dev.kpui.examples.apps.files.FilesPlatform
 import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
+import dev.kpui.examples.apps.pdf.PdfModel
+import dev.kpui.examples.apps.pdf.PdfSource
+import dev.kpui.examples.apps.pdf.PdfView
 import kotlinx.coroutines.await
 import java.io.File
 import kotlin.js.Promise
 
 /**
  * The files app in a page: on the made-up storage of a phone at first, and on a folder of the
- * user's own once one is opened from its start ([OwnFolders]).
+ * user's own once one is opened from its start ([OwnFolders]). A PDF of such a folder opens in the
+ * PDF reader, which lies over the files until one goes back: a phone starts the reader's app for
+ * it. [pdfs] reads the documents; without it they show in a tab of the browser, as other files do.
  */
-internal class FilesPage(private val folders: DiskFolders = diskFolders()) : View() {
+internal class FilesPage(private val folders: DiskFolders = diskFolders(), private val pdfs: WebPdfs? = null) : View() {
     private val own = OwnFolders("files", folders) { show(it) }
 
     private var shown: FilesView by state(madeUp())
+
+    // The files, and over them the reader with a document of theirs.
+    private val nav = Nav<Any>(Shown.Files)
+
+    private enum class Shown { Files }
 
     /** The app's model on the files that show now. */
     val model: FilesModel get() = shown.model
@@ -32,7 +42,27 @@ internal class FilesPage(private val folders: DiskFolders = diskFolders()) : Vie
         own.openLast()
     }
 
-    override fun render(): Element = div { sizeFull(); child(shown) }
+    override fun render(): Element = div {
+        sizeFull(); col()
+        navHost(nav, back = ::back) { screen ->
+            child(if (screen is PdfView) screen else shown)
+        }
+    }
+
+    /** Shows the document of [source] in the reader, over the files. */
+    private fun read(source: PdfSource) {
+        val model = PdfModel(source, Kpui.settings("pdf"), openAddress = ::openAddress)
+        nav.push(PdfView(model, onClose = ::back))
+        model.start()
+    }
+
+    /** Back from the reader to the files; false where the files show already. */
+    private fun back(): Boolean {
+        val reader = nav.top as? PdfView ?: return false
+        nav.pop()
+        reader.model.release()
+        return true
+    }
 
     private fun madeUp(): FilesView {
         val root = File("/storage")
@@ -63,6 +93,10 @@ internal class FilesPage(private val folders: DiskFolders = diskFolders()) : Vie
             get() = listOf(own.picking("Open another folder"), OpenPlace(MADE_UP, "Made up, to look around") { change(madeUp()) })
 
         override fun open(item: FileItem): Boolean {
+            if (pdfs != null && item.name.endsWith(".pdf", ignoreCase = true)) {
+                read(pdfs.source(item.name) { bytesOf(source.file(item.path)).await() })
+                return true
+            }
             val type = shownAs(item) ?: return false
             launch {
                 // One that is gone goes from the list, too.
@@ -111,6 +145,9 @@ private val TEXTS = setOf(
 private val PICTURES = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif")
 private val MP4 = setOf("mp4", "m4v", "mov")
 private val SOUNDS = mapOf("mp3" to "audio/mpeg", "m4a" to "audio/mp4", "aac" to "audio/aac", "flac" to "audio/flac", "ogg" to "audio/ogg", "opus" to "audio/ogg", "wav" to "audio/wav")
+
+/** What is in the browser's [file], a `Uint8Array`. */
+private fun bytesOf(file: JsAny): Promise<JsAny> = js("file.arrayBuffer().then(bytes => new Uint8Array(bytes))")
 
 internal fun showInTab(file: JsAny, type: String) { js("window.open(URL.createObjectURL(new Blob([file], { type })), '_blank')") }
 

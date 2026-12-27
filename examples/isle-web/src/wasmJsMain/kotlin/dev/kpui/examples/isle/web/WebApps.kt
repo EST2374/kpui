@@ -114,7 +114,7 @@ internal class WebApp(
  * and gone when the page is loaded again. The notes, the calendar and the contacts begin with
  * samples too, and keep what is written into them in the browser ([KeptFiles]). The files app opens
  * a folder of the user's own beside its samples ([FilesPage]), and so does the photos app
- * ([PhotosPage]). The calculator counts, the clock and
+ * ([PhotosPage]); the PDF reader opens the user's own documents beside its sample ([WebPdfs]). The calculator counts, the clock and
  * the calendar go by the browser's time, and the weather and the map are the real ones unless the
  * page is opened with `?sample`.
  *
@@ -196,13 +196,14 @@ internal val webApps: List<WebApp> = listOf(
         val model = CameraModel(camera, Kpui.settings("camera"))
         RunningApp(CameraView(model), resume = model::resume, pause = model::pause)
     },
-    WebApp(entry("files", "Files", "A file manager, on a made-up storage or a folder of yours", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) {
-        val page = FilesPage()
+    WebApp(entry("files", "Files", "A file manager, on a made-up storage or a folder of yours", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) { host ->
+        val page = FilesPage(pdfs = WebPdfs(host.files))
         RunningApp(page, resume = page::start)
     },
-    WebApp(entry("pdf", "PDF reader", "Pages, zoom and search in a made-up document", ToolboxIcons.Pdf, "document", "reader"), "Tools", 0f) {
+    WebApp(entry("pdf", "PDF reader", "Pages, zoom and search, in a made-up document or a PDF of yours", ToolboxIcons.Pdf, "document", "reader"), "Tools", 0f) { host ->
         val sample = SamplePdf(pictures = ::pdfPicture)
-        val model = PdfModel(PdfSource { PdfOpening.Opened(sample) }, Kpui.settings("pdf"), openAddress = ::openAddress)
+        val pdfs = WebPdfs(host.files)
+        val model = PdfModel(PdfSource { PdfOpening.Opened(sample) }, Kpui.settings("pdf"), pdfs.picker { host.window().window }, ::openAddress, pdfs::source)
         RunningApp(PdfView(model), resume = model::start)
     },
     WebApp(entry("settings", "Settings", "The settings of a made-up phone", ToolboxIcons.Settings, "preferences"), "Tools", 30f) { host ->
