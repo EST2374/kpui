@@ -38,6 +38,10 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
         col(); bg(palette.window); textColor(palette.text)
+        if (model.canPick) {
+            onFileDrop { event -> event.files.firstOrNull()?.let(model::openPicked) }
+            filesOver { bg(palette.accent.mix(palette.window, 0.85f)) }
+        }
         div {
             row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
             div {

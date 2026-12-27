@@ -31,7 +31,10 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         val narrow = windowSize().width < NARROW
         relative(); bg(theme.palette.window)
         focusable(); autoFocus()
-        onFileDrop { event -> model.open(viewerFiles(event.paths.map(::File))) }
+        onFileDrop { event ->
+            // By their paths folders open too, and what a model needs from beside it is found.
+            if (event.paths.isEmpty()) model.openPicked(event.files) else model.open(viewerFiles(event.paths.map(::File)))
+        }
         onFilesOver { filesOver = it }
         onKeyDown { event ->
             when (event.key) {

@@ -472,6 +472,26 @@ class WorkbenchTest {
     }
 
     @Test
+    fun aDropWithoutPathsIsForTheProgramToFindThem() {
+        val fs = disk()
+        val bench = bench(fs)
+        bench.opensFiles = false
+        // As in a browser, which hands over files and says no paths.
+        bench.takeDropped = { bench.openDropped(listOf("$kpui/src/Util.kt")) }
+        val window = open(bench)
+        assertTrue(window.window.shows("A folder or a file dragged here from the file manager opens too."))
+        val file = PickedFile("Util.kt", null) { ByteArray(0) }
+        window.dropFiles("startScreen", files = listOf(file))
+        settle(window)
+        assertEquals(listOf("$kpui/src/Util.kt"), bench.ide?.files?.paths)
+
+        bench.takeDropped = { bench.openDropped(listOf("$kpui/src/App.kt")) }
+        assertTrue(window.window.dropFiles(700f, 300f, emptyList(), files = listOf(file)))
+        settle(window)
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), bench.ide?.files?.paths)
+    }
+
+    @Test
     fun filesDroppedOnTheIdeOpenInTabsAndAFolderBecomesTheProject() {
         val fs = disk()
         val bench = bench(fs)
@@ -1137,6 +1157,52 @@ class WorkbenchTest {
         assertNull(bench.ide!!.filePrompt)
         window.press("File")
         assertFalse(window.shows("New file…"))
+    }
+
+    @Test
+    fun aProjectThatIsOnlyToBeReadIsNotChanged() {
+        val disk = disk()
+        val fs = object : dev.kpui.editor.model.ProjectFs by disk {
+            override fun isReadOnly(path: String) = path.startsWith(kpui)
+
+            // A request to a server each, but for the one that was read already.
+            override fun isNear(path: String) = path == "$src/Util.kt"
+
+            override suspend fun read(path: String): String {
+                assertEquals("$src/Util.kt", path, "Nobody opened it")
+                return disk.read(path)
+            }
+        }
+        val bench = Workbench(fs, emptyList(), "/home/me", MemoryStore(), disk::exists)
+        val window = openTree(bench, "$src/Util.kt")
+        val ide = bench.ide!!
+        window.doubleClick("$src/Util.kt")
+        repeat(3) { settle(window) }
+        window.press("$src/Util.kt")
+        val before = ide.editorOf("$src/Util.kt")!!.code.document.rope.toString()
+        window.key(Keys.Delete)
+        window.key("insert", alt)
+        window.key("f6", shift)
+        assertNull(ide.deleting)
+        assertNull(ide.filePrompt)
+
+        ide.focusCode()
+        settle(window)
+        window.type("x")
+        window.key("r", ctrl)
+        window.key(Keys.Enter)
+        window.key("r", ctrlShift)
+        ide.replaceAllInFiles()
+        settle(window)
+        assertEquals(before, ide.editorOf("$src/Util.kt")!!.code.document.rope.toString())
+        assertFalse(ide.editorOf("$src/Util.kt")!!.isModified)
+        assertTrue(window.shows("Read only"))
+
+        ide.openFindInFiles()
+        ide.findInFiles(dev.kpui.editor.model.SearchQuery("fun"))
+        repeat(5) { settle(window) }
+        assertEquals(listOf("src/Util.kt"), ide.findResult!!.files.map { it.file.relative })
+        assertTrue(window.shows("Only the 1 file opened so far of 3 can be searched"))
     }
 
     @Test

@@ -417,6 +417,23 @@ class ViewerTest {
     }
 
     @Test
+    fun aFolderDroppedOntoAPageOpensWithoutWhatIsNotShown() {
+        val model = model("heart.json")
+        val window = window(model)
+        fun file(name: String, bytes: ByteArray) = PickedFile(name, bytes.size.toLong()) { bytes }
+        // A browser hands over what is in the folder, and no paths.
+        window.dropFiles("stage", files = listOf(file("license.txt", ByteArray(5)), file("dots.gif", File(samples, "dots.gif").readBytes())))
+        window.renderFrame()
+        assertEquals(listOf("dots.gif"), model.opened.map { it.name })
+        assertIs<ViewerContent.Frames>(model.content)
+        // Alone it is opened, for the viewer to say why it does not show it.
+        window.dropFiles("stage", files = listOf(file("model.blend", ByteArray(5) { 1 })))
+        window.renderFrame()
+        assertEquals("model.blend", model.selected?.name)
+        assertTrue(model.failure.orEmpty().contains("Blender"))
+    }
+
+    @Test
     fun filesHeldOverItAreToldWhatLettingGoDoes() {
         val model = model("heart.json")
         val window = window(model)

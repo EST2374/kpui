@@ -6,6 +6,18 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: `BrowserWindow.addPlatformView(key, element)` shows an element of the page, such as a
+  `<video>`, where the UI has a `platformView(key)`. It lies behind the canvas, so kpui's own
+  elements show over it. So far a page showed only what the view paints itself.
+- `kpui-gpu`: `SceneBatcher.isBehind` and `GpuFrame.DRAW_HOLES`, the holes in the picture that this
+  needs. A renderer that never sets the first gets none of the second.
+- `kpui-web`: `Window.pickFiles` opens the browser's file picker and `Window.shareFiles` its share
+  sheet, or downloads the files where the browser shares none of that kind. So far both did
+  nothing in a page.
+- `kpui-core`, `kpui-web`: files dropped onto a page reach `Div.onFileDrop { }`. The new
+  `FileDropEvent.files` has them to be read, on the desktop as well; `paths` stays empty in a
+  browser, which tells none. So far the browser left the page and showed the file. In a test,
+  `Window.dropFiles("id", files = listOf(...))` drops as a browser does.
 - `kpui-core` on Android: the signs of the status bar and of the three buttons follow pictures,
   maps, videos and 3D scenes that come to lie behind them, not only colours and gradients: white
   over a dark photo, dark over a bright one, while it is swiped or panned. The host looks at the
@@ -300,6 +312,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
+  done, with the question as a value (`Confirmation`: title, detail, the name of the action and
+  what it does). The focus starts on the button that leaves things as they are.
+- `kpui-core`: a space typed into an element that takes text and clicks alike
+  (`textInputHandler` and `onClick`, as a code view has) is text and no longer clicks it. In the
+  browser the space was lost.
+- `kpui-web`: `fontFamily("monospace")` is the first family of fixed width among the page's
+  fonts, as it is the system's on the other platforms. It was the page's first font.
+- `kpui-core`: links in a terminal's output: `TerminalGrid.links { line -> listOf(TerminalLink(...)) }`
+  says what in a line opens something. The one under the pointer is underlined, over the
+  rows its line was wrapped into, and a click opens it.
 - `kpui-core` on Linux with the JVM: two fingers moving sideways on a touchpad, or a wheel that
   tilts, scroll sideways. AWT passes them on as buttons, and the one to the left was taken for the
   mouse's back button; that one works now.

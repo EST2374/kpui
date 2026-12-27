@@ -37,3 +37,18 @@ extra["kpuiMonospace"] = true
 apply(from = rootProject.file("gradle/web-fonts.gradle.kts"))
 
 kotlin.sourceSets.named("wasmJsMain") { resources.srcDir(tasks.named("collectFonts")) }
+
+// The page's service worker and how the page speaks to it, which it shares with the example apps (examples/isle-web).
+kotlin.sourceSets.named("wasmJsMain") {
+    kotlin.srcDir(rootProject.file("examples/web-offline/kotlin"))
+    resources.srcDir(rootProject.file("examples/web-offline/resources"))
+}
+
+// `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that FIREFOX_BIN names (karma.config.d/firefox.js).
+val webBrowser = providers.gradleProperty("kpui.webBrowser").orElse("chrome")
+val firefoxBin = providers.environmentVariable("FIREFOX_BIN")
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
+    environment("KPUI_WEB_BROWSER", webBrowser.get())
+    firefoxBin.orNull?.let { environment("FIREFOX_BIN", it) }
+    inputs.property("kpui.webBrowser", webBrowser)
+}

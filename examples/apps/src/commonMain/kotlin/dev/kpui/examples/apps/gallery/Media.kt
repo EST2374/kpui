@@ -5,6 +5,7 @@ import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.Need
+import dev.kpui.examples.apps.OpenPlace
 import dev.kpui.examples.apps.SampleDates
 
 /**
@@ -53,6 +54,15 @@ class MediaSnapshot(val items: List<MediaItem>, val generation: Long = 0)
 interface MediaSource {
     /** What it needs to read them. */
     val need: Need
+
+    /** The folder these media are from, by its name, or `null` where they are the phone's. */
+    val folderName: String? get() = null
+
+    /** Where else there are media to show, offered in a menu at the top; what it reads must be `state`. */
+    val others: List<OpenPlace> get() = emptyList()
+
+    /** While [media] takes a while: how many files it has read, and of how many. What it reads must be `state`. */
+    val progress: Pair<Int, Int>? get() = null
 
     /**
      * The media, newest first. With the [previous] snapshot a source may read only what was
@@ -160,8 +170,14 @@ interface MediaSource {
     // G5: what the user does with the media. Each returns whether it happened: the platform
     // may ask the user to confirm, and the user may say no.
 
-    /** Whether [share], [favorite], [trash] and the rest of G5 work on this source. */
+    /** Whether [share], [favorite] and the rest of G5 work on this source. */
     val canChange: Boolean get() = false
+
+    /** Whether [trash] and what belongs to it work too: they do not with files that are only there to be read. */
+    val canTrash: Boolean get() = canChange
+
+    /** Whether [setAsWallpaper] works too. */
+    val canSetAsWallpaper: Boolean get() = canChange
 
     /** Offers [items] to other apps (the system's share sheet). */
     suspend fun share(items: List<MediaItem>): Boolean = false

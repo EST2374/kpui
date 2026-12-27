@@ -38,6 +38,8 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
         col(); bg(palette.window); textColor(palette.text)
+        onFileDrop { event -> event.files.firstOrNull()?.let(model::openPicked) }
+        filesOver { bg(palette.accent.mix(palette.window, 0.85f)) }
         topBar()
         filterBar()
         model.notice?.let { notice ->

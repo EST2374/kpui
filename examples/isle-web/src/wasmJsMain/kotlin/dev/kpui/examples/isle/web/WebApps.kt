@@ -19,13 +19,7 @@ import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.db.DbModel
 import dev.kpui.examples.apps.db.DbView
 import dev.kpui.examples.apps.db.SampleDatabase
-import dev.kpui.examples.apps.files.DiskFiles
-import dev.kpui.examples.apps.files.FilesModel
-import dev.kpui.examples.apps.files.FilesView
-import dev.kpui.examples.apps.files.SampleFiles
-import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.MediaItem
-import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.health.HealthView
 import dev.kpui.examples.apps.health.SampleUse
 import dev.kpui.examples.apps.logs.LogModel
@@ -70,8 +64,7 @@ import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherView
 import dev.kpui.examples.gallery.GalleryView
-import java.io.File
-import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
+import dev.kpui.web.BrowserWindow
 
 /** What an app is started with in the page. */
 internal class WebHost(
@@ -80,7 +73,7 @@ internal class WebHost(
     /** Whether the weather and the map are made up too, instead of asked of their servers. */
     val sample: Boolean,
     /** The window the apps are in, which is there once the first of them is made. */
-    private val window: () -> Window,
+    val window: () -> BrowserWindow,
 ) {
     /**
      * The phone the apps ask: it is made up, so it allows them their made-up contacts, photos
@@ -91,7 +84,7 @@ internal class WebHost(
         override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
             is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
             is RoleRequest -> true as A
-            else -> window().ask(request)
+            else -> window().window.ask(request)
         }
 
         override suspend fun openSettings() {}
@@ -119,11 +112,14 @@ internal class WebApp(
  * The example apps that run in a browser. What a phone or a computer does for an app is made up
  * here, as in the desktop's examples: calls, messages, photos, files and settings are samples,
  * and gone when the page is loaded again. The notes, the calendar and the contacts begin with
- * samples too, and keep what is written into them in the browser ([KeptFiles]). The calculator
- * counts, the clock and the calendar go by the browser's time, and the weather and the map are the
- * real ones unless the page is opened with `?sample`.
+ * samples too, and keep what is written into them in the browser ([KeptFiles]). The files app opens
+ * a folder of the user's own beside its samples ([FilesPage]), and so does the photos app
+ * ([PhotosPage]). The calculator counts, the clock and
+ * the calendar go by the browser's time, and the weather and the map are the real ones unless the
+ * page is opened with `?sample`.
  *
- * Not here: the code editor, and what needs a phone (the status bar, the keyboard).
+ * Not here: the code editor, which is a page of its own ([editorEntry]), and what needs a phone (the
+ * status bar, the keyboard).
  */
 internal val webApps: List<WebApp> = listOf(
     WebApp(entry("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxIcons.Calculator, "converter", "math"), "Tools", 265f) {
@@ -191,21 +187,18 @@ internal val webApps: List<WebApp> = listOf(
         installMusicKeys()
         RunningApp(MusicView())
     },
-    WebApp(entry("photos", "Photos", "Albums, search and an editor, with made-up pictures", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
-        val media = SampleMedia(now(), picture = ::landscape, toImage = ::imageOf, pixelSide = 800)
-        val model = GalleryModel(host.asker, media, BrowserDates, settings = Kpui.settings("photos"))
-        RunningApp(PhotosView(model), resume = model::resume)
+    WebApp(entry("photos", "Photos", "Albums, search and an editor, for made-up pictures or a folder of yours", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
+        val page = PhotosPage(host.asker, window = host.window)
+        RunningApp(page, resume = page::resume, pause = page::pause)
     },
     WebApp(entry("camera", "Camera", "Photo and video, with a made-up camera", ToolboxIcons.Camera, "video"), "Media", 250f) {
         val camera = SampleCamera(pictures = { taken -> LandscapeRequest(taken) })
         val model = CameraModel(camera, Kpui.settings("camera"))
         RunningApp(CameraView(model), resume = model::resume, pause = model::pause)
     },
-    WebApp(entry("files", "Files", "A file manager on a made-up storage", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) {
-        val root = File("/storage")
-        if (root.mkdir()) SampleFiles.create(root, now())
-        val model = FilesModel(DiskFiles(root, "Internal storage", madeUp = true), Kpui.settings("files"), BrowserDates)
-        RunningApp(FilesView(model), resume = model::start)
+    WebApp(entry("files", "Files", "A file manager, on a made-up storage or a folder of yours", ToolboxIcons.Files, "folders", "explorer"), "Tools", 215f) {
+        val page = FilesPage()
+        RunningApp(page, resume = page::start)
     },
     WebApp(entry("pdf", "PDF reader", "Pages, zoom and search in a made-up document", ToolboxIcons.Pdf, "document", "reader"), "Tools", 0f) {
         val sample = SamplePdf(pictures = ::pdfPicture)
@@ -234,6 +227,19 @@ internal val webApps: List<WebApp> = listOf(
     },
 )
 
+/**
+ * Saves what the apps keep as a file and brings it back. Not one of [webApps], since it is a page
+ * alone: an app that runs beside it in a launcher would go on with what was there before.
+ */
+internal val backupApp = WebApp(entry("backup", "Backup", "What you wrote here, as a file to keep", BackupIcon, "save", "export", "import", "restore"), "Tools", 160f) {
+    val model = BackupModel(Kpui.settings(Backup.OWN_SETTINGS))
+    onPage(shown = model::refresh, hidden = {})
+    RunningApp(BackupView(model))
+}
+
+/** The code editor in the list of all apps. It is the site's page beside this one (`examples/editor/web`), where it has the whole window. */
+internal val editorEntry = entry("editor", "Editor", "A code editor, for a folder or a public repository", ToolboxIcons.Editor, "ide", "code", "github", tool = true)
+
 /** What the animation viewer shows without a file, by its path in the page's folder. */
 internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "stage.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }
 
@@ -245,6 +251,13 @@ private val ContactsIcon get() = AppIcon(
     rgb(0x5EC8E5), rgb(0x2B7FB8),
     AppIconLayer("M54,30 a11,11 0 0 1 0,22 a11,11 0 0 1 0,-22 z"),
     AppIconLayer("M32,76 a22,18 0 0 1 44,0 z"),
+)
+
+/** A box with an arrow into it. */
+private val BackupIcon get() = AppIcon(
+    rgb(0x7BC8A4), rgb(0x2F8F68),
+    AppIconLayer("M54,30 v26 M43,46 l11,11 l11,-11", stroke = 5f),
+    AppIconLayer("M34,58 v14 h40 v-14", stroke = 5f),
 )
 
 /** The picture of the [taken]th photo of the made-up camera. */

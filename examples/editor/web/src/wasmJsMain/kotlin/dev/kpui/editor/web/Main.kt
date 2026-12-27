@@ -17,6 +17,7 @@ import dev.kpui.editor.ui.IdeKeys
 import dev.kpui.editor.ui.NextTab
 import dev.kpui.editor.ui.PreviousTab
 import dev.kpui.editor.ui.Workbench
+import dev.kpui.examples.offline.keepForOffline
 import dev.kpui.web.BrowserStorage
 import dev.kpui.web.BrowserWindow
 import dev.kpui.web.WebFonts
@@ -31,7 +32,12 @@ import kotlin.js.Promise
  * opens a sample project ([SampleProject]), a later one what was open last, where the browser
  * lets the page have it without asking.
  *
- * What needs a program beside it is not here: a terminal, Git, language servers.
+ * What needs a program beside it is not here: a terminal, Git, language servers. The page opens
+ * without a network once it was open with one ([keepForOffline]), and it can be installed
+ * (`manifest.webmanifest`): then the system offers it for the files named there ([WebStart.followLaunches]).
+ *
+ * `?repo=github.com/owner/name` in the address opens that public repository, only to be read, so
+ * that a page can link to it or to a file in it ([WebStart.openRepository]).
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
  * browser without it with WebGL 2; `?webgl` in the address draws with WebGL anyway and `?cpu`
@@ -50,17 +56,22 @@ fun main() {
             val fs = WebProjectFs()
             fs.load()
             val store = PageStore(Kpui.settings("editor"))
-            val bench = Workbench(fs, store = store)
+            // A file's project is the folder the page was given, the first part of its path: as if each had a `.git`.
+            val bench = Workbench(fs, store = store, exists = { path -> path.count { it == '/' } == 2 && path.endsWith("/.git") })
             val start = WebStart(fs, bench)
             BrowserWindow.open("kpui-editor", fonts) { bench }
             bench.onProjectChange = { root -> setTitle(if (root == null) "kpui Editor" else "${PathText.name(root)} — kpui Editor") }
             bench.doubleShift = true
             bench.onOpenUrl = ::openAddress
-            bench.start(firstPlan(fs, bench, start))
+            val repository = askedRepository()
+            bench.start(if (repository == null) firstPlan(fs, bench, start) else StartPlan(null, emptyList(), emptyList(), emptyList()))
+            if (repository != null) start.openRepository(repository)
+            start.followLaunches()
             followPage(bench)
             takeKeyboard()
             showMessage(null)
             exposeForTests()
+            keepForOffline(base)
         } catch (e: Throwable) {
             showMessage("The editor could not start: ${e.message}")
             throw e
@@ -70,6 +81,8 @@ fun main() {
 
 // The project of last time where it opens without a question; the sample for who is here for the first time.
 private suspend fun firstPlan(fs: WebProjectFs, bench: Workbench, start: WebStart): StartPlan {
+    // Files of the disk that were dropped one by one are the page's for one visit.
+    for (path in bench.recent.paths.toList()) if (fs.isFolder(path) == null) bench.forget(path)
     val last = bench.recent.paths.firstOrNull()
     if (last != null) return StartPlan(last.takeIf { fs.isReady(it) }, emptyList(), emptyList(), emptyList())
     if (fs.projects.isNotEmpty() || fs.noStorage != null) return StartPlan(null, emptyList(), emptyList(), emptyList())
@@ -150,6 +163,9 @@ private fun listen(onHide: () -> Unit, onShow: () -> Unit, holds: () -> Boolean,
 private fun scriptBase(): String = js(
     "(document.querySelector('script[src*=\"kpui-editor.js\"]')?.src || location.href).replace(/[^/]*([?#].*)?$/, '')",
 )
+
+/** The repository that the page's address asks for, or null. */
+private fun askedRepository(): String? = js("new URLSearchParams(location.search).get('repo') || null")
 
 private fun fetchJson(url: String): Promise<JsAny> = js("fetch(url).then(r => r.json())")
 

@@ -992,6 +992,18 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   a time of the video. For photos a filter of one's own taken from another photo, and a preview drawn by the GPU
   instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
 
+**In the browser** (2026-12-25): the page of the example apps (`/try/?app=photos`) opens a
+folder of the user's own beside the made-up photos, with the folders in it as albums
+(`FolderMedia` on what the files app has for that, W4). When, where and with what a photo was
+taken is in its first 128 KB, which `PhotoHead` reads in common code; other files go by when they
+were changed. In Chromium's browsers the editor saves its copies into the folder and the trash is
+the one the files app has there; Firefox and Safari hand the files over to be looked at, and the
+app offers neither. Favourites are kept by the page, since a file has no place for them. Videos
+play in the viewer as on a phone (`WebVideo`): a `<video>` behind the canvas, which is see-through
+there. What the browser has no decoder for says so, and "Open with" still opens it in a tab.
+6,000 photos take 6 to 7 seconds at every visit, and the app counts along. `PhotoHeadTest`;
+`FolderMediaTest` on the browser's own storage and `WebVideoTest`, in Chrome and Firefox.
+
 ## Messages
 
 ### S1 · Reading the phone's messages
@@ -1876,6 +1888,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
   (`ThumbnailUtils`, Android 10 and later; the picture decoded small before), on the desktop
   `FileImage`. The kind's icon stays under a preview until it has loaded.
+  **In the browser** (2026-12-25): the page of the example apps (`/try/?app=files`) opens a
+  folder of the user's own beside the made-up storage. Chromium's browsers let a page change
+  what is in it (the File System API), so everything works there as on a phone, the trash and
+  zip files too; Firefox and Safari hand over the files to be looked at, and the app offers
+  nothing that would change them (`FileSource.readOnly`). A browser tells neither the room on
+  the disk nor when a folder was changed, and a copy has the time it was made. A file opens in
+  a tab, web pages and SVGs as their text, since the tab belongs to the site. The right mouse
+  button picks a file, as a long press does. `FolderSourceTest` on the browser's own storage,
+  in Chrome and Firefox.
 
 ### W5 · Weather
 

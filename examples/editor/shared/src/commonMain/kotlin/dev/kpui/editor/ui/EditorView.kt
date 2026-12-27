@@ -287,6 +287,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     fun open(path: String) {
         val files = checkNotNull(fs) { "This EditorView was made without a ProjectFs" }
         loading = true
+        code.readOnly = files.isReadOnly(path)
         launch {
             var name = path.substringAfterLast('/').substringAfterLast('\\')
             try {
@@ -532,7 +533,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             if ('\n' !in selected) findText = selected
         }
         findOpen = true
-        replaceOpen = replace
+        replaceOpen = replace && !code.readOnly
         updateSearch(jump = false)
     }
 

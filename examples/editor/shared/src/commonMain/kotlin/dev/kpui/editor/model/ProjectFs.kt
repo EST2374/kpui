@@ -27,6 +27,19 @@ interface ProjectFs {
     val managesFiles: Boolean get() = false
 
     /**
+     * Whether what is at [path], a file or a project's folder, is only to be looked at: the editor
+     * shows such files and offers no command that would change them.
+     */
+    fun isReadOnly(path: String): Boolean = false
+
+    /**
+     * Whether the file at [path] can be read without a second thought. Where reading one is a
+     * request to somebody's server, a search through the whole project would be thousands: the
+     * editor then looks only into the files that are here, those opened before.
+     */
+    fun isNear(path: String): Boolean = true
+
+    /**
      * Whether [delete] puts things into the system's trash, where they can be found again,
      * instead of removing them for good; the editor's question before deleting says which.
      */

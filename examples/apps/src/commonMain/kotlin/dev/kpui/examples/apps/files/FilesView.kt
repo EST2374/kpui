@@ -200,15 +200,17 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun Div.places() {
         sectionTitle("Categories", null) {}
         val tiles = listOf(FileKind.Image, FileKind.Video, FileKind.Audio, FileKind.Document, null, FileKind.Apk, FileKind.Archive)
+            .filter { it != null || model.downloads != null }
         div {
             row(); wrap(); px(12.px); gap(0.px)
             for (kind in tiles) categoryTile(kind)
         }
         sectionTitle("Storage", null) {}
         storageRow()
-        navRow("open-trash", FileIcons.Trash, rgb(0x7D8590), "Trash", model.trash.size.let { if (it == 0) "Empty" else if (it == 1) "1 item" else "$it items" }, open = placeOpen() == FilesScreen.Trash) {
+        if (!model.readOnly) navRow("open-trash", FileIcons.Trash, rgb(0x7D8590), "Trash", model.trash.size.let { if (it == 0) "Empty" else if (it == 1) "1 item" else "$it items" }, open = placeOpen() == FilesScreen.Trash) {
             model.openPlace(FilesScreen.Trash)
         }
+        for (place in model.places) navRow("place-${place.name}", FileIcons.Folder, rgb(0xE0A43A), place.name, place.about) { model.open(place) }
     }
 
     /** The places, on the left of a tablet. The search and the menu are with the lists. */
@@ -244,7 +246,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun placeOpen(): FilesScreen? {
         if (!sideBySide()) return null
         return when (val top = model.nav.top) {
-            is FilesScreen.Folder -> FilesScreen.Folder(if (top.path.substringBefore('/') == DOWNLOADS) DOWNLOADS else "")
+            is FilesScreen.Folder -> FilesScreen.Folder(model.downloads?.takeIf { top.path.substringBefore('/') == it } ?: "")
             FilesScreen.Recent -> FilesScreen.Home
             else -> top
         }
@@ -301,13 +303,13 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun ParentElement.categoryTile(kind: FileKind?) = div {
         val palette = theme.palette
         w(50.percent); p(4.px)
-        val open = placeOpen() == if (kind == null) FilesScreen.Folder(DOWNLOADS) else FilesScreen.Category(kind)
+        val open = placeOpen() == if (kind == null) FilesScreen.Folder(model.downloads.orEmpty()) else FilesScreen.Category(kind)
         div {
             id(if (kind == null) "downloads" else "category-${kind.name}")
             row(); itemsCenter(); gap(12.px); p(12.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface)
             active { opacity(0.7f) }
             if (kind == null) {
-                onClick { model.goTo(DOWNLOADS) }
+                onClick { model.downloads?.let { model.goTo(it) } }
                 div {
                     size(40.px); flexNone(); row(); center(); drop(12f); bg(rgb(0x2E8B57).withAlpha(0.16f))
                     icon(FileIcons.Download) { size(22.px); stroke(1.8f); color(rgb(0x2E8B57)) }
@@ -346,7 +348,12 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 col(); flex1()
                 text(model.storageName) { size(15.px) }
                 val space = model.space
-                text(if (space == null) " " else "${formatSize(space.used)} of ${formatSize(space.total)} used") { size(12.px); color(palette.textMuted) }
+                val files = model.index
+                text(when {
+                    space != null -> "${formatSize(space.used)} of ${formatSize(space.total)} used"
+                    model.knowsSpace || files == null -> " "
+                    else -> listOfNotNull(counted(files.size, "file"), formatSize(files.sumOf { it.size }), "read only".takeIf { model.readOnly }).joinToString(" · ")
+                }) { size(12.px); color(palette.textMuted) }
             }
             icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
         }
@@ -423,13 +430,14 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun ParentElement.moreButton(screen: FilesScreen?) = iconButton("more", AppIcons.MoreVertical, "More", filled = true).apply {
         onClick { moreOpen = !moreOpen }
         menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
-            if (screen is FilesScreen.Folder) item("New folder") { nameText = ""; naming = true }
+            if (screen is FilesScreen.Folder && !model.readOnly) item("New folder") { nameText = ""; naming = true }
             if (screen != null && screen != FilesScreen.Home) {
                 item("Select all") { model.selectAll(screen) }
                 item(if (model.grid) "Show as list" else "Show as grid") { model.toggleGrid() }
             }
             item(if (model.showHidden) "Hide hidden files" else "Show hidden files") { model.toggleHidden() }
-            item("Trash") { if (sideBySide()) model.openPlace(FilesScreen.Trash) else model.openTrash() }
+            if (!model.readOnly) item("Trash") { if (sideBySide()) model.openPlace(FilesScreen.Trash) else model.openTrash() }
+            if (screen == null) for (place in model.places) item(place.name) { model.open(place) }
         }
     }
 
@@ -441,16 +449,19 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         text("$n selected") { flex1(); pl(4.px); size(18.px); ellipsis() }
         iconButton("select-all", FileIcons.SelectAll, "Select all") { model.selectAll(screen) }
         iconButton("share", FileIcons.Share, "Share") { model.shareSelection() }
-        iconButton("delete", FileIcons.Trash, "Delete") {
+        if (!model.readOnly) iconButton("delete", FileIcons.Trash, "Delete") {
             val count = model.selectedItems().size
             asking = Confirmation("Move ${counted(count, "item")} to the trash?", "Files in the trash are deleted for good after ${FilesModel.TRASH_DAYS} days.", "Move to trash") { model.deleteSelection() }
         }
-        iconButton("selection-more", AppIcons.MoreVertical, "More", filled = true).apply {
+        // Only the details of one file are left where nothing can be changed.
+        if (!model.readOnly || n == 1) iconButton("selection-more", AppIcons.MoreVertical, "More", filled = true).apply {
             onClick { moreOpen = !moreOpen }
             menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
-                item("Copy") { model.takeSelection(move = false) }
-                item("Move") { model.takeSelection(move = true) }
-                item("Compress") { model.compressSelection() }
+                if (!model.readOnly) {
+                    item("Copy") { model.takeSelection(move = false) }
+                    item("Move") { model.takeSelection(move = true) }
+                    item("Compress") { model.compressSelection() }
+                }
                 val one = if (n == 1) model.selected.single().let { path -> model.itemsOf(screen)?.firstOrNull { it.path == path } } else null
                 if (one != null && model.canExtract(one)) item("Extract") { model.extract(one) }
                 if (n == 1) {
@@ -458,7 +469,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                         val path = model.selected.single()
                         model.itemsOf(screen)?.firstOrNull { it.path == path }?.let { model.showDetails(it) }
                     }
-                    item("Rename") {
+                    if (!model.readOnly) item("Rename") {
                         val path = model.selected.single()
                         val item = model.itemsOf(screen)?.firstOrNull { it.path == path }
                         if (item != null) {
@@ -559,6 +570,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         label(item.name)
         onClick { model.tap(item) }
         onLongPress { model.toggle(item.path) }
+        // A mouse has no long press: its right button picks.
+        onContextMenu { model.toggle(item.path) }
         div {
             relative()
             fileTile(item, model.preview(item), GRID_TILE)
@@ -581,6 +594,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         label(item.name)
         onClick { model.tap(item) }
         onLongPress { model.toggle(item.path) }
+        // A mouse has no long press: its right button picks.
+        onContextMenu { model.toggle(item.path) }
         div {
             relative()
             fileTile(item, model.preview(item), 40f)
@@ -596,7 +611,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             text(item.name) { size(15.px); ellipsis(); if (item.hidden) color(palette.textMuted) }
             val size = if (item.folder) (if (item.size == 1L) "1 item" else "${item.size} items") else formatSize(item.size)
             val where = if (showFolder) " · " + item.parent.ifEmpty { model.storageName }.substringAfterLast('/') else ""
-            text("${whenText(item.modified)} · $size$where") { size(12.px); color(palette.textMuted); ellipsis() }
+            val time = if (item.modified == 0L) "" else whenText(item.modified) + " · "
+            text("$time$size$where") { size(12.px); color(palette.textMuted); ellipsis() }
         }
     }
 
@@ -732,8 +748,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                         add("Size" to "${formatSize(shown.size)} (${grouped(shown.size)} bytes)")
                     }
                     add("Location" to listOf(model.storageName, shown.parent).filter { it.isNotEmpty() }.joinToString("/"))
-                    val day = model.dates.day(shown.modified)
-                    add("Modified" to "${model.dates.shortDate(day)}, ${model.dates.time(shown.modified)}")
+                    if (shown.modified != 0L) {
+                        val day = model.dates.day(shown.modified)
+                        add("Modified" to "${model.dates.shortDate(day)}, ${model.dates.time(shown.modified)}")
+                    }
                 }
                 for ((name, value) in rows) {
                     div {
