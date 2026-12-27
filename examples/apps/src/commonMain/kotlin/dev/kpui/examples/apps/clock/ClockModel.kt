@@ -489,7 +489,9 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** The timer's length as typed, up to six digits read as hours, minutes and seconds ("130" is 1:30). */
-    var timerDigits: String by state(settings[TIMER_DIGITS] ?: "")
+    // What is saved may be anything, after a restored backup or another version of the app: a length that is none
+    // failed every time the timer's page was drawn, so the clock did not open again.
+    var timerDigits: String by state(settings[TIMER_DIGITS]?.takeIf { saved -> saved.length <= 6 && saved.all { it in '0'..'9' } } ?: "")
         private set
 
     /** When the running timer ends, or `null` when it does not run. */
@@ -925,11 +927,10 @@ internal fun two(n: Int): String = if (n < 10) "0$n" else "$n"
 
 /** Up to six typed digits read as hours, minutes and seconds from the right: "130" is 1 min 30 s. */
 fun digitsToMillis(digits: String): Long {
-    val padded = digits.padStart(6, '0')
-    val h = padded.substring(0, 2).toLong()
-    val m = padded.substring(2, 4).toLong()
-    val s = padded.substring(4, 6).toLong()
-    return ((h * 60 + m) * 60 + s) * 1000L
+    // Anything else than a digit counts as 0, and of more than six the last.
+    val padded = digits.takeLast(6).padStart(6, '0')
+    fun number(from: Int) = (padded[from].digitToIntOrNull() ?: 0) * 10L + (padded[from + 1].digitToIntOrNull() ?: 0)
+    return ((number(0) * 60 + number(2)) * 60 + number(4)) * 1000L
 }
 
 /** [seconds] as the timer's digits: 90 is "130", an hour and a half "13000". */
