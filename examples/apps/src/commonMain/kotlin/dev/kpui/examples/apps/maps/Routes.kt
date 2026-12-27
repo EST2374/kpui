@@ -579,8 +579,10 @@ class Transitous(
             val mode = LegMode.of(leg["mode"] as? String)
             val geometry = leg["legGeometry"] as? Map<*, *>
             val points = geometry?.get("points") as? String
-            val precision = (geometry?.get("precision") as? Double)?.toInt() ?: 6
+            // A precision that is none (-300) makes every number of the path astronomical.
+            val precision = (geometry?.get("precision") as? Double)?.toInt()?.takeIf { it in 1..9 } ?: 6
             val path = points?.let { runCatching { Polyline.decode(it, precision) }.getOrNull() }.orEmpty()
+                .takeIf { line -> line.all { onEarth(it.latitude, it.longitude) } }.orEmpty()
             return RouteLeg(
                 mode = mode,
                 from = from,
@@ -609,6 +611,7 @@ class Transitous(
             val place = value as? Map<*, *> ?: return null
             val latitude = place["lat"] as? Double ?: return null
             val longitude = place["lon"] as? Double ?: return null
+            if (!onEarth(latitude, longitude)) return null
             val arrival = time(place["arrival"])
             val departure = time(place["departure"])
             return RouteStop(
@@ -625,6 +628,10 @@ class Transitous(
                 alerts = ServiceAlert.read(place["alerts"]),
             )
         }
+
+        // A server's answer and a kept route can name places that are none. The map draws a route
+        // from where its points are, so one a million degrees east is not taken.
+        private fun onEarth(latitude: Double, longitude: Double): Boolean = latitude in -90.0..90.0 && longitude in -180.0..180.0
 
         private fun text(value: Any?): String? = (value as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
