@@ -118,6 +118,8 @@ interface Tokenizer {
                 "makefile", "gnumakefile", "mk", "mak", "make" -> MakeTokenizer
                 "diff", "patch", "rej" -> DiffTokenizer
                 "tex", "sty", "cls", "ltx", "latex" -> TexTokenizer
+                "csv" -> ValuesTokenizer.Comma
+                "tsv", "tab" -> ValuesTokenizer.Tab
                 else -> Languages.named(lower) ?: Languages.ending(lower.substringAfterLast('.')) ?: PlainTokenizer
             }
         }
@@ -128,6 +130,8 @@ interface Tokenizer {
          */
         fun forFile(name: String, firstLine: CharSequence): Tokenizer {
             val known = forFile(name)
+            // The first row says what parts the values of a file that only says it has some.
+            if (known === ValuesTokenizer.Comma) return ValuesTokenizer.of(TableText.delimiterOf(name, firstLine))
             if (known !== PlainTokenizer || !firstLine.startsWith("#!")) return known
             val words = firstLine.substring(2).trim().split(' ', '\t').filter { it.isNotEmpty() }
             val first = words.firstOrNull()?.substringAfterLast('/') ?: return known
