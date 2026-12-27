@@ -13,6 +13,7 @@ import kotlinx.cinterop.convert
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
@@ -32,6 +33,7 @@ import platform.linux.posix_spawn_file_actions_init
 import platform.linux.posix_spawn_file_actions_t
 import platform.posix.EINTR
 import platform.posix.FD_CLOEXEC
+import platform.posix.F_OK
 import platform.posix.F_SETFD
 import platform.posix.SIGPIPE
 import platform.posix.SIGTERM
@@ -41,11 +43,16 @@ import platform.posix.S_IFREG
 import platform.posix.X_OK
 import platform.posix.__environ
 import platform.posix.access
+import platform.posix.closedir
 import platform.posix.errno
 import platform.posix.fcntl
+import platform.posix.free
 import platform.posix.getenv
 import platform.posix.kill
+import platform.posix.opendir
 import platform.posix.pipe
+import platform.posix.readdir
+import platform.posix.realpath
 import platform.posix.signal
 import platform.posix.stat
 import platform.posix.strerror
@@ -195,10 +202,8 @@ class PosixLspTransport(
         fun find(program: String): String? {
             if ('/' in program) return program.takeIf { isProgram(it) }
             val path = getenv("PATH")?.toKString().orEmpty()
-            // Where tools are often installed without being on the PATH: .NET's global tools,
-            // and the user's own programs.
             val home = getenv("HOME")?.toKString()
-            val usual = if (home.isNullOrEmpty()) emptyList() else listOf("$home/.dotnet/tools", "$home/.local/bin")
+            val usual = if (home.isNullOrEmpty()) emptyList() else ServerCommand.usualFolders.map { "$home/$it" }
             for (folder in path.split(':') + usual) {
                 if (folder.isEmpty()) continue
                 val candidate = "$folder/$program"
@@ -212,12 +217,32 @@ class PosixLspTransport(
          * the spec's connect gives `null` when the program is not installed.
          */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
-            LanguageServerSpec(server.name, server.languages, server.help) { root ->
-                find(server.command.first())?.let { PosixLspTransport(listOf(it) + server.command.drop(1), root, server.environment, log) }
+            LanguageServerSpec(server.name, server.languages, server.help, { root -> server.options(root, ::namesIn) }, server.isExtra) { root ->
+                val command = server.installed(::find, exists = { access(it, F_OK) == 0 }, resolve = ::resolved)
+                command?.let { PosixLspTransport(it, root, server.environment, log) }
             }
 
         /** The servers the editor looks for ([ServerCommand.defaults]), each used only when installed. */
         fun defaults(log: (String) -> Unit = {}): List<LanguageServerSpec> = ServerCommand.defaults.map { spec(it, log) }
+
+        // The file that [path] leads to when it is a link, as those in npm's folder of programs are.
+        private fun resolved(path: String): String {
+            val real = realpath(path, null) ?: return path
+            return try {
+                real.toKString()
+            } finally {
+                free(real)
+            }
+        }
+
+        private fun namesIn(folder: String): List<String> {
+            val dir = opendir(folder) ?: return emptyList()
+            try {
+                return generateSequence { readdir(dir)?.pointed?.d_name?.toKString() }.filter { it != "." && it != ".." }.toList()
+            } finally {
+                closedir(dir)
+            }
+        }
 
         private fun isProgram(path: String): Boolean = memScoped {
             val info = alloc<stat>()

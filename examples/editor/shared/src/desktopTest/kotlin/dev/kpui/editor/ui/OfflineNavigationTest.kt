@@ -67,6 +67,7 @@ class OfflineNavigationTest {
         var at = -1
         repeat(nth + 1) { at = text.indexOf(piece, at + 1) }
         code.document.setCaret(at + 1)
+        code.refresh()
         return code
     }
 
@@ -203,6 +204,140 @@ class OfflineNavigationTest {
         ide.searchSymbol("Cart.tot")
         settle(window)
         assertEquals(listOf("src/cart.cpp", "src/cart.h"), ide.symbolMatches().map { it.symbol.file.relative })
+    }
+
+    private fun tea() = MemoryFs(
+        "/work/tea/web/shop.ts" to """
+            import { Item } from "./item"
+
+            const LIMIT = 100
+
+            /** Holds what is bought. */
+            export class Basket<T extends Item> {
+                private items: T[] = []
+                onChange?: (count: number) => void
+
+                constructor(readonly owner: string) {}
+
+                get total(): number {
+                    return this.items.reduce((sum, item) => sum + item.price, 0)
+                }
+
+                add(item: T) {
+                    this.items.push(item)
+                }
+            }
+
+            export interface Watcher {
+                seen: Map<string, number>
+                look(): void
+            }
+
+            export const open = async (owner: string) => new Basket(owner)
+        """.trimIndent(),
+        "/work/tea/brew/pot.py" to "class Teapot:\n    size = 4\n\n    def pour(self, cups):\n        '''Fills the cups.'''\n        return cups\n",
+        "/work/tea/brew/main.py" to "from pot import Teapot\n\npot = Teapot()\npot.pour(2)\n",
+        "/work/tea/native/leaf.rs" to "/// A leaf of tea.\n#[derive(Debug)]\npub struct Leaf {\n    age: u32,\n}\n\nimpl Leaf {\n    pub fn steep(&self) -> u32 {\n        self.age\n    }\n}\n",
+        "/work/tea/server/kettle.go" to "package server\n\ntype Kettle struct {\n\tHeat int\n}\n\nfunc (k *Kettle) Boil() {}\n",
+    )
+
+    @Test
+    fun otherLanguagesAreFoundWithoutAServerToo() {
+        val ide = IdeView(tea(), "/work/tea")
+        val window = HeadlessWindow(1100, 700, clock = clock) { Themed(Theme.light(), ide) }
+        host = window
+        settle(window)
+        ide.open("/work/tea/brew/main.py")
+        settle(window)
+        val code = caretOn(ide, "pour")
+        code.showHoverAtCaret()
+        settle(window)
+        settle(window)
+        assertTrue(window.shows("def pour(self, cups)") && window.shows("Fills the cups."))
+        code.goToDeclaration()
+        settle(window)
+        assertEquals("/work/tea/brew/pot.py", ide.files.activePath)
+        for ((query, file) in listOf("Basket" to "web/shop.ts", "Teapot" to "brew/pot.py", "Leaf" to "native/leaf.rs", "Kettle" to "server/kettle.go")) {
+            ide.openGoToSymbol(classes = true)
+            ide.searchSymbol(query)
+            settle(window)
+            assertEquals(file, ide.symbolMatches().first().symbol.file.relative, query)
+            window.window.keyDown(Keys.Escape)
+        }
+        ide.open("/work/tea/native/leaf.rs")
+        settle(window)
+        ide.openStructure()
+        settle(window)
+        assertTrue(window.shows("steep") && window.shows("in Leaf") && window.shows("age"))
+    }
+
+    @Test
+    fun ctrlHAndCtrlAltBKnowTypesWithoutAServerToo() {
+        val files = MemoryFs(
+            "/work/zoo/src/Animal.kt" to "package zoo\n\ninterface Named\n\nabstract class Animal(val name: String) : Named, Comparable<Animal>\n",
+            "/work/zoo/src/Cats.kt" to "package zoo\n\nopen class Cat(name: String) : Animal(name)\n\nclass Lion : Cat(\"Lion\") {\n    val prey: Animal? = null\n}\n",
+            "/work/zoo/src/Dog.java" to "package zoo;\n\npublic class Dog extends Animal {\n    Dog() { super(\"Dog\"); }\n}\n",
+            "/work/zoo/web/animal.ts" to "class Bird extends Animal {}\n",
+        )
+        val ide = IdeView(files, "/work/zoo")
+        val window = HeadlessWindow(1100, 700, clock = clock) { Themed(Theme.light(), ide) }
+        host = window
+        settle(window)
+        ide.open("/work/zoo/src/Cats.kt")
+        settle(window)
+        // From where the type is only named, too.
+        val code = caretOn(ide, "Animal?")
+        window.window.keyDown("h", Modifiers(control = true))
+        settle(window)
+        settle(window)
+        fun shown() = ide.hierarchy!!.rows().map { "  ".repeat(it.depth) + it.item.name }
+        assertEquals(listOf("Animal", "  Cat", "  Dog"), shown(), "Kotlin's and Java's, not TypeScript's")
+        assertTrue(window.shows("Types around Animal") && window.shows("2 subtypes") && window.shows("Dog.java:3"))
+        window.screenshot(File("build/editor/ide-type-hierarchy-offline.png"))
+        window.find { it.text == "Cat" }.last().bounds.let { window.click(it.x + 2f, it.y + 2f) }
+        window.window.keyDown(Keys.Right)
+        settle(window)
+        settle(window)
+        assertEquals(listOf("Animal", "  Cat", "    Lion", "  Dog"), shown())
+        window.click("hierarchy-Supertypes")
+        settle(window)
+        settle(window)
+        assertEquals(listOf("Animal", "  Comparable", "  Named"), shown())
+        // What a library has is shown where the project names it.
+        assertTrue(window.shows("Animal.kt:5") && window.shows("Animal.kt:3"))
+        window.clickText("Animal.kt:3")
+        settle(window)
+        assertEquals("/work/zoo/src/Animal.kt", ide.files.activePath)
+        ide.open("/work/zoo/src/Cats.kt")
+        settle(window)
+        caretOn(ide, "Cat(name").goToImplementation()
+        settle(window)
+        settle(window)
+        assertEquals(code.document.rope.toString().indexOf("Lion"), code.document.primary.head, "the only one is gone to")
+        caretOn(ide, "Animal?").goToImplementation()
+        settle(window)
+        settle(window)
+        assertEquals(listOf("Cats.kt", "Dog.java"), ide.usages!!.locations.map { it.uri.substringAfterLast('/') })
+        assertTrue(window.shows("Implementations of Animal"))
+    }
+
+    @Test
+    fun picturesOfOtherLanguages() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((path, name, theme) in listOf(Triple("web/shop.ts", "ts-light", Theme.light()), Triple("native/leaf.rs", "rs-dark", Theme.dark()))) {
+            val ide = IdeView(tea(), "/work/tea")
+            val window = HeadlessWindow(1100, 700, scale = 2f, clock = clock) { Themed(theme, ide) }
+            host = window
+            settle(window)
+            ide.open("/work/tea/$path")
+            settle(window)
+            ide.openStructure()
+            settle(window)
+            window.advance(400)
+            window.screenshot(File(out, "ide-structure-$name.png"))
+            window.dispose()
+            host = null
+        }
     }
 
     @Test

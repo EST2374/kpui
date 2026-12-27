@@ -73,6 +73,15 @@ class NativeTextTest {
     }
 
     @Test
+    fun aHeartIsAlsoFoundInColour() {
+        val heart = 0x2764
+        val picture = fonts.emoji(regular, heart) ?: return // no emoji font on this machine
+        assertTrue(fonts.face(picture).color)
+        assertTrue(fonts.covers(picture, heart))
+        assertEquals(null, fonts.emoji(regular, 'k'.code))
+    }
+
+    @Test
     fun linesBreakAfterSpacesAndNotInsideWords() {
         assertContentEquals(intArrayOf(6), shaper.lineBreaks("hello world", 0, 11))
         assertContentEquals(intArrayOf(), shaper.lineBreaks("hello", 0, 5))

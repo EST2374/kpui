@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.toolbox.ToolboxGroup
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.toolbox.ToolboxModel
 import dev.kpui.examples.apps.toolbox.ToolboxView
+import dev.kpui.examples.offline.keepForOffline
 import dev.kpui.rgb
 import dev.kpui.web.BrowserStorage
 import dev.kpui.web.BrowserWindow
@@ -23,11 +24,14 @@ import kotlin.js.Promise
  * The example apps that run in a browser, in the page's `<canvas id="kpui-isle">`. The address
  * says what the page shows: `?app=calculator` one app on its own (the names are in [webApps]),
  * `?app=isle` Isle and `?app=launcher` the kpui launcher, each with all the apps, and without
- * `?app` the list of them all. The list opens an app by its address, so each can be linked to.
+ * `?app` the list of them all. The list opens an app by its address, so each can be linked to. The
+ * code editor in it is the page `editor/` beside this one, as the site has them; a server of this
+ * page alone does not have it.
  *
  * The page keeps its settings and what is written in some apps in the browser ([BrowserStorage],
- * [KeptFiles]), and the browser's back button goes back in it ([BrowserWindow.backButton]). It can
- * be installed (`manifest.webmanifest`) and opens without a network ([keepForOffline]).
+ * [KeptFiles]); `?app=backup` saves that as a file and brings it back ([Backup]). The browser's
+ * back button goes back in the page ([BrowserWindow.backButton]). It can be installed
+ * (`manifest.webmanifest`) and opens without a network ([keepForOffline]).
  * Ctrl+Shift+I shows the inspector, as in the other examples.
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
@@ -37,18 +41,16 @@ import kotlin.js.Promise
 fun main() {
     val base = scriptBase()
     lateinit var window: BrowserWindow
-    val shown = shownPage(queryValue("app"), WebHost(base, hasQuery("sample")) { window.window })
+    val shown = shownPage(queryValue("app"), WebHost(base, hasQuery("sample")) { window })
     describePage(shown.name, shown.shape)
     // A report from an app's feedback button goes to the visitor's mail program, or to GitHub.
     Feedback.open = ::openBeside
     Feedback.platform = browserName()
     MainScope().launch {
         try {
-            val fonts = WebFonts()
-            val list = fetchJson(base + "fonts/fonts.json").await<JsAny>()
-            for (i in 0 until length(list)) fonts.load(base + fontUrl(list, i), fontIndex(list, i))
+            val fonts = loadFonts(base)
             Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
-            BrowserStorage.install("kpui-isle")
+            BrowserStorage.install(APP)
             AppLook.keepIn(Kpui.settings(AppLook.STORE))
             KeptFiles.onProblem = { reason -> showNotice("What you write here is gone when the page is closed. $reason") }
             KeptFiles.load()
@@ -60,7 +62,8 @@ fun main() {
             takeKeyboard()
             showMessage(null)
             exposeForTests(window.renderer.name.lowercase())
-            keepForOffline(base, viewerSamples)
+            keepForOffline(base, viewerSamples + WebPdfs.needed)
+            if (shown.name != backupApp.entry.name) startAgainAfterBackups()
         } catch (e: Throwable) {
             showMessage("${shown.name} could not start: ${e.message}")
             throw e
@@ -68,11 +71,19 @@ fun main() {
     }
 }
 
+/** The fonts that `fonts/fonts.json` lists, both below [base]. */
+internal suspend fun loadFonts(base: String): WebFonts {
+    val fonts = WebFonts()
+    val list = fetchJson(base + "fonts/fonts.json").await<JsAny>()
+    for (i in 0 until length(list)) fonts.load(base + fontUrl(list, i), fontIndex(list, i))
+    return fonts
+}
+
 /** What an address shows: its [name] for the page's title, and whether it takes a phone's shape, a window's or all of the page. */
 private class Shown(val name: String, val shape: String, val start: () -> RunningApp)
 
 private fun shownPage(app: String, host: WebHost): Shown {
-    val one = webApps.firstOrNull { it.entry.id == app }
+    val one = (webApps + backupApp).firstOrNull { it.entry.id == app }
     return when {
         one != null -> Shown(one.entry.name, if (one.wide) "wide" else "phone") { one.start(host) }
         app == "isle" -> Shown("Isle", "phone") { RunningApp(LauncherPage.isle(host)) }
@@ -87,7 +98,7 @@ private fun allApps(): View {
         ToolboxApp("isle", "Isle", "A launcher on an island in 3D, with all the apps in its sky", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen", "launcher", "3d")),
         ToolboxApp("launcher", "Launcher", "A phone's home screen, with all the apps", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen")),
     )
-    return ToolboxView(ToolboxModel({ app -> goTo(app.id) }, launchers + webApps.map { it.entry }))
+    return ToolboxView(ToolboxModel({ app -> if (app == editorEntry) goToEditor() else goTo(app.id) }, launchers + (webApps + backupApp).map { it.entry } + editorEntry))
 }
 
 /**
@@ -100,6 +111,22 @@ private fun scriptBase(): String = js(
 
 /** Whether the page's address has [name] in its query, as in `?sample`. */
 private fun hasQuery(name: String): Boolean = js("new URLSearchParams(location.search).has(name)")
+
+/** Loads the editor's page, which draws as this one does. */
+private fun goToEditor() { location(editorAddress(address())) }
+
+/** The address of the editor's page beside the page at [address]: with what that says about drawing (`?webgl`, `?cpu`), without what only this one knows. */
+internal fun editorAddress(address: String): String = js(
+    """(() => {
+        const next = new URL('../editor/' + new URL(address).search, address);
+        for (const own of ['app', 'sample']) next.searchParams.delete(own);
+        return next.href;
+    })()""",
+)
+
+private fun address(): String = js("location.href")
+
+private fun location(address: String) { js("location.href = address") }
 
 private fun queryValue(name: String): String = js("new URLSearchParams(location.search).get(name) || ''")
 

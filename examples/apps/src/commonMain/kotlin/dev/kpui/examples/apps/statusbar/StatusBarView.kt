@@ -4,12 +4,11 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.launcher.clockText
 import dev.kpui.examples.apps.settings.SettingsIcons
 import kotlin.math.abs
-import kotlin.math.hypot
 
 /** How far a finger moves before it pulls the panel or swipes a notification. */
-private const val SLOP = 8f
 
 /** How far a notification is swiped, in parts of the width, to go. */
 private const val SWIPE_AWAY = 0.33f
@@ -47,29 +46,34 @@ private const val BAR_SIDE = 18f
 
 /**
  * kpui's status bar: the time and the notifications' icons at the left, the network and the
- * battery at the right, on the window colour. It is opaque because the phone's own bar is
- * still there below it, but for the home screen, which hides that one: there the wallpaper
- * shows through, and the signs take the colour that can be read on it. A finger that pulls down on it pulls the panel ([ShadePanelView]) after
- * it, over whatever window the platform shows that in.
+ * battery at the right, on the colour of the app in front ([StatusBarModel.ground]), or on the
+ * window colour where that is not known. It is opaque because the phone's own bar is still
+ * there below it, but for the home screen, which hides that one: there the wallpaper shows
+ * through, and the signs take the colour that can be read on it. A finger that pulls down on it
+ * pulls the panel ([ShadePanelView]) after it, over whatever window the platform shows that in.
  */
 class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpuiThemes()) : View() {
-    private var downY = 0f
     private var pulling = false
 
-    // On a wallpaper the signs follow it, not the phone's light or dark mode.
+    // On a wallpaper and on an app's colour the signs follow that, not the phone's light or dark mode.
     private val onLight = kpuiThemes(ThemeMode.Light)
     private val onDark = kpuiThemes(ThemeMode.Dark)
 
     // The colour it had when it was last opaque.
     private var solid: Color? = null
 
-    override fun render(): Element = themed(model.backdrop.let { if (it == null) themes else if (it.light) onLight else onDark }) {
+    private fun themesNow(): Themes {
+        val light = model.backdrop?.light ?: model.ground?.let { !it.dark } ?: return themes
+        return if (light) onLight else onDark
+    }
+
+    override fun render(): Element = themed(themesNow()) {
         id("status-bar")
         row(); w(100.percent); h(model.barHeight.px); flexNone()
         // At once when the phone's own bar comes back below, and out of the same colour when
         // that one has gone.
         val clear = model.backdrop != null
-        if (!clear) solid = theme.palette.window
+        if (!clear) solid = model.ground?.color ?: theme.palette.window
         val window = solid ?: Color.Transparent
         val shade = if (model.backdrop?.uneven == true) SHADE else 0f
         animate(if (clear) 0f else 1f, if (clear) FADE_MILLIS else 0) { t ->
@@ -81,25 +85,16 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
         if (model.backdrop?.light == false) textShadow(Color.Black.withAlpha(0.45f), 4.px, offsetY = 1.px)
         role(Role.Button); label("Status bar, ${model.status.time}")
         onAccessibilityAction(AccessibilityAction.Default) { model.openPanel() }
-        onMouseDown { event -> downY = event.position.y; pulling = false }
-        onMouseMove { event ->
-            if (!event.isDragging) return@onMouseMove
-            if (event.position.y - downY > SLOP) pulling = true
-            // The edge is under the finger itself, not as far as it moved.
-            if (pulling) model.pullTo(event.position.y)
-        }
-        onMouseUp { event ->
-            // A flick can be over after a single move, or none: where it ended counts too.
-            if (event.position.y - downY > SLOP) pulling = true
-            if (pulling) {
-                model.pullTo(event.position.y)
-                model.release(event.velocityY)
+        onDrag(DragAxis.Vertical) { drag ->
+            if (drag.phase == GesturePhase.Start) pulling = false
+            if (drag.movedY > 0f) pulling = true
+            if (!pulling) return@onDrag
+            when {
+                drag.cancelled -> model.cancelPull()
+                // The edge is under the finger itself, not as far as it moved.
+                else -> model.pullTo(drag.position.y)
             }
-            pulling = false
-        }
-        onPressCancel {
-            if (pulling) model.cancelPull()
-            pulling = false
+            if (drag.phase == GesturePhase.End && !drag.cancelled) model.release(drag.velocityY)
         }
         barSides(model) {
             text(model.status.time) { size(13.px); weight(FontWeight.Medium); flexNone() }
@@ -273,18 +268,10 @@ private val WIFI_PARTS = listOf(
 class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpuiThemes()) : View() {
     private val content = Content()
 
-    // The press in progress. The rows only say which notifications it started on; what it becomes
-    // is decided here, where it arrives last.
-    private var downX = 0f
-    private var downY = 0f
     private var width = 0f
-    private var pressed: NoteStack? = null
-    private var gesture = Gesture.None
 
-    // A finger that dragged and lifts over the button it started on did not tap it.
-    private var dragged = false
-
-    private enum class Gesture { None, Close, Swipe, Ignored }
+    // Whether the finger pulls the panel shut, once it has moved: it does when it began by going up.
+    private var closing: Boolean? = null
 
     override fun render(): Element = themed(themes) {
         id("shade")
@@ -295,10 +282,18 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         textColor(theme.palette.text)
         onBack { model.close() }
         onKey("escape") { model.close() }
-        onMouseDown { event -> begin(event) }
-        onMouseMove { event -> if (event.isDragging) move(event) }
-        onMouseUp { event -> end(event.velocityX, event.velocityY) }
-        onPressCancel { cancel() }
+        // The list inside scrolls as long as it can, and a card takes the finger that goes
+        // sideways; what is left comes here. Going down is nothing, but no tap either.
+        onDrag { drag ->
+            when (drag.phase) {
+                GesturePhase.Start -> closing = null
+                GesturePhase.Move -> {
+                    val pulls = closing ?: (drag.movedY < -abs(drag.movedX)).also { closing = it }
+                    if (pulls) model.pullBy(drag.movedY)
+                }
+                GesturePhase.End -> if (closing == true) { if (drag.cancelled) model.cancelPull() else model.release(drag.velocityY) }
+            }
+        }
         val target = if (model.pull >= 0f) model.pull else if (model.open) 1f else 0f
         val held = model.pull >= 0f
         // What is below the panel's edge: dimmed, as under a sheet.
@@ -321,65 +316,9 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         }
     }
 
-    private fun begin(event: MouseEvent) {
-        downX = event.position.x
-        downY = event.position.y
-        gesture = Gesture.None
-        dragged = false
-    }
-
-    private fun move(event: MouseEvent) {
-        val dx = event.position.x - downX
-        val dy = event.position.y - downY
-        if (gesture == Gesture.None) {
-            if (hypot(dx, dy) <= SLOP) return
-            dragged = true
-            gesture = when {
-                abs(dx) > abs(dy) -> if (pressed?.clearable == true) Gesture.Swipe else Gesture.Ignored
-                dy < 0f -> Gesture.Close
-                else -> Gesture.Ignored
-            }
-            // From here on it is this gesture, even where the list below could scroll.
-            if (gesture != Gesture.Ignored) event.window.holdPress()
-        }
-        when (gesture) {
-            Gesture.Close -> model.pullBy(dy)
-            Gesture.Swipe -> { content.swiped = pressed?.key; content.swipe = dx }
-            else -> {}
-        }
-    }
-
-    private fun end(velocityX: Float, velocityY: Float) {
-        when (gesture) {
-            Gesture.Close -> model.release(velocityY)
-            Gesture.Swipe -> {
-                val far = abs(content.swipe) > width * SWIPE_AWAY || abs(velocityX) > SWIPE_FLING
-                if (far) pressed?.let { model.dismiss(it) }
-                content.swipeSpeed = velocityX
-                content.swiped = null
-                content.swipe = 0f
-            }
-            else -> {}
-        }
-        forget()
-    }
-
-    private fun cancel() {
-        if (gesture == Gesture.Close) model.cancelPull()
-        content.swiped = null
-        content.swipe = 0f
-        // A scroll took the finger: what it started on was not tapped.
-        forget()
-    }
-
-    private fun forget() {
-        gesture = Gesture.None
-        pressed = null
-    }
-
     /** What the panel shows, a view of its own: a finger pulling the panel moves it unrendered. */
     private inner class Content : View() {
-        private val player = MediaCard(model) { dragged }
+        private val player = MediaCard(model)
 
         /** The card under a sideways finger, by its stack's key, and how far it is. */
         var swiped: String? by state(null)
@@ -414,7 +353,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
 
         private fun ParentElement.head() = div {
             row(); itemsCenter(); gap(8.px); flexNone()
-            text(model.status.time) { size(44.px); weight(FontWeight.Light); flex1() }
+            div { flex1(); clockText(model.status.time, 44f) }
             round("system-panel", "Android's own panel", SettingsIcons.Tiles) { model.openSystemPanel() }
             round("shade-settings", "Settings", SettingsIcons.Sliders) { model.openSettings() }
         }
@@ -423,7 +362,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             id(key); label(name)
             size(44.px); row(); center(); flexNone(); drop(theme.palette.surface, 16f); cursorPointer()
             active { opacity(0.6f) }
-            onClick { if (!dragged) tap() }
+            onClick { tap() }
             icon(glyph) { size(20.px); stroke(1.8f); color(theme.palette.text) }
         }
 
@@ -457,7 +396,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             flex1(); minW(0.px); row(); itemsCenter(); gap(12.px); h(60.px); px(14.px); cursorPointer()
             drop(if (on) palette.accent else palette.surface, 18f)
             active { opacity(0.7f) }
-            onClick { if (!dragged) model.tap(tile) }
+            onClick { model.tap(tile) }
             icon(iconOf(tile)) { size(20.px); stroke(1.8f); color(ink); flexNone() }
             div {
                 col(); flex1(); minW(0.px)
@@ -474,7 +413,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                 div {
                     id("allow-shade")
                     p(16.px); drop(palette.surface, 18f); cursorPointer(); flexNone(); active { opacity(0.7f) }
-                    onClick { if (!dragged) model.requestNotificationAccess() }
+                    onClick { model.requestNotificationAccess() }
                     text("kpui may not read your notifications yet. Allow it…") { size(14.px) }
                 }
                 return
@@ -486,7 +425,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                 if (all.any { it.clearable }) div {
                     id("clear-all")
                     h(36.px); px(14.px); row(); itemsCenter(); drop(palette.surface, 14f); cursorPointer(); active { opacity(0.6f) }
-                    onClick { if (!dragged) model.clearAll() }
+                    onClick { model.clearAll() }
                     text("Clear all") { size(13.px) }
                 }
             }
@@ -506,9 +445,8 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             id("stack-${stack.key}")
             role(Role.Button); label("${first.app}, ${stack.notes.size} notifications")
             row(); gap(12.px); p(14.px); drop(palette.surface, 18f); flexNone(); cursorPointer()
-            slides(stack.key)
-            onMouseDown { event -> pressed = stack; event.propagate() }
-            onClick { if (!dragged) model.unfold(stack) }
+            slides(stack)
+            onClick { model.unfold(stack) }
             disc(first)
             div {
                 col(); gap(3.px); flex1(); minW(0.px)
@@ -539,7 +477,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                     id("fold-${stack.key}")
                     role(Role.Button)
                     h(32.px); px(12.px); row(); itemsCenter(); gap(4.px); drop(palette.surface, 12f); cursorPointer(); active { opacity(0.6f) }
-                    onClick { if (!dragged) model.fold(stack) }
+                    onClick { model.fold(stack) }
                     text("Show less") { size(13.px) }
                     icon(CHEVRON_UP) { size(14.px); stroke(2f); color(palette.text) }
                 }
@@ -547,9 +485,23 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             for (notification in stack.notes) note(notification)
         }
 
-        /** A card follows the finger that swipes it, and fades as it goes. */
-        private fun Div.slides(key: String) {
-            val moved = swiped == key
+        /** A card follows the finger that swipes it, and fades as it goes; far or fast enough, it is gone. */
+        private fun Div.slides(stack: NoteStack) {
+            // One that stays takes the finger as well: a swipe on it is no tap.
+            onDrag(DragAxis.Horizontal) { drag ->
+                if (!stack.clearable) return@onDrag
+                if (drag.phase != GesturePhase.End) {
+                    swiped = stack.key
+                    swipe = drag.movedX
+                    return@onDrag
+                }
+                val far = abs(drag.movedX) > width * SWIPE_AWAY || abs(drag.velocityX) > SWIPE_FLING
+                if (far && !drag.cancelled) model.dismiss(stack)
+                swipeSpeed = drag.velocityX
+                swiped = null
+                swipe = 0f
+            }
+            val moved = swiped == stack.key
             animate(if (moved) swipe else 0f, CARD_SPRING, held = moved, velocity = swipeSpeed) { x ->
                 translate(x.px, 0.px)
                 if (x != 0f) opacity((1f - abs(x) / width.coerceAtLeast(1f)).coerceIn(0f, 1f))
@@ -569,9 +521,8 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             val palette = theme.palette
             id("note-${notification.key}")
             col(); gap(10.px); p(14.px); drop(palette.surface, 18f); flexNone(); cursorPointer()
-            slides(notification.key)
-            onMouseDown { event -> pressed = NoteStack(notification.key, listOf(notification)); event.propagate() }
-            onClick { if (!dragged) model.open(notification) }
+            slides(NoteStack(notification.key, listOf(notification)))
+            onClick { model.open(notification) }
             div {
                 row(); gap(12.px)
                 disc(notification)
@@ -595,7 +546,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                         id("act-$i")
                         role(Role.Button); label(name)
                         active { opacity(0.6f) }
-                        onClick { if (!dragged) model.act(notification, i) }
+                        onClick { model.act(notification, i) }
                         if (pictures) {
                             size(40.px); row(); center(); flexNone(); roundedFull(); bg(palette.text.withAlpha(0.08f))
                             img(notification.actionGlyphs[i]!!) { size(20.px); tint() }
@@ -612,7 +563,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             id("shade-handle"); label("Close")
             row(); center(); flexNone(); h((36f + model.bottomInset).px); pb(model.bottomInset.px)
             cursorPointer()
-            onClick { if (!dragged) model.close() }
+            onClick { model.close() }
             div { w(36.px); h(4.px); roundedFull(); bg(theme.palette.borderStrong) }
         }
     }

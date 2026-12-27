@@ -21,19 +21,19 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
     private val steps = JourneySteps()
 
     /** How far the map's buttons move up, out of the sheet's way. */
-    fun lift(width: Float, height: Float): Float = if (width >= DirectionsPanels.WIDE) 0f else shownSheet(height, journey.sheetOpen)
+    fun lift(width: Float, height: Float): Float = if (DirectionsPanels.beside(width, height)) 0f else shownSheet(height, journey.sheetOpen)
 
     fun Div.panels(width: Float, height: Float) {
-        val wide = width >= DirectionsPanels.WIDE
+        val wide = DirectionsPanels.beside(width, height)
         if (wide) {
-            model.cover(DirectionsPanels.PANEL_WIDTH + 24f, 0f, 0f, DirectionsPanels.BUTTONS)
+            model.cover(DirectionsPanels.column(width) + 24f, 0f, 0f, DirectionsPanels.BUTTONS)
         } else {
             model.cover(0f, CARD + 12f + if (journey.trouble != null) TROUBLE else 0f, shownSheet(height, journey.sheetOpen), DirectionsPanels.BUTTONS)
         }
         div {
             id("journey"); absolute(); left(12.px); top(12.px); col(); gap(8.px)
             if (wide) {
-                w(DirectionsPanels.PANEL_WIDTH.px); bottom(12.px)
+                w(DirectionsPanels.column(width).px); bottom(12.px)
             } else {
                 right(12.px)
             }
@@ -72,7 +72,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
                         if (rest + pull > full - BAR) drag.stand()
                         letGo(full, rest + pull, velocity)
                     }
-                    onClick { if (!drag.wasDrag && !journey.sheetOpen) journey.raise() }
+                    onClick { if (!journey.sheetOpen) journey.raise() }
                     div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); bg(palette.borderStrong) }
                     bar()
                 }
@@ -219,8 +219,8 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
             text(journey.arrival) { size(17.px); weight(FontWeight.Medium) }
             if (journey.remaining.isNotEmpty()) text(journey.remaining) { size(12.px); color(palette.textMuted); ellipsis() }
         }
-        if (!journey.arrived) button("Next") { id("journey-next"); onClick { if (!drag.wasDrag) journey.next() } }
-        button("End", ButtonVariant.Primary) { id("journey-end"); onClick { if (!drag.wasDrag) journey.end() } }
+        if (!journey.arrived) button("Next") { id("journey-next"); onClick { journey.next() } }
+        button("End", ButtonVariant.Primary) { id("journey-end"); onClick { journey.end() } }
     }
 
     // The leg's sign: its way of going in a round plate of its colour.

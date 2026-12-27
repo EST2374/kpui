@@ -73,7 +73,7 @@ object CppCode {
                 }
                 ':' -> {
                     // An access label ends a statement of its own.
-                    val (_, access) = withoutLabels(code.substring(statementStart, k + 1))
+                    val access = labelEndingAt(code, statementStart, k)
                     if (access != null) {
                         public = access
                         statementStart = k + 1
@@ -89,6 +89,23 @@ object CppCode {
         val firstLine = if (first < close) code.lastIndexOf('\n', first).let { if (it < open) first else it + 1 } else close
         return CsClass(name, false, base, members, constructors, open, close, firstLine, lastField, lastConstructor, publicAtEnd = public)
     }
+
+    // The access label whose colon is at [colon] (true for `public:`), or null: looked for at
+    // the colon and not in all of the statement before it, which is long for a statement of
+    // nothing but colons.
+    private fun labelEndingAt(code: String, from: Int, colon: Int): Boolean? {
+        var end = colon
+        while (end > from && code[end - 1].isWhitespace()) end--
+        for (word in ACCESS) {
+            val start = end - word.length
+            if (start < from || !code.startsWith(word, start)) continue
+            if (start > 0 && (code[start - 1].isLetterOrDigit() || code[start - 1] == '_')) continue
+            return word == "public"
+        }
+        return null
+    }
+
+    private val ACCESS = listOf("public", "private", "protected")
 
     // [text] without the access labels in it, and the last of them (true for `public:`), or null.
     private fun withoutLabels(text: String): Pair<String, Boolean?> {
@@ -151,10 +168,12 @@ object CppCode {
         return k
     }
 
-    private val CLASS = Regex("""\b(class|struct)\s+(?:alignas\s*\([^)]*\)\s*)?([A-Za-z_]\w*)\s*(?:final\s*)?(:[^{;]*)?\{""")
-    private val BASE = Regex("""(?:public|protected|private|virtual|\s)*([A-Za-z_][\w:<>]*)""")
+    // The list of bases is looked for as far as one goes: without an end it was read to the
+    // file's end for every `class A :` that no brace follows.
+    private val CLASS = Regex("""\b(class|struct)\s+(?:alignas\s*\([^)]*\)\s*)?([A-Za-z_]\w*)\s*(?:final\s*)?(:[^{;]{0,4000})?\{""")
+    private val BASE = Regex("""\s*(?:(?:public|protected|private|virtual)\s*){0,16}([A-Za-z_][\w:<>]*)""")
     private val LABEL = Regex("""\b(public|private|protected)\s*:(?!:)""")
-    private val CONSTRUCTOR = Regex("""^(?:(?:explicit|constexpr|inline)\s+)*~?([A-Za-z_]\w*)\s*\(""")
+    private val CONSTRUCTOR = Regex("""^(?:(?:explicit|constexpr|inline)\s+){0,16}~?([A-Za-z_]\w*)\s*\(""")
     private val NAME_AT_END = Regex("""[A-Za-z_]\w*$""")
     private val NOT_FIELD = Regex("""^(using|typedef|friend|static_assert|template|enum|class|struct|union|virtual|explicit|operator)\b|~""")
     private val STATIC = Regex("""\bstatic\b""")

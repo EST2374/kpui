@@ -41,9 +41,11 @@ import dev.kpui.DeadKeys
 import dev.kpui.Haptic
 import dev.kpui.luminance
 import dev.kpui.Edges
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
+import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
@@ -127,7 +129,11 @@ class KpuiView @JvmOverloads constructor(
     private var appliedDarkStatus: Boolean? = null
     private var appliedDarkButtons: Boolean? = null
     private var appliedWindowColor: Color? = null
+    private var told = false
+    private var toldGround: Color? = null
+    private var toldGroundDark: Boolean? = null
     private var scrimOff = false
+    private val barPixels = if (Build.VERSION.SDK_INT >= 26) BarPixels(this) { window?.let { applySystemBars(it, drawn = false) } } else null
 
     // Whether an input method's last layout is from before its safe area changed.
     private var contentIsStale = false
@@ -195,9 +201,10 @@ class KpuiView @JvmOverloads constructor(
      * light or dark mode come from the input method's window as for an activity, and the
      * system's buttons there lie on the colour drawn at the view's foot. The safe area
      * is one for the whole process, so a keyboard runs in a process of its own
-     * (`android:process` on its service): an activity of the same process would otherwise
-     * share it, and its own memory would count towards the keyboard's, which the system ends
-     * first when memory runs short.
+     * (`android:process` on its service, or an app that is only the keyboard): an activity of
+     * the same process would otherwise share it, and its own memory would count towards the
+     * keyboard's, which the system ends first when memory runs short. Where the keyboard's
+     * settings are in that process all the same, see [takeSafeArea].
      */
     var isInputMethod: Boolean = false
         set(value) {
@@ -230,6 +237,26 @@ class KpuiView @JvmOverloads constructor(
 
     /** The view [setKpuiContent] had made for its activity: it ends with the activity. */
     internal var ownContent: KpuiRootView? = null
+
+    /**
+     * Gives an input method the safe area of its own window again, after an activity of its
+     * process (the keyboard's settings) left that of its own there: the room of the navigation
+     * bar would stand empty under the keys. Call it from `InputMethodService.onStartInputView`;
+     * Android does not always tell a view that its window shows again, nor of the insets where
+     * it keeps the keyboard clear of the bar by itself.
+     */
+    fun takeSafeArea() {
+        if (!isInputMethod) return
+        // It is as high as its content, which keeps clear of the bar at the foot.
+        if (ownEdges != SystemAppearance.safeArea) {
+            contentIsStale = true
+            requestLayout()
+        }
+        claimSafeArea(ownEdges, 0f)
+    }
+
+    // The edges an input method's own window has: none until the system tells of some.
+    private var ownEdges = Edges.Zero
 
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
@@ -362,6 +389,7 @@ class KpuiView @JvmOverloads constructor(
         accessibility.onDetachedFromWindow()
         fingerIsDown = false
         wakeScreen()
+        barPixels?.stop()
         if (renderer.dropPictures()) invalidate()
         window?.touchCancel()
         updateBackCallback()
@@ -402,16 +430,13 @@ class KpuiView @JvmOverloads constructor(
             Build.VERSION.SDK_INT >= 29 -> @Suppress("DEPRECATION") (insets.tappableElementInsets.bottom > 0)
             else -> true
         }
-        // An input method's window never has focus; it is the only view of its process.
+        // An input method's window never has focus.
         if (isInputMethod) {
-            // It is as high as its content, which keeps clear of the bar at the foot.
-            if (area != SystemAppearance.safeArea) {
-                contentIsStale = true
-                requestLayout()
-            }
-            claimSafeArea(area, 0f)
+            ownEdges = area
+            takeSafeArea()
+        } else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) {
+            claimSafeArea(area, keyboardOf(insets))
         }
-        else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
         return insets
     }
 
@@ -568,9 +593,10 @@ class KpuiView @JvmOverloads constructor(
 
     /**
      * Lets the UI show through the system bars, and gives their signs the shade that is legible
-     * on what it draws there.
+     * on what it draws there: after each frame that was [drawn], and when the pixels behind a bar
+     * were looked at.
      */
-    private fun applySystemBars(window: Window) {
+    private fun applySystemBars(window: Window, drawn: Boolean = true) {
         if (isInputMethod) return applyButtonsUnderKeys(window)
         val activity = context as? Activity ?: return
         // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
@@ -593,12 +619,26 @@ class KpuiView @JvmOverloads constructor(
             // What shows until a frame reaches the window's edges, as while it is resized.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
         }
-        val status = window.isDarkBehindStatusBar()
-        val buttons = window.isDarkBehindNavigationBar()
+        val behind = window.lookBehindStatusBar()
+        val status = window.isDarkBehindStatusBar(behind)
+        tellStatusBarGround(activity, window.statusBarGround(behind), status)
+        val atButtons = window.lookBehindButtons()
+        val buttons = window.isDarkBehindNavigationBar(atButtons)
+        if (drawn) barPixels?.frame(activity, window, window.unknownBehindStatusBar(behind), window.unknownBehindButtons(atButtons))
         if (status == appliedDarkStatus && buttons == appliedDarkButtons) return
         appliedDarkStatus = status
         appliedDarkButtons = buttons
         shadeSigns(activity.window, status, buttons)
+    }
+
+    private fun tellStatusBarGround(activity: Activity, color: Color?, dark: Boolean?) {
+        @OptIn(ExperimentalKpuiApi::class)
+        val listener = onStatusBarGround ?: return
+        if (told && color == toldGround && dark == toldGroundDark) return
+        told = true
+        toldGround = color
+        toldGroundDark = dark
+        listener(activity, color, dark)
     }
 
     /**
@@ -1051,6 +1091,21 @@ class KpuiView @JvmOverloads constructor(
             manager.setPrimaryClip(ClipData.newPlainText("text", value ?: ""))
         }
 
+    // From the clip's description alone: reading the clip itself has Android tell the user that
+    // the app pasted something.
+    override val clipboardHasPicture: Boolean
+        get() {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            return manager.primaryClipDescription?.hasMimeType("image/*") == true
+        }
+
+    override fun clipboardPicture(): PickedFile? {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = manager.primaryClip ?: return null
+        val uri = (0 until clip.itemCount).firstNotNullOfOrNull { clip.getItemAt(it).uri } ?: return null
+        return pickedFile(context.contentResolver, uri)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Touch
     // -----------------------------------------------------------------------------------------
@@ -1215,6 +1270,20 @@ class KpuiView @JvmOverloads constructor(
         inputConnection?.active = false
         connection.active = true
         inputConnection = connection
+    }
+
+    companion object {
+        /**
+         * Hears what each activity of this process shows behind the status bar, whenever that
+         * changes, on the main thread: for a status bar of one's own that lies over the system's
+         * and is to look like the app below it, as the system's does. The colour is one for the
+         * whole strip, not opaque where the UI shows a picture there and reported none
+         * ([dev.kpui.reportContentBehindBars]), and `null` for a view that does not reach behind
+         * the bar. The last value says whether the signs there should be light, `null` where
+         * nobody knows.
+         */
+        @ExperimentalKpuiApi
+        var onStatusBarGround: ((activity: Activity, color: Color?, dark: Boolean?) -> Unit)? = null
     }
 }
 

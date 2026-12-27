@@ -38,6 +38,11 @@ object RenameFile : Action {
     override val label: String get() = "Rename file or folder…"
 }
 
+/** IntelliJ's Move (F6): asks for another folder for the file or folder selected in the project's tree. */
+object MoveFile : Action {
+    override val label: String get() = "Move file or folder…"
+}
+
 /** Deletes the file or folder selected in the project's tree, after asking (Delete in the tree, as in IntelliJ). */
 object DeleteFile : Action {
     override val label: String get() = "Delete file or folder…"
@@ -172,6 +177,66 @@ object RunAtCaret : Action {
     override val label: String get() = "Run what is at the caret"
 }
 
+/** As [RunAgain], but the program stops at the breakpoints (IntelliJ's Shift+F9). */
+object DebugAgain : Action {
+    override val label: String get() = "Debug"
+}
+
+/** As [RunAtCaret], but the program stops at the breakpoints (IntelliJ's Ctrl+Shift+F9). */
+object DebugAtCaret : Action {
+    override val label: String get() = "Debug what is at the caret"
+}
+
+/** Debugs a program that runs already: one that lets a debugger in at a port, or an app on a phone (IntelliJ's Ctrl+Alt+F5). */
+object AttachDebugger : Action {
+    override val label: String get() = "Attach to a program…"
+}
+
+/** Lets the program that is held go on until the next breakpoint (IntelliJ's F9). */
+object ResumeProgram : Action {
+    override val label: String get() = "Resume program"
+}
+
+/** Holds the program that is debugged where it is. */
+object PauseProgram : Action {
+    override val label: String get() = "Pause program"
+}
+
+/** Runs the line the program is held at, with all that it calls (IntelliJ's F8). */
+object StepOver : Action {
+    override val label: String get() = "Step over"
+}
+
+/** Goes into the function that the line calls (IntelliJ's F7). */
+object StepInto : Action {
+    override val label: String get() = "Step into"
+}
+
+/** Runs the rest of the function, up to where it was called (IntelliJ's Shift+F8). */
+object StepOut : Action {
+    override val label: String get() = "Step out"
+}
+
+/** Lets the program go on up to the caret's line (IntelliJ's Alt+F9). */
+object RunToCursor : Action {
+    override val label: String get() = "Run to cursor"
+}
+
+/** Goes back to the line the program is held at (IntelliJ's Alt+F10). */
+object ShowHeldLine : Action {
+    override val label: String get() = "Show where the program is"
+}
+
+/** Asks what an expression is where the program is held, or changes a variable (IntelliJ's Alt+F8). */
+object EvaluateExpression : Action {
+    override val label: String get() = "Evaluate expression…"
+}
+
+/** Takes the breakpoints out of every file of the project. */
+object ClearBreakpoints : Action {
+    override val label: String get() = "Remove all breakpoints"
+}
+
 /** Shows the command that would run, to add arguments or change it, and runs that (IntelliJ's Alt+Shift+F10). */
 object EditRun : Action {
     override val label: String get() = "Edit command and run…"
@@ -212,6 +277,31 @@ object FileHistory : Action {
     override val label: String get() = "Git history of the file"
 }
 
+/** Shows the texts that the file in front had before, with Git or without (IntelliJ's Local History). */
+object EarlierTexts : Action {
+    override val label: String get() = "Local history of the file"
+}
+
+/** Shows what differs between the clipboard and what is selected in the file in front, or all of it. */
+object CompareWithClipboard : Action {
+    override val label: String get() = "Compare with clipboard"
+}
+
+/** Shows what differs between the two files chosen in the project's tree, or the one there and the file in front. */
+object CompareFiles : Action {
+    override val label: String get() = "Compare files"
+}
+
+/** Lists what is marked with `TODO` and `FIXME` in the project's files, or hides that again (IntelliJ's TODO). */
+object ShowTodos : Action {
+    override val label: String get() = "TODO"
+}
+
+/** Lists the files that were deleted from the editor, to bring one back. */
+object DeletedFiles : Action {
+    override val label: String get() = "Deleted files"
+}
+
 /** Shows beside each line of the file in front who wrote it and when, or hides that again. */
 object ToggleAuthors : Action {
     override val label: String get() = "Annotate with Git blame"
@@ -225,6 +315,26 @@ object FetchCommits : Action {
 /** Lists where the name at the caret is used, in the tool window under the editors. */
 object FindUsages : Action {
     override val label: String get() = "Find usages"
+}
+
+/** Goes to what implements the type or the function at the caret (IntelliJ's Ctrl+Alt+B). */
+object GoToImplementation : Action {
+    override val label: String get() = "Go to implementation"
+}
+
+/** Shows who calls the function at the caret, and what it calls, as a tree (IntelliJ's Ctrl+Alt+H). */
+object ShowCallHierarchy : Action {
+    override val label: String get() = "Call hierarchy"
+}
+
+/** Shows what extends or implements the type at the caret, and what that extends, as a tree (IntelliJ's Ctrl+H). */
+object ShowTypeHierarchy : Action {
+    override val label: String get() = "Type hierarchy"
+}
+
+/** Goes to where the type of the name at the caret is declared. */
+object GoToType : Action {
+    override val label: String get() = "Go to type declaration"
 }
 
 /** Renames the name at the caret, wherever the language server finds it. */
@@ -241,6 +351,11 @@ object GoToLine : Action {
 object RecentFilesAction : Action {
     override val name: String get() = "RecentFiles"
     override val label: String get() = "Recent files"
+}
+
+/** Lists the marked lines of the project's files, to go to one (IntelliJ's Shift+F11). */
+object ShowBookmarks : Action {
+    override val label: String get() = "Show bookmarks"
 }
 
 /** Goes back to where the caret was before the last jump (IntelliJ's Ctrl+Alt+Left). */
@@ -285,9 +400,14 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.LineComment -> "Comment with line comment"
             EditCommand.BlockComment -> "Comment with block comment"
             EditCommand.Generate -> "Generate…"
+            EditCommand.SurroundWith -> "Surround with…"
+            EditCommand.Unwrap -> "Unwrap or remove…"
+            EditCommand.ExtractVariable -> "Extract variable…"
+            EditCommand.InlineVariable -> "Inline variable"
             EditCommand.OptimizeImports -> "Optimize Imports"
             EditCommand.ExtendSelection -> "Extend selection"
             EditCommand.ShrinkSelection -> "Shrink selection"
+            EditCommand.SoftWrap -> "Wrap long lines"
             EditCommand.Fold -> "Collapse"
             EditCommand.Unfold -> "Expand"
             EditCommand.FoldAll -> "Collapse all"
@@ -303,6 +423,9 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.NextChange -> "Next change"
             EditCommand.PreviousChange -> "Previous change"
             EditCommand.RollbackLines -> "Rollback lines"
+            EditCommand.ToggleBookmark -> "Toggle bookmark"
+            EditCommand.ToggleBreakpoint -> "Toggle breakpoint"
+            EditCommand.EditBreakpoint -> "Breakpoint with a condition…"
         }
 }
 
@@ -357,6 +480,16 @@ object IdeKeys {
             bind("alt-f12", ToggleTerminal)
             bind("shift-f10", RunAgain)
             bind("ctrl-shift-f10", RunAtCaret)
+            bind("shift-f9", DebugAgain)
+            bind("ctrl-shift-f9", DebugAtCaret)
+            bind("f9", ResumeProgram)
+            bind("f8", StepOver)
+            bind("f7", StepInto)
+            bind("shift-f8", StepOut)
+            bind("alt-f9", RunToCursor)
+            bind("alt-f8", EvaluateExpression)
+            bind("primary-alt-f5", AttachDebugger)
+            bind("alt-f10", ShowHeldLine)
             bind("alt-shift-f10", EditRun)
             bind("ctrl-f2", StopRun)
             bind("primary-k", OpenCommit)
@@ -365,11 +498,15 @@ object IdeKeys {
             bind("primary-shift-b", OpenBranches)
             bind("primary-t", PullCommits)
             bind("alt-f7", FindUsages)
+            bind("primary-alt-b", GoToImplementation)
+            bind("primary-alt-h", ShowCallHierarchy)
+            bind("primary-h", ShowTypeHierarchy)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
             bind("primary-shift-m", GoToBracket)
             bind("primary-g", GoToLine)
             bind("primary-e", RecentFilesAction)
+            bind("shift-f11", ShowBookmarks)
             bind("ctrl-alt-left", NavigateBack)
             bind("ctrl-alt-right", NavigateForward)
             bind("primary-shift-backspace", LastEditLocation)
@@ -386,6 +523,10 @@ object IdeKeys {
             bind("primary-/", EditAction(EditCommand.LineComment))
             bind("primary-shift-/", EditAction(EditCommand.BlockComment))
             bind("alt-insert", EditAction(EditCommand.Generate))
+            bind("primary-alt-t", EditAction(EditCommand.SurroundWith))
+            bind("primary-shift-delete", EditAction(EditCommand.Unwrap))
+            bind("primary-alt-v", EditAction(EditCommand.ExtractVariable))
+            bind("primary-alt-n", EditAction(EditCommand.InlineVariable))
             bind("primary-alt-o", EditAction(EditCommand.OptimizeImports))
             bind("primary-w", EditAction(EditCommand.ExtendSelection))
             bind("primary-shift-w", EditAction(EditCommand.ShrinkSelection))
@@ -406,6 +547,9 @@ object IdeKeys {
             // IntelliJ goes from change to change with Ctrl+Alt+Shift+Up and Down, which add
             // carets here; these are VS Code's.
             bind("alt-f3", EditAction(EditCommand.NextChange))
+            bind("f11", EditAction(EditCommand.ToggleBookmark))
+            bind("primary-f8", EditAction(EditCommand.ToggleBreakpoint))
+            bind("primary-shift-f8", EditAction(EditCommand.EditBreakpoint))
             bind("alt-shift-f3", EditAction(EditCommand.PreviousChange))
             bind("primary-alt-z", EditAction(EditCommand.RollbackLines))
             bind("primary-shift-c", CopyPath)
@@ -413,12 +557,14 @@ object IdeKeys {
         Kpui.keymap.context(TREE) {
             bind("alt-insert", NewFile)
             bind("shift-f6", RenameFile)
+            bind("f6", MoveFile)
             bind("delete", DeleteFile)
         }
         Kpui.keymap.context(TERMINAL) {
             bind("alt-f12", ToggleTerminal)
             bind("ctrl-shift-t", NewTerminal)
             bind("shift-f10", RunAgain)
+            bind("shift-f9", DebugAgain)
             bind("ctrl-f2", StopRun)
             bind("ctrl-f4", CloseTab)
             bind("ctrl-tab", NextTab)

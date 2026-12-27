@@ -2,7 +2,7 @@
 <!-- No updatePeriodMillis, which would wake the phone: the step counter says itself when it has news. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/steps_widget_description"
-    android:initialLayout="@layout/steps_widget"
+    android:initialLayout="@layout/kpui_widget"
     android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="110dp"

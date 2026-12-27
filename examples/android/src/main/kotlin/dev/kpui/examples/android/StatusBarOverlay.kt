@@ -174,6 +174,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         BadgeListener.onPosted = ::readNotifications
         readNotifications()
         model.refresh()
+        StatusBarGrounds.onChange = { model.ground = it }
         watchImmersive()
     }
 
@@ -211,6 +212,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         main.removeCallbacks(clear)
         main.removeCallbacks(watchImmersive)
         BadgeListener.onPosted = null
+        StatusBarGrounds.onChange = null
         player.stop()
         model.hideNow()
         for (stop in stops) quiet { stop() }

@@ -2,7 +2,7 @@
 <!-- No updatePeriodMillis, which would wake the phone: CalendarWidgets asks to be told itself. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/calendar_widget_description"
-    android:initialLayout="@layout/calendar_widget"
+    android:initialLayout="@layout/kpui_widget"
     android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="110dp"

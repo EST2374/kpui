@@ -1,6 +1,10 @@
 package dev.kpui.examples.android
 
 import android.content.Context
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -13,8 +17,10 @@ import android.os.Looper
 import android.view.Surface
 import android.view.TextureView
 import dev.kpui.android.KpuiView
+import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.VideoListener
 import dev.kpui.examples.apps.gallery.VideoPlayer
+import dev.kpui.examples.apps.gallery.cameFrom
 
 /**
  * A video of the gallery (APPS-ROADMAP.md, G3): Android's `MediaPlayer` drawing into a
@@ -55,6 +61,8 @@ internal class AndroidVideo(
     private var nextSeek = -1L
     private var nextExact = false
     private var released = false
+    private var speed = 1f
+    private var edit: PhotoEdit? = null
     private var focus: AudioFocusRequest? = null
 
     // Another app took the sound: pause, and say so, as the user did not.
@@ -77,6 +85,7 @@ internal class AndroidVideo(
         )
         player.setOnPreparedListener {
             prepared = true
+            place()
             listener.prepared(it.duration.toLong().coerceAtLeast(0))
             if (pendingSeek >= 0) seekTo(pendingSeek, exact = true)
             pendingSeek = -1
@@ -127,6 +136,8 @@ internal class AndroidVideo(
             return
         }
         player.start()
+        // Only now: on a paused player, setting a speed is what starts it.
+        if (speed != 1f) applySpeed()
         texture.keepScreenOn = true
     }
 
@@ -164,6 +175,48 @@ internal class AndroidVideo(
         if (released) return
         val volume = if (on) 0f else 1f
         player.setVolume(volume, volume)
+    }
+
+    override fun speed(factor: Float) {
+        speed = factor
+        if (prepared && !released && player.isPlaying) applySpeed()
+    }
+
+    private fun applySpeed() {
+        try {
+            player.playbackParams = player.playbackParams.setSpeed(speed).setPitch(1f)
+        } catch (e: RuntimeException) {
+            // A speed this phone's player does not do: the saved video has it all the same.
+        }
+    }
+
+    override fun show(edit: PhotoEdit) {
+        if (released) return
+        this.edit = edit
+        place()
+        texture.setLayerPaint(if (!edit.hasColour) null else Paint().apply {
+            val matrix = edit.colourMatrix()
+            // Android counts what is added in 255ths.
+            for (row in 0 until 4) matrix[row * 5 + 4] *= 255f
+            colorFilter = ColorMatrixColorFilter(ColorMatrix(matrix))
+        })
+    }
+
+    // Puts the video's picture where the edit has it: three of its corners say it all, since an
+    // edit bends nothing. What the crop leaves out lies outside the view.
+    private fun place() {
+        val edit = edit ?: return
+        val w = texture.width.toFloat()
+        val h = texture.height.toFloat()
+        if (w <= 0f || h <= 0f || !prepared || player.videoWidth <= 0) return
+        val from = FloatArray(6)
+        val to = floatArrayOf(0f, 0f, w, 0f, 0f, h)
+        for (i in 0 until 3) {
+            val at = edit.cameFrom(to[2 * i] / w, to[2 * i + 1] / h, player.videoWidth, player.videoHeight)
+            from[2 * i] = at.x * w
+            from[2 * i + 1] = at.y * h
+        }
+        texture.setTransform(Matrix().apply { setPolyToPoly(from, 0, to, 0, 3) })
     }
 
     override fun release() {
@@ -214,9 +267,10 @@ internal class AndroidVideo(
         val s = Surface(texture)
         surface = s
         player.setSurface(s)
+        place()
     }
 
-    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = place()
 
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         if (!released) player.setSurface(null)

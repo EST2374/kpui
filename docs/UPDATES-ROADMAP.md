@@ -63,7 +63,7 @@ once people other than the maintainer depend on the apps.
 ## Status
 
 - [x] R0 A project debug key, so that builds from every machine install over each other
-- [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: — · built for the first four apps
+- [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: — · built for the first four apps, the calendar, the maps and the notes
 - [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1 · built, waits for the first tag
 - [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2 · built, waits for the first release
 - [ ] R4 From the test APK to the released apps, without losing anything · Depends on: R1, H11 · built for the first four apps, to be done on the maintainer's phone
@@ -184,6 +184,19 @@ These cannot be changed once a build is out, so they are made before the first o
     is installed and the phone's otherwise, and the status bar's gear opens Android's settings.
     Without the right to manage all files the launcher knows the wallpaper's tone only as a
     whole, not behind the status bar.
+- **Built** (2026-12-24) for the calendar, the maps and the notes: `dev.kpui.calendar`,
+  `dev.kpui.maps` and `dev.kpui.notes`, in the same way. When they are released is not decided.
+  - They are the first with `INTERNET`: the maps for the map, the search and the routes; the notes
+    and the calendar for the user's own kpui server, and the calendar for calendars from the web.
+    The notes and the calendar ask no server for anything before the user adds one.
+  - The calendar rings by itself. An event that rings like an alarm goes through the clock's code,
+    so the ringing screen, its service and the receiver that arms it again after a reboot are in the
+    calendar's APK too, without the clock's own screens. With `dev.kpui.clock` beside it, each
+    rings what was set in it.
+  - It opens a place in the maps app chosen in the launcher, else in `dev.kpui.maps`, else in any
+    other; and the released launcher's date opens `dev.kpui.calendar` before the phone's calendar.
+  - The notes and the calendar each sign in to a kpui server for themselves. The contacts of a
+    server come with the contacts app, not with these.
 - Left: the keyboard moves in here with a version of its own (it has no permissions to
   lose), and the other apps when their turn comes.
 
@@ -205,7 +218,7 @@ These cannot be changed once a build is out, so they are made before the first o
 - Changelogs and store texts in the fastlane layout F-Droid reads:
   `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`, in English and German.
 - **Built** (2026-12-22): `.github/workflows/apps-release.yml` runs on `launcher-v*`,
-  `calculator-v*`, `clock-v*` and `photos-v*`; started by hand it rehearses a release without a
+  `calculator-v*`, `clock-v*`, `photos-v*` and those of the later apps; started by hand it rehearses a release without a
   tag and without the key.
   - The first job checks the tag against `version.properties`, that the `versionCode` is above
     every released one, and the texts of both languages with their lengths; it refuses a commit
@@ -277,7 +290,12 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
 - Checked on an Android 11 emulator (2026-12-23): exported from the test build, taken over in all
   four apps. The alarm was set with the system, the calculator's history was there, the home
   screen had its clock, dock and settings; the photos had nothing saved and said so.
-- Left: the notes, chats, messages and phone, whose files join the export when these apps are
+- **Built** (2026-12-24) for the calendar, the maps and the notes. The export also holds the notes,
+  those in the trash too, and the calendars from the web (`MovedFiles`); the notes come beside
+  those the new app already has. What is on a kpui server comes back when signing in there, and the
+  phone's calendars are Android's. The export now has the notes in plain text: one more reason
+  to delete it afterwards.
+- Left: the chats, messages and phone, whose files join the export when these apps are
   released; the roles; and the checklist on the maintainer's phone:
   - [ ] the four released apps installed beside the test build, the file exported and taken over
   - [ ] home screen: every page, folder and hidden app, kids mode, then the widgets added again
@@ -303,12 +321,12 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   `examples/apps/src/desktopTest/resources/formats/` (the launcher's versions 1 to 3, the
   later ones with every kind of line). Left: the other apps' files as they get version lines.
 - **"What's new" built** (2026-12-22): `WhatsNew.kt` in `examples/apps`, one line for the
-  calculator, the clock (over the alarms), the photos and the launcher's settings. The text is the
+  calculator, the clock (over the alarms), the photos, the calendar, the maps, the notes and the launcher's settings. The text is the
   English changelog of F-Droid's texts; `examples/released-apps` puts the one of its versionCode into
   the APK (`assets/whats-new.txt`), so there is one text to write per release. It shows after an
   update until it is closed, never after an install, and never in the development APK, whose
   version is kpui's. The receiver the clock needs is there since W1 (`MY_PACKAGE_REPLACED` in
-  `ClockAndroid.kt`); launcher, calculator and photos arm nothing.
+  `ClockAndroid.kt`), and the calendar has it too; the others arm nothing.
 - On the phone, once per app with a role: update during an incoming SMS and MMS (nothing lost),
   update of the launcher while it is the home app (One UI starts it again, the layout is there),
   update of the phone app (never during a call when R8 or F-Droid install; checked by hand).
@@ -414,6 +432,8 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
     library's manifest brings it in. Two things open a page in the browser, on a tap: "Send
     feedback" (the project's issues on GitHub) and the launcher's web search, which goes to the
     search engine chosen in its settings, Startpage unless someone changes it.
+    (The calendar, the maps and the notes, added on 2026-12-24, have it; R1 says what for, and
+    their store texts say which servers learn what.)
   - One thing can leave the phone without that permission, and only once the user turns it on:
     with "Show town names" in the photos' search, the places of the pictures go to Android's own
     `Geocoder` (`AndroidMedia.townAt`). On most phones that is Google's and asks its server. No

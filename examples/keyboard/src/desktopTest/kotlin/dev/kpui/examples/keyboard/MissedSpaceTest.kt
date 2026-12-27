@@ -61,7 +61,7 @@ class MissedSpaceTest {
         assertEquals("aufgeben ", typed("aufgeben ").value)
         typed("aufgeben")
         assertTrue(model.suggestions.any { it.word == "auf geben" && !it.corrects }, "${model.suggestions}")
-        assertEquals("haustür ", typed("haustür ").value)
+        assertEquals("Haustür ", typed("haustür ").value, "one word, and a noun")
     }
 
     @Test
@@ -86,7 +86,7 @@ class MissedSpaceTest {
         val field = typed("dasist gut ")
         assertEquals("das ist gut ", field.value)
         assertEquals(emptyList(), model.learnedWords)
-        assertEquals(listOf("ist"), typed("das ").let { model.suggestions.map { it.word } }, "what followed it before")
+        assertEquals("ist", typed("das ").let { model.suggestions.first().word }, "what followed it before")
         model.pick(Suggestion("auf geben"))
         assertEquals(emptyList(), model.learnedWords, "picked from the strip neither")
     }

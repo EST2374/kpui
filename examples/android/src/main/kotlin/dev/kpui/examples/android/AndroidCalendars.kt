@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Colors
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
@@ -20,6 +21,7 @@ import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarInfo
 import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.EditScope
+import dev.kpui.examples.apps.calendar.EventColors
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.Series
@@ -120,7 +122,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
         val columns = arrayOf(
             Events.CALENDAR_ID, Events.TITLE, Events.DTSTART, Events.DTEND, Events.DURATION, Events.ALL_DAY, Events.EVENT_TIMEZONE,
             Events.EVENT_LOCATION, Events.DESCRIPTION, Events.RRULE, Events.RDATE, Events.DELETED, Events.ORIGINAL_ID,
-            Events.ACCOUNT_NAME, Events.ACCOUNT_TYPE, Events._SYNC_ID,
+            Events.ACCOUNT_NAME, Events.ACCOUNT_TYPE, Events._SYNC_ID, Events.EVENT_COLOR,
         )
         return resolver.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), columns, null, null, null)?.use { c ->
             if (!c.moveToFirst() || c.getInt(11) != 0) return@use null
@@ -142,6 +144,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
                     id = id.toString(), calendar = c.getLong(0).toString(), title = c.getString(1).orEmpty(), start = start, end = start + length / 60_000L,
                     allDay = allDay, location = c.getString(7).orEmpty(), notes = c.getString(8).orEmpty(), repeat = repeat,
                     otherRule = if (repeat != null) null else rule ?: if (more) c.getString(10) else null, notify = reminders(id),
+                    color = if (c.isNull(16)) null else c.getInt(16) and 0xFFFFFF,
                 ),
                 own, rule, !c.isNull(12),
                 local = c.getString(13).takeIf { c.getString(14) == CalendarContract.ACCOUNT_TYPE_LOCAL }, syncId = c.getString(15),
@@ -231,6 +234,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
             put(Events.EVENT_LOCATION, draft.location)
             put(Events.DESCRIPTION, draft.notes)
             putTime(draft, draft.zone ?: zone.id)
+            if (draft.color != null) putColor(draft.color, calendar)
         }
         val id = resolver.insert(Events.CONTENT_URI, values)?.let(ContentUris::parseId) ?: return null
         writeReminders(id, draft.notify)
@@ -257,6 +261,24 @@ class AndroidCalendars(context: Context) : CalendarSource {
         }
     }
 
+    // An account may have colours of its own for events, as Google's do: then its sync knows one only by
+    // its key, and the closest of them has to do. The others take any.
+    private fun ContentValues.putColor(color: Int?, calendar: Long) {
+        val keys = HashMap<Int, String>()
+        if (color != null) resolver.query(
+            ContentUris.withAppendedId(Calendars.CONTENT_URI, calendar), arrayOf(Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE), null, null, null,
+        )?.use { c ->
+            if (c.moveToFirst()) resolver.query(
+                Colors.CONTENT_URI, arrayOf(Colors.COLOR, Colors.COLOR_KEY),
+                "${Colors.ACCOUNT_NAME}=? AND ${Colors.ACCOUNT_TYPE}=? AND ${Colors.COLOR_TYPE}=${Colors.TYPE_EVENT}", arrayOf(c.getString(0), c.getString(1)), null,
+            )?.use { known -> while (known.moveToNext()) keys[known.getInt(0) and 0xFFFFFF] = known.getString(1) }
+        }
+        val key = color?.let { EventColors.closest(it, keys.keys) }?.let(keys::get)
+        // The store puts the colour of a key beside it itself.
+        put(Events.EVENT_COLOR_KEY, key)
+        if (key == null) put(Events.EVENT_COLOR, color?.let { 0xFF000000.toInt() or it })
+    }
+
     private fun update(id: Long, old: Row, draft: EventDraft): Boolean {
         val was = old.event
         val now = if (draft.otherRule != null) {
@@ -269,6 +291,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
         if (now.title != was.title) values.put(Events.TITLE, now.title)
         if (now.location != was.location) values.put(Events.EVENT_LOCATION, now.location)
         if (now.notes != was.notes) values.put(Events.DESCRIPTION, now.notes)
+        if (now.color != was.color) values.putColor(now.color, was.calendar.toLong())
         val moved = now.start != was.start || now.end != was.end || now.allDay != was.allDay || now.repeat != was.repeat || now.otherRule != was.otherRule
         if (moved) {
             // Extra dates (RDATE) are a rule of their own that is not written again.
@@ -360,6 +383,11 @@ class AndroidCalendars(context: Context) : CalendarSource {
         }
         name(id, old)
         val made = resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, id), values)?.let(ContentUris::parseId) ?: return null
+        // Afterwards, since the store fails on an exception that comes with the key of a colour (Android 12).
+        if (draft.color != old.event.color) {
+            val color = ContentValues().apply { putColor(draft.color, old.event.calendar.toLong()) }
+            resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, made), color, null, null)
+        }
         if (draft.notify != old.event.notify) writeReminders(made, draft.notify)
         return made.toString()
     }

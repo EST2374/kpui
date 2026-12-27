@@ -1,8 +1,11 @@
 package dev.kpui.editor.model
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Find in Files on the model: matches by file and line, open texts first, binary files left out, a limit. */
@@ -16,7 +19,7 @@ class ProjectSearchTest {
     private val files = texts.keys.map { FileIndex.File(it, it.removePrefix("/p/")) }
 
     private suspend fun search(query: SearchQuery, open: Map<String, String> = emptyMap(), limit: Int = 2000) =
-        ProjectSearch.search(files, query, { path -> Rope.of(open[path] ?: texts.getValue(path)) }, limit)
+        ProjectSearch.search(files, query, { path -> open[path] ?: texts.getValue(path) }, limit)
 
     @Test
     fun matchesComeByFileWithTheirLines() = runTest {
@@ -54,9 +57,33 @@ class ProjectSearchTest {
     }
 
     @Test
+    fun manyFilesAtATimeGiveTheSameAsOneByOne() = runTest {
+        val many = (0 until 60).associate { "/p/${it.toString().padStart(2, '0')}.txt" to "one\r\n  two one\n".repeat(it % 3) }
+        val files = many.keys.shuffled(Random(3)).map { FileIndex.File(it, it.removePrefix("/p/")) }
+        // The first files take longest, so that later ones are done before them.
+        suspend fun search(limit: Int) = ProjectSearch.search(files, SearchQuery("one"), { path ->
+            delay(100L - path.substring(3, 5).toInt())
+            if (path == "/p/04.txt") error("not readable")
+            many.getValue(path)
+        }, limit)
+        val all = search(1000)
+        assertEquals((0 until 60).filter { it % 3 > 0 && it != 4 }.map { it.toString().padStart(2, '0') + ".txt" }, all.files.map { it.file.relative })
+        assertEquals(listOf(0 to "one", 1 to "two one", 2 to "one", 3 to "two one"), all.files[1].hits.map { it.line to it.preview })
+        assertEquals(listOf(0, 6, 0, 6), all.files[1].hits.map { it.column })
+        assertFalse(all.truncated)
+        assertFalse(search(all.count).truncated, "as many as there are")
+        for (limit in 1 until 12) {
+            val some = search(limit)
+            assertTrue(some.truncated)
+            assertEquals(all.files.flatMap { it.hits }.take(limit).map { it.offset }, some.files.flatMap { it.hits }.map { it.offset })
+        }
+        assertEquals(all.count, search(Int.MAX_VALUE).count)
+    }
+
+    @Test
     fun aLongLineShowsAroundTheMatch() {
         val line = "x".repeat(500) + "needle" + "y".repeat(500)
-        val hit = ProjectSearch.hitAt(Rope.of(line), 500, 6)
+        val hit = ProjectSearch.hitAt(line, 0, 0, 500, 6)
         assertTrue(hit.preview.length <= ProjectSearch.PREVIEW + 6, "${hit.preview.length}")
         assertEquals("needle", hit.preview.substring(hit.previewStart, hit.previewStart + 6))
     }
@@ -67,9 +94,8 @@ class ProjectSearchTest {
         assertEquals("var a = 1\nvar b = 2\n", text)
         assertEquals(2, count)
         assertEquals("x" to 0, ProjectSearch.replaceIn("x", SearchQuery("y"), "z"))
-        val rope = Rope.of("let value = old(1)")
         val query = SearchQuery("old\\((\\d)\\)", regex = true)
-        val hit = ProjectSearch.hitAt(rope, 12, 6)
+        val hit = ProjectSearch.hitAt("let value = old(1)", 0, 0, 12, 6)
         assertEquals("new(1)", ProjectSearch.replacementOf(hit, query, "new($1)"))
     }
 }

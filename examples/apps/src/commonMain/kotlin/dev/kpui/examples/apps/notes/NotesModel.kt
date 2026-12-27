@@ -5,7 +5,9 @@ import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.counted
 import dev.kpui.Nav
+import dev.kpui.PickedFile
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.SaidException
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.examples.apps.readingMillis
@@ -50,6 +52,9 @@ interface NotesPlatform {
      */
     fun image(source: String): dev.kpui.ImageRequest? = null
 
+    /** Whether the user can be asked for a picture from the device's files or photos. */
+    val picksPictures: Boolean get() = true
+
     /** A presentation starts ([on]) or ends: the platform may hide its bars and keep the screen on. */
     fun presenting(on: Boolean) {}
 
@@ -70,6 +75,9 @@ interface NotesFolder {
      * folder is full or gone) ends the export and is reported to the user.
      */
     fun write(name: String, text: String)
+
+    /** Writes [bytes], a picture of a note, into the file [name], as the other [write] does. */
+    fun write(name: String, bytes: ByteArray)
 }
 
 /**
@@ -202,6 +210,7 @@ class NotesModel(
                 reopen = null
                 reopenNote(name)
             }
+            sweepPictures()
             if (old.isNotEmpty()) onLocalChange()
             onLoaded()
         }
@@ -213,8 +222,16 @@ class NotesModel(
 
     /** Opens [note], to read or to write as [reading] says. */
     fun open(note: Note) {
+        val screen = NotesScreen.Open(note.name)
+        // Its card tapped again, beside it: what is being written goes on.
+        if (nav.top == screen) return
         startDraft(note, new = false, read = reading)
-        nav.push(NotesScreen.Open(note.name))
+        showFromList(screen)
+    }
+
+    // On a tablet the list stays beside what is open, whose place [screen] takes then.
+    private fun showFromList(screen: NotesScreen) {
+        if (nav.canPop) nav.reset(listOf(NotesScreen.List, screen)) else nav.push(screen)
     }
 
     /** Starts a new note, with [title] and [body] when another app shared them, and opens it. */
@@ -230,12 +247,115 @@ class NotesModel(
         if (title.isNotBlank() || body.isNotBlank()) save()
     }
 
-    /** What another app shared ([subject] and [text] of `ACTION_SEND`), as a new note. */
-    fun receive(subject: String?, text: String?) {
+    /**
+     * What another app shared ([subject] and [text] of `ACTION_SEND`, and the [pictures] with
+     * it), as a new note.
+     */
+    fun receive(subject: String?, text: String?, pictures: List<PickedFile> = emptyList()) {
         val body = text.orEmpty().trim()
         val title = subject.orEmpty().trim().takeIf { it.isNotEmpty() && '\n' !in it && it.length <= 80 && it != body } ?: ""
-        if (title.isEmpty() && body.isEmpty()) return
-        create(title, body)
+        if (pictures.isEmpty()) {
+            if (title.isNotEmpty() || body.isNotEmpty()) create(title, body)
+            return
+        }
+        addingPictures {
+            // The share may be what started the app: the notes being read would replace the new one.
+            while (!loaded) delay(20)
+            val sources = ArrayList<String>()
+            try {
+                for (file in pictures) sources += keep(file)
+            } finally {
+                // What came before one that failed is a note all the same. The empty line at the
+                // end is the one to write on, below the pictures.
+                val shown = sources.joinToString("") { "![]($it)\n" }
+                val all = if (body.isEmpty() || shown.isEmpty()) body + shown else "$body\n\n$shown"
+                if (title.isNotEmpty() || all.isNotEmpty()) create(title, all)
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Pictures
+    // -----------------------------------------------------------------------------------------
+
+    /** How many times pictures are being read and kept right now: a large one takes a moment. */
+    var adding: Int by state(0)
+        private set
+
+    /** Why a picture was not added, while the message about it shows. */
+    var pictureProblem: String? by state(null)
+        private set
+
+    private var problemJob: Job? = null
+
+    /**
+     * Adds [files], pictures that were pasted or picked, to the open note at [place], or after
+     * the text that has the focus. They are read and kept off the UI thread; writing goes on
+     * meanwhile, and when another note is open by then they go to the end of the one they were
+     * meant for.
+     */
+    fun addPictures(files: List<PickedFile>, place: PicturePlace? = null) {
+        val draft = draft ?: return
+        if (files.isEmpty()) return
+        var at = place ?: draft.endOfFocused()
+        addingPictures {
+            for (file in files) {
+                val source = keep(file)
+                at = insertPicture(draft.name, source, at)
+            }
+        }
+    }
+
+    // Puts the picture into the note [name], and answers where the next one goes.
+    private fun insertPicture(name: String, source: String, at: PicturePlace): PicturePlace {
+        val open = draft
+        if (open?.name == name && trash.none { it.name == name }) return open.insertPicture(source, at)
+        val note = notes.firstOrNull { it.name == name } ?: return at
+        val changed = note.copy(text = note.text.trimEnd('\n') + "\n\n![]($source)\n", modified = dates.now())
+        store.write(changed)
+        notes = notes.map { if (it.name == name) changed else it }
+        onLocalChange()
+        return at
+    }
+
+    private suspend fun keep(file: PickedFile): String {
+        val extension = pictureExtension(file)
+            ?: throw SaidException("${file.name.ifEmpty { "It" }} is no picture that notes can show. PNG, JPEG, WebP, GIF, BMP and HEIC pictures work")
+        if ((file.size ?: 0) > MAX_PICTURE_BYTES) throw SaidException(TOO_LARGE)
+        val bytes = file.read()
+        if (bytes.size > MAX_PICTURE_BYTES) throw SaidException(TOO_LARGE)
+        if (bytes.isEmpty()) throw SaidException("The picture is empty")
+        return store.addPicture(bytes, extension, dates.now())
+    }
+
+    private fun addingPictures(work: suspend () -> Unit) {
+        adding++
+        launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val words = reasonOf(e)
+                pictureProblem = words
+                problemJob?.cancel()
+                problemJob = launch {
+                    delay(readingMillis(words, EXPORT_MESSAGE_MILLIS))
+                    pictureProblem = null
+                }
+            } finally {
+                adding--
+            }
+        }
+    }
+
+    /** Whether a picture can be picked from the device's files. */
+    val picksPictures: Boolean get() = platform.picksPictures
+
+    // A picture nobody names goes a day after it came, so that one just taken out of a note, or
+    // added to one not written yet, is never the one that goes.
+    private fun sweepPictures() {
+        if (adding == 0 && draft?.removed == null) store.sweepPictures(dates.now() - DAY)
     }
 
     private fun startDraft(note: Note, new: Boolean, read: Boolean) {
@@ -333,7 +453,7 @@ class NotesModel(
     }
 
     /** The picture [source] of a note, when the platform can show it. */
-    fun image(source: String): dev.kpui.ImageRequest? = platform.image(source)
+    fun image(source: String): dev.kpui.ImageRequest? = platform.image(source) ?: store.picture(source)
 
     /** Presents the open note as slides, from the first. */
     fun present() {
@@ -400,15 +520,20 @@ class NotesModel(
     /** Offers [note] to other apps as text. */
     fun share(note: Note) {
         val (title, body) = NoteText.split(note.text)
-        platform.share(title, if (title.isEmpty()) body else "$title\n\n$body")
+        shareText(title, body)
     }
 
     /** Offers the open note to other apps. */
     fun shareOpen() {
         val draft = draft ?: return
         saveNow()
-        val body = NoteText.write(draft.blocks)
-        platform.share(draft.title, if (draft.title.isEmpty()) body else "${draft.title}\n\n$body")
+        shareText(draft.title, NoteText.write(draft.blocks))
+    }
+
+    // Only text is shared: where a picture stands it says so, not the name of a file nobody else has.
+    private fun shareText(title: String, body: String) {
+        val text = NoteText.replacePictures(body) { "[${it.description}]" }
+        platform.share(title, if (title.isEmpty()) text else "$title\n\n$text")
     }
 
     // -----------------------------------------------------------------------------------------
@@ -429,7 +554,7 @@ class NotesModel(
      * Exports the notes: the platform asks for a folder, and every note goes into it as a
      * Markdown file named after its title ([ExportNames]), replacing what an earlier export
      * wrote there; with [only], the note of that name alone, under the name it gets among all
-     * of them. The trash is not part of it. Without notes no folder is asked for; while an
+     * of them. Its pictures lie beside it, and the exported note names them there. The trash is not part of it. Without notes no folder is asked for; while an
      * export runs, another one does not start. The files are written off the UI thread, and a
      * failure, of the picker or of a write, ends the export with a message instead of the app.
      */
@@ -456,7 +581,15 @@ class NotesModel(
                 withContext(io) {
                     for (note in chosen) {
                         ensureActive()
-                        folder.write(names.getValue(note.name), note.text)
+                        // Those that are here: a note synced from another device can name others.
+                        val beside = HashMap<String, String>()
+                        for (source in NoteText.pictures(note.text)) {
+                            val bytes = store.readPicture(source) ?: continue
+                            beside[source] = source.substringAfterLast('/')
+                            folder.write(beside.getValue(source), bytes)
+                        }
+                        val text = NoteText.replacePictures(note.text) { "![${it.alt}](${beside[it.source] ?: it.source})" }
+                        folder.write(names.getValue(note.name), text)
                         written++
                     }
                 }
@@ -558,13 +691,13 @@ class NotesModel(
     /** Opens the account the notes sync with. */
     fun openAccount() {
         saveNow()
-        nav.push(NotesScreen.Account)
+        showFromList(NotesScreen.Account)
     }
 
     /** Opens the trash. */
     fun openTrash() {
         saveNow()
-        nav.push(NotesScreen.Trash)
+        showFromList(NotesScreen.Trash)
     }
 
     /** Takes [note] out of the trash, back to the notes as last changed now. */
@@ -581,6 +714,7 @@ class NotesModel(
         store.delete(note.name, Shelf.Trash)
         trash = trash.filter { it.name != note.name }
         forgetColor(note.name)
+        sweepPictures()
         onLocalChange()
     }
 
@@ -591,6 +725,7 @@ class NotesModel(
             forgetColor(note.name)
         }
         trash = emptyList()
+        sweepPictures()
         onLocalChange()
     }
 
@@ -700,12 +835,38 @@ class NotesModel(
         /** How long the message about a finished export shows. */
         const val EXPORT_MESSAGE_MILLIS = 4_000L
 
+        /** The largest picture a note takes; a phone's largest photos have about half of it. */
+        const val MAX_PICTURE_BYTES = 50_000_000L
+
+        private const val TOO_LARGE = "It is larger than 50 MB. Make it smaller first, or take a screenshot of it"
+
+        /** The ending of the file [file] is kept in, by its type or its name; `null` when it is no picture a note shows. */
+        internal fun pictureExtension(file: PickedFile): String? = when (file.type?.lowercase()) {
+            "image/png" -> "png"
+            "image/jpeg", "image/jpg" -> "jpg"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            "image/bmp", "image/x-ms-bmp" -> "bmp"
+            "image/heic" -> "heic"
+            "image/heif" -> "heif"
+            // Where the platform cannot tell the type, the name does.
+            null, "image/*", "application/octet-stream" -> file.name.substringAfterLast('.', "").lowercase()
+                .let { if (it == "jpeg") "jpg" else it }.takeIf { it in setOf("png", "jpg", "webp", "gif", "bmp", "heic", "heif") }
+            else -> null
+        }
+
         private const val DAY = 86_400_000L
         private const val PINNED = "pinned"
         private const val COLORS = "colors"
         private const val READING = "reading"
     }
 }
+
+/**
+ * Where in a note a picture goes: into the text block [block] that read [text], in place of what
+ * was selected from [start] to [end], or at the caret when both are the same.
+ */
+data class PicturePlace(val block: Int, val text: String, val start: Int, val end: Int)
 
 /**
  * The note open for writing: its title and its [blocks], each block a field of its own in the
@@ -784,7 +945,7 @@ class NoteDraft(
         val list = blocks.toMutableList()
         val at = list.indexOfFirst { it.id == focused }.takeIf { it >= 0 } ?: list.lastIndex
         val here = list[at]
-        if (here.item || Markdown.tableOf(here.text) != null) {
+        if (here.item || Markdown.tableOf(here.text) != null || NoteText.pictureOf(here.text) != null) {
             val block = NoteBlock(nextId++, snippet)
             list.add(at + 1, block)
             focusOnShow = block.id
@@ -804,6 +965,50 @@ class NoteDraft(
         }
         blocks = list
         onChange()
+    }
+
+    /** After what is written in the block that has the focus, or at the end of the note. */
+    fun endOfFocused(): PicturePlace {
+        val block = blocks.firstOrNull { it.id == focused } ?: blocks.last()
+        return PicturePlace(block.id, block.text, block.text.length, block.text.length)
+    }
+
+    /**
+     * Puts the picture [source] at [place], on a line of its own, and answers the place after it,
+     * for the next. The text it is put into goes on below it, in a field that takes the focus. A
+     * checklist item, a table and a picture stay whole, and it goes after them. What was typed
+     * while the picture was read stays too: the caret's place is looked for in the text as it is
+     * now, and without it the picture goes to the text's end.
+     */
+    fun insertPicture(source: String, place: PicturePlace): PicturePlace {
+        val list = blocks.toMutableList()
+        val at = list.indexOfFirst { it.id == place.block }.takeIf { it >= 0 } ?: list.lastIndex
+        val here = list[at]
+        val picture = NoteBlock(nextId++, "![]($source)")
+        val below: NoteBlock
+        if (here.item || Markdown.tableOf(here.text) != null || NoteText.pictureOf(here.text) != null) {
+            below = NoteBlock(nextId++, "")
+            list.add(at + 1, picture)
+            list.add(at + 2, below)
+        } else {
+            val before = place.text.substring(0, place.start)
+            val (start, end) = when {
+                here.text == place.text -> place.start to place.end
+                here.id == place.block && here.text.startsWith(before) -> place.start to place.start
+                else -> here.text.length to here.text.length
+            }
+            val above = here.text.substring(0, start)
+            below = NoteBlock(nextId++, here.text.substring(end).removePrefix("\n"))
+            list[at] = here.copy(text = above.removeSuffix("\n"))
+            list.add(at + 1, picture)
+            list.add(at + 2, below)
+            // An empty line above stays only at the note's start, where one writes above the picture.
+            if (above.isEmpty() && at > 0) list.removeAt(at)
+        }
+        blocks = list
+        focusOnShow = below.id
+        onChange()
+        return PicturePlace(below.id, below.text, 0, 0)
     }
 
     /** The note as Markdown. */
@@ -854,13 +1059,13 @@ class NoteDraft(
         onChange()
     }
 
-    /** Removes the item [id]; with something written in it, [undoRemoval] brings it back. */
+    /** Removes the item or the picture [id]; with something written in it, [undoRemoval] brings it back. */
     fun remove(id: Int) {
         val gone = blocks.firstOrNull { it.id == id } ?: return
         val before = blocks
         blocks = before.filter { it.id != id }.ifEmpty { listOf(NoteBlock(nextId++, "")) }
         if (focused == id) focused = null
-        if (gone.text.isNotBlank()) offerUndo("Item removed", before)
+        if (gone.text.isNotBlank()) offerUndo(if (!gone.item && NoteText.pictureOf(gone.text) != null) "Picture removed" else "Item removed", before)
         onChange()
     }
 

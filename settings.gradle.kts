@@ -56,6 +56,8 @@ include(":examples:gallery")
 // The client of kpui-backend (its roadmap B4): contract, sync engine, account screens.
 include(":examples:backend-client")
 include(":examples:apps")
+// The chat's server side, apart so that only what talks to a server carries the Matrix library.
+include(":examples:messenger-matrix")
 include(":examples:desktop")
 include(":examples:native")
 // A Linux desktop shell as a prototype: a bar and a wallpaper on Wayland's layer shell.
@@ -66,6 +68,7 @@ include(":examples:android")
 // The Android code of the apps, for the development APK above and for the released apps
 // (UPDATES-ROADMAP.md, R1): one APK with an id of its own per app, a product flavor each.
 include(":examples:android-shared")
+include(":examples:status-bar-teller")
 include(":examples:released-apps")
 include(":examples:isle-android")
 include(":examples:keyboard")

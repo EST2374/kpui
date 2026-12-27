@@ -346,7 +346,8 @@ class Backend(
         }
     }
 
-    internal fun wordsFor(problem: Problem): String = when (val code = problem.code) {
+    /** What [problem] means for the user, in a sentence or two. */
+    fun wordsFor(problem: Problem): String = when (val code = problem.code) {
         "auth.invalid_credentials" -> "The username or the password is wrong."
         "auth.totp_invalid" -> CODE_REFUSED
         "auth.password_mismatch" -> "This is not the password of your account."

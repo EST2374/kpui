@@ -54,7 +54,7 @@ object Clocks {
 
     private fun make(context: Context): ClockModel {
         val host = AppNotifications(context, ClockActivity::class.java, smallIcon = R.drawable.ic_clock_notification, open = { notification ->
-            if (notification.target == ClockModel.TARGET_RING) RingingActivity.intent(context) else ClockActivity.intent(context)
+            if (notification.target == ClockModel.TARGET_RING) RingingActivity.intent(context) else home(context)
         })
         platform = AndroidClockPlatform(context)
         val model = ClockModel(Kpui.settings("clock"), AndroidClockTime(context), platform, RingerOwnsRinging(host))
@@ -69,6 +69,16 @@ object Clocks {
         main.post { model.refresh() }
         Log.i(TAG, "clock model made")
         return model
+    }
+
+    /**
+     * Opens the app the alarms are in: the clock, or in the released calendar, which has of the
+     * clock only what makes its events ring, the calendar.
+     */
+    fun home(context: Context): Intent {
+        val clock = ClockActivity.intent(context)
+        if (clock.resolveActivityInfo(context.packageManager, 0) != null) return clock
+        return Intent(context, CalendarActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
 
@@ -107,7 +117,7 @@ class AndroidClockPlatform(private val context: Context) : ClockPlatform {
             alarms.cancel(wake)
             return
         }
-        val show = PendingIntent.getActivity(context, 0, ClockActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
+        val show = PendingIntent.getActivity(context, 0, Clocks.home(context), PendingIntent.FLAG_IMMUTABLE)
         try {
             alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), wake)
         } catch (e: SecurityException) {

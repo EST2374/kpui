@@ -120,9 +120,19 @@ class DateNames(
     val previousMonth: String = "Previous month",
     /** What a screen reader says for the button to the month after. */
     val nextMonth: String = "Next month",
+    /** The twelve months where a year of them stands together: "Jan", "Feb", ... */
+    val shortMonths: List<String> = months.map { it.take(3) },
+    /** What a screen reader says for the button to the year before. */
+    val previousYear: String = "Previous year",
+    /** What a screen reader says for the button to the year after. */
+    val nextYear: String = "Next year",
+    /** What a screen reader says for the button to the twelve years before. */
+    val earlierYears: String = "Earlier years",
+    /** What a screen reader says for the button to the twelve years after. */
+    val laterYears: String = "Later years",
 ) {
     init {
-        require(months.size == 12 && weekdays.size == 7 && shortWeekdays.size == 7) {
+        require(months.size == 12 && shortMonths.size == 12 && weekdays.size == 7 && shortWeekdays.size == 7) {
             "12 months and 7 days of the week"
         }
     }
@@ -146,6 +156,18 @@ class DateNames(
     }
 }
 
+/** What a [datePicker] shows to choose from. */
+enum class DatePart {
+    /** The days of a month. */
+    Days,
+
+    /** The months of a year. */
+    Months,
+
+    /** Twelve years. */
+    Years,
+}
+
 /**
  * A day chosen on a month's calendar: the month and year over the days of the week and a grid
  * of the month's days, with buttons to the month before and after. A tap on a day chooses it;
@@ -166,6 +188,18 @@ class DateNames(
  * [firstDayOfWeek] is the column the weeks start in, 1 (Monday) to 7 (Sunday): 7 where weeks
  * start on Sunday. [names] are the words it shows.
  *
+ * A day far away is a few taps off with [part] and [onPartChange], which a caller keeps in state
+ * too: the head over the days is then a button that asks for the year's months, and over those
+ * for twelve years to choose from. A month chosen shows its days, a year its months; the buttons
+ * beside the head go by years there. Set [part] to [DatePart.Days] when the picker opens, or to
+ * [DatePart.Months] where a month is what is wanted:
+ *
+ * ```
+ * var part by state(DatePart.Days)
+ * ...
+ * datePicker(day, shown, { shown = it }, part = part, onPartChange = { part = it }) { day = it }
+ * ```
+ *
  * [below] adds what an app knows of a day under its number, such as dots for its appointments:
  * it is called for each day of the month with the box under it, which is as wide as the
  * column. Give what it adds the same height on every day, empty ones too, or the weeks come
@@ -181,12 +215,14 @@ class DateNames(
  *
  * With the keyboard, the grid of days takes the focus: the arrows move the chosen day by a day
  * or a week, Page Up and Page Down by a month, Home and End to the first and last day of the
- * month; the month shown follows. A screen reader finds each day as a button named by its
+ * month; the month shown follows. Among the months and the years the arrows move by one or a row,
+ * and Enter chooses. A screen reader finds each day as a button named by its
  * date ("Sunday, 20 December 2026"), the chosen one selected.
  *
  * Style rules: `datepicker`, `datepicker.header`, `datepicker.weekday` on the heads of the
  * columns, `datepicker.day` on every day, then `datepicker.day.today` and
- * `datepicker.day.selected`.
+ * `datepicker.day.selected`; `datepicker.title` on the head when it is a button, and
+ * `datepicker.month` and `datepicker.year` with the same `.today` and `.selected`.
  */
 fun datePicker(
     value: CalendarDate,
@@ -199,9 +235,11 @@ fun datePicker(
     names: DateNames = DateNames.English,
     enabled: Boolean = true,
     below: (Div.(CalendarDate) -> Unit)? = null,
+    part: DatePart = DatePart.Days,
+    onPartChange: ((DatePart) -> Unit)? = null,
     style: Div.() -> Unit = {},
     onChange: (CalendarDate) -> Unit,
-): Div = buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, below, style, onChange)
+): Div = buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, below, part, onPartChange, style, onChange)
 
 /** Adds a [datePicker] to this element. */
 fun ParentElement.datePicker(
@@ -215,12 +253,20 @@ fun ParentElement.datePicker(
     names: DateNames = DateNames.English,
     enabled: Boolean = true,
     below: (Div.(CalendarDate) -> Unit)? = null,
+    part: DatePart = DatePart.Days,
+    onPartChange: ((DatePart) -> Unit)? = null,
     style: Div.() -> Unit = {},
     onChange: (CalendarDate) -> Unit,
-): Div = add(buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, below, style, onChange))
+): Div = add(buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, below, part, onPartChange, style, onChange))
 
 /** The side of a day's square in the grid. */
 private const val DAY = 40f
+
+/** The height of a month and a year among the others: four rows are as high as five weeks under their heads. */
+private const val CELL = 58f
+
+/** How many years stand together. */
+private const val YEARS = 12
 
 private fun buildDatePicker(
     value: CalendarDate,
@@ -233,6 +279,8 @@ private fun buildDatePicker(
     names: DateNames,
     enabled: Boolean,
     below: (Div.(CalendarDate) -> Unit)?,
+    part: DatePart,
+    onPartChange: ((DatePart) -> Unit)?,
     style: Div.() -> Unit,
     onChange: (CalendarDate) -> Unit,
 ): Div {
@@ -253,24 +301,132 @@ private fun buildDatePicker(
         onChange(target)
     }
 
-    fun monthButton(key: String, icon: String, label: String, to: CalendarDate, can: Boolean): Div =
+    fun arrow(key: String, icon: String, label: String, to: CalendarDate, can: Boolean): Div =
         iconButton(icon, label, enabled = enabled && can) {
             id(key)
             onClick { onMonthChange(to) }
         }
 
-    val before = first.plusMonths(-1)
-    val after = first.plusMonths(1)
+    // Whether one of the days from [from] up to the one before [until] can be chosen: such a month
+    // or year can be shown.
+    fun reaches(from: CalendarDate, until: CalendarDate): Boolean = (min == null || min < until) && (max == null || max >= from)
+
+    val years = first.year - first.year.mod(YEARS)
     val header = Div()
     header.apply {
         row(); itemsCenter(); gap(4.px); pl(8.px)
-        text(names.month(first)) {
-            grow(); textSize(16.px); fontWeight(FontWeight.Medium)
+        // As high over the years as where it is a button, so that nothing moves.
+        if (onPartChange != null) h(DAY.px)
+        val words = when (part) {
+            DatePart.Days -> names.month(first)
+            DatePart.Months -> first.year.toString()
+            DatePart.Years -> "$years – ${years + YEARS - 1}"
         }
-        // A month can be shown when one of its days can be chosen.
-        add(monthButton("previous-month", Icons.ChevronLeft, names.previousMonth, before, min == null || min <= before.plusDays(before.lengthOfMonth - 1)))
-        add(monthButton("next-month", Icons.ChevronRight, names.nextMonth, after, max == null || max >= after))
+        // Over the years there is nothing wider to go to.
+        if (onPartChange == null || part == DatePart.Years) text(words) {
+            grow(); textSize(16.px); fontWeight(FontWeight.Medium)
+        } else {
+            div {
+                id("title"); row(); itemsCenter(); gap(4.px); h(DAY.px); px(8.px); ml((-8).px)
+                corners(current.metrics.radius); cursorPointer(); focusable(); enabled(enabled)
+                role(Role.Button); label(words)
+                hover { bg(palette.surfaceHover) }
+                active { bg(palette.surfacePressed) }
+                focusVisible { shadow(palette.focusRing, blur = 0.px, spread = 2.px) }
+                onClick { onPartChange(if (part == DatePart.Days) DatePart.Months else DatePart.Years) }
+                text(words) { textSize(16.px); fontWeight(FontWeight.Medium) }
+                icon(Icons.ChevronDown) { size(16.px); stroke(2f); color(palette.textMuted) }
+                current.styles.apply(this, "datepicker.title")
+            }
+            div { grow() }
+        }
+        val month = first.month - 1
+        when (part) {
+            DatePart.Days -> {
+                val after = first.plusMonths(1)
+                add(arrow("previous-month", Icons.ChevronLeft, names.previousMonth, first.plusMonths(-1), min == null || min < first))
+                add(arrow("next-month", Icons.ChevronRight, names.nextMonth, after, max == null || max >= after))
+            }
+            DatePart.Months -> {
+                val january = first.plusMonths(-month)
+                add(arrow("previous-year", Icons.ChevronLeft, names.previousYear, first.plusMonths(-12), min == null || min < january))
+                add(arrow("next-year", Icons.ChevronRight, names.nextYear, first.plusMonths(12), max == null || max >= january.plusMonths(12)))
+            }
+            DatePart.Years -> {
+                val start = first.plusMonths(-month - (first.year - years) * 12)
+                add(arrow("earlier-years", Icons.ChevronLeft, names.earlierYears, first.plusMonths(-12 * YEARS), min == null || min < start))
+                add(arrow("later-years", Icons.ChevronRight, names.laterYears, first.plusMonths(12 * YEARS), max == null || max >= start.plusMonths(12 * YEARS)))
+            }
+        }
         current.styles.apply(this, "datepicker.header")
+    }
+
+    // The months of a year, or twelve years. Each is a month to show: a year keeps the month shown.
+    fun cells(kind: String, step: Int, next: DatePart, name: (CalendarDate) -> String, spoken: (CalendarDate) -> String, start: CalendarDate, same: (CalendarDate, CalendarDate) -> Boolean): Div {
+        val grid = Div()
+        fun choose(date: CalendarDate) {
+            if (date != first) onMonthChange(date)
+            onPartChange?.invoke(next)
+        }
+        // From a year's cell to the first of its January, where the reach of its days begins.
+        fun can(date: CalendarDate): Boolean {
+            val from = if (step == 1) date else date.plusMonths(1 - date.month)
+            return enabled && reaches(from, from.plusMonths(step))
+        }
+        grid.apply {
+            id("${kind}s"); gridCols(3)
+            corners(current.metrics.radius)
+            focusable(); enabled(enabled)
+            fun move(by: Int) {
+                val to = first.plusMonths(by * step)
+                if (can(to)) onMonthChange(to)
+            }
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Left -> move(-1)
+                    Keys.Right -> move(1)
+                    Keys.Up -> move(-3)
+                    Keys.Down -> move(3)
+                    Keys.Enter, Keys.Space -> if (can(first)) choose(first)
+                    else -> event.propagate()
+                }
+            }
+            focusVisible { shadow(palette.focusRing, blur = 0.px, spread = 2.px) }
+            for (i in 0 until 12) {
+                val date = start.plusMonths(i * step)
+                val chosen = same(date, value)
+                val now = today != null && same(date, today)
+                val can = can(date)
+                div {
+                    h(CELL.px); flex(); center()
+                    div {
+                        id(if (step == 1) "$kind-${date.month}" else "$kind-${date.year}")
+                        w(72.px); h(DAY.px); flex(); center(); roundedFull(); textSize(14.px)
+                        when {
+                            chosen -> { bg(palette.accent); textColor(palette.onAccent); fontWeight(FontWeight.Medium) }
+                            now -> { border(1.px, palette.accent); textColor(palette.accent) }
+                            else -> textColor(palette.text)
+                        }
+                        // Where the arrow keys stand, when they left the chosen day's.
+                        if (!chosen && same(date, first)) bg(palette.surfaceHover)
+                        if (can) {
+                            cursorPointer()
+                            if (!chosen) {
+                                hover { bg(palette.surfaceHover) }
+                                active { bg(palette.surfacePressed) }
+                            }
+                            onClick { choose(date) }
+                        } else opacity(0.35f)
+                        role(Role.Button); label(spoken(date)); selected(chosen)
+                        text(name(date))
+                        current.styles.apply(this, "datepicker.$kind")
+                        if (now) current.styles.apply(this, "datepicker.$kind.today")
+                        if (chosen) current.styles.apply(this, "datepicker.$kind.selected")
+                    }
+                }
+            }
+        }
+        return grid
     }
 
     val heads = Div()
@@ -357,8 +513,21 @@ private fun buildDatePicker(
         whenDisabled { opacity(0.5f) }
         enabled(enabled)
         add(header)
-        add(heads)
-        add(days)
+        val shown = Div()
+        shown.apply {
+            col(); gap(4.px)
+            when (part) {
+                DatePart.Days -> { add(heads); add(days) }
+                DatePart.Months -> add(cells("month", 1, DatePart.Days, { names.shortMonths[it.month - 1] }, names::month, first.plusMonths(1 - first.month)) { a, b -> a.sameMonth(b) })
+                DatePart.Years -> add(cells("year", 12, DatePart.Months, { it.year.toString() }, { it.year.toString() }, first.plusMonths((years - first.year) * 12)) { a, b -> a.year == b.year })
+            }
+            // Each part is an element of its own, which fades in as it takes the other's place.
+            if (onPartChange != null) {
+                id("part-$part")
+                animate(1f, current.motion.tooltip.inMillis, from = 0f) { t -> opacity(t) }
+            }
+        }
+        add(shown)
         current.styles.apply(this, "datepicker")
         style()
     }

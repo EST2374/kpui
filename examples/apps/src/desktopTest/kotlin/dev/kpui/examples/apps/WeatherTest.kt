@@ -104,6 +104,9 @@ class WeatherTest {
         val big = widget(WeatherWidgetKind.Forecast, 350, 170)
         assertTrue(big.shows(temperature) && big.shows(place.name) && big.shows(forecast.now.kind.label))
         assertTrue(big.shows(forecast.weekday(forecast.days[1])), "the next days")
+        val spoken = big.semantics().let { it.node(it.roots.single())!!.label!! }
+        assertTrue(spoken.startsWith("${place.name}, $temperature, ${forecast.now.kind.label}, "), spoken)
+        assertTrue(". ${forecast.weekday(forecast.days[1])}, ${forecast.days[1].kind.label}, " in spoken, spoken)
         big.dispose()
         val small = widget(WeatherWidgetKind.Small, 165, 165)
         assertTrue(small.shows(temperature) && small.shows(place.name))
@@ -648,8 +651,20 @@ class WeatherTest {
         // The search waits for the typing to stop.
         window.advance(100)
         assertNull(model.results)
+        // Three rows stand in for the places until then, each as high as a place's row.
+        window.renderFrame()
+        val waiting = kotlin.test.assertNotNull(window.window.semantics().find("Searching"), "the placeholder").bounds
+        assertEquals(180f, waiting.height, 0.5f)
+        window.advance(LOADING_FADE_MILLIS.toLong())
+        java.io.File("build/weather").mkdirs()
+        window.screenshot(java.io.File("build/weather/search-loading.png"))
         window.advance(WeatherModel.SEARCH_DELAY_MILLIS)
         assertTrue(window.shows("Styria, Austria"))
+        window.screenshot(java.io.File("build/weather/search-found.png"))
+        assertNull(window.window.semantics().find("Searching"))
+        val first = window.find { (it.key as? String)?.startsWith("result-") == true }.first().bounds
+        assertEquals(waiting.y, first.y, 0.5f, "the first place comes where its placeholder was")
+        assertEquals(60f, first.height, 0.5f)
         window.clickText("Graz")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(WeatherScreen.Home, model.nav.top)
@@ -692,6 +707,17 @@ class WeatherTest {
         assertFalse(model.offline)
         assertEquals(4, service.fetches)
         assertTrue(window.shows("Updated just now"))
+    }
+
+    /** The first place is looked for by its name: what is typed goes into the search without another tap. */
+    @Test
+    fun findingTheFirstPlaceStartsInTheSearch() {
+        val (window, model) = open()
+        window.click("find-place")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        window.window.textInput("Vie")
+        assertEquals("Vie", model.query)
     }
 
     @Test

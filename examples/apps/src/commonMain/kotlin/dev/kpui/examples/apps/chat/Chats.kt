@@ -1,9 +1,12 @@
 package dev.kpui.examples.apps.chat
 
-import dev.kpui.*
+import dev.kpui.examples.apps.Dates
 
-/** Someone who writes here: the colour of their picture is made from [hue], [address] finds them on the server. */
-data class Person(val name: String, val hue: Float, val address: String = "") {
+/**
+ * Someone who writes here: [address] finds them on the server. Without a [picture], which
+ * [ChatBackend.face] knows, their initials stand on a colour made from [hue].
+ */
+data class Person(val name: String, val hue: Float, val address: String = "", val picture: String? = null) {
     /** What they are called in a sentence. */
     val firstName: String get() = name.substringBefore(' ')
 }
@@ -11,63 +14,147 @@ data class Person(val name: String, val hue: Float, val address: String = "") {
 /** An [emoji] under a message, from how many people, and whether the user is one of them. */
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean = false)
 
-/** One answer of a [Poll]. */
-data class PollOption(val text: String, val votes: Int = 0, val mine: Boolean = false)
+/** One answer of a [Poll]. Its [id] is what the server calls it, if there is one. */
+data class PollOption(val text: String, val votes: Int = 0, val mine: Boolean = false, val id: String = "")
 
-/** A question to a chat where everyone picks one answer. */
-data class Poll(val question: String, val options: List<PollOption>) {
-    /** This poll after the user picked option [index], or took the pick back. */
-    fun voted(index: Int): Poll = copy(
-        options = options.mapIndexed { i, option ->
-            val on = i == index && !option.mine
-            option.copy(votes = option.votes + (if (on) 1 else 0) - (if (option.mine) 1 else 0), mine = on)
-        },
-    )
+/** A question to a chat where everyone picks one answer, or as many as [most]. */
+data class Poll(
+    val question: String,
+    val options: List<PollOption>,
+    val most: Int = 1,
+    /** Whether nobody is to see the votes before it has [ended]. */
+    val secret: Boolean = false,
+    /** Whether nobody can vote any more. */
+    val ended: Boolean = false,
+    /** How many people's votes this device can't open. They are in no count. */
+    val unread: Int = 0,
+) {
+    /** Whether the user is to see how many picked what. */
+    val showsVotes: Boolean get() = ended || !secret
+
+    /** The answers with the most votes: several when they have as many, none while nobody has voted. */
+    val winners: List<PollOption> get() = options.filter { one -> one.votes > 0 && options.none { it.votes > one.votes } }
+
+    /** This poll after the user picked option [index], or took the pick back. It stays the same where they may not. */
+    fun voted(index: Int): Poll {
+        val had = options.getOrNull(index)?.mine
+        if (ended || had == null || !had && most > 1 && options.count { it.mine } >= most) return this
+        return copy(
+            options = options.mapIndexed { i, option ->
+                // Where only one can be picked, a new one takes the place of the old one.
+                val on = if (i == index) !had else option.mine && most > 1
+                option.copy(votes = option.votes + (if (on) 1 else 0) - (if (option.mine) 1 else 0), mine = on)
+            },
+        )
+    }
+
+    /** The same question for others, who have not voted yet. */
+    fun again(): Poll = copy(options = options.map { PollOption(it.text) }, ended = false)
 }
 
-/** One message. [day] groups messages under a date separator. */
+/** How far one of the user's own messages got. */
+enum class MessageState {
+    /** On its way to the server. */
+    Sending,
+
+    /** The server has it. */
+    Sent,
+
+    /** Somebody has seen it. */
+    Read,
+
+    /** It did not get through, and waits for the user to try again. */
+    Failed,
+}
+
+/** One message. */
 data class Message(
-    val id: Int,
+    val id: String,
     val text: String,
     val mine: Boolean,
-    val time: String,
-    val day: String = "Today",
-    val read: Boolean = true,
+    /** When it was written, in milliseconds since 1970. */
+    val at: Long,
+    /** Says something about the user's [mine] only. */
+    val state: MessageState = MessageState.Sent,
+    /** How much of its file the server has at least, 0 to 1, while it is [MessageState.Sending] and under way. */
+    val progress: Float? = null,
     /** Who wrote it, in a group; `null` in a chat of two, where [mine] says it. */
     val sender: Person? = null,
     /** The message it answers. */
-    val replyTo: Int? = null,
+    val replyTo: String? = null,
     val reactions: List<Reaction> = emptyList(),
     val picture: SamplePicture? = null,
-    /** The length of a voice message, in seconds. */
-    val voice: Int? = null,
+    val file: ChatFile? = null,
+    /** Set on a voice message. Where it can be heard, its sound is in [file]. */
+    val voice: Voice? = null,
     val poll: Poll? = null,
     val edited: Boolean = false,
     /** Taken back by its sender: only the place where it stood is left. */
     val deleted: Boolean = false,
     /** Passed on from another chat. */
     val forwarded: Boolean = false,
+    /** It is here, but only its place and its time: this device can't open it. */
+    val unreadable: Boolean = false,
 ) {
+    val read: Boolean get() = state == MessageState.Read
+
+    /** Whether the server has it, so that others can see it. */
+    val isOut: Boolean get() = !mine || state == MessageState.Sent || state == MessageState.Read
+
     /** What the message says in one line: in the list, in a quote, when it is passed on. */
     val summary: String
         get() = when {
+            unreadable -> "This message can't be read here"
             deleted -> if (mine) "You deleted this message" else "This message was deleted"
             poll != null -> "Poll: ${poll.question}"
-            voice != null -> "Voice message, ${clock(voice)}"
+            voice != null -> "Voice message, ${clock(voice.seconds)}"
             picture != null && text.isEmpty() -> "Picture"
+            file != null && text.isEmpty() -> if (file.kind == ChatFile.Kind.Other) file.name else file.kind.label
             else -> text.replace('\n', ' ')
         }
 
     /** Whether [query] is found in what the message says. */
     fun matches(query: String): Boolean = !deleted &&
-        (text.contains(query, ignoreCase = true) || poll?.question?.contains(query, ignoreCase = true) == true)
+        (text.contains(query, ignoreCase = true) || file?.name?.contains(query, ignoreCase = true) == true || poll?.question?.contains(query, ignoreCase = true) == true)
 }
+
+/** Something that happened in a group besides what was written, as a line between the messages. */
+data class Note(
+    val id: String,
+    val text: String,
+    val at: Long,
+    /** The message it comes after, or `null` where it comes before all that are here. */
+    val after: String? = null,
+)
+
+/** What the user may do in a group, and who else may. */
+data class GroupRights(
+    /** Whether they may give it another name and picture. */
+    val change: Boolean = false,
+    /** Whether they may ask others in, and say yes to [Chat.knocking]. */
+    val add: Boolean = false,
+    /** Whether they may make somebody an admin. */
+    val appoint: Boolean = false,
+    /** Whether they stand above the admins. Everybody else can't end what they make somebody. */
+    val above: Boolean = false,
+    /** The addresses of the admins, the user's too. */
+    val admins: Set<String> = emptySet(),
+    /** The addresses of those the user may send away. An admin among them can be made one no more. */
+    val below: Set<String> = emptySet(),
+    /** Whether they may decide if there is a [Chat.link], and whether it only leads to a question. */
+    val opens: Boolean = false,
+    /** The addresses of the moderators, the user's too: they stand between a member and an admin, and may send people away and delete what others wrote. */
+    val moderators: Set<String> = emptySet(),
+    /** The addresses of those the user may keep out of the group, and of those in [Chat.keptOut] they may let in again. */
+    val keepsOut: Set<String> = emptySet(),
+)
 
 /** A conversation with one person or a group. */
 data class Chat(
-    val id: Int,
+    val id: String,
     val name: String,
     val hue: Float,
+    /** What of it is on this device, oldest first. */
     val messages: List<Message>,
     val unread: Int = 0,
     val typing: Boolean = false,
@@ -75,6 +162,28 @@ data class Chat(
     val group: Boolean = false,
     /** Who is in it besides the user. */
     val people: List<Person> = emptyList(),
+    /** Whether the server has older messages than the first of [messages]; see [ChatBackend.loadOlder]. */
+    val older: Boolean = false,
+    /** Whether only its people can read it, and not the server either. */
+    val private: Boolean = true,
+    /** Why the user can't write here, in words, or `null` where they can. */
+    val closed: String? = null,
+    /** What the group chose as its picture, or the other person; see [Person.picture]. */
+    val picture: String? = null,
+    /** What happened in a group between its [messages], oldest first. */
+    val notes: List<Note> = emptyList(),
+    /** Who was asked into a group and has not said yes. */
+    val asked: List<Person> = emptyList(),
+    /** `null` in a chat of two. */
+    val rights: GroupRights? = null,
+    /** Who was sent out of a group for good: nobody can ask them in. */
+    val keptOut: List<Person> = emptyList(),
+    /** The link through which anybody can come into a group or [asksFirst], or `null` where only who is asked comes in. */
+    val link: String? = null,
+    /** Whether whoever comes with the [link] only asks to be let in, and somebody who may ask others in says yes or no. */
+    val asksFirst: Boolean = false,
+    /** Who asked to be let into a group, and waits for an answer. */
+    val knocking: List<Person> = emptyList(),
 ) {
     val last: Message? get() = messages.lastOrNull()
 
@@ -83,12 +192,35 @@ data class Chat(
 
     /** Who can read what is written here, which is what end-to-end encryption means to a reader. */
     val readers: String
-        get() = if (group) "Only the ${people.size + 1} people here can read this chat" else "Only you and $firstName can read this chat"
+        get() = if (!private) "Whoever runs the server could read this chat"
+        else if (group) "Only the ${people.size + 1} people here can read this chat" else "Only you and $firstName can read this chat"
 
     /** Everyone in a group in one line: "Maya, Priya, Tom and you". */
     val names: String
         get() = if (people.isEmpty()) "Only you" else people.joinToString(", ") { it.firstName } + " and you"
 }
+
+/** Somebody asks the user into a chat that does not exist for them before they say yes. */
+data class Invite(
+    /** The chat's id. */
+    val id: String,
+    val from: Person,
+    /** What the group is called, or `null` when [from] just wants to write to the user. */
+    val group: String? = null,
+    /** The picture of the group, or of [from]; see [Person.picture]. */
+    val picture: String? = from.picture,
+)
+
+/** A group the user asked to be let into. Nobody there has answered yet. */
+data class JoinRequest(
+    /** The group's id. */
+    val id: String,
+    val hue: Float,
+    /** What it is called, or `null` where the server does not say. */
+    val group: String? = null,
+    /** Its picture; see [Person.picture]. */
+    val picture: String? = null,
+)
 
 /** Which chats the list shows. */
 enum class ChatFilter(val label: String) { All("All"), Unread("Unread"), Groups("Groups") }
@@ -110,8 +242,11 @@ sealed interface ChatPage {
     /** Where the user is signed in. */
     data object Devices : ChatPage
 
-    /** The server the messages go through. */
+    /** The server the messages go through, and who else hears of the user. */
     data object Server : ChatPage
+
+    /** How messages reach the user while the app is closed. */
+    data object Alerts : ChatPage
 }
 
 /** A chat brought along from WhatsApp, read as far as [percent]. */
@@ -120,109 +255,25 @@ data class ImportedChat(val name: String, val hue: Float, val contents: String, 
 /** Minutes and seconds as a voice message shows them: `0:42`. */
 internal fun clock(seconds: Int): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 
-/** The people of the samples: those who are here already, and contacts who are not. */
-internal object SamplePeople {
-    val aiko = Person("Aiko Tanaka", 300f, "@aiko")
-    val jonas = Person("Jonas Weber", 120f, "@jonas")
-    val leo = Person("Leo Martins", 60f, "@leo")
-    val maya = Person("Maya Lindqvist", 200f, "@maya")
-    val mum = Person("Mum", 270f, "@ingrid")
-    val nora = Person("Nora Haddad", 20f, "@nora")
-    val priya = Person("Priya Shah", 330f, "@priya")
-    val tom = Person("Tom Keller", 10f, "@tom")
-
-    val here = listOf(aiko, jonas, leo, maya, mum, priya, tom)
-    val contacts = listOf(
-        Person("Emil Novak", 15f, "Mobile"),
-        Person("Hannah Berg", 175f, "Mobile"),
-        Person("Sam Okafor", 240f, "E-mail"),
-    )
+/** The day [at] fell on, as it stands above its messages: "Today", "Sunday", "Sunday, 6 December". */
+internal fun Dates.dayLabel(at: Long): String {
+    val day = day(at)
+    return when (day(now()) - day) {
+        0L -> "Today"
+        1L -> "Yesterday"
+        // Within a week the weekday alone says which day it was.
+        in 2L..6L -> dayName(day).substringBefore(',')
+        else -> dayName(day)
+    }
 }
 
-/** The chats a new installation shows, with one message of every kind the app knows. */
-internal fun sampleChats(): List<Chat> {
-    var id = 1
-    fun msg(
-        text: String, mine: Boolean, time: String, day: String = "Today", sender: Person? = null, replyTo: Int? = null,
-        reactions: List<Reaction> = emptyList(), picture: SamplePicture? = null, voice: Int? = null, poll: Poll? = null,
-    ) = Message(
-        id++, text, mine, time, day, sender = sender, replyTo = replyTo, reactions = reactions,
-        picture = picture, voice = voice, poll = poll,
-    )
-
-    return with(SamplePeople) {
-        listOf(
-            Chat(
-                1, maya.name, maya.hue,
-                listOf(
-                    msg("Are we still on for Saturday?", false, "18:02", "Yesterday"),
-                    msg("Yes! Hiking at ten, I'll bring snacks.", true, "18:05", "Yesterday"),
-                    msg("Great. Weather looks perfect", false, "18:06", "Yesterday"),
-                    msg("Good morning ☀️", false, "8:57"),
-                    msg("Did you see the trail is closed after the bridge?", false, "8:58"),
-                    msg("Oh no. We could take the lake loop instead, it's about the same length.", true, "9:12", replyTo = 5),
-                    msg("From last year", false, "9:20", picture = SamplePicture.Lake, reactions = listOf(Reaction("❤️", 1, mine = true))),
-                    msg("", true, "9:26", voice = 18),
-                    msg("Lake loop it is. Meet at the parking lot?", false, "9:30"),
-                ),
-                people = listOf(maya),
-            ),
-            Chat(
-                2, "Weekend Crew", 30f,
-                listOf(
-                    msg("Last weekend in three pictures", false, "19:40", "Sunday", sender = priya, picture = SamplePicture.Dunes),
-                    msg("", false, "19:41", "Sunday", sender = priya, picture = SamplePicture.Sea),
-                    msg("", false, "19:41", "Sunday", sender = priya, picture = SamplePicture.Dusk),
-                    msg("Who has the projector?", false, "8:10", sender = priya),
-                    msg("Not me, I gave it back in autumn.", true, "8:21"),
-                    msg(
-                        "", false, "8:30", sender = tom,
-                        poll = Poll("Which evening?", listOf(PollOption("Friday", 3, mine = true), PollOption("Saturday", 1))),
-                    ),
-                    msg("Friday is good. I'll bring something to eat.", false, "8:39", sender = maya),
-                    msg("Found it", false, "8:43", sender = tom),
-                    msg("I have the projector", false, "8:44", sender = tom),
-                    msg("Perfect, then Friday at mine", false, "8:44", sender = priya),
-                ),
-                unread = 3, group = true, people = listOf(maya, priya, tom),
-            ),
-            Chat(
-                3, jonas.name, jonas.hue,
-                listOf(
-                    msg("Thanks for the review yesterday", false, "Yesterday", "Yesterday"),
-                    msg("Anytime! The layout code looks much cleaner now.", true, "Yesterday", "Yesterday"),
-                ),
-                people = listOf(jonas),
-            ),
-            Chat(
-                4, priya.name, priya.hue,
-                listOf(msg("The photos from the concert are up 🎶", false, "Mon", "Monday")),
-                unread = 1, people = listOf(priya),
-            ),
-            Chat(
-                5, mum.name, mum.hue,
-                listOf(
-                    msg("Call me when you have a minute", false, "Sun", "Sunday"),
-                    msg("Will do ❤️", true, "Sun", "Sunday"),
-                    msg("", false, "Sun", "Sunday", voice = 42),
-                ),
-                people = listOf(mum),
-            ),
-            Chat(
-                6, "Book Club", 160f,
-                listOf(msg("Next pick: something short please 😅", false, "Sat", "Saturday", sender = aiko)),
-                unread = 12, muted = true, group = true, people = listOf(aiko, jonas),
-            ),
-            Chat(
-                7, leo.name, leo.hue,
-                listOf(msg("Do you still have my charger?", false, "Fri", "Friday")),
-                people = listOf(leo),
-            ),
-            Chat(
-                8, aiko.name, aiko.hue,
-                listOf(msg("ありがとう! See you in Kyoto", false, "Thu", "Thursday")),
-                people = listOf(aiko),
-            ),
-        )
+/** When a chat was last written in, as short as the list needs it: "9:30", "Yesterday", "Sun", "6 Dec". */
+internal fun Dates.listTime(at: Long): String {
+    val day = day(at)
+    return when (day(now()) - day) {
+        0L -> time(at)
+        1L -> "Yesterday"
+        in 2L..6L -> weekday(day)
+        else -> shortDate(day)
     }
 }

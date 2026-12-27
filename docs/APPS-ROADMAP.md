@@ -458,8 +458,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     The effects that change colours, Fill, Tint and Tritone, are drawn, too (0.0 %).
     A mask's feather and expansion and the effects Gaussian Blur and Drop Shadow as well
     (`Path.blurred`, `BlendMode.Mask`; no pixel is far from Skottie's, which does not know the
-    expansion).
-    *Not yet:* the other effects, layer styles, expressions.
+    expansion). All of these effects work on images too (`LottiePictureTest`; 0.01 %).
+    Mattes that are images, gradients or a font's letters cut exactly as they look, by opacity or
+    by brightness (`BlendMode.Cut`, `MaskByBrightness`, `CutByBrightness`; 0.12 %).
+    A Gaussian Blur that goes level or upright only is drawn too (`LottieSmearTest`; 0.0 %).
+    So are the layer styles Drop Shadow, Inner Shadow, Outer Glow and Inner Glow (0.03 %), and
+    Stroke and Color Overlay, which the Skottie of the tests does not know.
+    *Not yet:* the other effects, bevels, satin and gradient overlays, expressions.
   - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
     the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
     which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A
@@ -618,7 +623,7 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   opened again in the same process) ask only for rows past the last generation, the ids that
   are new, and the ids to find deleted ones. `ContentImage` asks the system's thumbnail again
   when it came smaller than the cell: `loadThumbnail` fits inside the size it is given.
-- Checked on the S24 against Samsung Gallery with the maintainer's 3371 photos and videos:
+- Checked on the S24 against Samsung Gallery with a library of a few thousand photos and videos:
   - The same items in the same order, the same days, and the same video lengths in the
     corner. Day headers are short ("4 Dec") as Samsung's are.
   - A fling over a year of photos shows every cell filled, also mid-fling.
@@ -715,9 +720,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   folder by its newest photo; two cards a row on a phone, the newest photo as the cover. The
   viewer steps through the open album only, and back goes viewer → album → albums.
   `AndroidMedia` reads `is_favorite` on Android 11+.
-- Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
-  for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
-  Download (50).
+- Checked on the S24 against Samsung Gallery with a real library: the same counts for all
+  media, Favourites, Camera (photos and videos apart), Screenshots and Download.
 - Left for later: dragging albums into an order.
 - Albums of one's own (2026-12-23): "+" over the albums asks for a name and opens the new
   album, whose "Add photos" shows all photos that are not in it yet, by day, to choose from.
@@ -865,8 +869,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   nothing about them leaves the phone. Turned off in the middle, the next place is not asked for
   any more. A phone without a geocoder does not show the switch. Four more cases in
   `GallerySearchTest`, a screenshot (`photos-search-town-names`).
-- Checked on the S24 (release build): 3014 photos read for their positions in about four
-  seconds, none of which had one; two made-up pictures with GPS in their EXIF showed at once
+- Checked on the S24 (release build): about 3000 photos read for their positions in about four
+  seconds; two made-up pictures with GPS in their EXIF showed at once
   as places, named by Google's geocoder in the town's own language ("Graz", "Lisboa"); the
   search by place, year ("2025"), album ("camera") and month ("dec"); and after the process
   was stopped, the places came back from the file without reading again.
@@ -902,8 +906,102 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   used to drop the picture the last one had begun. Fixed on the way: a mirrored photo turned
   against the clock, and its crop with it. Four cases more in `GalleryTest`, the screenshot
   `photos-edit-straighten`. Left: the desktop's copies still lose their EXIF.
-- Left for later: changing the original (`createWriteRequest`), filters, and a preview drawn by
-  the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
+- Light, colour and filters (2026-12-25), what Samsung Gallery's editor has under "Tone" and
+  "Filters": twelve sliders where there were three (brightness, exposure, contrast, highlights,
+  shadows, saturation, warmth, tint, sharpness, definition, vignette, grain), "Auto", which sets
+  them by the picture's own histogram as one step, and twelve filters, each previewed on the
+  picture itself and as strong as its slider says. A dot marks the sliders that were moved; a tap
+  on a slider's name takes it back. A finger that rests on the picture shows it as it was. All of
+  it in common code (`PhotoLight.kt`): curves by a pixel's brightness, one colour matrix, and two
+  blurs of the brightness for the edges. What depends on a size takes it from the picture's, so
+  that a saved copy looks like its preview (`aLargePictureLooksLikeItsPreview`), and the copy is
+  coloured in the memory it already has. On a laptop's JVM each costs between 110 and 420 ms for
+  12.6 megapixels. Nine cases more in `GalleryTest`, the screenshot `photos-edit-filters`.
+- Drawing, words and stickers (2026-12-25): "Draw" has a pen, a marker one sees through, a mosaic
+  for faces and number plates (it takes the mean of a block of the finished picture, so nothing
+  is left to read) and an eraser that takes a whole stroke; "Text" puts words, or one of twenty
+  emoji, on the photo, dragged with a finger, turned and sized by their corner, in nine inks and
+  on a coloured field. Marks are kept in fractions of the uncropped photo and turn, mirror and
+  lean with it, so a crop can still change after drawing; each stroke, move and word is one
+  "Undo". The letters come from the platform's own fonts (`MediaSource.write`), and are drawn
+  into the photo only when it is saved. `PhotoMarksTest`, the screenshots `photos-edit-draw` and
+  `photos-edit-text`. Left: in the browser there is no "Text" yet.
+- Saving to the photo itself (2026-12-25): "Save" asks whether to change this photo or save a
+  copy, on Android 11 and newer, for JPEG, PNG and WebP. Android asks the user once more
+  (`createWriteRequest`), unless the photo is the app's own. The file as it was is kept, byte for
+  byte and with its place, in the app's own storage (`PhotoOriginals.kt`): the editor offers
+  "Revert" as long as the photo is still the one that was saved, also after several edits, and
+  what belongs to no photo any more goes after a month. The new picture is written whole into the
+  app's cache first and the original is kept before the photo is touched, so neither a full
+  storage nor the app's end in between loses it. A picture's cache key says when its file changed
+  now, so a photo that another app edited is shown anew too. `aPhotoIsSavedOverAndItsOriginalBroughtBack`,
+  the screenshots `photos-edit-save` and `photos-edit-original`. Left: a HEIF photo can only be
+  saved as a copy; a photo with more than 4096 pixels a side is saved smaller, as a copy is; the
+  kept originals go with the app when it is uninstalled; and the desktop saves copies only.
+- Single colours (2026-12-25): "Colours" among the sliders changes hue, saturation and brightness
+  of the reds, the oranges, ... eight of them, by themselves; a tap on the photo chooses the
+  colour that is there, and "Only this" makes the others grey. A pixel between two colours gets
+  its share of both (`aSunsetGetsNoEdges`), near-greys keep out of it, a turned hue stays as
+  bright as it was. It comes before the filters, so a filter without colours can be given a dark
+  sky. `PhotoColours.kt`, the screenshot `photos-edit-colours`.
+- Taking things out (2026-12-25): on "Remove" a finger paints over a thing or circles it, and
+  the phone fills the gap from the rest of the photo, with no service and no model
+  (`PhotoRemoval.kt`): the best-fitting 7 × 7 patches ("PatchMatch"), found in a small picture
+  first and then in finer ones, neighbours made to come from the same place, their brightness
+  fitted to what is around. Kept is from where each pixel comes and not what it is, so the
+  search runs on the preview and the saved picture still gets the filling at its own sharpness
+  (`aLargePhotoIsFilledAsItsPreview`). On a laptop's JVM a tenth of the picture takes about a
+  second; it shows how far it is and can be cancelled. It is good at grass, sky, walls, water and
+  straight edges, and knows nothing of what a photo shows: where half a face or a wheel would
+  have to be made up, it cannot. `PhotoRemovalTest`, the screenshot `photos-edit-remove`.
+- Videos (2026-12-25): "Edit" on a video opens the same editor. "Trim" has a strip of its
+  pictures with a grip at both ends of what is kept, the speed (0.25 to 4 times, voices as high
+  as they were) and the sound on or off; turn, mirror, straighten, crop, the filters and the
+  sliders that a colour matrix can do (brightness, contrast, saturation, warmth, tint) are the
+  photo's own panels on the picture the video stands at, with the same steps to undo. The copy is
+  written with the platform's codecs, no dependency (`VideoExport.kt`): the decoder draws into a
+  texture, OpenGL turns, crops and colours it into the encoder's surface; H.264 up to 4K and 60
+  pictures a second, HDR becomes SDR. A copy that is only shorter, turned by quarters or silent
+  is not encoded at all where it begins at a key frame, so it loses nothing. It keeps the
+  original's date and place, shows how far it is, and can be cancelled. The player shows the
+  edit while it plays (`TextureView`'s transform and a colour filter). `cameFrom` says for both
+  where a picture's corners come from and is tested against the photo's pixels; `Tempo` stretches
+  the sound. `VideoEditTest`, the screenshots `photos-edit-video` and `photos-edit-video-filter`;
+  on an Android 11 emulator checked against ffmpeg's own turn, crop and speed. Not tried on a
+  phone: how long 4K takes, what it costs in battery, HDR.
+- Drawing and words on a video (2026-12-26): "Draw" (pen, marker, eraser) and "Text" (words on
+  a field or without, stickers) are the photo's panels on the picture the video stands at; what
+  is drawn stays on the video from its first picture to its last. There is no mosaic, which is
+  made of the pixels under it. Under "Trim" the marks lie over the playing video, which is drawn
+  in place. For the copy, `markLayer` paints them once into a clear picture of the video's
+  size, with the photo's own painter, and the shader lays that over each picture after the
+  colours, so that a filter leaves them theirs. `VideoEditTest` compares the layer over a
+  picture with the same edit of a photo; the screenshots `photos-edit-video-draw` and
+  `photos-edit-video-marks`.
+- Saving in the background (2026-12-26): while a video is saved, a foreground service
+  (`VideoSaveService`, "media processing", "data sync" before Android 15) and a wake lock keep the
+  app at it after the user left it or the screen went off, with the progress in a notification
+  that brings the editor back. The export stays in the gallery's coroutine; the service only
+  stands by and ends with it, also when it is cancelled. The page then says "It goes on when you
+  leave the app." and no longer keeps the screen on. Photos' own app asks for the three
+  permissions of such a service and for the wake lock, none of which the user is asked about;
+  without the permission for notifications the service runs all the same and only its
+  notification is not shown. A host without the service in its manifest saves as before.
+- Left for later: putting several videos together, music under one, and marks that come and go at
+  a time of the video. For photos a filter of one's own taken from another photo, and a preview drawn by the GPU
+  instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
+
+**In the browser** (2026-12-25): the page of the example apps (`/try/?app=photos`) opens a
+folder of the user's own beside the made-up photos, with the folders in it as albums
+(`FolderMedia` on what the files app has for that, W4). When, where and with what a photo was
+taken is in its first 128 KB, which `PhotoHead` reads in common code; other files go by when they
+were changed. In Chromium's browsers the editor saves its copies into the folder and the trash is
+the one the files app has there; Firefox and Safari hand the files over to be looked at, and the
+app offers neither. Favourites are kept by the page, since a file has no place for them. Videos
+play in the viewer as on a phone (`WebVideo`): a `<video>` behind the canvas, which is see-through
+there. What the browser has no decoder for says so, and "Open with" still opens it in a tab.
+6,000 photos take 6 to 7 seconds at every visit, and the app counts along. `PhotoHeadTest`;
+`FolderMediaTest` on the browser's own storage and `WebVideoTest`, in Chrome and Firefox.
 
 ## Messages
 
@@ -1245,8 +1343,17 @@ Then:
   itself: Android offers no public spam filter for SMS, and a guess that hides a real message
   is worse than a spam message seen. Four cases in `MessagesSpamTest`, screenshot
   `messages-spam`.
-  Left: a check on a phone with two SIMs, and search hits older than the 500 latest messages of a conversation, which the
-  conversation does not load yet.
+  Left: a check on a phone with two SIMs.
+- Conversations without an end (2026-12-24): a conversation showed only its 500 latest messages,
+  and nothing said that there were more. The list now asks for the page before
+  (`MessageStore.messagesBefore`) 40 rows before its top comes into sight, and keeps its place
+  while the older messages come in above; a search hit from any time opens at its message, with
+  all that came after it. A change of the messages reads again as far as the user had scrolled,
+  so no gap opens when many new ones arrive. Pages meet at a moment, not at an id: several
+  messages of the same millisecond (a restored backup) are all there. A chat captured from a
+  notification waits for the SMS around it. Six cases in `MessagesOlderTest`, one in
+  `MessagesSearchTest`. It showed a mistake of kpui's list, which lost its place when it was
+  scrolled in the frame that brought the new rows.
 
 ### S7 · Backup and moving back
 
@@ -1789,6 +1896,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
   (`ThumbnailUtils`, Android 10 and later; the picture decoded small before), on the desktop
   `FileImage`. The kind's icon stays under a preview until it has loaded.
+  **In the browser** (2026-12-25): the page of the example apps (`/try/?app=files`) opens a
+  folder of the user's own beside the made-up storage. Chromium's browsers let a page change
+  what is in it (the File System API), so everything works there as on a phone, the trash and
+  zip files too; Firefox and Safari hand over the files to be looked at, and the app offers
+  nothing that would change them (`FileSource.readOnly`). A browser tells neither the room on
+  the disk nor when a folder was changed, and a copy has the time it was made. A file opens in
+  a tab, web pages and SVGs as their text, since the tab belongs to the site. The right mouse
+  button picks a file, as a long press does. `FolderSourceTest` on the browser's own storage,
+  in Chrome and Firefox.
 
 ### W5 · Weather
 
@@ -1891,7 +2007,7 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
   the next four days (4×2, as Samsung's on the phone's second page), a small one with the
   temperature and the place (2×1), and the weather beside the time and the date (4×2). Each
-  lies on the place's sky at its hour; kpui draws it into a bitmap (`renderBitmap`), the
+  lies on the place's sky at its hour; kpui draws it into a bitmap (`renderWidget`), the
   clock's time and date are the system's `TextClock`s over it, and a tap opens the app. They
   are drawn again when the app goes to the background and every half hour, when they also
   fetch a forecast older than that (`WeatherWidget` in common code, `WeatherWidgets.kt` in
@@ -1996,10 +2112,20 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `VIDEO_CAMERA` opens in video; `VIDEO_CAPTURE` records one video into the cache, shows its
   length to keep or retake, and hands it into the caller's `EXTRA_OUTPUT`, or into
   `DCIM/Camera` with its address in the answer. Tests in `CameraTest`, screenshots
-  `camera-video` and `camera-exposure`. Not yet: `EXTRA_DURATION_LIMIT` and
-  `EXTRA_VIDEO_QUALITY`, a photo while filming, pausing a video, 4K and 60 frames,
-  stabilisation; the level's direction and the video's turn are guesses until checked on the
-  S24.
+  `camera-video` and `camera-exposure`. Not yet: 4K and 60 frames, stabilisation; the level's
+  direction and the video's turn are guesses until checked on the S24.
+- While filming (2026-12-25): the button on the right holds the video and goes on with it in the
+  same file (`MediaRecorder.pause`), and the time over the preview stands still meanwhile; the
+  one on the left takes a photo and the video goes on, without the shutter's sound, which the
+  video would hold. The photo has the video's shape and is as large as the camera's largest
+  video, which Android promises as a third stream beside preview and recording; a camera that
+  takes no third stream films as before and shows no button for it. The screen stays on while a
+  video runs or the self-timer counts: it went dark after the phone's screen timeout, which sent
+  the app away and ended the video. `VIDEO_CAPTURE` keeps to what the asking app says:
+  `EXTRA_DURATION_LIMIT` (the end stands beside the time, held time does not count),
+  `EXTRA_SIZE_LIMIT`, and `EXTRA_VIDEO_QUALITY` 0 or a small size as 640 pixels wide at
+  1 Mbit/s. Tests in `CameraTest`, screenshot `camera-video-paused`. Left: how photo and video
+  look on the S24, and whether the video misses a frame at a photo.
 
 ### W7 · PDF reader (maybe)
 
@@ -2067,6 +2193,24 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Back closes the search** (2026-12-23). The reader is the first screen of its `navHost`,
   which asks for back only while another lies below: with the search open, back closed the
   document. The search's bar takes back itself now, and `PdfTest` presses the window's back.
+- **Real documents in the browser** (2026-12-26). A browser gives a page no way to draw a PDF,
+  so the page of `examples/isle-web` brings PDF.js, Mozilla's library that is Firefox's own
+  reader (Apache License 2.0; `gradle/pdfjs.gradle.kts` fetches its release from the npm
+  registry by checksum, and it lies in `pdfjs/` beside the page, 4.7 MB, of which a visitor
+  loads 1.9 MB when the first document is opened and nothing before). `WebPdf.kt` is the
+  reader's `PdfDocument` on it and `kpui-pdf.mjs` its few lines of JavaScript: pages and tiles
+  drawn at the size they show at, the search (capitals and line ends do not count, a word in
+  several pieces is found, a box on each line), links to pages and addresses, passwords. The
+  reader's page (`?app=pdf`) still starts with the made-up handbook; "Open a PDF" asks for a
+  file, and one dropped onto the reader opens (`PdfModel.openFile`). In the files app a PDF of
+  the user's folder opens in the reader, which lies over the files until one goes back, in
+  place of a tab of the browser. The service worker keeps the library, so documents open
+  without a network. `WebPdfTest` reads a document `make_documents.py` writes (sizes, pixels,
+  search boxes on ink, links, password, damaged files, a drop, the files app) in Chromium and
+  Firefox. Left: without a network, text that needs one of Adobe's character maps (East Asian
+  text of older documents) is missing, since the 169 maps are not kept; forms, outlines and
+  copying text; and a page cannot be zoomed with a mouse, since `zoomPan` knows two fingers
+  and a double tap only.
 
 ### W8 · Maps (maybe)
 
@@ -2333,6 +2477,44 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   settings (`SavedRoutes`), their ways to two metres. Four cases in `RoutesTest`, screenshots
   `maps-saved-routes` and `maps-saved-offline-dark`. Left: saving an
   area without a route.
+- **A route calls its trains what the platform's signs say.** The ICE 276 from Frankfurt to
+  Berlin was a "12" in a route and every night train an "NJ": the timetable's name for the
+  route, not the train. Routes take MOTIS's name for display now, as the departures did, and a
+  British operator's internal code ("GN004500") is no name at all. A case in `RoutesTest`.
+- **A route's stops show what leaves them.** A tap on a stop in a route's details, one between
+  two others included, opens its departures from the time the route is there: what else goes
+  from a change, or after a line that was missed. The arrow and back return to the route as it
+  was, without asking for it again. Not during a journey, whose map follows the phone. A case
+  in `RoutesTest`, screenshot `maps-route-stop`.
+- **A train is listed once.** One that crosses a border is in the timetables of each country it
+  runs through, and Transitous reads them all: Vienna's main station listed the REX 2540 to
+  Bratislava as the Slovak "RRR 2540" as well, Salzburg the EN 414 three times. Rows with the
+  same planned minute and the same number of the railway are one now (`SameTrain.kt`); the one
+  that knows whether the train is late stays, with the name people look for. Found on an
+  Android 11 emulator with the real server. A case in `DeparturesTest`.
+- **A saved route knows its map again.** Opened later, a route saved with its map offered to
+  save it once more: its kept way has fewer points, so that a tile or two at the edge were
+  counted as missing. The tiles are reckoned from the thinned way both times. A case in
+  `VectorMapTest`.
+- **A place that is the other end already changes sides.** "Your location" could be the start
+  and the destination at once, for a walk of one minute to where one stands. Whoever chooses it
+  as the destination gets the way back now. A case in `RoutesTest`.
+- **A route does not wait for a place that is refused.** Whoever closed the question about the
+  location read "Waiting for the phone to say where it is" for ever. The list of routes says now
+  that the app may not see it, with a button that asks again (and leads to the settings once it
+  is refused for good); another time or way to travel does not. A phone that says nothing for a
+  quarter of a minute, its location switched off for example, is told so. Found in v14's test
+  on the S24. A case in `RoutesTest`.
+- **Home, work and other places can be saved.** Only the last eight places were kept, so the way
+  home had to be typed again once other searches had pushed it out. The star on a place's card
+  saves it as home, as work or by a name of its own, a point pressed on the map too. The saved
+  places come first wherever one is chosen, in the search and for both ends of a route, and are
+  found by the name they were given and by their own; the way home is "Directions" and one tap.
+  A new home leaves the old one among the others. On the map each has its sign, from a town's
+  size on, and a tap on it opens its card. They are in the app's settings
+  (`SavedPlaces`) and are sent to nobody until a route is asked for. Four cases in `MapsTest`,
+  one in `RoutesTest`, screenshots `maps-saved-places`, `maps-saved-on-map`,
+  `maps-save-place-dark` and `maps-route-saved-places`. Left: the look at it on the S24.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name
@@ -3029,6 +3211,135 @@ among what replaces Samsung's apps; this builds it.
   offered where they are likelier than the words the beginning goes on to. Measured with word frequencies of another
   source (wordfreq, not shipped): 1 letter in 250 less to type, so it is these words that gain, not the average; what a
   space puts in stays as right as it was, and of 2,508 pairs typed as one word 38 are no longer offered apart.
+- **Emoji for words** (2026-12-24, sprint 7; the rest of "Later, maybe" for the strip). A word that stands for a picture
+  is offered it in the last place above the keys, while it is typed or drawn and after its space: "Pizza" and its slice. A
+  tap ends the word as a space does, which puts "pizzs" right too, and writes the emoji after it, in the skin tone
+  chosen for it. The words, some 400 in German and 340 in English (`EmojiWords`), are written for the keyboard: the
+  emoji's own names are those of pictures ("Weinglas") and their search words fit too much. Illness and
+  death have none. Words of two and three letters wait for their space, since "bee" is mostly the beginning of "been". The
+  emoji list is loaded when the first such word is typed, not with the keyboard. A switch in the settings turns it off.
+  `EmojiForWordsTest`.
+- **Long words in the strip** (2026-12-24, sprint 7; found on the emulator). "zusammengefasst" ran over its neighbour's place
+  and the edge of the screen. A word too long for its third is written smaller, down to 11 px; of one that is too long
+  even so ("Zusammengehörigkeitsgefühl") the middle goes, since such words are told apart by their ends.
+- **Two languages at once** (2026-12-25, sprint 8). Whoever writes German on a phone writes English there as well, and
+  the German list took it for slips: "could" became "Gould", "night" "nicht". Now the words of both lists count, whatever the
+  letters. Which language is written is told by the last words before the caret (`leaning`), and its list is the one that
+  offers, corrects and is drawn from; a word of the other one counts there as 45 steps rarer than its own list says
+  (`STRANGE`), which is enough to be kept as it was typed and to be found where nothing of the first is as near. Simulated
+  with 30 messages in each language and 20 mixed ones: of an English message typed on the German keys with thumbs that
+  scatter by 9 px, 2.5 % of the words come out wrong instead of 25.5 (none instead of 10 % typed without a slip), as many as on the
+  English keys (2.4); German ones stay at 2.9 (2.8), mixed ones go from 8.7 to 4.8. Of 4,000 words drawn from a German
+  dictionary 123 are changed instead of 121. An English word drawn in one stroke among German ones is found 87 times of 100
+  instead of 22, and German ones as often as before. Looking for a stroke takes a quarter longer on the desktop, the words for the
+  strip twice as long (0.7 ms), both away from the key itself. Words of the other language are not kept as the user's own. A switch in the
+  settings turns it off; it is off from the start only where both the phone and the keyboard are English.
+  The second list takes 5 MB on an Android 12 emulator. `TwoLanguagesTest`. Not tried on a phone.
+- **Words of now, and of Austria** (2026-12-25, sprint 8). LatinIME's list is of 2014 and of Germany: of 440 words of phones, school,
+  shops and food it lacked 160, and typed right "gecheckt" became "gescheckt", "gehostet" "gekostet" and "Billa" "Villa". Some 370 are
+  added (`EverydayWords`), less usual than what was there, so that they come after it. 3 of the 440 are changed now instead of 20, all
+  three slips of far more usual words ("haten" for "hatten"). In the messages above that mix both languages 3.7 % come out wrong instead
+  of 4.8, and in the German ones as many as before. `WordListTest`.
+- **The next word, from the first day** (2026-12-25, sprint 8). After a space the strip was empty until the user had written the same two
+  words before. `UsualNext` has what usually follows some 300 words of messages in both languages ("guten": "Morgen", "Abend", "Tag"),
+  written for the keyboard. The user's own come before them, and those that begin with the letters typed come before other words that do
+  ("habe" after "ich h"). A field that asks not to learn shows these too, since they are nobody's history. In the simulated messages above
+  the next word is offered for 19 % of the words in German and 23 % in English, and whoever picks each word as soon as it is offered needs
+  14 % fewer taps (1,080 instead of 1,259 in German). The messages and the pairs are by the same hand, so a person will see less of it.
+  `LearnedWordsTest`.
+- **Keys to be heard** (2026-12-25, sprint 8). A switch in the settings, off to begin with: every key plays the phone's own key sound, and
+  the space bar, the backspace and Enter have theirs (`AudioManager.playSoundEffect`, which needs no permission). A silent phone stays
+  silent. `KeyboardTest`.
+- **Words taken with a slide** (2026-12-25, sprint 8). Several words were deleted by holding the backspace, which takes a letter
+  every 60 ms, fifteen of them, before it goes on by words, and stops a word too late. The finger now slides from the backspace
+  to the left, as on Gboard: after 28 px the word before the caret is gone, and one more every 28 px. On the way back they
+  return, the last one first, and back on the key everything stands there again, the letter included that went with the touch.
+  The other keys step back meanwhile, each word ticks, and the finger may leave the key's row. A thumb that rolls, one on its
+  way up to the letters and one that rests on the key while another types take no word (`KeyboardModel.wiping`,
+  `WipeWordsTest`). What was taken is kept nowhere once the finger lifts. No switch: held still, the backspace does what it did.
+- **Slips in words put together** (2026-12-26, sprint 8). German writes words together, and the list has the fewest of them:
+  of 476 compounds from messages it lacks 221. A slip in one stayed ("Hausaufgabenhfet"), and a few that were right were
+  taken for the nearest word of the list ("Teetasse" became "Terrasse", "Postkasten" became "Postkarten"). A word now stays where
+  it reads as two or three words of the list, with what joins them and without the ending a word loses before the next
+  ("Wollmütze"; `WordList.isJoined`). Where one part is a word and the other is one with a slip, the whole is put right
+  (`WordList.compound`): by a space where two letters are swapped or the finger was nearer the key beside than the middle of
+  its own, and no second word is as near; offered in the strip otherwise ("Schneehode": "Hose" or "Hofe"). Only where German is
+  written. Simulated messages full of such words, typed by scattering thumbs: 102 wrong words of 1,528 where there were 168,
+  none where every key was hit, and none more in everyday German, English and mixed messages (`CompoundSlipsTest`).
+- **Capitals for words put together** (2026-12-26, sprint 8). A noun of the list gets its capital by itself ("haus"), one
+  the list lacks stayed small ("winterjacke"), among words that all had theirs. A word that reads as words of the list
+  (`WordList.isJoined`) and ends in a noun now gets it too (`WordList.joinedNoun`): the last word says what the whole is, so
+  "steinalt" and "weiterschlafen" stay small. Two things stand in the way and are met by hand. The list has many nouns small,
+  for the verb or adjective they are too ("regen", "essen", "fest", "kabel"): some sixty of every day count as nouns after a
+  noun ("Schneeregen", but "aufregen"). And many words end in letters that spell a noun ("folgende" in "Ende", "politisch" in
+  "Tisch"): a word with an adjective's or a participle's ending gets none. Measured on the list itself: of 221 compounds from
+  messages that it lacks 184 get their capital (of the other 37, twelve are no nouns), and of its 27,752 usual small words
+  131 would, were they not in it (0.5 %).
+- **A usual word for another** (2026-12-26, sprint 8). "hast di" for "hast du", "mit mit" for "mit mir": the key beside,
+  and a word again, often as usual as the one that was meant. No list tells the two apart, so they stayed, and they are
+  most of what scattering thumbs still get wrong in everyday messages. What the user wrote after the word before tells
+  (`NextWords.meant`): the pairs kept for the words offered after a space say how often each word followed, and one that
+  was written there many times as often as what was typed is meant, where the finger landed near its key. How near goes
+  by how often: after ten "hast du" within 3 logical pixels of the edge between the two keys (a key is 35 wide), after a
+  hundred within 8, never from the key's middle, and not where the place of the finger is not known. A right word made
+  wrong is worse than a slip that stays: on the very edge the other word must have been written seven times as often
+  (`SURE`), a word written everywhere ("wir", "dem") counts as written there once though it never was, and dots left out or
+  two letters the wrong way round are not told this way. Taken back with the backspace, what was typed is kept from then
+  on and counted as written there. Nothing of it in a field that asks not to learn. Simulated with thumbs that scatter
+  9 logical pixels, after other messages typed three times: 70 wrong words of 2,792 where there were 77 in German, 60 of
+  2,936 for 70 in English, 46 of 1,472 for 50 in mixed ones; after the same messages typed twenty times 58, 57 and 39. No
+  right word was made wrong in any of them. By the numbers alone, who writes "mit Tim" for the first time after ten "mit
+  Tom" has it changed three times in a hundred, after fifty eleven times (`PairSlipsTest`). The pairs serve twice more.
+  Where the word is not put in, it is offered in the strip (`NextWords.near`). And of the words a word that is none may
+  be, the one written there before counts as likelier by how often (`NextWords.likelier`): "mit mur" is "mit mir" to who
+  writes that, whatever "nur" is to the list. In the same simulation that is up to 6 wrong words fewer in a run, and 3 to
+  20 with thumbs that scatter 12 pixels, where more words have two slips; one word came out wrong that was right before.
+- **"ss" for "ß"** (2026-12-26, sprint 8). The "ß" is a long press on the s, so who is in a hurry types "ss" for it, as the
+  Swiss always do. To the corrections that was a letter too many and a wrong one, as far as any slip: of 45 everyday words
+  typed so 17 came out with their "ß", 27 stayed as they were ("fuss", "süss", "heissen", "ausserdem", "strassenbahn") and
+  "weisst" became "weist". Now two s for the one "ß" cost what dots left out cost (`KeyNeighbours.TWO_FOR_ONE`,
+  in `Slips.put`), so the word with the "ß" is the nearest by far. A word the list knows as the Swiss write it gives way to
+  the one with the "ß" where that is far more usual (`WordList.withSharpS`: "gross", "Strasse", "Spass", "weiss", "ausser",
+  thirty in the list), and stays where it is a word of its own ("Masse" and "Maße", "floss" and "Floß", "Busse"). Of the
+  45, 44 come out with their "ß" now, all but the rare "Stoß". Taken back once, a word stays as it was typed, so who
+  writes as the Swiss do says so once a word; a setting for that is not built. Messages typed by the simulation come out
+  as before, but for "weißt" (`SharpSTest`).
+- **"ue" for "ü"** (2026-12-27). Who comes from a keyboard without umlauts writes "gruesse" and "fuer", and nearly nothing of
+  it was understood: of the 2,098 usual words of the list that have an umlaut one came out right typed so, and 286 became
+  another word ("schoen" was made "schien", "muessen" "liessen"). Two letters for one now cost what dots left out cost, as
+  "ss" for "ß" does (`KeyNeighbours.isTwoForOne`), and a word may be shorter by as many letters as there are such pairs
+  (`KeyNeighbours.shortest`): all but four of them come out right, and all but two of those typed with "ss" for an "ß" too
+  ("groesste"); the strip offers "Grüße" at "gruess". A word that is spelled so ("neue", "aktuell", "Feuer") is in the list and stays; one that the
+  list lacks is hardly hit by mistake, since the one with the umlaut must exist. A name typed with its capital stays as well
+  ("Krueger"); typed small it is the far more usual word (`WordList.withUmlaut`: "koenig", "mueller", and without its dots
+  "gluck", which was "Gluck", the composer). Looking for this it showed that a word that *begins* with an umlaut was never
+  found without its dots: "uber", "offnung" and "ubrigens" stayed, because the search began with the letter typed and those beside
+  it alone. Simulated German, English and mixed messages come out letter for letter as before (`UmlautTest`).
+- **Words that begin with an umlaut** (2026-12-27). LatinIME's German list has 886 words that begin with a capital umlaut
+  and 63 with a small one: "Übernahme", but not "übernehmen", nor "ändern", "öffnen", "älter", "öffentlich". What it lacks
+  was made into what it has, though it was typed right: of 303 such words of every day 20 were changed ("älter" into
+  "Ämter", "üben" into "übel", "übernommen" into "überkommen"), and none was offered or could be put right. They are written by
+  hand now, the usual ones as `EverydayWords.germanUmlauts`, the others behind them; typed right all 303 stay, and typed
+  without dots or with "ue" all but four and all come out. "ängstlich" had become "ängstmich": a word and the syllable that
+  makes another of it ("-lich", "-heit", "-keit") read as two words put together with a slip in the second, and so did any the
+  list lacks ("vergesslich" "vergessmich", "wachheit" "Wachzeit"). Such a one stays now (`WordList.isDerived`).
+- **Words that are said** (2026-12-27). To see what else is changed though it is typed right, the 30,000 most usual German
+  words of films, forums and news (the Python package `wordfreq`, for measuring only) were typed with every key hit in its
+  middle: 681 came out as another, half of them the Swiss "ss", which is meant, and the rest names, English, and words an
+  encyclopedia has no use for: "geschmeckt" was made "geschmückt", "geguckt" "geduckt", "konntest" "könntest", "leckeren"
+  "lockeren", "deins" "eins", "tippe" "Rippe". 387 of those are written by hand now (`EverydayWords.germanSpoken` and the rarer
+  ones behind it); 581 are left. 35 coarse ones are known and never offered, as those LatinIME marks: "scheisse" had become
+  "schieße". One that is a key beside a usual word is left out on purpose: as a slip of "Jacke" it would be sent. Short words
+  that are mostly slips of usual ones ("hatt" of "hat") are not in it either. Simulated messages come out letter for
+  letter as before (`WordListTest`).
+- **What sentences begin with** (2026-12-27). A sentence's first word has none before it, so the pairs of words said nothing
+  about it. They now know a beginning too (`NextWords.START`): in a field that writes sentences, which it says by asking for
+  their capitals, the first word of a message, of a line and after a sentence's end counts as written after it. A slip there
+  is told like any other ("wir" for "wie" with the finger on the edge between the two keys), and what the user began with
+  three times or more stands in the strip before the first letter; less often may be chance, and an empty field is what
+  everyone who looks on sees. Not in a search, a name or a field that asks not to learn, and forgotten with the rest. What
+  it does for slips is small: with thumbs that scatter 12 logical pixels 148 of 1,920 first words came out wrong where there
+  were 177, with 9 pixels 49 for 59, and no run had more wrong words than before (`FirstWordsTest`).
 
 ### W11 · Log viewer and database client
 
@@ -3158,8 +3469,8 @@ that "remind me on that day to do this" rings.
   for; from 4×2 cells down to 2×2, in light and dark. A tap on an event opens it, the plus
   writes a new one. It is drawn anew when the calendar changes, whichever app or sync changed
   it, and at the minute an event ends or a day begins, without waking the phone. The picture
-  is kpui's; over it lie invisible rows of the same heights, which take the taps and are read
-  aloud (FEEDBACK 234).
+  is kpui's, and so is what takes the taps and is read aloud: `renderWidget` finds the rows in
+  the view (FEEDBACK 240).
 - [x] **Calendar files** (`CalendarFile`): an `.ics` file, a school's timetable or a ticket, opens
   from a mail, a chat or the files (Android's "Open with" and "Share"; on the desktop the menu
   entry of `installToolbox` takes such files), or with "Add from a file" in the menu. The app
@@ -3221,6 +3532,26 @@ that "remind me on that day to do this" rings.
   were compared with the Python package `holidays` for 2024 to 2040. Each place is a calendar with a name, a colour and
   a reminder to set. Not in it are the countries whose holidays go by the moon, and the days off that
   a government moves by decree (Hungary, Latvia, Greece's first of May): a calendar from the web has those.
+- [x] **The month on a phone's whole page** (`MonthDrag`): pulled down, or with a tap on the bar below it, the
+  month fills the page and its days name their events instead of having dots; pulled up, or with a tap on a
+  day, it stands over that day's list again. It follows the finger, and which of the two it was is kept. There and beside the
+  day on a wide window an event that lasts for days is one bar across them (`CalendarGrid.week`), and a
+  day with more than fits says how many are missing. A phone on its side has dots.
+- [x] **To any day**: the month's name in the header opens the months of the year and the years on the
+  month's page, a month's days on the week's and the day's; the date pickers in the editor lead there too.
+- [x] **Several notifications**: up to five for an event, a line each in the editor, and "Custom…" for a
+  time no list has, for notifications and for the alarm (`CustomLead`): a number of minutes, hours, days or
+  weeks, up to four weeks before; for a whole day the days before and the time on that day. An event that becomes a
+  whole day keeps them, the day before stays the day before.
+- [x] **A colour of its own** (`EventColors`): an event or task shows in its calendar's colour or in one of ten
+  others, chosen in the editor; for one time of a series too. Files name it as other programs do (`COLOR` of
+  RFC 7986), so it syncs with them; on a phone it is the event's colour in the phone's calendars, for an
+  account with colours of its own, like Google's, the closest of these.
+- [x] **Once more, later** (`RemindLater`): a notification has a button that shows it again, in ten minutes
+  for an event with a time, in an hour for a task or a whole day; pressed again, it puts it off again. On a
+  phone that holds for the events of the phone's calendars too, of which Android reminds only once, and after a
+  restart; on a computer the timer is set for it. An event that was moved, deleted or ticked off meanwhile
+  stays quiet.
 - [x] **Written in one line** (`QuickEntry`): a title that says when it is, "Dentist Friday 15:30 for 45 min" or
   "Training jeden Montag 18 Uhr", shows the day, the hours, the repeat and the place it means below the
   field, and a tap or Enter takes them out of the title and sets them. German and English, with the same reading of
@@ -3301,7 +3632,9 @@ became a page of kpui Health.
   the accelerometer and the wake lock are off again. A walk on the S24: 159 of about 170 steps,
   the sensor 89. What shakes a phone in a hand or a car can look like a walk, so found steps count
   only within a minute of a word of the phone's own counter, and wait for it until then. A stricter
-  rhythm would cost real steps: on the recorded walk the gaps differ by a fifth to a third.
+  rhythm would cost real steps: on the recorded walk the gaps differ by a fifth to a third. For a
+  drive or a walk that counted wrong, `adb shell setprop log.tag.kpui-steps DEBUG` has the sensors
+  written into a file on the phone (`StepRecorder`), which can be played back to `StepFinder`.
 - [x] **On the home screen** (`StepsWidget`, `StepsWidgets` on Android): the ring with today's
   steps, the distance, what is left and the last seven days; in 2×2 cells the ring alone and in
   one row the number beside a small one, in light and dark. A tap opens the app. It is drawn when

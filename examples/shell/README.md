@@ -27,10 +27,16 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Window switcher:** hold SUPER and press Tab to go through the windows, the one used last first;
   letting go takes the one chosen. Shift goes back, Escape leaves everything as it was.
 - **Dock** (off at first): the applications kept there and those that run, along the lower edge.
-- **Desktop:** a clock, the weather and what plays on the wallpaper, dragged where they should be.
+- **Desktop:** a clock, the weather, what plays, the weather in 3D and an animation on the wallpaper. They stay where they
+  are until "Arrange widgets" (in the settings, or with a right click on one) lets them be dragged; "Done" ends that.
+  Their background can be full, faint or none; without one the 3D house stands alone on the wallpaper. Dragged with the mouse
+  it turns, and two clicks turn it back. The animation is a Lottie: a boat at sunset, or any `.json` file from
+  `~/.local/share/kpui-shell/animations`, chosen in the settings. Both move only while they can be seen: not under a
+  window, not after 30 seconds without a touch of the keyboard or the pointer, and not with the profile that saves power.
 - **Keys**, bound in the compositor: an emoji picker, screenshots (all, a part, a part only copied,
   or to draw on with satty), a colour from the screen, and volume and brightness, which show their level for a moment.
-- **Notifications** come up in the corner, with their buttons, and stay in the history.
+- **Notifications** come up in a corner, with their buttons, and stay in the history. The settings say
+  which corner, and after how many seconds they go; none goes while the pointer is on them.
 
 ```bash
 ./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs="--wallpaper"
@@ -47,7 +53,10 @@ examples/shell/install/install.sh
 ```
 
 installs it for the user: `~/.local/bin/kpui-shell` runs the shell and starts it again after a
-crash, `kpui-shell stop` ends it. `install/hyprland.lua` is what Hyprland's configuration needs
+crash, `kpui-shell stop` ends it. A single thing that fails inside it (a notification it cannot
+read, a service that answers something else) does not end it: it is written into
+`~/.local/state/kpui-shell/faults.log`, which is what to send along with a report, and the rest
+goes on. `install/hyprland.lua` is what Hyprland's configuration needs
 for it: the start with the session and a key for each command.
 
 ## Locking
@@ -89,9 +98,11 @@ rest uses the tools a Wayland desktop has, and what is missing is left out: `pac
 `curl`, `grim`, `slurp` and `satty` for screenshots, `hyprpicker` for colours, and `magick` and `rsvg-convert` for pictures
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
-`~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Wallpapers are the
-pictures in `Wallpapers` in the user's pictures folder (or the folder `KPUI_SHELL_WALLPAPERS`
-names), screenshots go to `Screenshots` there.
+`~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Those of the first 40 wallpapers
+of a folder are made ahead, one after the other and at the lowest priority; they take some megabytes each. Wallpapers are the
+pictures in the folder chosen in the wallpaper panel; without one, or while it is not there, in
+the folder `KPUI_SHELL_WALLPAPERS` names or `Wallpapers` in the user's pictures folder.
+Screenshots go to `Screenshots` there.
 
 - The **clipboard's** history is only in memory, its pictures in `$XDG_RUNTIME_DIR`; what a
   password manager marks as secret is left out.
@@ -127,10 +138,24 @@ it takes 0.02 to 0.07 s of processor time a minute and wakes about three times a
 Kotlin's garbage collector, which comes every ten seconds even where there is nothing to collect,
 is told to wait for garbage instead (`main`).
 
+Right after the machine started, a service may answer late: systemd starts the one for the power
+profiles only once everything else is up, the network included. So the windows and the
+applications are read on a thread apart from the services, and the profiles by themselves; until
+Hyprland said which monitor is in use, a panel opened with a key is on the first.
+
 With NVIDIA's driver there is a thread `[vkps] Update` in the process that wakes as often as the
 screen refreshes, for 40 to 120 ms of processor time a minute on a 144 Hz screen (driver 620.85).
 It is the driver's own, runs while nothing is drawn, and neither another present mode nor giving
 the swapchain back stops it.
+
+## Pairing over Bluetooth
+
+The shell is BlueZ's agent (`BluetoothAgent`): what cannot be paired without the user is asked in the control
+center, or in a notification while that is closed, since a phone may begin it too. A keyboard's code
+is shown, with the digits typed on it so far; a phone's is compared; an old headset's PIN is typed.
+A device that is refused is told so, and one that may connect does so without a question from then on.
+Of several agents BlueZ asks the one that said last that it is the default one, so another
+Bluetooth program that is open may be asked instead.
 
 ## The calendar's events
 
@@ -153,7 +178,8 @@ workspaces and the window's title of its own monitor, and a panel hangs from the
 opened at. What comes up by itself, a panel opened with a key, a notification or a level, is on
 the monitor in use. In the wallpaper panel one picture is chosen for all monitors or for one,
 and after how many minutes another one of the folder fades in by itself (`wallpaper-next` does so at once).
+"Another folder" there chooses where the pictures come from.
 
 ## What is missing
 
-An audio visualizer, and Bluetooth devices that want a code typed.
+An audio visualizer.

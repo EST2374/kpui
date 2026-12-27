@@ -243,4 +243,28 @@ class LineCommandsTest {
             assertEquals(1, above.folds.size, "still folded")
         }
     }
+
+    @Test
+    fun linesOfAFileFromWindowsKeepTheirBreaks() {
+        check("val x =|\r\n    42\r\nnext", "val x =| 42\r\nnext") { joinLines() }
+        check("one\r\ntw|o", "on|e") { deleteLines() }
+        check("one\r\ntw|o", "one|") { cut() }
+        // The two breaks change places with nothing: each stays where it is.
+        check("«a\r\n|b\nc", "b\r\n«a\n|c") { moveLines(up = false) }
+        check("a\r\n«b\n|c", "«b\r\n|a\nc") { moveLines(up = true) }
+    }
+
+    @Test
+    fun blankLinesBetweenJoinedOnesGo() {
+        check("«a\n    \n  b|", "«a b|") { joinLines() }
+        check("«a\n\n\nb\nc|", "«a b c|") { joinLines() }
+        check("«call(\n\n    a|", "«call(a|") { joinLines() }
+        check("«\n\na|", "«a|") { joinLines() }
+    }
+
+    @Test
+    fun caretsOnTheLastLinesCutThemAll() {
+        check("a\nb|\nc|", "a|") { assertEquals("b\nc\n", cut()) }
+        check("|\n|", "|") { cut() }
+    }
 }

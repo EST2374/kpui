@@ -46,9 +46,10 @@ fun ParentElement.fact(name: String, value: String): Div = div {
     text(value) { size(12.px); ellipsis(); flex1(); textEnd() }
 }
 
-/** A row with a name and a switch. */
+/** A row with a name and a switch. The whole row takes the click; the switch keeps its own for the keyboard. */
 fun ParentElement.switchRow(id: String, name: String, on: Boolean, enabled: Boolean = true, onChange: () -> Unit): Div = div {
-    row(); itemsCenter(); gap(10.px)
+    id("$id row"); row(); itemsCenter(); gap(10.px)
+    if (enabled) { cursorPointer(); onClick { onChange() } }
     text(name) { flex1() }
     switch(on, enabled = enabled, style = { id(id); label(name) }) { onChange() }
 }

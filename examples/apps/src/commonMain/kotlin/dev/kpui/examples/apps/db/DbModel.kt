@@ -375,22 +375,28 @@ class DbModel(
      * is closed. Nothing changes when the user picks none or the file cannot be opened.
      */
     fun pick(window: Window) {
+        if (opener == null || opening) return
+        launch { window.pickFiles().firstOrNull()?.let { show(it) } }
+    }
+
+    /** Opens [file], one that was picked or dropped onto the window, as [pick] does. */
+    fun openPicked(file: PickedFile) {
+        launch { show(file) }
+    }
+
+    private suspend fun show(file: PickedFile) {
         val opener = opener ?: return
         if (opening) return
-        launch {
-            val file = window.pickFiles().firstOrNull() ?: return@launch
-            if (opening) return@launch
-            opening = true
-            val bytes = try {
-                file.read()
-            } catch (e: Exception) {
-                error = "${file.name} could not be read. ${reasonOf(e)}"
-                opening = false
-                return@launch
-            }
+        opening = true
+        val bytes = try {
+            file.read()
+        } catch (e: Exception) {
+            error = "${file.name} could not be read. ${reasonOf(e)}"
             opening = false
-            replace(file.name) { opener(file.name, bytes) }
+            return
         }
+        opening = false
+        replace(file.name) { opener(file.name, bytes) }
     }
 
     /**

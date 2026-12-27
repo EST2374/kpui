@@ -299,6 +299,54 @@ class AutoSaveTest {
     }
 
     @Test
+    fun savingTidiesAsTheProjectWantsButNotWhereSomebodyTypes() {
+        fs.contents["/work/kpui/.editorconfig"] = "root = true\n[*]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n"
+        val messy = "val a = 1  \nval b = 2\nval c = 3"
+        fs.contents[util] = messy
+        val (ide, window) = open()
+        val document = ide.activeEditor!!.code.document
+        assertFalse(ide.activeEditor!!.isModified, "a file that is only read stays as it is")
+        document.setCaret(document.rope.lineEnd(1))
+        type(ide, window, " ")
+        pass(window, AUTO_SAVE_DELAY + 50)
+        until(window, "the save by itself") { fs.contents[util] != messy }
+        assertEquals("val a = 1\nval b = 2 \nval c = 3\n", fs.contents[util], "the caret's line keeps its space")
+        type(ide, window, "+ 1 ")
+        window.window.keyDown("s", Modifiers(control = true))
+        until(window, "the save that was asked for") { fs.contents[util]!!.contains("+ 1") }
+        assertEquals("val a = 1\nval b = 2 + 1\nval c = 3\n", fs.contents[util])
+        assertFalse(ide.activeEditor!!.isModified)
+        // Nothing was changed by saving alone, so nothing is saved for ever.
+        pass(window, 3 * AUTO_SAVE_DELAY)
+        assertEquals("val a = 1\nval b = 2 + 1\nval c = 3\n", document.rope.toString())
+    }
+
+    @Test
+    fun openFilesFollowAnEditorConfigThatIsSaved() {
+        val config = "/work/kpui/.editorconfig"
+        fs.contents[config] = "root = true\n[*.kt]\nindent_size = 2\n"
+        val (ide, window) = open()
+        val code = ide.activeEditor!!.code
+        assertEquals("  ", code.indentation)
+        assertEquals(2, code.tabSize)
+        assertTrue(window.shows("2 spaces"))
+        ide.open(config)
+        pass(window, 100)
+        val document = ide.activeEditor!!.code.document
+        document.select(0, document.rope.length)
+        type(ide, window, "root = true\n[*.kt]\nindent_style = tab\ntab_width = 3\n")
+        window.window.keyDown("s", Modifiers(control = true))
+        until(window, "the new style") { code.indentation == "\t" }
+        assertEquals(3, code.tabSize)
+        // Where nothing is said, the settings hold again.
+        document.select(0, document.rope.length)
+        type(ide, window, "root = true\n")
+        window.window.keyDown("s", Modifiers(control = true))
+        until(window, "the settings' width") { code.tabSize == ide.settings.tabSize }
+        assertEquals(null, code.indentation, "nothing in the file tells it either")
+    }
+
+    @Test
     fun theSettingsTurnItOff() {
         val (ide, window) = open()
         assertTrue(ide.settings.autoSave, "on from the start")
@@ -310,6 +358,20 @@ class AutoSaveTest {
         ide.changeSettings(ide.settings.copy(autoSave = true))
         pass(window, AUTO_SAVE_DELAY + 50)
         until(window, "the save") { fs.contents[util] == "a$text" }
+    }
+
+    @Test
+    fun theSettingsAreAsHighAsWhatIsInThem() {
+        val (ide, window) = open()
+        window.window.keyDown("s", Modifiers(control = true, alt = true))
+        pass(window, 500)
+        assertTrue(ide.settingsOpen)
+        assertFalse(window.shows("not kept after the editor closes"), "the settings are kept, and no line says otherwise")
+        val nodes = window.window.semantics().nodes
+        val dialog = nodes.first { it.role == Role.Dialog }.bounds
+        val done = nodes.first { it.role == Role.Button && it.label == "Done" }.bounds
+        // The dialog's padding below its last row, and nothing more: it was 220 px of empty box.
+        assertEquals(20f, dialog.bottom - done.bottom, 2f)
     }
 
     @Test

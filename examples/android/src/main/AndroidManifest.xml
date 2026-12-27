@@ -66,6 +66,11 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Saving an edited video goes on after the user left the photos (G9). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <!-- The chats on a server stay connected where no other app wakes them (MESSENGER-ROADMAP C8). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The calendar (W12): the events every calendar app and account on the phone shares; asked
          for when the calendar is first opened. -->
@@ -123,6 +128,20 @@
         </intent>
         <!-- Shizuku: kpui Settings offers what needs a shell only where it is installed. -->
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Icon packs, for the launcher's choice of icons. -->
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="org.adw.ActivityStarter.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <!-- Apps that wake others when a message comes (UnifiedPush), for the chats on a server. -->
+        <intent>
+            <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+        </intent>
     </queries>
 
     <!-- Android's own questions (a permission, the default SMS app, deleting a photo) and a toast
@@ -167,6 +186,70 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The same with the user's own chats on a server. No icon starts it: until somebody
+             from outside has looked at the encryption it is only for trying it out, with
+             adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity
+             The address is where a server's page to sign in leads back to. -->
+        <activity
+            android:name=".ServerChatActivity"
+            android:icon="@mipmap/ic_chat"
+            android:label="@string/chat_name"
+            android:taskAffinity="dev.kpui.examples.chat.server"
+            android:launchMode="singleTask"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dev.kpui.chat" />
+            </intent-filter>
+        </activity>
+        <!-- Its messages while it is closed (MESSENGER-ROADMAP C8). Another app wakes it: any app may
+             send these, and the receiver looks who it is. No data in the provider: it listens for
+             the buttons of a notification from the process's start. -->
+        <receiver
+            android:name=".UnifiedPushReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+                <action android:name="org.unifiedpush.android.connector.TEMP_UNAVAILABLE" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".RaiseToForeground"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.RAISE_TO_FOREGROUND" />
+            </intent-filter>
+        </service>
+        <!-- Or it stays connected by itself. No other type fits: "dataSync" ends after six hours. -->
+        <service
+            android:name=".ChatLink"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the connection to the user's own chat server open, where no other app can wake this one for new messages" />
+        </service>
+        <receiver
+            android:name=".ChatLinkStart"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <provider
+            android:name=".ServerChatStart"
+            android:authorities="${applicationId}.chat.start"
+            android:exported="false" />
         <activity
             android:name=".MusicActivity"
             android:theme="@style/Theme.Kpui.Dark"
@@ -332,6 +415,12 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
 
@@ -344,6 +433,12 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="true">
+            <!-- The hands of the icon, for launchers that turn them (ic_clock_foreground.xml). -->
+            <meta-data android:name="com.android.launcher3.LEVEL_PER_TICK_ICON_ROUND" android:resource="@mipmap/ic_clock" />
+            <meta-data android:name="com.android.launcher3.HOUR_LAYER_INDEX" android:value="1" />
+            <meta-data android:name="com.android.launcher3.MINUTE_LAYER_INDEX" android:value="2" />
+            <meta-data android:name="com.android.launcher3.DEFAULT_HOUR" android:value="10" />
+            <meta-data android:name="com.android.launcher3.DEFAULT_MINUTE" android:value="10" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -694,6 +789,22 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- What was chosen on the launcher's page "Your apps", for kpui's apps in packages of their
+             own: it answers only those with the same signature. -->
+        <provider
+            android:name=".ChoicesProvider"
+            android:authorities="${applicationId}.apps"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+        <!-- Where kpui's apps in other processes and packages say which colour they have behind
+             kpui's own status bar (StatusBarGrounds.kt): only those with the same signature. -->
+        <provider
+            android:name=".StatusBarProvider"
+            android:authorities="${applicationId}.statusbar"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- The weather's home-screen widgets (W5). -->
         <receiver
             android:name=".WeatherForecastWidget"
@@ -950,6 +1061,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Keeps the app at work while it saves a video (G9), in the process the photos are in. -->
+        <service
+            android:name=".VideoSaveService"
+            android:process=":media"
+            android:foregroundServiceType="dataSync|mediaProcessing"
+            android:exported="false" />
 
         <!-- The editor of roadmap track E: the phone shell of stage EM2, a folder from the system picker. -->
         <activity

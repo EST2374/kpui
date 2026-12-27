@@ -57,6 +57,9 @@ The root `AGENTS.md` applies; besides it:
   the JVM's answers). A new app gets an entry in its `WebApps.kt`, and with that a page of its own.
   Files below `/home` stay in the browser (`KeptFiles`); the rest of its `java.io.File` is the
   page's memory.
+  The PDF reader's real documents there are drawn by PDF.js (`WebPdf.kt`, `kpui-pdf.mjs`), which
+  `gradle/pdfjs.gradle.kts` fetches by version and checksum and no bundler touches: a new
+  version means both lines there, a look at what `kpui-pdf.mjs` calls, and `WebPdfTest`.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

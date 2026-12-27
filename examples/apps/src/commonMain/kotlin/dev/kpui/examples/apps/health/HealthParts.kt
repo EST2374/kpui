@@ -118,12 +118,14 @@ internal fun ParentElement.settingLine(name: String, value: String) = div {
     text(value) { size(15.px); color(theme.palette.accent) }
 }
 
-internal fun ParentElement.settingSwitch(key: String, name: String, says: String, on: Boolean, change: (Boolean) -> Unit) = div {
-    row(); itemsCenter(); gap(16.px); py(8.px)
+internal fun ParentElement.settingSwitch(key: String, name: String, says: String?, on: Boolean, change: (Boolean) -> Unit) = div {
+    // The whole row takes the tap, as a settings row does; the switch keeps its own for the keyboard.
+    id("$key-row"); row(); itemsCenter(); gap(16.px); py(8.px); minH(44.px); cursorPointer()
+    onClick { change(!on) }
     div {
         col(); flex1(); minW(0.px); gap(2.px)
         text(name) { size(16.px) }
-        text(says) { size(13.px); color(theme.palette.textMuted) }
+        if (says != null) text(says) { size(13.px); color(theme.palette.textMuted) }
     }
     switch(on, style = { id(key); label(name) }) { change(it) }
 }
@@ -147,6 +149,12 @@ internal fun weekName(start: Long, current: Long, today: Long): String {
 /** "14:00", or "2 PM" where the phone shows twelve hours. */
 internal fun hourName(hour: Int, time: ClockTime): String =
     if (time.is24Hour) "$hour:00" else "${(hour + 11) % 12 + 1} ${if (hour < 12) "AM" else "PM"}"
+
+/** The hour from which a night without a longer rest counts as one: before it, the night goes on. */
+internal const val MORNING = 6
+
+/** The hour of the day at [millis], by the clock of [time]. */
+internal fun hourOf(millis: Long, time: ClockTime): Int = ((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 3_600_000L).toInt()
 
 /** The time of day at [millis]: "7:05", or "7:05 AM". */
 internal fun clockName(millis: Long, time: ClockTime): String {

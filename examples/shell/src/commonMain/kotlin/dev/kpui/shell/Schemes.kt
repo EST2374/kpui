@@ -12,6 +12,14 @@ class SchemeColors(
 /** A set of colours for the whole shell, dark and light. */
 class Scheme(val name: String, val dark: SchemeColors, val light: SchemeColors)
 
+/** These colours on the way to those of [other], [part] of it from 0 to 1. */
+private fun SchemeColors.mix(other: SchemeColors, part: Float) = SchemeColors(
+    window.mix(other.window, part), surface.mix(other.surface, part), text.mix(other.text, part), muted.mix(other.muted, part),
+    accent.mix(other.accent, part), onAccent.mix(other.onAccent, part), danger.mix(other.danger, part),
+)
+
+fun Scheme.mix(other: Scheme, part: Float) = Scheme(other.name, dark.mix(other.dark, part), light.mix(other.light, part))
+
 private fun colors(window: Int, surface: Int, text: Int, muted: Int, accent: Int, onAccent: Int, danger: Int) =
     SchemeColors(rgb(window), rgb(surface), rgb(text), rgb(muted), rgb(accent), rgb(onAccent), rgb(danger))
 

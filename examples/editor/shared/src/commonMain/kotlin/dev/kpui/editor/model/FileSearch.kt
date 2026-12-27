@@ -2,7 +2,7 @@ package dev.kpui.editor.model
 
 /**
  * Every file of a project, for go-to-file (stage E2): listed once through [ProjectFs], folder by
- * folder, leaving out what a build or a tool writes ([skipped]). Paths are kept with the part
+ * folder, leaving out what a build or a tool writes ([leavesOut]). Paths are kept with the part
  * below the root, which is what is matched and shown.
  */
 class FileIndex(private val fs: ProjectFs, val root: String) {
@@ -16,17 +16,26 @@ class FileIndex(private val fs: ProjectFs, val root: String) {
     var files: List<File> = emptyList()
         private set
 
+    /** The folders that the last [scan] went through, without the root itself. */
+    var folders: List<File> = emptyList()
+        private set
+
     /** Lists the whole project again, at most [limit] files. */
     suspend fun scan(limit: Int = 50_000) {
         val out = ArrayList<File>()
+        val below = ArrayList<File>()
         val pending = ArrayDeque<Pair<String, String>>()
         pending.addLast(root to "")
         while (pending.isNotEmpty() && out.size < limit) {
             val (folder, prefix) = pending.removeFirst()
-            for (entry in fs.list(folder)) {
+            val entries = fs.list(folder)
+            for (entry in entries) {
                 val relative = if (prefix.isEmpty()) entry.name else "$prefix/${entry.name}"
                 if (entry.isDirectory) {
-                    if (entry.name !in skipped) pending.addLast(entry.path to relative)
+                    if (!leavesOut(entry.name, entries)) {
+                        pending.addLast(entry.path to relative)
+                        below.add(File(entry.path, relative))
+                    }
                 } else {
                     out.add(File(entry.path, relative))
                     if (out.size >= limit) break
@@ -34,11 +43,19 @@ class FileIndex(private val fs: ProjectFs, val root: String) {
             }
         }
         files = out
+        folders = below
     }
 
     companion object {
         /** Folders a search leaves out: version control, build output and tools' caches. */
-        val skipped = setOf(".git", ".gradle", ".idea", ".kotlin", "build", "out", "node_modules", ".cxx", "bin", "obj", ".vs")
+        val skipped = setOf(".git", ".gradle", ".idea", ".kotlin", "build", "out", "node_modules", ".cxx", "bin", "obj", ".vs", ".venv", "venv", "__pycache__", ".tox", ".next")
+
+        /**
+         * Whether a search leaves out the folder [name], which lies [beside] these. Cargo and Maven
+         * build into `target`, which elsewhere is a name like any other.
+         */
+        fun leavesOut(name: String, beside: List<FsEntry>): Boolean =
+            name in skipped || name == "target" && beside.any { it.name == "Cargo.toml" || it.name == "pom.xml" }
     }
 }
 

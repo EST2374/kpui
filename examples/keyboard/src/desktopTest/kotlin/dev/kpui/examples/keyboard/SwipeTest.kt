@@ -13,6 +13,7 @@ import kotlin.math.sin
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -105,6 +106,21 @@ class SwipeTest {
         tap("key-.")
         assertEquals("Haus ist.", field.value)
         assertTrue(model.held.isEmpty() && model.swiping == null)
+    }
+
+    @Test
+    fun aDrawnWordIsOfferedItsEmoji() {
+        val house = "\uD83C\uDFE0"
+        model.emoji = EmojiList.parse("5\t0\t$house\thouse\tHaus")
+        val field = started()
+        swipe("haus")
+        model.pickEmoji(assertNotNull(model.emojiOffered))
+        assertEquals("Haus $house", field.value)
+        swipe("haus")
+        go("ist")
+        clock.advance(100)
+        assertNull(model.emojiOffered, "not that of the word before while the next is drawn")
+        model.up(0)
     }
 
     @Test
@@ -247,6 +263,18 @@ class SwipeTest {
             model.up(0)
             assertEquals(word, field.value)
         }
+    }
+
+    @Test
+    fun aWordOfTheOtherLanguageIsDrawnToo() {
+        model.wordLists = mapOf(KeyboardLanguage.German to list, KeyboardLanguage.English to WordList(listOf("wit" to 110, "the" to 222, "are" to 200, "house" to 170, "out" to 190)))
+        val field = started()
+        for (word in listOf("das", "ist", "the", "wir")) swipe(word)
+        assertEquals("das ist the wir", field.value, "\"wir\" and not \"wit\": German is written")
+        model.bothLanguages = false
+        val alone = started()
+        swipe("the")
+        assertTrue(alone.value != "the", alone.value)
     }
 
     @Test

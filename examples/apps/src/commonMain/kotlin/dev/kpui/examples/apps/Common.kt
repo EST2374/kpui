@@ -150,6 +150,29 @@ fun avatar(name: String, hue: Float, diameter: Px): Div = div {
 fun ParentElement.avatar(name: String, hue: Float, diameter: Px): Div =
     add(dev.kpui.examples.apps.avatar(name, hue, diameter))
 
+/** The colour of what heads a page: [picture]'s own, none for a grey one, or that of an [avatar] with [hue]. */
+fun headColor(picture: Image?, hue: Float): Color? = if (picture != null) picture.mainColor else hsla(hue, 0.60f, 0.55f)
+
+/**
+ * The light of the one thing that heads a page, in its own [color], on the page behind it
+ * (docs/LOOK.md, "a glow"): strongest behind the thing itself, which is [size] wide and has its
+ * middle [middle] below the top of this element, and gone at about twice that size. It goes first
+ * into the page, which has to be `relative()`, so that it lies under the top bar too. Where the
+ * page scrolls, [scrolled] says how far, and the light goes along. On a page that does not, it
+ * may go into a box around the thing alone: it shines out of it.
+ */
+fun ParentElement.headGlow(color: Color?, size: Float, middle: Float, scrolled: () -> Float = { 0f }) {
+    if (color == null) return
+    // Light on a white page tires sooner than on a dark one.
+    val light = color.withAlpha(if (theme.isDark) 0.20f else 0.16f)
+    val radius = size * 1.2f
+    val blur = size * 0.85f
+    canvas({ absolute(); left(0.px); right(0.px); top(0.px); h((middle + radius + blur).px) }) {
+        val y = middle - scrolled()
+        if (y + radius + blur > 0f) soft(Rect(width / 2f - radius, y - radius, 2f * radius, 2f * radius), light, blur)
+    }
+}
+
 /**
  * A stand-in for album art: a diagonal blend of two hues with the title's initials. The apps
  * ship no images, so every cover is drawn.
@@ -183,6 +206,92 @@ fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px):
 /** Adds a [cover] to this element. */
 fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div =
     add(dev.kpui.examples.apps.cover(title, hueA, hueB, side, radius))
+
+/**
+ * How wide a page is between what the phone has at its sides: held sideways, the system's
+ * buttons are at one and the camera is at the other. What divides the window's width into
+ * columns divides this, or the last column lies under the buttons.
+ */
+internal fun pageWidth(): Float = windowSize().width - SystemAppearance.safeArea.horizontal
+
+/** How tall a page is between the system's bars, and above the keyboard while it is open. */
+internal fun pageHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
+
+/**
+ * Whether the page is that of a phone held sideways, wide and low: what stands one above the
+ * other upright, a display over its keys, goes side by side there. A keyboard changes nothing
+ * about how the phone is held.
+ */
+internal fun heldSideways(): Boolean {
+    val height = pageHeight() + SystemAppearance.keyboardHeight
+    return height < LOW_PAGE && pageWidth() > height
+}
+
+/**
+ * Keeps a page of rows or keys in the middle of a tablet, at most [most] wide: across the whole
+ * of it a row's switch is far from its words, and a dial pad's keys are as wide as a hand. On a
+ * phone nothing changes. For a [surface], or a page inside it; [within] is how wide the page is
+ * where it has only a part of the window ([besideWidth]).
+ */
+internal fun <S : Styled> S.pageColumn(most: Float = 720f, within: Float = pageWidth()): S = apply {
+    val margin = ((within - most) / 2f).coerceAtLeast(0f)
+    if (margin > 0f) style.padding = style.padding + Edges(0f, margin, 0f, margin)
+}
+
+/**
+ * Whether a list and what is opened from it stand side by side: on a tablet, upright too. A phone
+ * held sideways may be as wide, but is too low for two of everything.
+ */
+internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideways()
+
+/** How wide the list is where it stands beside what is opened from it. */
+internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceIn(NARROW_LIST, LIST_WIDTH)
+
+/** How wide what is opened from a list is beside it. */
+internal fun besideWidth(): Float = pageWidth() - listWidth()
+
+/** The left part of a page whose list stands beside what is opened from it ([sideBySide]). */
+internal fun ParentElement.listHalf(content: Div.() -> Unit): Div = div {
+    id("list-half"); col(); relative(); flexNone(); w(listWidth().px)
+    borderR(1.px); borderColor(theme.palette.border)
+    content()
+}
+
+/** The other part of it, until something of the list is chosen: [icon], and [words] that say what to do. */
+internal fun Div.nothingOpen(icon: String, words: String) {
+    id("nothing-open"); col(); flex1(); center(); gap(12.px); px(32.px)
+    icon(icon) { size(40.px); stroke(); color(theme.palette.textMuted) }
+    text(words) { color(theme.palette.textMuted) }
+}
+
+/** The colour behind the row of what is open beside its list. */
+internal fun openRow(): Color = theme.palette.accent.withAlpha(0.12f)
+
+/**
+ * Takes a page's title row away while the keyboard leaves the page next to no height, as it does
+ * on a phone held sideways: the field that is typed into and what it finds need the room. It is
+ * back as soon as the keyboard closes. Not [hidden]: a form that was opened from the title row is
+ * part of it and stays open.
+ */
+internal fun <S : Styled> S.awayWhileTyping(): S = apply {
+    if (SystemAppearance.keyboardHeight > 0f && pageHeight() < TYPING_PAGE) {
+        h(0.px); overflowHidden()
+    }
+}
+
+// From this width on a list has company.
+private const val SIDE_BY_SIDE = 720f
+
+private const val LIST_WIDTH = 400f
+
+// As wide as a phone, for which the rows are made: a phone number is not cut off.
+private const val NARROW_LIST = 360f
+
+// Lower than any phone held upright and higher than any held sideways.
+private const val LOW_PAGE = 480f
+
+// A title, a field and two rows of what it finds.
+private const val TYPING_PAGE = 240f
 
 /** The first letters of the first two words. */
 internal fun initials(name: String): String =

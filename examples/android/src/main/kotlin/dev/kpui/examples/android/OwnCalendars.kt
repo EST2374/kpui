@@ -33,6 +33,7 @@ import dev.kpui.examples.apps.calendar.CalendarRings
 import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.CalendarSync
 import dev.kpui.examples.apps.calendar.JoinedCalendars
+import dev.kpui.examples.apps.calendar.RemindLater
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
@@ -94,6 +95,11 @@ class OwnCalendars private constructor(private val context: Context) {
         JoinedCalendars.withBirthdays(JoinedCalendars.withSubscriptions(source, web), birthdays), holidays,
     )
 
+    private val later = RemindLater(CalendarAlarms.settings)
+
+    /** Whether a reminder that the user put off waits ([RemindLater]), of any calendar. */
+    val remindsLater: Boolean get() = later.any
+
     private var planning: Job? = null
 
     init {
@@ -126,14 +132,18 @@ class OwnCalendars private constructor(private val context: Context) {
 
     /** Shows what became due since the last time, and asks to be woken for what is due next ([CalendarReminders.round]). */
     suspend fun remind() {
-        if (!any && !birthdays.reminds && !holidays.reminds && !(web.any && web.reminds())) return
+        val owns = any || birthdays.reminds || holidays.reminds || (web.any && web.reminds())
+        // What was put off may be the phone's, of which Android reminds only once.
+        if (!owns && !later.any) return
         val settings = CalendarAlarms.settings
         val zone = TimeZone.getDefault()
         val now = WallTime.of(System.currentTimeMillis(), zone)
         val own = withOthers(JoinedCalendars(NoCalendars, stored))
-        val round = CalendarReminders.round(own, settings[REMINDED]?.toLongOrNull(), now, CalendarReminders.hidden(settings))
+        val round = CalendarReminders.round(own, settings[REMINDED]?.toLongOrNull(), now, CalendarReminders.hidden(settings), later, all)
         settings[REMINDED] = now.toString()
         notifyOf(context, round.now)
+        // Nothing of its own to look ahead for.
+        if (!owns && round.next == null) return
         // Without anything due it looks again in time for what may come after.
         wake(WallTime.millis(round.next ?: (now + CalendarReminders.LOOKS_AHEAD - WallTime.DAY), zone), exact = round.next != null)
     }
@@ -162,11 +172,18 @@ class OwnCalendars private constructor(private val context: Context) {
         }.invokeOnCompletion { then() }
     }
 
-    /** The button of a task's notification was pressed ([CalendarNotes.DONE]): ticks it off. */
+    /** A button of a notification was pressed: ticks its task off ([CalendarNotes.DONE]), or shows it again later ([RemindLater]). */
     fun respond(response: NotificationResponse) {
+        val link = response.target.orEmpty().removePrefix(CalendarNotes.TARGET)
+        val minutes = RemindLater.asked(response.action)
+        if (minutes != null) {
+            later.add(link, WallTime.of(System.currentTimeMillis(), TimeZone.getDefault()) + minutes)
+            AndroidNotifications(context).cancel(response.id)
+            remind {}
+        }
         if (response.action != CalendarNotes.DONE) return
         scope.launch {
-            CalendarNotes.done(all, response.target.orEmpty().removePrefix(CalendarNotes.TARGET))
+            CalendarNotes.done(all, link)
             AndroidNotifications(context).cancel(response.id)
         }
     }
@@ -222,7 +239,7 @@ class OwnReminderReceiver : BroadcastReceiver() {
 
 /**
  * Runs before anything else in the process, as every provider does, and holds nothing: Android
- * may start the process only for the button of a task's notification, and somebody must listen
+ * may start the process only for a button of a notification, and somebody must listen
  * for it then. The application is not the place, since the released apps without a calendar share it.
  */
 class CalendarStart : ContentProvider() {

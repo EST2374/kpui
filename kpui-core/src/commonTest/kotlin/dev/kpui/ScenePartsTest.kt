@@ -210,6 +210,25 @@ class ScenePartsTest {
     }
 
     @Test
+    fun aColourFilterMadeAnewWithTheSameNumbersIsTheSame() {
+        val image = Image(4, 4, "pixels")
+        fun recordings(filter: (Int) -> ColorMatrix): Int {
+            val kept = Kept()
+            for (i in 0 until 20) {
+                val scene = Scene().apply {
+                    picture(image, Rect(0f, 40f, 8f, 8f), Rect(0f, 0f, 4f, 4f), Corners.Zero, filter(i))
+                    boxes(30, 0f)
+                    quad(Rect(i.toFloat(), 0f, 10f, 10f), Corners.Zero, Color.Black)
+                }
+                assertEquals(whole(scene), kept.draw(scene), "frame $i")
+            }
+            return kept.recorded
+        }
+        assertEquals(1, recordings { ColorMatrix.brightness(0.2f) })
+        assertEquals(0, recordings { ColorMatrix.brightness(0.01f * (it + 1)) }, "a slider being moved")
+    }
+
+    @Test
     fun nothingIsKeptForFramesFarApartOrWhenEverythingMoves() {
         val slow = Kept()
         for (i in 0 until 10) slow.draw(page(i.toFloat()), millis = 500)

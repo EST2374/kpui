@@ -5,6 +5,8 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.apps.launcher.AppLook
 import dev.kpui.examples.apps.launcher.KidsState
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherFolder
@@ -12,10 +14,21 @@ import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MovedLayout
+import dev.kpui.examples.apps.launcher.OwnIcon
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.movedLayout
+import dev.kpui.examples.apps.calendar.CalendarModel
+import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.MemoryCalendars
+import dev.kpui.examples.apps.maps.MapsModel
+import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.SampleMapServer
+import dev.kpui.examples.apps.notes.MemoryNoteStore
+import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesView
 import java.io.File
+import java.util.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,6 +48,8 @@ class MovingTest {
         override fun replace(name: String, values: Map<String, Any>) {
             stores[name] = values
         }
+        val folders = HashMap<String, MovedFiles>()
+        override fun files(name: String) = folders[name]
         override fun installed(id: String) = id in apps
         override suspend fun save(window: Window, name: String, text: String): Boolean {
             if (!cancelled) file = text
@@ -43,6 +58,14 @@ class MovingTest {
         override fun restart() {
             restarts++
         }
+    }
+
+    /** The user allows what an app asks for. */
+    private object Allowing : PlatformAsker {
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <A> ask(request: PlatformRequest<A>): A =
+            if (request is PermissionRequest) PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A else request.fallback
+        override suspend fun openSettings() {}
     }
 
     private var host: HeadlessWindow? = null
@@ -178,11 +201,19 @@ class MovingTest {
             dock = listOf("a/b", clock),
             pages = listOf(listOf(null, notes, "pin:0/site"), listOf("folder:1", photos)),
             widgets = linkedMapOf("clock" to WidgetSpot(0, 1), "app-12" to WidgetSpot(1, 2), "app-13" to WidgetSpot(0, 3)),
-            settings = mapOf("labels" to "off"),
+            settings = mapOf("labels" to "off", "hidden-apps" to "a/b,$clock"),
             folders = listOf(LauncherFolder("folder:1", "Time", listOf(clock, "a/b"))),
+            drawerFolders = listOf(LauncherFolder("drawer-folder:1", "Tools", listOf(photos, clock))),
             launches = mapOf(clock to 4, "a/b" to 1),
             drawer = listOf(notes, clock),
             kids = KidsState(false, "1234", listOf(clock)),
+            looks = mapOf(
+                clock to AppLook("Time", OwnIcon("org.lines", "ic_clock")),
+                "a/b" to AppLook("B", OwnIcon(null, "icon1.png")),
+                photos to AppLook(icon = OwnIcon(null, "icon2.png")),
+            ),
+            choices = mapOf("Clock" to clock, "Notes" to notes),
+            before = mapOf("Clock" to "a/b"),
         )
         val moved: MovedLayout = movedLayout(old.write()) { it == newClock }!!
         assertEquals(
@@ -191,10 +222,16 @@ class MovingTest {
                 // The photos are not installed on their own yet; the test build's stay.
                 pages = listOf(listOf(null, notes), listOf("folder:1", photos)),
                 widgets = mapOf("clock" to WidgetSpot(0, 1)),
+                settings = mapOf("labels" to "off", "hidden-apps" to "a/b,$newClock"),
                 folders = listOf(LauncherFolder("folder:1", "Time", listOf(newClock, "a/b"))),
+                drawerFolders = listOf(LauncherFolder("drawer-folder:1", "Tools", listOf(photos, newClock))),
                 launches = mapOf(newClock to 4, "a/b" to 1),
                 drawer = listOf(notes, newClock),
                 kids = KidsState(false, "1234", listOf(newClock)),
+                // The user's own pictures are in the old launcher's files.
+                looks = mapOf(newClock to AppLook("Time", OwnIcon("org.lines", "ic_clock")), "a/b" to AppLook("B")),
+                // A tap on the time opens the clock that has the old one's icon.
+                choices = mapOf("Clock" to newClock, "Notes" to notes),
             ),
             LauncherLayout.parse(moved.text),
         )
@@ -229,6 +266,74 @@ class MovingTest {
         window.screenshot(File("build/moving/export.png").apply { parentFile.mkdirs() })
         assertTrue(window.shows("Saved. Each new app"))
         assertEquals(mapOf("launcher" to phone.read("launcher")), MoveFile.parse(phone.file!!), "only the apps that are released")
+    }
+
+    /** A folder of its own with the files [texts] in it, by their paths, last changed at [changed]. */
+    private fun folder(vararg texts: Pair<String, String>, changed: Long = 1_797_980_400_000L): File {
+        val folder = File.createTempFile("moving", "").apply { delete(); mkdirs(); deleteOnExit() }
+        for ((path, text) in texts) File(folder, path).apply { parentFile.mkdirs(); writeText(text); setLastModified(changed) }
+        return folder
+    }
+
+    private fun texts(folder: File): Map<String, String> =
+        folder.walk().filter { it.isFile }.associate { it.relativeTo(folder).invariantSeparatorsPath to it.readText() }
+
+    @Test
+    fun theNotesComeBesideThoseThatAreThere() {
+        val old = folder("a.md" to "# Shopping\n\n- [ ] Milk 50 %\n", ".trash/b.md" to "Old", ".a.md.tmp" to "half", "photo.jpg" to "x")
+        val test = Phone(hashMapOf("notes" to mapOf("pinned" to "a.md", "colors" to "a.md\tBlue"))).apply { folders["notes"] = MovedFiles.notes(old) }
+        Moving.start(test, null)
+        calculator().let { window ->
+            Moving.export(window.window)
+            window.advance(0)
+        }
+        assertTrue(Moving.exported, Moving.problem)
+        host?.dispose()
+
+        val new = folder("c.md" to "Written here", changed = 1_800_000_000_000L)
+        val phone = Phone(hashMapOf("notes" to mapOf("pinned" to "c.md"))).apply { folders["notes"] = MovedFiles.notes(new) }
+        Moving.start(phone, "notes")
+        val window = window { NotesView(NotesModel(MemoryNoteStore()).apply { start() }) }
+        window.screenshot(File("build/moving/notes.png").apply { parentFile.mkdirs() })
+        assertTrue(window.shows("Your notes here stay."))
+        window.pick(test.file)
+        assertEquals(1, phone.restarts, Moving.problem)
+        assertEquals(mapOf("a.md" to "# Shopping\n\n- [ ] Milk 50 %\n", ".trash/b.md" to "Old", "c.md" to "Written here"), texts(new))
+        assertEquals(1_797_980_400_000L, File(new, "a.md").lastModified(), "the list is sorted by it")
+        assertEquals(mapOf<String, Any>("pinned" to "a.md\nc.md", "colors" to "a.md\tBlue"), phone.read("notes"))
+    }
+
+    @Test
+    fun theCalendarTakesTheCalendarsFromTheWeb() {
+        val old = folder("k1/calendar.ics" to "BEGIN:VCALENDAR", "k1/address" to "https://example.org/a.ics", "k1/.calendar.ics.tmp" to "half")
+        val new = folder()
+        val phone = Phone(HashMap()).apply { folders["calendar"] = MovedFiles.webCalendars(new) }
+        Moving.start(phone, "calendar")
+        val window = window { CalendarView(CalendarModel(MemoryCalendars.sample(18_000), Allowing, SetClockTime(1_797_980_400_000L, TimeZone.getTimeZone("Europe/Vienna")))) }
+        window.screenshot(File("build/moving/calendar.png").apply { parentFile.mkdirs() })
+        window.pick(MoveFile.write(mapOf("calendar-files" to MovedFiles.webCalendars(old).read())))
+        assertEquals(1, phone.restarts, Moving.problem)
+        assertEquals(mapOf("k1/calendar.ics" to "BEGIN:VCALENDAR", "k1/address" to "https://example.org/a.ics"), texts(new))
+        assertTrue("rings twice" in phone.read("moving")["note"] as String)
+    }
+
+    @Test
+    fun theMapsOfferItUnderTheirSearch() {
+        Moving.start(Phone(HashMap()), "maps")
+        val window = window { MapsView(MapsModel(SampleMapServer())) }
+        window.screenshot(File("build/moving/maps.png").apply { parentFile.mkdirs() })
+        window.click("move-close")
+        window.renderPng()
+        assertFalse(window.shows("Take over from the kpui test build?"))
+    }
+
+    @Test
+    fun noFileOfAnExportLeavesItsFolder() {
+        val root = folder("keep.md" to "mine")
+        val notes = MovedFiles.notes(File(root, "notes"))
+        notes.add(mapOf("../keep.md" to "theirs", "a/../../keep.md" to "theirs", "/x.md" to "x", "sub/x.md" to "x", ".trash/../x.md" to "x", "x.sh" to "x", "ok.md" to "ok"))
+        MovedFiles.webCalendars(File(root, "web")).add(mapOf("../address" to "x", "a/../address" to "x", "address" to "x"))
+        assertEquals(mapOf("keep.md" to "mine", "notes/ok.md" to "ok"), texts(root))
     }
 
     @Test

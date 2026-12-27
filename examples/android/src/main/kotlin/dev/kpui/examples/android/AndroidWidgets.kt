@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -34,9 +35,12 @@ import kotlin.math.ceil
  * Android's own dialog (`ACTION_APPWIDGET_BIND`) and then starts the widget's configuration, if
  * it has one; the activity hands both results to [onActivityResult].
  */
-class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
+class AndroidWidgets(private val activity: Activity, state: Bundle?) : LauncherWidgets {
     private val manager = AppWidgetManager.getInstance(activity)
     private val host = Host(activity)
+
+    /** Told when widgets may have gone with their app. */
+    var onGone: (() -> Unit)? = null
 
     // Read each time: the activity lives on when the user picks another display size.
     private val density get() = activity.resources.displayMetrics.density
@@ -55,9 +59,24 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private val views = HashMap<String, AppWidgetHostView>()
     private var orphansFreed = false
 
-    // The widget being made: its app widget id, its provider and who waits for it.
-    private var pendingId = -1
+    // The widget being made: its app widget id, its provider and who waits for it. The last is
+    // gone where Android ended the launcher behind the widget's settings, which then answer the
+    // next one: onKeptMade takes the widget there, with the page it was picked on.
+    private var pendingId = state?.getInt(PENDING_ID, -1) ?: -1
+    private var pendingProvider = state?.getString(PENDING_PROVIDER).orEmpty()
+    private val pendingPage = state?.getInt(PENDING_PAGE) ?: 0
     private var pendingDone: ((String?) -> Unit)? = null
+
+    /** Who takes a widget that a launcher before this one asked for: its id, its provider's and the page. */
+    var onKeptMade: ((id: String, provider: String, page: Int) -> Unit)? = null
+
+    /** Keeps the widget being made, picked on [page], for the next launcher if Android ends this one. */
+    fun save(state: Bundle, page: Int) {
+        if (pendingId < 0) return
+        state.putInt(PENDING_ID, pendingId)
+        state.putString(PENDING_PROVIDER, pendingProvider)
+        state.putInt(PENDING_PAGE, if (pendingDone != null) page else pendingPage)
+    }
 
     fun startListening() = host.startListening()
 
@@ -115,6 +134,7 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         cancelPending()
         val id = host.allocateAppWidgetId()
         pendingId = id
+        pendingProvider = provider.id
         pendingDone = done
         if (manager.bindAppWidgetIdIfAllowed(id, component)) {
             configure(id)
@@ -123,7 +143,12 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
             val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, component)
-            activity.startActivityForResult(intent, REQUEST_BIND)
+            try {
+                activity.startActivityForResult(intent, REQUEST_BIND)
+            } catch (e: ActivityNotFoundException) {
+                // A system that cannot ask: the widget is not made.
+                finish(false)
+            }
         }
     }
 
@@ -168,7 +193,8 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         pendingId = -1
         pendingDone = null
         if (!made) host.deleteAppWidgetId(id)
-        done?.invoke(if (made) PREFIX + id else null)
+        if (done != null) done(if (made) PREFIX + id else null)
+        else if (made) onKeptMade?.invoke(PREFIX + id, pendingProvider, pendingPage)
     }
 
     private fun cancelPending() {
@@ -179,7 +205,16 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         val info = appWidgetId(id)?.let { manager.getAppWidgetInfo(it) } ?: return null
         val reconfigurable = Build.VERSION.SDK_INT >= 28 &&
             info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
-        return WidgetInfo(info.loadLabel(activity.packageManager), configurable = info.configure != null && reconfigurable)
+        // An app that names no least size for resizing means the one it asks for at first.
+        fun least(resized: Int, asked: Int) = (if (resized > 0) minOf(resized, asked) else asked) / density
+        return WidgetInfo(
+            info.loadLabel(activity.packageManager),
+            configurable = info.configure != null && reconfigurable,
+            resizesWide = info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0,
+            resizesHigh = info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0,
+            leastWidth = least(info.minResizeWidth, info.minWidth),
+            leastHeight = least(info.minResizeHeight, info.minHeight),
+        )
     }
 
     override fun preview(provider: WidgetProvider): Image? {
@@ -291,6 +326,16 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     /** The host, whose views notice when they have nothing to show. */
     private inner class Host(context: Context) : AppWidgetHost(context, HOST_ID) {
         override fun onCreateView(context: Context, id: Int, info: AppWidgetProviderInfo?): AppWidgetHostView = HostView(context)
+
+        // Android says when widgets go with their app, a moment after the launcher heard that the
+        // app is gone. Android 11 names the widget, earlier ones only say that some app's changed.
+        override fun onAppWidgetRemoved(id: Int) {
+            onGone?.invoke()
+        }
+
+        override fun onProvidersChanged() {
+            onGone?.invoke()
+        }
     }
 
     /**
@@ -339,6 +384,9 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
         const val PREFIX = "app-"
         const val REQUEST_BIND = 0x6B71
         const val REQUEST_CONFIGURE = 0x6B72
+        const val PENDING_ID = "widget-id"
+        const val PENDING_PROVIDER = "widget-provider"
+        const val PENDING_PAGE = "widget-page"
         const val REQUEST_RECONFIGURE = 0x6B73
 
         /** How long a widget's box must have kept its size before the widget's app hears of it. */

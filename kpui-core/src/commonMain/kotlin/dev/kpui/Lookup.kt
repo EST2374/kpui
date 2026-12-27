@@ -141,6 +141,17 @@ fun Window.hoverText(text: String) {
 fun Window.shows(text: String): Boolean =
     texts().filter { it.isVisible }.let { lines -> (lines + wrapped(lines)).any { it.text!!.contains(text) } }
 
+/**
+ * Scrolls the containers around the element that was given `id(key)` so that it shows, as
+ * [Window.scrollIntoView] does; it takes effect with the next frame. Fails when there is none.
+ */
+fun Window.scrollTo(key: Any) {
+    var index = -1
+    for (i in 0 until hitboxes.size) if (hitboxes.elements[i]!!.explicitKey == key) index = i
+    if (index < 0) onlyElement(key)
+    scrollIntoView(hitboxes.ids[index]!!)
+}
+
 /** Clicks the middle of what [found] is. */
 fun Window.click(found: Found) {
     val at = found.center
@@ -158,11 +169,12 @@ fun Window.dragFiles(key: Any): Boolean {
 
 /**
  * Lets go of files, dragged out of another program, over the middle of the visible part of the
- * element that was given `id(key)`; see [Window.dropFiles]. Whether an element took them.
+ * element that was given `id(key)`; see [Window.dropFiles]. Whether an element took them. [files]
+ * are what the element can read ([FileDropEvent.files]); a drop in a browser has only those.
  */
-fun Window.dropFiles(key: Any, vararg paths: String): Boolean {
+fun Window.dropFiles(key: Any, vararg paths: String, files: List<PickedFile> = emptyList()): Boolean {
     val at = onlyElement(key).center
-    return dropFiles(at.x, at.y, paths.asList())
+    return dropFiles(at.x, at.y, paths.asList(), files = files)
 }
 
 /** Presses and releases the primary button at ([x], [y]), in logical pixels: a click. */
@@ -227,7 +239,7 @@ private fun Window.unseen(key: Any): String? {
     return "takes input, but lies $place, ${box.width}×${box.height}, $by. Scroll it into view first."
 }
 
-private fun Window.onlyText(text: String, within: Any? = null): Found {
+internal fun Window.onlyText(text: String, within: Any? = null): Found {
     val container = within?.let { onlyElement(it) }
     fun List<Found>.there() = filter { it.isVisible && (container == null || it.isIn(container)) }
     val lines = texts().there()

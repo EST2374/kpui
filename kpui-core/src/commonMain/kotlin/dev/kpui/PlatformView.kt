@@ -20,7 +20,12 @@ package dev.kpui
  * click. [Window.holdPress] takes the press from the native view, which the host then cancels
  * ([WindowHost.takePlatformPress]); a touch host does the same when the press becomes a scroll.
  *
- * On Android, register the native view with `KpuiView.addPlatformView(key, view)`.
+ * On Android, register the native view with `KpuiView.addPlatformView(key, view)`; there one can
+ * also be drawn in place among kpui's elements, which then lie over it (`inPlace`).
+ *
+ * In a browser, `BrowserWindow.addPlatformView(key, element)` takes an element of the page, such as
+ * a `<video>`. It lies behind the canvas, which is see-through there, so what kpui paints later
+ * does show above it, and presses on it stay kpui's.
  */
 class PlatformView internal constructor(
     /** Names the native view that goes here; the host keeps its views by this key. */

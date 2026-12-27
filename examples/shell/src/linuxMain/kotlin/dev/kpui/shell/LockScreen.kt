@@ -106,7 +106,7 @@ internal fun showLockScreen(args: List<String>): Int {
         system.startLock()
         Threads.forever("kpui-shell-lock-signal") {
             memScoped { val got = alloc<IntVar>(); while (sigwait(opening.ptr, got.ptr) != 0) Unit }
-            CoroutineScope(Kpui.uiDispatcher).launch { session.unlock() }
+            CoroutineScope(Kpui.uiDispatcher + faults.handler).launch { session.unlock() }
         }
     }
     return code

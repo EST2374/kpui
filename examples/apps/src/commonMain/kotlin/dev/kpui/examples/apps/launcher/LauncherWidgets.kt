@@ -4,8 +4,7 @@ import dev.kpui.Image
 
 /**
  * A kind of widget the user can put on the home screen: an Android app's widget provider, or one
- * of the [SampleWidgets]. [rows] is how many rows of a page it takes; widgets span the page's
- * width.
+ * of the [SampleWidgets]. [rows] is how many rows of a page it takes when it is added.
  */
 data class WidgetProvider(
     /** Names the provider to the [LauncherWidgets] that listed it (a component name on Android). */
@@ -26,6 +25,12 @@ data class WidgetInfo(
     val sample: SampleWidget? = null,
     /** Whether the widget has settings that [LauncherWidgets.configure] opens again. */
     val configurable: Boolean = false,
+    /** Whether the user may give it other columns, and other rows. */
+    val resizesWide: Boolean = true,
+    val resizesHigh: Boolean = true,
+    /** The least room it can be drawn in, in the launcher's pixels; 0 where it does not say. */
+    val leastWidth: Float = 0f,
+    val leastHeight: Float = 0f,
 )
 
 /** The widgets kpui draws itself, on the desktop and in the tests. */

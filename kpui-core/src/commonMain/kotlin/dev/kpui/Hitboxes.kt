@@ -44,7 +44,7 @@ internal class HitboxList {
     private var hashes = IntArray(0)
 
     // Eight numbers per hitbox: x, y, width and height of the element's box, then of the part of
-    // it that the clips leave visible.
+    // it that the clips leave visible, with the [Div.touchOutset] around the box.
     private var rects = FloatArray(0)
 
     /** In a view's list: whether a clip of the view's own elements encloses one of the hitboxes. */
@@ -65,6 +65,9 @@ internal class HitboxList {
 
     /** How many of the elements are out of input with what is in them ([Div.inert]). */
     private var inertElements = 0
+
+    /** How many of the elements take input around their box too ([Div.touchOutset]). */
+    private var outsetElements = 0
 
     // -----------------------------------------------------------------------------------------
     // Turns: the hitboxes of what is painted in a turned layer (`rotate()`) keep the box the
@@ -273,6 +276,7 @@ internal class HitboxList {
         gestureExclusions = 0
         screenOnHolders = 0
         inertElements = 0
+        outsetElements = 0
         turnCount = 0
         openTurn = -1
     }
@@ -301,12 +305,13 @@ internal class HitboxList {
         if (element.excludesSystemGestures) gestureExclusions++
         if (element.keepsScreenOn) screenOnHolders++
         if (element.isInert) inertElements++
+        if (element.hasTouchOutset) outsetElements++
         val at = index * 8
         rects[at] = bounds.x
         rects[at + 1] = bounds.y
         rects[at + 2] = bounds.width
         rects[at + 3] = bounds.height
-        clipTo(at, clip)
+        if (element.hasTouchOutset) clipOutset(at, element, clip) else clipTo(at, clip)
         return index
     }
 
@@ -328,6 +333,21 @@ internal class HitboxList {
         r[at + 7] = max(0f, min(r[at + 1] + r[at + 3], clip.bottom) - top)
     }
 
+    /** [clipTo] for a box that takes input around it: what the clips leave of the larger one, or nothing once the box is out of sight. */
+    private fun clipOutset(at: Int, element: Div, clip: Rect?) {
+        clipTo(at, clip)
+        val r = rects
+        if (r[at + 6] <= 0f || r[at + 7] <= 0f) return
+        val x = element.touchOutsetX
+        val y = element.touchOutsetY
+        val left = max(r[at] - x, clip?.left ?: Float.NEGATIVE_INFINITY)
+        val top = max(r[at + 1] - y, clip?.top ?: Float.NEGATIVE_INFINITY)
+        r[at + 4] = left
+        r[at + 5] = top
+        r[at + 6] = max(0f, min(r[at] + r[at + 2] + x, clip?.right ?: Float.POSITIVE_INFINITY) - left)
+        r[at + 7] = max(0f, min(r[at + 1] + r[at + 3] + y, clip?.bottom ?: Float.POSITIVE_INFINITY) - top)
+    }
+
     fun bounds(index: Int): Rect {
         val at = index * 8
         return Rect(rects[at], rects[at + 1], rects[at + 2], rects[at + 3])
@@ -336,7 +356,8 @@ internal class HitboxList {
     /** The part of the box at [index] that the clips left visible. */
     fun visibleBounds(index: Int): Rect {
         val at = index * 8 + 4
-        return Rect(rects[at], rects[at + 1], rects[at + 2], rects[at + 3])
+        val visible = Rect(rects[at], rects[at + 1], rects[at + 2], rects[at + 3])
+        return if (outsetElements > 0 && elements[index]!!.hasTouchOutset) visible.intersect(bounds(index)) else visible
     }
 
     fun hitbox(index: Int): Hitbox {
@@ -368,9 +389,12 @@ internal class HitboxList {
         return false
     }
 
-    /** The topmost hitbox that takes input and whose visible part contains the point, or -1. */
+    /**
+     * The topmost hitbox that takes input and whose visible part contains the point, or -1; see
+     * [Div.touchOutset] for a point beside a box that takes input around it.
+     */
     fun indexAt(x: Float, y: Float): Int {
-        if (turnCount > 0) return turnedIndexAt(x, y)
+        if (turnCount > 0 || outsetElements > 0) return searchedIndexAt(x, y)
         val r = rects
         for (i in size - 1 downTo 0) {
             val at = i * 8 + 4
@@ -379,9 +403,16 @@ internal class HitboxList {
         return -1
     }
 
-    /** [indexAt] for a list with turns: the point is brought into each turn its hitboxes are tested in. */
-    private fun turnedIndexAt(x: Float, y: Float): Int {
+    /**
+     * [indexAt] for a list with turns, where the point is brought into each turn its hitboxes are
+     * tested in, or with touch outsets. A point only in the outset of a box is kept in mind while
+     * the search goes on: a nearer box may come, or one that holds the point itself. That one
+     * wins if it lies beside the box with the outset, and loses if it lies behind it.
+     */
+    private fun searchedIndexAt(x: Float, y: Float): Int {
         val r = rects
+        var near = -1
+        var nearest = Float.POSITIVE_INFINITY
         var turn = -2
         var inside = true
         var px = x
@@ -396,9 +427,45 @@ internal class HitboxList {
             }
             if (!inside) continue
             val at = i * 8 + 4
-            if (px >= r[at] && px < r[at] + r[at + 2] && py >= r[at + 1] && py < r[at + 1] + r[at + 3] && !isInert(i)) return i
+            if (px < r[at] || px >= r[at] + r[at + 2] || py < r[at + 1] || py >= r[at + 1] + r[at + 3] || isInert(i)) continue
+            val away = if (outsetElements > 0 && elements[i]!!.hasTouchOutset) squaredDistance(i, px, py) else 0f
+            if (away > 0f) {
+                if (away < nearest) {
+                    near = i
+                    nearest = away
+                }
+                continue
+            }
+            return if (near >= 0 && isBehind(i, near)) near else i
         }
-        return -1
+        return near
+    }
+
+    /** The square of how far the point is from the box at [index]; 0 in it. */
+    private fun squaredDistance(index: Int, x: Float, y: Float): Float {
+        val at = index * 8
+        val dx = max(0f, max(rects[at] - x, x - (rects[at] + rects[at + 2])))
+        val dy = max(0f, max(rects[at + 1] - y, y - (rects[at + 1] + rects[at + 3])))
+        return dx * dx + dy * dy
+    }
+
+    /** Whether the box at [index] is around the one at [front], or lies under its middle. */
+    private fun isBehind(index: Int, front: Int): Boolean {
+        var current = parents[front]
+        while (current >= 0) {
+            if (current == index) return true
+            current = parents[current]
+        }
+        val middle = (if (turnCount > 0) toWindow(turnOf(front), bounds(front)) else bounds(front)).center
+        val at = index * 8
+        var mx = middle.x
+        var my = middle.y
+        if (turnCount > 0) {
+            toLocal(turnOf(index), mx, my, clipped = false)
+            mx = mappedX
+            my = mappedY
+        }
+        return mx >= rects[at] && mx <= rects[at] + rects[at + 2] && my >= rects[at + 1] && my <= rects[at + 1] + rects[at + 3]
     }
 
     /**
@@ -450,6 +517,7 @@ internal class HitboxList {
         gestureExclusions = if (source.gestureExclusions == 0) 0 else source.countFrom(first) { it.excludesSystemGestures }
         screenOnHolders = if (source.screenOnHolders == 0) 0 else source.countFrom(first) { it.keepsScreenOn }
         inertElements = if (source.inertElements == 0) 0 else source.countFrom(first) { it.isInert }
+        outsetElements = if (source.outsetElements == 0) 0 else source.countFrom(first) { it.hasTouchOutset }
         size = count
     }
 
@@ -494,6 +562,7 @@ internal class HitboxList {
         gestureExclusions += view.gestureExclusions
         screenOnHolders += view.screenOnHolders
         inertElements += view.inertElements
+        outsetElements += view.outsetElements
         if (view.turnCount > 0) appendTurns(view, first)
     }
 
@@ -570,6 +639,9 @@ internal class HitboxList {
         if (view.inertElements > 0) {
             for (i in first until size) if (toElements[i]!!.isInert) inertElements++
         }
+        if (view.outsetElements > 0) {
+            for (i in first until size) if (toElements[i]!!.hasTouchOutset) outsetElements++
+        }
     }
 
     /** Turns an index into one list into an index into another. */
@@ -619,7 +691,7 @@ internal class HitboxList {
             val at = i * 8
             if (dx != 0f) r[at] += dx
             if (dy != 0f) r[at + 1] += dy
-            clipTo(at, clip)
+            if (outsetElements > 0 && elements[i]!!.hasTouchOutset) clipOutset(at, elements[i]!!, clip) else clipTo(at, clip)
         }
     }
 }

@@ -188,14 +188,25 @@ class ChatMessages(
 
     override suspend fun messages(id: Long): List<Message> {
         val base = if (id >= 0) inner.messages(id) else emptyList()
-        return turn.withLock {
-            val chats = chatsOf(id, known())
-            if (chats.isEmpty()) return@withLock base
-            val captured = chats.flatMap { chat -> capture.messages(chat.key).map { toMessage(it, chat.group) } }
-            val twice = copies(base, captured)
-            if (twice.isNotEmpty()) capture.dropCopies(twice)
-            (base + captured.filter { it.id !in twice }).sortedBy { it.at }
-        }
+        return withCaptured(id, base, Long.MAX_VALUE)
+    }
+
+    override suspend fun messagesBefore(id: Long, before: Long): List<Message> {
+        val base = if (id >= 0) inner.messagesBefore(id, before) else emptyList()
+        return withCaptured(id, base, before)
+    }
+
+    // The stored messages [base] with the captured ones of their time, up to [until].
+    private suspend fun withCaptured(id: Long, base: List<Message>, until: Long): List<Message> = turn.withLock {
+        val chats = chatsOf(id, known())
+        if (chats.isEmpty()) return@withLock base
+        val captured = chats.flatMap { chat -> capture.messages(chat.key).map { toMessage(it, chat.group) } }.filter { it.at <= until }
+        val twice = copies(base, captured)
+        if (twice.isNotEmpty()) capture.dropCopies(twice)
+        // Older stored messages may follow: captured ones from before these wait for them, or
+        // the messages between the two would never be asked for.
+        val since = if (base.size >= MESSAGES_PAGE / 2) base.first().at else Long.MIN_VALUE
+        (base + captured.filter { it.id !in twice && it.at >= since }).sortedBy { it.at }
     }
 
     /**

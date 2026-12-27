@@ -5,10 +5,12 @@ package java.util.zip
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.TimeZone
+import dev.kpui.CalendarDate
 
 /** A file or folder in an archive; a folder's name ends in a slash. */
 class ZipEntry(val name: String) {
-    /** When it was last changed, or -1 where the archive does not say. The archives here do not. */
+    /** When it was last changed, or -1 where the archive does not say. */
     var time: Long = -1
     val isDirectory: Boolean get() = name.endsWith("/")
 
@@ -38,6 +40,7 @@ class ZipOutputStream(private val out: OutputStream) : OutputStream() {
         put(LOCAL, 4)
         header(entry)
         put(entry.name)
+        extra(entry)
         out.write(bytes)
         written += bytes.size
         content = null
@@ -53,6 +56,7 @@ class ZipOutputStream(private val out: OutputStream) : OutputStream() {
             put(0, 4)
             put(entry.at, 4)
             put(entry.name)
+            extra(entry)
         }
         val length = written - start
         put(END, 4)
@@ -66,11 +70,17 @@ class ZipOutputStream(private val out: OutputStream) : OutputStream() {
     }
 
     // The part the local header and the central one share: version, flags (names in UTF-8), method,
-    // time and date (1 January 1980), checksum, both sizes, the lengths of the name and the extras.
+    // time and date (1 January 1980 for none), checksum, both sizes, the lengths of the name and the extras.
     private fun header(entry: ZipEntry) {
-        put(20, 2); put(0x800, 2); put(0, 2); put(0, 2); put(0x21, 2)
+        put(20, 2); put(0x800, 2); put(0, 2); put(clockTime(entry.time), 4)
         put(entry.crc, 4); put(entry.size, 4); put(entry.size, 4)
-        put(entry.name.encodeToByteArray().size, 2); put(0, 2)
+        put(entry.name.encodeToByteArray().size, 2); put(if (entry.time < 0) 0 else 9, 2)
+    }
+
+    // The header's time has no zone and only every other second; this one is counted from 1970.
+    private fun extra(entry: ZipEntry) {
+        if (entry.time < 0) return
+        put(TIMES, 2); put(5, 2); put(1, 1); put((entry.time / 1000).toInt(), 4)
     }
 
     private fun put(value: Int, bytes: Int) {
@@ -101,6 +111,7 @@ class ZipInputStream(input: InputStream) : InputStream() {
             val nameEnd = at + 30 + number(at + 26, 2)
             if (nameEnd > bytes.size) throw IOException("The archive is cut off")
             val entry = ZipEntry(bytes.decodeToString(at + 30, nameEnd))
+            entry.time = timeIn(bytes, number(at + 10, 4), nameEnd, nameEnd + number(at + 28, 2))
             at = nameEnd + number(at + 28, 2)
             if (packed) throw IOException("Compressed archives cannot be opened in the browser")
             if (size < 0 || at + size > bytes.size) throw IOException("The archive is cut off")
@@ -116,20 +127,56 @@ class ZipInputStream(input: InputStream) : InputStream() {
         return n
     }
 
-    private fun number(from: Int, count: Int): Int {
-        var value = 0
-        for (i in 0 until count) value = value or ((bytes[from + i].toInt() and 0xff) shl (8 * i))
-        return value
-    }
+    private fun number(from: Int, count: Int): Int = numberIn(bytes, from, count)
 }
 
-private const val LOCAL = 0x04034b50
-private const val CENTRAL = 0x02014b50
-private const val END = 0x06054b50
+internal const val LOCAL = 0x04034b50
+internal const val CENTRAL = 0x02014b50
+internal const val END = 0x06054b50
+
+// The extra field that Unix programs keep a file's times in.
+private const val TIMES = 0x5455
+
+/** The number in the [count] bytes from [from], the lowest first as everywhere in an archive. */
+internal fun numberIn(bytes: ByteArray, from: Int, count: Int): Int {
+    var value = 0
+    for (i in 0 until count) value = value or ((bytes[from + i].toInt() and 0xff) shl (8 * i))
+    return value
+}
+
+/** When an entry was changed, by the extras between [from] and [to] or else its header's [clock], as the wall clock here. */
+internal fun timeIn(bytes: ByteArray, clock: Int, from: Int, to: Int): Long {
+    var at = from
+    while (at + 4 <= to && to <= bytes.size) {
+        val size = numberIn(bytes, at + 2, 2)
+        if (numberIn(bytes, at, 2) == TIMES && size >= 5 && at + 9 <= to && bytes[at + 4].toInt() and 1 != 0) return numberIn(bytes, at + 5, 4) * 1000L
+        at += 4 + size
+    }
+    val date = clock ushr 16
+    val month = (date shr 5) and 15
+    val day = date and 31
+    if (month !in 1..12 || day == 0 || clock == clockTime(-1)) return -1
+    val seconds = ((clock ushr 11) and 31) * 3600L + ((clock ushr 5) and 63) * 60 + (clock and 31) * 2
+    val wall = (CalendarDate(1980 + (date shr 9), month, day).epochDay * 86_400 + seconds) * 1000
+    // The zone's offset is asked for by the time that is looked for; an hour off once a year at most.
+    return wall - TimeZone.getDefault().getOffset(wall)
+}
+
+// Date and time in 32 bits, the wall clock's: years from 1980, seconds halved.
+private fun clockTime(millis: Long): Int {
+    val none = 0x21 shl 16
+    if (millis < 0) return none
+    val wall = (millis + TimeZone.getDefault().getOffset(millis)) / 1000
+    val date = CalendarDate.ofEpochDay(wall / 86_400)
+    if (date.year !in 1980..2107) return none
+    val second = (wall % 86_400).toInt()
+    return ((date.year - 1980) shl 25) or (date.month shl 21) or (date.day shl 16) or
+        ((second / 3600) shl 11) or (second / 60 % 60 shl 5) or (second % 60 / 2)
+}
 
 private val crcTable = IntArray(256) { n -> (0 until 8).fold(n) { c, _ -> if (c and 1 != 0) (c ushr 1) xor 0xEDB88320.toInt() else c ushr 1 } }
 
-private fun crc32(bytes: ByteArray): Int {
+internal fun crc32(bytes: ByteArray): Int {
     var c = -1
     for (byte in bytes) c = crcTable[(c xor byte.toInt()) and 0xff] xor (c ushr 8)
     return c.inv()

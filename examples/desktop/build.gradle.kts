@@ -22,6 +22,8 @@ java {
 dependencies {
     implementation(project(":examples:gallery"))
     implementation(project(":examples:apps"))
+    // What stands behind the chat with `--matrix`; without, its chats are made up.
+    implementation(project(":examples:messenger-matrix"))
     // The toolbox (`--app=toolbox`) opens the code editor too (`--app=editor`). Not its program,
     // `:examples:editor:desktop`: a project of this one's name and group, which a dependency on
     // it would take for this one.
@@ -96,6 +98,19 @@ tasks.register<JavaExec>("appImages") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("dev.kpui.examples.desktop.AppImagesKt")
     args(rootProject.layout.projectDirectory.dir("site/images/apps").asFile.absolutePath)
+    systemProperty("java.awt.headless", "true")
+}
+
+// Films a day on Isle's island for the top of the site's start page: the frames into
+// build/site-island, then the videos and their first pictures into site/images/island. Needs
+// ffmpeg. `-Pat=3,8.5` writes only the frames at those seconds, to look at.
+tasks.register<JavaExec>("siteIsland") {
+    group = "documentation"
+    description = "Films the island at the top of the project site into site/images/island."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.kpui.examples.desktop.SiteIslandKt")
+    args(layout.buildDirectory.dir("site-island").get().asFile.absolutePath, rootProject.layout.projectDirectory.dir("site/images/island").asFile.absolutePath)
+    providers.gradleProperty("at").orNull?.let { args(it) }
     systemProperty("java.awt.headless", "true")
 }
 

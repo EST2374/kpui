@@ -597,7 +597,7 @@ class SdlWindow internal constructor(
                 val paths = droppedFiles.toList()
                 droppedFiles.clear()
                 if (paths.isEmpty()) window.dragFilesExit()
-                else window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
+                else window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers(), paths.filter(::isFile).map { it.asPickedFile() })
             }
         }
     }
@@ -773,6 +773,12 @@ private fun heapCopy(text: String): CPointer<ByteVar> {
     for (i in bytes.indices) copy[i] = bytes[i]
     copy[bytes.size] = 0
     return copy
+}
+
+/** Whether there is a file at [path], not a folder or nothing. */
+private fun isFile(path: String): Boolean = memScoped {
+    val info = alloc<SDL_PathInfo>()
+    SDL_GetPathInfo(path, info.ptr) && info.type == SDL_PathType.SDL_PATHTYPE_FILE
 }
 
 /** The file's size in bytes, or `null` where it cannot be told. */

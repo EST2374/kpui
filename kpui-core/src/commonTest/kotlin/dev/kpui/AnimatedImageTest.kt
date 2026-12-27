@@ -209,6 +209,21 @@ class AnimatedImageTest {
     private fun shown(window: Window): Image = window.scene.ops.filterIsInstance<DrawOp.Picture>().single().image
 
     @Test
+    fun everyFrameIsDrawnThroughTheColourFilter() {
+        val animation = AnimatedImage.gif(bytes(GifSamples.ball))
+        val window = Window(FakeHost(), object : View() {
+            override fun render(): Element = div { img(animation) { colorFilter(ColorMatrix.Sepia) } }
+        })
+        window.draw(200f, 200f, timeNanos = 1_000_000_000L)
+        val first = window.scene.ops.filterIsInstance<DrawOp.Picture>().single()
+        window.draw(200f, 200f, timeNanos = 1_000_000_000L + animation.frameMillis(0) * 1_000_000L)
+        val second = window.scene.ops.filterIsInstance<DrawOp.Picture>().single()
+        assertTrue(first.image !== second.image)
+        assertEquals(listOf(ColorMatrix.Sepia, ColorMatrix.Sepia), listOf(first.filter, second.filter))
+        window.dispose()
+    }
+
+    @Test
     fun imgShowsTheFrameOfTheMomentAndAsksForTheNextWhenItIsDue() {
         val animation = AnimatedImage.gif(bytes(GifSamples.ball))
         val host = TimedHost()

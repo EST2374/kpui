@@ -47,6 +47,7 @@ object CameraIcons {
     const val LightOff = "M9 3h6v4l-1.5 2.5V21h-3V9.5L9 7zM4 4l16 16"
     const val Exposure = "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"
     const val Play = "M9 7v10l8-5z"
+    const val Pause = "M9 6v12M15 6v12"
 }
 
 /**
@@ -70,6 +71,9 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     override fun render(): Element = surface(themes) {
         // Black under the system bars; `surface` keeps the camera out of them.
         col(); bg(Color.Black)
+        // Nobody touches the phone while it films or counts down, and the screen going dark would
+        // send the app away, which ends the video.
+        if (model.recording || model.countdown != null) keepScreenOn()
         val pending = model.pending
         when (val status = model.status) {
             is CameraState.NoAccess -> noAccess(status.forGood)
@@ -80,8 +84,9 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
 
     private fun Div.camera(ready: CameraState.Ready?) {
         val info = ready?.info
-        topBar(info)
         val size = windowSize()
+        val low = size.height < LOW && size.width > size.height
+        if (!low) topBar(info)
         // The preview as wide as the screen, as tall as its shape says, leaving room for the
         // shutter's row below.
         val aspect = info?.aspect ?: (4f / 3f)
@@ -92,6 +97,29 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         val previewHeight = minOf(room * aspect, size.height - safe.top - safe.bottom - CONTROLS - TOP_BAR - (if (modes) MODES else 0f)).coerceAtLeast(120f)
         // Narrower where the height runs out, so that the picture keeps its shape.
         val width = previewHeight / aspect
+        if (low) {
+            // Everything beside the picture, which lies on its side as the phone does.
+            val height = minOf(size.height - safe.top - safe.bottom - 2 * EDGE, (room - SIDE - CONTROLS) / aspect).coerceAtLeast(60f)
+            div {
+                row(); flex1(); minH(0.px); itemsCenter()
+                div {
+                    col(); itemsCenter(); justifyCenter(); gap(8.px); w(SIDE.px); hFull(); flexNone()
+                    topBar(info, low = true)
+                    if (modes) modeBar(low = true)
+                }
+                div { col(); center(); flex1(); minW(0.px); preview(ready, height * aspect, height) }
+                controls(info, low = true)
+            }
+            return
+        }
+        preview(ready, width, previewHeight)
+        if (modes) modeBar()
+        div { flex1() }
+        controls(info)
+    }
+
+    /** What the camera sees, with all that lies over it. */
+    private fun Div.preview(ready: CameraState.Ready?, width: Float, previewHeight: Float) {
         div {
             id("preview"); relative(); w(width.px); selfCenter(); h(previewHeight.px); flexNone(); overflowHidden()
             onDrag { drag ->
@@ -116,7 +144,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                 // What shows where the platform has no camera: the desktop and the tests.
                 bg(linearGradient(90f, rgb(0x5E7C8A), rgb(0x2F3B2F)))
                 col(); center()
-                if (ready == null) text("Opening the camera...") { color(Dim) }
+                if (ready == null) text("Opening the camera…") { color(Dim) }
             }
             if (model.grid) {
                 gridLines(width)
@@ -149,9 +177,6 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             if (steps.isNotEmpty()) zoomSteps(steps)
             model.code?.let { codeChip(it, raised = steps.isNotEmpty()) }
         }
-        if (modes) modeBar()
-        div { flex1() }
-        controls(info)
     }
 
     /**
@@ -204,10 +229,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    /** Photo or video, under the preview; hidden while filming. */
-    private fun Div.modeBar() {
+    /** Photo or video, under the preview, or one above the other beside a [low] one; hidden while filming. */
+    private fun Div.modeBar(low: Boolean = false) {
         div {
-            row(); justifyCenter(); itemsCenter(); gap(8.px); h(MODES.px); flexNone()
+            if (low) col() else row().h(MODES.px)
+            justifyCenter(); itemsCenter(); gap(8.px); flexNone()
             if (model.recording) return@div
             for (mode in CaptureMode.entries) {
                 val on = mode == model.mode
@@ -222,9 +248,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    private fun Div.topBar(info: CameraInfo?) {
+    /** The camera's switches in a row, or two by two beside a [low] preview. */
+    private fun Div.topBar(info: CameraInfo?, low: Boolean = false) {
         div {
-            row(); itemsCenter(); justifyAround(); h(TOP_BAR.px); flexNone(); px(16.px)
+            row(); itemsCenter(); flexNone()
+            if (low) wrap().justifyCenter().w((2 * BUTTON).px) else justifyAround().h(TOP_BAR.px).px(16.px)
             if (model.recording) {
                 recordingTime()
                 return@div
@@ -246,20 +274,25 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    /** The video's length while it is recorded, with a red dot, as on every camera. */
+    /**
+     * The video's length while it is recorded, with a red dot, as on every camera; held, it says
+     * so, and with an end set by the app that asked, that stands beside it.
+     */
     private fun Div.recordingTime() {
-        val seconds = model.recordedSeconds
-        val time = "${pad(seconds / 3600)}:${pad(seconds / 60 % 60)}:${pad(seconds % 60)}".removePrefix("00:")
+        val held = model.paused
+        val most = model.limits.seconds
         div {
             id("recording"); row(); itemsCenter(); gap(8.px); px(14.px); py(6.px); roundedFull(); bg(Shade)
-            div { size(10.px); roundedFull(); bg(Record) }
-            text(time) { size(16.px); weight(FontWeight.Medium); color(White) }
+            if (held) icon(CameraIcons.Pause) { size(14.px); stroke(3f); color(White) } else div { size(10.px); roundedFull(); bg(Record) }
+            text(clock(model.recordedSeconds)) { size(16.px); weight(FontWeight.Medium); color(White) }
+            if (most != null) text("of ${clock(most)}") { size(14.px); color(Dim) }
+            if (held) text("Paused") { size(14.px); color(Dim) }
         }
     }
 
     private fun Div.barButton(key: String, path: String, name: String, badge: String? = null, lit: Boolean = false, onTap: () -> Unit) {
         div {
-            id(key); size(48.px); row(); center(); roundedFull(); cursorPointer(); relative(); flexNone()
+            id(key); size(BUTTON.px); row(); center(); roundedFull(); cursorPointer(); relative(); flexNone()
             role(Role.Button); label(name)
             active { bg(Chip) }
             onClick { onTap() }
@@ -343,9 +376,19 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    private fun Div.controls(info: CameraInfo?) {
+    /** The last photo, the shutter and the other side, in a row or one below the other beside a [low] preview. */
+    private fun Div.controls(info: CameraInfo?, low: Boolean = false) {
         div {
-            row(); itemsCenter(); justifyBetween(); h(CONTROLS.px); flexNone(); px(32.px)
+            if (low) col().w(CONTROLS.px).hFull().py(EDGE.px) else row().h(CONTROLS.px).px(32.px)
+            itemsCenter(); justifyBetween(); flexNone()
+            // While filming, the gallery and the other camera would end the video: their places
+            // hold what one wants then.
+            if (model.recording) {
+                snapButton()
+                shutterButton()
+                pauseButton()
+                return@div
+            }
             val last = model.last
             div {
                 id("last-photo"); size(56.px); roundedFull(); overflowHidden(); flexNone(); bg(Chip); cursorPointer(); relative()
@@ -367,10 +410,38 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             div {
                 id("switch-camera"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Chip); cursorPointer()
                 role(Role.Button); label("Switch camera")
-                if (info?.hasOtherSide != true || model.recording) opacity(0.3f) else onClick { model.switchSide() }
+                if (info?.hasOtherSide != true) opacity(0.3f) else onClick { model.switchSide() }
                 active { bg(White.withAlpha(0.25f)) }
                 icon(CameraIcons.Switch) { size(26.px); stroke(1.8f); color(White) }
             }
+        }
+    }
+
+    /** A photo while the video goes on; an empty place where the camera cannot. */
+    private fun Div.snapButton() {
+        div {
+            size(56.px); flexNone()
+            if (!model.canSnap) return@div
+            id("snap"); roundedFull(); row(); center(); border(3.px, White); cursorPointer()
+            role(Role.Button); label("Take a photo while recording")
+            onClick { model.snap() }
+            div {
+                size(42.px); roundedFull(); bg(if (model.snapping) White.withAlpha(0.5f) else White)
+                active { size(36.px) }
+            }
+        }
+    }
+
+    /** Holds the video, or goes on with it. */
+    private fun Div.pauseButton() {
+        val held = model.paused
+        div {
+            id("pause-video"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Chip); cursorPointer()
+            role(Role.Button); label(if (held) "Resume recording" else "Pause recording")
+            onClick { model.togglePause() }
+            active { bg(White.withAlpha(0.25f)) }
+            // Going on is recording again: the dot of a camera, not the arrow that plays.
+            if (held) div { size(22.px); roundedFull(); bg(Record) } else icon(CameraIcons.Pause) { size(28.px); stroke(3.5f); color(White) }
         }
     }
 
@@ -464,6 +535,12 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         const val TOP_BAR = 64f
         const val CONTROLS = 120f
         const val MODES = 44f
+        const val BUTTON = 48f
+
+        // A window lower than this and wider than high, as a phone on its side, has the controls beside the picture.
+        const val LOW = 480f
+        const val SIDE = 128f
+        const val EDGE = 12f
         const val FOCUS_RING = 72f
         const val SLIDER_WIDTH = 44f
         const val SLIDER_HEIGHT = 150f
@@ -474,6 +551,9 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         const val FLICK = 600f
 
         fun pad(value: Int) = if (value < 10) "0$value" else "$value"
+
+        /** A video's length: "01:05", with hours only once there are any. */
+        fun clock(seconds: Int) = "${pad(seconds / 3600)}:${pad(seconds / 60 % 60)}:${pad(seconds % 60)}".removePrefix("00:")
 
         /** An exposure as the slider writes it: "+0.7", "-1.3". */
         fun exposureLabel(ev: Float): String {

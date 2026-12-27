@@ -363,14 +363,15 @@ void main() {
 """
 
     // -----------------------------------------------------------------------------------------
-    // Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
-    // and the colour of a tinted image, whose red is negative for one in its own colours.
+    // Images: 11 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
+    // and the colour of a tinted image, whose red is -1 for one in its own colours and -2 for one
+    // that goes through the colour matrix in the last five: four rows, then what is added.
     // -----------------------------------------------------------------------------------------
 
     const val IMAGE_VERTEX = VERTEX + """
 void main() {
     int i = gl_InstanceID + u_first;
-    vec4 b = at(i * 6);
+    vec4 b = at(i * 11);
     place(b.xy - vec2(1.0), b.xy + b.zw + vec2(1.0), i);
 }
 """
@@ -381,7 +382,7 @@ vec4 image_texel(int x, int y, ivec2 size) {
 }
 
 void main() {
-    int base = v_instance * 6;
+    int base = v_instance * 11;
     vec2 p = pixel();
     vec4 b = at(base);
     vec4 source = at(base + 1);
@@ -401,8 +402,17 @@ void main() {
     ivec2 size = textureSize(u_page, 0);
     vec4 top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     vec4 low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
-    vec4 color = mix(top, low, w.y) * cover;
+    vec4 texel = mix(top, low, w.y);
     vec3 tint = at(base + 5).yzw;
+    if (tint.x < -1.5) {
+        // The matrix is for plain colours: the alpha is taken out before and put in again.
+        vec4 plain = vec4(texel.a > 0.0 ? texel.rgb / texel.a : vec3(0.0), texel.a);
+        vec4 rows = vec4(dot(at(base + 6), plain), dot(at(base + 7), plain), dot(at(base + 8), plain), dot(at(base + 9), plain));
+        vec4 changed = clamp(rows + at(base + 10), 0.0, 1.0);
+        frag_color = vec4(changed.rgb * changed.a, changed.a) * cover;
+        return;
+    }
+    vec4 color = texel * cover;
     frag_color = tint.x < 0.0 ? color : vec4(tint * color.a, color.a);
 }
 """
@@ -831,8 +841,9 @@ void main() {
         frag_color = min(vec4(1.0), over + under);
         return;
     }
-    if (mode == 17) {
-        frag_color = under * over.w;
+    if (mode >= 17) {
+        float covers = mode >= 19 ? dot(over.xyz, vec3(0.2126, 0.7152, 0.0722)) : over.w;
+        frag_color = under * (mode == 18 || mode == 20 ? 1.0 - covers : covers);
         return;
     }
     vec4 color = over * (1.0 - under.w) + under * (1.0 - over.w);

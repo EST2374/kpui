@@ -98,11 +98,18 @@ object ImageInstance {
     const val OPACITY = 20
 
     /**
-     * Red, green and blue of the one colour the image's shape is drawn in; red is negative for
-     * an image in its own colours.
+     * Red, green and blue of the one colour the image's shape is drawn in; red is -1 for an
+     * image in its own colours and -2 for one whose colours go through [FILTER].
      */
     const val TINT = 21
-    const val SIZE = 24
+
+    /**
+     * The colour matrix of a filtered image, else zeros: four rows of how much of its red,
+     * green, blue and alpha make the red, green, blue and alpha drawn, then what is added to
+     * each of the four.
+     */
+    const val FILTER = 24
+    const val SIZE = 44
 }
 
 /**
@@ -288,7 +295,7 @@ class GpuFrame {
      * What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [DRAW_IMAGES],
      * [DRAW_TRIANGLES], [DRAW_DEPTH_TRIANGLES], [DRAW_PICTURE_TRIANGLES],
      * [DRAW_DEPTH_PICTURE_TRIANGLES], [DRAW_FINISH_TRIANGLES], [DRAW_DEPTH_FINISH_TRIANGLES],
-     * [BEGIN_LAYER] or [END_LAYER].
+     * [DRAW_HOLES], [BEGIN_LAYER] or [END_LAYER].
      */
     fun kind(index: Int): Int = kinds[index]
 
@@ -501,7 +508,16 @@ class GpuFrame {
         /** [DRAW_FINISH_TRIANGLES] with depths, as [DRAW_DEPTH_TRIANGLES] has them. */
         const val DRAW_DEPTH_FINISH_TRIANGLES = 11
 
+        /**
+         * Boxes that take away what is in the target so far, colour and opacity, so that what
+         * lies behind it shows: instances of [GpuFrame.quads] in opaque black, of which only the
+         * opacity counts. A renderer draws them as [DRAW_QUADS], but keeps of each pixel what
+         * the box does not cover (`target * (1 - source alpha)`) and adds nothing. There are none
+         * unless the host asks for them ([SceneBatcher.isBehind]).
+         */
+        const val DRAW_HOLES = 12
+
         /** Whether a command of [kind] is a draw call, not the start or end of a layer. */
-        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind in DRAW_TRIANGLES..DRAW_DEPTH_FINISH_TRIANGLES
+        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind in DRAW_TRIANGLES..DRAW_HOLES
     }
 }

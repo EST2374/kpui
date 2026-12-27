@@ -171,17 +171,17 @@ class LookTest {
 
     @Test
     fun theMessengerKeepsItsLayoutInEveryShape() {
-        val open = HeadlessWindow(390, 844, clock = VirtualClock()) { ChatView(ChatModel().apply { select(1) }, chatThemes(ThemeMode.Light)) }
+        val open = HeadlessWindow(390, 844, clock = VirtualClock()) { ChatView(ChatModel().apply { select("1") }, chatThemes(ThemeMode.Light)) }
         window = open
         open.renderPng()
-        val bubble = open.boundsOf(6)
+        val bubble = open.boundsOf("6")
         val send = open.boundsOf("record")
         var before = open.renderPng()
         for (shape in AppShape.entries - AppShape.Drop) {
             AppLook.choose(shape)
             val now = open.renderPng()
             assertFalse(before.contentEquals(now), "$shape shows in the open chat")
-            assertEquals(bubble, open.boundsOf(6), "$shape")
+            assertEquals(bubble, open.boundsOf("6"), "$shape")
             assertEquals(send, open.boundsOf("record"), "$shape")
             before = now
         }
@@ -256,6 +256,7 @@ class LookTest {
         model.wallpaperTone = WallpaperTone.Light
         assertTrue(model.darkSigns)
         model.openSettings(); settle()
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         assertTrue(model.lookOpen)
         assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
@@ -269,11 +270,13 @@ class LookTest {
         open.window.back(); settle()
         assertFalse(model.lookOpen)
         assertTrue(model.settingsOpen, "back to where it was opened from")
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         open.click("back"); settle()
         assertTrue(model.settingsOpen)
 
         // The home button leaves all of it.
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         model.goHome(); settle()
         assertFalse(model.lookOpen || model.settingsOpen || model.editing)

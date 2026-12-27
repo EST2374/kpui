@@ -1,11 +1,14 @@
 package dev.kpui.shell
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.*
 
 /** Bluetooth (BlueZ), the battery (UPower) and the power profiles, over the system bus. */
 internal class Devices(private val model: ShellModel, private val bus: Bus, private val onUi: suspend (() -> Unit) -> Unit) {
     private var adapter: String? = null
     private var batteryPath: String? = null
+    /** The profiles' service can take a minute to answer, and a connection serves one call at a time. */
+    private val profiles = Bus(system = true)
 
     suspend fun readBluetooth() {
         val objects = bus.call(BLUEZ, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")?.firstOrNull() as? Map<*, *>
@@ -39,12 +42,28 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
         readBluetooth()
     }
 
+    /** What the device at [path] is called, or its address where BlueZ does not say. */
+    suspend fun nameOf(path: String): String =
+        bus.properties(BLUEZ, path, DEVICE)?.get("Alias") as? String ?: path.substringAfterLast("/dev_").replace('_', ':')
+
+    /** Lets the device at [path] connect without a question from now on. */
+    suspend fun trust(path: String) { bus.set(BLUEZ, path, DEVICE, "Trusted", "b", true) }
+
+    suspend fun cancelPairing(path: String) { bus.call(BLUEZ, path, DEVICE, "CancelPairing") }
+
+    /** The device whose pairing the user refused: that it failed is no news then. */
+    @Volatile var refused: String? = null
+
     /** Connects, disconnects or pairs, which can take a while; what goes wrong is shown. */
     suspend fun ask(device: BluetoothDevice, method: String) {
         var error: String? = null
-        Bus.callAlone(true, BLUEZ, device.path, DEVICE, method, 40) { error = it }
-        if (method == "Pair" && error == null) {
-            bus.set(BLUEZ, device.path, DEVICE, "Trusted", "b", true)
+        refused = null
+        // Longer for pairing: BlueZ gives the user a minute for a code.
+        Bus.callAlone(true, BLUEZ, device.path, DEVICE, method, if (method == "Pair") 90 else 40) { error = it }
+        if (method == "Pair") onUi { model.endPairing(device.path) }
+        if (refused == device.path) error = null
+        if (method == "Pair" && error == null && refused == null) {
+            trust(device.path)
             Bus.callAlone(true, BLUEZ, device.path, DEVICE, "Connect", 40) { error = it }
         }
         onUi { model.connecting = null; model.trouble = error?.let { "${device.name}: $it" }.orEmpty() }
@@ -56,7 +75,7 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
         readBluetooth()
     }
 
-    private fun trouble(text: String) { CoroutineScope(dev.kpui.Kpui.uiDispatcher).launch { model.trouble = text } }
+    private fun trouble(text: String) { CoroutineScope(dev.kpui.Kpui.uiDispatcher + faults.handler).launch { model.trouble = text } }
 
     suspend fun readPower() {
         val whole = bus.properties(UPOWER, "/org/freedesktop/UPower/devices/DisplayDevice", UPOWER_DEVICE)
@@ -76,18 +95,26 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
                 if (one?.get("ChargeThresholdSupported") == true) one["ChargeThresholdEnabled"] == true else null,
             )
         }
-        val power = bus.properties(PROFILES, "/org/freedesktop/UPower/PowerProfiles", PROFILES)
-        val profiles = (power?.get("Profiles") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("Profile") as? String }
+        onUi { model.battery = battery }
+    }
+
+    /**
+     * Asks for the power profiles, which starts their service where it does not run yet. systemd
+     * has that wait for the whole machine to be up, so for the network too: up to a minute
+     * after somebody signed in.
+     */
+    suspend fun readProfiles() {
+        val power = profiles.call(PROFILES, PROFILES_PATH, Bus.PROPERTIES, "GetAll", "s", PROFILES, seconds = 90)?.firstOrNull() as? Map<*, *>
+        val names = (power?.get("Profiles") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("Profile") as? String }
         onUi {
-            model.battery = battery
-            model.profiles = profiles
+            model.profiles = names
             model.profile = power?.get("ActiveProfile") as? String ?: ""
         }
     }
 
     suspend fun setProfile(name: String) {
-        bus.set(PROFILES, "/org/freedesktop/UPower/PowerProfiles", PROFILES, "ActiveProfile", "s", name)
-        readPower()
+        profiles.set(PROFILES, PROFILES_PATH, PROFILES, "ActiveProfile", "s", name)
+        readProfiles()
     }
 
     suspend fun limitCharging(on: Boolean) {
@@ -103,5 +130,6 @@ internal class Devices(private val model: ShellModel, private val bus: Bus, priv
         const val UPOWER = "org.freedesktop.UPower"
         private const val UPOWER_DEVICE = "org.freedesktop.UPower.Device"
         const val PROFILES = "org.freedesktop.UPower.PowerProfiles"
+        const val PROFILES_PATH = "/org/freedesktop/UPower/PowerProfiles"
     }
 }

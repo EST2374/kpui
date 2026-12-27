@@ -58,30 +58,10 @@ internal class LookFollower private constructor(context: Context) {
         }
         background.execute {
             // Where something was picked counts before one that is as designed.
-            val answers = OTHERS.mapNotNull(::read)
+            val answers = OTHERS.mapNotNull { askOtherApp(resolver, it) }
             val answer = answers.firstOrNull { it.isNotEmpty() } ?: answers.firstOrNull()
             main.post { look.heard(answer) }
         }
-    }
-
-    private fun read(address: Uri): Map<String, String>? = try {
-        // Unstable: the end of the other app's process must not end this one with it.
-        resolver.acquireUnstableContentProviderClient(address)?.let { client ->
-            try {
-                client.query(address, null, null, null, null)?.use { row ->
-                    if (!row.moveToFirst()) null
-                    else (0 until row.columnCount).filter { !row.isNull(it) }.associate { row.getColumnName(it) to row.getString(it) }
-                }
-            } finally {
-                client.close()
-            }
-        }
-    } catch (e: RemoteException) {
-        Log.w(TAG, "$address went away while asked for its look", e)
-        null
-    } catch (e: RuntimeException) {
-        Log.w(TAG, "$address could not be read", e)
-        null
     }
 
     /** Puts the page into the menu of the app's icon, once: Android keeps it there. */
@@ -123,4 +103,28 @@ internal class LookFollower private constructor(context: Context) {
             current = LookFollower(context.applicationContext)
         }
     }
+}
+
+/**
+ * The one row that the provider of another kpui app has at [address], without its empty columns; `null`
+ * when it does not answer. Waits for that app's process, so not for the main thread.
+ */
+internal fun askOtherApp(resolver: ContentResolver, address: Uri): Map<String, String>? = try {
+    // Unstable: the end of the other app's process must not end this one with it.
+    resolver.acquireUnstableContentProviderClient(address)?.let { client ->
+        try {
+            client.query(address, null, null, null, null)?.use { row ->
+                if (!row.moveToFirst()) null
+                else (0 until row.columnCount).filter { !row.isNull(it) }.associate { row.getColumnName(it) to row.getString(it) }
+            }
+        } finally {
+            client.close()
+        }
+    }
+} catch (e: RemoteException) {
+    Log.w("KpuiApps", "$address went away while asked", e)
+    null
+} catch (e: RuntimeException) {
+    Log.w("KpuiApps", "$address could not be read", e)
+    null
 }

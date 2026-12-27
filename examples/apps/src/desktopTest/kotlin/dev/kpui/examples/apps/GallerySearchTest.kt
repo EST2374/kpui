@@ -136,6 +136,22 @@ class GallerySearchTest {
     }
 
     @Test
+    fun theEmptyFieldSaysWhatCanBeSearchedBy() {
+        val (window, _) = open()
+        window.click("open-search")
+        window.advance(600)
+        window.renderFrame()
+        assertTrue(window.shows("Album, month, year or file name"))
+        assertFalse(window.shows("Search by album, month, year or file name."), "not a second time under the field")
+
+        val (named, _) = open(towns = true)
+        named.click("open-search")
+        named.advance(600)
+        named.renderFrame()
+        assertTrue(named.shows("Album, month, year, place or file name"))
+    }
+
+    @Test
     fun theSearchListsThePlacesTheMostPhotosWereTakenAtFirst() {
         val source = SampleMedia()
         val (window, model) = open(source, towns = true)

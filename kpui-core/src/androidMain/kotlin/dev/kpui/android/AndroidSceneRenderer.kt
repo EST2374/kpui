@@ -6,6 +6,7 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -21,6 +22,7 @@ import android.util.LongSparseArray
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Fill
 import dev.kpui.Finish
 import dev.kpui.FinishShader
@@ -63,6 +65,7 @@ class AndroidSceneRenderer : SceneVisitor {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var tintFilter: ColorFilter? = null
     private var tintColor = Color.Transparent
+    private val colorFilters = HashMap<ColorMatrix, ColorFilter>()
     private val glyphPaint = Paint(TEXT_PAINT_FLAGS)
     private val path = AndroidPath()
     private val rect = RectF()
@@ -492,21 +495,42 @@ class AndroidSceneRenderer : SceneVisitor {
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
     ) = picture(
         image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
-        topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+        topLeft, topRight, bottomRight, bottomLeft, null as ColorFilter?,
     )
 
-    /** A transparent [tint] stands for the image's own colours. */
     override fun picture(
         image: Image,
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         tint: Color,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, if (tint.isTransparent) null else tinting(tint),
+    )
+
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorMatrix,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, changing(filter),
+    )
+
+    private fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorFilter?,
     ) {
         val canvas = target()
         resetPaint()
         paint.color = 0xFF000000.toInt()
-        if (!tint.isTransparent) paint.colorFilter = tinting(tint)
+        if (filter != null) paint.colorFilter = filter
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft))
@@ -526,6 +550,20 @@ class AndroidSceneRenderer : SceneVisitor {
             tintFilter = it
             tintColor = color
         }
+    }
+
+    /**
+     * The filter that changes a picture's colours by [matrix]. Kept, as a row of small pictures
+     * shows the same few in every frame; a slider leaves one behind with each step, so that not
+     * all are kept for ever.
+     */
+    private fun changing(matrix: ColorMatrix): ColorFilter {
+        colorFilters[matrix]?.let { return it }
+        if (colorFilters.size >= KEPT_COLOR_FILTERS) colorFilters.clear()
+        // Android adds the last column to channels that count to 255.
+        val m = matrix.toFloatArray()
+        for (row in 0 until 4) m[row * 5 + 4] *= 255f
+        return ColorMatrixColorFilter(m).also { colorFilters[matrix] = it }
     }
 
     override fun vector(
@@ -745,7 +783,8 @@ class AndroidSceneRenderer : SceneVisitor {
                 BlendMode.Color -> AndroidBlendMode.COLOR
                 BlendMode.Luminosity -> AndroidBlendMode.LUMINOSITY
                 BlendMode.Add -> AndroidBlendMode.PLUS
-                BlendMode.Mask -> AndroidBlendMode.DST_IN
+                BlendMode.Mask, BlendMode.MaskByBrightness -> AndroidBlendMode.DST_IN
+                BlendMode.Cut, BlendMode.CutByBrightness -> AndroidBlendMode.DST_OUT
             }
         } else {
             // What Android 9 and older have. Their "multiply" leaves nothing where only one of
@@ -756,12 +795,17 @@ class AndroidSceneRenderer : SceneVisitor {
                 BlendMode.Darken -> PorterDuff.Mode.DARKEN
                 BlendMode.Lighten -> PorterDuff.Mode.LIGHTEN
                 BlendMode.Add -> PorterDuff.Mode.ADD
-                BlendMode.Mask -> PorterDuff.Mode.DST_IN
+                BlendMode.Mask, BlendMode.MaskByBrightness -> PorterDuff.Mode.DST_IN
+                BlendMode.Cut, BlendMode.CutByBrightness -> PorterDuff.Mode.DST_OUT
                 else -> null
             }
             if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
         }
+        val byBrightness = blend == BlendMode.MaskByBrightness || blend == BlendMode.CutByBrightness
+        if (byBrightness) paint.colorFilter = brightnessAsAlpha
         target().saveLayer(null, paint)
+        // The filter sees colours without their alpha: over black, what is see-through is darker.
+        if (byBrightness) target().drawColor(android.graphics.Color.BLACK)
     }
 
     override fun popLayer() { target().restore() }
@@ -802,7 +846,11 @@ class AndroidSceneRenderer : SceneVisitor {
                     Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, drawn.places, from * 6, drawn.white, 0, null, 0, 0, picturePaint,
                 )
             } else if (picture == null) {
-                canvas.drawVertices(Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, null, 0, colors, from * 3, null, 0, 0, vertexPaint)
+                // The places mean nothing without a shader, but Android wants some: it adds the
+                // offset to the array's address even where there is none, and reads there.
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, pictures.places, from * 6, colors, from * 3, null, 0, 0, vertexPaint,
+                )
             } else {
                 picturePaint.shader = pictureShaders.getOrPut(picture) { shaderOf(picture) }
                 picturePaint.isFilterBitmap = picture.smooth
@@ -893,6 +941,11 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private companion object {
+        /** Black with as much alpha as a colour is bright, for [BlendMode.MaskByBrightness]. */
+        val brightnessAsAlpha = ColorMatrixColorFilter(
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.2126f, 0.7152f, 0.0722f, 0f, 0f),
+        )
+
         /** Farther than anything a window shows, for what has no edge. */
         const val FAR = 1e5f
 
@@ -901,6 +954,9 @@ class AndroidSceneRenderer : SceneVisitor {
         // What a soft clip is made of: what is drawn stays only under it, or only beside it.
         val KEEP = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         val CUT = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+
+        /** How many colour filters are kept before all are let go. */
+        const val KEPT_COLOR_FILTERS = 32
 
         // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
         // its pixels, it is within a third of a hundredth of the blur itself.

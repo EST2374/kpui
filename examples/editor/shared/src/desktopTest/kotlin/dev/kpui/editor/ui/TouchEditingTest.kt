@@ -58,13 +58,6 @@ class TouchEditingTest {
         after(400)
     }
 
-    private fun HeadlessWindow.longPress(point: Point) {
-        window.touchDown(0, point.x, point.y, time)
-        after(500)
-        window.touchUp(0, point.x, point.y, time)
-        after(16)
-    }
-
     // Where character [index] of the first [piece] of code is, from the advance of a monospace font.
     private fun HeadlessWindow.pointIn(piece: String, index: Int): Point {
         val code = boundsOf("code")

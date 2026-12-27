@@ -31,6 +31,7 @@ internal class MemoryFs(vararg files: Pair<String, String>) : ProjectFs {
         changed(path)
     }
 
+    override var watchesProjects = false
     val watchers = HashMap<String, MutableList<(String) -> Unit>>()
 
     override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
@@ -65,6 +66,23 @@ class WorkspaceTest {
         tree.toggle("/p/src/main")
         assertEquals(listOf(0, 1, 2, 2, 1, 0, 0), tree.rows.map { it.depth })
         assertEquals(3, tree.indexOf("/p/src/main/Util.kt"))
+    }
+
+    @Test
+    fun whatGitKeepsForItselfIsNoPartOfTheTree() = runTest {
+        fs.contents["/p/.git/HEAD"] = "ref: refs/heads/main\n"
+        fs.contents["/p/.gitignore"] = "build\n"
+        // A submodule has a file of that name.
+        fs.contents["/p/src/lib/.git"] = "gitdir: ../../.git/modules/lib\n"
+        fs.contents["/p/src/lib/Lib.kt"] = ""
+        val tree = ProjectTree(fs, "/p")
+        tree.load()
+        assertEquals("src .gitignore build.gradle.kts README.md", tree.shown())
+        tree.reveal("/p/src/lib/Lib.kt")
+        assertEquals("src/   lib/     Lib.kt   main   test .gitignore build.gradle.kts README.md", tree.shown())
+        // One that is opened by its path is only not in the tree.
+        tree.reveal("/p/.git/HEAD")
+        assertEquals(-1, tree.indexOf("/p/.git/HEAD"))
     }
 
     @Test
@@ -118,7 +136,7 @@ class WorkspaceTest {
 
     @Test
     fun settingsAreReadBackAndWhatIsNotUnderstoodIsLeftOut() {
-        val settings = EditorSettings(fontSize = 17f, tabSize = 2, appearance = Appearance.Dark, autoSave = false)
+        val settings = EditorSettings(fontSize = 17f, tabSize = 2, appearance = Appearance.Dark, autoSave = false, hints = false)
         assertEquals(settings, EditorSettings.decode(settings.encode()))
         assertEquals(EditorSettings(), EditorSettings.decode(""), "the first start")
         // Written by hand, or by an editor that knows more: each setting stands for itself.
@@ -182,6 +200,12 @@ class WorkspaceTest {
         assertTrue(!tree.isListed("/p/a/b") && tree.isListed("/p/z/b"))
         tree.reveal("/elsewhere/x.kt")
         assertEquals(6, tree.rows.size, "nothing outside the project is shown")
+        // To another folder: gone from the one, there in the other, which shows now.
+        disk.rename("/p/z/b/c", "/p/ab/c")
+        tree.moved("/p/z/b/c", "/p/ab/c")
+        assertEquals(listOf("ab", "c", "Two.kt", "Three.kt", "z", "b", "One.kt"), tree.rows.map { it.entry.name })
+        disk.rename("/p/ab/c", "/p/z/b/c")
+        tree.moved("/p/ab/c", "/p/z/b/c")
 
         val files = OpenFiles()
         files.open("/p/a/b/One.kt")

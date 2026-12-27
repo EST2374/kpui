@@ -123,6 +123,10 @@ class FakeField(initial: String = "") : TextTarget {
         lastTick = tick
     }
 
+    val sounds = ArrayList<KeySound>()
+
+    override fun keySound(sound: KeySound) { sounds += sound }
+
     /** Keys pressed whole, as a hardware keyboard sends them: "Tab", "Ctrl+Left", "Ctrl+s". */
     val pressed = ArrayList<String>()
 
@@ -704,6 +708,33 @@ class KeyboardTest {
         assertEquals("schon müssen ", field.value, "the dots added")
     }
 
+    /** "zusammengefasst" ran over its neighbour's place and the edge of the screen. */
+    @Test
+    fun longWordsStayWithinTheirPlaces() {
+        val words = listOf("zusammengefasst", "zusammenzufassen", "zusammengehörigkeitsgefühl", "zusammenkommen", "zusammen")
+        for (pair in words.chunked(2)) {
+            val keyboard = KeyboardModel(background = clock)
+            keyboard.wordLists = mapOf(KeyboardLanguage.German to WordList(pair.map { it to 150 }))
+            keyboard.start(KeyboardField(capitals = Capitals.None), FakeField())
+            for (c in "zusa") keyboard.tap(keyboard.rows.flatten().first { it.id == "key-$c" }, 0)
+            val host = HeadlessWindow(360, 400, clock = clock) { KeyboardView(keyboard) }
+            host.advance(50)
+            host.renderFrame()
+            for (word in pair) {
+                val at = keyboard.suggestions.indexOfFirst { it.word == word }
+                val place = host.find { it.key == "suggestion-$at" }.single().bounds
+                // Found by the text as it was painted: the painter would have cut one that is too wide.
+                val written = host.find { it.text == fitted(word) }.single().bounds
+                assertTrue(written.x >= place.x && written.x + written.width <= place.x + place.width, "$word: $written in $place")
+            }
+            host.screenshot(java.io.File("build/keyboard", "strip-long-${pair[0].length}.png"))
+            host.dispose()
+        }
+        assertEquals("zusammengefasst", fitted("zusammengefasst"), "smaller, but whole")
+        val shown = fitted("zusammengehörigkeitsgefühl")
+        assertTrue(shown.startsWith("zusam\u2026") && shown.endsWith("gefühl"), "$shown: such words are told apart by their ends")
+    }
+
     @Test
     fun theStripHasTheWordsThatGoOnBeforeTheNearOnes() {
         val field = FakeField()
@@ -770,8 +801,8 @@ class KeyboardTest {
         }
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         typeInto("guten morgen. guten ")
-        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "learned from the first time")
-        keyboard.pick(keyboard.suggestions.single())
+        assertEquals(listOf("morgen", "Abend", "Tag"), keyboard.suggestions.map { it.word }, "learned from the first time, then what is usual")
+        keyboard.pick(keyboard.suggestions.first())
         assertEquals("guten morgen. guten morgen ", field.value)
         typeInto("morgen. ")
         assertTrue(keyboard.suggestions.isEmpty(), "nothing after a sentence's end")
@@ -780,11 +811,11 @@ class KeyboardTest {
 
         keyboard.start(KeyboardField(capitals = Capitals.None, learns = false), field)
         typeInto("guten ")
-        assertTrue(keyboard.suggestions.isEmpty(), "an incognito field shows no history")
+        assertEquals(listOf("Morgen", "Abend", "Tag"), keyboard.suggestions.map { it.word }, "an incognito field shows no history, only what is usual")
         typeInto("abend ")
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         typeInto("guten ")
-        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "and learns nothing")
+        assertEquals("morgen", keyboard.suggestions.first().word, "and learns nothing")
     }
 
     @Test
@@ -1390,5 +1421,37 @@ class KeyboardTest {
         assertEquals("ich frage das Haus in Berlin am Montag ", typed(list, "ich frage das haus in berlin am montag "))
         assertEquals("wie geht's dir ", typed(list, "wie gehts dir "))
         assertEquals("wir essen morgen im Garten ", typed(list, "wir essen morgen im garten "), "a verb that is a noun too stays as typed")
+    }
+
+    @Test
+    fun keysAreHeardOnceTheUserAsksForIt() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings)
+        keyboard.start(KeyboardField(capitals = Capitals.None, action = ActionKey.Send), field)
+        fun tap(id: String) {
+            val key = keyboard.rows.flatten().first { it.id == id }
+            pointerTime += 400
+            keyboard.down(0, key, 0f, pointerTime); keyboard.up(0)
+        }
+        tap("key-a")
+        assertEquals(emptyList(), field.sounds, "quiet to begin with")
+
+        var played = 0
+        val host = HeadlessWindow(390, 1800, clock = clock) { KeyboardSettingsView(keyboard, onSound = { played++ }) }
+        host.renderFrame()
+        host.click("keyboard-sound")
+        assertEquals(1, played, "heard at once")
+        listOf("key-a", "key-space", "key-backspace", "key-action").forEach(::tap)
+        assertEquals(listOf(KeySound.Key, KeySound.Space, KeySound.Delete, KeySound.Enter), field.sounds)
+        keyboard.keyTick = KeyTick.Off
+        tap("key-b")
+        assertEquals(5, field.sounds.size, "with or without the tick")
+        assertTrue(KeyboardModel(settings).keySounds, "kept on the device")
+
+        host.click("keyboard-sound")
+        tap("key-c")
+        assertEquals(1, played)
+        assertEquals(5, field.sounds.size)
     }
 }

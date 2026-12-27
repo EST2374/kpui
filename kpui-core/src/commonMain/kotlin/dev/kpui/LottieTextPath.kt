@@ -47,7 +47,7 @@ internal class LottieTextPath(
         val length: Float
 
         init {
-            val n = data.vertices.size / 2
+            val n = data.count
             curves = if (n < 2) 0 else if (closed) n else n - 1
             points = FloatArray(8 * curves)
             for (c in 0 until curves) for (axis in 0..1) {
@@ -55,10 +55,10 @@ internal class LottieTextPath(
                 val at = if (reversed) curves - 1 - c else c
                 val a = 2 * at + axis
                 val b = 2 * ((at + 1) % n) + axis
-                val from = data.vertices[a]
-                val to = data.vertices[b]
-                val out = from + data.outTangents[a]
-                val into = to + data.inTangents[b]
+                val from = data.values[a]
+                val to = data.values[b]
+                val out = from + data.values[data.out + a]
+                val into = to + data.values[data.into + b]
                 points[8 * c + axis] = if (reversed) to else from
                 points[8 * c + 2 + axis] = if (reversed) into else out
                 points[8 * c + 4 + axis] = if (reversed) out else into

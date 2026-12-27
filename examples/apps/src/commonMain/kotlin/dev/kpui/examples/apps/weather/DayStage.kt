@@ -4,6 +4,7 @@ import dev.kpui.*
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.tan
@@ -44,7 +45,9 @@ internal class DayStage {
      * Draws it into [scope], with the ground's front edge at [groundTop] on the canvas, for
      * [activity] of [person] at [minute] of a day from [sunrise] to [sunset], [phase] seconds into
      * the animation, under [sky]; [clear] when the sun or the moon
-     * shows, [snow] when it lies on everything outside.
+     * shows, [snow] when it lies on everything outside. It can be turned by [turn] degrees, up to
+     * [MOST_TURN] to each side, and stand alone without its [lawn] and
+     * the shadows on it, which are longer than the picture when the sun is low.
      */
     fun draw(
         scope: PaintScope,
@@ -58,14 +61,16 @@ internal class DayStage {
         sky: Sky,
         clear: Boolean,
         snow: Boolean,
+        turn: Float = 0f,
+        lawn: Boolean = true,
     ): Unit = with(scope) {
-        val view = StageView(width, height, groundTop)
+        val view = StageView(width, height, groundTop, turn.coerceIn(-MOST_TURN, MOST_TURN))
         val lamp = sky.lamps
         lampsAt.clear()
         headAt = null; potAt = null; screenAt = null
-        scene3d(view.camera, dayLight(minute, sunrise, sunset, sky, clear, view.distance, lamp, activity)) {
+        scene3d(view.camera, dayLight(minute, sunrise, sunset, sky, clear, view.distance, lamp, activity, shadows = lawn)) {
             smoothEdges = true
-            ground(if (snow) WeatherModels.snowyLawn else WeatherModels.lawn)
+            if (lawn) ground(if (snow) WeatherModels.snowyLawn else WeatherModels.lawn)
             val who = WeatherModels.of(person)
             when (activity) {
                 Activity.ToWork -> train(person, phase, lamp, snow, view.reach, 1f)
@@ -212,25 +217,28 @@ internal class DayStage {
         model(moving(who.runner, "Run", phase * STRIDE), place.reset().translate(x, 0f, 0.9f).rotateY(90f), castsShadow = true)
     }
 
-    private companion object {
-        /** Where the houses' floors lie, and the train's. */
-        const val FLOOR = 0.2f
-        const val DECK = 0.8f
+    companion object {
+        /** How far the scene can be turned: the houses are open in front, and the layers they are drawn in hold no further. */
+        const val MOST_TURN = 30f
 
-        const val TRAIN_SPEED = 4.5f
+        /** Where the houses' floors lie, and the train's. */
+        private const val FLOOR = 0.2f
+        private const val DECK = 0.8f
+
+        private const val TRAIN_SPEED = 4.5f
 
         /** After so much way the town comes again, and after so much the next carriage. */
-        const val TOWN_LENGTH = 18f
-        const val CARRIAGE = 8.36f
+        private const val TOWN_LENGTH = 18f
+        private const val CARRIAGE = 8.36f
 
         /** How much faster than drawn they run, so that their feet keep to the ground. */
-        const val STRIDE = 0.92f
-        const val RUN_SPEED = 2.4f
+        private const val STRIDE = 0.92f
+        private const val RUN_SPEED = 2.4f
 
         // So that a picture that stands still, four seconds in, has the runner in its middle.
-        const val RUN_AHEAD = 9.6f
+        private const val RUN_AHEAD = 9.6f
 
-        val OFFICE_LAMPS = floatArrayOf(-1.4f, 0.35f, 2.1f)
+        private val OFFICE_LAMPS = floatArrayOf(-1.4f, 0.35f, 2.1f)
     }
 }
 
@@ -266,9 +274,10 @@ internal val Sky.lamps: Boolean get() = night > 0.4f
 /**
  * How a canvas of [width] by [height] looks at the scene, whoever draws it: the house, eaves and
  * all, about 310 px wide where it stands on [groundTop], seen from a little above the ground,
- * looking up enough that the ground lies low.
+ * looking up enough that the ground lies low. Turned by [turn] degrees, the camera goes around the
+ * house the other way.
  */
-internal class StageView(width: Float, height: Float, groundTop: Float) {
+internal class StageView(width: Float, height: Float, groundTop: Float, turn: Float = 0f) {
     private val half = tan(FOV / 2f * PI.toFloat() / 180f)
 
     /** Pixels of the canvas to one unit of the scene, where the house stands. */
@@ -282,8 +291,9 @@ internal class StageView(width: Float, height: Float, groundTop: Float) {
 
     val camera: Camera = run {
         val pitch = atan((groundTop - height / 2f) / (height / 2f) * half) - atan(EYE / distance)
+        val around = -turn * PI.toFloat() / 180f
         Camera(
-            Point3D(0f, EYE, distance),
+            Point3D(distance * sin(around), EYE, distance * cos(around)),
             target = Point3D(0f, EYE + distance * tan(pitch), 0f),
             fieldOfView = FOV,
             near = 0.5f,
@@ -312,6 +322,7 @@ internal fun dayLight(
     distance: Float,
     lamp: Boolean,
     activity: Activity,
+    shadows: Boolean = true,
 ): Lighting {
     val dayLength = (sunset - sunrise).coerceAtLeast(1)
     val veil = if (clear) 1f else 0.45f
@@ -323,13 +334,13 @@ internal fun dayLight(
         val height = sin(PI.toFloat() * f)
         // From the left in the morning to the right in the evening, a little from in front,
         // as the 2D sun moves; warm and weak near the horizon.
-        direction = Point3D(-kotlin.math.cos(PI.toFloat() * f) * 0.9f, height + 0.08f, 0.55f)
+        direction = Point3D(-cos(PI.toFloat() * f) * 0.9f, height + 0.08f, 0.55f)
         strength = min(1f, height * 4f) * veil
         color = rgb(0xFFF2DC).mix(rgb(0xFF9F5E), (1f - min(1f, height * 2.5f))) * strength
     } else {
         val f = Math.floorMod(minute - sunset, 1440) / (1440 - dayLength).toFloat()
         val height = sin(PI.toFloat() * f)
-        direction = Point3D(-kotlin.math.cos(PI.toFloat() * f) * 0.9f, height * 0.8f + 0.1f, 0.55f)
+        direction = Point3D(-cos(PI.toFloat() * f) * 0.9f, height * 0.8f + 0.1f, 0.55f)
         strength = min(1f, height * 4f) * veil * 0.5f
         color = rgb(0x8E9AD0) * strength
     }
@@ -352,7 +363,7 @@ internal fun dayLight(
         points = points,
         // The models' colours are chosen to be seen as they are: the air begins behind the house.
         fog = Fog(far, distance * 1.03f, distance * 2.6f),
-        shadows = CastShadows(Color.Black.withAlpha(0.32f * strength + 0.04f), softness = 0.12f),
+        shadows = CastShadows(if (shadows) Color.Black.withAlpha(0.32f * strength + 0.04f) else Color.Transparent, softness = 0.12f),
     )
 }
 

@@ -475,7 +475,8 @@ kinds of text system.
 from version 12 on. It stands on two small platform layers and does the rest itself:
 
 ```
-FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback
+FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback,
+             emoji
 TextShaper   shape(text, range, fonts, size) -> GlyphRuns; lineBreaks(text, range) -> offsets
 ---------------------------------------------------------------------------------------------
 ShapedTextSystem   which font each character comes from, lines, order of right-to-left runs,
@@ -600,6 +601,10 @@ the window finds the topmost hitbox under the pointer and walks up that chain; f
 it starts at the focused element. A handler consumes the event unless it calls `propagate()`.
 Clicks need press and release on the same element. While a button is held, move and release
 events go to the pressed chain, which is what makes dragging a slider outside its bounds work.
+`Div.touchOutset` widens the part of a hitbox that is tested, never its box. A point in no box
+but in several outsets goes to the nearest one; a box that holds the point wins over an outset
+painted above it if it lies beside that element, and loses if it lies behind it (it is an
+ancestor, or holds the middle of the element's box). A window without outsets does not pay for it.
 
 A press of the left button moves focus to the focusable element under it, or takes it away; a
 touch does so only when the finger lifts, so one that becomes a scroll, or a swipe that ends
@@ -689,20 +694,24 @@ element hears the steps through `onBackProgress { }`. While a popover is open th
 the gesture is the popover's and no element hears it. The desktop sends no steps.
 
 Files and folders dragged out of another program, a file manager as a rule, arrive as one more
-pointer event: `onFileDrop { it.paths }` on the innermost element under the pointer that asks
+pointer event: `onFileDrop { it.files }` on the innermost element under the pointer that asks
 for them, bubbling like a click, so a handler on a window's root takes what no pane inside it
 wants and a modal popover keeps drops from what is behind it. A host calls
-`Window.dropFiles(x, y, paths)` when they are let go. While they hover it calls
+`Window.dropFiles(x, y, paths, modifiers, files)` when they are let go: the paths where the
+platform tells them, and the files to read. While they hover it calls
 `Window.dragFiles(x, y)`, which says whether they would be taken, for the pointer to show, and
 `Window.dragFilesExit()` when they leave; the element that would take them has its
 `filesOver { }` style meanwhile and hears of it through `onFilesOver { }`. Only that one, not
 the elements around it: it answers where the files would go. The AWT window does all of it
 through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
-hovering, and SDL does not say before the drop whether files or a text are dragged); Android
-and the browser have no paths to give and send nothing. The other program has the pointer
+hovering, and SDL does not say before the drop whether files or a text are dragged). A browser
+tells a page no paths, so its event has only files, those in a dropped folder with them; the
+canvas takes every drop, wanted or not, since the browser would leave the page and show the
+file. Android sends nothing. The other program has the pointer
 while it drags, so `hover { }` follows nothing until the drop, which moves the pointer there
 first. A test drags with `window.dragFiles("id")` and drops with
-`window.dropFiles("id", "/a/path")`.
+`window.dropFiles("id", "/a/path")`, or `window.dropFiles("id", files = listOf(...))` as a
+browser does.
 
 ### Turned elements
 
@@ -819,8 +828,8 @@ to none.
 
 The components in `Popovers.kt` are thin: `menu` (entries, separators, sections, Up and Down
 between entries), `contextMenu` (a menu at a point, for `onContextMenu`, which a right press or
-Shift+F10 sends), `tooltip`, `dialog` (centred, modal) and `sheet` (along the bottom edge, full
-width, clear of the navigation bar).
+Shift+F10 sends), `tooltip`, `dialog` (centred, modal), `sheet` (along the bottom edge, full
+width, clear of the navigation bar) and `page` (over the whole window).
 
 ### Platform views (roadmap K2)
 
@@ -862,6 +871,16 @@ child and to the window; a scroll that the window starts, a held press, or a box
 showing cancels the child's part. A child that calls `requestDisallowInterceptTouchEvent`
 keeps the rest of the touch, and the window's part of it is cancelled. Screen readers find
 the shown native views as children of the view's node.
+
+In the browser it is the other way round: `BrowserWindow.addPlatformView(key, element)` puts the
+page's element into a layer *behind* the canvas, and kpui cuts a hole into its picture where the
+view is. `SceneBatcher.isBehind` says for which keys, `GpuFrame.DRAW_HOLES` is the draw call, a box
+that takes colour and opacity away (`target * (1 - coverage)`). What is painted later draws over the
+hole as over anything else, so controls and menus lie on a playing video, clips cut the hole as they
+cut a box, and the video's own frames need none of kpui's. In a layer there is no hole, since nothing
+of the picture is under it yet: what the view paints itself shows until the layer is gone. The
+canvas has an alpha channel for this (WebGL's always, WebGPU's once there is such an element), and is
+cleared opaque, so the page shows nowhere else.
 
 ### Notifications (roadmap K6)
 
@@ -1074,7 +1093,9 @@ included. The other elements that had the press hear `onPressCancel`, as when a 
 a pager around it does not take the release for a flick, and a finger's drag leaves focus where
 it is. `canScroll` walks the same elements, so an element that drags wins over the lists
 around it and a list over the draggable panel it is in. An `onMouseDown` further in that
-consumed the press keeps it from the elements around, as a slider in a draggable page does.
+consumed the press keeps it from the elements around, as a slider in a draggable page does with
+the mouse. For a finger the slider is an element with a horizontal `onDrag` instead: it leaves the
+press alone until it knows whether the finger scrolls the page.
 `onDragAfterLongPress` is the same drag begun by the long press's time instead of the slop: it
 stands where `onLongPress` would, so a list scrolls until the finger has rested; a mouse, which
 has no long press, begins it like any drag.
@@ -1565,6 +1586,10 @@ between bands: a decal in a higher layer stays over the wall it lies on, as in t
 `Scene.triangles` keeps them as a third array (`depths`); renderers without a depth buffer
 never look at them. The shadows cast lie flat in their layer and get none.
 
+`mesh(m, t, tint = c)` multiplies the mesh's colours by `c` where its vertices are lit, so a thing
+that fades is one mesh. The tint is part of what tells whether a call can be copied from the last
+frame: a mesh that fades is worked out again, its shadow is not.
+
 A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
 `Lighting.shadows`) goes through the same steps a second time, but each of its points first
 slides along the sunlight onto the ground plane, and the result is coloured with the shadows'
@@ -1662,7 +1687,7 @@ own, since the common tests also run where nothing decodes.
 
 For a sheet of colour fields that is all there is to see. The reader compares the picture with
 what the corners say at the middle of every triangle and its sides (`finer`), and where they
-differ the mesh carries the picture as well (`Mesh.picture`, internal: a `TrianglePicture`, each
+differ the mesh carries the picture as well (its `picture`, internal: a `TrianglePicture`, each
 vertex's place in it and its colour without it). `scene3d` then works out a second colour per
 vertex, the light without the picture's colour, and hands the scene both, with the picture and
 the places per triangle (`Scene.triangles` with `TrianglePictures`). Skia and Android draw runs of
@@ -1676,6 +1701,10 @@ triangles at a side cut it at the same vertex, so that no gap opens), except whe
 morph targets hold the mesh. Light above white cannot brighten a picture, since a vertex colour
 ends at 1. And fog tints a picture with its colour rather than covering it. What the material makes of
 the picture's alpha (nothing, a cutoff, blending) is settled in the pixels once.
+
+`Mesh.picture(image, width, height)` puts any image on a rectangle the same way, cut into 4 by 4
+squares for the perspective's sake. Nothing reads the image's pixels there, so where no picture
+can be drawn on triangles (Android before 10) it is one colour, which the caller names.
 
 ### Finishes: light at each pixel (roadmap K17)
 
@@ -1730,8 +1759,8 @@ A picture by request plays when its element says so: `img(request) { play() }`. 
 still picture (its first frame, decoded at the size of the box) comes first, then
 `ImageRequest.loadAnimation` reads the file for its frames; `FileImage` and `ContentImage` look at
 its first bytes before, so that a photo of several megabytes is not read twice. `ImageLoader`
-runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out,
-an animation as long as an element shows it, since its frames can take as much as all the kept
+runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out
+(never while a window shows it), an animation as long as an element shows it, since its frames can take as much as all the kept
 pictures together and would push out a whole grid of them. Playing is asked for, not assumed,
 because the same request serves a grid's cell, where twenty moving pictures would be a
 nuisance and a cost, and the viewer.
@@ -1785,6 +1814,11 @@ price is a new tile whenever the path changes or moves by a part of a pixel.
 
 What no path can cut (an image, a font's letters) and what has to be cut as a whole is drawn
 into a layer, and a second layer with `BlendMode.Mask` over it keeps of it what that one covers.
+A matte that is more in one place than in another cannot be paths either: an image, a font's
+letters, a gradient, a layer with a shadow or a matte of its own. It is drawn as it is into that
+second layer, which `BlendMode` has four of: by opacity or by brightness, and each the other way
+round (`Cut`, `CutByBrightness`). Mattes of plain shapes stay paths, which are sharper and need no
+layer. The brightness is that of the finished layer, so shapes over each other count as they look.
 
 Merged paths (`PathMerge.kt`) are worked out on the outlines, not left to a renderer's path
 operations, because a stroke, a trim or a matte below them needs the merged outline, and because
@@ -1801,7 +1835,7 @@ Effects, and never with the page below. Files without a blend mode have neither.
 
 The effects that change colours (`LottieEffect`: Fill, Tint, Tritone) are worked out on the
 colours of the paints before they reach the scene, also those of a precomposition's layers, so no
-renderer knows of them. An image keeps its own.
+renderer knows of them.
 
 Blurs, shadows and a mask's feather come down to soft paths as well: no renderer reads a finished
 picture back to blur it. Every shape under a Gaussian Blur gets a softer edge, a Drop Shadow is
@@ -1812,6 +1846,47 @@ does show is a feathered mask over shapes that lie on each other: cut one by one
 shine through along the edge. So those are drawn into a layer that is cut as a whole, as is an
 image or a font's text under any mask. A blur is measured where After Effects measures it: for
 shapes and text on the stage, for everything else in the layer's own coordinates.
+
+An image under effects is a changed copy of itself (`LottiePicture.kt`), worked out from its pixels
+in common code, so again no renderer knows of it: other colours, blurred, or for a shadow its
+shape in one colour. A blur leaves nothing fine, so the copy has one and a half to three pixels to
+the blur's sigma (from one on where that would be very many) and is drawn larger, which keeps the
+cost the same however wide the blur is. It is worked out from the image at that size, halved as
+often as it takes, and those sizes are kept: a blur that moves does not read the large image again.
+Its width is rounded to steps of two to three hundredths, so one that moves in a loop comes back to
+the same copies, of which the image keeps a million pixels (`KEPT_PIXELS`). What a new copy costs
+counts against what a picture may cost (`MAX_WORK`).
+
+A Gaussian Blur can go level or upright only, which no soft path does. All blurs a layer is under
+are one Gaussian, so the painter keeps them as that (`Softness`): as wide as it is to all sides, and
+along one line (`Smear`) as much wider as it is there. Without a smear everything is as above. With
+one, an image's copy is blurred more one way than the other, and a shape becomes a picture too
+(`LottieSmear.kt`): how much of each cell its path and its own masks cover, filled in common code
+in rows that run along the smear, then blurred. Cells are long where the smear leaves nothing fine
+and a pixel high across it, so a shape as large as the stage takes one to a few milliseconds on the
+desktop. A smear that is aslant is worked out as if it were not and drawn in a turned layer, a
+gradient is cut by the smeared shape, and what lies outside the smear, a matte say, cuts the picture
+in a layer as it cuts an image. The picture is kept with the shape's paint while that rests.
+
+Layer styles (`LottieStyle`) are made of what the layer shows with its effects, each of the layer
+alone and not of the other styles, in the page's lengths. A drop shadow and an outer glow are the
+layer in one colour beneath it, as the effect's shadow is. A stroke is that too, not blurred but
+grown: `Softness.grows` says by how much, and everything the layer holds grows by it on its own, a
+path by the outline of a stroke as wide on each side, a mask and the box of a composition with it, a
+hole the other way, an image by the distance of each pixel to the nearest covered one, a font's
+letters as copies in rings around their place. The spread of a shadow grows it as well before the
+rest of its size blurs it, as in Photoshop; Skottie makes the blur steeper instead. A shadow or a
+glow inside a layer is its colour everywhere, in a layer of the scene that is cut by the blurred
+layer and then by the layer itself.
+
+What a frame has in common with the one before is not worked out again either. `LottieRests` knows
+from the keyframes when nothing in a layer's shapes changes, and as long as that lasts and the layer
+is turned, sized and coloured as before, its paths are the ones already made, drawn somewhere else
+if the layer moved. Renderers keep what they make of a path, so they save work too. Clips lie where
+they are: under a mask or a matte the paths are kept only while the layer stands still, and so are
+the clips a layer's own masks come to. **Whoever adds a property that decides how a shape or a mask
+looks adds it to `LottieTimes` too**; `LottieKeptTest` compares every frame of the samples with a
+freshly read file's.
 
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each
@@ -2065,6 +2140,11 @@ the difference between the text the textarea held and the text it holds, which i
 the field through the calls Android's keyboards use (`textInput`, `setComposition`,
 `setCompositionRange`, `deleteSurroundingText`, `setImeSelection`).
 
+A browser opens the keyboard for every tap while a text field has the page's focus, and does
+not say when the user closes it. So the page watches its visible height (`SoftKeyboard`): a
+keyboard that closed, or its Done in a field of one line, leaves the field, and a finger gives
+the textarea the focus only by tapping the field.
+
 A page has only the fonts it brings, so a character none of them has (an emoji a person
 types, another script) falls back to the browser's own fonts (`BrowserFonts`): a face that
 the browser resolves for the style, whose glyphs are grapheme clusters, measured and drawn by
@@ -2220,9 +2300,19 @@ is behind the bars then is the business of the paint, not of each app:
   container, or when the window's size or the bars change; both paint it again
   (`movedAlongBars`, `barsMoved`).
 - The Android host turns off the system's scrim behind the buttons and gives each bar light or
-  dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
-  a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
-  decides, for both bars or for each by itself (`darkBehindButtons`).
+  dark signs by the colour the scene has there (`Scene.colorAt`), after every frame. Where that
+  does not say, over a picture, a map or a 3D scene, it looks at the window's pixels behind the
+  bar (`BarPixels`, with `PixelCopy` at an eighth of the size). A look costs the graphics chip a
+  copy, so `BarGlances` spaces them: 100 ms after something begins to move, then as often while
+  the colour changes, ever more seldom up to 1.6 s while it does not, never without frames, and
+  always once after the last one. Until the first look the signs stay as they are
+  (`SeenGround`), and on a colour of middling brightness they stay too, so that they do not
+  flicker.
+- `surface` says what the page's theme is (`reportPageBehindBars`), which counts where nothing
+  else is known. A view that knows better, as the weather does of its sky and the launcher of its
+  wallpaper, calls `reportContentBehindBars`, for both bars or for each by itself
+  (`darkBehindButtons`); it is the last word where the scene does not tell, and no pixels are
+  looked at.
 
 A window that is not the activity's own, as a status bar of kpui's own, has no bars
 (`KpuiView.isOverlay`, `Window.hasSystemBars`).

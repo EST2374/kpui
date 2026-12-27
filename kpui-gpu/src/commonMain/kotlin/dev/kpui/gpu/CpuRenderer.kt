@@ -35,6 +35,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         for (c in 0 until frame.commandCount) {
             when (frame.kind(c)) {
                 GpuFrame.DRAW_QUADS -> for (i in 0 until frame.count(c)) quad(frame, frame.first(c) + i, current)
+                GpuFrame.DRAW_HOLES -> for (i in 0 until frame.count(c)) hole(frame, frame.first(c) + i, current)
                 GpuFrame.DRAW_SHADOWS -> for (i in 0 until frame.count(c)) shadow(frame, frame.first(c) + i, current)
                 GpuFrame.DRAW_GLYPHS -> {
                     val page = atlas.pages[frame.texture(c)]
@@ -132,7 +133,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                 val p10 = texel(layer, x0 + 1, y0, width, height)
                 val p01 = texel(layer, x0, y0 + 1, width, height)
                 val p11 = texel(layer, x0 + 1, y0 + 1, width, height)
-                if (p00 or p10 or p01 or p11 != 0 || mode == BlendMode.Mask) {
+                if (p00 or p10 or p01 or p11 != 0 || mode.cuts) {
                     val w00 = (1f - fx) * (1f - fy)
                     val w10 = fx * (1f - fy)
                     val w01 = (1f - fx) * fy
@@ -157,7 +158,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         for (i in 0 until size) {
             val p = layer[i]
             // A mask cuts where it has nothing.
-            if (p == 0 && mode != BlendMode.Mask) continue
+            if (p == 0 && !mode.cuts) continue
             mix(
                 onto, i,
                 ((p ushr 16) and 0xFF) / 255f * opacity, ((p ushr 8) and 0xFF) / 255f * opacity,
@@ -218,6 +219,24 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                 a = cover + a * keep
             }
             blend(target, pixel, r * clip, g * clip, b * clip, a * clip)
+        }
+    }
+
+    /** Takes away what is in [target] where the box of quad [index] lies. */
+    private fun hole(frame: GpuFrame, index: Int, target: IntArray) {
+        val d = frame.quads.data
+        val at = index * QuadInstance.SIZE
+        val x = d[at]
+        val y = d[at + 1]
+        val right = x + d[at + 2]
+        val bottom = y + d[at + 3]
+        forPixels(frame, d, at + QuadInstance.CLIP_RECT, x - 1f, y - 1f, right + 1f, bottom + 1f) { px, py, clip, pixel ->
+            val keep = 1f - boxCoverage(px, py, x, y, right, bottom, d[at + 4], d[at + 5], d[at + 6], d[at + 7]) * clip
+            if (keep >= 1f) return@forPixels
+            val p = target[pixel]
+            var left = 0
+            for (shift in 0..24 step 8) left = left or ((((p ushr shift) and 0xFF) * keep + 0.5f).toInt() shl shift)
+            target[pixel] = left
         }
     }
 
@@ -462,9 +481,28 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                 return (top * (1f - wy) + low * wy) * k
             }
             val a = sample(3)
+            if (red < -1f) {
+                filtered(d, at + ImageInstance.FILTER, sample(0) / cover, sample(1) / cover, sample(2) / cover, a / cover, cover, target, pixel)
+                return@forPixels
+            }
             if (a <= 0f) return@forPixels
             if (red < 0f) blend(target, pixel, sample(0), sample(1), sample(2), a) else blend(target, pixel, red * a, green * a, blue * a, a)
         }
+    }
+
+    /**
+     * Blends a pixel of an image, [r], [g] and [b] multiplied with its alpha [a], after it went
+     * through the colour matrix at [m] of [d]: that is for plain colours, so the alpha is taken
+     * out before and put in again.
+     */
+    private fun filtered(d: FloatArray, m: Int, r: Float, g: Float, b: Float, a: Float, cover: Float, target: IntArray, pixel: Int) {
+        val plain = if (a > 0f) 1f / a else 0f
+        fun channel(row: Int): Float {
+            val at = m + 4 * row
+            return ((d[at] * r + d[at + 1] * g + d[at + 2] * b) * plain + d[at + 3] * a + d[m + 16 + row]).coerceIn(0f, 1f)
+        }
+        val alpha = channel(3) * cover
+        if (alpha > 0f) blend(target, pixel, channel(0) * alpha, channel(1) * alpha, channel(2) * alpha, alpha)
     }
 
     // -----------------------------------------------------------------------------------------

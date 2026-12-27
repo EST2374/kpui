@@ -3,12 +3,20 @@ package dev.kpui.examples.apps.settings
 import dev.kpui.*
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
+import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.besideWidth
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.openRow
+import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.sideBySide
 
 /** The settings' accent: a slate blue. */
 private val settingsAccent = rgb(0x4A6FA5)
@@ -158,31 +166,45 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Settings")
 
+    private val appScroll = ScrollHandle()
+
     // What is asked before a schedule is removed, or left with something changed.
     private var asking: Confirmation? by state(null)
 
     /** Leaves the schedule's page; one with something changed asks first. */
-    private fun leaveSchedule() {
-        if (!model.draftChanged) model.closeSchedule()
-        else asking = discardChanges(if (model.draft?.id.isNullOrEmpty()) "The new schedule is not saved yet." else "What you changed is not saved yet.") {
-            model.closeSchedule()
-        }
+    private fun leaveSchedule() = leaving { model.closeSchedule() }
+
+    // The list is beside the schedule on a tablet: what is chosen there leaves it too.
+    private fun leaving(go: () -> Unit) {
+        if (model.nav.top !is SettingsScreen.Schedule || !model.draftChanged) go()
+        else asking = discardChanges(if (model.draft?.id.isNullOrEmpty()) "The new schedule is not saved yet." else "What you changed is not saved yet.", go)
     }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
+        val beside = sideBySide()
+        bg(theme.palette.window)
+        if (beside) {
+            row()
+            listHalf { list() }
+        } else {
+            col(); pageColumn()
+        }
         confirmDialog(asking, onClose = { asking = null })
-        navHost(model.nav, back = { if (model.nav.top is SettingsScreen.Schedule) leaveSchedule() else model.nav.pop(); true }) { screen ->
+        navHost(
+            model.nav, style = { minW(0.px) },
+            back = { if (model.nav.top is SettingsScreen.Schedule) leaveSchedule() else model.nav.pop(); true },
+        ) { screen ->
             col(); bg(theme.palette.window)
+            if (beside) pageColumn(within = besideWidth())
             when (screen) {
-                SettingsScreen.List -> list()
+                SettingsScreen.List -> if (beside) nothingOpen(SettingsIcons.Sliders, "Choose a setting.") else list()
                 is SettingsScreen.Page -> page(screen.setting)
                 is SettingsScreen.Unlock -> unlock(screen.grant)
                 is SettingsScreen.App -> appPage(screen.id)
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
                 is SettingsScreen.Schedule -> schedulePage()
                 SettingsScreen.Look -> {
-                    header("Shape and colour")
+                    header("Shape and colour", first = true)
                     shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") }
                     if (shell == null || shell.picksItself) div { lookPage() }
                 }
@@ -194,7 +216,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val palette = theme.palette
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
             text("Settings") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
         }
@@ -226,17 +248,19 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
     }
 
-    // A screen's header with a way back.
-    private fun Div.header(title: String) {
-        topBar(title, onBack = { model.nav.pop() })
+    // A screen's header with a way back; one opened [first], right from the list, needs none
+    // while the list is beside it.
+    private fun Div.header(title: String, first: Boolean = false) {
+        topBar(title, onBack = if (first && sideBySide()) null else ({ model.nav.pop() }))
     }
 
     /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
     private fun Div.page(setting: PhoneSetting) {
         val palette = theme.palette
         val state = model.phone
-        header(setting.title)
-        missingNote()
+        header(setting.title, first = true)
+        // Beside the list it stands there.
+        if (!sideBySide()) missingNote()
         div {
             id("page-${setting.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
             val knobs = model.knobs(setting)
@@ -720,7 +744,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             false -> note("notifications-off", "The kpui apps may not show notifications.", "Allow notifications") {
                 model.allow(PermissionGroup.Notifications)
             }
-            true -> note("notifications-on", "The kpui apps may show notifications. How each kind sounds is set in Android's page for it.")
+            // Allowed is the rule and needs no sentence; each kind's row leads to Android's page for it.
+            true -> {}
             null -> {}
         }
         if (state.channels.isEmpty()) return
@@ -741,9 +766,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         card {
             for ((group, state) in model.permissions) {
                 val back = group in model.givenBack
+                // Allowed is the rule, and "Give back" says it: only what is not allowed gets the words.
                 val detail = when {
                     back -> "Given back at the next start"
-                    state == PermissionState.Granted -> "Allowed · ${group.detail}"
+                    state == PermissionState.Granted -> group.detail
                     else -> "Not allowed · ${group.detail}"
                 }
                 listRow("permission-${group.name}", group.title, detail, onTap = null) {
@@ -981,13 +1007,15 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun Div.appPage(id: String) {
         val palette = theme.palette
         val app = model.app(id)
+        relative()
+        headGlow(app?.icon?.mainColor, size = 64f, middle = 60f + 4f + 32f) { appScroll.scrollY }
         header(app?.label ?: "App")
         if (app == null) {
             note("app-gone", "This app is no longer on the phone.")
             return
         }
         div {
-            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(appScroll); pb(24.px); pt(4.px)
             div {
                 col(); itemsCenter(); gap(8.px); pb(16.px); flexNone()
                 appIcon(app, 64)
@@ -1060,10 +1088,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun Div.everything() {
-        val palette = theme.palette
-        text("Changed here where Android lets an app; an arrow opens Android's own settings.") {
-            px(24.px); pt(4.px); size(13.px); color(palette.textMuted)
-        }
         for (group in SettingsGroup.entries) {
             if (group == SettingsGroup.Apps) continue
             heading(group.title)
@@ -1108,6 +1132,9 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
     }
 
+    // Whether [screen], or what was opened from it, is beside the list.
+    private fun isOpen(screen: SettingsScreen): Boolean = sideBySide() && model.nav.stack.getOrNull(1) == screen
+
     private fun ParentElement.settingRow(setting: PhoneSetting) {
         val state = model.phone
         val main = setting.main?.takeIf { model.control(it) == Control.Here }
@@ -1119,7 +1146,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             on = state.isOn(setting),
             title = setting.title,
             detail = state.describe(setting),
-            onTap = { model.tap(setting) },
+            onTap = { if (model.hasPage(setting)) leaving { model.tap(setting) } else model.tap(setting) },
+            open = isOpen(SettingsScreen.Page(setting)),
         ) {
             val muted = theme.palette.textMuted
             if (main != null) {
@@ -1159,7 +1187,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         on = null,
         title = "Shape and colour",
         detail = lookSummary(),
-        onTap = { model.nav.push(SettingsScreen.Look) },
+        onTap = { leaving { model.showFromList(SettingsScreen.Look) } },
+        open = isOpen(SettingsScreen.Look),
     ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
 
     private fun ParentElement.switchRow(switch: AppSwitch) {
@@ -1177,7 +1206,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     /**
      * One row: a tile with [icon] (filled with [tint] when [on], grey when off, tinted when it
-     * is no switch), [title] over [detail], and what [trailing] adds at its end.
+     * is no switch), [title] over [detail], and what [trailing] adds at its end. The row of the
+     * page that is [open] beside the list shows it.
      */
     private fun ParentElement.entry(
         key: String,
@@ -1187,10 +1217,12 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         title: String,
         detail: String?,
         onTap: () -> Unit,
+        open: Boolean = false,
         trailing: Div.() -> Unit,
     ) = div {
         val palette = theme.palette
-        id(key); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(60.px); cursorPointer(); bg(palette.surface)
+        id(key); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(60.px); cursorPointer()
+        bg(if (open) openRow() else palette.surface)
         active { bg(palette.surfacePressed) }
         onClick { onTap() }
         div {

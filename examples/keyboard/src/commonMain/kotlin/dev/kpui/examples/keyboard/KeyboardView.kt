@@ -11,7 +11,8 @@ import kotlin.math.hypot
  * with two thumbs works and a letter reaches the field as the finger comes down.
  *
  * While the space bar moves the caret ([KeyboardModel.caretMode]) the other keys are faded: the
- * keyboard is a touchpad then, and says so.
+ * keyboard is a touchpad then, and says so. So they are while the backspace's finger takes words
+ * ([KeyboardModel.wiping]).
  *
  * A key going down changes nothing in this view: what shows of it (the cap darker, a letter's
  * preview, alternates) is a view of its own above the keys ([KeyPresses]), and the words
@@ -75,12 +76,12 @@ class KeyboardView(
                 // suggestions are otherwise.
                 div { py((gap / 2f).px); emojiSearch(palette) }
             } else if (model.field.corrects || model.pasteRow) {
-                div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode) opacity(FADED); child(suggestions) }
+                div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode || model.wiping) opacity(FADED); child(suggestions) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
                 div {
                     id("code-keys"); row(); px(1.px)
-                    if (model.caretMode) opacity(FADED)
+                    if (model.caretMode || model.wiping) opacity(FADED)
                     for (key in codeRow) key(key, palette, strip - 4f, gapX = 4f, gapY = gap + 4f)
                 }
             }
@@ -233,7 +234,7 @@ class KeyboardView(
         id(key.id)
         h((height + gapY).px); flex1(); grow(key.width); col()
         px((gapX / 2f).px); py((gapY / 2f).px)
-        if (model.caretMode && key.kind != KeyKind.Space) opacity(FADED)
+        if (model.caretMode && key.kind != KeyKind.Space || model.wiping && key.kind != KeyKind.Backspace) opacity(FADED)
         // As it is while no finger is on it: a pressed key is darkened by [KeyPresses].
         val (fill, ink) = when (key.kind) {
             KeyKind.Action -> palette.accent to palette.onAccent
@@ -438,6 +439,7 @@ private class SuggestionStrip(private val model: KeyboardModel) : View() {
             pasteChip(copied, palette, model)
             return@div
         }
+        val emoji = model.emojiOffered
         val corrected = shown.any { it.corrects }
         for (slot in KeyboardView.SLOTS) {
             if (slot != KeyboardView.SLOTS.first()) div { w(1.px); h(20.px); bg(palette.border) }
@@ -446,14 +448,24 @@ private class SuggestionStrip(private val model: KeyboardModel) : View() {
                 pasteChip(copied, palette, model)
                 break
             }
+            if (emoji != null && slot == KeyboardView.SLOTS.last()) {
+                div {
+                    id("suggestion-emoji"); flex1(); hFull(); col(); center()
+                    text(model.written(emoji)) { size(24.px) }
+                    label(emoji.name(model.language)); role(Role.Button)
+                    onClick { model.pickEmoji(emoji) }
+                }
+                break
+            }
             val suggestion = shown.getOrNull(slot)
             div {
-                flex1(); hFull(); col(); center()
+                flex1(); minW(0.px); hFull(); col(); center(); px(2.px)
                 if (suggestion != null) {
                     id("suggestion-$slot")
                     val word = if (suggestion.typed && corrected) "\u201C${suggestion.word}\u201D" else suggestion.word
-                    text(word) {
-                        size(17.px)
+                    val shownAs = fitted(word)
+                    text(shownAs) {
+                        size(sizeOf(shownAs).px); maxLines(1); ellipsis()
                         if (suggestion.corrects) semibold() else textColor(if (suggestion.typed) palette.textMuted else palette.text)
                     }
                     label(suggestion.word); role(Role.Button)
@@ -462,6 +474,37 @@ private class SuggestionStrip(private val model: KeyboardModel) : View() {
             }
         }
     }
+}
+
+// A third of a narrow phone's strip, and the sizes a word is written in there.
+private const val PLACE = 114f
+private const val LARGEST = 17f
+private const val SMALLEST = 11f
+
+/** About how wide [word] is, in font sizes: near enough to choose a size by, for any font a phone has. */
+private fun widthOf(word: String): Float {
+    var width = 0f
+    for (c in word) width += when (c) {
+        'm', 'w', 'M', 'W' -> 0.88f
+        'i', 'j', 'l', 'I', '\'', '.', ' ' -> 0.27f
+        'f', 'r', 't' -> 0.38f
+        else -> if (c.isUpperCase()) 0.7f else 0.6f
+    }
+    return width
+}
+
+/** How large [word] is written: smaller where it would run into the next one. */
+private fun sizeOf(word: String): Float = (PLACE / widthOf(word)).coerceIn(SMALLEST, LARGEST)
+
+/**
+ * [word] as its place shows it: of one that is too long at the smallest size too, the middle goes. Words
+ * that begin alike are told apart by their ends.
+ */
+internal fun fitted(word: String): String {
+    var shown = word
+    var cut = word.length / 3
+    while (widthOf(shown) * SMALLEST > PLACE && cut + 4 < word.length) shown = word.take(5) + "\u2026" + word.substring(++cut)
+    return shown
 }
 
 /** What was copied, in the words' place or that of the last of them: a tap writes it. A password is there, but not to be read. */

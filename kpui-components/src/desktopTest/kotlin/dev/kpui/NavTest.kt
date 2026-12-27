@@ -235,6 +235,31 @@ class NavTest {
     }
 
     @Test
+    fun backClosesWhatIsOpenOverTheFirstScreen() {
+        val nav = Nav<Screen>(Screen.Home)
+        val view = object : View() {
+            var searching by state(true)
+            override fun render(): Element = surface(Themes(light = Theme.light(), dark = Theme.dark())) {
+                col()
+                navHost(nav, back = { if (searching) { searching = false; true } else nav.pop() }, takesBack = nav.canPop || searching) {
+                    div { id("home"); h(44.px); onClick { }; text(if (searching) "Search" else "Home") }
+                }
+            }
+        }
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
+        host = window
+        window.renderFrame()
+        // Nothing slides under the finger: there is no screen below.
+        window.window.backStarted(0f, BackEdge.Left)
+        window.window.backProgressed(0.5f, BackEdge.Left)
+        assertEquals(null, nav.gesture)
+        assertTrue(window.window.back())
+        window.renderFrame()
+        assertTrue(window.shows("Home"))
+        assertEquals(false, window.window.back(), "now it is the platform's")
+    }
+
+    @Test
     fun noGestureAtTheFirstScreen() {
         val (window, model) = open()
         window.window.backStarted(0f, BackEdge.Left)

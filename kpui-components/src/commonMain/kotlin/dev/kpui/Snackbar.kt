@@ -13,7 +13,9 @@ package dev.kpui
  * ancestor, 16 pixels from its edges. A screen of [navHost] is such an ancestor and keeps it
  * clear of the system's bars; the [surface] itself is not, since a box placed absolutely in it
  * sits in its padding, under the navigation bar. [style] moves it, for instance clear of a floating
- * button with `right(96.px)`. With [floating] false it is laid out where it is added, for a
+ * button with `right(96.px)`. Over a screen's own bottom bar it needs no number for the bar's
+ * height: a positioned box without a height just before the bar, `div { relative(); snackbar(...) }`,
+ * is an ancestor whose bottom is the bar's top. With [floating] false it is laid out where it is added, for a
  * column of bars at the bottom that the caller places. The colours are the palette's turned round (the text's colour as the
  * background), so it stands out from the screen in light and dark themes alike.
  *

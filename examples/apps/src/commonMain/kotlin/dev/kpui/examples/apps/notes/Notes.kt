@@ -1,10 +1,15 @@
 package dev.kpui.examples.apps.notes
 
+import dev.kpui.Image
+import dev.kpui.ImageRequest
+import dev.kpui.decodeImage
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.NoteText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -47,8 +52,41 @@ interface NoteStore {
     /** Deletes the note [name] from [shelf] for good. */
     fun delete(name: String, shelf: Shelf)
 
+    /**
+     * Keeps a picture for a note, added at [at], and answers what the note names it by:
+     * `pictures/note-<at>.<extension>`, a path from the notes' folder, so that the Markdown shows
+     * it in other programs too. Throws an `IOException` when it cannot be kept.
+     */
+    suspend fun addPicture(bytes: ByteArray, extension: String, at: Long): String
+
+    /** The bytes of the picture [source] that [addPicture] kept, or `null` when it is not there. */
+    suspend fun readPicture(source: String): ByteArray?
+
+    /** The picture [source] to show, where [addPicture] kept it; `null` for any other. */
+    fun picture(source: String): ImageRequest? = if (NoteText.isOwnPicture(source)) StoredPicture(this, source) else null
+
+    /**
+     * Deletes the pictures added before [before] that no note on either shelf names any more:
+     * those of notes deleted for good, and those taken out of a note.
+     */
+    fun sweepPictures(before: Long)
+
     /** Waits until every write so far has reached the disk. */
     fun flush() {}
+}
+
+/** When the picture [name] was added, from its name (`note-1765022400000-1.png`). */
+private fun addedAt(name: String): Long = name.removePrefix("note-").takeWhile { it.isDigit() }.toLongOrNull() ?: Long.MAX_VALUE
+
+/** A picture of [store], decoded whole; hosts that can decode to size show the file instead ([NotesPlatform.image]). */
+private class StoredPicture(private val store: NoteStore, private val source: String) : ImageRequest() {
+    // Its store too: two of them can have a picture of the same name.
+    override val key: Any = store to source
+
+    override suspend fun load(width: Int, height: Int): Image? {
+        val bytes = store.readPicture(source) ?: return null
+        return withContext(Dispatchers.Default) { decodeImage(bytes) }
+    }
 }
 
 /**
@@ -68,7 +106,7 @@ enum class NoteColor(val label: String, val light: Int, val dark: Int) {
 
 /**
  * The notes as files in [folder] (`*.md`, also `*.txt` put there by hand), the trash in its
- * `.trash` folder. A file is written next to its place and then renamed, so a crash never leaves
+ * `.trash` folder, their pictures in `pictures`. A file is written next to its place and then renamed, so a crash never leaves
  * half a note. The files' modification time is the note's [Note.modified].
  */
 class FolderNoteStore(private val folder: File) : NoteStore {
@@ -115,8 +153,54 @@ class FolderNoteStore(private val folder: File) : NoteStore {
         writer.execute { File(dir(shelf), name).delete() }
     }
 
+    override suspend fun addPicture(bytes: ByteArray, extension: String, at: Long): String = withContext(dispatcher) {
+        val dir = File(folder, PICTURES)
+        dir.mkdirs()
+        var file = File(dir, "note-$at.$extension")
+        var n = 1
+        while (file.exists()) file = File(dir, "note-$at-${n++}.$extension")
+        val temp = File(dir, ".${file.name}.tmp")
+        try {
+            temp.writeBytes(bytes)
+            if (!temp.renameTo(file)) throw IOException("${file.name} could not be written")
+        } catch (e: IOException) {
+            temp.delete()
+            throw e
+        }
+        "$PICTURES/${file.name}"
+    }
+
+    override suspend fun readPicture(source: String): ByteArray? = withContext(dispatcher) {
+        if (!NoteText.isOwnPicture(source)) null else File(folder, source).takeIf { it.isFile }?.readBytes()
+    }
+
+    override fun sweepPictures(before: Long) {
+        writer.execute {
+            val old = File(folder, PICTURES).listFiles().orEmpty()
+                .filter { NoteText.isOwnPicture("$PICTURES/${it.name}") && addedAt(it.name) < before }
+            if (old.isEmpty()) return@execute
+            val named = HashSet<String>()
+            try {
+                for (shelf in Shelf.entries) {
+                    val dir = dir(shelf)
+                    if (!dir.exists()) continue
+                    val files = dir.listFiles() ?: return@execute
+                    for (file in files) if (file.isFile) named += NoteText.pictures(file.readText())
+                }
+            } catch (e: IOException) {
+                // A note that cannot be read now may name any of them: they stay.
+                return@execute
+            }
+            for (file in old) if ("$PICTURES/${file.name}" !in named) file.delete()
+        }
+    }
+
     override fun flush() {
         writer.submit {}.get(10, TimeUnit.SECONDS)
+    }
+
+    private companion object {
+        const val PICTURES = "pictures"
     }
 }
 
@@ -126,6 +210,9 @@ class MemoryNoteStore(notes: List<Note> = emptyList(), trash: List<Note> = empty
         Shelf.Notes to notes.associateBy { it.name }.toMutableMap(),
         Shelf.Trash to trash.associateBy { it.name }.toMutableMap(),
     )
+
+    /** The pictures of the notes, by what a note names them. */
+    val pictures = LinkedHashMap<String, ByteArray>()
 
     /** What is on [shelf] now, by name. */
     fun on(shelf: Shelf): Map<String, Note> = shelves.getValue(shelf).toMap()
@@ -143,6 +230,21 @@ class MemoryNoteStore(notes: List<Note> = emptyList(), trash: List<Note> = empty
 
     override fun delete(name: String, shelf: Shelf) {
         shelves.getValue(shelf).remove(name)
+    }
+
+    override suspend fun addPicture(bytes: ByteArray, extension: String, at: Long): String {
+        var source = "pictures/note-$at.$extension"
+        var n = 1
+        while (source in pictures) source = "pictures/note-$at-${n++}.$extension"
+        pictures[source] = bytes
+        return source
+    }
+
+    override suspend fun readPicture(source: String): ByteArray? = pictures[source]
+
+    override fun sweepPictures(before: Long) {
+        val named = shelves.values.flatMap { it.values }.flatMapTo(HashSet()) { NoteText.pictures(it.text) }
+        pictures.keys.filter { it !in named && addedAt(it.substringAfter('/')) < before }.forEach(pictures::remove)
     }
 }
 
