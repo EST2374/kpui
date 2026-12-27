@@ -25,12 +25,38 @@ internal fun bookmarkAt(rope: Rope, line: Int): Bookmark {
  */
 internal fun linesOf(marks: List<Bookmark>, rope: Rope): List<Int> {
     val out = HashSet<Int>()
+    val last = rope.lineCount - 1
+    var places: Map<String, List<Int>>? = null
     for (mark in marks) {
-        val line = mark.line.coerceIn(0, rope.lineCount - 1)
+        val line = mark.line.coerceIn(0, last)
         // An empty line is no sign: the next empty one is as good as any.
-        out += if (mark.text.isEmpty()) line else nearest(line, 0, rope.lineCount - 1) { bookmarkAt(rope, it).text == mark.text } ?: line
+        if (mark.text.isEmpty() || bookmarkAt(rope, line).text == mark.text) {
+            out += line
+            continue
+        }
+        // The text is read once for all marks that are not where they were, not once for each:
+        // forty marks of a file that was written anew, forty thousand lines long, held the
+        // editor up for five seconds when it opened.
+        val lines = (places ?: placesOf(marks, rope).also { places = it })[mark.text].orEmpty()
+        out += if (lines.isEmpty()) line else closest(lines, line)
     }
     return out.sorted()
+}
+
+// For what each of [marks] says, the lines of [rope] that say it, from the first on.
+private fun placesOf(marks: List<Bookmark>, rope: Rope): Map<String, List<Int>> {
+    val out = HashMap<String, ArrayList<Int>>()
+    for (mark in marks) if (mark.text.isNotEmpty()) out[mark.text] = ArrayList()
+    for (line in 0 until rope.lineCount) out[bookmarkAt(rope, line).text]?.add(line)
+    return out
+}
+
+// The one of the sorted [lines] closest to [line], which is none of them; the one above where two are as close.
+private fun closest(lines: List<Int>, line: Int): Int {
+    val next = -(lines.binarySearch(line) + 1)
+    val above = lines.getOrNull(next - 1) ?: return lines[next]
+    val below = lines.getOrNull(next) ?: return above
+    return if (line - above <= below - line) above else below
 }
 
 /**
