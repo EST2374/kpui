@@ -2192,3 +2192,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     element state below it, as `navHost` does for its covered screens. *Would help:* a handle
     that keeps where its list was while the list is away, or a way to say "keep this subtree's
     state" without knowing about the hidden box.
+263. **A box with a width in pixels does not follow the phone's text size (weather).** With
+    Android's font size at "large" the day's name in a column 52 wide broke in two, "To" over
+    "day", and at the largest the hours, 60 wide each, ran into each other; nothing in a test or
+    a picture shows it, since both run at the normal size. Workaround: the view reads
+    `SystemAppearance.fontScale` itself and multiplies its column widths.
+    *Would help:* a length that follows the text's scale (`52.sp` beside `52.px`), and one
+    picture of each app with large text among the screenshots, so that somebody looks at it.
