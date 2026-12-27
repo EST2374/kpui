@@ -114,38 +114,57 @@ class BackupTest {
         makeCanvas("backup-test")
         val host = BrowserWindow.open("backup-test", loadFonts("/kpui-page/"), renderer = BrowserRenderer.Cpu) { BackupView(model) }
         val window = host.window
-        suspend fun files(): List<String> {
+        // A busy machine takes longer over a frame and over the page's store, so this waits for the thing itself,
+        // ten seconds at most, and not for a time that is usually enough.
+        suspend fun until(what: suspend () -> Boolean): Boolean {
+            repeat(100) {
+                if (what()) return true
+                pause(100).await<JsAny?>()
+            }
+            return what()
+        }
+        suspend fun paths() = Backup.ofPage(0).files.map { it.path }
+        suspend fun files(expected: List<String>): List<String> {
             pause(300).await<JsAny?>()
-            return Backup.ofPage(0).files.map { it.path }
+            until { paths() == expected }
+            return paths()
+        }
+        suspend fun count(expected: Int): Int {
+            pause(300).await<JsAny?>()
+            until { paths().size == expected }
+            return paths().size
+        }
+        suspend fun press(button: String) {
+            assertTrue(until { window.shows("Replace what is here?") })
+            // Until it has come in.
+            pause(600).await<JsAny?>()
+            window.clickText(button)
         }
         suspend fun pickAndPress(button: String) {
             model.read(picked(Backup(5L, listOf(Backup.Kept("notes/b.md", ByteArray(3), 5L), Backup.Kept("notes/c.md", ByteArray(3), 5L)), emptyMap()).zip()))
-            pause(600).await<JsAny?>()
-            assertTrue(window.shows("Replace what is here?"))
-            window.clickText(button)
+            press(button)
         }
         try {
             pickAndPress("Cancel")
-            assertEquals(listOf("notes/a.md"), files())
+            assertEquals(listOf("notes/a.md"), files(listOf("notes/a.md")))
             pickAndPress("Replace")
-            assertEquals(listOf("notes/b.md", "notes/c.md"), files())
-            assertTrue(window.shows("2 notes"))
+            assertEquals(listOf("notes/b.md", "notes/c.md"), files(listOf("notes/b.md", "notes/c.md")))
+            assertTrue(until { window.shows("2 notes") })
             window.clickText("Undo")
-            assertEquals(listOf("notes/a.md"), files())
-            assertTrue(!window.shows("Undo"))
+            assertEquals(listOf("notes/a.md"), files(listOf("notes/a.md")))
+            assertTrue(until { !window.shows("Undo") })
 
             // Not once something else was written since.
             pickAndPress("Replace")
-            assertEquals(2, files().size)
+            assertEquals(2, count(2))
             otherPageWrites("kpui-isle-files", File(home, "notes/d.md").path, "later")
-            assertEquals(3, files().size)
-            assertTrue(!window.shows("Undo"))
+            assertEquals(3, count(3))
+            assertTrue(until { !window.shows("Undo") })
 
             // Dropped onto the page it asks as well.
             window.dropFiles("page", files = listOf(picked(Backup(5L, listOf(Backup.Kept("notes/e.md", ByteArray(3), 5L)), emptyMap()).zip())))
-            pause(600).await<JsAny?>()
-            window.clickText("Replace")
-            assertEquals(listOf("notes/e.md"), files())
+            press("Replace")
+            assertEquals(listOf("notes/e.md"), files(listOf("notes/e.md")))
         } finally {
             host.close()
             removeCanvas("backup-test")
