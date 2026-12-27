@@ -94,6 +94,26 @@ class ViewerTest {
         assertEquals(Backdrop.Squares, model.backdrop)
     }
 
+    /** A phone on its side: the player beside the stage, which would have no height above it. */
+    @Test
+    fun aLowWindowHasThePlayerBesideTheStage() {
+        val model = model("planet.glb", "sunset.json")
+        for (width in listOf(780, 568)) {
+            host?.dispose()
+            val window = window(model, width, 300)
+            window.play(300)
+            File(scratch, "low-$width.png").writeBytes(window.renderPng(maxFrames = 1))
+            val stage = window.boundsOf("stage")
+            val player = window.boundsOf("player")
+            assertTrue(stage.height > 200f && stage.width > 200f, "$stage")
+            assertTrue(player.x >= stage.right && player.right <= width && player.bottom <= 300f, "$player")
+            assertTrue(window.shows("Open files"))
+            window.clickText("sunset.json")
+            assertEquals("sunset.json", model.selected?.name)
+            model.select(model.samples.first())
+        }
+    }
+
     @Test
     fun aWindowWithoutRoomForItIsNoError() {
         val model = model("heart.json", "planet.glb", "dots.gif")

@@ -16,7 +16,7 @@ fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, 
 
 /**
  * The animation viewer's page: the list of files and samples at the side (on a narrow window
- * above), the stage with what is shown, and below it the player: play and stop, the time, the
+ * above), the stage with what is shown, and below it (in a low window beside it) the player: play and stop, the time, the
  * speed, a model's animations and what is behind it. A drag turns a model or moves a picture,
  * the wheel and two fingers zoom, a double click looks at it as in the beginning; space plays
  * and stops, the arrows up and down go through the list. Files dropped anywhere on it are opened,
@@ -28,7 +28,9 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
     private var filesOver by state(false)
 
     override fun render(): Element = surface(themes) {
-        val narrow = windowSize().width < NARROW
+        val size = windowSize()
+        val low = size.height < LOW && size.width >= LOW_WIDTH
+        val narrow = low || size.width < NARROW
         relative(); bg(theme.palette.window)
         focusable(); autoFocus()
         onFileDrop { event ->
@@ -48,10 +50,13 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         }
         if (narrow) {
             col()
-            header(narrow = true)
-            div {
-                id("strip"); row(); gap(8.px); px(12.px); pb(10.px); flexNone(); overflowXScroll()
-                for (item in model.opened + model.samples) chip(item.name, selected = item === model.selected) { flexNone(); onClick { model.select(item) } }
+            if (low) div {
+                row(); itemsCenter(); gap(8.px); pl(12.px); py(10.px); flexNone()
+                openButton { flexNone() }
+                strip().flex1().minW(0.px)
+            } else {
+                header(narrow = true)
+                strip().px(12.px).pb(10.px)
             }
         } else {
             row()
@@ -66,17 +71,29 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
             }
         }
         div {
-            col(); flex1(); minW(0.px); minH(0.px); gap(12.px); px(12.px); pb(12.px)
+            if (low) row() else col()
+            flex1(); minW(0.px); minH(0.px); gap(12.px); px(12.px); pb(12.px)
             if (!narrow) pt(12.px)
             div {
-                relative(); col(); flex1(); minH(0.px)
+                relative(); col(); flex1(); minW(0.px); minH(0.px)
                 child(stage)
                 caption()
                 model.failure?.let { failed(it) }
                 dropHint()
             }
-            player(narrow)
+            player().apply { if (low) w(PLAYER.px).hFull().overflowYScroll() }
         }
+    }
+
+    /** The files and samples in one row that scrolls. */
+    private fun Div.strip() = div {
+        id("strip"); row(); gap(8.px); flexNone(); overflowXScroll()
+        for (item in model.opened + model.samples) chip(item.name, selected = item === model.selected) { flexNone(); onClick { model.select(item) } }
+    }
+
+    private fun Div.openButton(more: Div.() -> Unit) = button("Open files", ButtonVariant.Primary) {
+        id("open"); onClick { model.pick(it.window) }
+        more()
     }
 
     /** Where an arrow key goes from here: a twentieth of the whole, or a tenth of a second where that is more. */
@@ -94,11 +111,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
             text("Animation viewer") { size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
             if (!narrow) caption("glTF, Lottie, GIF, WebP, APNG")
         }
-        button("Open files", ButtonVariant.Primary) {
-            id("open")
-            if (!narrow) wFull().justifyCenter()
-            onClick { model.pick(it.window) }
-        }
+        openButton { if (!narrow) wFull().justifyCenter() }
         if (!narrow) caption("or drop them onto the window")
     }
 
@@ -155,7 +168,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         }
     }
 
-    private fun Div.player(narrow: Boolean) = div {
+    private fun Div.player() = div {
         val palette = theme.palette
         id("player"); col(); gap(12.px); flexNone(); p(14.px); drop(palette.surface, 14f); border(1.px, palette.border)
         val moves = model.duration > 0f
@@ -226,6 +239,11 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         /** Below this width the list of files lies above the stage. */
         const val NARROW = 760f
         const val SIDE = 260f
+
+        /** Below this height, on a phone on its side, the player stands beside the stage, if the window is wide enough for both. */
+        const val LOW = 480f
+        const val LOW_WIDTH = 560f
+        const val PLAYER = 320f
     }
 }
 

@@ -66,6 +66,28 @@ class CameraTest {
         assertEquals("review sample:photo/1", camera.calls.last())
     }
 
+    /** On a window as low as a phone's on its side, the picture keeps its height and nothing leaves the window. */
+    @Test
+    fun aLowWindowHasTheControlsBesideThePicture() {
+        for ((width, height) in listOf(780 to 300, 640 to 280, 568 to 260)) {
+            host?.dispose()
+            val model = CameraModel(SampleCamera(), SettingsStore.inMemory())
+            val window = HeadlessWindow(width, height, clock = VirtualClock()) { CameraView(model) }
+            host = window
+            model.resume()
+            window.renderFrame()
+            val picture = window.boundsOf("preview")
+            assertTrue(picture.height >= height * 0.8f && picture.width > picture.height, "$picture")
+            for (id in listOf("flash", "grid", "sound", "last-photo", "shutter", "switch-camera", "mode-photo", "mode-video")) {
+                val it = window.boundsOf(id)
+                assertTrue(it.x >= 0f && it.y >= 0f && it.right <= width && it.bottom <= height, "$id at $it in $width x $height")
+                assertTrue(it.right <= picture.x || it.x >= picture.right, "$id at $it lies over the picture at $picture")
+            }
+            window.click("mode-video")
+            assertEquals(CaptureMode.Video, model.mode)
+        }
+    }
+
     @Test
     fun theShutterSoundCanBeTurnedOffAndStaysOff() {
         val settings = SettingsStore.inMemory()
