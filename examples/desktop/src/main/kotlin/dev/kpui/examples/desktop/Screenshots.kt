@@ -1366,6 +1366,35 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // More than one notification, and one at a time that no list has.
+    calendar("calendar-notifications", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); notifyBefore(180); notifyBefore(1440, 1) }
+    }
+    calendar("calendar-notification-custom-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-notify"); it.advance(400); it.clickText("Custom…"); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); notifyBefore(180) }
+    }
+    calendar("calendar-notification-custom-days", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-notify"); it.advance(400); it.clickText("Custom…"); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); setAllDay(true); notifyBefore(900) }
+    }
+    // An event's own colour, chosen, and what the calendar looks like with some.
+    for (mode in ThemeMode.entries) calendar("calendar-event-color" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-color"); it.advance(400); it.window.scroll(195f, 600f, 0f, 300f); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); setColor(if (mode == ThemeMode.Dark) null else 0xDC143C) }
+    }
+    // The way to another month under the month's name, and to a day in the week.
+    calendar("calendar-go-to-month", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = { it.click("go-to"); it.advance(400) })
+    calendar("calendar-go-to-day-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week, hand = { it.click("go-to"); it.advance(400) })
+    // The month on the whole page of a phone.
+    for (mode in ThemeMode.entries) calendar("calendar-month-large" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.showLargeMonth(true) }
     // A title that says when it is, and what is taken over from it.
     for (mode in ThemeMode.entries) calendar("calendar-quick" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
         model.newEvent()

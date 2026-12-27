@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.calendar.CalendarReminders
 import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.CalendarSync
 import dev.kpui.examples.apps.calendar.JoinedCalendars
+import dev.kpui.examples.apps.calendar.RemindLater
 import dev.kpui.examples.apps.calendar.StoredBirthdays
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
@@ -88,14 +89,27 @@ internal class DesktopCalendars(val folder: File, val backend: Backend) {
  * ([remindOfEvents]). Without systemd, or run from the build, the open calendar reminds itself.
  *
  * When it last did is in a file in the calendars' folder, which the open calendar and the one the
- * timer started take turns with, so that nothing comes twice.
+ * timer started take turns with, so that nothing comes twice. What the user put off ([later]) is in
+ * a file beside it.
  */
 internal class DesktopReminders(private val calendars: DesktopCalendars, private val settings: SettingsStore) {
     private val timer = SystemdTimer.of(calendars.folder)
     private val turn = Mutex()
+    private val laterFile = File(calendars.folder, LATER)
+    private val putOff = ArrayList<Pair<String, Int>>()
+    private var planAgain: (() -> Unit)? = null
 
     /** Whether it reminds while the calendar is closed. */
     val closed: Boolean get() = timer != null
+
+    /**
+     * The button of a notification asked for the event [link] once more in [minutes] ([RemindLater]).
+     * It is kept with the next [round], which the open calendar runs at once.
+     */
+    fun later(link: String, minutes: Int) {
+        putOff += link to minutes
+        planAgain?.invoke()
+    }
 
     /** Reminds from now on, and plans anew after every change, until the subscription is cancelled. */
     fun start(): Subscription {
@@ -121,8 +135,10 @@ internal class DesktopReminders(private val calendars: DesktopCalendars, private
             settings.observe(CalendarModel.NOTIFIES) { plan(0L) },
             settings.observe(CalendarModel.SWITCHED) { plan(0L) },
         )
+        planAgain = { plan(0L) }
         plan(0L)
         return Subscription {
+            planAgain = null
             watched.forEach(Subscription::cancel)
             scope.cancel()
         }
@@ -134,6 +150,8 @@ internal class DesktopReminders(private val calendars: DesktopCalendars, private
             withContext(Dispatchers.IO) {
                 // Switched on again, it starts anew.
                 File(calendars.folder, REMINDED).delete()
+                laterFile.delete()
+                putOff.clear()
                 timer?.remove()
             }
             return@withLock null
@@ -143,7 +161,16 @@ internal class DesktopReminders(private val calendars: DesktopCalendars, private
                 withContext(Dispatchers.IO) { file.channel.lock() }
                 val last = file.readLine()?.trim()?.toLongOrNull()
                 val now = now()
-                val round = CalendarReminders.round(calendars.all, last, now, CalendarReminders.hidden(settings))
+                // Under the same lock: the program a button started and the open calendar both write it.
+                val later = RemindLater(
+                    { if (laterFile.isFile) laterFile.readLines() else emptyList() },
+                    { if (it.isEmpty()) laterFile.delete() else laterFile.writeText(it.joinToString("\n", postfix = "\n")) },
+                )
+                for ((link, minutes) in putOff) later.add(link, now + minutes)
+                putOff.clear()
+                // Taken out of the file, one is shown or lost: so only when something is there to show it.
+                val shows = later.next?.let { it <= now } != true || withContext(Dispatchers.IO) { DesktopNotifications.ready() }
+                val round = CalendarReminders.round(calendars.all, last, now, CalendarReminders.hidden(settings), later.takeIf { shows })
                 // What is further off than a round looks is met by a look once a day.
                 val far = round.next == null && (calendars.birthdays?.on == true || calendars.holidays.on || calendars.all.events(WallTime.day(now), WallTime.day(now) + 400).isNotEmpty())
                 withContext(Dispatchers.IO) {
@@ -171,6 +198,7 @@ internal class DesktopReminders(private val calendars: DesktopCalendars, private
 
     private companion object {
         const val REMINDED = ".reminded"
+        const val LATER = ".later"
     }
 }
 
@@ -218,6 +246,23 @@ internal fun tickOff(folder: File, backend: Backend, link: String) = runBlocking
     if (backend.signedIn && withContext(Dispatchers.IO) { keyringOpen() }) withTimeoutOrNull(FETCH_TIMEOUT) { sync.sync.syncNow() }
 }
 
+/**
+ * What the other button of a notification starts (`--app=calendar --folder=... --later=<minutes>:<link>`)
+ * while the calendar is closed: keeps that the event is to be shown again, and sets the timer for it.
+ */
+internal fun remindLater(folder: File, backend: Backend, asked: String) = runBlocking {
+    Kpui.uiDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    val (link, minutes) = laterAsked(asked) ?: return@runBlocking
+    if (!folder.isDirectory) return@runBlocking
+    DesktopReminders(DesktopCalendars(folder, backend), Kpui.settings(OWN_CALENDAR_SETTINGS)).apply { later(link, minutes) }.round()
+}
+
+/** The event's link and the minutes in what `--later=` says, or `null`. */
+internal fun laterAsked(asked: String): Pair<String, Int>? {
+    val minutes = RemindLater.asked(RemindLater.ACTION + asked.substringBefore(':')) ?: return null
+    return asked.substringAfter(':', "").takeIf { it.isNotEmpty() }?.let { it to minutes }
+}
+
 /** The settings of the calendar on a folder of the user's; the made-up one has its own. */
 internal const val OWN_CALENDAR_SETTINGS = "calendar-own"
 
@@ -252,7 +297,10 @@ internal object DesktopNotifications {
         "--method", "org.freedesktop.DBus.$method", *arguments,
     )
 
-    /** Shows the one for [event] on the day [today]; a click on it opens the calendar of [folder] there, and a task's button ticks it off. */
+    /**
+     * Shows the one for [event] on the day [today]; a click on it opens the calendar of [folder] there, a
+     * task's button ticks it off, and the other one shows it again later.
+     */
     fun show(event: CalendarEvent, today: Long, folder: File) {
         val note = CalendarNotes.of(event, today, SystemClockTime.is24Hour)
         val program = InstalledProgram.here
@@ -288,6 +336,7 @@ internal object DesktopNotifications {
             "case \"\$answer\" in\n" +
             "default) exec \"\$open\" --app=calendar \"\$folder\" \"--event=\$event\" ;;\n" +
             "${CalendarNotes.DONE}) exec \"\$open\" --app=calendar \"\$folder\" \"--done=\$event\" ;;\n" +
+            "${RemindLater.ACTION}*) exec \"\$open\" --app=calendar \"\$folder\" \"--later=\${answer#${RemindLater.ACTION}}:\$event\" ;;\n" +
             "esac"
 }
 

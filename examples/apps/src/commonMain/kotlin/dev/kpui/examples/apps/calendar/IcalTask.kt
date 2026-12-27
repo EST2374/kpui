@@ -90,7 +90,7 @@ internal class IcalTask private constructor(private val root: IcalComponent, pri
         val at = current?.let(::dueAt) ?: 0L
         val allDay = due?.allDay ?: true
         return CalendarEvent(
-            id, calendar, task.text(TITLE), at, if (allDay) at + WallTime.DAY else at, allDay, task.text(PLACE),
+            id, calendar, task.text(TITLE), at, if (allDay) at + WallTime.DAY else at, allDay, task.text(PLACE), EventColors.read(task.line(COLOR)?.value),
             repeats = repeats && state.done == null, task = state,
         )
     }
@@ -119,7 +119,7 @@ internal class IcalTask private constructor(private val root: IcalComponent, pri
         val was = draft("", "") ?: return null
         val dated = draft.task?.dated != false
         // Without a day there is nothing to remind of, and nothing that could come again.
-        val asked = if (dated) draft else was.copy(title = draft.title, location = draft.location, notes = draft.notes)
+        val asked = if (dated) draft else was.copy(title = draft.title, location = draft.location, notes = draft.notes, color = draft.color)
         val changed = seen.save(asked.copy(task = null), null, EditScope.All, now, "")?.text?.let { ICalendar.parse(it) } ?: return null
         val event = changed.children.firstOrNull { it.name == "VEVENT" } ?: return null
         var out = task
@@ -206,7 +206,8 @@ internal class IcalTask private constructor(private val root: IcalComponent, pri
         private val OWN = setOf(START, DUE, LENGTH, STATUS, COMPLETED, PERCENT)
 
         // What the editor changes in a task as in an event.
-        private val SAME = listOf(TITLE, PLACE, "DESCRIPTION", RULE, DATES, EXCEPT, "DTSTAMP", "LAST-MODIFIED", "CREATED", "SEQUENCE")
+        private const val COLOR = "COLOR"
+        private val SAME = listOf(TITLE, PLACE, "DESCRIPTION", COLOR, RULE, DATES, EXCEPT, "DTSTAMP", "LAST-MODIFIED", "CREATED", "SEQUENCE")
 
         /** The task in the object [root], or `null` when it holds an event, or nothing this app knows. */
         fun of(root: IcalComponent?, device: TimeZone): IcalTask? {

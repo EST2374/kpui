@@ -752,10 +752,11 @@ class TimeWheelsSample : View() {
 class DatePickerSample : View() {
     private var day by state(CalendarDate(2026, 12, 20))
     private var shown by state(day)
+    private var part by state(DatePart.Days)
 
     override fun render() = surface {
         col(); gap(3); p(4)
-        datePicker(day, shown, onMonthChange = { shown = it }) { day = it }
+        datePicker(day, shown, onMonthChange = { shown = it }, part = part, onPartChange = { part = it }) { day = it }
         caption("Booked for ${DateNames.English.spoken(day)}")
     }
 }

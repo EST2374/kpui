@@ -56,7 +56,7 @@ internal fun Div.eventPage(view: CalendarView) {
         }
     }
     if (event == null) return
-    val shown = CalendarEvent(event.id.orEmpty(), event.calendar, event.title, event.start, event.end, event.allDay, event.location, task = event.task)
+    val shown = CalendarEvent(event.id.orEmpty(), event.calendar, event.title, event.start, event.end, event.allDay, event.location, event.color, task = event.task)
     div {
         id("event"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pb(24.px); gap(4.px)
         div {
@@ -96,7 +96,7 @@ internal fun Div.eventPage(view: CalendarView) {
             col(); pt(12.px)
             group {
                 val ring = model.openedRing
-                chooser(view, "ring", "Alarm", CalendarWords.choices(ring, event.allDay), ring, { CalendarWords.lead(it, event.allDay, model.is24Hour) }) { model.ringOpened(it) }
+                leadChooser(view, "ring", "Alarm", CalendarWords.choices(ring, event.allDay), ring, event.allDay) { model.ringOpened(it) }
                 text(if (event.repeats) "The clock app rings each time, until you stop it." else "The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
             }
         }
@@ -173,19 +173,19 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
         if (editor.dated) group { repeatRows(view, editor) }
 
         if (editor.dated) group {
-            chooser(view, "notify", "Notification", editor.leads, draft.notify.firstOrNull(), { CalendarWords.lead(it, draft.allDay, model.is24Hour) }) { editor.notifyBefore(it) }
-            if (draft.notify.size > 1) text(
-                "And " + draft.notify.drop(1).joinToString(", ") { CalendarWords.lead(it, draft.allDay, model.is24Hour).replaceFirstChar(Char::lowercase) },
-            ) { size(13.px); color(palette.textMuted); pb(8.px) }
+            notificationRows(view, editor)
             if (model.platform.canRing) {
-                chooser(view, "ring", "Alarm", editor.ringLeads, editor.ring, { CalendarWords.lead(it, draft.allDay, model.is24Hour) }) { editor.ring = it }
+                leadChooser(view, "ring", "Alarm", editor.ringLeads, editor.ring, draft.allDay) { editor.ring = it }
                 if (editor.ring != null) text("The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
             }
         }
 
         val calendars = if (editor.kind == EventKind.Task) model.taskCalendars else model.writable
-        if (editor.isNew && calendars.size > 1) group {
-            chooser(view, "calendar", "Calendar", calendars, calendars.firstOrNull { it.id == draft.calendar }, { it?.name.orEmpty() }) { it?.let { editor.setCalendar(it.id) } }
+        group {
+            if (editor.isNew && calendars.size > 1) {
+                chooser(view, "calendar", "Calendar", calendars, calendars.firstOrNull { it.id == draft.calendar }, { it?.name.orEmpty() }) { it?.let { editor.setCalendar(it.id) } }
+            }
+            colorRows(model, editor)
         }
         textField(draft.location, placeholder = "Place", style = { id("edit-place"); h(48.px) }) { editor.setLocation(it) }
         textArea(draft.notes, placeholder = "Notes", minLines = 3, style = { id("edit-notes") }) { editor.setNotes(it) }
@@ -254,6 +254,7 @@ private fun ParentElement.dayPicker(model: CalendarModel, editor: EventEditorMod
     datePicker(
         CalendarDate.ofEpochDay(day), editor.month, onMonthChange = { editor.month = it; model.reach(it) },
         today = CalendarDate.ofEpochDay(model.today), firstDayOfWeek = model.firstDayOfWeek,
+        part = editor.part, onPartChange = { editor.part = it },
         // What else is on that day already, as the month's page shows it.
         below = { date -> h(10.px); pt(3.px); dots(model, model.on(date.epochDay)) },
         style = { bg(Color.Transparent); border(0.px, Color.Transparent) },
@@ -284,6 +285,49 @@ internal fun <T> ParentElement.chooser(view: CalendarView, key: String, words: S
         view.openSelect = null
         onChange(options[it])
     }
+}
+
+// The event's own colour, or its calendar's, and under them those there are to choose from.
+private fun Div.colorRows(model: CalendarModel, editor: EventEditorModel) {
+    val own = editor.draft.color
+    val calendars = model.calendar(editor.draft.calendar)?.color ?: model.colorOf(CalendarEvent("", "", "", 0L, 0L))
+    val open = editor.picking == Picking.Color
+    div {
+        id("edit-color"); row(); itemsCenter(); minH(52.px); gap(10.px); cursorPointer(); role(Role.Button)
+        onClick { editor.pick(Picking.Color) }
+        text("Colour") { flex1(); minW(0.px); size(16.px) }
+        div { size(16.px); roundedFull(); flexNone(); bg(eventColor(own ?: calendars)) }
+        text(if (own == null) "The calendar's" else EventColors.words(own)) { size(16.px); color(theme.palette.accent); flexNone() }
+    }
+    if (!open) return
+    div {
+        id("edit-colors"); row(); wrap(); gap(8.px); pb(12.px)
+        // Its calendar's in words, since that may look the same as one of the others.
+        div {
+            wFull(); row()
+            div {
+                id("color-calendar"); h(44.px); row(); itemsCenter(); gap(10.px); pl(7.px); pr(18.px); roundedFull(); cursorPointer()
+                role(Role.RadioButton); checked(own == null)
+                if (own == null) border(2.px, theme.palette.text)
+                onClick { editor.setColor(null) }
+                div { size(30.px); roundedFull(); flexNone(); bg(eventColor(calendars)) }
+                text("The calendar's") { size(16.px) }
+            }
+        }
+        // One that another program gave it stays to be chosen.
+        val other = own?.takeIf { rgb -> EventColors.choices.none { it.rgb == rgb } }?.let { EventColor("${EventColors.words(it)}, as it is now", it) }
+        for (color in EventColors.choices + listOfNotNull(other)) {
+            colorDot("color-${color.rgb.toString(16)}", color.words, color.rgb, own == color.rgb) { editor.setColor(color.rgb) }
+        }
+    }
+}
+
+private fun ParentElement.colorDot(key: String, words: String, color: Int, chosen: Boolean, onChoose: () -> Unit) = div {
+    id(key); size(44.px); row(); center(); roundedFull(); cursorPointer()
+    role(Role.RadioButton); checked(chosen); label(words)
+    if (chosen) border(2.px, theme.palette.text)
+    onClick { onChoose() }
+    div { size(30.px); roundedFull(); bg(eventColor(color)) }
 }
 
 private fun Div.repeatRows(view: CalendarView, editor: EventEditorModel) {
@@ -336,7 +380,7 @@ private fun Div.repeatRows(view: CalendarView, editor: EventEditorModel) {
     repeat.count?.let { count -> stepper("edit-times", "Times", count.toString(), count) { editor.repeatTimes(it) } }
 }
 
-private fun ParentElement.stepper(key: String, words: String, shown: String, count: Int, onChange: (Int) -> Unit) = div {
+internal fun ParentElement.stepper(key: String, words: String, shown: String, count: Int, onChange: (Int) -> Unit) = div {
     row(); itemsCenter(); minH(48.px)
     text(words) { flex1(); size(16.px) }
     iconButton("$key-less", CalendarIcons.Minus, "Less") { onChange(count - 1) }
@@ -400,13 +444,8 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
         div {
             row(); wrap(); gap(8.px)
             // Its own colour stays to be chosen when another program gave it one that is not among these.
-            for (color in (CalendarNaming.COLORS + (naming.calendar?.color ?: naming.color)).distinct()) div {
-                val chosen = color == naming.color
-                id("color-${color.toString(16)}"); size(40.px); row(); center(); roundedFull(); cursorPointer()
-                role(Role.RadioButton); checked(chosen); label("Colour ${CalendarNaming.COLORS.indexOf(color) + 1}")
-                if (chosen) border(2.px, palette.text)
-                onClick { naming.color = color }
-                div { size(28.px); roundedFull(); bg(eventColor(color)) }
+            for (color in (CalendarNaming.COLORS + (naming.calendar?.color ?: naming.color)).distinct()) {
+                colorDot("color-${color.toString(16)}", "Colour ${CalendarNaming.COLORS.indexOf(color) + 1}", color, color == naming.color) { naming.color = color }
             }
         }
         val from = naming.calendar?.from

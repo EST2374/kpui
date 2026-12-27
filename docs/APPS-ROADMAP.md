@@ -3249,6 +3249,26 @@ that "remind me on that day to do this" rings.
   were compared with the Python package `holidays` for 2024 to 2040. Each place is a calendar with a name, a colour and
   a reminder to set. Not in it are the countries whose holidays go by the moon, and the days off that
   a government moves by decree (Hungary, Latvia, Greece's first of May): a calendar from the web has those.
+- [x] **The month on a phone's whole page** (`MonthDrag`): pulled down, or with a tap on the bar below it, the
+  month fills the page and its days name their events instead of having dots; pulled up, or with a tap on a
+  day, it stands over that day's list again. It follows the finger, and which of the two it was is kept. There and beside the
+  day on a wide window an event that lasts for days is one bar across them (`CalendarGrid.week`), and a
+  day with more than fits says how many are missing. A phone on its side has dots.
+- [x] **To any day**: the month's name in the header opens the months of the year and the years on the
+  month's page, a month's days on the week's and the day's; the date pickers in the editor lead there too.
+- [x] **Several notifications**: up to five for an event, a line each in the editor, and "Custom…" for a
+  time no list has, for notifications and for the alarm (`CustomLead`): a number of minutes, hours, days or
+  weeks, up to four weeks before; for a whole day the days before and the time on that day. An event that becomes a
+  whole day keeps them, the day before stays the day before.
+- [x] **A colour of its own** (`EventColors`): an event or task shows in its calendar's colour or in one of ten
+  others, chosen in the editor; for one time of a series too. Files name it as other programs do (`COLOR` of
+  RFC 7986), so it syncs with them; on a phone it is the event's colour in the phone's calendars, for an
+  account with colours of its own, like Google's, the closest of these.
+- [x] **Once more, later** (`RemindLater`): a notification has a button that shows it again, in ten minutes
+  for an event with a time, in an hour for a task or a whole day; pressed again, it puts it off again. On a
+  phone that holds for the events of the phone's calendars too, of which Android reminds only once, and after a
+  restart; on a computer the timer is set for it. An event that was moved, deleted or ticked off meanwhile
+  stays quiet.
 - [x] **Written in one line** (`QuickEntry`): a title that says when it is, "Dentist Friday 15:30 for 45 min" or
   "Training jeden Montag 18 Uhr", shows the day, the hours, the repeat and the place it means below the
   field, and a tap or Enter takes them out of the title and sets them. German and English, with the same reading of

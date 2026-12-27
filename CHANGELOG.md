@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a `datePicker` that keeps `part` and `onPartChange` in state goes to a day far
+  away in a few taps: its head is a button to the year's months, and to twelve years at a time.
+  Style rules `datepicker.title`, `datepicker.month` and `datepicker.year`.
 - `kpui-core`: `renderWidget(context, size, open, tap) { dark -> view }` (`dev.kpui.android`) makes the
   `RemoteViews` of an Android home-screen widget from a kpui view: its picture for the light and the
   dark theme, a tap on every element with an `id` and an `onClick`, and what a screen reader says.
@@ -271,6 +274,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   turns, with the one in the middle chosen. A flick lets it spin on, a tap takes the item under it.
 - `kpui-components`: `timeWheels(hour, minute) { h, m -> }`, a time of day on two such wheels, beside
   the dial of `timePicker`. Style rules `timewheels`, `timewheels.band` and `timewheels.wheel`.
+- `kpui-core`: two fingers moving sideways on a touchpad, a wheel that tilts and Shift with the
+  wheel turn the pages of a `pager`, one page for each gesture. So far only a drag did.
 - `kpui-core`: a slow swipe between the pages of a `pager` no longer clicks what it began on. The
   page follows the finger, so the button that was pressed was still under it when it lifted.
 - `kpui-core`: swipes between pages that got lost. Where a finger lifts counts as the end of its
@@ -285,6 +290,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core` on Linux with the JVM: two fingers moving sideways on a touchpad, or a wheel that
+  tilts, scroll sideways. AWT passes them on as buttons, and the one to the left was taken for the
+  mouse's back button; that one works now.
 - `kpui-core`: `TextInput.literal()` for a field whose text is meant to the letter (a command, an
   address, a user name): a phone's keyboard neither corrects nor capitalises it. Input methods
   read it as the new `TextKind.Literal`; a `when` over `TextKind` needs a branch for it.
