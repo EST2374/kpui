@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `opacity(...)` and `rotate(...)` work on a `text`, an `img`, an `icon` and a
+  `canvas`. They compiled there and did nothing: only a `div` faded and turned. Each paints
+  into a layer now, as a `div` does, turned around the middle of its box; text or an icon that
+  is only meant fainter is cheaper with a colour that has the alpha.
 - `kpui-core`: a glTF model brings its cameras and lights (roadmap K17). `Model3D.cameras` has the
   cameras of the file, `ModelPose.camera(camera)` what one sees, also while an animation moves
   it; `ModelPose.lighting(base)` lights a scene with the file's suns and lamps

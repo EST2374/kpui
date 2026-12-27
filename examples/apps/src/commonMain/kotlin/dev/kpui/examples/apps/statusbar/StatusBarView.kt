@@ -465,7 +465,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                 text(model.detail(tile)) { size(12.px); color(if (on) ink else palette.textMuted); ellipsis() }
             }
             // It leaves for the system's page, and says so before it does.
-            if (model.leaves(tile)) icon(SettingsIcons.Chevron) { size(14.px); stroke(2f); color(ink); opacity(0.7f); flexNone() }
+            if (model.leaves(tile)) icon(SettingsIcons.Chevron) { size(14.px); stroke(2f); color(ink.withAlpha(0.7f)); flexNone() }
         }
 
         private fun ParentElement.notifications() {

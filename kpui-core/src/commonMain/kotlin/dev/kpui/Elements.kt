@@ -516,6 +516,7 @@ class Text(content: String) : Element(), Styled {
         val y = origin.y + node.y + style.translateY
         val textX = cx.transformedPointX(x) + scale * left
         val textY = cx.transformedPointY(y) + scale * top
+        val look = beginLook(style, origin, cx)
         if (markCount == 0) {
             cx.scene.text(layout, textX, textY)
         } else {
@@ -542,6 +543,7 @@ class Text(content: String) : Element(), Styled {
         if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
         val links = links
         if (links != null) paintLinks(links, layout, x + left, y + top, cx)
+        endLook(look, cx)
     }
 
     private companion object {
@@ -666,7 +668,9 @@ class Img(val image: Image) : Element(), Styled {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
         if (bounds.isEmpty) return
+        val look = beginLook(style, origin, cx)
         paintImage(image, bounds, fit, null, cx, tint)
+        endLook(look, cx)
     }
 
 }
@@ -755,12 +759,14 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
         val x = bounds.x + (bounds.width - side) / 2f
         val y = bounds.y + (bounds.height - side) / 2f
         val stroke = strokeWidth
+        val look = beginLook(style, origin, cx)
         cx.scene.vector(
             path, x, y, scale, scale,
             fill = if (stroke == null) color else null,
             stroke = if (stroke != null) color else null,
             strokeWidth = stroke ?: 0f,
         )
+        endLook(look, cx)
     }
 }
 
@@ -1008,7 +1014,9 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
         // scene) must not take that for another one.
         val width = (bounds.width * cx.scale).roundToInt() / cx.scale
         val height = (bounds.height * cx.scale).roundToInt() / cx.scale
+        val look = beginLook(style, origin, cx)
         PaintScope(width, height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
+        endLook(look, cx)
     }
 }
 

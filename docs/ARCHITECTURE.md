@@ -691,7 +691,9 @@ first. A test drags with `window.dragFiles("id")` and drops with
 `rotate(degrees)` paints an element and everything in it turned around the middle of its box,
 clockwise, as CSS's `transform: rotate()` does: layout does not know of it, so the element
 keeps its room and its neighbours stay where they are. `Div.paint` wraps what it paints in
-`Window.pushTurn`/`popTurn`, which is a scene layer with a rotation. Everything inside is
+`Window.pushTurn`/`popTurn`, which is a scene layer with a rotation; the elements without
+children (`Text`, `Img`, `Icon`, `Canvas`) do the same through `Element.beginLook`, which also
+makes the layer their `opacity` asks for. Everything inside is
 written into the scene *upright*, where the layout has it, and the layer turns it; so a cached
 view inside a turning element is reused as it is, and turning something costs no render and no
 layout, only a paint of the element that turns.
