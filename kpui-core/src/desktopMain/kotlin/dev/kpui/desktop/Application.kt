@@ -174,6 +174,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     }
     override val component: java.awt.Component get() = layer
     private val triangles = SkiaTriangles()
+    private val frames = SkiaFrames(layer)
 
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
@@ -186,6 +187,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
                 val scene = window.draw(width / scale, height / scale, scale)
                 SkiaSceneRenderer(canvas, triangles).render(scene)
                 canvas.restore()
+                frames.drawn()
             }
         }
     }
@@ -200,10 +202,13 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     // the closing only in a later event; a picture that finished loading or an animation's
     // next step in between still asks. Out of a window there is nothing to draw on anyway.
     private fun redraw() {
-        if (layer.isDisplayable) layer.needRedraw()
+        if (layer.isDisplayable) frames.request()
     }
 
-    override fun dispose() = layer.dispose()
+    override fun dispose() {
+        frames.dispose()
+        layer.dispose()
+    }
 }
 
 /**

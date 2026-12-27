@@ -1889,6 +1889,12 @@ roadmap (M5) for the numbers.
 
 **Windows.** `DesktopWindow` draws through a `DesktopSurface`: an AWT component that shows the
 frames and takes the input. Skia's (`SkiaDesktopSurface`, Skiko's layer) is the default.
+Skiko shows a frame in step with the screen and waits for that on the event thread. For a window
+that nobody sees, a Wayland desktop gives no such step, and Xwayland lets a frame go after a
+second; nothing says that the window is unseen. So `UnseenWindow` takes it from two frames that
+waited that long: from then on frames are few and do not wait (Skiko's `renderImmediately`),
+but for a rare pair that tries, until its second is quick or focus or the pointer comes. The
+first of the pair says nothing: a frame waits for the one before it to be shown, not for itself.
 Another module brings its own with a `DesktopSurfaceFactory`, found by `ServiceLoader` and
 picked by name with `KPUI_RENDERER` (or the property `kpui.renderer`); one that cannot draw
 here returns `null`, and the window draws with Skia after saying why. `kpui-wgpu`'s, `gpu`,
