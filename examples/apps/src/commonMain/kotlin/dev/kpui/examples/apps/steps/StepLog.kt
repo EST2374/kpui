@@ -45,9 +45,13 @@ class StepLog(private val settings: SettingsStore) {
     var firstDay: Long? = null
         private set
 
-    // The steps of the walk that is watched now, by the phone's counter and by [StepFinder].
-    private var counted = 0L
-    private var found = 0L
+    /** The steps since [watch] by the phone's counter. */
+    var counted = 0L
+        private set
+
+    /** The steps since [watch] that a [StepFinder] saw and the counter bore out. */
+    var found = 0L
+        private set
 
     // What was found while the phone's counter was silent, and when that last told of steps.
     private class Doubted(val steps: Int, val from: Long, val to: Long)
