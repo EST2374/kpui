@@ -169,7 +169,10 @@ data class Theme(
                 onDanger = rgb(0x150A0A),
                 focusRing = rgb(0x4C8DFF).withAlpha(0.45f),
                 selection = rgb(0x4C8DFF).withAlpha(0.35f),
-                track = rgb(0x34373F),
+                // Lighter than `border`, not darker: a switch that is off and the rest of a
+                // slider are things of their own on a surface (1.8:1), where a hairline only
+                // parts two areas (1.4:1). The two were nearly the same grey.
+                track = rgb(0x4A4E58),
             ),
         )
     }
