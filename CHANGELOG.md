@@ -145,6 +145,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core` on Android: while nothing but a slow canvas moves (`nextFrame(afterMillis)`), the
+  whole screen refreshes less often, on phones too that pass over the rate a view asks for: 30
+  times a second for a scene at 30 frames, 48 for one at 24, instead of 120. A touch, or anything
+  else that moves, has the fast screen back at once. An app that sets its window's
+  `preferredRefreshRate` keeps its own.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

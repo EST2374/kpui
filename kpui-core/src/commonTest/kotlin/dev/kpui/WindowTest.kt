@@ -4072,6 +4072,45 @@ class WindowTest {
     }
 
     @Test
+    fun onACalmScreenTheTimerLeavesRoomForTheRefreshItAimsAt() {
+        var paints = 0
+        var every = 33L
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(every)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        fun frame(millis: Long) {
+            window.testNanos = millis * 1_000_000L
+            window.draw(200f, 200f, timeNanos = millis * 1_000_000L)
+        }
+        // 30 pictures a second at 30 Hz: 4 ms before a refresh, a busy phone's timer missed it.
+        window.calmRefreshNanos = 33_333_333L
+        frame(1_000)
+        frame(1_033)
+        assertEquals(listOf(17L, 17L), host.laterFrames)
+        assertEquals(2, paints)
+        // 24 at 48 Hz: between the refresh meant and the one before it, which paints nothing.
+        window.calmRefreshNanos = 20_833_333L
+        every = 41L
+        frame(1_066)
+        assertEquals(31L, host.laterFrames.last())
+        frame(1_087)
+        assertEquals(3, paints)
+        frame(1_108)
+        assertEquals(4, paints)
+        // A screen that is fast again has its next refresh soon.
+        window.calmRefreshNanos = 0L
+        frame(1_150)
+        assertEquals(37L, host.laterFrames.last())
+        window.dispose()
+    }
+
+    @Test
     fun aCanvasOutOfSightAsksForNoFrameAndMovesOnOnceItIsSeen() {
         var paints = 0
         var seen = false
@@ -4177,6 +4216,45 @@ class WindowTest {
         assertEquals(listOf(30, 30, 20, 15, 12, 10), listOf(33L, 34L, 50L, 66L, 83L, 100L).map(::rate))
         // None at all, every frame of a screen, 24 a second, once a second.
         for (millis in listOf(0L, 8L, 16L, 40L, 41L, 42L, 500L, 1000L)) assertEquals(0, rate(millis), "$millis ms")
+    }
+
+    @Test
+    fun aCalmScreenRefreshesAsSeldomAsThePictureAllows() {
+        val phone = floatArrayOf(120f, 96f, 60f, 48f, 30f, 24f, 10f)
+        fun rate(millis: Long, rates: FloatArray = phone) = calmRefreshRate(millis * 1_000_000L, rates)
+        assertEquals(listOf(30f, 60f, 48f, 48f, 48f), listOf(33L, 50L, 41L, 42L, 83L).map(::rate))
+        assertEquals(60f, rate(33, floatArrayOf(60f, 90f, 120f)))
+        assertEquals(59.94f, rate(33, floatArrayOf(119.88f, 59.94f)), "a screen that is a little off")
+        assertEquals(0f, rate(41, floatArrayOf(60f, 120f)), "24 a second need the fast one")
+        assertEquals(0f, rate(33, floatArrayOf(60f)), "nothing slower to ask for")
+        assertEquals(0f, rate(0))
+    }
+
+    @Test
+    fun aScreenIsCalmOnceOnlyASlowCanvasMovedForAWhile() {
+        val calm = CalmScreen()
+        var now = 0L
+        fun frames(count: Int, pace: Long = 33L, touched: Boolean = false): Long {
+            repeat(count) {
+                now += if (pace == 0L) 8L else pace
+                val before = calm.paceNanos
+                assertEquals(calm.frame(pace * 1_000_000L, now * 1_000_000L, touched), calm.paceNanos != before)
+            }
+            return calm.paceNanos / 1_000_000L
+        }
+        assertEquals(0L, frames(20), "not at once")
+        assertEquals(33L, frames(20))
+        assertEquals(33L, frames(1, pace = 0L), "a clock shows its next minute")
+        assertEquals(33L, frames(1))
+        assertEquals(0L, frames(2, pace = 0L), "something moves")
+        assertEquals(0L, frames(20))
+        assertEquals(33L, frames(20))
+        assertEquals(0L, frames(1, touched = true))
+        assertEquals(0L, frames(60, touched = true), "a finger that rests")
+        assertEquals(33L, frames(40))
+        assertTrue(calm.stop())
+        assertFalse(calm.stop())
+        assertEquals(0L, frames(20))
     }
 
     @Test

@@ -760,9 +760,20 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
+    /**
+     * The time between two refreshes while the screen refreshes less often for this window
+     * ([CalmScreen]), 0 otherwise; the host says so before each frame.
+     */
+    internal var calmRefreshNanos = 0L
+
     /** [wakeView] with the screen's refresh nearest the time [millis] after this frame. */
-    internal fun wakeViewAfter(millis: Long) =
-        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + millis * 1_000_000L - WAKE_EARLY_NANOS), millis * 1_000_000L)
+    internal fun wakeViewAfter(millis: Long) {
+        val every = millis * 1_000_000L
+        // With 33 ms from one refresh to the next, a timer a few milliseconds before the one meant
+        // often comes too late for it, and the picture stands still for two: halfway is safe.
+        val early = max(WAKE_EARLY_NANOS, min(calmRefreshNanos, every) / 2)
+        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + every - early), every)
+    }
 
     /** Marks the views whose time to paint again has come ([wakeView]); at the start of a frame. */
     private fun wakeViews() {
