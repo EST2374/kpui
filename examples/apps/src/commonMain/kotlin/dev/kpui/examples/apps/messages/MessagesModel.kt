@@ -186,6 +186,22 @@ class MessagesModel(
         private set
 
     /**
+     * Whether [messages] begin with the conversation's very first one. Until then the ones
+     * before them are read with [loadOlder].
+     */
+    var fromTheStart: Boolean by state(false)
+        private set
+
+    // How far back the open conversation is wanted: as far as the user scrolled up in it, or
+    // to the message a search found.
+    private var wantedSince = Long.MAX_VALUE
+
+    // One read at a time, and what is to be read after it: all of what is wanted, or one more page.
+    private var reading = false
+    private var readAgain = false
+    private var readOlder = false
+
+    /**
      * What is typed into the open conversation's composer (S3). It is kept in the store as the
      * conversation's draft when the user leaves the conversation or the app, not on each key.
      */
@@ -821,6 +837,10 @@ class MessagesModel(
         val conversation = conversationOf(hit.conversation)
         if (conversation != null) openConversation(conversation) else openConversation(hit.conversation)
         marked = hit.messageId
+        if (hit.at < wantedSince) {
+            wantedSince = hit.at
+            readMessages()
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1279,8 +1299,12 @@ class MessagesModel(
             voice.stop()
             messagesOf = id
             messages = emptyList()
+            fromTheStart = false
         }
-        loadMessages(id)
+        // Opened again it starts at its end, and needs no more than that; one that is open
+        // already may be scrolled far up.
+        if ((nav.top as? MessagesScreen.Thread)?.id != id) wantedSince = Long.MAX_VALUE
+        readMessages()
         loadSim(id)
         loadChatReply(id)
     }
@@ -1324,7 +1348,7 @@ class MessagesModel(
             watching = own(store.observe {
                 load()
                 if (messagesOf != Long.MIN_VALUE) {
-                    loadMessages(messagesOf)
+                    readMessages()
                     loadChatReply(messagesOf)
                 }
             })
@@ -1354,11 +1378,72 @@ class MessagesModel(
         return marks - stale.map { it.id }.toSet()
     }
 
-    private fun loadMessages(id: Long) {
+    /**
+     * Reads the messages before the first of [messages], which the list asks for as it nears
+     * its top. The list keeps its place, by the message that is there.
+     */
+    fun loadOlder() {
+        if (fromTheStart || messages.isEmpty()) return
+        readOlder = true
+        read()
+    }
+
+    private fun readMessages() {
+        readAgain = true
+        read()
+    }
+
+    private fun read() {
+        if (reading) return
+        reading = true
         launch {
-            val found = store.messages(id)
-            if (messagesOf == id) messages = found
+            try {
+                while (readAgain || readOlder) {
+                    val anew = readAgain
+                    readAgain = false
+                    readOlder = false
+                    if (anew) readWanted(messagesOf) else readPageBefore(messagesOf)
+                }
+            } finally {
+                reading = false
+            }
         }
+    }
+
+    // The latest messages of conversation [id], and those before them back to [wantedSince]:
+    // each of them may have changed.
+    private suspend fun readWanted(id: Long) {
+        var found = store.messages(id)
+        // Fewer than a full page are all there are. A draft or a report may be missing in one.
+        var all = found.size < MESSAGES_PAGE / 2
+        while (!all && found.first().at > wantedSince) {
+            val older = olderThan(id, found)
+            if (messagesOf != id) return
+            if (older.isEmpty()) all = true else found = older + found
+        }
+        if (messagesOf != id) return
+        // What was found to be the first message still is.
+        fromTheStart = all || fromTheStart && found.first().id == messages.firstOrNull()?.id
+        messages = found
+    }
+
+    private suspend fun readPageBefore(id: Long) {
+        val shown = messages
+        if (shown.isEmpty()) return
+        val older = olderThan(id, shown)
+        if (messagesOf != id) return
+        if (older.isEmpty()) {
+            fromTheStart = true
+        } else {
+            wantedSince = older.first().at
+            // A message deleted meanwhile is gone from the list already.
+            messages = older + messages
+        }
+    }
+
+    private suspend fun olderThan(id: Long, messages: List<Message>): List<Message> {
+        val known = messages.mapTo(HashSet(messages.size)) { it.id }
+        return store.messagesBefore(id, messages.first().at).filter { it.id !in known }
     }
 
     private companion object {
