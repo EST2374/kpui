@@ -432,7 +432,7 @@ class Scene {
      * Put a layer around both, `pushLayer(1f)`: it keeps the mixing to what is in it, however
      * the views below are drawn, and a GPU can read back what it has drawn into a layer but
      * not into a window. Without one the group is laid over what is there on such a renderer,
-     * and a [BlendMode.Mask] cuts nothing.
+     * and one that [cuts][BlendMode.cuts], like [BlendMode.Mask], cuts nothing.
      */
     @ExperimentalKpuiApi
     fun pushLayer(opacity: Float, blend: BlendMode) = layer(opacity, 1f, 0f, 0f, 0f, blend)
@@ -1346,7 +1346,7 @@ interface SceneVisitor {
      * [Scene.pushLayer]. A renderer that does not know how lays it over what is there, which is
      * what this does unless it is overridden.
      */
-    fun pushLayer(opacity: Float, blend: BlendMode) = pushLayer(if (blend == BlendMode.Mask) 0f else opacity)
+    fun pushLayer(opacity: Float, blend: BlendMode) = pushLayer(if (blend.cuts) 0f else opacity)
 
     fun popLayer()
 

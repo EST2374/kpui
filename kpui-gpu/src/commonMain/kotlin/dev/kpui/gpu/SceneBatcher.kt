@@ -922,7 +922,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         // Only a layer can be read back while the frame is drawn, the target itself cannot.
         override fun pushLayer(opacity: Float, blend: BlendMode) {
             val alone = layerDepth == 0
-            pushLayer(if (alone && blend == BlendMode.Mask) 0f else opacity, 1f, 0f, 0f, 0f, if (alone) BlendMode.Normal else blend)
+            pushLayer(if (alone && blend.cuts) 0f else opacity, 1f, 0f, 0f, 0f, if (alone) BlendMode.Normal else blend)
         }
 
         private fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float, blend: BlendMode) {

@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: the layer styles of a Lottie are drawn (roadmap K17): Drop Shadow, Inner Shadow,
+  Outer Glow, Inner Glow, Color Overlay and Stroke, on shapes, images, text and compositions. Such
+  a layer was drawn without them.
 - `kpui-core`: `Camera.framing(center, radius, width, height, into, yaw, pitch, fieldOfView)`
   makes a 3D camera from what it should show, a ball of the scene that fills the canvas or a
   part of it, and `Camera.pixelsPerUnit(distance, height)` tells how many pixels a unit of the
@@ -92,6 +95,25 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
   picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: a matte of a Lottie that is an image, a gradient or text in a system font cuts exactly
+  as it looks (roadmap K17), by its opacity or its brightness, no longer by the box around it.
+- `kpui-core`: a Gaussian Blur of a Lottie that goes in one direction only, level or upright, is
+  drawn (roadmap K17), for shapes, images and compositions. Before, such a layer stayed sharp.
+- `kpui-core`: `BlendMode.Cut`, `MaskByBrightness` and `CutByBrightness` join `BlendMode.Mask` as
+  layers that cut what is under them, on every renderer; `BlendMode.cuts` tells them from the
+  others. A `when` over all blend modes needs the new ones.
+- `kpui-core`: a blur of a Lottie's image that moves costs a fraction of what it did: the image is
+  read once and blurred from kept smaller copies of itself, and a blur that comes back in a loop is
+  not worked out again.
+- `kpui-core`: a playing Lottie makes less garbage: the shapes of a layer that does not change keep
+  their paths from frame to frame, also while the layer moves across the stage.
+- `kpui-core`: the effects of a Lottie's layers work on images too (roadmap K17): Gaussian Blur,
+  Drop Shadow in the image's own shape, Fill, Tint and Tritone. An image under them was drawn as
+  it is, without a shadow.
+- `kpui-core`: a Lottie file gets only so many layers of the scene, 500 in a picture and 16 in each
+  other, soft edges counted like layers. Each is a picture as large as the animation, and a file
+  could ask for enough of them to use up a graphics card's memory. The fullest animation of the
+  tests has 29, three in each other.
 - `kpui-core`: a Lottie animation whose file leaves a number out of a curve's handle (`"to":[5]`
   on a position that moves along a path) is drawn, the missing number read as 0. Painting it
   ended in an `IndexOutOfBoundsException`.

@@ -838,8 +838,9 @@ fn blend_fragment(input: Varyings) -> @location(0) vec4<f32> {
     if (mode == 16) {
         return min(vec4<f32>(1.0), over + under);
     }
-    if (mode == 17) {
-        return under * over.w;
+    if (mode >= 17) {
+        let covers = select(over.w, dot(over.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), mode >= 19);
+        return under * select(covers, 1.0 - covers, mode == 18 || mode == 20);
     }
     var color = over * (1.0 - under.w) + under * (1.0 - over.w);
     color.w = over.w + under.w * (1.0 - over.w);
