@@ -753,6 +753,9 @@ class LauncherView(
             }
         }
         val cells = model.pageCells(index)
+        // While something is arranged every cell shows where it is, the free ones at the side too.
+        val arranging = model.editing || model.drag != null || model.widgetDrag != null
+        val inset = if (arranging) PageInset.None else PageInset.of(model.grid, cells, bandItems(index).map { it.second })
         if (landscape) {
             // Both halves have room for the same number of rows, so that all rows are as high.
             val split = landscapeSplit(index)
@@ -761,24 +764,27 @@ class LauncherView(
                 flex1(); row(); py(4.px)
                 for ((from, to) in listOf(0 to split, split to model.grid.rows)) div {
                     flex1(); col(); minW(0.px)
-                    pageRows(index, from, to, cells, ink, split)
+                    pageRows(index, from, to, cells, ink, split, inset)
                     val empty = slots - (to - from)
                     if (empty > 0) div { flexWeight(empty.toFloat()) }
                 }
             }
         } else {
             div {
-                flex1(); col(); py(4.px)
-                pageRows(index, 0, model.grid.rows, cells, ink, model.grid.rows)
+                // The outline above moves it in the tree: without an id the inset would jump.
+                id("cells"); flex1(); col(); py(4.px)
+                div { animate(inset.rows, SHIFT_MILLIS) { rows -> flexWeight(rows) } }
+                pageRows(index, 0, model.grid.rows, cells, ink, model.grid.rows, inset)
             }
         }
     }
 
     /**
      * Rows [from] until [to] of page [index]: rows of apps, and widgets as high as their rows.
-     * [split] is the row where the second half begins on a phone on its side.
+     * [split] is the row where the second half begins on a phone on its side. The page stands in
+     * by [inset], which the last column and the last row give up.
      */
-    private fun ParentElement.pageRows(index: Int, from: Int, to: Int, cells: List<HomeCell>, ink: Color, split: Int) {
+    private fun ParentElement.pageRows(index: Int, from: Int, to: Int, cells: List<HomeCell>, ink: Color, split: Int, inset: PageInset) {
         val items = bandItems(index)
         var row = from
         while (row < to) {
@@ -786,12 +792,12 @@ class LauncherView(
             val inBand = items.filter { it.second.row in row until end }
             val single = inBand.singleOrNull()?.takeIf { (_, spot) -> spot.spans(model.grid.columns) && spot.row == row && spot.rows == end - row }
             when {
-                inBand.isEmpty() -> gridRow(index, row, cells, split)
+                inBand.isEmpty() -> gridRow(index, row, cells, split, inset)
                 single != null -> when (val id = single.first) {
                     null -> widgetLanding(index, row, end - row, cells, split)
                     else -> placedWidget(id, index, single.second, ink).flexWeight((end - row).toFloat())
                 }
-                else -> widgetBand(index, row, end, inBand, cells, ink, split)
+                else -> widgetBand(index, row, end, inBand, cells, ink, split, inset)
             }
             row = end
         }
@@ -841,16 +847,18 @@ class LauncherView(
         cells: List<HomeCell>,
         ink: Color,
         split: Int,
+        inset: PageInset,
     ) = div {
         flexWeight((to - from).toFloat()); col(); relative()
-        for (r in from until to) gridRow(page, r, cells, split)
+        for (r in from until to) gridRow(page, r, cells, split, inset)
         val rows = (to - from).toFloat()
         val columns = model.grid.columns.toFloat()
         for ((id, spot) in items) {
             val box = Div()
             box.apply {
                 absolute(); col()
-                left(Fraction(spot.col / columns)); w(Fraction(spot.cols / columns))
+                w(Fraction(spot.cols / columns))
+                animate(if (spot.spans(model.grid.columns)) 0f else inset.columns, SHIFT_MILLIS) { by -> left(Fraction((spot.col + by) / columns)) }
                 top(Fraction((spot.row - from) / rows)); h(Fraction(spot.rows / rows))
             }
             when (id) {
@@ -907,13 +915,16 @@ class LauncherView(
     /** How wide the grid of [shownCell] is. */
     private val shownColumns: Int get() = if (landscape) 2 * model.grid.columns else model.grid.columns
 
-    private fun ParentElement.gridRow(page: Int, row: Int, cells: List<HomeCell>, split: Int) = div {
-        flex1(); row()
+    private fun ParentElement.gridRow(page: Int, row: Int, cells: List<HomeCell>, split: Int, inset: PageInset = PageInset.None) = div {
         val columns = model.grid.columns
+        flex1(); row()
+        if (!landscape && row == model.grid.rows - 1) animate(inset.rows, SHIFT_MILLIS) { rows -> flexWeight(1f - rows) }
+        div { flexNone(); animate(inset.columns, SHIFT_MILLIS) { by -> w(Fraction(by / columns)) } }
         for (column in 0 until columns) {
             val cell = row * columns + column
-            cell(DropSlot.Page(page, cell), "cell-$page-$cell", cells[cell], DragSource.Home, split)
-                .w(Fraction(1f / columns))
+            val slot = cell(DropSlot.Page(page, cell), "cell-$page-$cell", cells[cell], DragSource.Home, split)
+            if (column < columns - 1) slot.w(Fraction(1f / columns))
+            else slot.animate(inset.columns, SHIFT_MILLIS) { by -> w(Fraction((1f - by) / columns)) }
         }
     }
 
