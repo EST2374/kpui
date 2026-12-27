@@ -97,3 +97,16 @@ class RoleRequest(val role: String, val ask: Boolean = true) : PlatformRequest<B
 
     override fun toString(): String = "RoleRequest($role, ask=$ask)"
 }
+
+/**
+ * Whether a permission that Android's answer calls denied is so for good. Android does not say:
+ * a question that was closed (back, a tap beside it) comes back denied like one that was
+ * answered with no, and it has no rationale for a permission never refused nor for one refused
+ * twice. It had one [before] asking when the user had refused once, and has one [after] it when
+ * this was the first time. With neither, the question was closed, or it was not even shown; that
+ * is answered in fewer [millis] than a person needs to read it. A phone too busy for that calls
+ * it plainly denied, and finds out when the app asks again.
+ */
+internal fun refusedForGood(before: Boolean, after: Boolean, millis: Long): Boolean = !after && (before || millis < UNSHOWN_MILLIS)
+
+private const val UNSHOWN_MILLIS = 400L

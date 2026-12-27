@@ -8,6 +8,7 @@ import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import dev.kpui.PermissionAnswer
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
@@ -15,6 +16,7 @@ import dev.kpui.PickFilesRequest
 import dev.kpui.PlatformRequest
 import dev.kpui.RoleRequest
 import dev.kpui.ShareFilesRequest
+import dev.kpui.refusedForGood
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -115,8 +117,8 @@ internal object PlatformRequests {
     /**
      * Where [permissions] stand. Android tells a permission refused for good from one never asked
      * for only right after a request: both have no rationale when looked at later (and a reset in
-     * the settings clears it too). So only [refused], the ones a request just refused without a
-     * rationale, are [PermissionState.DeniedForGood]; a later look says [PermissionState.Denied],
+     * the settings clears it too). So only [refused], the ones a request just found refused
+     * for good ([refusedForGood]), are [PermissionState.DeniedForGood]; a later look says [PermissionState.Denied],
      * and asking again finds out at once, without a dialog.
      */
     fun permissionAnswer(context: Context, permissions: List<String>, refused: Set<String>): PermissionAnswer =
@@ -138,6 +140,11 @@ internal object PlatformRequests {
 class KpuiRequestActivity : Activity() {
     private var id = 0
 
+    // The permissions Android had a rationale for when they were asked for, and when that was;
+    // 0 once this activity was made anew, which takes a dialog that stood there.
+    private var explained = emptyList<String>()
+    private var askedAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
@@ -146,11 +153,16 @@ class KpuiRequestActivity : Activity() {
         // Gone when the process was restarted while the system's dialog was up: nobody waits.
         if (request == null) return close()
         // Recreated while the dialog is up: the answer still comes to this activity.
-        if (savedInstanceState != null) return
+        if (savedInstanceState != null) {
+            explained = savedInstanceState.getStringArrayList(EXPLAINED).orEmpty()
+            return
+        }
         try {
             when (request) {
                 is PermissionRequest -> {
                     val missing = request.permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                    explained = missing.filter(::shouldShowRequestPermissionRationale)
+                    askedAt = SystemClock.elapsedRealtime()
                     requestPermissions(missing.toTypedArray(), CODE)
                 }
                 is RoleRequest -> {
@@ -176,13 +188,19 @@ class KpuiRequestActivity : Activity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(EXPLAINED, ArrayList(explained))
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         val request = PlatformRequests.request(id) as? PermissionRequest ?: return close()
-        // Refused without the system's rationale: Android showed no dialog, or the user refused
-        // a second time. An empty result (the dialog dismissed without a choice) refuses nothing.
+        val millis = if (askedAt == 0L) Long.MAX_VALUE else SystemClock.elapsedRealtime() - askedAt
+        // An empty result refuses nothing: Android took the question back.
         val refused = permissions.indices
-            .filter { grantResults.getOrNull(it) == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(permissions[it]) }
+            .filter { grantResults.getOrNull(it) == PackageManager.PERMISSION_DENIED }
             .map { permissions[it] }
+            .filter { refusedForGood(it in explained, shouldShowRequestPermissionRationale(it), millis) }
             .toSet()
         answer(PlatformRequests.permissionAnswer(this, request.permissions, refused))
     }
@@ -256,5 +274,6 @@ class KpuiRequestActivity : Activity() {
     internal companion object {
         const val EXTRA_ID = "dev.kpui.request"
         private const val CODE = 1
+        private const val EXPLAINED = "dev.kpui.explained"
     }
 }

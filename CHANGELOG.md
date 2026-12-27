@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: a permission whose question the user closed without an answer (back, or
+  a tap beside it) is `Denied`, not `DeniedForGood`: the app may ask again. So far it sent the
+  user to the settings instead.
 - `kpui-core`: `drag.scrollAtEdges()` on the start of an `onDrag` or `onDragAfterLongPress` scrolls the
   list around while something is held near its edge; `DragEvent.scrolledX` and `scrolledY` say how far.
 - `kpui-core`: a character followed by U+FE0F ("❤️", "☀️", "1️⃣") is drawn in colour on the desktop
