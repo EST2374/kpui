@@ -1080,6 +1080,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   others instead.
 - `kpui-components`: a `slider` that is given a height (`style = { h(44.px) }`, a finger's size)
   keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
+- `kpui-core`: `Path.svg` says that a number behind `z` is a mistake (`IllegalArgumentException`), as
+  for any other. It never ended and took all memory.
 - `kpui-core`: a tab in a text is a gap up to the next stop, one every eight spaces, as in a
   browser. So far it was drawn as the box of a missing glyph.
 
