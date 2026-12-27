@@ -16,7 +16,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A slow runner took 35 minutes before the editor's newer tests came, which add some more.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
