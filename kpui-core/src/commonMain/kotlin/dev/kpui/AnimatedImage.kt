@@ -557,6 +557,7 @@ internal class GifFrames(private val bytes: ByteArray) : AnimationFrames {
 @KpuiDsl
 class AnimatedImg(val animation: AnimatedImage, private val playing: Boolean = true) : Div() {
     private var fit = ObjectFit.Cover
+    private var filter: ColorMatrix? = null
 
     init {
         style.aspectRatio = animation.width.toFloat() / animation.height
@@ -565,6 +566,9 @@ class AnimatedImg(val animation: AnimatedImage, private val playing: Boolean = t
     /** How the picture fills a box of another shape: [ObjectFit.Cover] unless told otherwise. */
     fun fit(value: ObjectFit): AnimatedImg = apply { fit = value }
 
+    /** Draws every frame with its colours changed by [matrix], or as it is with `null`: [Img.colorFilter]. */
+    fun colorFilter(matrix: ColorMatrix?): AnimatedImg = apply { filter = matrix }
+
     override val kind: String get() = "img"
 
     override fun describe(into: MutableList<String>) {
@@ -572,6 +576,7 @@ class AnimatedImg(val animation: AnimatedImage, private val playing: Boolean = t
         into.add("animation=${animation.width}x${animation.height}@${animation.hashCode()}")
         into.add("playing=$playing")
         into.add("fit=$fit")
+        filter?.let { into.add("colorFilter=$it") }
     }
 
     override fun buildLayout(cx: Window): LayoutNode {
@@ -585,7 +590,7 @@ class AnimatedImg(val animation: AnimatedImage, private val playing: Boolean = t
 
     override fun paintOverlay(bounds: Rect, cx: Window) {
         if (bounds.isEmpty) return
-        paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx)
+        paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx, filter = filter)
     }
 }
 
@@ -608,6 +613,7 @@ internal fun Element.paintAnimation(
     state: ElementState,
     cx: Window,
     tint: Color? = null,
+    filter: ColorMatrix? = null,
 ) {
     // When it began, and where it stood when it was stopped: both outlive the element.
     val clock = state.slots[ANIMATION_CLOCK] as LongArray? ?: longArrayOf(cx.frameTimeNanos, -1L).also { state.slots[ANIMATION_CLOCK] = it }
@@ -623,7 +629,7 @@ internal fun Element.paintAnimation(
         if (clock[1] < 0L) clock[1] = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
         millis = clock[1]
     }
-    paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx, tint)
+    paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx, tint, filter)
     if (playing && animation.frameCount > 1 && !animation.isOver(millis)) {
         // Scrolled away it goes on counting its time but asks for no frame: the scroll that
         // brings it back brings frames, and in the first of them it is asked again.

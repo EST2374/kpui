@@ -5,8 +5,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Moves a [VirtualList] from code and tells which items it shows, as GPUI's `ListState` does for
- * its `list`. Keep it where it outlives a render, in a property of the view, and hand it to the
+ * Moves a [VirtualList] or a [UniformList] from code and tells which items it shows, as GPUI's
+ * `ListState` does for its `list`. Keep it where it outlives a render, in a property of the view, and hand it to the
  * list:
  *
  * ```
@@ -25,6 +25,18 @@ import kotlin.math.min
  * A request takes effect when the list is laid out next, with the items it has then, so
  * [scrollToEnd] right after adding an item goes to the end that includes it. What the getters
  * report is as of the last paint; before the list was first painted they read 0 and `false`.
+ *
+ * Which items are in view and whether the end is are state: a view that reads
+ * [firstVisibleIndex], [lastVisibleIndex] or [isAtEnd] in `render` renders again when they
+ * change, one frame later. Read them in a view of their own, not in the one that builds the
+ * list, so that scrolling does not build the list again:
+ *
+ * ```
+ * private inner class PageNumber : View() {
+ *     override fun render() = text("${pages.firstVisibleIndex + 1} of ${model.pageCount}")
+ * }
+ * ```
+ *
  * Use it on the UI thread, as the view it belongs to. A handle follows one list; one passed to
  * two follows the one laid out last.
  */
@@ -38,14 +50,26 @@ class ListHandle {
     private var requestIndex = 0
     private var requestOffset = 0f
 
-    /** The first item that is at least partly in view. */
-    val firstVisibleIndex: Int get() = memory?.anchorIndex ?: 0
+    // What the getters below say: the values of the last paint, set once that frame is drawn, one
+    // entity each, so that a view depends on those it reads.
+    private val first = Told(0)
+    private val last = Told(-1)
+    private val end = Told(false)
 
-    /** How many pixels of [firstVisibleIndex] are scrolled out above the list's top edge. */
+    /** The first item that is at least partly in view. */
+    val firstVisibleIndex: Int get() = first.value
+
+    /** The last item that is at least partly in view; -1 where there is none. */
+    val lastVisibleIndex: Int get() = last.value
+
+    /**
+     * How many pixels of [firstVisibleIndex] are scrolled out above the list's top edge. It
+     * changes with every pixel and is no state: ask for it in a handler.
+     */
     val firstVisibleOffset: Float get() = memory?.anchorOffset ?: 0f
 
     /** Whether the end of the list is in view, or there is nothing to scroll. */
-    val isAtEnd: Boolean get() = memory?.atEnd ?: false
+    val isAtEnd: Boolean get() = end.value
 
     /**
      * Scrolls so that item [index] starts at the top edge, with [offset] pixels of it above
@@ -80,6 +104,37 @@ class ListHandle {
         this.id = id
         this.memory = memory
     }
+
+    /** Called by the list once it is painted: the getters follow once the frame is drawn. */
+    internal fun painted(window: Window) {
+        val memory = memory ?: return
+        if (memory.anchorIndex != first.known || memory.lastIndex != last.known || memory.atEnd != end.known) window.reportList(this)
+    }
+
+    /** Called by the window after a frame in which the list came to show something else. */
+    internal fun tell() {
+        val memory = memory ?: return
+        first.tell(memory.anchorIndex)
+        last.tell(memory.lastIndex)
+        end.tell(memory.atEnd)
+    }
+
+    private class Told<T>(initial: T) : Entity() {
+        var value: T by state(initial)
+            private set
+
+        /** [value], for the list itself, whose view does not depend on it. */
+        var known: T = initial
+            private set
+
+        fun tell(now: T) {
+            known = now
+            value = now
+        }
+    }
+
+    /** Whether something was asked for that no layout has carried out yet. */
+    internal val isPending: Boolean get() = request != NONE
 
     /** The pending request's kind, which is then forgotten; its index and offset stay readable. */
     internal fun take(): Int = request.also { request = NONE }
@@ -121,6 +176,9 @@ internal class ListMemory {
     var anchorKey: Any? = null
 
     var atEnd = false
+
+    /** The last item that is at least partly in view, or -1. */
+    var lastIndex = -1
 
     /** The scroll offset the last paint ended with; anything else means someone scrolled. */
     var lastScrollY = 0f
@@ -310,19 +368,21 @@ class VirtualList internal constructor(
         var y = -mem.anchorOffset
         var i = mem.anchorIndex
         while (i < n && y < viewport) y += heightOf(i++)
+        var start = mem.anchorIndex
         if (i == n && y < viewport && !alignEnd && !mem.viewport.isNaN()) {
-            // The items run out above the bottom edge: show the end, as any scroll container does.
-            // Not while the viewport is only the window's height: the list's own box can be
-            // shorter, and pinning to the end there would hide its first rows.
-            alignBottom(mem, n - 1)
-            alignEnd = true
+            // The items run out above the bottom edge: the end shows, as in any scroll container,
+            // so the rows above the anchor that fill the rest are needed too. The anchor stays,
+            // and scrolling to it stops at the end by itself: the viewport is the one painted
+            // last, and in a box that has got lower since (a phone turned on its side) the items
+            // no longer run out.
+            while (start > 0 && y < viewport) y += heightOf(--start)
         }
         mem.anchorKey = keyAt(mem.anchorIndex)
         // Rows show behind the system's buttons too where the list ends at them.
         var end = i
         var below = y - viewport
         while (end < n && below < cx.roomUnderBar) below += heightOf(end++)
-        build(max(0, mem.anchorIndex - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
+        build(max(0, start - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
     }
 
     // Puts the anchor where restored says: by its item's key where it has one that was saved,
@@ -567,6 +627,12 @@ class VirtualList internal constructor(
             anchorAt(mem, scroll, count)
             mem.anchorKey = keyAt(mem.anchorIndex)
         }
+        var last = min(mem.anchorIndex, count - 1)
+        // Above the rows that were laid out (kept within a range that turned out shorter): the next
+        // layout has the ones in view.
+        while (last + 1 in from..<to && tops[last + 1 - from] < scroll + innerHeight) last++
+        mem.lastIndex = last
+        handle?.painted(cx)
         // Rows missing at an edge (shorter than measured, a jump, a new size): another layout
         // with what is known now fills them in.
         val covered = (from == 0 || tops[0] <= scroll + COVER_SLOP) &&

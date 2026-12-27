@@ -516,9 +516,10 @@ class Transitous(
                 val at = stop(entry["place"]) ?: return@mapNotNull null
                 // A line that ends here only arrives.
                 val time = at.departure ?: return@mapNotNull null
+                val mode = LegMode.of(entry["mode"] as? String)
                 Departure(
-                    mode = LegMode.of(entry["mode"] as? String),
-                    line = text(entry["displayName"])?.withoutRun() ?: text(entry["routeShortName"]),
+                    mode = mode,
+                    line = lineOf(entry),
                     headsign = text(entry["headsign"]) ?: text((entry["tripTo"] as? Map<*, *>)?.get("name")) ?: "",
                     stop = at.name,
                     time = time,
@@ -528,12 +529,22 @@ class Transitous(
                     cancelled = at.cancelled || entry["cancelled"] == true || entry["tripCancelled"] == true,
                     alerts = at.alerts,
                     trip = text(entry["tripId"]),
+                    number = trainNumber(mode, text(entry["tripShortName"])),
                     lineColor = color(entry["routeColor"]),
                     lineText = color(entry["routeTextColor"]),
                 )
             }
-            return DepartureBoard(departures.sortedBy { it.time }, text(answer["nextPageCursor"]))
+            return DepartureBoard(eachTrainOnce(departures).sortedBy { it.time }, text(answer["nextPageCursor"]))
         }
+
+        // What the signs at the platform call a line. That is MOTIS's name for display: the short
+        // name of the route is "12" for the ICE 276 and "NJ" for every night train. A kept
+        // journey has the short name alone ([write]).
+        private fun lineOf(ride: Map<*, *>): String? =
+            text(ride["displayName"])?.withoutRun()?.takeUnless(CODE::matches) ?: text(ride["routeShortName"]) ?: text(ride["tripShortName"])?.takeUnless(CODE::matches)
+
+        // "GN004500": Britain's railways name some trains by nothing but the operator's own code.
+        private val CODE = Regex("[A-Z]{2}\\d{6}")
 
         // "RB14 (18623)", "S61 (Os 28251)": the run's number is for the railway, the stop's signs say RB14.
         private fun String.withoutRun(): String = replace(RUN, "").ifEmpty { this }
@@ -579,7 +590,7 @@ class Transitous(
                 scheduledStart = time(leg["scheduledStartTime"]) ?: start,
                 scheduledEnd = time(leg["scheduledEndTime"]) ?: end,
                 realTime = leg["realTime"] == true,
-                line = text(leg["routeShortName"]) ?: text(leg["displayName"]) ?: text(leg["tripShortName"]),
+                line = lineOf(leg),
                 lineName = text(leg["routeLongName"]),
                 lineColor = color(leg["routeColor"]),
                 lineText = color(leg["routeTextColor"]),

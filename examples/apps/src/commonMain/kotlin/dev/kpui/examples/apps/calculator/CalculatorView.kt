@@ -141,6 +141,22 @@ class CalculatorView(
                 else -> event.propagate()
             }
         }
+        // The converter and the programmer's bases are taller than the display: where the window
+        // is wide they go beside the keys. Above them their upper part was cut off, half of it on
+        // a phone held sideways.
+        if (landscape && !model.historyOpen && (model.converter.open || model.programmer.open)) {
+            row()
+            div {
+                col(); flex1(); minW(0.px)
+                if (model.converter.open) converterPanel() else programmerPanel(landscape)
+                toolRow(landscape)
+            }
+            div {
+                id("keys"); row(); flex1(); minW(0.px); pl(4.px); pr(14.px); pt(12.px); pb(14.px)
+                keyGrid(if (model.programmer.open) programmerRows else basicKeys(), 1f, small = true)
+            }
+            return@surface
+        }
         when {
             model.converter.open -> converterPanel()
             model.programmer.open -> programmerPanel(landscape)
@@ -163,7 +179,7 @@ class CalculatorView(
                     keyGrid(programmerRows, 1f, small = landscape)
                     return@div
                 }
-                val basic = basicRows.map { row -> row.map { if (it.id == "point") Key(symbols.decimal.toString(), KeyKind.Digit, ".", "point") else it } }
+                val basic = basicKeys()
                 // The scientific keys name numbers and functions; the converter wants digits.
                 val withScience = !model.converter.open && (landscape || model.scientific)
                 when {
@@ -185,6 +201,10 @@ class CalculatorView(
             }
         }
     }
+
+    /** The basic keys, with the decimal sign of the place. */
+    private fun basicKeys(): List<List<Key>> =
+        basicRows.map { row -> row.map { if (it.id == "point") Key(symbols.decimal.toString(), KeyKind.Digit, ".", "point") else it } }
 
     /** What is typed, large and to the right, and its value under it. */
     private fun Div.display(landscape: Boolean) = div {

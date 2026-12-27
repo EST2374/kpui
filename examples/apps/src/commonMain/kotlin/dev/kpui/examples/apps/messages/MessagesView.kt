@@ -8,6 +8,13 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.awayWhileTyping
+import dev.kpui.examples.apps.besideWidth
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.openRow
+import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.sideBySide
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
@@ -21,9 +28,6 @@ fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
 
 /** From this many characters left in the last part on, the composer shows the count. */
 private const val COUNTER_FROM = 20
-
-/** How long a code's chip says "Copied" after a tap. */
-private const val COPIED_MILLIS = 1600L
 
 /** How wide a link's preview is, on a screen with room for it. */
 private const val PREVIEW_WIDTH = 270f
@@ -56,9 +60,6 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     private val messagesHandle = ListHandle()
     private var jumpedTo: String? = null
 
-    // The message whose code was copied last, whose chip says so for a moment (S1).
-    private var copiedCode by state<String?>(null)
-
     // The question before something is lost, or before a sender no longer reaches the user.
     private var asking by state<Confirmation?>(null)
 
@@ -66,6 +67,18 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     private fun leaveConversation(leave: () -> Unit) {
         if (!model.holdsVoiceMessage) leave()
         else askVoiceMessage("It is not sent yet.", leave)
+    }
+
+    // The list is beside an open conversation on a tablet: what is chosen there may leave it,
+    // for the conversation [next] or for none.
+    private fun leaveFromList(next: Long? = null, leave: () -> Unit) {
+        val open = model.nav.stack.lastOrNull { it is MessagesScreen.Thread } as? MessagesScreen.Thread
+        if (open == null || open.id == next) leave() else leaveConversation(leave)
+    }
+
+    // A page over the conversation keeps what is attached there, only a running recording ends.
+    private fun pageFromList(show: () -> Unit) {
+        if (model.recording) leaveFromList(leave = show) else show()
     }
 
     private fun askVoiceMessage(detail: String, run: () -> Unit) {
@@ -88,9 +101,28 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
-        navHost(model.nav, back = { if (model.nav.top is MessagesScreen.Thread) leaveConversation { model.nav.pop() } else model.nav.pop(); true }) { screen ->
+        val beside = listBeside()
+        bg(theme.palette.window)
+        if (beside) {
+            row()
+            // The conversations, or the archived ones or the spam while they are open.
+            listHalf {
+                when (model.nav.stack.last { it in MessagesScreen.Lists }) {
+                    MessagesScreen.Archived -> archivedScreen()
+                    MessagesScreen.Spam -> spamScreen()
+                    else -> conversationsScreen()
+                }
+            }
+        } else {
+            col(); pageColumn()
+        }
+        navHost(
+            model.nav, style = { minW(0.px) },
+            back = { if (model.nav.top is MessagesScreen.Thread) leaveConversation { model.nav.pop() } else model.nav.pop(); true },
+        ) { screen ->
+            if (beside && screen !is MessagesScreen.Thread) pageColumn(within = besideWidth())
             when (screen) {
+                in MessagesScreen.Lists if beside -> nothingOpen(AppIcons.Chat, "Choose a conversation.")
                 MessagesScreen.Conversations -> conversationsScreen()
                 is MessagesScreen.Thread -> model.conversationOf(screen.id)?.let { conversationScreen(it) }
                 MessagesScreen.BecomeDefault -> becomeDefaultScreen()
@@ -105,12 +137,15 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         confirmDialog(asking, onClose = { asking = null })
     }
 
+    // Without the messages there is no list yet that something could stand beside.
+    private fun listBeside(): Boolean = model.access.allowed && sideBySide()
+
     // -----------------------------------------------------------------------------------------
     // The conversations
     // -----------------------------------------------------------------------------------------
 
     private fun Div.conversationsScreen() {
-        topBar("Messages") {
+        topBar("Messages", style = { awayWhileTyping() }) {
             child(feedback)
             if (model.access.allowed) {
                 val more = div {
@@ -121,12 +156,12 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     icon(AppIcons.MoreVertical) { size(22.px) }
                 }
                 more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                    if (model.canBackUp) item("Back up and restore") { model.showBackup() }
-                    if (model.canBlock) item("Blocked numbers") { model.showBlocked() }
+                    if (model.canBackUp) item("Back up and restore") { pageFromList { model.showBackup() } }
+                    if (model.canBlock) item("Blocked numbers") { pageFromList { model.showBlocked() } }
                     val archivedCount = model.archivedConversations.size
-                    item(if (archivedCount == 0) "Archived" else "Archived ($archivedCount)") { model.showArchived() }
-                    item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { model.showSpam() }
-                    if (model.canShowChats) item("Chat messages (RCS)") { model.showChats() }
+                    item(if (archivedCount == 0) "Archived" else "Archived ($archivedCount)") { leaveFromList { model.showArchived() } }
+                    item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { leaveFromList { model.showSpam() } }
+                    if (model.canShowChats) item("Chat messages (RCS)") { pageFromList { model.showChats() } }
                 }
             }
         }
@@ -209,7 +244,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         id("hit-${hit.messageId}")
         row(); itemsCenter(); gap(14.px); h(76.px); px(16.px); cursorPointer()
         active { bg(palette.surfacePressed) }
-        onClick { model.openHit(hit) }
+        // The same message again: the list moves back to it.
+        onClick { leaveFromList(hit.conversation) { jumpedTo = null; model.openHit(hit) } }
         if (conversation != null) portrait(conversation, 48.px)
         div {
             col(); flex1(); minW(0.px); gap(3.px)
@@ -226,8 +262,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val unread = conversation.unread > 0
         id("conversation-${conversation.id}")
         row(); itemsCenter(); gap(14.px); h(76.px); px(16.px); cursorPointer()
+        // Beside its messages, the open conversation's row says that it is the one.
+        if (listBeside() && model.open?.id == conversation.id) bg(openRow())
         active { bg(palette.surfacePressed) }
-        onClick { model.openConversation(conversation) }
+        onClick { leaveFromList(conversation.id) { model.openConversation(conversation) } }
         portrait(conversation, 48.px)
         div {
             col(); flex1(); minW(0.px); gap(3.px)
@@ -287,9 +325,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
         topBar(
-            conversation.title, onBack = { leaveConversation { model.close() } }, subtitle = number,
+            conversation.title, onBack = if (listBeside()) null else ({ leaveConversation { model.close() } }), subtitle = number,
             leading = { portrait(conversation, 36.px) },
-            style = { borderB(1.px); borderColor(palette.border) },
+            style = { borderB(1.px); borderColor(palette.border); awayWhileTyping() },
         ) {
             val blockable = model.canBlock && !conversation.group
             val more = div {
@@ -485,11 +523,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     // One line sits in the middle of the round field.
                     py(14.px)
                     // The round field around it is the look: the text area itself shows nothing.
-                    bg(Color.Transparent); border(0.px, Color.Transparent)
-                    hover { borderColor(Color.Transparent) }
-                    // shadowNone, not a transparent shadow: shadow() adds to the field's focus
-                    // ring, which then showed as a square frame inside the round field (#342).
-                    focus { borderColor(Color.Transparent); shadowNone() }
+                    bare()
                 }) { model.editDraft(it) }
                 if (attaches) {
                     fieldButton("attach-file", "Attach a file", AppIcons.Attach) { model.attachFile() }
@@ -611,6 +645,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             div {
                 id("detach-$index")
                 absolute(); top(4.px); right(4.px); size(24.px); roundedFull(); row(); center(); cursorPointer()
+                touchOutset(10.px)
                 bg(Color.Black.withAlpha(0.55f))
                 keepFocus()
                 onClick {
@@ -939,7 +974,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The conversations reported as spam (S6); one opens as from the list. */
     private fun Div.spamScreen() {
         val palette = theme.palette
-        topBar("Spam", onBack = { model.nav.pop() })
+        topBar("Spam", onBack = { leaveFromList { model.close() } })
         val spam = model.spamConversations
         if (spam.isEmpty()) {
             div {
@@ -956,7 +991,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The archived conversations (S1); one opens as from the list, and a new message brings it back there. */
     private fun Div.archivedScreen() {
         val palette = theme.palette
-        topBar("Archived", onBack = { model.nav.pop() })
+        topBar("Archived", onBack = { leaveFromList { model.close() } })
         val archived = model.archivedConversations
         if (archived.isEmpty()) {
             div {
@@ -1173,21 +1208,14 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The chip under a message with a one-time code; it says "Copied" for a moment after a tap. */
     private fun ParentElement.codeChip(message: Message, code: String) {
         val palette = theme.palette
-        val copied = copiedCode == message.id
+        val copied = justCopied(message.id)
         div {
             id("copy-code-${message.id}")
             role(Role.Button); label(if (copied) "Code copied" else "Copy code $code")
             row(); itemsCenter(); gap(6.px); h(32.px); pl(10.px); pr(14.px); mt(6.px); roundedFull(); flexNone(); cursorPointer()
             border(1.px, palette.border)
             active { bg(palette.surfacePressed) }
-            onClick { event ->
-                event.window.clipboardText = code
-                copiedCode = message.id
-                launch {
-                    kotlinx.coroutines.delay(COPIED_MILLIS)
-                    if (copiedCode == message.id) copiedCode = null
-                }
-            }
+            onClick { event -> event.window.copy(code, key = message.id) }
             icon(if (copied) AppIcons.Check else AppIcons.Copy) { size(16.px); stroke(2f); color(palette.accent) }
             text(if (copied) "Copied" else "Copy code") { size(13.px); weight(FontWeight.Medium); color(palette.accent) }
         }

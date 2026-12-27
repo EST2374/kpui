@@ -84,6 +84,7 @@ public final class dev/kpui/AnimatedImageKt {
 public final class dev/kpui/AnimatedImg : dev/kpui/Div {
 	public fun <init> (Ldev/kpui/AnimatedImage;Z)V
 	public synthetic fun <init> (Ldev/kpui/AnimatedImage;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun colorFilter (Ldev/kpui/ColorMatrix;)Ldev/kpui/AnimatedImg;
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/AnimatedImg;
 	public final fun getAnimation ()Ldev/kpui/AnimatedImage;
 }
@@ -288,6 +289,31 @@ public final class dev/kpui/ColorKt {
 	public static synthetic fun rgba$default (IIIFILjava/lang/Object;)I
 }
 
+public final class dev/kpui/ColorMatrix {
+	public static final field Companion Ldev/kpui/ColorMatrix$Companion;
+	public fun <init> ([F)V
+	public final fun apply-wZu6xdc (I)I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun fade (F)Ldev/kpui/ColorMatrix;
+	public final fun get (II)F
+	public fun hashCode ()I
+	public final fun then (Ldev/kpui/ColorMatrix;)Ldev/kpui/ColorMatrix;
+	public final fun toFloatArray ()[F
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/ColorMatrix$Companion {
+	public final fun brightness (F)Ldev/kpui/ColorMatrix;
+	public final fun contrast (F)Ldev/kpui/ColorMatrix;
+	public final fun getGrayscale ()Ldev/kpui/ColorMatrix;
+	public final fun getIdentity ()Ldev/kpui/ColorMatrix;
+	public final fun getInvert ()Ldev/kpui/ColorMatrix;
+	public final fun getSepia ()Ldev/kpui/ColorMatrix;
+	public final fun hue (F)Ldev/kpui/ColorMatrix;
+	public final fun saturation (F)Ldev/kpui/ColorMatrix;
+	public final fun warmth (F)Ldev/kpui/ColorMatrix;
+}
+
 public final class dev/kpui/CompositionEvent : dev/kpui/InputEvent {
 	public fun <init> (Ljava/lang/String;IZ)V
 	public final fun getCursor ()I
@@ -375,6 +401,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun filesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focus (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusVisible (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun focusWithin (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusable (Z)Ldev/kpui/Div;
 	public static synthetic fun focusable$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun getChildren ()Ljava/util/ArrayList;
@@ -444,6 +471,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun stickToBottom (Z)Ldev/kpui/Div;
 	public static synthetic fun stickToBottom$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun systemGestureExclusion ()Ldev/kpui/Div;
+	public final fun touchOutset-3gGLfA4 (FF)Ldev/kpui/Div;
+	public final fun touchOutset-ibEC-14 (F)Ldev/kpui/Div;
 	public final fun trackFocus (Ldev/kpui/FocusHandle;)Ldev/kpui/Div;
 	public final fun trackScroll (Ldev/kpui/ScrollHandle;)Ldev/kpui/Div;
 	public final fun valueText (Ljava/lang/String;)Ldev/kpui/Div;
@@ -470,9 +499,13 @@ public final class dev/kpui/DragEvent : dev/kpui/InputEvent {
 	public final fun getPhase ()Ldev/kpui/GesturePhase;
 	public final fun getPointer ()Ldev/kpui/PointerKind;
 	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getScrolledX ()F
+	public final fun getScrolledY ()F
 	public final fun getStart ()Ldev/kpui/Point;
 	public final fun getVelocityX ()F
 	public final fun getVelocityY ()F
+	public final fun scrollAtEdges-ibEC-14 (F)V
+	public static synthetic fun scrollAtEdges-ibEC-14$default (Ldev/kpui/DragEvent;FILjava/lang/Object;)V
 }
 
 public abstract interface class dev/kpui/DrawOp {
@@ -497,8 +530,10 @@ public final class dev/kpui/DrawOp$Glyphs : dev/kpui/DrawOp {
 
 public final class dev/kpui/DrawOp$Picture : dev/kpui/DrawOp {
 	public fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public synthetic fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Color;Ldev/kpui/ColorMatrix;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/Color;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getBounds ()Ldev/kpui/Rect;
+	public final fun getFilter ()Ldev/kpui/ColorMatrix;
 	public final fun getImage ()Ldev/kpui/Image;
 	public final fun getRadii ()Ldev/kpui/Corners;
 	public final fun getSource ()Ldev/kpui/Rect;
@@ -698,10 +733,10 @@ public final class dev/kpui/ElementsKt {
 	public static final fun text (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Text;
 	public static synthetic fun text$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Text;
 	public static synthetic fun text$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Text;
-	public static final fun uniformList-7-DhhRk (Ldev/kpui/ParentElement;IFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/UniformList;
-	public static synthetic fun uniformList-7-DhhRk$default (Ldev/kpui/ParentElement;IFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/UniformList;
-	public static final fun uniformList-LtpqysY (IFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/UniformList;
-	public static synthetic fun uniformList-LtpqysY$default (IFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/UniformList;
+	public static final fun uniformList-Eowu9gU (Ldev/kpui/ParentElement;IFLkotlin/jvm/functions/Function1;Ldev/kpui/ListHandle;Lkotlin/jvm/functions/Function2;)Ldev/kpui/UniformList;
+	public static synthetic fun uniformList-Eowu9gU$default (Ldev/kpui/ParentElement;IFLkotlin/jvm/functions/Function1;Ldev/kpui/ListHandle;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/UniformList;
+	public static final fun uniformList-ks2VkRc (IFLkotlin/jvm/functions/Function1;Ldev/kpui/ListHandle;Lkotlin/jvm/functions/Function2;)Ldev/kpui/UniformList;
+	public static synthetic fun uniformList-ks2VkRc$default (IFLkotlin/jvm/functions/Function1;Ldev/kpui/ListHandle;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/UniformList;
 }
 
 public final class dev/kpui/EnterEvent : dev/kpui/InputEvent {
@@ -859,9 +894,14 @@ public final class dev/kpui/FontScale$Companion {
 
 public abstract interface class dev/kpui/FontSystem {
 	public abstract fun covers-DiXF1Gk (II)Z
+	public fun emoji-VnoNNRk (II)Ldev/kpui/FontId;
 	public abstract fun fallback-VnoNNRk (II)Ldev/kpui/FontId;
 	public abstract fun font-hP3vQc0 (Ljava/lang/String;IZ)I
 	public abstract fun metrics-DiXF1Gk (IF)Ldev/kpui/FontMetrics;
+}
+
+public final class dev/kpui/FontSystem$DefaultImpls {
+	public static fun emoji-VnoNNRk (Ldev/kpui/FontSystem;II)Ldev/kpui/FontId;
 }
 
 public final class dev/kpui/FontWeight {
@@ -927,6 +967,7 @@ public final class dev/kpui/FrameStats {
 	public final fun getLayoutNanos ()J
 	public final fun getPaintNanos ()J
 	public final fun getRenderNanos ()J
+	public final fun getRendered ()Ljava/util/List;
 	public final fun getScene3dNanos ()J
 	public final fun getScenes3d ()I
 	public final fun getTotalNanos ()J
@@ -1089,6 +1130,7 @@ public final class dev/kpui/ImeText {
 
 public final class dev/kpui/Img : dev/kpui/Element, dev/kpui/Styled {
 	public fun <init> (Ldev/kpui/Image;)V
+	public final fun colorFilter (Ldev/kpui/ColorMatrix;)Ldev/kpui/Img;
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/Img;
 	public final fun getImage ()Ldev/kpui/Image;
 	public fun getStyle ()Ldev/kpui/Style;
@@ -1322,6 +1364,7 @@ public final class dev/kpui/ListHandle {
 	public fun <init> ()V
 	public final fun getFirstVisibleIndex ()I
 	public final fun getFirstVisibleOffset ()F
+	public final fun getLastVisibleIndex ()I
 	public final fun isAtEnd ()Z
 	public final fun revealItem (I)V
 	public final fun scrollToEnd ()V
@@ -1340,6 +1383,7 @@ public final class dev/kpui/LiveRegion : java/lang/Enum {
 
 public final class dev/kpui/LoadedImg : dev/kpui/Div {
 	public fun <init> (Ldev/kpui/ImageRequest;)V
+	public final fun colorFilter (Ldev/kpui/ColorMatrix;)Ldev/kpui/LoadedImg;
 	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/LoadedImg;
 	public final fun getRequest ()Ldev/kpui/ImageRequest;
 	public final fun placeholder (Ldev/kpui/ImageRequest;)Ldev/kpui/LoadedImg;
@@ -1362,6 +1406,7 @@ public final class dev/kpui/LookupKt {
 	public static synthetic fun find$default (Ldev/kpui/Window;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static final fun hoverText (Ldev/kpui/Window;Ljava/lang/String;)V
+	public static final fun scrollTo (Ldev/kpui/Window;Ljava/lang/Object;)V
 	public static final fun shows (Ldev/kpui/Window;Ljava/lang/String;)Z
 }
 
@@ -1788,6 +1833,7 @@ public final class dev/kpui/PaintScope {
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
 	public final fun image (Ldev/kpui/Image;Ldev/kpui/Rect;)V
+	public final fun image (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/ColorMatrix;)V
 	public final fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;)Ldev/kpui/TextLayout;
 	public static synthetic fun layout$default (Ldev/kpui/PaintScope;Ljava/lang/String;Ldev/kpui/TextStyle;ILjava/lang/Object;)Ldev/kpui/TextLayout;
 	public final fun line-CBkLLDk (Ldev/kpui/Point;Ldev/kpui/Point;IF)V
@@ -1981,6 +2027,7 @@ public final class dev/kpui/Placement : java/lang/Enum {
 	public static final field BelowStart Ldev/kpui/Placement;
 	public static final field Bottom Ldev/kpui/Placement;
 	public static final field Center Ldev/kpui/Placement;
+	public static final field Fill Ldev/kpui/Placement;
 	public static final field LeftStart Ldev/kpui/Placement;
 	public static final field RightStart Ldev/kpui/Placement;
 	public static final field Start Ldev/kpui/Placement;
@@ -2312,6 +2359,7 @@ public final class dev/kpui/Scene {
 	public final fun line-CEF0BCc (FFFFIF)V
 	public final fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
+	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;Ldev/kpui/ColorMatrix;)V
 	public final fun picture-fMo4Jxs (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;I)V
 	public final fun platformView (Ljava/lang/Object;Ldev/kpui/Rect;)V
 	public final fun popClip ()V
@@ -2370,6 +2418,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public abstract fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFFLdev/kpui/ColorMatrix;)V
 	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public abstract fun popClip ()V
@@ -2394,6 +2443,7 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun glyphShadow-jqYmqwM (Ldev/kpui/SceneVisitor;Ldev/kpui/GlyphRun;FFIFFF)V
 	public static fun line-CEF0BCc (Ldev/kpui/SceneVisitor;FFFFIF)V
 	public static fun path (Ldev/kpui/SceneVisitor;Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
+	public static fun picture (Ldev/kpui/SceneVisitor;Ldev/kpui/Image;FFFFFFFFFFFFLdev/kpui/ColorMatrix;)V
 	public static fun picture-4uBMfFY (Ldev/kpui/SceneVisitor;Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
@@ -3502,7 +3552,8 @@ public final class dev/kpui/TrianglePictures {
 }
 
 public final class dev/kpui/UniformList : dev/kpui/Div {
-	public fun <init> (IFLkotlin/jvm/functions/Function2;)V
+	public fun <init> (IFLdev/kpui/ListHandle;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (IFLdev/kpui/ListHandle;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public abstract class dev/kpui/View : dev/kpui/Entity {
@@ -3590,6 +3641,8 @@ public final class dev/kpui/Window {
 	public final fun commitComposition (Ljava/lang/String;)Z
 	public static synthetic fun commitComposition$default (Ldev/kpui/Window;Ljava/lang/String;ILjava/lang/Object;)Z
 	public final fun contentHeight (F)F
+	public final fun copy (Ljava/lang/String;Ljava/lang/Object;)V
+	public static synthetic fun copy$default (Ldev/kpui/Window;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
 	public final fun deleteSurroundingText (IIZ)Z
 	public static synthetic fun deleteSurroundingText$default (Ldev/kpui/Window;IIZILjava/lang/Object;)Z
 	public final fun dispatch (Ldev/kpui/Action;)Z
@@ -3748,6 +3801,8 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 }
 
 public final class dev/kpui/WindowInfo {
+	public final fun getCopied ()Ljava/lang/Object;
+	public final fun getDensity ()F
 	public final fun getSize ()Ldev/kpui/Size;
 	public final fun getSizeClass ()Ldev/kpui/SizeClass;
 	public final fun isActive ()Z
@@ -3755,7 +3810,9 @@ public final class dev/kpui/WindowInfo {
 
 public final class dev/kpui/WindowInfoKt {
 	public static final fun contentSize ()Ldev/kpui/Size;
+	public static final fun justCopied (Ljava/lang/Object;)Z
 	public static final fun windowActive ()Z
+	public static final fun windowDensity ()F
 	public static final fun windowSize ()Ldev/kpui/Size;
 	public static final fun windowSizeClass ()Ldev/kpui/SizeClass;
 }
@@ -3877,9 +3934,9 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public static synthetic fun clickText$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
 	public fun closeWindow ()V
 	public final fun dispose ()V
-	public final fun drag (FFFFJIJ)V
+	public final fun drag (FFFFJIJZ)V
 	public final fun drag (Ljava/lang/Object;FFJJ)V
-	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;FFFFJIJILjava/lang/Object;)V
+	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;FFFFJIJZILjava/lang/Object;)V
 	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/Object;FFJJILjava/lang/Object;)V
 	public final fun dragFiles (Ljava/lang/Object;)V
 	public final fun dropFiles (Ljava/lang/Object;[Ljava/lang/String;)V
@@ -3908,6 +3965,10 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun getWindow ()Ldev/kpui/Window;
 	public final fun hoverText (Ljava/lang/String;)V
 	public final fun isClosed ()Z
+	public final fun longPress (Ldev/kpui/Point;)V
+	public final fun longPress (Ljava/lang/Object;)V
+	public final fun longPressText (Ljava/lang/String;Ljava/lang/Object;)V
+	public static synthetic fun longPressText$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
 	public fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun placePlatformViews (Ljava/util/List;)V
 	public final fun renderFrame ()Ldev/kpui/Scene;
@@ -3918,6 +3979,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public fun resetInputMethod ()V
 	public final fun resize (II)V
 	public final fun screenshot (Ljava/io/File;)V
+	public final fun scrollTo (Ljava/lang/Object;)V
 	public final fun semantics ()Ldev/kpui/SemanticsTree;
 	public final fun setAnswerRequests (Lkotlin/jvm/functions/Function1;)V
 	public fun setClipboardText (Ljava/lang/String;)V
@@ -3957,6 +4019,7 @@ public final class dev/kpui/desktop/SkiaDesktopSurface : dev/kpui/desktop/Deskto
 public final class dev/kpui/desktop/SkiaFonts : dev/kpui/FontSystem {
 	public static final field INSTANCE Ldev/kpui/desktop/SkiaFonts;
 	public fun covers-DiXF1Gk (II)Z
+	public fun emoji-VnoNNRk (II)Ldev/kpui/FontId;
 	public fun fallback-VnoNNRk (II)Ldev/kpui/FontId;
 	public fun font-hP3vQc0 (Ljava/lang/String;IZ)I
 	public fun metrics-DiXF1Gk (IF)Ldev/kpui/FontMetrics;
@@ -3971,6 +4034,7 @@ public final class dev/kpui/desktop/SkiaSceneRenderer : dev/kpui/SceneRenderer, 
 	public fun line-CEF0BCc (FFFFIF)V
 	public fun path (Ldev/kpui/Path;FFLdev/kpui/PathPaint;)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
+	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFFLdev/kpui/ColorMatrix;)V
 	public fun picture-4uBMfFY (Ldev/kpui/Image;FFFFFFFFFFFFI)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public fun popClip ()V

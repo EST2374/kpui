@@ -92,13 +92,13 @@ class MessagesMmsTest {
         host?.dispose()
     }
 
-    private fun open(store: MessageStore = SampleMessages(), recorder: Recorder? = null): Pair<HeadlessWindow, MessagesModel> {
+    private fun open(store: MessageStore = SampleMessages(), recorder: Recorder? = null, width: Int = 390): Pair<HeadlessWindow, MessagesModel> {
         lateinit var window: HeadlessWindow
         val model = MessagesModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
         }, store, dates, photos = pictures, recorder = recorder)
-        window = HeadlessWindow(390, 800, clock = VirtualClock()) { MessagesView(model) }
+        window = HeadlessWindow(width, 800, clock = VirtualClock()) { MessagesView(model) }
         window.answerRequests = { r -> if (r is RoleRequest) roleHeld else r.fallback }
         host = window
         model.resume()
@@ -360,6 +360,43 @@ class MessagesMmsTest {
         window.click("confirm-action")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(MessagesScreen.Conversations, model.nav.top)
+    }
+
+    @Test
+    fun theListBesideAConversationAsksBeforeAVoiceMessageIsLost() {
+        val recorder = Recorder().apply { next = Attachment("rec:1", "audio/mp4", "voice.m4a", 30_000) }
+        val (window, model) = open(SampleMessages(), recorder, width = 1280)
+        window.grantEverything()
+        window.openConversation(2)
+        window.click("record")
+        window.advance(0)
+        window.advance(3_000)
+        // Another conversation, and a page that would end the recording.
+        window.click("conversation-1")
+        window.renderFrame()
+        assertTrue(window.shows("Delete the voice message?"))
+        window.click("confirm-cancel")
+        window.advance(500)
+        window.click("list-menu")
+        window.advance(500)
+        window.clickText("Archived")
+        window.renderFrame()
+        assertTrue(window.shows("Delete the voice message?"))
+        window.click("confirm-cancel")
+        window.advance(500)
+        assertTrue(model.recording)
+        // Its own row leaves nothing.
+        window.click("conversation-2")
+        window.advance(500)
+        assertFalse(window.shows("Delete the voice message?"))
+        assertTrue(model.recording)
+        window.click("conversation-1")
+        window.renderFrame()
+        window.click("confirm-action")
+        window.advance(500)
+        assertEquals(MessagesScreen.Thread(1), model.nav.top)
+        assertFalse(model.recording)
+        assertFalse(model.holdsVoiceMessage)
     }
 
     @Test

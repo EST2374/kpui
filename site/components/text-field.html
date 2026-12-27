@@ -96,6 +96,23 @@
 <h2 id="states">States and input</h2>
 <p>Focus draws the accent ring; <code>enabled = false</code> shows the value without taking input. Ctrl+A, Ctrl+Z, double-click for a word and triple-click for the line work as elsewhere. With <code>selectAllOnFocus()</code> in its <code>style</code>, the text is selected whenever the field takes focus by a key or from code, so that typing replaces it: a rename field, a line number to go to.</p>
 
+<h2 id="bare">In a frame of your own</h2>
+<p><code>bare()</code> in a field's <code>style</code> takes its fill, border and focus ring away, for a field that shares a frame with buttons, as a chat's composer does. <code>focusWithin { }</code> on that frame shows that one types in it:</p>
+<pre class="code"><code class="language-kotlin">class ComposerSample : View() {
+    private var draft by state(&quot;&quot;)
+
+    override fun render() = surface {
+        p(4); w(320.px)
+        div {
+            row(); itemsCenter(); px(2); rounded(24.px)
+            border(1.px, theme.palette.border)
+            focusWithin { borderColor(theme.palette.accent) }
+            textField(draft, placeholder = &quot;Message&quot;, style = { bare(); flex1() }) { draft = it }
+            iconButton(Icons.Close, &quot;Clear&quot;) { onClick { draft = &quot;&quot; } }
+        }
+    }
+}</code></pre>
+
 <h2 id="parameters">Main parameters</h2>
 <table>
   <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>

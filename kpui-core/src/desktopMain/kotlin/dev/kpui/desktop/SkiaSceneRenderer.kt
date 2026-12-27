@@ -3,6 +3,7 @@ package dev.kpui.desktop
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Fill
 import dev.kpui.GlyphRun
 import dev.kpui.Image
@@ -42,6 +43,7 @@ import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.TextBlob
 import org.jetbrains.skia.BlendMode as SkiaBlendMode
+import org.jetbrains.skia.ColorMatrix as SkiaColorMatrix
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
@@ -57,6 +59,7 @@ class SkiaSceneRenderer internal constructor(
     private val paint = Paint().apply { isAntiAlias = true }
     private var tintFilter: ColorFilter? = null
     private var tintColor = Color.Transparent
+    private val colorFilters = HashMap<ColorMatrix, ColorFilter>()
     private val blurs = HashMap<Float, MaskFilter>()
 
     override fun render(scene: Scene) = scene.replay(this)
@@ -223,20 +226,41 @@ class SkiaSceneRenderer internal constructor(
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
     ) = picture(
         image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
-        topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+        topLeft, topRight, bottomRight, bottomLeft, null as ColorFilter?,
     )
 
-    /** A transparent [tint] stands for the image's own colours. */
     override fun picture(
         image: Image,
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         tint: Color,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, if (tint.isTransparent) null else tinting(tint),
+    )
+
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorMatrix,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, changing(filter),
+    )
+
+    private fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorFilter?,
     ) {
         resetPaint()
         paint.color = 0xFF000000.toInt()
-        if (!tint.isTransparent) paint.colorFilter = tinting(tint)
+        if (filter != null) paint.colorFilter = filter
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipRRect(
@@ -260,6 +284,23 @@ class SkiaSceneRenderer internal constructor(
             tintFilter = it
             tintColor = color
         }
+    }
+
+    /**
+     * The filter that changes a picture's colours by [matrix]. Kept, as a row of small pictures
+     * shows the same few in every frame; a slider leaves one behind with each step, so that not
+     * all are kept for ever.
+     */
+    private fun changing(matrix: ColorMatrix): ColorFilter {
+        colorFilters[matrix]?.let { return it }
+        if (colorFilters.size >= KEPT_COLOR_FILTERS) colorFilters.clear()
+        val m = matrix.toFloatArray()
+        return ColorFilter.makeMatrix(
+            SkiaColorMatrix(
+                m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9],
+                m[10], m[11], m[12], m[13], m[14], m[15], m[16], m[17], m[18], m[19],
+            ),
+        ).also { colorFilters[matrix] = it }
     }
 
     override fun vector(
@@ -498,5 +539,8 @@ class SkiaSceneRenderer internal constructor(
 
         val EVERYTHING = SkiaRect(-1e6f, -1e6f, 1e6f, 1e6f)
         const val KEPT_BLURS = 64
+
+        /** How many colour filters are kept before all are let go. */
+        const val KEPT_COLOR_FILTERS = 32
     }
 }

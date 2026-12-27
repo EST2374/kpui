@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `drag.scrollAtEdges()` on the start of an `onDrag` or `onDragAfterLongPress` scrolls the
+  list around while something is held near its edge; `DragEvent.scrolledX` and `scrolledY` say how far.
+- `kpui-core`: a character followed by U+FE0F ("❤️", "☀️", "1️⃣") is drawn in colour on the desktop
+  and in the browser too, where the text's own font has a black sign for it. A `FontSystem` of
+  your own says where such a picture comes from with `emoji`.
+- `kpui-components`: `navHost(takesBack = ...)` decides on the first screen as well, so that back
+  closes a search or a card that is open over it before it leaves the app. It is `nav.canPop` unless
+  given; whoever passed a condition of their own adds that to it.
+- `kpui-components`: a `searchField` keeps its glass and its clear button in the middle at any height.
+- `kpui-core` for tests: `HeadlessWindow.drag(..., longPress = true)` picks up what waits for a long press.
 - `kpui-core`: the layer styles of a Lottie are drawn (roadmap K17): Drop Shadow, Inner Shadow,
   Outer Glow, Inner Glow, Color Overlay and Stroke, on shapes, images, text and compositions. Such
   a layer was drawn without them.
@@ -175,6 +185,30 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
   done, with the question as a value (`Confirmation`: title, detail, the name of the action and
   what it does). The focus starts on the button that leaves things as they are.
+- `kpui-core`: `Window.copy(text)` puts a text on the clipboard and `justCopied(text)` tells `render`
+  for a moment that it did; `kpui-components`: `copyButton(text)` says "Copied" with them, and
+  `Icons.Copy`.
+- `kpui-core`: `focusWithin { }` styles an element while it or anything in it has focus;
+  `kpui-components`: `bare()` in a text field's `style` takes the field's own look away, for one
+  that sits in a frame of the app's.
+- `kpui-core` for tests: `FrameStats.rendered` names the views a frame rendered.
+- `kpui-core`: `ColorMatrix` and `img(photo) { colorFilter(ColorMatrix.Sepia) }`, also for loaded and
+  animated pictures and in a `canvas`: a photo's filters and its sliders for light and colour,
+  drawn by every renderer without making new pixels. `Scene.picture` and `SceneVisitor.picture` take
+  one too.
+- `kpui-core`: `windowDensity()` beside `windowSize()`, how many of the screen's pixels a logical one
+  is, for what is loaded in pixels.
+- `kpui-core`: `Div.touchOutset(...)` lets an element take input around its box too, for a small
+  icon or the gaps in a row of keys: a gap goes to the nearest, and a box beside it keeps its own.
+- `kpui-core`: `Placement.Fill` for a popover over the whole window; `kpui-components`: `page`, a
+  page of its own over whatever is open, with `Motion.page` and the style rule `page`.
+- `kpui-core`: a view that reads `ListHandle.firstVisibleIndex`, the new `lastVisibleIndex` or
+  `isAtEnd` renders again when they change, for a page number or a scroll bar beside a list; and
+  `uniformList` takes a `ListHandle` too, to go to a row and to tell which are in view.
+- `kpui-core` on Android: `AndroidFiles.received(intent)` also answers with the file of an "open
+  with" (`ACTION_VIEW`).
+- `kpui-core` for tests: `HeadlessWindow.longPress` (an id or a place) and `longPressText` hold a
+  finger down, and `scrollTo(key)` scrolls a row further down into view.
 - `kpui-core`: `inert()` takes an element and what is in it out of input while it is still drawn: a
   panel that fades out no longer takes the taps meant for what is under it.
 - `kpui-core`: `contentSize()` is the room an app has in its window, `windowSize()` less the system's
@@ -242,6 +276,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   color)`.
   Nothing to do for an app that uses `surface { }`. Under an input method's keys the strip with
   the buttons has the colour the keys lie on.
+- `kpui-core`: on a phone held sideways the pages beside a `pager`'s page no longer show behind
+  the camera and the system's buttons.
+- `kpui-components`: a `dialog` taller than the window scrolls, as a form is on a phone held
+  sideways with its keyboard open. Its ends lay outside the window.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
@@ -1193,6 +1231,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   for any other. It never ended and took all memory.
 - `kpui-core`: a tab in a text is a gap up to the next stop, one every eight spaces, as in a
   browser. So far it was drawn as the box of a missing glyph.
+- `kpui-core`: a `list` made again while its box gets lower, as in a view that reads `windowSize()`
+  when a phone is turned on its side, keeps its place. It jumped to its end if all its rows had
+  fitted in the height before.
 
 ## 0.1.0
 

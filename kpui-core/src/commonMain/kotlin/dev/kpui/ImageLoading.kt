@@ -403,6 +403,7 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
 class LoadedImg(val request: ImageRequest) : Div() {
     private var fit = ObjectFit.Cover
     private var tint: Color? = null
+    private var filter: ColorMatrix? = null
     private var placeholder: ImageRequest? = null
     private var plays = false
     private var playing = false
@@ -412,6 +413,9 @@ class LoadedImg(val request: ImageRequest) : Div() {
 
     /** Draws the picture's shape in [color], or the picture as it is with `null`: [Img.tint]. */
     fun tint(color: Color?): LoadedImg = apply { tint = color }
+
+    /** Draws the picture with its colours changed by [matrix], or as it is with `null`: [Img.colorFilter]. */
+    fun colorFilter(matrix: ColorMatrix?): LoadedImg = apply { filter = matrix }
 
     /**
      * Shows [request]'s picture until this one has come, and where this one cannot be read: the
@@ -438,6 +442,7 @@ class LoadedImg(val request: ImageRequest) : Div() {
         into.add("request=${request.key}")
         into.add("fit=$fit")
         tint?.let { into.add("tint=$it") }
+        filter?.let { into.add("colorFilter=$it") }
         placeholder?.let { into.add("placeholder=${it.key}") }
         if (plays) into.add("playing=$playing")
     }
@@ -448,7 +453,7 @@ class LoadedImg(val request: ImageRequest) : Div() {
         if (plays) {
             val animation = animation(loader, cx)
             if (animation != null) {
-                paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx, tint)
+                paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx, tint, filter)
                 return
             }
         }
@@ -470,7 +475,7 @@ class LoadedImg(val request: ImageRequest) : Div() {
                 if (image == null) loader.want(meanwhile, width, height, waiter(PLACEHOLDER_WAITER, loader, cx))
             }
         }
-        if (image != null) paintImage(image, bounds, fit, null, cx, tint)
+        if (image != null) paintImage(image, bounds, fit, null, cx, tint, filter)
     }
 
     private fun animation(loader: ImageLoader, cx: Window): AnimatedImage? {

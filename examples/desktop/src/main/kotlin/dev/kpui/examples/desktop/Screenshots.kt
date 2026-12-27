@@ -2142,6 +2142,37 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.results?.firstOrNull()?.let(model::choose)
     }
+    // The places saved as home, work and by a name: in the search, and one of them being saved.
+    fun savePlaces(model: dev.kpui.examples.apps.maps.MapsModel) {
+        val town = dev.kpui.examples.apps.maps.SampleTown.places.associateBy { it.name }
+        model.savedPlaces.save(town.getValue("Lighthouse"), dev.kpui.examples.apps.maps.PlaceTag.Other, "Grandma")
+        model.savedPlaces.save(town.getValue("Central Station"), dev.kpui.examples.apps.maps.PlaceTag.Work)
+        model.savedPlaces.save(town.getValue("Harbour"), dev.kpui.examples.apps.maps.PlaceTag.Home)
+        model.choose(town.getValue("Canvas Museum"))
+    }
+    maps("maps-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.openSearch()
+    }
+    maps("maps-save-place-dark", ThemeMode.Dark) { model, window ->
+        savePlaces(model)
+        window.advance(400)
+        window.renderFrame()
+        window.click("place-star")
+        window.advance(0)
+        window.click("place-tag-home")
+    }
+    maps("maps-route-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.choose(dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" })
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.directionsTo(null)
+    }
     maps("maps-here-dark", ThemeMode.Dark, zoom = 16f) { model, window ->
         model.locate()
         window.advance(0)
@@ -2266,6 +2297,18 @@ private fun appShots(shot: Shot) {
         model.savedRoutes.remove(model.savedRoutes.list[1].id)
         model.directions.start()
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    // What leaves the stop where one changes, from the time the route is there.
+    maps("maps-route-stop", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        val ride = model.directions.options[0].rides.first()
+        model.directions.showStop(ride.to, ride.end)
+        // The server is asked a second after the route at the earliest.
+        repeat(3) {
+            window.advance(500)
+            window.renderFrame()
+        }
     }
     val cut = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
     maps("maps-saved-offline-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = cut) { model, window ->
