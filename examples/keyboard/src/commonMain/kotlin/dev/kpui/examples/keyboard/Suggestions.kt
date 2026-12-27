@@ -395,6 +395,85 @@ class WordList private constructor(
     }
 
     /**
+     * The word [typed] was meant as where several of its letters are those of keys beside the
+     * ones meant: more of them than [corrections] reaches, in a word long enough that hardly
+     * another is as near ("schilsrneut" for "Schularbeit", "dxhile" for "Schule"). Thumbs in a
+     * hurry miss every fifth key, so a long word has three slips often enough, and none of them
+     * is far from its key.
+     *
+     * Where the fingers landed tells ([landings]; `null` where that is not known): each letter
+     * that is another was hit, taken together, nearer the key meant than its own key's middle.
+     * A word the list lacks that was typed right has its letters hit where they are, and stays.
+     * `null` too where another word is nearly as likely, where only the ending differs
+     * ([onlyEnding]: the list lacks many forms of a word), and for what reads as words put
+     * together ([isJoined], [isDerived]).
+     */
+    fun slipped(typed: String, keys: KeyNeighbours, landings: List<Landing?>): Correction? {
+        val word = typed.lowercase()
+        val n = word.length
+        if (n < SEVERAL_FROM || landings.size != n || word.length != typed.length || word.any { !it.isLetter() } || frequency(word) >= 0) return null
+        val slips = n / 2
+        // Others are looked at a little further off than the word may be: whether it is the only one.
+        val most = slips * PER_SLIP + SEVERAL_AHEAD / COST
+        var best = -1
+        var bestCost = 0f
+        var bestSlips = 0
+        var bestScore = Float.MAX_VALUE
+        var nextScore = Float.MAX_VALUE
+        val path = CharArray(n)
+        val costs = FloatArray(n + 1)
+        val counts = IntArray(n + 1)
+        for (first in (keys.near(word[0]) + word[0] + listOfNotNull(KeyNeighbours.dotted(word[0]))).distinct()) {
+            // As in [eachNear]: a word shares its first letters, and what they cost, with the one before.
+            var known = 0
+            var index = firstAt(first.toString())
+            while (index < size && letters[starts[index]] == first) {
+                val start = starts[index]
+                val length = lengthAt(index)
+                var at = 0
+                while (at < known && at < length && path[at] == letters[start + at]) at++
+                var near = true
+                while (near && at < length && at < n) {
+                    val letter = letters[start + at]
+                    path[at] = letter
+                    val landing = landings[at]
+                    val cost = if (letter == word[at]) 0f else if (landing == null) KeyNeighbours.OTHER else keys.substitution(word[at], letter, landing)
+                    costs[at + 1] = costs[at] + cost
+                    // Dots left out are no slip of a finger.
+                    counts[at + 1] = counts[at] + if (cost > KeyNeighbours.MARK_ONLY) 1 else 0
+                    near = cost < KeyNeighbours.OTHER && costs[at + 1] <= most && counts[at + 1] <= slips + 1
+                    at++
+                }
+                known = at
+                if (!near) {
+                    index = afterPrefix(index, at)
+                    continue
+                }
+                if (length > n) {
+                    index = afterPrefix(index, n)
+                    continue
+                }
+                val frequency = frequencyAt(index)
+                if (length == n && counts[n] > 0 && frequency > 0) {
+                    val score = costs[n] * COST - frequency
+                    if (score < bestScore) {
+                        nextScore = bestScore
+                        best = index
+                        bestCost = costs[n]
+                        bestSlips = counts[n]
+                        bestScore = score
+                    } else if (score < nextScore) nextScore = score
+                }
+                index++
+            }
+        }
+        if (best < 0 || bestSlips < 2 || bestSlips > slips || bestCost > bestSlips * PER_SLIP || nextScore < bestScore + SEVERAL_AHEAD) return null
+        val meant = Correction(wordAt(best), bestCost, frequencyAt(best))
+        if (meant.frequency < leastCorrected(n) || meant.word.none { it.isLowerCase() } || onlyEnding(typed, meant.word) || isJoined(word) || isDerived(word)) return null
+        return meant
+    }
+
+    /**
      * The words used most and those used often, which are gone through first for a stroke
      * ([swiped]): what the best of them cost leaves out nearly all of the rest at their first letters.
      */
@@ -952,6 +1031,14 @@ class WordList private constructor(
             val at = typed.indices.firstOrNull { typed[it] != meant[it] } ?: return false
             return at + 1 < typed.length && typed[at] == meant[at + 1] && typed[at + 1] == meant[at] && typed.regionMatches(at + 2, meant, at + 2, typed.length - at - 2)
         }
+
+        // A word with several letters of the keys beside ([slipped]): how long it is at least,
+        // what a slip costs at most, all taken together (a little less than a key hit in its
+        // middle comes to for the one beside it, 0.55), and how far behind the next word must be
+        // in [Correction.score]: "angrnommrm" is as near "angekommen" as "angenommen".
+        private const val SEVERAL_FROM = 6
+        private const val PER_SLIP = 0.45f
+        private const val SEVERAL_AHEAD = 80f
 
         // What two words cost that lack the space between them, how likely the bar must have
         // been meant for a letter above it to be taken for one, and how usual the other word
