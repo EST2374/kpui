@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageColumn
 import kotlinx.coroutines.delay
@@ -245,7 +246,7 @@ class WeatherView(
             col(); flex1(); center(); gap(8.px); px(32.px)
             text(place.name) { size(24.px); weight(FontWeight.Light) }
             val what = when {
-                place.id in model.loading -> "Fetching the weather..."
+                place.id in model.loading -> "Fetching the weather…"
                 model.offline -> "No connection. The weather comes once the phone is online."
                 else -> "No weather yet."
             }
@@ -264,7 +265,7 @@ class WeatherView(
             text("Weather") { size(28.px); weight(FontWeight.Light) }
             text("Where would you like the weather for?") { color(palette.textMuted); textCenter() }
             if (model.canLocate) {
-                pill("use-location", if (model.locating) "Finding you..." else "Use my location", filled = true) { model.useLocation() }
+                pill("use-location", if (model.locating) "Finding you…" else "Use my location", filled = true) { model.useLocation() }
                 whyNotHere()?.let { why -> text(why) { size(14.px); color(palette.textMuted); textCenter() } }
             }
             pill("find-place", "Find a place", filled = !model.canLocate) { model.openPlaces() }
@@ -317,7 +318,7 @@ class WeatherView(
             text(listOfNotNull(day, forecast.clock(at)).joinToString(", ")) { size(16.px); color(soft); mt(2.px); textShadow(shade) }
             val age = model.age(forecast)
             val status = when {
-                place.id in model.loading -> "Updating..."
+                place.id in model.loading -> "Updating…"
                 model.offline -> "Offline · $age".replace("Updated ", "updated ")
                 else -> age
             }
@@ -542,7 +543,8 @@ class WeatherView(
         div {
             col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
             when {
-                model.query.isNotBlank() && results == null -> text("Searching...") { color(palette.textMuted); px(24.px); py(12.px) }
+                // The rows' own height and sides, so that the list is where the places will be.
+                model.query.isNotBlank() && results == null -> loadingRows("Searching") { mx(8.px); px(16.px); h(60.px) }
                 model.searchFailed -> text("No connection. Searching needs the internet.") { color(palette.textMuted); px(24.px); py(12.px) }
                 results != null && results.isEmpty() -> text("No place of that name.") { color(palette.textMuted); px(24.px); py(12.px) }
                 results != null -> for (found in results) {
@@ -570,7 +572,7 @@ class WeatherView(
                 icon(WeatherIcons.Pin) { size(22.px); stroke(1.8f); color(palette.accent) }
                 div {
                     col(); flex1()
-                    text(if (model.locating) "Finding you..." else "Use my location") { size(16.px) }
+                    text(if (model.locating) "Finding you…" else "Use my location") { size(16.px) }
                     val why = when {
                         model.location == PermissionState.DeniedForGood -> "Allow the location in the settings"
                         model.locateFailed && !model.locating -> LOCATION_NOT_FOUND

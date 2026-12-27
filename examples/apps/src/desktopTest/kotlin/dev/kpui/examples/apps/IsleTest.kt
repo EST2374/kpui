@@ -177,6 +177,11 @@ class IsleTest {
         window.clickText("Studio")
         window.run(800)
         window.picture("studio")
+        // The whole row of a switch takes the tap, its words too.
+        window.clickText("Follow the real clock")
+        assertFalse(model.followClock)
+        window.clickText("Follow the real clock")
+        assertTrue(model.followClock)
         window.drag("studio", 0f, -170f, 300)
         window.run(600)
         window.clickText("Storm")

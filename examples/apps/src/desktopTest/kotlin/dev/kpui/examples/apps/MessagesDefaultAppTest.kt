@@ -230,6 +230,16 @@ class MessagesDefaultAppTest {
     }
 
     @Test
+    fun theWholeBarLeadsToBecomingTheDefault() {
+        val store = SampleMessages()
+        val (window, model) = open(store, MessageNotifier(store, notifications))
+        window.click("not-default")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(MessagesScreen.BecomeDefault, model.nav.stack.last())
+        assertTrue(window.shows("You can switch back"))
+    }
+
+    @Test
     fun becomingTheDefaultSaysWhatChangesFirst() {
         val store = SampleMessages()
         val (window, model) = open(store, MessageNotifier(store, notifications))

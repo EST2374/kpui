@@ -119,7 +119,8 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
         is MdBlock.Item -> mdItem(block, look, gapAbove)
         is MdBlock.Quote -> div {
             col(); mt(gapAbove.px); pl((14f * look.scale).px); py(2.px)
-            borderL(3.px); borderColor(palette.accent)
+            // A quote's bar is a mark of the text, like a rule: grey, so that no accent stripe frames it.
+            borderL(3.px); borderColor(palette.border)
             div {
                 col()
                 markdown(block.blocks, MdLook(palette.copy(text = palette.textMuted), look.scale, look.onToggle, look.onLink, look.image, look.keys + "-q", look.toggles))
@@ -153,15 +154,15 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
 }
 
 /**
- * A callout as a card: its kind's colour as a border on the left and a wash behind it, the icon
- * and the title over the note's text. The colours are its own, not the theme's, so that the five
- * kinds stay apart in the light and in the dark.
+ * A callout as a card: its kind's colour as a wash behind it and on the icon and the title over
+ * the note's text; no stripe down its left side (DESIGN-STANDARDS.md, "Plain interfaces"). The
+ * colours are its own, not the theme's, so that the five kinds stay apart in the light and in the dark.
  */
 private fun ParentElement.mdCallout(block: MdBlock.Callout, look: MdLook, gapAbove: Float) = div {
     val palette = look.palette
     val color = calloutColors.getValue(block.kind)
-    col(); mt(gapAbove.px); pl((14f * look.scale).px); pr((12f * look.scale).px); py((10f * look.scale).px)
-    drop(12f * look.scale); bg(color.withAlpha(0.1f)); borderL((3f * look.scale).px); borderColor(color)
+    col(); mt(gapAbove.px); px((14f * look.scale).px); py((10f * look.scale).px)
+    drop(12f * look.scale); bg(color.withAlpha(0.12f))
     div {
         row(); itemsCenter(); gap((8f * look.scale).px); pb((4f * look.scale).px)
         icon(calloutIcons.getValue(block.kind)) { size((19f * look.scale).px); stroke(1.8f); color(color) }
