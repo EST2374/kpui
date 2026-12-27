@@ -310,13 +310,41 @@ class GenerateUiTest {
         assertFalse(code.inTemplate)
         assertTrue("    // prop" in doc.rope.toString() && "// public" !in doc.rope.toString(), doc.rope.toString())
         window.key(Keys.Enter)
-        for (c in "Items.for") window.window.textInput(c.toString())
+        for (c in "Items.ctor") window.window.textInput(c.toString())
         settle(window, 150)
-        assertFalse("for loop" in code.completionLabels().toString() || code.completionLabels().count { it == "for" } > 1, code.completionLabels().toString())
+        assertFalse("ctor" in code.completionLabels(), code.completionLabels().toString())
         window.key(Keys.Escape)
         window.key(Keys.Tab)
         assertFalse(code.inTemplate)
-        assertTrue("    Items.for" in doc.rope.toString() && "for (int i" !in doc.rope.toString(), doc.rope.toString())
+        assertTrue("    Items.ctor" in doc.rope.toString(), doc.rope.toString())
+    }
+
+    @Test
+    fun aTemplateBehindAValueTakesTheValueIn() {
+        val (ide, window) = open("$model/Doctor.cs", Theme.dark(), scale = 2f)
+        val code = ide.activeEditor!!.code
+        val doc = code.document
+        caretAfter(ide, window, "{ get; private set; }")
+        window.key(Keys.Enter)
+        for (c in "void All() { ") window.window.textInput(c.toString())
+        window.key(Keys.Escape)
+        window.key(Keys.Enter)
+        for (c in "Load(1).Patients.fo") window.window.textInput(c.toString())
+        settle(window, 150)
+        assertEquals(listOf("foreach", "for"), code.completionLabels().filter { it.startsWith("fo") }, "${code.completionLabels()}")
+        File("build/editor").apply { mkdirs() }.resolve("postfix-dark.png").writeBytes(window.renderPng())
+        while (code.completionChoice != "foreach") window.key(Keys.Down)
+        window.key(Keys.Enter)
+        assertEquals("patient", doc.textOf(doc.primary), doc.rope.toString())
+        assertTrue("foreach (var patient in Load(1).Patients)\n" in doc.rope.toString(), doc.rope.toString())
+        // One step back to the value and what was typed behind it.
+        window.key("z", Modifiers(control = true))
+        assertTrue("Load(1).Patients.fo" in doc.rope.toString() && "foreach" !in doc.rope.toString(), doc.rope.toString())
+        // Typed in full, Tab takes it without the list.
+        for (c in "r") window.window.textInput(c.toString())
+        window.key(Keys.Escape)
+        window.key(Keys.Tab)
+        assertTrue("for (int i = 0; i < Load(1).Patients; i++)\n" in doc.rope.toString(), doc.rope.toString())
     }
 
     @Test
@@ -435,6 +463,8 @@ class GenerateUiTest {
     @Test
     fun javaClassesGetTheirConstructorAccessorsAndEquality() {
         val (ide, window) = open("/work/plf/java/Student.java")
+        // The constructor's line would stay at the top with a "number" in it, which has no menu.
+        ide.changeSettings(ide.settings.copy(stickyLines = false))
         val doc = ide.activeEditor!!.code.document
         fun generate(what: String) {
             rightClick(window, "number")

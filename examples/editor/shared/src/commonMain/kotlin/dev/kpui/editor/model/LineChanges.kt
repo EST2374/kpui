@@ -49,3 +49,6 @@ internal fun lineChanges(old: String, new: String): List<LineChange> {
     }
     return out
 }
+
+/** How many lines a text has; what follows its last line break is one only when there is something. */
+internal fun String.lineTotal(): Int = count { it == '\n' } + if (isEmpty() || endsWith('\n')) 0 else 1

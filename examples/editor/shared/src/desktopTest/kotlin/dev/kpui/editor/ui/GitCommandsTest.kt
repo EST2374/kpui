@@ -2,16 +2,26 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.ChangedLine
+import dev.kpui.editor.model.CommitFate
+import dev.kpui.editor.model.Conflict
 import dev.kpui.editor.model.ConflictSide
+import dev.kpui.editor.model.FileDiff
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitApply
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitCommitFile
 import dev.kpui.editor.model.GitExchange
+import dev.kpui.editor.model.GitRebase
+import dev.kpui.editor.model.GitStash
 import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.GitWorktree
+import dev.kpui.editor.model.LeftOut
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.RewriteStep
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.TestDisk
@@ -66,6 +76,7 @@ class GitCommandsTest {
         )
         val made = ArrayList<Commit>()
         val rolledBack = ArrayList<String>()
+        var baseText: String? = "package shop\n\nclass Cart {\n    val items = ArrayList<Item>()\n\n    fun isEmpty() = items.isEmpty()\n\n    fun total() = items.sumOf { it.price }\n}\n"
         var against: String? = null
 
         override suspend fun status(root: String): GitStatus = status
@@ -85,15 +96,66 @@ class GitCommandsTest {
         val asked = ArrayList<String>()
 
         // More than one page of them.
-        val story = listOf(
-            GitCommit("a1b2c3d4e5", listOf("b1", "b2"), "Mina", "2 hours ago", listOf("feat/discount"), "Merge the coupons"),
-            GitCommit("b1c2d3e4f5", listOf("c1"), "Mina", "5 hours ago", listOf("origin/feat/discount"), "Take the discount off the total", "The price in the list stays as it is.\n\nCloses #12"),
+        var story = listOf(
+            GitCommit("a1b2c3d4e5", listOf("b1c2d3e4f5", "d2"), "Mina", "2 hours ago", listOf("feat/discount"), "Merge the coupons"),
+            GitCommit("b1c2d3e4f5", listOf("c1d2e3f4a5"), "Mina", "5 hours ago", listOf("origin/feat/discount"), "Take the discount off the total", "The price in the list stays as it is.\n\nCloses #12"),
             GitCommit("c1d2e3f4a5", listOf("d1"), "Jon", "3 days ago", listOf("main", "v1.2"), "Name the items of the cart"),
         ) + (1..220).map { GitCommit("d$it", listOf("d${it + 1}"), "Jon", "$it weeks ago", subject = "Step $it") }
 
-        override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?): List<GitCommit> =
-            story.filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
+        // Only the coupons' branch has commits of its own, until one of them is brought over.
+        var coupons = listOf(GitCommit("e1f2a3b4c5", listOf("e2f3a4b5c6"), "Mina", "6 days ago", subject = "Print the coupon"), GitCommit("e2f3a4b5c6", listOf("d1"), "Mina", "7 days ago", subject = "Add the coupon"))
+
+        // The one of them that does not fit.
+        var misfit = "e1f2a3b4c5"
+
+        override suspend fun has(root: String, commit: GitCommit): Boolean = !commit.id.startsWith("e")
+
+        override suspend fun apply(root: String, commit: GitCommit, how: GitApply): String? {
+            against?.let { return it }
+            if (commit.id == done) return how.isDone(commit)
+            asked += "${how.title} ${commit.id}"
+            if (commit.id == misfit) {
+                beforeMerge = disk.contents.getValue(cart)
+                disk.contents[cart] = "class Cart {\n<<<<<<< HEAD\n    val a = 1\n=======\n    val a = 2\n>>>>>>> e1f2a3b (Print the coupon)\n}\n"
+                disk.contents["$root/.git/MERGE_MSG"] = "Print the coupon\n"
+                status = status.copy(applying = how, changes = status.changes + (cart to GitChange.Conflicted))
+                return "error: could not apply e1f2a3b"
+            }
+            story = listOf(GitCommit("f${asked.size}", listOf(story.first().id), "Mina", "now", subject = if (how == GitApply.Revert) "Revert \"${commit.subject}\"" else commit.subject)) + story
+            coupons = coupons - commit
+            status = status.copy(commit = story.first().id)
+            return null
+        }
+
+        override suspend fun abortApply(root: String, how: GitApply): String? {
+            asked += "abort the ${how.title}"
+            disk.contents[cart] = beforeMerge
+            status = status.copy(applying = null, changes = status.changes + (cart to GitChange.Modified))
+            return null
+        }
+
+        override suspend fun log(root: String, count: Int, skip: Int, search: String, path: String?, branch: GitBranch?, onlyNew: Boolean, everywhere: Boolean): List<GitCommit> =
+            (if (everywhere) story.take(2) + coupons + story.drop(2) else if (branch?.name == "origin/feat/coupons") if (onlyNew) coupons else coupons + story.drop(2) else if (onlyNew) emptyList() else story).filter { (search.lowercase() in it.subject.lowercase() || it.id.startsWith(search)) && (path == null || !it.id.startsWith("a")) }
                 .map { if (path == null) it else it.copy(path = path) }.drop(skip).take(count)
+
+        var own = 2
+        var rewritten: Pair<String?, List<RewriteStep>>? = null
+
+        override suspend fun unpushed(root: String): Int = own
+
+        // The commit that is moved does not fit in its new place.
+        override suspend fun rewrite(root: String, onto: String?, steps: List<RewriteStep>): String? {
+            against?.let { return it }
+            rewritten = onto to steps
+            if (steps.first().id == "e2") {
+                beforeMerge = disk.contents.getValue(cart)
+                stopAt(1)
+                return "error: could not apply e2"
+            }
+            status = status.copy(commit = "f1")
+            story = listOf(GitCommit("f1", story.last().parents, "Mina", "now", subject = "Made anew"))
+            return null
+        }
 
         // The method that the open file changed is Mina's, the rest Jon's.
         override suspend fun annotate(root: String, path: String, status: GitStatus): List<GitCommit>? {
@@ -104,12 +166,18 @@ class GitCommandsTest {
             return List(before.lines().size - 1) { if (it in 4..6) mina else jon }
         }
 
-        override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = listOf(
+        // A commit that has nothing left to do.
+        var done: String? = null
+        var lookedAt: GitCommit? = null
+
+        override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> = if (commit.also { lookedAt = it }.id == "u1") listOf(GitCommitFile(notes, GitChange.Added)) else if (commit.id.startsWith("5")) {
+            held.getValue(commit.id).filter { it.value != GitChange.Untracked }.map { GitCommitFile(it.key, it.value) }
+        } else listOf(
             GitCommitFile("$root/src/Cart.kt", GitChange.Modified), GitCommitFile("$root/src/Coupon.kt", GitChange.Added),
             GitCommitFile(notes, GitChange.Modified, "$root/ideas.md"),
         )
 
-        override suspend fun textAt(root: String, path: String, id: String): String? =
+        override suspend fun textAt(root: String, path: String, id: String): String? = if (id == "i1" || id == "u1" || id.startsWith("5")) texts[path] else if (path == cart && id == "base") before else
             "package shop\n\nclass Cart(val items: List<Item>) {\n    val total = items.sumOf { it.price }${if (id == "b1c2d3e4f5") " - discount" else ""}\n}\n"
 
         var all = listOf(
@@ -120,6 +188,27 @@ class GitCommandsTest {
         )
 
         override suspend fun branches(root: String): List<GitBranch> = all
+
+        override val hasWorktrees: Boolean get() = true
+        var trees = listOf(GitWorktree(root, "feat/discount", isMain = true, isCurrent = true))
+
+        // Something was changed in the folder of "main".
+        override suspend fun files(root: String): GitStatus = if (root == "/work/shop-main") GitStatus("main", "c3", "", mapOf("$root/a" to GitChange.Modified)) else status
+
+        override suspend fun worktrees(root: String): List<GitWorktree> = trees
+
+        override suspend fun addWorktree(root: String, folder: String, branch: GitBranch, name: String?): String? {
+            against?.let { return it }
+            asked += "folder $folder ${branch.name} $name"
+            trees = trees + GitWorktree(folder, name ?: branch.name)
+            return null
+        }
+
+        override suspend fun removeWorktree(root: String, tree: GitWorktree, changesToo: Boolean): String? {
+            asked += "no folder ${tree.folder} $changesToo"
+            trees = trees - tree
+            return null
+        }
 
         // One of them is changed in the same lines, one has nothing new.
         override suspend fun merge(root: String, branch: GitBranch): String? {
@@ -138,10 +227,87 @@ class GitCommandsTest {
 
         private var beforeMerge = ""
 
+        override suspend fun beforeConflict(path: String): String? = baseText
+
+        // What comes in has one line more at the end, which the merge took over.
+        override suspend fun sidesOfConflict(path: String): Pair<String, String>? {
+            if (baseText == null || status.changes[path] != GitChange.Conflicted) return null
+            val text = disk.contents.getValue(path)
+            fun side(side: ConflictSide) = Conflict.allIn(text).foldRight(text) { conflict, all -> all.replaceRange(conflict.start, conflict.end, conflict.keep(side)) }
+            return side(ConflictSide.Mine).removeSuffix("}\n") + "    // mine\n}\n" to side(ConflictSide.Theirs)
+        }
+
         override suspend fun abortMerge(root: String): String? {
             asked += "abort"
             disk.contents[cart] = beforeMerge
             status = status.copy(merging = false, changes = status.changes + (cart to GitChange.Modified))
+            return null
+        }
+
+        // Onto one branch it goes through, onto the other two of three commits are in conflict.
+        override suspend fun rebase(root: String, branch: GitBranch): String? {
+            against?.let { return it }
+            asked += "rebase ${branch.name}"
+            if (branch.name != "fix/cart-total") {
+                status = status.copy(commit = "c9", ahead = 3, behind = 2, replaces = true)
+                return null
+            }
+            beforeMerge = disk.contents.getValue(cart)
+            stopAt(1)
+            return "error: could not apply c1"
+        }
+
+        private fun stopAt(step: Int) {
+            disk.contents[cart] = "package shop\n\nclass Cart {\n<<<<<<< HEAD\n    val items = LinkedHashSet<Item>()\n=======\n    val items = ArrayList<Item>($step)\n>>>>>>> c1d2e3f (Step $step)\n}\n"
+            status = status.copy(commit = "r$step", rebasing = GitRebase("fix/cart-total", step, 3), changes = mapOf(cart to GitChange.Conflicted, notes to GitChange.Untracked))
+        }
+
+        override suspend fun replacedBy(root: String, branch: GitBranch): Int = if (branch.name == "main") 2 else 0
+
+        override suspend fun continueRebase(root: String, paths: List<String>, status: GitStatus): String? {
+            against?.let { return it }
+            asked += "continue with ${paths.map { it.substringAfterLast('/') }}"
+            if (status.rebasing!!.step == 1) {
+                stopAt(3)
+                return "error: could not apply c3"
+            }
+            this.status = status.copy(commit = "r4", rebasing = null, changes = mapOf(notes to GitChange.Untracked))
+            return null
+        }
+
+        override suspend fun abortRebase(root: String): String? {
+            asked += "abort the rebase"
+            disk.contents[cart] = beforeMerge
+            status = status.copy(commit = "c1", rebasing = null, changes = mapOf(cart to GitChange.Modified))
+            return null
+        }
+
+        var away = emptyList<GitStash>()
+        private val texts = HashMap<String, String>()
+
+        override suspend fun stash(root: String, paths: List<String>, status: GitStatus, message: String): String? {
+            against?.let { return it }
+            for (path in paths) texts[path] = disk.contents[path].orEmpty()
+            if (cart in paths) disk.contents[cart] = before
+            away = listOf(GitStash("5${away.size}", listOf("base", "i1", "u1"), status.branch, "2 minutes ago", message)) + away
+            held[away.first().id] = status.changes.filterKeys { it in paths }
+            this.status = status.copy(changes = status.changes - paths.toSet())
+            return null
+        }
+
+        private val held = HashMap<String, Map<String, GitChange>>()
+
+        override suspend fun stashes(root: String): List<GitStash> = away
+
+        override suspend fun unstash(root: String, stash: GitStash): String? {
+            against?.let { return it }
+            for (path in held.getValue(stash.id).keys) disk.contents[path] = texts.getValue(path)
+            status = status.copy(changes = status.changes + held.getValue(stash.id))
+            return dropStash(root, stash)
+        }
+
+        override suspend fun dropStash(root: String, stash: GitStash): String? {
+            away = away - stash
             return null
         }
 
@@ -176,6 +342,7 @@ class GitCommandsTest {
             against?.let { return it }
             asked += what.name
             status = when (what) {
+                GitExchange.ForcePush -> status.copy(ahead = 0, behind = 0, replaces = false)
                 GitExchange.Push -> status.copy(ahead = 0, upstream = status.upstream ?: "${status.remote}/${status.branch}")
                 GitExchange.Pull -> status.copy(behind = 0, commit = "c2")
                 GitExchange.Fetch -> status.copy(behind = 2)
@@ -372,6 +539,85 @@ class GitCommandsTest {
     }
 
     @Test
+    fun commitsSingleLinesOfAChange() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        tool.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        fun lines() = window.find { it.key == "line" }.sortedBy { it.bounds.y }
+        val texts = tool.comparison.diff!!.let { diff -> diff.changeStarts.flatMap { start -> List(diff.lineCount(start)) { ChangedLine(start, it) } } }
+        assertEquals(texts.size, lines().size)
+        // The numbers of a line leave out this one.
+        val last = lines().last()
+        window.click(last)
+        window.renderFrame()
+        assertTrue(tool.isParted(cart) && window.shows("${texts.size - 1} of ${texts.size} lines"), "one is out")
+        // With Shift all up to there do the same.
+        val third = lines()[2]
+        window.window.mouseDown(third.center.x, third.center.y, modifiers = Modifiers(shift = true))
+        window.window.mouseUp(third.center.x, third.center.y, modifiers = Modifiers(shift = true))
+        window.renderFrame()
+        assertTrue(window.shows("1 of 2 changes"), "all of the second change is out")
+        tool.tickLines(listOf(texts.last()), on = true)
+        window.renderFrame()
+        assertTrue(window.shows("3 of ${texts.size} lines"))
+        tool.message = "One line"
+        // The change itself is another one now: what its lines are nobody knows, so that it stays out.
+        val written = disk.contents.getValue(cart)
+        disk.contents[cart] = written.replace("- discount", "- 2 * discount")
+        tool.refresh(git.status)
+        until(window, "the choice again") { window.shows("1 of 2 changes") }
+        disk.contents[cart] = written
+        tool.refresh(git.status)
+        until(window, "the text again") { "- discount" in tool.comparison.diff!!.new.toString() }
+        tool.tickLines(listOf(texts.last()), on = true)
+        tool.commit()
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        val diff = FileDiff(before, now)
+        assertEquals(mapOf(cart to diff.part(diff.choose(LeftOut(), texts.drop(2).dropLast(1), go = false))), git.made.single().parts)
+        // The tick of a change that is cut puts all of it in.
+        tool.show(cart)
+        until(window, "the comparison") { window.shows("+4") }
+        tool.tickLines(listOf(texts.last()), on = false)
+        window.renderFrame()
+        val tick = window.find { it.key == "tick" && it.bounds.x > window.boundsOf("comparison").x }.maxBy { it.bounds.y }
+        window.click(tick)
+        window.renderFrame()
+        assertFalse(tool.isParted(cart))
+    }
+
+    @Test
+    fun commitsAPartOfANewFile() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        disk.contents[notes] = "# Todo\n\nMilk\nBread\nTea\n"
+        tool.show(notes)
+        until(window, "the comparison") { window.shows("+5") }
+        assertFalse(tool.isTicked(notes), "a new file goes in when it is asked for")
+        assertTrue(tool.comparison.diff!!.changeStarts.single().let { ChangedLine(it, 2) in LeftOut(setOf(it)) })
+        // Its lines are chosen as those of a change are, and a first one takes the file along.
+        fun lines() = window.find { it.key == "line" }.sortedBy { it.bounds.y }
+        window.click(lines()[0])
+        window.click(lines()[3])
+        window.renderFrame()
+        assertTrue(tool.isParted(notes) && window.shows("2 of 5 lines"))
+        window.screenshot(File("build/editor/commit-new-file.png"))
+        tool.refresh(git.status)
+        until(window, "the comparison again") { window.shows("2 of 5 lines") }
+        tool.message = "Bread first"
+        tool.commit()
+        until(window, "the commit") { git.made.size == 1 && !tool.busy }
+        assertEquals(mapOf(notes to "# Todo\nBread\n"), git.made.single().parts)
+        // All of it again is the file as a whole.
+        tool.show(notes)
+        until(window, "the comparison") { window.shows("+5") }
+        tool.tickChange(0)
+        assertTrue(tool.isTicked(notes) && !tool.isParted(notes))
+        tool.tickChange(0)
+        assertFalse(tool.isTicked(notes))
+    }
+
+    @Test
     fun aChoiceAmongChangesFollowsTheFile() {
         val (ide, window) = open()
         val tool = ide.commits!!
@@ -432,7 +678,7 @@ class GitCommandsTest {
         val tool = ide.commits!!
         window.clickText("Change the last commit")
         until(window, "its message") { tool.message == "Last one" }
-        val warning = "It is on origin/feat/discount already: a push would then be refused."
+        val warning = "It is on origin/feat/discount already: the next push then has to replace it there."
         assertNotNull(window.window.semantics().find(warning))
         window.clickText("Change the last commit")
         assertEquals("", tool.message, "it goes as it came")
@@ -512,6 +758,67 @@ class GitCommandsTest {
     }
 
     @Test
+    fun checksBranchesOutInFoldersOfTheirOwn() {
+        val (ide, window) = open(commit = false, scale = 2f)
+        val opened = ArrayList<String>()
+        val out = File("build/editor").apply { mkdirs() }
+        ide.onOpenRecent = { opened += it }
+        git.trees += listOf(GitWorktree("/work/shop-main", "main"), GitWorktree("/work/shop-old", null, "c1d2e3f4a5"))
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the folders") { picker.folders.isNotEmpty() }
+        window.advance(400)
+        // The list says where each one is, and goes there: Git has a branch in one folder only.
+        assertTrue(window.shows("in shop-main") && window.shows("in shop-old"))
+        window.screenshot(File(out, "branch-folders.png"))
+        window.click("branch:main")
+        assertEquals(listOf("/work/shop-main"), opened)
+        assertTrue(git.asked.isEmpty() && !picker.isOpen)
+        ide.openBranches()
+        window.advance(400)
+        window.click("folder:/work/shop-old")
+        assertEquals("/work/shop-old", opened.last())
+
+        // Another branch, in a folder that is named after it.
+        ide.openBranches()
+        picker.commands(picker.branches.single { it.name == "fix/cart-total" })
+        window.advance(400)
+        window.click("beside")
+        window.renderFrame()
+        window.press(Keys.Enter)
+        until(window, "the project there") { opened.size == 3 }
+        assertEquals("folder /work/shop-fix-cart-total fix/cart-total null", git.asked.last())
+        assertEquals("/work/shop-fix-cart-total", opened.last())
+
+        // The one that is here needs a new branch for a second folder, whose name follows the branch's.
+        ide.openBranches()
+        picker.commands(picker.branches.single { it.isCurrent })
+        window.advance(400)
+        window.click("beside")
+        window.renderFrame()
+        for (c in "try it") window.window.textInput("$c")
+        window.renderFrame()
+        assertTrue(window.shows("/work/shop-try-it"))
+        window.screenshot(File(out, "branch-new-folder.png"))
+        window.click("folderYes")
+        until(window, "the new branch") { opened.size == 4 }
+        assertEquals("folder /work/shop-try-it feat/discount try-it", git.asked.last())
+
+        // Its folder goes, after a question where something would be lost; the branch stays.
+        ide.openBranches()
+        until(window, "the folders") { picker.folders.size == 5 }
+        picker.commands(picker.branches.single { it.name == "main" })
+        window.advance(400)
+        assertTrue(window.find { it.key == "delete" }.isEmpty())
+        window.click("deleteFolder")
+        until(window, "the question") { window.shows("1 file in it is changed or new, in no commit, and lost with /work/shop-main.") }
+        window.click("deleteFolderYes")
+        until(window, "the end of it") { picker.done == "Deleted /work/shop-main" }
+        assertEquals("no folder /work/shop-main true", git.asked.last())
+        assertNull(picker.folderOf(GitBranch("main")))
+    }
+
+    @Test
     fun mergesRenamesAndDeletesBranches() {
         val (ide, window) = open(commit = false)
         ide.openBranches()
@@ -526,12 +833,12 @@ class GitCommandsTest {
         }
         // The current branch can only get another name, one of a remote only be taken in.
         more("feat/discount")
-        assertTrue(window.shows("Rename…") && !window.shows("Delete") && !window.shows("Go to this branch"))
+        assertTrue(window.shows("Rename…") && window.find { it.key == "delete" }.isEmpty() && !window.shows("Go to this branch"))
         window.window.keyDown(Keys.Escape)
         window.renderFrame()
         assertTrue(picker.isOpen && picker.chosen == null, "back to the list")
         more("origin/feat/coupons")
-        assertTrue(window.shows("Merge into feat/discount") && !window.shows("Rename…") && !window.shows("Delete"))
+        assertTrue(window.shows("Merge into feat/discount") && !window.shows("Rename…") && window.find { it.key == "delete" }.isEmpty())
         window.click("merge")
         until(window, "the answer") { window.shows("origin/feat/coupons has nothing new") }
 
@@ -604,6 +911,139 @@ class GitCommandsTest {
     }
 
     @Test
+    fun aRebaseOfWhatIsPushedAsksAndThePushAfterItReplaces() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        picker.commands(picker.branches.first { it.name == "main" })
+        window.renderFrame()
+        assertTrue(window.shows("Rebase feat/discount onto main"))
+        window.click("rebase")
+        until(window, "the question") { window.find { it.key == "rebaseYes" }.isNotEmpty() }
+        assertEquals(emptyList(), git.asked)
+        window.click("rebaseYes")
+        until(window, "the rebase") { git.asked.isNotEmpty() && window.find { it.key == "rebaseYes" }.isEmpty() }
+        assertEquals(listOf("rebase main"), git.asked)
+        picker.close()
+        pass(window, 300)
+
+        // The push shows what it does first, from the key as from the button; there is nothing to pull.
+        ide.pushCommits()
+        until(window, "the question") { window.shows("Replace origin/feat/discount?") }
+        assertTrue(window.find { it.key == "pull" }.isEmpty())
+        window.press(Keys.Enter)
+        pass(window, 300)
+        assertEquals(listOf("rebase main"), git.asked, "Enter is no yes")
+        window.click("push")
+        pass(window, 300)
+        window.click("forceYes")
+        until(window, "the push") { git.asked.size == 2 && window.find { it.key == "push" }.isEmpty() }
+        assertEquals(listOf("rebase main", "ForcePush"), git.asked)
+    }
+
+    @Test
+    fun theTerminalForcesAPushOnlyAfterTheQuestion() {
+        git.status = git.status.copy(ahead = 1, behind = 1, replaces = true)
+        val shells = FakeShells()
+        val (ide, window) = open(shells = shells, commit = false)
+        ide.pushCommits()
+        until(window, "the question") { window.shows("Replace origin/feat/discount?") }
+        assertEquals(emptyList(), shells.commands)
+        pass(window, 300)
+        window.click("forceYes")
+        until(window, "the push") { shells.commands.isNotEmpty() }
+        assertEquals(listOf<String?>("git push --force-with-lease --force-if-includes"), shells.commands)
+    }
+
+    @Test
+    fun aRebaseThatStopsGoesOnCommitByCommit() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        val picker = ide.branches!!
+        picker.rebase(GitBranch("fix/cart-total"))
+        until(window, "the first stop") { ide.commitOpen && window.shows("Rebase, commit 1 of 3") && window.shows("1 file is in conflict.") }
+        assertFalse(picker.isOpen)
+        assertTrue(window.shows("rebasing 1 of 3"), "in the bar at the foot")
+        assertTrue(window.find { it.key == "commitMessage" || it.key == "commit" || it.key == "push" }.isEmpty())
+        picker.open()
+        picker.merge(GitBranch("main"))
+        until(window, "the refusal") { picker.refused?.startsWith("A rebase waits") == true }
+        picker.close()
+        pass(window, 300)
+        window.click("continueRebase")
+        until(window, "the marks") { window.shows("Still in conflict: Cart.kt") }
+
+        // Mine is what my commit has, though Git writes it as what comes in.
+        ide.open(cart)
+        until(window, "the conflict") { window.shows("1 conflict") }
+        val code = ide.editorOf(cart)!!.code
+        code.goToConflict()
+        window.renderFrame()
+        window.click("keepMine")
+        assertEquals("package shop\n\nclass Cart {\n    val items = ArrayList<Item>(1)\n}\n", code.rope.toString())
+        window.renderFrame()
+        // What is not saved yet goes in as well.
+        window.click("continueRebase")
+        until(window, "the next stop") { window.shows("Rebase, commit 3 of 3") }
+        until(window, "its text in the editor") { "ArrayList<Item>(3)" in code.rope.toString() }
+        code.goToConflict()
+        code.resolveConflict(ConflictSide.Theirs)
+        assertTrue("LinkedHashSet" in code.rope.toString() && "ArrayList" !in code.rope.toString())
+        window.renderFrame()
+        window.click("continueRebase")
+        until(window, "the end") { git.status.rebasing == null && window.find { it.key == "commitMessage" }.isNotEmpty() }
+        assertEquals(listOf("rebase fix/cart-total", "continue with [Cart.kt]", "continue with [Cart.kt]"), git.asked)
+    }
+
+    @Test
+    fun aRebaseCanBeGivenUp() {
+        val (ide, window) = open(commit = false)
+        val before = disk.contents[cart]
+        ide.openBranches()
+        ide.branches!!.rebase(GitBranch("fix/cart-total"))
+        until(window, "the stop") { ide.commitOpen && window.shows("1 file is in conflict.") }
+        ide.commits!!.message = "typed before"
+        window.click("abortMerge")
+        pass(window, 300)
+        window.click("abortYes")
+        until(window, "the end") { window.shows("Gave up the rebase") }
+        assertEquals(listOf("rebase fix/cart-total", "abort the rebase"), git.asked)
+        assertEquals("typed before", ide.commits!!.message)
+        assertEquals(before, disk.contents[cart])
+    }
+
+    @Test
+    fun deletingOnTheRemoteAlwaysAsks() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        val picker = ide.branches!!
+        until(window, "the branches") { picker.branches.isNotEmpty() }
+        fun asked() = window.find { it.key == "deleteYes" }.isNotEmpty()
+        picker.commands(picker.branches.first { it.name == "origin/feat/coupons" })
+        window.renderFrame()
+        window.click("deleteThere")
+        until(window, "the question") { asked() }
+        window.click("deleteCancel")
+        window.renderFrame()
+        assertTrue(git.all.any { it.name == "origin/feat/coupons" })
+        window.click("deleteThere")
+        until(window, "the question") { asked() }
+        window.click("deleteYes")
+        until(window, "the deletion") { window.shows("Deleted origin/feat/coupons") }
+        // The one that a branch here is pushed to, which the list does not name; not one it only started at.
+        picker.commands(GitBranch("feat/discount", isCurrent = true, upstream = "origin/feat/discount"))
+        window.renderFrame()
+        window.click("deleteThere")
+        until(window, "the question") { asked() }
+        window.click("deleteYes")
+        until(window, "the deletion") { window.shows("Deleted origin/feat/discount") }
+        picker.commands(GitBranch("feat/new", upstream = "origin/main"))
+        window.renderFrame()
+        assertTrue(window.find { it.key == "deleteThere" }.isEmpty())
+    }
+
+    @Test
     fun solvesTheConflictsOfAMergeInTheText() {
         val (ide, window) = open(commit = false)
         ide.openBranches()
@@ -647,6 +1087,217 @@ class GitCommandsTest {
         ide.show("$root/guide.md", "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n")
         pass(window, 300)
         assertTrue(window.find { it.key == "nextConflict" }.isEmpty())
+    }
+
+    @Test
+    fun showsWhatStoodThereBeforeBothChangedIt() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        until(window, "the commit") { ide.commitOpen }
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("2 conflicts") && window.shows("Before") }
+        val code = ide.editorOf(cart)!!.code
+        fun lines() = window.find { it.key == "beforeLines" }.size
+        assertEquals(0, lines())
+        window.click("beforeConflict")
+        assertTrue(window.shows("Go to a conflict to see what stood there before"))
+        code.goToConflict()
+        window.renderFrame()
+        assertEquals("    val items = ArrayList<Item>()\n", code.beforeConflict(code.conflictAtCaret()!!).toString())
+        assertEquals(1, lines())
+        code.goToConflict()
+        assertEquals("    fun total() = items.sumOf { it.price }\n", code.beforeConflict(code.conflictAtCaret()!!).toString())
+        // Solved, the other one is shown, where it was before.
+        window.click("keepMine")
+        assertEquals("    val items = ArrayList<Item>()\n", code.beforeConflict(code.conflictAtCaret()!!).toString())
+        code.edit(EditCommand.ShowActions)
+        until(window, "the actions") { window.shows("Hide what stood here before") }
+        window.clickText("Hide what stood here before")
+        assertEquals(0, lines())
+        window.click("beforeConflict")
+        assertEquals(1, lines())
+        window.click("keepTheirs")
+        assertEquals(0, lines(), "no conflict is left")
+    }
+
+    // Both sides made the file, or the computer's editor is older: nobody can say it.
+    @Test
+    fun showsTheSidesOfAConflictBesideEachOther() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        until(window, "the commit") { ide.commitOpen }
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("2 conflicts") && window.shows("Side by side") }
+        val code = ide.editorOf(cart)!!.code
+        window.click("threeSides")
+        window.renderFrame()
+        assertTrue(window.shows("Conflict 1 of 2") && window.shows("Theirs, fix/cart-total") && window.shows("Result"))
+        assertTrue(window.find { it.key == "beforeConflict" }.isEmpty(), "it is in the middle already")
+        assertFalse(window.shows("<<<<<<< HEAD"))
+        assertEquals(2, window.find { it.key == "takeMine" }.size)
+        // The arrows go from one to the other, as the bar does.
+        window.window.keyDown(Keys.Down)
+        window.renderFrame()
+        assertTrue(window.shows("Conflict 2 of 2"))
+        // The arrow at the lines of a side takes them, wherever the caret is.
+        window.find { it.key == "takeTheirs" }.minBy { it.bounds.y }.center.let { window.window.click(it.x, it.y) }
+        window.renderFrame()
+        assertTrue("class Cart {\n    val items = LinkedHashSet<Item>()\n\n" in code.rope.toString())
+        assertTrue(window.shows("Conflict 1 of 1"))
+        window.window.keyDown("z", Modifiers(control = true))
+        window.renderFrame()
+        assertEquals(2, code.conflicts().size)
+        window.window.keyDown("z", Modifiers(control = true, shift = true))
+        window.renderFrame()
+        // On to the one that is left, and both of it with the bar.
+        window.window.keyDown(Keys.Down)
+        window.renderFrame()
+        window.click("keepBoth")
+        assertTrue(window.shows("No conflict left in this file"))
+        assertTrue(window.find { it.key == "takeMine" }.isEmpty())
+        // What came of it stays to be looked at, until the text is asked for.
+        assertTrue(window.shows("Theirs, fix/cart-total"))
+        window.window.keyDown(Keys.Escape)
+        window.renderFrame()
+        assertFalse(window.shows("Theirs, fix/cart-total"))
+        assertTrue(code.focus.isFocused)
+        val text = code.rope.toString()
+        window.window.textInput("x")
+        assertEquals(text.length + 1, code.rope.length, "the keyboard is in the text again")
+    }
+
+    @Test
+    fun movesLongLinesOfAllSidesTogether() {
+        val long = "    val names = listOf(${(1..40).joinToString { "\"name $it\"" }})\n"
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        until(window, "the commit") { ide.commitOpen }
+        disk.contents[cart] = disk.contents.getValue(cart).replace("    fun isEmpty", long + "    fun isEmpty")
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("Side by side") }
+        window.click("threeSides")
+        window.renderFrame()
+        val before = window.find { it.text == "class Cart {" }.map { it.bounds.x }
+        assertEquals(3, before.size)
+        val at = window.boundsOf("sideLines").center
+        window.window.scroll(at.x, at.y, 20f, 0f)
+        window.renderFrame()
+        assertEquals(before.map { it - 20f }, window.find { it.text == "class Cart {" }.map { it.bounds.x })
+        repeat(200) { window.window.keyDown(Keys.Right) }
+        window.renderFrame()
+        val ends = window.find { it.text?.endsWith("\"name 40\")") == true }.map { it.bounds.right }
+        val third = window.boundsOf("sideLines").width / 3f
+        assertEquals(listOf(true, true, true), ends.mapIndexed { index, end -> end in window.boundsOf("sideLines").x + index * third..window.boundsOf("sideLines").x + (index + 1) * third }, "the ends are in view: $ends")
+        window.window.keyDown(Keys.Left)
+        repeat(200) { window.window.keyDown(Keys.Left) }
+        window.renderFrame()
+        assertEquals(before, window.find { it.text == "class Cart {" }.map { it.bounds.x })
+    }
+
+    @Test
+    fun offersNoTextBeforeWhereThereIsNone() {
+        git.baseText = null
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        ide.branches!!.merge(GitBranch("fix/cart-total"))
+        ide.open(cart)
+        until(window, "the conflicts") { window.shows("2 conflicts") }
+        ide.editorOf(cart)!!.code.goToConflict()
+        pass(window, 300)
+        assertTrue(window.find { it.key == "beforeConflict" }.isEmpty())
+    }
+
+    // Three commits that follow each other, on one that a merge made.
+    private fun lately() {
+        git.story = listOf(
+            GitCommit("e3", listOf("e2"), "Mina", "2 minutes ago", subject = "Fix a typo"),
+            GitCommit("e2", listOf("e1"), "Mina", "1 hour ago", subject = "Round the total", body = "To whole cents."),
+            GitCommit("e1", listOf("a1"), "Mina", "2 hours ago", subject = "Take the discount off the totl"),
+            GitCommit("a1", listOf("b1", "b2"), "Jon", "3 hours ago", subject = "Merge the coupons"),
+            GitCommit("b1", listOf("c1"), "Jon", "3 days ago", subject = "Name the items of the cart"),
+        )
+        git.status = git.status.copy(commit = "e3")
+    }
+
+    private fun edit(ide: IdeView, window: HeadlessWindow, subject: String): CommitRewriter {
+        ide.openLog()
+        until(window, "the commits") { window.shows(subject) }
+        window.clickText(subject)
+        until(window, "the commit") { window.find { it.key == "editCommits" }.isNotEmpty() }
+        window.click("editCommits")
+        until(window, "the dialog") { ide.rewriter?.busy == false }
+        return ide.rewriter!!
+    }
+
+    @Test
+    fun makesTheLastCommitsAnew() {
+        lately()
+        val (ide, window) = open(commit = false)
+        val tool = edit(ide, window, "Take the discount off the totl")
+        assertEquals(listOf("e3", "e2", "e1") to 2, tool.plan!!.commits.map { it.id } to tool.selected)
+        tool.rewrite()
+        assertTrue(tool.isOpen && !tool.busy, "nothing is changed yet")
+        tool.say("Take the discount off the total")
+        window.renderFrame()
+        assertTrue(window.shows("1 of these commits is pushed already."))
+        // The keys go through the list, and move with Alt.
+        window.press(Keys.Up)
+        window.press(Keys.Up)
+        assertEquals(0, tool.selected)
+        window.window.keyDown(Keys.Down, Modifiers(alt = true))
+        window.renderFrame()
+        assertEquals(listOf("e2", "e3", "e1") to 1, tool.plan!!.commits.map { it.id } to tool.selected)
+        window.click("rewriteJoin")
+        assertTrue(window.shows("The message of the 2 commits together"))
+        assertEquals("Take the discount off the total\n\nFix a typo", tool.plan!!.messageOf(1))
+        tool.say("Take the discount off the total")
+        window.window.keyDown(Keys.Up)
+        window.renderFrame()
+        window.click("rewriteLeaveOut")
+        assertTrue(window.shows("left out") && window.shows("What the commit changed is taken back."))
+        window.click("rewriteYes")
+        until(window, "the end") { !tool.isOpen }
+        assertEquals("a1" to listOf(RewriteStep("e1", message = "Take the discount off the total"), RewriteStep("e3", CommitFate.Join), RewriteStep("e2", CommitFate.LeaveOut)), git.rewritten)
+        until(window, "the log") { window.shows("Made anew") }
+    }
+
+    @Test
+    fun saysWhyCommitsCannotBeMadeAnew() {
+        lately()
+        val (ide, window) = open(commit = false)
+        val tool = edit(ide, window, "Name the items of the cart")
+        assertTrue(window.shows("A merge was made after this commit. Only what came after that can be changed."))
+        window.click("rewriteCancel")
+        window.clickText("Merge the coupons")
+        pass(window, 300)
+        assertTrue(window.find { it.key == "editCommits" }.isEmpty(), "not for a merge")
+        // What Git has against it is said, and nothing of the plan is lost.
+        edit(ide, window, "Fix a typo")
+        tool.say(" ")
+        window.renderFrame()
+        assertTrue(window.shows("A commit needs a message"))
+        window.click("rewriteYes")
+        assertFalse(tool.busy)
+        tool.say("Fix a word")
+        git.against = "error: You have unstaged changes."
+        window.renderFrame()
+        window.click("rewriteYes")
+        until(window, "what Git says") { window.shows("error: You have unstaged changes.") }
+        assertTrue(tool.isOpen && tool.plan!!.messageOf(0) == "Fix a word")
+        git.against = null
+        tool.close()
+        // One that stops goes on where the commits of a rebase are made.
+        edit(ide, window, "Round the total")
+        tool.toggle(CommitFate.LeaveOut)
+        window.renderFrame()
+        window.click("rewriteYes")
+        until(window, "the stop") { !tool.isOpen && ide.commitOpen && window.shows("Rebase, commit 1 of 3") }
+        git.status = git.status.copy(commit = "e3")
+        ide.editCommits(git.story[0])
+        until(window, "why not") { window.shows("A rebase waits for its next commit") }
     }
 
     @Test
@@ -699,6 +1350,220 @@ class GitCommandsTest {
         window.click("commits")
         window.window.keyDown(Keys.End)
         until(window, "the rest") { log.commits.size == git.story.size }
+    }
+
+    @Test
+    fun takesACommitBackFromTheLog() {
+        val (ide, window) = open(commit = false)
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() && log.branches.isNotEmpty() }
+        log.select(log.commits[1])
+        window.renderFrame()
+        assertTrue(window.find { it.key == "cherryPick" }.isEmpty(), "it is here already")
+        window.click("revert")
+        until(window, "the new commit") { window.shows("Took back b1c2d3e4 in a new commit") && log.commits.first().subject == "Revert \"Take the discount off the total\"" }
+        assertEquals(listOf("revert b1c2d3e4f5"), git.asked)
+        // What Git has against it stays there to be read, until another commit is chosen.
+        git.against = "error: Your local changes would be overwritten"
+        window.click("revert")
+        until(window, "the refusal") { window.shows("error: Your local changes would be overwritten") }
+        assertNull(log.done)
+        log.select(log.commits.first())
+        window.renderFrame()
+        assertNull(log.refused)
+        // A merge can be taken back, but not made anew.
+        log.select(log.commits.first { it.parents.size == 2 })
+        window.renderFrame()
+        assertTrue(window.find { it.key == "editCommits" }.isEmpty() && window.find { it.key == "revert" }.isNotEmpty())
+    }
+
+    @Test
+    fun bringsCommitsOverFromAnotherBranch() {
+        val (ide, window) = open(commit = false)
+        ide.openBranches()
+        until(window, "the branches") { ide.branches!!.branches.isNotEmpty() }
+        ide.branches!!.commands(ide.branches!!.branches.first { it.name == "origin/feat/coupons" })
+        window.renderFrame()
+        window.click("log")
+        val log = ide.log!!
+        until(window, "its commits") { log.commits.size > 2 && log.commits.first().subject == "Print the coupon" && log.branches.isNotEmpty() }
+        assertFalse(ide.branches!!.isOpen)
+        assertEquals("origin/feat/coupons", log.branch?.name)
+        window.click("onlyNew")
+        until(window, "what is only there") { log.commits.size == 2 }
+        window.clickText("Add the coupon")
+        until(window, "where it is") { log.isHere == false && log.files.isNotEmpty() }
+        assertTrue(window.find { it.key == "revert" || it.key == "editCommits" }.isEmpty())
+        window.click("cherryPick")
+        until(window, "the new commit") { window.shows("Brought e2f3a4b5 to feat/discount") && log.commits.size == 1 }
+
+        // The other one does not fit: it goes on where commits are made.
+        window.clickText("Print the coupon")
+        until(window, "where it is") { log.isHere == false }
+        window.click("cherryPick")
+        until(window, "the commit") { ide.commitOpen && ide.commits!!.message == "Print the coupon" }
+        until(window, "what to do") { window.shows("Commit cherry-pick") && window.shows("1 file is in conflict.") }
+        // Nothing else goes before it.
+        ide.branches!!.merge(GitBranch("main"))
+        until(window, "the refusal") { ide.branches!!.refused == "A cherry-pick waits to be committed already" }
+        log.apply(GitApply.CherryPick)
+        until(window, "the refusal here") { log.refused == "A cherry-pick waits to be committed already" }
+        window.click("abortMerge")
+        pass(window, 300)
+        assertTrue(window.shows("Give up the cherry-pick?"))
+        window.click("abortYes")
+        until(window, "the end") { window.shows("Gave up the cherry-pick") }
+        assertEquals("", ide.commits!!.message)
+        assertEquals("abort the cherry-pick", git.asked.last())
+
+        // The branch from the list in the log, and what happens to it.
+        ide.openLog()
+        window.renderFrame()
+        assertEquals("origin/feat/coupons", log.branch?.name, "it is as it was left")
+        window.click("logBranch")
+        pass(window, 300)
+        window.clickText("fix/cart-total")
+        until(window, "that branch") { log.branch?.name == "fix/cart-total" && log.commits.size == 200 }
+        log.choose(log.branch, new = true)
+        until(window, "nothing") { window.shows("All of them are in feat/discount") }
+        git.all = git.all.filter { it.name != "fix/cart-total" }
+        log.refresh()
+        until(window, "the current one again") { log.branch == null && log.commits.size == 200 }
+        // By its id a commit is found wherever it is.
+        ide.openLog(git.coupons.single())
+        assertNull(log.isHere)
+    }
+
+    // A click on the row that says [text], maybe with Ctrl or Shift held. The details beside the list say it too.
+    private fun HeadlessWindow.clickRow(text: String, modifiers: Modifiers = Modifiers.None) {
+        val at = find { it.text == text }.minBy { it.bounds.x }.bounds
+        window.mouseDown(at.x + 5f, at.y + 5f, modifiers = modifiers)
+        window.mouseUp(at.x + 5f, at.y + 5f, modifiers = modifiers)
+        renderFrame()
+    }
+
+    @Test
+    fun takesSeveralCommitsAtOnce() {
+        val (ide, window) = open(commit = false)
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() && log.branches.isNotEmpty() }
+        fun chosen() = log.chosen.map { it.id.take(2) }
+        window.clickRow("Step 1")
+        window.clickRow("Merge the coupons", Modifiers(control = true))
+        assertEquals(listOf("a1", "d1"), chosen())
+        assertNull(log.selected)
+        // Two that lie apart are compared, the upper one with the lower one.
+        until(window, "how they differ") { log.files.size == 3 && window.shows("How the upper one differs from the lower one:") }
+        assertEquals(GitCommit("a1b2c3d4e5", listOf("d1")), git.lookedAt)
+        window.clickText("Cart.kt")
+        until(window, "the comparison") { window.shows("from d1 to a1b2c3d4") }
+        window.clickRow("Step 3", Modifiers(control = true))
+        assertTrue(window.shows("They do not follow each other. Two of them can be compared."))
+        assertNull(log.shown)
+        assertEquals(emptyList(), log.files)
+        window.clickRow("Step 3", Modifiers(control = true))
+        assertEquals(listOf("a1", "d1"), chosen())
+
+        // With Shift all in between, by the mouse and by the keys; what follows each other shows as one.
+        window.clickRow("Step 1")
+        window.clickRow(window.find { it.text?.startsWith("Take the ") == true }.first().text!!, Modifiers(shift = true))
+        assertEquals(listOf("b1", "c1", "d1"), chosen())
+        window.window.keyDown(Keys.Down, Modifiers(shift = true))
+        window.renderFrame()
+        assertEquals(listOf("c1", "d1"), chosen())
+        until(window, "their files") { log.files.size == 3 && window.shows("What they changed together:") }
+        assertEquals(GitCommit("c1d2e3f4a5", listOf("d2")), git.lookedAt)
+        window.click("copyId")
+        assertEquals("c1d2e3f4a5\nd1", window.window.clipboardText)
+
+        // Each is taken back in a commit of its own, the last one first; one that is gone already is no hindrance.
+        window.window.keyDown(Keys.Up, Modifiers(shift = true))
+        window.renderFrame()
+        git.done = "c1d2e3f4a5"
+        window.click("revert")
+        until(window, "the new commits") { log.done == "Took back 2 commits, each in a new one" && log.commits.first().subject == "Revert \"Step 1\"" }
+        assertEquals(listOf("revert b1c2d3e4f5", "revert d1"), git.asked)
+        assertEquals(listOf("b1", "c1", "d1"), chosen())
+
+        // The arrows to the sides follow the lines.
+        log.select(log.commits[1])
+        window.click("commits")
+        log.select(log.commits[1])
+        window.renderFrame()
+        window.window.keyDown(Keys.Right)
+        assertEquals(listOf("a1"), chosen())
+        window.window.keyDown(Keys.Left)
+        assertEquals(log.commits[1], log.selected)
+
+        // Those that are not pushed can become one.
+        log.select(log.commits.take(2))
+        window.renderFrame()
+        window.click("joinCommits")
+        until(window, "the plan") { ide.rewriter?.plan != null }
+        assertEquals(listOf(CommitFate.Join, CommitFate.Keep), ide.rewriter!!.plan!!.let { listOf(it.fateOf(0), it.fateOf(1)) })
+        assertEquals("Revert \"Take the discount off the total\"\n\nRevert \"Step 1\"", ide.rewriter!!.plan!!.messageOf(1))
+    }
+
+    @Test
+    fun bringsSeveralCommitsOverUpToOneThatDoesNotFit() {
+        val (ide, window) = open(commit = false)
+        git.coupons = listOf(GitCommit("e0f1a2b3c4", listOf("e1f2a3b4c5"), "Mina", "5 days ago", subject = "Fold the coupon")) + git.coupons
+        git.misfit = "e1f2a3b4c5"
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the branches") { log.branches.isNotEmpty() }
+        log.choose(git.all.last(), new = true)
+        until(window, "what is new") { log.commits.size == 3 }
+        window.clickText("Add the coupon")
+        window.window.keyDown("a", Modifiers(control = true))
+        until(window, "where they are") { log.chosen.size == 3 && log.isHere == false }
+        window.click("cherryPick")
+        until(window, "the commit") { ide.commitOpen && ide.commits!!.message == "Print the coupon" }
+        assertEquals(listOf("cherry-pick e2f3a4b5c6", "cherry-pick e1f2a3b4c5"), git.asked)
+        assertEquals("1 of 3 commits is done. e1f2a3b4 waits to be committed.", log.done)
+        // The one that is left can be gone on with.
+        assertEquals(listOf("Fold the coupon"), log.chosen.map { it.subject })
+        // What Git has against one of them ends it as well.
+        git.status = git.status.copy(applying = null)
+        log.select(log.commits)
+        git.against = "error: No space left"
+        log.apply(GitApply.CherryPick)
+        until(window, "the refusal") { log.refused == "0 of 2 commits are done. error: No space left" }
+        assertEquals(2, log.chosen.size)
+    }
+
+    @Test
+    fun drawsTheLinesBetweenTheCommits() {
+        val (ide, window) = open(commit = false)
+        ide.openLog()
+        val log = ide.log!!
+        until(window, "the commits") { log.commits.isNotEmpty() && log.branches.isNotEmpty() }
+        assertEquals(log.commits.size, log.lines.size)
+        assertEquals(1, log.lines.last().lower.size, "there are more")
+        window.click("logBranch")
+        pass(window, 300)
+        window.clickText("All branches")
+        until(window, "all of them") { log.everywhere && log.commits.any { it.id == "e1f2a3b4c5" } }
+        assertEquals(listOf(0, 0, 2, 2, 0, 0), log.lines.take(6).map { it.column })
+        // One that only another branch has can be brought over, one from here taken back.
+        window.clickText("Add the coupon")
+        until(window, "where it is") { log.isHere == false }
+        log.select(log.commits.first { it.subject == "Name the items of the cart" })
+        until(window, "where that is") { log.isHere == true }
+        // What is found is not all, so no line leads from one to the next.
+        log.search("coupon")
+        until(window, "what is found") { log.commits.size == 3 }
+        assertEquals(0, log.lines.size)
+        window.renderFrame()
+        log.choose(null)
+        until(window, "the current one") { !log.everywhere && log.commits.none { it.id == "e1f2a3b4c5" } }
+        // A file's history is none of all branches.
+        log.chooseAll()
+        ide.openLog(cart)
+        until(window, "the file's") { log.file == cart && log.commits.isNotEmpty() && log.lines.isEmpty() }
+        assertFalse(log.everywhere)
     }
 
     @Test
@@ -823,6 +1688,109 @@ class GitCommandsTest {
         disk.contents[cart] = "a\nb\n"
         tool.commit()
         until(window, "the commit") { git.made.size == 1 }
+    }
+
+    @Test
+    fun putsAwayWhatIsTickedAndBringsItBack() {
+        val (ide, window) = open()
+        val tool = ide.commits!!
+        ide.open(cart)
+        until(window, "the file") { ide.activeEditor != null }
+        assertFalse(window.shows("Stashes"))
+        tool.tick(listOf(gone), false)
+        tool.tick(listOf(notes), true)
+        tool.message = "A discount\n\nnot ready"
+        window.renderFrame()
+        window.click("stash")
+        until(window, "the stash") { tool.stashes.size == 1 && !tool.busy }
+        assertEquals(setOf(gone), tool.status!!.changes.keys)
+        assertEquals("", tool.message)
+        assertTrue(window.shows("Put away 2 files") && window.shows("Stashes") && window.shows("A discount"))
+        until(window, "the file as it was committed") { ide.activeEditor!!.code.document.rope.toString() == before }
+
+        // What is in it, and what was changed in a file of it.
+        window.clickText("A discount")
+        until(window, "its files") { tool.stashedFiles.size == 2 }
+        assertEquals(listOf(notes to GitChange.Untracked, cart to GitChange.Modified), tool.stashedFiles.map { it.path to it.change })
+        window.click("stashed:$cart")
+        until(window, "what changed") { window.shows("+4") && window.shows("put away") }
+        assertEquals(cart, tool.shownStashed?.path)
+        assertFalse(window.shows("Rollback…"))
+
+        // It stays open when it is older, as Git says it with every look at the project.
+        git.away = git.away.map { it.copy(age = "3 minutes ago") }
+        ide.followGit()
+        until(window, "the other age") { tool.stashes.single().age == "3 minutes ago" }
+        assertEquals(tool.stashes.single(), tool.openStash)
+        assertEquals(cart to 2, tool.shownStashed?.path to tool.stashedFiles.size)
+        assertTrue(window.shows("+4"))
+        tool.show(gone)
+        assertEquals(null, tool.shownStashed)
+        window.clickText("todo.md")
+        until(window, "the new file") { window.shows("+1") && tool.shown == null }
+        window.click("closeComparison")
+        window.renderFrame()
+        assertFalse(tool.isComparing)
+
+        // What Git has against it leaves everything as it is.
+        git.against = "Changed since, commit or stash first: src/Cart.kt"
+        window.click("unstash")
+        until(window, "the refusal") { tool.refused != null && !tool.busy }
+        assertEquals(1, tool.stashes.size)
+        git.against = null
+        window.click("unstash")
+        until(window, "the way back") { tool.stashes.isEmpty() && !tool.busy }
+        assertEquals("A discount\n\nnot ready", tool.message)
+        assertEquals(setOf(cart, gone, notes), tool.status!!.changes.keys)
+        assertEquals(null, tool.openStash)
+        until(window, "the file as it was put away") { ide.activeEditor!!.code.document.rope.toString() == now }
+
+        // One without a name; deleting asks.
+        tool.message = ""
+        tool.stash()
+        until(window, "another") { tool.stashes.size == 1 && !tool.busy }
+        assertTrue(window.find { it.text?.startsWith("2 minutes ago") == true }.isNotEmpty())
+        window.click("dropStash")
+        until(window, "the question") { window.shows("The changes that were put away in it are lost.") }
+        window.click("dropCancel")
+        pass(window, 400)
+        assertEquals(1, git.away.size)
+        window.click("dropStash")
+        pass(window, 400)
+        window.click("dropYes")
+        until(window, "the end of it") { tool.stashes.isEmpty() }
+        assertFalse(window.shows("Stashes"))
+    }
+
+    @Test
+    fun picturesOfWhatIsPutAway() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
+            host?.dispose()
+            disk.contents[cart] = now
+            git.away = emptyList()
+            git.status = git.status.copy(ahead = 1, changes = mapOf(cart to GitChange.Modified, gone to GitChange.Deleted, notes to GitChange.Untracked))
+            val (ide, window) = open(theme, scale = 2f, shells = FakeShells())
+            val tool = ide.commits!!
+            tool.tick(listOf(notes), true)
+            tool.tick(listOf(gone), false)
+            tool.message = "Discount for a whole cart"
+            tool.stash()
+            until(window, "the stash") { tool.stashes.size == 1 && !tool.busy }
+            tool.stash()
+            until(window, "the second") { tool.stashes.size == 1 && tool.refused != null }
+            tool.tick(listOf(gone), true)
+            tool.stash()
+            until(window, "the second") { tool.stashes.size == 2 && !tool.busy }
+            git.status = git.status.copy(changes = mapOf("$root/src/Item.kt" to GitChange.Modified))
+            tool.refresh(git.status)
+            tool.open(tool.stashes.last())
+            until(window, "its files") { tool.stashedFiles.size == 2 }
+            tool.showStashed(tool.stashedFiles.last())
+            until(window, "what changed") { window.shows("+4") }
+            pass(window, 600)
+            window.screenshot(File(out, "stash-$name.png"))
+        }
     }
 
     @Test
@@ -955,9 +1923,20 @@ class GitCommandsTest {
         window.clickText("    fun isEmpty() = items.isEmpty()")
         window.renderFrame()
         assertFalse(tool.isParted(cart))
+        // A finger that rests on a line takes out this one.
+        val line = window.find { it.text == "    fun isEmpty() = items.isEmpty()" }.single().center
+        window.window.touchDown(0, line.x, line.y, 0L)
+        repeat(30) {
+            window.advance(20)
+            window.renderFrame()
+        }
+        window.window.touchUp(0, line.x, line.y, 600L)
+        window.renderFrame()
+        assertTrue(tool.isParted(cart))
         assertTrue(window.window.back())
         window.renderFrame()
         assertNull(tool.shown)
+        assertTrue(window.shows("5 of 6 lines"))
         assertTrue(ide.commitOpen)
         tool.message = "From the train"
         window.click("commit")
@@ -1033,6 +2012,18 @@ class GitCommandsTest {
             ide.commits!!.tickChange(5)
             window.renderFrame()
             window.screenshot(File(out, "git-phone-changes-$name.png"))
+            ide.commits!!.closeComparison()
+            ide.commits!!.tick(listOf(cart), false)
+            window.renderFrame()
+            window.click("stash")
+            until(window, "the stash") { ide.commits!!.stashes.isNotEmpty() && !ide.commits!!.busy }
+            ide.commits!!.open(ide.commits!!.stashes.single())
+            until(window, "its files") { ide.commits!!.stashedFiles.isNotEmpty() }
+            settle(window)
+            assertTrue(window.boundsOf("unstash").height >= 40f)
+            window.screenshot(File(out, "git-phone-stash-$name.png"))
+            ide.commits!!.unstash(ide.commits!!.stashes.single())
+            until(window, "the way back") { ide.commits!!.stashes.isEmpty() && !ide.commits!!.busy }
             ide.openLog()
             until(window, "the commits") { window.shows("Name the items of the cart") }
             window.screenshot(File(out, "git-phone-log-$name.png"))
@@ -1055,7 +2046,38 @@ class GitCommandsTest {
             window.click("nextConflict")
             settle(window)
             window.screenshot(File(out, "git-phone-solve-$name.png"))
+            window.click("beforeConflict")
+            settle(window)
+            window.screenshot(File(out, "git-phone-before-$name.png"))
             runBlocking { git.abortMerge(root) }
+        }
+    }
+
+    @Test
+    fun picturesOfCommitsMadeAnew() {
+        val out = File("build/editor").apply { mkdirs() }
+        for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) for (phone in listOf(false, true)) {
+            host?.dispose()
+            lately()
+            git.story = listOf(GitCommit("e5", listOf("e4"), "Mina", "now", subject = "Show the coupons in the list"), GitCommit("e4", listOf("e3"), "Mina", "now", subject = "Try another colour")) + git.story
+            git.status = git.status.copy(commit = "e5")
+            git.own = 4
+            val ide = IdeView(GitDisk(), root)
+            ide.mainMenu = !phone
+            val window = HeadlessWindow(if (phone) 412 else 1200, if (phone) 892 else 760, scale = 2f, clock = clock) { Themed(theme, ide) }
+            host = window
+            until(window, "Git") { ide.gitStatus != null }
+            val tool = edit(ide, window, "Take the discount off the totl")
+            tool.say("Take the discount off the total")
+            tool.select(1)
+            tool.toggle(CommitFate.LeaveOut)
+            tool.select(2)
+            tool.move(1)
+            tool.toggle(CommitFate.Join)
+            pass(window, 600)
+            window.window.mouseMove(5f, 5f)
+            pass(window, 600)
+            window.screenshot(File(out, "${if (phone) "git-phone-" else ""}rewrite-$name.png"))
         }
     }
 
@@ -1073,6 +2095,11 @@ class GitCommandsTest {
             ide.commits!!.tickChange(5)
             pass(window, 600)
             window.screenshot(File(out, "commit-$name.png"))
+            ide.commits!!.tickLines(listOf(ChangedLine(5, 0), ChangedLine(5, 1)), on = true)
+            window.renderFrame()
+            window.find { it.key == "line" }.maxBy { it.bounds.y }.let { window.window.mouseMove(it.center.x, it.center.y) }
+            pass(window, 300)
+            window.screenshot(File(out, "commit-lines-$name.png"))
             ide.closeCommit()
             ide.open(cart)
             ide.openBranches()
@@ -1098,6 +2125,25 @@ class GitCommandsTest {
             until(window, "the comparison") { window.shows("−1") }
             pass(window, 600)
             window.screenshot(File(out, "log-$name.png"))
+            ide.log!!.open(git.all.last(), ide.settings)
+            until(window, "the other branch") { ide.log!!.commits.first().subject == "Print the coupon" && ide.log!!.branches.isNotEmpty() }
+            ide.log!!.choose(git.all.last(), new = true)
+            until(window, "what is new there") { ide.log!!.commits.size == 2 }
+            ide.log!!.select(ide.log!!.commits[1])
+            until(window, "where it is") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
+            pass(window, 600)
+            window.screenshot(File(out, "log-branch-$name.png"))
+            ide.log!!.chooseAll()
+            until(window, "all branches") { ide.log!!.commits.size == 200 }
+            ide.log!!.select(ide.log!!.commits[2])
+            until(window, "where it is") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
+            pass(window, 600)
+            window.screenshot(File(out, "log-all-$name.png"))
+            ide.log!!.select(ide.log!!.commits.subList(2, 4))
+            until(window, "what they changed") { ide.log!!.isHere == false && ide.log!!.files.isNotEmpty() }
+            window.renderFrame()
+            window.screenshot(File(out, "log-several-$name.png"))
+            ide.log!!.choose(null)
             window.click("closeBottom")
             window.window.dispatch(ToggleAuthors)
             until(window, "the authors") { ide.activeEditor!!.code.authors != null }
@@ -1119,7 +2165,32 @@ class GitCommandsTest {
             window.window.mouseMove(600f, 700f)
             pass(window, 300)
             window.screenshot(File(out, "conflicts-$name.png"))
+            window.click("beforeConflict")
+            window.click("nextConflict")
+            window.window.mouseMove(600f, 700f)
+            pass(window, 300)
+            window.screenshot(File(out, "conflicts-before-$name.png"))
+            window.click("threeSides")
+            window.window.mouseMove(600f, 700f)
+            pass(window, 300)
+            window.screenshot(File(out, "conflicts-sides-$name.png"))
+            window.click("threeSides")
+            window.click("beforeConflict")
             runBlocking { git.abortMerge(root) }
+            ide.closeCommit()
+            ide.branches!!.rebase(GitBranch("fix/cart-total"))
+            until(window, "the rebase") { ide.commitOpen && window.shows("Rebase, commit 1 of 3") && window.shows("1 file is in conflict.") }
+            until(window, "the bar") { ide.editorOf(cart)!!.code.conflicts().size == 1 }
+            window.click("nextConflict")
+            pass(window, 300)
+            window.screenshot(File(out, "rebase-$name.png"))
+            runBlocking { git.abortRebase(root) }
+            git.status = git.status.copy(ahead = 3, behind = 2, replaces = true)
+            ide.pushCommits()
+            until(window, "the question") { window.shows("Replace origin/feat/discount?") }
+            pass(window, 600)
+            window.screenshot(File(out, "force-push-$name.png"))
+            git.status = git.status.copy(ahead = 1, behind = 0, replaces = false)
         }
     }
 }

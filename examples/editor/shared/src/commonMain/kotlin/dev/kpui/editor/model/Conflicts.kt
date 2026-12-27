@@ -8,8 +8,16 @@ enum class ConflictSide {
     /** The lines of the branch that comes in. */
     Theirs,
 
-    /** The former, and the latter after them. */
+    /** Both, in the order they stand in. */
     Both,
+}
+
+/** What stood in the place of a [Conflict] before: the lines [from] up to [to] of [text], none where both sides put something new there. */
+class BeforeConflict(val text: Rope, val from: Int, val to: Int) {
+    /** Whether nothing stood there. */
+    val isEmpty: Boolean get() = from >= to
+
+    override fun toString(): String = if (isEmpty) "" else text.substring(text.lineStart(from), if (to < text.lineCount) text.lineStart(to) else text.length)
 }
 
 /**
@@ -18,30 +26,106 @@ enum class ConflictSide {
  * the first mark are mine, those after [middleLine] theirs, and between [baseLine], where Git was
  * asked to write that too (`-1` where not), and the middle stands what both changed. [mine] and
  * [theirs] are what the marks call the two: a branch, "HEAD", or a commit.
+ *
+ * In a rebase ([isRebased]) Git has the two the other way round, since it stands on the other branch
+ * and takes in one of my commits after another: mine are the lines after the middle then.
  */
 class Conflict internal constructor(
     val fromLine: Int, val toLine: Int, val baseLine: Int, val middleLine: Int,
-    val start: Int, val end: Int, val mine: String, val theirs: String,
-    private val mineText: String, private val theirText: String,
+    val start: Int, val end: Int, firstName: String, secondName: String,
+    private val firstText: String, private val secondText: String, val isRebased: Boolean = false,
+    internal val baseText: String? = null,
 ) {
+    val mine: String = if (isRebased) secondName else firstName
+    val theirs: String = if (isRebased) firstName else secondName
+
     /** The text that [side] leaves in the place of all of it. */
     fun keep(side: ConflictSide): String = when (side) {
-        ConflictSide.Mine -> mineText
-        ConflictSide.Theirs -> theirText
-        ConflictSide.Both -> mineText + theirText
+        ConflictSide.Both -> firstText + secondText
+        else -> if ((side == ConflictSide.Mine) != isRebased) firstText else secondText
     }
 
     /** Whose the line [line] is; `null` for a mark, for what both changed, and outside of it. */
     fun sideOf(line: Int): ConflictSide? = when {
         line <= fromLine || line >= toLine - 1 || line == middleLine -> null
-        line > middleLine -> ConflictSide.Theirs
-        baseLine < 0 || line < baseLine -> ConflictSide.Mine
+        line > middleLine -> if (isRebased) ConflictSide.Mine else ConflictSide.Theirs
+        baseLine < 0 || line < baseLine -> if (isRebased) ConflictSide.Theirs else ConflictSide.Mine
         else -> null
     }
 
     companion object {
-        /** The conflicts in [text], from the top; marks that do not belong together are text. */
-        fun allIn(text: String): List<Conflict> {
+        /**
+         * What stood in the place of each of [conflicts], which are all of those in [text], before
+         * both sides changed it, in their order. The marks say it where Git wrote it between them;
+         * else it is found in [base], the file as it was before the two sides went apart (with plain
+         * line breaks), by what became of its lines on each side. `null` where neither is known.
+         */
+        fun before(text: String, conflicts: List<Conflict>, base: Rope?): List<BeforeConflict?> {
+            if (conflicts.isEmpty()) return emptyList()
+            if (base == null || conflicts.all { it.baseText != null }) return conflicts.map { it.marked() }
+            val old = base.toString()
+            val mine = placesIn(old, text, conflicts, ConflictSide.Mine)
+            val theirs = placesIn(old, text, conflicts, ConflictSide.Theirs)
+            return List(conflicts.size) {
+                conflicts[it].marked() ?: BeforeConflict(base, minOf(mine[it].first, theirs[it].first), maxOf(mine[it].second, theirs[it].second))
+            }
+        }
+
+        private fun Conflict.marked(): BeforeConflict? = baseText?.replace("\r\n", "\n")?.let { BeforeConflict(Rope.of(it), 0, it.lineTotal()) }
+
+        // From which line of old up to which one each conflict's lines of one side come from.
+        private fun placesIn(old: String, text: String, conflicts: List<Conflict>, side: ConflictSide): List<Pair<Int, Int>> {
+            // The file as if that side had been kept everywhere, and where its lines are in that.
+            val kept = StringBuilder(text.length)
+            val froms = IntArray(conflicts.size)
+            val tos = IntArray(conflicts.size)
+            var taken = 0
+            var line = 0
+            for ((index, conflict) in conflicts.withIndex()) {
+                line += text.countBreaks(taken, conflict.start)
+                kept.append(text, taken, conflict.start)
+                val lines = conflict.keep(side)
+                kept.append(lines)
+                froms[index] = line
+                tos[index] = line + lines.lineTotal()
+                line += lines.countBreaks(0, lines.length)
+                taken = conflict.end
+            }
+            kept.append(text, taken, text.length)
+            val changes = lineChanges(old, kept.toString().replace("\r\n", "\n"))
+            return List(conflicts.size) { index ->
+                val from = froms[index]
+                val to = tos[index]
+                // How much longer the changes so far made the text, and what those at the conflict had there before.
+                var longer = 0
+                var first = 0
+                var last = -1
+                var reached = -1
+                for (change in changes) {
+                    if (change.fromLine > to) break
+                    val start = change.fromLine - longer
+                    val end = start + change.old.lineTotal()
+                    if (change.toLine >= from) {
+                        // The conflict may begin above the first change or in the middle of it.
+                        if (last < 0) first = minOf(start, from - longer)
+                        last = end
+                        reached = change.toLine
+                    }
+                    longer = change.toLine - end
+                }
+                if (last < 0) from - longer to to - longer
+                else first to if (reached >= to) last else to - longer
+            }
+        }
+
+        private fun String.countBreaks(from: Int, to: Int): Int {
+            var count = 0
+            for (at in from until to) if (this[at] == '\n') count++
+            return count
+        }
+
+        /** The conflicts in [text], from the top, of a merge or a rebase ([isRebased]); marks that do not belong together are text. */
+        fun allIn(text: String, isRebased: Boolean = false): List<Conflict> {
             var at = markAt(text, "<<<<<<<", 0)
             if (at < 0) return emptyList()
             val out = ArrayList<Conflict>()
@@ -49,7 +133,7 @@ class Conflict internal constructor(
             var counted = 0
             while (at >= 0) {
                 while (counted < at) if (text[counted++] == '\n') line++
-                val found = read(text, at, line)
+                val found = read(text, at, line, isRebased)
                 if (found != null) out += found
                 at = markAt(text, "<<<<<<<", found?.end ?: (at + 1))
             }
@@ -57,7 +141,7 @@ class Conflict internal constructor(
         }
 
         // The conflict whose first mark is at [start], or null where another begins or the text ends before it does.
-        private fun read(text: String, start: Int, fromLine: Int): Conflict? {
+        private fun read(text: String, start: Int, fromLine: Int, isRebased: Boolean): Conflict? {
             var line = fromLine
             var at = start
             var base = -1
@@ -80,7 +164,8 @@ class Conflict internal constructor(
                         if (middle < 0) return null
                         return Conflict(
                             fromLine, line + 1, baseLine, middleLine, start, next, nameAt(text, start), nameAt(text, at),
-                            text.substring(after(text, start), if (base < 0) middle else base), text.substring(after(text, middle), at),
+                            text.substring(after(text, start), if (base < 0) middle else base), text.substring(after(text, middle), at), isRebased,
+                            if (base < 0) null else text.substring(after(text, base), middle),
                         )
                     }
                 }

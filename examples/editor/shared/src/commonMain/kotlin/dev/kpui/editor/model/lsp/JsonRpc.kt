@@ -18,6 +18,9 @@ class LspException(val code: Int, message: String) : Exception(message) {
         /** The request was cancelled, by the client or because the content changed. */
         const val REQUEST_CANCELLED = -32800
 
+        /** The server gave up on a request that it could answer a little later, as while it still reads the project. */
+        const val SERVER_CANCELLED = -32802
+
         /** The connection ended before the answer came. */
         const val CONNECTION_CLOSED = -32099
     }
@@ -33,8 +36,11 @@ class LspException(val code: Int, message: String) : Exception(message) {
  *
  * Use it from one dispatcher (the UI's in the editor): the table of waiting requests is not
  * guarded against threads. [start] runs the loops that read and write in a scope.
+ *
+ * With [isPlain] messages do not say which version they are: Node's inspector, which else
+ * speaks the same, refuses a member it does not know.
  */
-class JsonRpc(private val transport: LspTransport) {
+class JsonRpc(private val transport: LspTransport, private val isPlain: Boolean = false) {
     /** Called for each notification of the server, with its method and params. */
     var onNotification: (method: String, params: Any?) -> Unit = { _, _ -> }
 
@@ -166,7 +172,8 @@ class JsonRpc(private val transport: LspTransport) {
     private fun send(message: Map<String, Any?>) {
         if (isClosed) return
         // A message without params leaves the member out, as the protocol prefers.
-        val clean = if (message.containsKey("params") && message["params"] == null) message - "params" else message
+        val given = if (isPlain) message - "jsonrpc" else message
+        val clean = if (given.containsKey("params") && given["params"] == null) given - "params" else given
         outgoing.trySend(Json.write(clean))
     }
 

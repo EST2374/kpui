@@ -1,5 +1,6 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.debug.Breakpoint
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.TimeSource
@@ -69,6 +70,31 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     var onEdit: ((before: Rope, edits: List<Edit>?) -> Unit)? = null
 
+    /** Called with each change of the text as [onEdit] is, for who shows the same text in another place ([Excerpts]). */
+    var alsoOnEdit: ((before: Rope, edits: List<Edit>?) -> Unit)? = null
+
+    private fun tellEdit(before: Rope, edits: List<Edit>?) {
+        onEdit?.invoke(before, edits)
+        alsoOnEdit?.invoke(before, edits)
+    }
+
+    /**
+     * What else is to change when the one selection makes [edit], somewhere beside it, or `null`
+     * for nothing: the name in an element's end when the one in its start does. Both are one
+     * step to undo.
+     */
+    var goesWith: ((edit: Edit) -> Edit?)? = null
+
+    /** What of the text no edit changes, or `null` for nothing; see [Excerpts]. */
+    var fixed: FixedText? = null
+
+    /** Every text that undo and redo may bring back. */
+    internal fun textsKept(): List<Rope> = buildList {
+        for (step in undoStack) { add(step.before); add(step.after) }
+        for (step in redoStack) { add(step.before); add(step.after) }
+        if (composing != null) add(composeBefore)
+    }
+
     private var saved: Rope = text
     private val undoStack = ArrayList<Transaction>()
     private val redoStack = ArrayList<Transaction>()
@@ -101,12 +127,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         saved = text
         folds = emptyList()
         bookmarks = emptyList()
+        breakpoints = emptyList()
         selections = listOf(Selection(0))
         primaryIndex = 0
         undoStack.clear()
         redoStack.clear()
         version++
-        onEdit?.invoke(before, null)
+        tellEdit(before, null)
         onTextChange?.invoke(rope, 0)
     }
 
@@ -223,9 +250,10 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /**
      * Starts a new line at every caret, indented like the line it was on, and one level deeper
      * after an opening bracket. Between a pair of brackets the closing one goes to a line of its
-     * own, so that `{|}` becomes a block with the caret inside.
+     * own, so that `{|}` becomes a block with the caret inside. Where the [language]'s blocks
+     * begin otherwise (`if x:`, `<div>`), it tells.
      */
-    fun newline() {
+    fun newline(language: Tokenizer = PlainTokenizer) {
         finishComposition()
         val br = lineBreak
         replaceSelections(Group.None) { sel ->
@@ -243,12 +271,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             var after = sel.end
             while (after < endOfLine && rope[after].let { it == ' ' || it == '\t' }) after++
             val next = if (after < rope.length) rope[after] else ' '
+            val opens = closer != null || language.opensBlock(rope.substring(lineStart, before))
             when {
-                closer != null && next == closer -> {
+                closer != null && next == closer || opens && language.closesBlock(rope.substring(after, endOfLine)) -> {
                     val inner = "$br$indent$indentUnit"
                     Replacement(sel.start, after, "$inner$br$indent", anchorInText = inner.length)
                 }
-                closer != null -> Replacement(sel.start, after, "$br$indent$indentUnit")
+                opens -> Replacement(sel.start, after, "$br$indent$indentUnit")
                 else -> Replacement(sel.start, after, "$br$indent")
             }
         }
@@ -259,15 +288,15 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      * line of a selection), indented as that line and one level more after an opening bracket,
      * with the caret on it; the line it leaves stays as it was. A line that shows a folded
      * block ends where the block does: the new line comes below what the row shows, and the
-     * block stays folded.
+     * block stays folded. [language] is that of [newline].
      */
-    fun startNewLine() {
+    fun startNewLine(language: Tokenizer = PlainTokenizer) {
         finishComposition()
         val br = lineBreak
         replaceSelections(Group.None) { sel ->
-            val segments = rowSegments(rowOf(sel.end))
+            val segments = foldedSegments(rope.lineOf(sel.end))
             val end = if (segments == null) rope.lineEnd(rope.lineOf(sel.end)) else segments[segments.size - 1]
-            Replacement(end, end, br + indentAfter(rope.lineOf(end)))
+            Replacement(end, end, br + indentAfter(rope.lineOf(end), language))
         }
     }
 
@@ -280,7 +309,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val br = lineBreak
         replaceSelections(Group.None) { sel ->
             // Above what the row shows: a folded block's first line, with the caret after its end.
-            val line = lineAtRow(rowOf(sel.start))
+            val line = rope.lineOf(sel.start).let { if (folds.isEmpty()) it else rows.lineAt(rows.rowOf(it)) }
             val start = rope.lineStart(line)
             val indent = indentOfLine(line)
             Replacement(start, start, "$indent$br", anchorInText = indent.length)
@@ -302,8 +331,11 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         }
     }
 
+    /** What ends the first line of a text that has one only; others go on as they are. */
+    var firstLineBreak: String? = null
+
     // How the file ends its lines: a new line in a file from Windows ends as the others do.
-    private val lineBreak: String get() = Generate.lineBreakOf(rope)
+    private val lineBreak: String get() = firstLineBreak?.takeIf { rope.lineCount < 2 } ?: Generate.lineBreakOf(rope)
 
     // The spaces and tabs [line] starts with.
     private fun indentOfLine(line: Int): String {
@@ -315,23 +347,24 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     // The indentation of a line that follows [line]: its own, one level more after an opener.
-    private fun indentAfter(line: Int): String {
+    private fun indentAfter(line: Int, language: Tokenizer): String {
         var last = rope.lineEnd(line) - 1
         val start = rope.lineStart(line)
         while (last >= start && rope[last].let { it == ' ' || it == '\t' }) last--
         val indent = indentOfLine(line)
-        return if (last >= start && rope[last] in BRACKET_OPENERS) indent + indentUnit else indent
+        val opens = last >= start && (rope[last] in BRACKET_OPENERS || language.opensBlock(rope.substring(start, last + 1)))
+        return if (opens) indent + indentUnit else indent
     }
 
     /**
-     * Tab: with only carets, inserts spaces up to the next tab stop (or [indentUnit] if that is
+     * Tab: with only carets, inserts spaces up to the next level (or [indentUnit] if that is
      * a tab); with a selection, indents every line it touches by one level.
      */
     fun indent() {
         finishComposition()
         if (selections.all { it.isEmpty }) {
             replaceSelections(Group.None) { sel ->
-                val text = if (indentUnit == "\t") "\t" else " ".repeat(tabSize - columnOf(sel.head) % tabSize)
+                val text = if (indentUnit == "\t") "\t" else " ".repeat(indentWidth - columnOf(sel.head) % indentWidth)
                 Replacement(sel.head, sel.head, text)
             }
             return
@@ -369,7 +402,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             if (last > first && rope.lineStart(last) == sel.end) last--
             for (line in first..last) lines.add(line)
         }
-        val edits = lines.sorted().mapNotNull(edit)
+        changeRanges(lines) { listOfNotNull(edit(it)) }
+    }
+
+    // As changeLines, with any number of edits for each of [lines], in the order of the text.
+    private fun changeRanges(lines: Collection<Int>, change: (Int) -> List<Edit>) {
+        val edits = lines.sorted().flatMap(change)
         if (edits.isEmpty()) return
         // The start of a selection that begins a line stays there, so the whole line stays selected.
         val after = selections.map { sel ->
@@ -412,18 +450,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     fun deleteLines() {
         finishComposition()
         val blocks = lineBlocks()
-        val edits = ArrayList<Edit>(blocks.size)
-        for ((first, last) in blocks) {
-            val start = rope.lineStart(first)
-            edits.add(
-                when {
-                    last + 1 < rope.lineCount -> Edit(start, rope.lineStart(last + 1), "")
-                    // The last line has no break after it: take the one before it.
-                    first > 0 -> Edit(start - 1, rope.length, "")
-                    else -> Edit(0, rope.length, "")
-                },
-            )
-        }
+        val edits = removal(blocks)
         val after = selections.map { sel ->
             val line = rope.lineOf(sel.start)
             val (first, last) = blocks.first { line >= it.first && line <= it.second }
@@ -445,31 +472,39 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     fun moveLines(up: Boolean) {
         finishComposition()
-        val br = lineBreak
         val blocks = lineBlocks()
         if (up && blocks.first().first == 0) return
         if (!up && blocks.last().second == rope.lineCount - 1) return
         val edits = ArrayList<Edit>(blocks.size)
         val shifts = IntArray(blocks.size)
+        // Where a selection that takes the break after its block ends then: behind the break the block has now.
+        val ends = IntArray(blocks.size)
         for ((index, block) in blocks.withIndex()) {
             val (first, last) = block
             val lines = rope.substring(rope.lineStart(first), rope.lineEnd(last))
+            // The break between the two stays the one it is, whatever the file's others are.
+            val upper = if (up) first - 1 else last
+            val br = rope.substring(rope.lineEnd(upper), rope.lineStart(upper + 1))
             if (up) {
                 val other = rope.line(first - 1)
                 edits.add(Edit(rope.lineStart(first - 1), rope.lineEnd(last), lines + br + other))
                 shifts[index] = -(other.length + br.length)
+                ends[index] = rope.lineStart(first - 1) + lines.length + br.length
             } else {
                 val other = rope.line(last + 1)
                 edits.add(Edit(rope.lineStart(first), rope.lineEnd(last + 1), other + br + lines))
                 shifts[index] = other.length + br.length
+                ends[index] = if (last + 2 < rope.lineCount) rope.lineStart(last + 2) else rope.length
             }
         }
         // Every edit keeps the length of what it replaces, so a selection moves only with its block.
         val after = selections.map { sel ->
             val line = rope.lineOf(sel.start)
-            val shift = shifts[blocks.indexOfFirst { line >= it.first && line <= it.second }]
-            Selection(sel.anchor + shift, sel.head + shift, sel.goalColumn)
+            val block = blocks.indexOfFirst { line >= it.first && line <= it.second }
+            fun map(offset: Int) = if (offset > rope.lineEnd(blocks[block].second)) ends[block] else offset + shifts[block]
+            Selection(map(sel.anchor), map(sel.head), sel.goalColumn)
         }
+        if (reachesFixed(edits)) return
         commit(edits, after, primaryIndex, Group.None)
     }
 
@@ -491,23 +526,32 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         }
         if (joinSet.isEmpty()) return
         val joins = joinSet.sorted()
-        val edits = joins.map { line ->
-            val end = rope.lineEnd(line)
-            var start = end
-            while (start > rope.lineStart(line) && rope[start - 1].let { it == ' ' || it == '\t' }) start--
-            var next = end + 1
+        val edits = ArrayList<Edit>(joins.size)
+        for (line in joins) {
+            var from = rope.lineStart(line)
+            var start = rope.lineEnd(line)
+            while (start > from && rope[start - 1].let { it == ' ' || it == '\t' }) start--
+            var next = rope.lineStart(line + 1)
             val nextEnd = rope.lineEnd(line + 1)
             while (next < nextEnd && rope[next].let { it == ' ' || it == '\t' }) next++
+            // Over a blank line in between, what is before it and what is after it come together.
+            val previous = edits.lastOrNull()
+            if (previous != null && previous.end >= start) {
+                edits.removeAt(edits.size - 1)
+                start = previous.start
+                from = rope.lineStart(rope.lineOf(start))
+            }
             // No space inside brackets or before what ends a call or a statement.
-            val glue = if (start == rope.lineStart(line) || next == nextEnd || rope[start - 1] in "([{" || rope[next] in ")]}.,;") "" else " "
-            Edit(start, next, glue)
+            val glue = if (start == from || next == nextEnd || rope[start - 1] in "([{" || rope[next] in ")]}.,;") "" else " "
+            edits.add(Edit(start, next, glue))
         }
+        if (reachesFixed(edits)) return
         val after = selections.map { sel ->
             if (!sel.isEmpty) {
                 Selection(mapThrough(sel.anchor, edits), mapThrough(sel.head, edits))
             } else {
                 val line = rope.lineOf(sel.head)
-                val join = edits.firstOrNull { it.start >= rope.lineStart(line) && it.start <= rope.lineEnd(line) }
+                val join = edits.firstOrNull { it.start <= rope.lineEnd(line) && it.end > rope.lineEnd(line) }
                 Selection(mapThrough(join?.start ?: sel.head, edits, stickLeft = true))
             }
         }
@@ -562,6 +606,39 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     /**
+     * Ctrl+/ in a language whose comments have an end as well (`<!--`, `-->`): puts [open] and
+     * [close] around each line, or takes them away when every line that is not blank has them.
+     * A line with a [close] in it stays as it is, for that would end the comment too early.
+     */
+    fun toggleLineComment(open: String, close: String) {
+        finishComposition()
+        val lines = ArrayList<Int>()
+        for ((first, last) in lineBlocks()) for (line in first..last) lines.add(line)
+        fun code(line: Int) = rope.substring(indentEnd(line), rope.lineEnd(line)).trimEnd()
+        val commented = lines.map(::code).filter { it.isNotEmpty() }.let { filled ->
+            filled.isNotEmpty() && filled.all { it.length >= open.length + close.length && it.startsWith(open) && it.indexOf(close, open.length) == it.length - close.length }
+        }
+        val single = selections.size == 1 && primary.isEmpty
+        // Two edits for a line, so that the carets in it keep their place.
+        changeRanges(lines) { line ->
+            val at = indentEnd(line)
+            val text = code(line)
+            val end = at + text.length
+            when {
+                text.isEmpty() -> emptyList()
+                !commented -> if (close in text) emptyList() else listOf(Edit(at, at, "$open "), Edit(end, end, " $close"))
+                else -> {
+                    val inner = text.substring(open.length, text.length - close.length)
+                    val before = if (inner.startsWith(' ')) 1 else 0
+                    val after = if (inner.length > before && inner.endsWith(' ')) 1 else 0
+                    listOf(Edit(at, at + open.length + before, ""), Edit(end - close.length - after, end, ""))
+                }
+            }
+        }
+        if (single && rope.lineOf(primary.head) + 1 < rope.lineCount) move(Motion.Down)
+    }
+
+    /**
      * Ctrl+Shift+/: puts [open] and [close] around every selection, or takes them away from a
      * selection that starts and ends with them; at a caret, inserts both with the caret between.
      */
@@ -600,6 +677,15 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         return blocks
     }
 
+    // Takes the lines of [blocks] out, each with the break after it. The last line has none: the one before it goes.
+    private fun removal(blocks: List<Pair<Int, Int>>): List<Edit> = blocks.map { (first, last) ->
+        when {
+            last + 1 < rope.lineCount -> Edit(rope.lineStart(first), rope.lineStart(last + 1), "")
+            first > 0 -> Edit(rope.lineEnd(first - 1), rope.length, "")
+            else -> Edit(0, rope.length, "")
+        }
+    }
+
     // Where the indentation of [line] ends.
     private fun indentEnd(line: Int): Int {
         val end = rope.lineEnd(line)
@@ -628,8 +714,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
                 Motion.Right -> nextStop(h)
                 Motion.WordLeft -> wordLeft(h)
                 Motion.WordRight -> wordRight(h)
-                Motion.LineStart -> smartLineStart(h)
-                Motion.LineEnd -> rope.lineEnd(rope.lineOf(h))
+                // Of the row first; again, of the line.
+                Motion.LineStart -> rowOf(h).let { if (beginsLine(it) || h == rowStart(it)) smartLineStart(h) else rowStart(it) }
+                Motion.LineEnd -> rowOf(h).let { row ->
+                    val end = if (goesOn(row)) previousStop(rowEnd(row)) else h
+                    if (end > h) end else rope.lineEnd(rope.lineOf(h))
+                }
                 Motion.DocumentStart -> 0
                 Motion.DocumentEnd -> rope.length
                 Motion.Up, Motion.Down, Motion.PageUp, Motion.PageDown -> {
@@ -680,6 +770,26 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val list = selections.toMutableList()
         list[primaryIndex] = Selection(anchor.coerceIn(0, rope.length), head.coerceIn(0, rope.length))
         putSelections(list, primaryIndex)
+    }
+
+    /**
+     * Selects the rectangle between two corners, in each row that reaches into it the columns
+     * ([rowText]) from the left edge to the right one, as dragging with Alt held does. The keys
+     * then work in all of them. The one in [toRow] is the primary, or that of the row nearest to it.
+     */
+    fun selectColumns(fromRow: Int, fromColumn: Int, toRow: Int, toColumn: Int) {
+        finishComposition()
+        val left = min(fromColumn, toColumn)
+        val rows = min(fromRow, toRow).coerceAtLeast(0)..max(fromRow, toRow).coerceAtMost(rowCount - 1)
+        val list = ArrayList<Selection>()
+        for (row in rows) {
+            // A line that ends before the rectangle has nothing in it.
+            if (rowColumn(offsetAtRowColumn(row, Int.MAX_VALUE)) < left) continue
+            list += Selection(offsetAtRowColumn(row, fromColumn), offsetAtRowColumn(row, toColumn))
+        }
+        // All of them end before it: then the caret is where the pointer is.
+        if (list.isEmpty()) list += offsetAtRowColumn(toRow, toColumn).let { Selection(it, it) }
+        putSelections(list, if (toRow < fromRow) 0 else list.size - 1)
     }
 
     /** Selects everything. */
@@ -813,13 +923,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     fun cut(): String {
         val text = copy()
         if (selections.all { it.isEmpty }) {
-            val lines = selections.map { rope.lineOf(it.head) }.distinct().sorted()
-            val edits = lines.map { line ->
-                val start = rope.lineStart(line)
-                val end = if (line + 1 < rope.lineCount) rope.lineStart(line + 1) else rope.length
-                // The last line has no break after it: take the one before it.
-                if (end == rope.length && start > 0 && line + 1 >= rope.lineCount) Edit(start - 1, end, "") else Edit(start, end, "")
-            }
+            val edits = removal(lineBlocks())
             val after = selections.map { Selection(mapThrough(rope.lineStart(rope.lineOf(it.head)), edits, stickLeft = true)) }
             commit(edits, after, primaryIndex, Group.None)
         } else {
@@ -869,19 +973,87 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     /**
+     * Like [replaceRanges], for edits that belong to the last change and came a moment after it,
+     * as the import of a name that was completed: one step of undo takes both back, and what
+     * was typed in between.
+     */
+    fun addToLastStep(ranges: List<IntRange>, texts: List<String>) {
+        val steps = undoStack.size
+        replaceRanges(ranges, texts)
+        joinLastStep(steps)
+    }
+
+    /**
+     * Makes the edit at the same index of [edits], which starts at the caret, for each caret, or
+     * nothing where it is `null`, as a step of its own, so that who does not want it takes back
+     * that alone. The carets stay in front of what is added, or go [behind] it.
+     */
+    fun addAtCarets(edits: List<Edit?>, behind: Boolean) {
+        val made = edits.filterNotNull()
+        if (made.isEmpty()) return
+        var moved = 0
+        val after = selections.zip(edits).map { (sel, edit) ->
+            val at = sel.head + moved
+            if (edit != null) moved += edit.text.length - (edit.end - edit.start)
+            Selection(if (behind && edit != null) at + edit.text.length else at)
+        }
+        commit(made, after, primaryIndex, Group.None)
+    }
+
+    /**
+     * Makes [edits] (sorted, not overlapping) that saving the file brings, as spaces taken from
+     * the ends of lines: they belong to the last change for undo, a caret in front of them stays
+     * there, and [lastEditOffset] is still where the user was.
+     */
+    fun tidy(edits: List<Edit>) {
+        finishComposition()
+        val steps = undoStack.size
+        val place = lastEditOffset
+        val time = lastEditTime
+        val after = selections.map { Selection(mapThrough(it.anchor, edits, stickLeft = true), mapThrough(it.head, edits, stickLeft = true)) }
+        commit(edits, after, primaryIndex, Group.None)
+        joinLastStep(steps)
+        lastEditOffset = if (place < 0) place else mapThrough(place, edits, stickLeft = true)
+        lastEditTime = time
+    }
+
+    // Makes the step that was just added to [steps] others one with the last of them.
+    private fun joinLastStep(steps: Int) {
+        if (steps == 0 || undoStack.size != steps + 1) return
+        val added = undoStack.removeAt(steps)
+        val step = undoStack[steps - 1]
+        step.after = added.after
+        step.afterSelections = added.afterSelections
+        step.afterPrimary = added.afterPrimary
+        step.time = added.time
+        step.fromOffset = min(step.fromOffset, added.fromOffset)
+    }
+
+    /**
      * Makes [edits] (sorted, not overlapping), which another program made to the file: the text
      * counts as saved, one step of undo brings back what was here, and the selections move with
      * the text around them. It is no edit of the user's: [lastEditOffset] stays where it was.
      */
     fun takeOver(edits: List<Edit>) {
-        finishComposition()
         val place = lastEditOffset
         val time = lastEditTime
-        val after = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
-        commit(edits, after, primaryIndex, Group.None)
+        editBeside(edits, Group.None)
         lastEditOffset = if (place < 0) place else mapThrough(place, edits)
         lastEditTime = time
         markSaved()
+    }
+
+    /**
+     * Makes [edits] (sorted, not overlapping) that the user made to this text in another place
+     * where it is shown ([Excerpts]): the selections move with the text around them, and what is
+     * typed there without a pause is one step of undo here as well.
+     */
+    fun editFromElsewhere(edits: List<Edit>) = editBeside(edits, Group.Elsewhere)
+
+    private fun editBeside(edits: List<Edit>, group: Group) {
+        finishComposition()
+        val after = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
+        commit(edits, after, primaryIndex, group)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -912,7 +1084,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         primaryIndex = primary
         openFoldsAtSelections()
         version++
-        onEdit?.invoke(before, null)
+        tellEdit(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(fromOffset, rope.length)))
     }
 
@@ -1103,6 +1275,11 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      * in [text].
      */
     fun setComposition(text: String, cursor: Int = text.length) {
+        if (composing == null && reachesFixed(selections.map { Edit(it.start, it.end, "x") })) {
+            // What is selected goes as far as it may, and the word is composed there.
+            commit(selections.map { Edit(it.start, it.end, "") }, selections, primaryIndex, Group.None)
+            if (reachesFixed(selections.map { Edit(it.start, it.end, "x") })) return
+        }
         val ranges = composing ?: run {
             composeBefore = rope
             composeBeforeSelections = selections
@@ -1131,7 +1308,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         composing = next
         moveMarks(before, edits)
         version++
-        onEdit?.invoke(before, edits)
+        tellEdit(before, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
     }
 
@@ -1151,7 +1328,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         primaryIndex = composeBeforePrimary
         moveMarks(before, null)
         version++
-        onEdit?.invoke(before, null)
+        tellEdit(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(ranges[0], rope.length)))
     }
 
@@ -1193,11 +1370,18 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             } else {
                 rope.length
             }
-            val from = max(lastEnd, start - before.coerceAtLeast(0))
-            val to = min(nextStart, end + after.coerceAtLeast(0))
+            // A keyboard counts an emoji's halves, and does not know of the two characters of a break from Windows.
+            val from = max(lastEnd, start - before.coerceAtLeast(0)).let { if (isInsidePair(it)) it - 1 else it }
+            val to = min(nextStart, end + after.coerceAtLeast(0)).let { if (isInsidePair(it)) it + 1 else it }
             if (from < start) edits.add(Edit(from, start, ""))
             if (to > end) edits.add(Edit(end, to, ""))
             lastEnd = max(end, to)
+        }
+        fixed?.allowed(rope, edits)?.let { allowed ->
+            if (allowed !== edits) {
+                edits.clear()
+                edits.addAll(allowed)
+            }
         }
         if (edits.isEmpty()) return
         val moved = selections.map { Selection(mapThrough(it.anchor, edits), mapThrough(it.head, edits)) }
@@ -1211,7 +1395,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         selections = moved
         moveMarks(beforeRope, edits)
         version++
-        onEdit?.invoke(beforeRope, edits)
+        tellEdit(beforeRope, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
     }
 
@@ -1247,20 +1431,73 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             return FoldRows(rope, folds).also { foldRows = it; rowsFor = rope; rowsOfFolds = folds }
         }
 
-    /** How many rows the editor shows: the lines, less the ones folded away. */
-    val rowCount: Int get() = if (folds.isEmpty()) rope.lineCount else rows.count
+    /**
+     * How many columns a row has at most: a longer line goes on in the rows below its first, as with
+     * IntelliJ's soft wrap; 0 for lines of any length.
+     */
+    var wrapWidth: Int = 0
+        set(value) {
+            if (value == field) return
+            field = value
+            wrapRows = null
+        }
 
-    /** The row that shows [offset]. */
+    private var wrapRows: WrapRows? = null
+    private var wrapsRope: Rope? = null
+    private var wrapsFolds: List<Fold>? = null
+
+    // How the lines fall into rows where long ones are broken, or null while none are.
+    private val wraps: WrapRows?
+        get() {
+            if (wrapWidth <= 0 || rope.length > WrapRows.LONGEST_TEXT) return null
+            val kept = wrapRows
+            if (kept != null && wrapsRope === rope && wrapsFolds === folds && kept.tab == tabSize) return kept
+            return WrapRows(rope, if (folds.isEmpty()) null else rows, wrapWidth, tabSize, kept).also { wrapRows = it; wrapsRope = rope; wrapsFolds = folds }
+        }
+
+    /** Whether each row is a line, with nothing folded and no line broken. */
+    val rowsAreLines: Boolean get() = folds.isEmpty() && wraps == null
+
+    /** How many rows the editor shows: the lines, less the ones folded away, and more for those that are broken. */
+    val rowCount: Int get() = wraps?.count ?: if (folds.isEmpty()) rope.lineCount else rows.count
+
+    /** The row that shows [offset]; where a line is broken, the one that begins there. */
     fun rowOf(offset: Int): Int {
-        val line = rope.lineOf(offset.coerceIn(0, rope.length))
+        val at = offset.coerceIn(0, rope.length)
+        wraps?.let { return it.rowOf(at) }
+        val line = rope.lineOf(at)
         return if (folds.isEmpty()) line else rows.rowOf(line)
     }
 
-    /** The first line of [row]. */
-    fun lineAtRow(row: Int): Int = if (folds.isEmpty()) row else rows.lineAt(row)
+    /** The line that [row] begins in. */
+    fun lineAtRow(row: Int): Int {
+        val wraps = wraps ?: return if (folds.isEmpty()) row else rows.lineAt(row)
+        return rope.lineOf(wraps.startOf(row))
+    }
 
-    /** The pieces of text a row with folds in it shows, see [FoldRows.segments]; null for a plain line. */
-    fun rowSegments(row: Int): IntArray? = if (folds.isEmpty()) null else rows.segments(row)
+    /** The last line that [row] shows or that is folded away in it. */
+    fun lastLineAtRow(row: Int): Int = if (rowsAreLines) row else rope.lineOf(rowEnd(row))
+
+    /** Where the text of [row] begins. */
+    fun rowStart(row: Int): Int = wraps?.startOf(row) ?: rope.lineStart(lineAtRow(row))
+
+    // Where it ends: at the line's end, or where the next row goes on.
+    private fun rowEnd(row: Int): Int = rowSegments(row)?.last() ?: rope.lineEnd(lineAtRow(row))
+
+    /** Whether [row] begins with a line, not in the middle of one. */
+    fun beginsLine(row: Int): Boolean = wraps == null || rowStart(row).let { it == rope.lineStart(rope.lineOf(it)) }
+
+    /** Whether the line that [row] ends in goes on in the next one. */
+    fun goesOn(row: Int): Boolean = wraps?.goesOn(row) == true
+
+    /** By how many columns [row] stands in to go on with a line as far in as it begins; 0 for the row it begins in. */
+    fun rowIndent(row: Int): Int = wraps?.indentOf(row) ?: 0
+
+    /** The pieces of text a row shows, see [FoldRows.segments]; null for a plain line in one row. */
+    fun rowSegments(row: Int): IntArray? = (wraps ?: return if (folds.isEmpty()) null else rows.segments(row)).segments(row)
+
+    /** The pieces of text that show of [line] and of what is folded away behind it, in however many rows; null where nothing is. */
+    fun foldedSegments(line: Int): IntArray? = if (folds.isEmpty()) null else rows.segments(rows.rowOf(line))
 
     /** What [row] shows, tabs as spaces, with [Folding.PLACEHOLDER] for each fold in it. */
     fun rowText(row: Int): String {
@@ -1271,7 +1508,8 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             expandInto(rope.lineStart(line), rope.lineEnd(line), 0, out)
             return out.toString()
         }
-        var column = 0
+        var column = rowIndent(row)
+        repeat(column) { out.append(' ') }
         var i = 0
         while (i < segments.size) {
             column = expandInto(segments[i], segments[i + 1], column, out)
@@ -1286,9 +1524,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
 
     /** The column of [offset] in the text of its row ([rowText]); inside a fold, its placeholder's start. */
     fun rowColumn(offset: Int): Int {
-        if (folds.isEmpty()) return columnOf(offset)
-        val segments = rows.segments(rows.rowOf(rope.lineOf(offset))) ?: return columnOf(offset)
-        var column = 0
+        return if (rowsAreLines) columnOf(offset) else rowColumn(rowOf(offset), offset)
+    }
+
+    /** The column of [offset] in [row], also at its end, where [rowOf] is the row that the line goes on in. */
+    fun rowColumn(row: Int, offset: Int): Int {
+        val segments = rowSegments(row) ?: return columnOf(offset)
+        var column = rowIndent(row)
         var i = 0
         while (i < segments.size) {
             val start = segments[i]
@@ -1305,19 +1547,22 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** The offset in [row] nearest to [column] of its [rowText]; on a placeholder, the side of it nearer to [column]. */
     fun offsetAtRowColumn(row: Int, column: Int): Int {
         val segments = rowSegments(row) ?: return offsetAtColumn(lineAtRow(row), column)
-        var col = 0
+        var col = rowIndent(row)
         var i = 0
         while (i < segments.size) {
             var at = segments[i]
             val end = segments[i + 1]
             while (at < end) {
-                val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + 1
-                if (next > column) return if (column - col > next - column) at + 1 else at
+                // A sign of two characters is two columns wide, as in [columnOf].
+                val behind = min(nextStop(at), end)
+                val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + behind - at
+                if (next > column) return if (column - col > next - column) behind else at
                 col = next
-                at++
+                at = behind
             }
             i += 2
-            if (i >= segments.size) return end
+            // The end of a row is the beginning of the next where the line goes on.
+            if (i >= segments.size) return if (goesOn(row)) previousStop(end) else end
             val past = col + Folding.PLACEHOLDER.length
             if (column < past) return if (column - col <= (past - col) / 2) end else segments[i]
             col = past
@@ -1328,7 +1573,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** The fold whose placeholder covers [column] of [row], or null. */
     fun foldAtRowColumn(row: Int, column: Int): Fold? {
         val segments = rowSegments(row) ?: return null
-        var col = 0
+        var col = rowIndent(row)
         var i = 0
         while (i + 2 < segments.size) {
             col = columnAfter(segments[i], segments[i + 1], col)
@@ -1403,10 +1648,49 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         version++
     }
 
+    /** The lines at which a program that is debugged stops, sorted; they go along like the [bookmarks]. */
+    var breakpoints: List<Int> = emptyList()
+        private set
+
+    /** What has to be true for a program to stop, by line, for those [breakpoints] that ask for something. */
+    var breakpointConditions: Map<Int, String> = emptyMap()
+        private set
+
+    /** Has a program stop at [line], or no more. */
+    fun toggleBreakpoint(line: Int) {
+        if (line !in 0 until rope.lineCount) return
+        breakpoints = if (line in breakpoints) breakpoints - line else (breakpoints + line).sorted()
+        breakpointConditions = breakpointConditions - line
+        version++
+    }
+
+    /** Has a program stop at [line] where [condition] is true, or whenever it comes there if that is blank. */
+    fun setBreakpoint(line: Int, condition: String) {
+        if (line !in 0 until rope.lineCount) return
+        if (line !in breakpoints) breakpoints = (breakpoints + line).sorted()
+        // The session keeps it in a line of its own, parted by tabs.
+        val said = condition.replace(Regex("[\\t\\n\\r]+"), " ").trim()
+        breakpointConditions = if (said.isEmpty()) breakpointConditions - line else breakpointConditions + (line to said)
+        version++
+    }
+
+    /** Has a program stop at the lines that [all] mean in this text and at no others, as [setBookmarks] marks them. */
+    fun setBreakpoints(all: List<Breakpoint>) {
+        breakpoints = linesOf(all.map { it.mark }, rope)
+        breakpointConditions = all.filter { it.condition.isNotEmpty() }.associate { linesOf(listOf(it.mark), rope).single() to it.condition }
+        version++
+    }
+
     // What belongs to places in the text goes along with a change made in [before].
     private fun moveMarks(before: Rope, edits: List<Edit>?) {
         moveFolds(before, edits)
         if (bookmarks.isNotEmpty()) bookmarks = moveLines(bookmarks, before, rope, edits)
+        if (breakpointConditions.isNotEmpty()) {
+            val moved = HashMap<Int, String>()
+            for ((line, condition) in breakpointConditions) moveLines(listOf(line), before, rope, edits).firstOrNull()?.let { moved[it] = condition }
+            breakpointConditions = moved
+        }
+        if (breakpoints.isNotEmpty()) breakpoints = moveLines(breakpoints, before, rope, edits)
     }
 
     // Moves the folds along with [edits] made in [before] (null: the text was replaced at once,
@@ -1499,11 +1783,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         var at = start
         var col = 0
         while (at < end) {
-            val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + 1
+            val behind = nextStop(at)
+            // A sign of two characters is two columns wide, as in [columnOf].
+            val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + behind - at
             // Past the middle of a tab or a character, the caret goes after it.
-            if (next > column) return if (column - col > next - column) nextStop(at) else at
+            if (next > column) return if (column - col > next - column) behind else at
             col = next
-            at = nextStop(at)
+            at = behind
         }
         return end
     }
@@ -1513,22 +1799,20 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     // The caret stop before [offset]: a surrogate pair and a "\r\n" are one step.
     private fun previousStop(offset: Int): Int {
         if (offset <= 0) return 0
-        if (offset >= 2) {
-            val a = rope[offset - 2]
-            val b = rope[offset - 1]
-            if ((a.isHighSurrogate() && b.isLowSurrogate()) || (a == '\r' && b == '\n')) return offset - 2
-        }
-        return offset - 1
+        return if (isInsidePair(offset - 1)) offset - 2 else offset - 1
     }
 
     private fun nextStop(offset: Int): Int {
         if (offset >= rope.length) return rope.length
-        if (offset + 1 < rope.length) {
-            val a = rope[offset]
-            val b = rope[offset + 1]
-            if ((a.isHighSurrogate() && b.isLowSurrogate()) || (a == '\r' && b == '\n')) return offset + 2
-        }
-        return offset + 1
+        return if (isInsidePair(offset + 1)) offset + 2 else offset + 1
+    }
+
+    // Whether [offset] is between the halves of an emoji or of a line break from Windows, where nothing may end.
+    private fun isInsidePair(offset: Int): Boolean {
+        if (offset <= 0 || offset >= rope.length) return false
+        val a = rope[offset - 1]
+        val b = rope[offset]
+        return a.isHighSurrogate() && b.isLowSurrogate() || a == '\r' && b == '\n'
     }
 
     private fun wordRight(offset: Int): Int {
@@ -1597,13 +1881,27 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             delta += r.text.length - (end - start)
             lastEnd = end
         }
+        val other = edits.singleOrNull()?.takeIf { selections.size == 1 }?.let { goesWith?.invoke(it) }
+        if (other != null && other.end < edits[0].start) {
+            val moved = other.text.length - (other.end - other.start)
+            edits.add(0, other)
+            after[0] = Selection(after[0].anchor + moved, after[0].head + moved)
+        } else if (other != null && other.start > edits[0].end) {
+            edits.add(other)
+        }
         commit(edits, after, primaryIndex, group)
     }
 
     // Applies [edits] (sorted, not overlapping, in the current text), puts [after] in place
     // (offsets in the new text) and records the step.
     private fun commit(edits: List<Edit>, after: List<Selection>, primary: Int, group: Group) {
-        val changes = edits.filter { it.start != it.end || it.text.isNotEmpty() }
+        val wanted = edits.filter { it.start != it.end || it.text.isNotEmpty() }
+        val changes = fixed?.allowed(rope, wanted) ?: wanted
+        if (changes !== wanted) {
+            if (changes.isEmpty()) return
+            commit(changes, selections.map { caretAfter(it, changes) }, primary, group)
+            return
+        }
         if (changes.isEmpty()) {
             putSelections(after, primary)
             return
@@ -1617,8 +1915,17 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         lastEditOffset = selections[primaryIndex].head
         lastEditTime = clock()
         record(before, beforeSelections, beforePrimary, group, changes[0].start)
-        onEdit?.invoke(before, changes)
+        tellEdit(before, changes)
         onTextChange?.invoke(rope, rope.lineOf(changes[0].start))
+    }
+
+    private fun reachesFixed(edits: List<Edit>): Boolean = fixed?.let { it.allowed(rope, edits) !== edits } ?: false
+
+    // Where a selection is after [edits], which are not all that was to be done to it: a caret behind what was written there.
+    private fun caretAfter(selection: Selection, edits: List<Edit>): Selection {
+        val first = edits.firstOrNull { it.end >= selection.start && it.start <= selection.end }
+            ?: return Selection(mapThrough(selection.anchor, edits), mapThrough(selection.head, edits))
+        return Selection(mapThrough(first.start, edits, stickLeft = true) + first.text.length)
     }
 
     private fun record(before: Rope, beforeSelections: List<Selection>, beforePrimary: Int, group: Group, from: Int) {
@@ -1667,7 +1974,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         version++
     }
 
-    private enum class Group { None, Typing, Deleting }
+    private enum class Group { None, Typing, Deleting, Elsewhere }
 
     private class Transaction(
         val before: Rope,

@@ -22,6 +22,8 @@ data class RunPlace(
  * line it draws; code of an unusual shape costs an arrow, no more.
  */
 object RunPlaces {
+    private val WHOLE = setOf("py", "js", "mjs", "cjs", "ts", "mts", "cts")
+
     private enum class Language { Kotlin, Java, CSharp, C, Python, Shell }
 
     private fun languageOf(name: String): Language? = when (name.substringAfterLast('.', "").lowercase()) {
@@ -104,7 +106,8 @@ object RunPlaces {
             }
         }
         for (each in 0 until rope.lineCount) at(name, rope, lines, each)?.takeIf { it.kind == RunKind.Program }?.let { return it }
-        return null
+        // Without a `main` a script still runs, from its first line on.
+        return if (name.substringAfterLast('.', "").lowercase() in WHOLE) RunPlace(0, RunKind.Program, name) else null
     }
 
     private fun testAt(rope: Rope, lines: Highlighter, line: Int, text: String, language: Language): RunPlace? {
@@ -266,7 +269,8 @@ object RunPlaces {
         return out
     }
 
-    private fun packageOf(rope: Rope): String {
+    /** The package or namespace that a file with the text [rope] says it is in, or an empty text. */
+    internal fun packageOf(rope: Rope): String {
         for (line in 0 until minOf(rope.lineCount, PACKAGE_LINES)) {
             packageLine.find(rope.line(line))?.let { return it.groupValues[1].replace("`", "") }
         }

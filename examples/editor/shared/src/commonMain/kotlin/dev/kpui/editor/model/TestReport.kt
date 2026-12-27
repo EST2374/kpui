@@ -288,9 +288,17 @@ internal object Xml {
                 handler.end(name)
                 return at + 2
             }
-            val equals = if (c.isWhitespace() || c == '/') -1 else xml.indexOf('=', at)
-            if (equals < 0) {
+            if (c.isWhitespace() || c == '/') {
                 at++
+                continue
+            }
+            var named = at
+            while (named < xml.length && !xml[named].isWhitespace() && xml[named] != '=' && xml[named] != '>') named++
+            var equals = named
+            while (equals < xml.length && xml[equals].isWhitespace()) equals++
+            // A name without a value, as HTML has them.
+            if (equals >= xml.length || xml[equals] != '=') {
+                at = named
                 continue
             }
             // A `>` may stand in a value as it is.
@@ -299,7 +307,7 @@ internal object Xml {
             if (quote >= xml.length || xml[quote] != '"' && xml[quote] != '\'') return xml.length
             val end = xml.indexOf(xml[quote], quote + 1)
             if (end < 0) return xml.length
-            attributes[xml.substring(at, equals).trim()] = decoded(xml.substring(quote + 1, end))
+            attributes[xml.substring(at, named)] = decoded(xml.substring(quote + 1, end))
             at = end + 1
         }
         return at
@@ -310,7 +318,7 @@ internal object Xml {
         val out = StringBuilder(text.length)
         var at = 0
         while (at < text.length) {
-            val end = if (text[at] == '&') text.indexOf(';', at) else -1
+            val end = if (text[at] == '&') (at + 1..minOf(at + LONGEST_NAME, text.length - 1)).firstOrNull { text[it] == ';' } ?: -1 else -1
             val character = if (end < 0) null else when (val name = text.substring(at + 1, end)) {
                 "lt" -> "<"
                 "gt" -> ">"
@@ -332,6 +340,9 @@ internal object Xml {
         }
         return out.toString()
     }
+
+    // Of a character written as `&amp;` or `&#x1F600;`.
+    private const val LONGEST_NAME = 12
 
     private fun characters(code: Int): String? = when (code) {
         in 0..0xFFFF -> code.toChar().toString()

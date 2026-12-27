@@ -2,18 +2,23 @@ package dev.kpui.editor.model
 
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import platform.posix.mkdir
 import platform.posix.mkdtemp
+import platform.posix.stat
 import platform.posix.system
 
 @OptIn(ExperimentalForeignApi::class)
@@ -44,6 +49,40 @@ class PosixProjectFsTest {
         assertEquals(text, PosixProjectFs.read("$root/Main.kt"))
         PosixProjectFs.write("$root/Main.kt", "short")
         assertEquals("short", PosixProjectFs.read("$root/Main.kt"))
+    }
+
+    @Test
+    fun keepsTheHistoryInAFolderOfTheUsersOwn() = runBlocking {
+        checkHistoryStore(FolderHistoryStore("$root/state/history")) {
+            memScoped {
+                val info = alloc<stat>()
+                stat("$root/state/history", info.ptr)
+                (info.st_mode.toInt() and 0x1ff).toString(8)
+            }
+        }
+    }
+
+    @Test
+    fun onlyATextIsReadForASearch() = runBlocking {
+        val path = "$root/file"
+        // Longer than what is looked at, with a letter of two bytes across its end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("", "short", long, "x".repeat(BINARY_START), "x".repeat(BINARY_START) + "\u0000 far behind")) {
+            PosixProjectFs.write(path, text)
+            assertEquals(text, PosixProjectFs.readIfText(path))
+        }
+        for (binary in listOf("\u0000", "PNG\u0000", "x".repeat(BINARY_START - 1) + "\u0000" + long)) {
+            PosixProjectFs.write(path, binary)
+            assertNull(PosixProjectFs.readIfText(path))
+        }
+    }
+
+    @Test
+    fun readsAFileAsItIs() = runBlocking {
+        system("printf '\\211PNG\\000\\377' > '$root/logo.png'")
+        assertContentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, -1), PosixProjectFs.readBytes("$root/logo.png", 6))
+        val refused = assertFailsWith<IllegalStateException> { PosixProjectFs.readBytes("$root/logo.png", 5) }
+        assertEquals("Cannot read $root/logo.png: it is larger than 5 B", refused.message)
     }
 
     @Test
@@ -94,6 +133,11 @@ class PosixProjectFsTest {
             PosixProjectFs.rename("$root/ui", "$root/view")
             assertEquals("val x = 1", PosixProjectFs.read("$root/view/widgets/Knopf ß.kt"))
             assertEquals(null, PosixProjectFs.isFolder("$root/ui"))
+            // To another folder and back; a folder does not go into itself.
+            PosixProjectFs.rename("$root/view/widgets", "$root/docs/widgets")
+            assertEquals("val x = 1", PosixProjectFs.read("$root/docs/widgets/Knopf ß.kt"))
+            assertFailsWith<IllegalStateException> { PosixProjectFs.rename("$root/docs", "$root/docs/widgets/docs") }
+            PosixProjectFs.rename("$root/docs/widgets", "$root/view/widgets")
 
             // A link in a deleted folder goes; what it points to stays.
             system("ln -s '$root/kept.txt' '$root/view/link.txt'; ln -s '$root' '$root/view/up'; ln -s /nowhere '$root/view/broken'")
@@ -137,6 +181,8 @@ class PosixProjectFsTest {
     @Test
     fun commitsAndRollsBack() = runBlocking {
         checkCommits(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+        assertEquals(0, system("rm -rf '$root' && mkdir '$root'"))
+        checkWorktrees(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
     }
 
     @Test

@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -25,7 +26,12 @@ kotlin {
 
     // Natively from E4 on; already here because the native benchmarks scroll the editor
     // (editorScroll), and so that the model's tests run on Kotlin/Native as well.
-    linuxX64()
+    linuxX64 {
+        // The tests run a second time in an optimized build (linuxX64ReleaseTest), as the program is
+        // shipped: the compiler has broken code there that the everyday build ran well.
+        binaries.test(listOf(NativeBuildType.RELEASE))
+        testRuns.create("release") { setExecutionSourceFrom(binaries.getTest(NativeBuildType.RELEASE)) }
+    }
     linuxArm64()
 
     // The editor as a web page (examples/editor/web).

@@ -8,11 +8,15 @@ import dev.kpui.editor.model.lsp.JsonRpc
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.ServerOptions
 import dev.kpui.editor.model.lsp.asBoolean
 import dev.kpui.editor.model.lsp.asList
 import dev.kpui.editor.model.lsp.asObject
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.io.encoding.Base64
 import kotlin.time.TimeSource
 
 /**
@@ -49,7 +54,7 @@ class RemoteProject private constructor(
     private val randomBytes: (Int) -> ByteArray,
     /** The project's folder on the host. */
     val root: String,
-    servers: List<Pair<String, Map<String, String>>>,
+    servers: List<Served>,
     private val managesFiles: Boolean,
     private val deletesToTrash: Boolean,
     private val knowsGit: Boolean,
@@ -65,6 +70,8 @@ class RemoteProject private constructor(
     /** How long silence is taken for a computer that thinks; tests are less patient. */
     internal var patience = Patience()
 
+    private val home: CoroutineContext = scope.coroutineContext[ContinuationInterceptor] ?: EmptyCoroutineContext
+
     // What this project calls itself to the host.
     private val client = RemoteProtocol.nonce(randomBytes)
 
@@ -75,9 +82,12 @@ class RemoteProject private constructor(
     val fs: ProjectFs = Files(first)
 
     /** The host's language servers, each reached through a connection of its own. */
-    val servers: List<LanguageServerSpec> = servers.map { (name, languages) ->
-        LanguageServerSpec(name, languages) { ServerTransport(name, saysEnd) }
+    val servers: List<LanguageServerSpec> = servers.map { server ->
+        LanguageServerSpec(server.name, server.languages, options = { server.options }, isExtra = server.isExtra) { ServerTransport(server.name, saysEnd) }
     }
+
+    /** A language server as the host describes it; what it is told is worked out there, where its files are. */
+    private class Served(val name: String, val languages: Map<String, String>, val isExtra: Boolean, val options: ServerOptions)
 
     /** Ends the files' connection; language servers end with their own. */
     override fun close() {
@@ -161,13 +171,15 @@ class RemoteProject private constructor(
             fresh
         }
 
-        private suspend fun request(method: String, params: Map<String, Any?>): Any? {
+        // A search or a picture asks from other threads than the window, and nothing here is
+        // guarded against several: all of it happens where the answers are read.
+        private suspend fun request(method: String, params: Map<String, Any?>): Any? = withContext(home) {
             try {
-                return connection().ask(method, params)
+                connection().ask(method, params)
             } catch (lost: LspException) {
                 // Lost while the request was on its way: once more over a new connection.
                 if (lost.code != LspException.CONNECTION_CLOSED || closed) throw lost
-                return connection().ask(method, params)
+                connection().ask(method, params)
             }
         }
 
@@ -180,6 +192,26 @@ class RemoteProject private constructor(
 
         override suspend fun read(path: String): String =
             request("read", mapOf("path" to path)).asString() ?: throw RemoteException("The host sent no text for $path")
+
+        // Whether the computer's editor knows the question; an older one sends every picture whole.
+        private var knowsTexts = true
+
+        override suspend fun readIfText(path: String): String? {
+            if (knowsTexts) try {
+                return request("readIfText", mapOf("path" to path)).asString()
+            } catch (failure: LspException) {
+                if (failure.code != LspException.METHOD_NOT_FOUND) throw failure
+                knowsTexts = false
+            }
+            return super.readIfText(path)
+        }
+
+        override suspend fun readBytes(path: String, atMost: Int): ByteArray = try {
+            val sent = request("readBytes", mapOf("path" to path, "atMost" to atMost)).asString() ?: throw RemoteException("The host sent nothing for $path")
+            Base64.decode(sent)
+        } catch (failure: LspException) {
+            throw if (failure.code == LspException.METHOD_NOT_FOUND) RemoteException(OLDER_HOST) else failure
+        }
 
         override suspend fun write(path: String, text: String) {
             request("write", mapOf("path" to path, "text" to text))
@@ -210,9 +242,9 @@ class RemoteProject private constructor(
         // Asked twice, these would fail the second time although the first one worked. So a
         // request that may be repeated finds out first whether the connection was lost in the
         // background, and this one is sent once.
-        private suspend fun once(method: String, params: Map<String, Any?>): Any? {
+        private suspend fun once(method: String, params: Map<String, Any?>): Any? = withContext(home) {
             request("ping", emptyMap())
-            return connection().ask(method, params)
+            connection().ask(method, params)
         }
 
         override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
@@ -321,7 +353,9 @@ class RemoteProject private constructor(
             val servers = welcome["servers"].asList().orEmpty().mapNotNull { server ->
                 val name = server["name"].asString() ?: return@mapNotNull null
                 val languages = server["languages"].asObject()?.mapNotNull { (ext, id) -> id.asString()?.let { ext to it } }?.toMap()
-                if (languages.isNullOrEmpty()) null else name to languages
+                // A host from before says neither of the other two.
+                if (languages.isNullOrEmpty()) null
+                else Served(name, languages, server["extra"].asBoolean() == true, ServerOptions.from(server["options"]))
             }
             val managesFiles = welcome["managesFiles"].asBoolean() == true
             val deletesToTrash = welcome["deletesToTrash"].asBoolean() == true
@@ -441,3 +475,6 @@ interface Unreachable {
     /** Why the connection could not be made, or `null` while nothing went wrong. */
     val problem: String?
 }
+
+/** What a phone says when the computer does not know a request that came with a newer editor. */
+internal const val OLDER_HOST = "The editor on the computer is an older one, which cannot do that"

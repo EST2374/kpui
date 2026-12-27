@@ -1,12 +1,18 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.language.DescribedOutline
+import dev.kpui.editor.model.language.DescribedTokenizer
+import dev.kpui.editor.model.language.LanguageDescription
+import dev.kpui.editor.model.language.Languages
+import dev.kpui.editor.model.language.PhpTokenizer
+
 /** What a declaration of the outline is, which decides its mark in the list. */
 enum class SymbolKind { Namespace, Class, Interface, Object, Enum, Function, Property }
 
 /**
  * A declaration of a file: its [name], where the name starts ([offset]) and how many classes
  * (or namespaces) it is declared in ([depth]). [owner] is the class that it belongs to where the
- * text puts it outside of that, as C++ does with `int Cart::total()`.
+ * text puts it outside of that, as C++ does with `int Cart::total()`, and Rust and Go always do.
  */
 data class OutlineSymbol(val name: String, val kind: SymbolKind, val offset: Int, val depth: Int, val owner: String? = null)
 
@@ -15,7 +21,8 @@ data class OutlineSymbol(val name: String, val kind: SymbolKind, val offset: Int
  * EM3): classes, interfaces, objects and enums, and the functions and properties declared in
  * them or at the top. What a function declares inside its body is left out, as IntelliJ's
  * file structure leaves it out. It reads tokens, not a syntax tree, so it follows the usual
- * shape of Kotlin, Java, C#, C and C++; code it does not understand costs entries, not the rest of the list.
+ * shape of Kotlin, Java, C# and, each with a reader of its own, C and C++, JavaScript and
+ * TypeScript, Python, Rust and Go, and of the languages that are only described ([DescribedOutline]); code it does not understand costs entries, not the rest of the list.
  */
 object Outline {
     /** The declarations of [rope], read with [tokenizer], in the order of the text. */
@@ -24,7 +31,21 @@ object Outline {
         JavaTokenizer -> Reader(rope, tokenizer, kotlin = false, java = true).read()
         CSharpTokenizer -> Reader(rope, tokenizer, kotlin = false).read()
         CTokenizer -> COutline(rope).read()
-        else -> emptyList()
+        is ScriptTokenizer -> ScriptOutline(rope, tokenizer).read()
+        PythonTokenizer -> PythonOutline(rope).read()
+        RustTokenizer -> RustOutline(rope).read()
+        GoTokenizer -> GoOutline(rope).read()
+        else -> described(tokenizer)?.let { DescribedOutline(rope, tokenizer, it).read() } ?: emptyList()
+    }
+
+    // The description that a language is read by, if it says what declares something.
+    private fun described(tokenizer: Tokenizer): LanguageDescription? =
+        (if (tokenizer === PhpTokenizer) Languages.Php else (tokenizer as? DescribedTokenizer)?.description)?.takeIf { it.declares.isNotEmpty() || it.assigned.isNotEmpty() || it.signature != null }
+
+    /** Whether files that [tokenizer] reads have an outline. */
+    fun reads(tokenizer: Tokenizer): Boolean = when (tokenizer) {
+        KotlinTokenizer, JavaTokenizer, CSharpTokenizer, CTokenizer, PythonTokenizer, RustTokenizer, GoTokenizer, is ScriptTokenizer -> true
+        else -> described(tokenizer) != null
     }
 
     private class Reader(private val rope: Rope, private val tokenizer: Tokenizer, private val kotlin: Boolean, private val java: Boolean = false) {

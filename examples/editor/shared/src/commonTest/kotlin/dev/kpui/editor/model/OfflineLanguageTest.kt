@@ -18,6 +18,18 @@ class OfflineLanguageTest {
     }
 
     @Test
+    fun aStyleSheetsNamesHaveDashes() {
+        val rope = Rope.of(".btn-primary { color: var(--btn-back) }\n.btn-\n")
+        val at = rope.toString().lastIndexOf("btn-")
+        assertEquals(listOf("btn-primary"), Words.complete("btn-", rope, at, dashes = true))
+        assertEquals(listOf("--btn-back"), Words.complete("--b", rope, at, dashes = true))
+        // Elsewhere a dash takes away.
+        val code = Rope.of("total-tax")
+        assertEquals(listOf("tax"), Words.complete("ta", Rope.of("ta"), 0, listOf(code)))
+        assertEquals(listOf("total-tax"), Words.complete("to", Rope.of("to"), 0, listOf(code), dashes = true))
+    }
+
+    @Test
     fun theOutlineOfAKotlinFile() {
         val code = """
             package demo

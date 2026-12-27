@@ -5,9 +5,15 @@ import dev.kpui.desktop.application
 import dev.kpui.editor.model.Browser
 import dev.kpui.editor.model.DoublePress
 import dev.kpui.editor.model.EditorStore
+import dev.kpui.editor.model.FolderHistoryStore
+import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
+import dev.kpui.editor.model.debug.DesktopLinks
+import dev.kpui.editor.pdf.PopplerPdfs
+import dev.kpui.editor.pdf.ProcessConverters
 import dev.kpui.editor.model.lsp.ProcessLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
 import dev.kpui.editor.model.remote.EditorServer
@@ -48,7 +54,8 @@ import kotlin.system.exitProcess
  * another project into the window, after asking about unsaved files; Open File (Ctrl+O) opens
  * a file from anywhere in a tab ([Workbench]). The settings, the projects opened and each one's
  * open files are kept in `~/.config/kpui-editor/` (`settings`, `recent-projects`, `session-…`),
- * next to the token.
+ * next to the token; what files had before each change is in `~/.local/state/kpui-editor/history/`
+ * for thirty days ([LocalHistory]).
  * Alt+F12 opens the user's shell in a terminal under the editors (on Linux, [LinuxShells]).
  * Ctrl+S saves, Ctrl+F4 closes a tab. Ctrl+Shift+I shows kpui's inspector.
  *
@@ -100,7 +107,7 @@ fun main(args: Array<String>) {
     val plan = StartPlan.of(paths.map { it.path }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
     application {
         val home = System.getProperty("user.home")
-        val bench = Workbench(NioProjectFs, servers, home, FileStore(File(home, ".config/kpui-editor"))) { File(it).exists() }
+        val bench = Workbench(recorded(home), servers, home, FileStore(File(home, ".config/kpui-editor"))) { File(it).exists() }
         val window = window(title = titleOf(plan.root), width = 1200, height = 800) { bench }
         bench.onProjectChange = { root -> window.frame.title = titleOf(root) }
         // Which files were open is written down before the window goes, on the UI thread.
@@ -109,6 +116,8 @@ fun main(args: Array<String>) {
         })
         searchOnDoubleShift(window.frame, bench)
         if (LinuxShells.available) bench.shells = LinuxShells
+        bench.links = DesktopLinks
+        bench.pdfs = PopplerPdfs(ProcessConverters)
         bench.onOpenUrl = Browser::open
         bench.start(plan)
     }
@@ -139,6 +148,11 @@ private fun searchOnDoubleShift(frame: Window, bench: Workbench) {
 
 private fun titleOf(root: String?): String = if (root == null) "kpui Editor" else "kpui Editor — ${File(root).name.ifEmpty { root }}"
 
+// The computer's files, whose earlier texts are kept where programs keep what is theirs alone.
+private fun recorded(home: String): RecordedFs = RecordedFs(NioProjectFs, LocalHistory(FolderHistoryStore(File(home, HISTORY))))
+
+private const val HISTORY = ".local/state/kpui-editor/history"
+
 /** [EditorStore] as small files in [folder], which is made when the first one is written. */
 private class FileStore(private val folder: File) : EditorStore {
     override fun read(name: String): String? = try {
@@ -163,7 +177,7 @@ private fun serve(folder: File, servers: List<dev.kpui.editor.model.lsp.Language
     val listen = args.firstOrNull { it.startsWith("--listen=") }?.removePrefix("--listen=")
     val address = if (listen == null) InetAddress.getLoopbackAddress() else InetAddress.getByName(listen)
     val token = savedToken()
-    val host = RemoteHost(folder.path, NioProjectFs, token, servers, EditorServer::secureBytes) { println(it) }
+    val host = RemoteHost(folder.path, recorded(System.getProperty("user.home")), token, servers, EditorServer::secureBytes) { println(it) }
     val server = EditorServer(host, port, address).start()
     println("Serving ${folder.path} on ${address.hostAddress}:${server.port}")
     println("Token: $token")

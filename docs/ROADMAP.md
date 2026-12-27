@@ -2643,7 +2643,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Phone: one file at a time in full screen, the project in a drawer, quick switching between open
   files, editing by touch with the soft keyboard or with a hardware keyboard. Not the desktop IDE
   made smaller: no tool windows and no splits on a phone.
-- Its own name, icons and themes; no JetBrains assets, icons or branding. Non-goals: debugger,
+- Its own name, icons and themes; no JetBrains assets, icons or branding. Non-goals:
   build-system integration, VCS beyond read-only gutter markers (stretch), plugins, and running
   builds or language servers on the phone.
 
@@ -3007,7 +3007,21 @@ renderer. It is where the input track and M7's Android part get their acceptance
     bar's options (regular expression, case, words); the matches are listed by file in the tool
     window under the editors, each with its line and the match marked, and Enter opens one
     with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
-    most). Picture `ide-find-in-files`.
+    most). Several files are read and searched at a time, a text without a regular expression
+    (`TextScan`), and no more than the start of a picture is read (`ProjectFs.readIfText`): this
+    repository's 1,900 files take 0.05 s on the JVM and 0.2 s in the native program on 4 cores,
+    after 1.4 s and 2.1 s. Picture `ide-find-in-files`.
+  - [x] What reads the whole project the first time reads several files at a time (`readAtOnce`):
+    Go to Class and Go to Symbol, the names for imports, the hierarchy of types, what follows a
+    move, the classes for Generate. Reading a file from top to bottom tokenizes each line once
+    (`Highlighter`), not twice. For this repository (1,000 Kotlin files, 4 cores) the symbols
+    take 0.2 s on the JVM and 0.5 s in the native program, after 0.9 s and 1.2 s; the imports
+    0.25 s and 0.65 s, after 1.7 s and 2.7 s.
+  - [x] The JVM program starts faster from its second run on: `bin/kpui-editor`, which the menu
+    entry starts, has Java 25 keep the classes that the first window loaded (an AOT cache) and
+    hands them to the next ones. 0.65 s instead of 1.12 s until a file is painted and 34 MB less,
+    on 4 cores (`docs/PERFORMANCE.md`). Closing that first window takes Java about 2 s more, out
+    of sight.
   - [x] Replace in Files: Ctrl+Shift+R opens the same tool window with a field for what
     replaces each match (`$1` and the like for a regular expression's groups); the list shows
     what each match becomes, and Replace all changes the open files in their editors, as one
@@ -3060,6 +3074,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     templates (`psvm`, `sout`, `fori`), and Generate as in IntelliJ: constructor with
     `super(...)`, getters and setters, equals and hashCode, toString (`JavaCode`). Checked
     with `javac`. Pictures `ide-generate-java`, `ide-generate-java-menu`.
+  - [x] Surround with (Ctrl+Alt+T, the right click, the Code menu): `if`, loops, `try`, `using`,
+    `lock` and the like around the selected lines, or around the statement that begins at the
+    caret's line, in Kotlin, Java, C#, C, C++, JavaScript, TypeScript, Rust, Go and Python
+    (`SurroundWith`). Whole lines go in, as many as it takes for the brackets to have their
+    partners, in Python for each statement to have its block (`PythonBlocks`); Tab goes through
+    the gaps. Not done: a part of a line. Pictures `surround-*`.
+  - [x] Unwrap or remove (Ctrl+Shift+Delete, the right click, the Code menu): takes an `if`, a
+    loop, a `try` or a plain block away from around the caret and leaves what is in it, or takes
+    an `else`, `catch` or `else if` out with it, in the same languages (`Unwrap`). In Kotlin also a
+    call with a block, as `run { }`. Not done: a body without braces, or in Python on the line of
+    its `if`, and an `if` whose value is used. Pictures `unwrap-*`.
   - [x] Java with a language server: the editor starts Eclipse's `jdtls` where it is installed,
     for problems, completion, usages and renaming, also in a folder without a build file
     (`JdtlsTest`, skipped without it). Its newest builds need Java 25.
@@ -3126,7 +3151,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
     each with a letter for its kind, the class it is in and its file, and Enter puts the caret
     on the name, as a jump Back returns from. The declarations come from the editor's own
-    outline (`ProjectSymbols`, Kotlin, C#, C and C++), so they are there without a language server:
+    outline (`ProjectSymbols`), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
     `workspace/symbol` for the languages without an outline, later. Pictures
@@ -3139,6 +3164,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     its shape; of an `#if` and its `#else` a half function counts once. Compared with
     `ctags` on Redis, HarfBuzz, GoogleTest and nlohmann/json: what is missing are nearly always
     names inside functions and the macros of tests. Pictures `ide-structure-cpp-*`.
+  - [x] The same for JavaScript, TypeScript, Python, Rust and Go (`ScriptOutline`, `PythonOutline`,
+    `RustOutline`, `GoOutline`, on `CodeTokens`). What an `impl` or a function with a receiver holds
+    knows its type; a constant that holds a function is one; Ctrl+Q reads a Python function's own
+    string. A project's packages and what Cargo and Maven build (`.venv`, `target`) are not listed.
+    Compared on 2,000 files with `typescript`, `ast`, `go/ast` and rust-analyzer: what is missing
+    are second statements on a line in Python, Go fields named like a built-in type, and on
+    purpose `mod a;` and an `impl`'s own types. Pictures `ide-structure-ts-light`, `ide-structure-rs-dark`.
   - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
     tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
     lists a few of each kind under its title, a tab of its own thirty; before anything is
@@ -3200,6 +3232,114 @@ renderer. It is where the input track and M7's Android part get their acceptance
     it can, one from before offers nothing), and in a folder on the phone itself: Android
     gives its files ids that change with their names, `DocumentProjectFs` gives them paths. Pictures
     `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
+  - [x] A file or folder goes to another folder of the project with "Move…" in the same menu (F6
+    in the tree, as in IntelliJ): the folders by a few letters, or a path for a new one
+    (`FileMover`). Or the mouse pulls it there (`TreePull`): the folder under it is marked, a
+    folded one opens when the mouse rests on it, and what was let go is asked about first.
+    Nothing is replaced on the way. In the phone's own folders it rests on
+    `DocumentsContract.moveDocument`, which was not tried on a phone. Pictures `move-*`.
+    Not done: the tree does not scroll by itself at its edges.
+  - [x] Several files and folders at once (`TreeChoice`): Ctrl and Shift with a click, Shift with
+    the arrows, Home and End, Ctrl+A. The mouse pulls all of them, "Move…", "Delete…" and "Copy
+    path" are about all of them with one question, and Enter opens the files among them. What is
+    in a folder that is chosen as well goes with the folder. A name that two of them have, or
+    that is taken where they go, is said before anything moves; where the disk refuses one, the
+    question goes on about it and the rest. Packages and imports change once for all. Pictures
+    `tree-several-*`. Not done: a finger chooses one, so on a phone it is one at a time.
+  - [x] Colours for what else lies in a project (`Tokenizer.forFile`): JavaScript and TypeScript
+    with tags, Python, Rust, Go, HTML, XML, CSS, SCSS, JSON, YAML, TOML, settings files, SQL, shells,
+    Dockerfiles and Markdown, whose fenced code is read in its own language as a page's script and
+    style are. Ctrl+/ writes the comment of the language at the caret, `<!-- -->` where there is
+    no other; Enter goes deeper after `if x:`, `key:`, `then` and `<div>`. They are scanners of a
+    line with a number as state, so a minified file costs its length. "Reformat code" no longer
+    pushes a file to the left whose indentation has a meaning: it says that this needs a language
+    server. Pictures `language-*`. Not done: Vue's and Razor's own
+    code in a page.
+  - [x] Tags close themselves (`Tags`) in HTML, XML, Vue and JSX: `<div>` gets its `</div>` behind the
+    caret unless it has one, and `</` gets the name of the element it is in. Undo takes back only
+    what was added.
+  - [x] The two names of an element stay the same (`TwinTags`): while one is edited the other
+    follows, in one step to undo, also when all of the name goes first. Not done: with a soft
+    keyboard that composes words, and with several carets.
+  - [x] Everything folds, not brackets alone (`Blocks`): elements between tags, with their attributes
+    where these take lines of their own, comments between tags, what is below a heading and the code in
+    Markdown and AsciiDoc, and in Python, YAML and shell scripts the lines that stand further in.
+    "Collapse" once more takes the block around.
+  - [x] Language servers for JavaScript, TypeScript, Python, Rust and Go, started where they are
+    installed: `tsc` of TypeScript 7 (or `vtsls`, `typescript-language-server`), pyright (or
+    `basedpyright`, `pylsp`, `jedi-language-server`), `rust-analyzer`, `gopls`. For them the editor
+    asks for a file's problems (`textDocument/diagnostic`) where a server does not tell them by
+    itself, asks for the import of a proposal once it is chosen, and tells pyright of the packages
+    in the project's `.venv`. A project's own programs are never started (`InstalledServersTest`, each
+    skipped without its server).
+  - [x] Language servers hear of files that change on the disk, whoever writes them: another branch,
+    a build, a package manager (`workspace/didChangeWatchedFiles`, `ProjectWatch`). The project's
+    folders are watched from when the first server asks for it, without what a build writes
+    (`FileIndex.skipped`) and folders behind links. Not done: a phone in a computer's project.
+  - [x] Ctrl+Alt+B goes to what implements a type or a function, several are listed under the editors
+    as usages are, and the menus go to the type of a name (`textDocument/implementation`,
+    `typeDefinition`), where a language server says so.
+  - [x] What a language server adds for the reader stands between the characters, as in IntelliJ: the name
+    of a parameter before a literal, and the types that the code leaves out (`textDocument/inlayHint`,
+    `InlayHints`, `RowHints`). A setting turns it off. Of a file of more than 5,000 lines only the
+    beginning has them.
+  - [x] Ctrl+Alt+H shows who calls the function at the caret, who calls those and so on, or what it
+    calls, as a tree that asks the language server for each step when it is unfolded (`HierarchyTree`).
+  - [x] Ctrl+H shows what extends the type at the caret, or what it extends (`textDocument/prepareTypeHierarchy`;
+    clangd, gopls, csharp-ls and Java's answer it). Where no server does, and for the subtypes that
+    Kotlin's never names, the headers of the project's types are read (`TypeHeaders`, `ProjectTypes`; by
+    name, so without imports; not in Go, and without types inside functions). Ctrl+Alt+B on a type goes by
+    them too. Pictures `ide-type-hierarchy`, `ide-type-hierarchy-offline`.
+  - [x] Language servers for HTML, CSS, JSON, YAML and shell scripts, those of VS Code, as extras: where
+    one is missing the status bar says nothing. Their proposals have places to fill in that Tab goes
+    through (`ServerSnippet`), and a `-` belongs to a name in these languages. Not done: the schemas
+    VS Code brings for files such as `package.json`.
+  - [x] A file keeps its own indentation (`Indentation`): two, four or another number of spaces or
+    tabs, taken from its lines, for Enter, Tab, Backspace, templates, "Reformat code" and the
+    lines that show the levels. The status bar says which. The tab size of the settings counts
+    for files that have none yet, but for YAML, which begins with two.
+  - [x] The project's `.editorconfig` files say how its files are written (`EditorConfig`): spaces or
+    tabs, how wide a level and a tab are, what ends the first line of a new file, spaces at the ends
+    of lines and the line break at the end of the file when it is saved. That comes before what a
+    file's lines tell and before the settings. A file that saves itself keeps the spaces of the line
+    somebody types in. Not done: turning the line endings of a file that has some already into
+    others, `charset`, `max_line_length`, a file changed by another program before a file is opened
+    again.
+  - [x] Markdown and AsciiDoc files show as pages beside their text: "Text", "Both" and
+    "Page" over the file choose, and the choice is kept. The page follows the text as it is typed
+    and scrolled, links open files, headings and the web, a task is ticked on the page, and
+    pictures of the project show; those of the web stay their description, since nothing is loaded
+    unasked. AsciiDoc has its colours. Not done: files that an AsciiDoc file includes, selecting
+    text on the page.
+  - [x] An SVG file shows as a picture beside its text, with the same buttons, and follows what is
+    typed; pages show such pictures too. The editor draws it itself (`VectorPicture`): shapes,
+    lines with their ends, corners and dashes, gradients, groups, symbols, style rules, clips,
+    arrowheads and text. What it leaves out stands over the picture. Not done: filters, masks that
+    fade, patterns, pictures inside a picture, movement.
+  - [x] So does one of Android's vector drawables, a `res/drawable` file that begins with `<vector>`
+    (`DrawableReader` says the same as an SVG file would). Its colours come from `values/colors.xml`
+    beside it; one of a theme is grey, and the line over the picture says so. A picture that would
+    not be seen on the editor's ground, such as a white icon, gets the other one. Not done: other
+    drawables (`<shape>`, `<layer-list>`), `trimPath`, colours that go around a point.
+    Pictures `page-ic_weather.xml-*`.
+  - [x] A PDF shows its pages (`PdfView`), sharp in any size, and stays at its page when another
+    program makes it anew. poppler's `pdfinfo` and `pdftoppm` draw it on Linux, where they are
+    installed, and `PdfRenderer` on Android (`Pdfs`). On Linux its text (`PdfText`, from poppler's
+    `pdftotext`) is selected with the mouse over lines and pages, copied and searched (Ctrl+F,
+    F3), also where a line's end divides a word, and web addresses in it open. Not done: the
+    browser, text on Android, links that only the file knows, locked files.
+  - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
+    Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
+    other files change with it, what was seen without an import gets one, and what is in the
+    same package now loses it; `#include`s follow a header. Open files change in their editor
+    (one step to undo), the others on disk, and the status bar says how many. A tick turns it
+    off. It looks at names, not types. Tried on this repository: with `Color.kt` and
+    `Geometry.kt` of kpui-core, `Rope.kt` and three packages in other places it still compiled.
+    Not done: C# namespaces, class names in quotes, manifests and build files.
+  - [x] The same for languages whose server knows it (`workspace/willRenameFiles`: TypeScript 7's,
+    rust-analyzer, Pyright for folders), asked before a file or folder is moved or gets another
+    name. A server that takes more than ten seconds or fails holds nothing up; the status bar
+    says so. Only a server that runs is asked, so one file of the language must have been open.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held
@@ -3208,6 +3348,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     "Load from disk". A word an input method is composing goes on through a save. "Save
     changes?" is asked only with the setting off, or where a file could not be written.
     Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
+  - [x] PNG, JPEG, WebP and GIF files show as pictures instead of code (`PictureView`,
+    `PictureFile`), moving ones play: whole at first, then larger and smaller with the buttons over
+    them, Ctrl and the wheel, two fingers or the keys `+`, `-`, `0` and `1`. They are only looked
+    at, never written, and shown anew when another program changes them. A file is refused by what
+    its header says before it is decoded, above 16 MB, 8192 pixels a side or 26 million in all. Not
+    done: SVG, which opens as the text it is, and pictures in Git's differences. Pictures `picture-*`.
   - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
     and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
     `name=value` a line, and in the app's preferences on Android.
@@ -3253,8 +3399,40 @@ renderer. It is where the input track and M7's Android part get their acceptance
     the count and the tree grow by what the tool prints (`TestOutput`): Gradle names what failed
     and counts the rest, .NET names every test, Maven's files are read class by class.
     Alt+Shift+F10 shows the command to change it, for arguments or variables; the arrow uses the
-    changed one from then on. What ran last is kept with the project's open files. Not done: a
-    debugger. Pictures `run-*`.
+    changed one from then on. What ran last is kept with the project's open files. Pictures `run-*`.
+  - [x] Debugging Kotlin and Java, where there is a terminal: a click on a line's number or
+    Ctrl+F8 sets a breakpoint (the next line that does something, `Breakpoints`), which moves
+    with the text and is kept with the project. The beetle beside the run arrow and Shift+F9 start
+    what ran last so that it stops there, Ctrl+Shift+F9 what the caret is in. The command is
+    the one that runs it, told to wait for a debugger (`DebugCommands`: Gradle's `--debug-jvm`,
+    Maven's Surefire, `java` itself; port 5005), so it needs nothing installed. The line it is held at is
+    coloured, with what the variables are behind the lines (`InlineValues`) and in the card
+    under the pointer; the tool window (`DebugTool`) has the calls, the libraries' folded, the
+    threads, and the variables with what is in them, those that changed coloured. F8, F7 and
+    Shift+F8 step over, into and out, F9 goes on, Alt+F9 runs to the caret, Alt+F10 goes back
+    to the line. `JvmDebugger` speaks the JVM's wire protocol (JDWP) itself, in common code
+    over a plain socket (`SocketLinks`, `PosixLinks` in the native program), and finds the
+    lines of Kotlin's inline functions by their source map (`SourceMap`).
+    A right click on the dot, a long press or Ctrl+Shift+F8 asks for a condition, `items.size > 10`;
+    Alt+F8 goes to the field over the variables that works out an expression where the program is
+    held, or changes something with `=`; what is pinned there is asked again at each stop. It
+    understands what Kotlin and Java have in common, with `?.`, `?:`, `is` and `in`, calls the
+    program's functions, Kotlin's extensions among them (`Expressions`, `Evaluator`), and knows no
+    lambdas. The program always stops at an exception that nothing catches, and with the
+    lightning in the tool window at each that comes through its own code. "Attach to a program…"
+    in the Run menu (Ctrl+Alt+F5) debugs one that runs already: at a port, with the option it has
+    to be started with to copy, or an app on a phone or an emulator, which `adb` finds
+    (`AndroidApps`; debug builds only). Stop lets go of it then, and it runs on.
+    Pictures `debug-*`.
+  - [x] Debugging Python, C and C++, JavaScript and TypeScript with the same keys and the same window
+    (`Debugger`): breakpoints with conditions, steps, variables, expressions, exceptions. Python goes through
+    debugpy and C and C++ through gdb and `gdbserver`, by the protocol that debug adapters share (DAP,
+    `AdapterDebugger`); what is missing is said in the terminal with the command that installs it. Node.js
+    needs nothing: `NodeDebugger` speaks its inspector's protocol (`WebSocketLink`). A Python, JavaScript or
+    TypeScript file without a `main` runs from the menu too, TypeScript where Node runs it as it is (22.18 on).
+    Not done: these languages' tests, attaching to one of them that runs already, C# (its free adapter,
+    netcoredbg, is for a later part), source maps. An error while an ES module is loaded never counts as
+    uncaught for Node: only "every exception" stops there. Pictures `debug-python-*`.
   - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
     ticks take the place of the tree, over the message and the button; new files are not ticked
     by themselves. The file that is selected shows what changed in it, over the editors: gone
@@ -3270,8 +3448,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     that goes in is made from the committed one (`FileDiff.part`) and put into an index of its
     own, so that hooks run and what waits in the repository's index stays there; the same from a
     phone in a project on a computer. The choice follows the file while it is edited; where it
-    is no longer clear what was left out, the commit asks to look again. Not done: single lines of a
-    change, a part of a new file.
+    is no longer clear what was left out, the commit asks to look again. A click on the numbers of
+    a line does the same for this line alone, with Shift for all from the last one on; on a phone
+    a long press. A line that is gone and stays out is in the commit, a new one is not, each in
+    its place. Of a new file some lines can go in too. Pictures `commit-lines-*`, `commit-new-file`.
+  - [x] Stash: a button beside the commit puts the ticked files away as a whole, new ones too, with
+    the message as their name; the list under the files shows what is in each and what was changed
+    in it, brings it back or deletes it after a question. What would be written over keeps it
+    from coming back before anything is touched, since Git itself would stop half-way; where a
+    commit changed the same lines, the files say so and the stash stays. The same from a phone in
+    a project on a computer. Not done: putting away single changes or lines. Pictures `stash-*`,
+    `git-phone-stash-*`.
   - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
     here and those that only a remote has, the last committed to first, found by a few letters
     of the name; a name that is not there makes a new branch. The open files are saved before
@@ -3279,13 +3466,30 @@ renderer. It is where the input track and M7's Android part get their acceptance
     Fetch run in the terminal. The dots of a line, or the right arrow key, merge the branch into
     the current one, rename or delete it; where commits are on no other branch, it says how many
     are lost first. A merge that stops at a conflict goes on where the commit is made, or is
-    given up there. Not done: deleting a branch on the remote, rebasing. Pictures `branches-*`.
+    given up there. The current branch can also be rebased onto another one: at a conflict the
+    commit's panel says at which commit it stands and goes on or gives up, and mine is what the
+    own commit has, though Git writes it as what comes in. Commits that are pushed already are
+    asked about first; the push after it replaces what is there, only after a question and only
+    where nobody else pushed since (`--force-with-lease --force-if-includes`). A branch on the
+    remote can be deleted there, always after a question. Pictures `branches-*`, `rebase-*`,
+    `force-push-*`.
+  - [x] A changed picture shows as one (PNG, JPEG, WebP, GIF): what it was beside what it is, on a
+    phone one over the other, each with its size and the buttons of a picture; in the commit, in a
+    stash and in the log, also from a phone. Where Git LFS keeps one, whose place Git fills with a
+    text, that side says so. An SVG file still shows the lines that changed. Not done: one over the
+    other to slide between, both looked at closer in one go. Pictures `git-pictures-*`.
   - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
     Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
     text goes from one place to the next and keeps mine, theirs or both of the one at the caret
     (Alt+Enter there has the same), each as one step to undo. The commit's panel says which files
-    are still open and which are solved. Not done: the version before both, and a view of the
-    three side by side. Pictures `conflicts-*`, `git-phone-solve-*`.
+    are still open and which are solved. "Before" in the bar shows what stood in the place of the
+    conflict at the caret before both sides changed it, from the text that Git keeps of it while
+    the merge waits, or from the marks where Git was told to write it there (`merge.conflictStyle`).
+    "Side by side" shows mine, the result and theirs beside each other in the place of the text
+    (`ThreeSides`), each place on the same rows in all three: an arrow at a side's lines takes them,
+    and what came of the merge can be compared with both sides until it is committed. Not done:
+    typing in the middle there, a phone. Pictures `conflicts-*`, `git-phone-solve-*`,
+    `git-phone-before-*`.
   - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
     a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does
     them, with its name, keys and hooks. From the drawer, each fills the phone's screen, and back
@@ -3301,8 +3505,97 @@ renderer. It is where the input track and M7's Android part get their acceptance
     commits with the branches and tags at them, found by a word of their message or by their id;
     the selected one's message and files, and what it changed in a file over the editors. "Git
     history" in the tree's menu and in the Git menu shows one file's commits, through its
-    renames. Not done: the lines between the commits, other branches than the current one,
-    taking a commit back. Pictures `log-*`.
+    renames. Another branch's commits show too, all of them or only those that the current one
+    does not have ("Show its commits" at a branch, or the list in the log). A commit can be taken
+    back ("Revert", also a merge) or brought over from another branch ("Cherry-pick"), each in a new
+    commit; one that does not fit goes on in the commit's panel, as a merge does. Lines beside the
+    commits lead from each to those before it (`CommitLines`), and "All branches" in the list
+    shows those of every branch and tag in one. Several commits are selected with Ctrl and Shift as
+    files are: they show what they changed together, or how two of them differ, and are taken
+    back, brought over or joined in one go. Pictures `log-*`.
+  - [x] The texts that a file had before, with Git or without, since the editor saves by itself
+    ("Local history" in the File menu and in the tree's; `LocalHistory`, `RecordedFs`): what was
+    there before the editor changed the file, at most one in a minute, before another program or
+    Git did, and before it was deleted. Each is compared with the file as it is and brought back
+    as a change that undo takes back; "Deleted files" lists those. They are kept for thirty days,
+    the older the fewer, in `~/.local/state/kpui-editor/history/` or in the app's own folder. Not
+    done: the web page; from a phone those of a project on a computer, which the computer keeps.
+    Pictures `history-*`.
+  - [x] Templates behind a value, IntelliJ's postfix completion (`Postfixes`): `users.for` and Tab
+    write a loop over `users`, `a == b.if` an `if`, `load().val` a variable with a name that fits.
+    For Kotlin, Java, C#, C and C++, JavaScript and TypeScript, Go, Rust and Python; those that
+    make a statement are offered only where the value is one. What stands before the dot is read
+    from the tokens, no types are known: `count.for` is offered as well. Picture `postfix-dark`.
+  - [x] What is still to be done, IntelliJ's TODO ("TODO" in the View menu; `Todos`, `TodoTool`):
+    the comments of the project's files that say `TODO` or `FIXME`, and Kotlin's `TODO()`, file by
+    file in the tool window. The list follows the files while it is open, and in the code such a
+    comment has a colour of its own from its mark on. Not done: marks of one's own choice.
+    Pictures `todo-*`.
+  - [x] Two texts of one's own choice beside each other (`OwnComparison`): the clipboard and what
+    is selected in the file in front or all of it ("Compare with clipboard" in the Edit menu and
+    the code's), two files chosen in the tree, or the one there and the file in front. Not done:
+    taking single changes over. Pictures `compare-*`.
+  - [x] Columns: dragging with Alt held selects a rectangle over the lines (`Document.selectColumns`),
+    each line a selection of its own that the keys work in; straight down it is a caret in each.
+    Lines that end before the rectangle stay out. Alt+click still adds a caret, and with Shift as
+    well the drag selects from that caret on. Picture `columns-light`.
+  - [x] Sticky lines: the lines that begin the class, the function and the other blocks in view stay
+    at the top while the code scrolls (`StickyLines`, from the blocks that fold, so in every language
+    and for a page's headings). At most five and no more than a quarter of the rows, the outermost
+    first; a click goes there, and the caret never hides behind them. A box in the settings turns
+    them off. Pictures `sticky-*`.
+  - [x] Extract Variable (Ctrl+Alt+V, `ExtractVariable`): the selected expression, or one of those
+    around the caret, becomes a variable before its statement, on request in every place of the
+    block; a caret in each of its names lets the user name it. For the nine languages with postfix
+    templates, from their tokens. Where the variable would need braces first, or a loop works the
+    value out each time, it says so. Tried at 2,763 places of real code: the parsers of Kotlin, Go,
+    Rust, Python, JavaScript and Java accept what it wrote. Not done: Extract Method.
+    Pictures `extract-*`, `extracted-*`.
+  - [x] Inline Variable (Ctrl+Alt+N, `InlineVariable`): the way back from Extract Variable, in the same
+    languages. The value stands where the variable was, in parentheses where it needs them and in the
+    `${ }` of strings too, and the declaration goes; from one of several uses for that one alone as well.
+    It refuses where the variable, or something its value is made of, gets another value in between, and
+    says so first where a call would be made several times. Pictures `inline-*`.
+  - [x] Long lines go on below (IntelliJ's soft wrap, `WrapRows`): by default in Markdown, AsciiDoc and
+    plain text, for all other files by a setting, for one file by "Wrap long lines" in the View menu. A
+    line breaks behind a space and goes on as far in as it begins, behind the sign of a list. Rows
+    are what the view, the carets, Home and End, the folds and a screen reader count with. After an
+    edit only the lines that changed are counted again: 0.2 ms in a text of half a megabyte. Texts of more
+    than 2 million characters and lines of more than 100,000 are not wrapped. Pictures `wrap-*`.
+  - [x] What random input finds: `RandomInputTest` does whatever comes to a document and checks after each step that
+    the selections, the rows, the marks, the colours and the history are whole. It found that joining lines did nothing
+    in files from Windows and left two words without a space over a blank line, that cutting from carets on the last lines
+    failed, and that a keyboard could delete half of an emoji. Damaged files of twenty languages, given to everything that
+    reads code, found two failures and two stretches of seconds, which are gone.
+  - [x] Very large files, such as logs: a file of a megabyte and more is read in parts by all cores at once, straight into
+    the pieces of a `Rope` (`ProjectFs.readRope`, `FileText`), and what it is compared with on the disk is worked out only
+    when something is saved. 100 MB took 0.5 s to read on the JVM and 0.9 s in the native program, now 0.1 s in both.
+    Typing at the end of a log no longer reads all lines above it (1.4 s for the first character of 100 MB), and finding a
+    text in it reads piece by piece (`SearchQuery.findAll`) instead of copying the whole file into one string.
+  - [x] What a find field opens with is selected: typing takes its place, in the editor's bar, in a PDF's and in Find in
+    Files, also when they are asked for again while they are open, from the code or from the field itself (`focusAnew`).
+  - [x] Matches of Find in Files edited where they are found: "Edit in place" shows them with the
+    lines around them, file under file, in one text (`Excerpts`, `PlacesEditor`). Several carets,
+    undo and the rest go across the files; each change goes to the file's own editor, which saves
+    it, and what changes there comes back. The files' names cannot be changed; a click on one, or
+    Ctrl+B in a place, opens the file. Phones have no Find in Files yet.
+  - [x] 44 more languages: Lua, Ruby, PHP, Swift, Dart, Zig, Scala, Groovy, Haskell, OCaml, F#, Elixir, Erlang, R, Julia,
+    Perl, Terraform, Nix, CMake, Protocol Buffers, GraphQL, PowerShell, shaders and others, with their colours, comments,
+    folding, indentation, outline and Go to Symbol. Most are data, a `LanguageDescription` in `Languages`, which one tokenizer
+    (`DescribedTokenizer`) and one outline (`DescribedOutline`) read; PHP in its pages, Makefiles, patches and LaTeX have
+    a tokenizer each. They are coloured between a Markdown text's fences too, where Rust and Go were left out before, and a
+    script without an ending is known by its first line (`#!/usr/bin/env ruby`). Ruby, PHP and Perl were compared with
+    their own parsers. Not done: their language servers by themselves (`--lsp=` takes one), running their files, descriptions
+    in files of the user's. Pictures `language-*`.
+  - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
+    folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
+    one that starts there. Deleting such a folder asks first where something in it is in no commit.
+  - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
+    `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
+    another message, go into the one below, change its place or be left out. It says how many of them
+    are pushed already. Git does all of it in one go; a commit that does not fit in its new place
+    stops as in a rebase, and the new messages still come when it goes on, also from a terminal. Not
+    done: across a merge, splitting a commit. Pictures `rewrite-*`, `git-phone-rewrite-*`.
   - [x] Who wrote a line ("Annotate with Git blame" in the Git menu): the day and the author in a
     column before the line numbers, which stay at their lines while something is typed; a line
     that no commit has yet is left empty. The commit's message shows under the pointer, and a

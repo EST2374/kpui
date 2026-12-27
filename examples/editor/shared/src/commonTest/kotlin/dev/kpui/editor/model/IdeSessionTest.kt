@@ -1,5 +1,6 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.debug.Breakpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -35,6 +36,14 @@ class IdeSessionTest {
         assertEquals(session, IdeSession.decode(session.encode()))
         assertEquals(session, IdeSession.decode(session.encode() + "mark\nmark\t/p/a.kt\tx\ty\nmark\t/p/a.kt\t-1\ty\n"))
         assertEquals(mapOf("/q/a.kt" to marks.getValue("/p/a.kt")), session.relocated("/q") { if ("closed" in it) null else it.replace("/p", "/q") }.bookmarks)
+    }
+
+    @Test
+    fun breakpointsAreKeptBesideTheBookmarks() {
+        val stops = mapOf("/p/a.kt" to listOf(Breakpoint(Bookmark(7, "sum += price"), "price > 10 && name == \"Tea\""), Breakpoint(Bookmark(9, "}"))), "/p/closed.kt" to listOf(Breakpoint(Bookmark(3, "println()"))))
+        val session = IdeSession("/p", listOf("/p/a.kt"), "/p/a.kt", bookmarks = mapOf("/p/a.kt" to listOf(Bookmark(0, "package a"))), breakpoints = stops)
+        assertEquals(session, IdeSession.decode(session.encode()))
+        assertEquals(mapOf("/q/a.kt" to stops.getValue("/p/a.kt")), session.relocated("/q") { if ("closed" in it) null else it.replace("/p", "/q") }.breakpoints)
     }
 
     @Test

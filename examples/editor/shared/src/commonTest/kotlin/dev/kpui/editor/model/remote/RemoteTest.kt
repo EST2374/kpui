@@ -5,10 +5,12 @@ import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitChange
 import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.TestDisk
 import dev.kpui.editor.model.lsp.FakeLanguageServer
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.ServerOptions
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
@@ -18,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -26,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -138,6 +142,19 @@ class RemoteTest {
         server.send("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
         assertEquals("""/work/app: {"jsonrpc":"2.0","id":1,"method":"initialize"}""", server.receive())
         server.close()
+        project.close()
+    }
+
+    @Test
+    fun whatAServerIsToldComesFromTheHost() = runTest {
+        // Which packages a project has is known where its files are.
+        val options = ServerOptions(mapOf("yaml" to mapOf("validate" to false)), snippets = true, initialization = mapOf("provideFormatter" to true), afterStart = listOf("yaml/registerContentRequest"))
+        val spec = LanguageServerSpec("Fake", mapOf(".yaml" to "yaml"), options = { root -> options.also { assertEquals("/work/app", root) } }, isExtra = true) { null }
+        val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, listOf(spec), ::counting)
+        val project = RemoteProject.connect(pipeTo(host), TOKEN, backgroundScope, ::counting)
+        val there = project.servers.single()
+        assertEquals(true, there.isExtra)
+        assertEquals(options.toJson(), there.options("elsewhere").toJson())
         project.close()
     }
 
@@ -298,7 +315,8 @@ class RemoteTest {
         assertEquals(disk.deletesToTrash, fs.deletesToTrash)
         fs.createFile("/work/app/ui/Button.kt")
         fs.createFolder("/work/app/docs")
-        fs.rename("/work/app/App.kt", "/work/app/Main.kt")
+        fs.rename("/work/app/App.kt", "/work/app/docs/App.kt")
+        fs.rename("/work/app/docs/App.kt", "/work/app/Main.kt")
         assertEquals(setOf("/work/secret.txt", "/work/app/ui/Button.kt", "/work/app/Main.kt"), disk.contents.keys.toSet())
         // What the host's disk says is what the phone shows.
         val refused = assertFailsWith<LspException> { fs.createFile("/work/app/Main.kt") }
@@ -322,6 +340,59 @@ class RemoteTest {
     }
 
     @Test
+    fun aPictureComesOverAsItIs() = runTest {
+        val disk = TestDisk("/work/app/App.kt" to "fun main() {}\n")
+        val picture = ByteArray(1000) { (it * 7).toByte() }
+        disk.pictures["/work/app/logo.png"] = picture
+        disk.pictures["/work/secret.png"] = picture
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", disk, TOKEN, emptyList(), ::counting)), TOKEN, backgroundScope, ::counting)
+        assertContentEquals(picture, project.fs.readBytes("/work/app/logo.png", 1000))
+        val refused = assertFailsWith<LspException> { project.fs.readBytes("/work/app/logo.png", 999) }
+        assertTrue("larger than 999 B" in refused.message.orEmpty(), refused.message)
+        assertFailsWith<LspException> { project.fs.readBytes("/work/secret.png", 1000) }
+        // The computer has a limit of its own.
+        disk.pictures["/work/app/huge.png"] = ByteArray(PictureFile.MAX_BYTES + 1)
+        assertFailsWith<LspException> { project.fs.readBytes("/work/app/huge.png", Int.MAX_VALUE) }
+        project.close()
+    }
+
+    @Test
+    fun aSearchHearsThatAPictureIsNoText() = runTest {
+        val disk = TestDisk("/work/app/App.kt" to "fun main() {}\n", "/work/app/logo.png" to "PNG\u0000", "/work/secret.txt" to "x")
+        for (older in listOf(false, true)) {
+            var asked = 0
+            // An older computer does not know the question. It is counted there: on the way it is sealed.
+            val files = object : ProjectFs by disk {
+                override suspend fun readIfText(path: String): String? {
+                    asked++
+                    if (older) throw LspException(LspException.METHOD_NOT_FOUND, "Unhandled method readIfText")
+                    return disk.readIfText(path)
+                }
+            }
+            val way = pipeTo(RemoteHost("/work/app", files, TOKEN, emptyList(), ::counting))
+            val project = RemoteProject.connect(way, TOKEN, backgroundScope, ::counting)
+            repeat(2) {
+                assertEquals("fun main() {}\n", project.fs.readIfText("/work/app/App.kt"))
+                assertNull(project.fs.readIfText("/work/app/logo.png"))
+            }
+            assertFailsWith<LspException> { project.fs.readIfText("/work/secret.txt") }
+            assertEquals(if (older) 1 else 4, asked, "an older one is asked once")
+            project.close()
+        }
+    }
+
+    @Test
+    fun anOlderComputerSaysThatItCannotDoIt() = runTest {
+        val unknown: suspend (String, Map<String, Any?>) -> Any? = { method, _ -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method") }
+        val git = RemoteGit(commits = true, splits = true, unknown, unknown)
+        assertNull(git.beforeConflict("/work/app/A.kt"))
+        assertNull(git.sidesOfConflict("/work/app/A.kt"))
+        assertEquals("The editor on the computer is an older one, which cannot do that", git.rewrite("/work/app", null, emptyList()))
+        val refused = assertFailsWith<RemoteException> { git.bytesAt("/work/app", "/work/app/logo.png", "c1") }
+        assertEquals("The editor on the computer is an older one, which cannot do that", refused.message)
+    }
+
+    @Test
     fun theHostsGitAnswersThePhone() = runTest {
         val app = "/work/app/src/App.kt"
         // The project is a folder of a repository, whose own folder is outside it.
@@ -338,6 +409,10 @@ class RemoteTest {
                 asked = status
                 return if (path == app) "one\n" else null
             }
+
+            override suspend fun beforeConflict(path: String): String? = "zero\n".takeIf { path == app }
+
+            override suspend fun sidesOfConflict(path: String): Pair<String, String>? = ("one\n" to "").takeIf { path == app }
         }
         val files = object : ProjectFs by disk {
             override val git: Git get() = git
@@ -352,6 +427,10 @@ class RemoteTest {
         assertNull(far.committed("/work/app/new/A.kt", said))
         assertFailsWith<LspException> { far.committed("/work/secret.txt", said) }
         assertFailsWith<LspException> { far.status("/work") }
+        assertEquals("zero\n" to null, far.beforeConflict(app) to far.beforeConflict("/work/app/new/A.kt"))
+        assertFailsWith<LspException> { far.beforeConflict("/work/secret.txt") }
+        assertEquals(("one\n" to "") to null, far.sidesOfConflict(app) to far.sidesOfConflict("/work/app/new/A.kt"))
+        assertFailsWith<LspException> { far.sidesOfConflict("/work/secret.txt") }
 
         // Git's folder may be watched, the others outside the project not; also after the
         // connection was lost.
@@ -443,7 +522,13 @@ class RemoteTest {
         return {
             val pipe = Pipe()
             opened?.add(pipe)
-            launch { serving.serve(pipe.host) }
+            launch {
+                try {
+                    serving.serve(pipe.host)
+                } catch (gone: ClosedSendChannelException) {
+                    // The client hung up while it was being told something, as `EditorServer` takes it.
+                }
+            }
             pipe.client
         }
     }

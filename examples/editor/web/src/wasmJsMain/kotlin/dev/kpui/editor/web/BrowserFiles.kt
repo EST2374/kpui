@@ -42,6 +42,9 @@ internal external interface BrowserFiles : JsAny {
     /** The text of a file. */
     fun read(root: JsAny, path: String): Promise<JsAny>
 
+    /** The bytes of a file, or null when it has more than [atMost]. */
+    fun readBytes(root: JsAny, path: String, atMost: Int): Promise<JsAny>
+
     /** Writes a file, which is made where it is missing; its folder has to be there. */
     fun write(root: JsAny, path: String, text: String): Promise<JsAny>
 
@@ -253,6 +256,11 @@ internal fun browserFiles(): BrowserFiles = js(
                 const [folder, name] = await above(root, path);
                 const file = await (await folder.getFileHandle(name)).getFile();
                 return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await file.arrayBuffer());
+            })()),
+            readBytes: (root, path, atMost) => kept((async () => {
+                const [folder, name] = await above(root, path);
+                const file = await (await folder.getFileHandle(name)).getFile();
+                return file.size > atMost ? null : new DataView(await file.arrayBuffer());
             })()),
             write: (root, path, text) => kept(above(root, path).then(([folder, name]) => fill(folder, name, text)).then(() => null)),
             makeFolder: (root, path) => kept(down(root, parts(path), true).then(() => null)),
