@@ -32,8 +32,10 @@ import dev.kpui.PathClip
 import dev.kpui.PathGradient
 import dev.kpui.PathPaint
 import dev.kpui.PictureRepeat
+import dev.kpui.PieceDrawer
 import dev.kpui.Scene
 import dev.kpui.SceneParts
+import dev.kpui.ScenePiece
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
 import dev.kpui.TrianglePicture
@@ -106,6 +108,35 @@ class AndroidSceneRenderer : SceneVisitor {
         // A native view drawn in place shows a new picture without telling the scene.
         override fun restless(kind: Int): Boolean = super.restless(kind) || (kind == Scene.PLATFORM_VIEW && inPlace != null)
     }
+
+    // What moves as a whole, the cards of a page that scrolls, is recorded once and then drawn
+    // where it got to. Not before Android 12: a text drawn as a StaticLayout there leaves out
+    // the lines outside the clip, and there is none while a piece is recorded.
+    @delegate:TargetApi(Build.VERSION_CODES.S)
+    private val pieceDrawer by lazy(LazyThreadSafetyMode.NONE) {
+        PieceDrawer { scene, piece ->
+            val canvas = target()
+            val kept = piece.record as KeptPiece? ?: KeptPiece().also { piece.record = it }
+            if (piece.fresh || !kept.holds) {
+                val into = kept.record(piece)
+                try { drawing(into) { piece.replay(scene, this) } } finally {
+                    this.canvas = canvas
+                    kept.recorded()
+                }
+            }
+            canvas.save()
+            canvas.translate(onPixel(piece.movedX - kept.movedX), onPixel(piece.movedY - kept.movedY))
+            kept.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    // A page scrolls by whole pixels, and what lay on them has to again, not a hair beside.
+    private fun onPixel(way: Float): Float {
+        val pixels = Math.rint((way * scale).toDouble()).toFloat()
+        return if (abs(pixels - way * scale) < 0.02f) pixels / scale else way
+    }
+
     private var keptFront: KeptPicture? = null
     private var keptBack: KeptPicture? = null
 
@@ -118,6 +149,10 @@ class AndroidSceneRenderer : SceneVisitor {
      * and after it lies in two render nodes with a layer each, pictures the system keeps on the
      * GPU and lays over the window as they are: neither this thread goes through the page again
      * nor the render thread, where its type, cards and shadows cost several times as much.
+     *
+     * In a page that scrolls it is the middle that has nearly everything in it. Of that, what is
+     * the same but for its place is recorded once, each stretch in a render node without a
+     * layer, and the later frames only say where it is.
      */
     internal fun renderWindow(canvas: Canvas, scene: Scene, width: Int, height: Int, timeNanos: Long) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated || width <= 0 || height <= 0) {
@@ -140,7 +175,7 @@ class AndroidSceneRenderer : SceneVisitor {
         }
         canvas.save()
         canvas.scale(scale, scale)
-        drawing(canvas) { parts.replayMiddle(scene, this) }
+        drawing(canvas) { parts.replayMiddle(scene, this, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) pieceDrawer else null) }
         canvas.restore()
         if (parts.back > 0) {
             val picture = keptBack ?: KeptPicture("kpui back").also { keptBack = it }
@@ -161,6 +196,8 @@ class AndroidSceneRenderer : SceneVisitor {
     internal fun dropPictures(): Boolean {
         val any = parts.front > 0 || parts.back > 0
         parts.clear()
+        // What was recorded last still holds those it draws.
+        keptTriangles.clear()
         if (any && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             keptFront?.drop()
             keptBack?.drop()
@@ -796,6 +833,38 @@ class AndroidSceneRenderer : SceneVisitor {
         PictureRepeat.Mirror -> Shader.TileMode.MIRROR
     }
 
+    // The triangles that come with an edition, recorded, by their coordinates' array.
+    private val keptTriangles = WeakHashMap<FloatArray, KeptTriangles>()
+
+    /**
+     * Triangles that are what they were in the frame before are recorded once: to draw them
+     * anew, the system copies their arrays in every frame, on the thread that takes the touches.
+     * Those of a scene that moves are new in every frame while nothing else goes on, and drawn
+     * as they are then; in a page that scrolls the same come several times.
+     */
+    override fun triangles(
+        xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?, edition: Int,
+    ) {
+        val canvas = target()
+        if (edition == 0 || count == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated) {
+            return triangles(xy, colors, count, x, y, depths, pictures)
+        }
+        val kept = keptTriangles.getOrPut(xy) { KeptTriangles() }
+        kept.take(edition, count, pictures)
+        if (!kept.holds) {
+            if (!kept.worthIt) return triangles(xy, colors, count, x, y, depths, pictures)
+            val into = kept.record()
+            try { drawing(into) { triangles(xy, colors, count, 0f, 0f, depths, pictures) } } finally {
+                this.canvas = canvas
+                kept.recorded()
+            }
+        }
+        canvas.save()
+        canvas.translate(x, y)
+        kept.draw(canvas)
+        canvas.restore()
+    }
+
     override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
         if (count == 0) return
         val canvas = target()
@@ -866,6 +935,72 @@ class AndroidSceneRenderer : SceneVisitor {
         }
         return result
     }
+}
+
+/** Triangles of a scene as the system records them, to be drawn again without giving it their arrays. */
+@TargetApi(Build.VERSION_CODES.Q)
+private class KeptTriangles {
+    // Without a size of its own: what it draws is clipped as if it were drawn in its place.
+    private val node = RenderNode("kpui triangles").apply { setPosition(0, 0, 1, 1); setClipToBounds(false) }
+    private var edition = 0
+    private var count = 0
+    private var pictures: TrianglePictures? = null
+
+    // How often they were drawn as they are, and whether those before them were more than once.
+    private var drawn = 0
+    private var cameAgain = false
+
+    /** Whether they are recorded. The system may drop them to save memory. */
+    val holds: Boolean get() = node.hasDisplayList()
+
+    /** Whether they are worth recording: they come for the second time, or those before them did. */
+    val worthIt: Boolean get() = drawn > 1 || cameAgain
+
+    /** Says which triangles are drawn now; what is recorded of others is dropped. */
+    fun take(edition: Int, count: Int, pictures: TrianglePictures?) {
+        if (this.edition == edition && this.count == count && this.pictures === pictures) {
+            drawn++
+            return
+        }
+        cameAgain = drawn > 1
+        drawn = 1
+        this.edition = edition
+        this.count = count
+        this.pictures = pictures
+        if (node.hasDisplayList()) node.discardDisplayList()
+    }
+
+    fun record(): Canvas = node.beginRecording(1, 1)
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
+}
+
+/** A stretch of a scene as the system records it, to be drawn again elsewhere without going through its operations. */
+@TargetApi(Build.VERSION_CODES.S)
+private class KeptPiece {
+    // Without a size of its own, as KeptTriangles.
+    private val node = RenderNode("kpui piece").apply { setPosition(0, 0, 1, 1); setClipToBounds(false) }
+
+    /** How far the piece had moved when it was recorded: not at all, unless the system dropped it in between. */
+    var movedX = 0f
+        private set
+    var movedY = 0f
+        private set
+
+    /** Whether it is recorded. The system may drop it to save memory. */
+    val holds: Boolean get() = node.hasDisplayList()
+
+    fun record(piece: ScenePiece): Canvas {
+        movedX = piece.movedX
+        movedY = piece.movedY
+        return node.beginRecording(1, 1)
+    }
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
 }
 
 /** A picture of a part of a window that the system keeps on the GPU: a render node with a layer. */

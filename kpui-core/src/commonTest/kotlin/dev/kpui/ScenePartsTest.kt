@@ -176,6 +176,25 @@ class ScenePartsTest {
     }
 
     @Test
+    fun triangleArraysWithAnEditionAreTheSameWhileItIs() {
+        val kept = Kept()
+        val xy = FloatArray(6)
+        val colors = IntArray(3)
+        for (i in 0 until 40) {
+            val edition = 1 + i / 20
+            xy[0] = edition.toFloat()
+            val scene = Scene().apply {
+                boxes(30, 0f)
+                trianglesWithin(xy, colors, 1, 0f, 0f, 0f, 0f, 1f, 1f, edition = edition)
+                quad(Rect(i.toFloat(), 0f, 10f, 10f), Corners.Zero, Color.Black)
+                boxes(30, 10f)
+            }
+            assertEquals(whole(scene), kept.draw(scene), "frame $i")
+            if (i == 19) assertEquals(31, kept.parts.front, "the triangles too")
+        }
+    }
+
+    @Test
     fun aPathChangedInPlaceIsDrawnAnew() {
         val kept = Kept()
         val path = Path().moveTo(0f, 0f).lineTo(1f, 1f)
