@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.gallery.Stroke
 import dev.kpui.examples.apps.gallery.Tempo
 import dev.kpui.examples.apps.gallery.cameFrom
 import dev.kpui.examples.apps.gallery.markLayer
+import dev.kpui.examples.apps.gallery.readStills
 import dev.kpui.examples.apps.gallery.videoSize
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.PI
@@ -115,6 +116,31 @@ class VideoEditTest {
         assertTrue(player.released)
         assertNull(model.editor)
         assertNotNull(model.video, "the viewer has its video again")
+    }
+
+    // A video's picture at a time, told apart by its one pixel.
+    private fun still(millis: Long) = Pixels(1, 1, intArrayOf(millis.toInt()))
+
+    @Test
+    fun aStripOfAVideoWithFewKeyFramesIsReadExactly() = kotlinx.coroutines.runBlocking {
+        val times = List(6) { 1_000L + it * 2_000L }
+        // A key frame every five seconds: the places at 3, 5 and 7 s get the one at 5 s.
+        val exact = ArrayList<Long>()
+        val shown = HashMap<Int, Pixels>()
+        readStills(times, read = { at, precise ->
+            if (precise) exact.add(at)
+            still(if (precise) at else (at + 2_500) / 5_000 * 5_000)
+        }) { i, pixels -> shown[i] = pixels }
+        assertEquals(listOf(0L, 3_000L, 5_000L, 7_000L, 9_000L, 11_000L), times.indices.map { shown.getValue(it).argb[0].toLong() }, "no picture twice")
+        assertEquals(listOf(3_000L, 5_000L, 7_000L, 9_000L, 11_000L), exact, "only the doubled ones are read again")
+
+        // Key frames enough: nothing is read a second time, which takes long on a phone.
+        exact.clear()
+        readStills(times, read = { at, precise -> if (precise) exact.add(at); still(at / 1_000 * 1_000) }) { _, _ -> }
+        assertEquals(emptyList(), exact)
+
+        // One picture, for the editor's other panels, is the one at its time.
+        readStills(listOf(4_200L), read = { at, precise -> if (precise) still(at) else null }) { _, pixels -> assertEquals(4_200, pixels.argb[0]) }
     }
 
     @Test
