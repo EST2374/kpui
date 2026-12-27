@@ -1735,8 +1735,8 @@ A picture by request plays when its element says so: `img(request) { play() }`. 
 still picture (its first frame, decoded at the size of the box) comes first, then
 `ImageRequest.loadAnimation` reads the file for its frames; `FileImage` and `ContentImage` look at
 its first bytes before, so that a photo of several megabytes is not read twice. `ImageLoader`
-runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out,
-an animation as long as an element shows it, since its frames can take as much as all the kept
+runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out
+(never while a window shows it), an animation as long as an element shows it, since its frames can take as much as all the kept
 pictures together and would push out a whole grid of them. Playing is asked for, not assumed,
 because the same request serves a grid's cell, where twenty moving pictures would be a
 nuisance and a cost, and the viewer.

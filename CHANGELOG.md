@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: pictures shown together that take more than `Kpui.images.maxBytes` no longer drive
+  each other out. A zoomed photo flickered between sharp and blurred for as long as it was zoomed.
 - `kpui-core` on Android: a permission whose question the user closed without an answer (back, or
   a tap beside it) is `Denied`, not `DeniedForGood`: the app may ask again. So far it sent the
   user to the settings instead.

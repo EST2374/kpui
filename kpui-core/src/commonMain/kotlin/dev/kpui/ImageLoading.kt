@@ -50,7 +50,8 @@ abstract class ImageRequest {
  * through a gallery loads where it stopped, not every row it passed. A load that no element
  * waits for any more is cancelled, or never started. What was loaded stays until the pictures
  * together take more than [maxBytes] (four bytes a pixel); then the ones used longest ago go,
- * and are loaded again when shown again.
+ * and are loaded again when shown again. What a window shows stays also past the limit, since
+ * what it draws holds its pixels anyway.
  *
  * A picture that could not be read (its [ImageRequest.load] gave `null` or threw) is not tried
  * again while it is shown: its element keeps the placeholder. [forget] or [clear] let it be
@@ -65,7 +66,7 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     var maxBytes: Long = maxBytes
         set(value) {
             field = value
-            trim(value)
+            trimUnseen(value)
         }
 
     /** How many loads run at once. */
@@ -106,6 +107,14 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         var animation: AnimatedImage? = null
         var moving: Moving? = null
     }
+
+    /** What an element drew when it was painted last, in the window's frame [frame]: the picture [key], or none. */
+    internal class Showing(val window: Window, val state: ElementState) {
+        var key: Any? = null
+        var frame = 0L
+    }
+
+    private val showing = HashSet<Showing>()
 
     private val kept = LinkedHashMap<Any, Entry>()
     // Keys whose load failed, oldest first, so that an element showing one does not ask again
@@ -349,14 +358,20 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         val old = kept.remove(key)
         if (old != null) bytes -= old.bytes
         val whole = !covers(image, load.width, load.height)
-        // A smaller one than kept stays out: the larger one serves both sizes.
-        val entry = if (old != null && old.bytes > image.width.toLong() * image.height * 4) old else Entry(image, 0, whole)
+        // A smaller one than kept stays out: the larger one serves both sizes. If more than the
+        // smaller one is not to be had, the larger one is all there is too, or it would be asked
+        // for again in every frame.
+        val entry = if (old != null && old.bytes > image.width.toLong() * image.height * 4) {
+            if (whole && !old.whole) Entry(old.image, 0, true) else old
+        } else {
+            Entry(image, 0, whole)
+        }
         entry.used = ++clock
         kept[key] = entry
         bytes += entry.bytes
         // The picture that came stays even past the limit: trimmed away now, it would draw its
         // elements again, which would ask for it again, a load on every frame.
-        trim(maxBytes, keep = key)
+        trimUnseen(maxBytes, came = key)
         for (waiter in load.waiting) {
             waiter.load = null
             if (!waiter.window.isDisposed) waiter.window.invalidate(waiter.id)
@@ -374,15 +389,40 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
      * the app is out of sight: what was on the screen last stays and is there at once when the
      * user returns. The one used last stays also where it alone takes more.
      */
-    internal fun shrinkTo(limit: Long) = trim(limit, keep = kept.entries.maxByOrNull { it.value.used }?.key)
+    internal fun shrinkTo(limit: Long) = trim(limit, keep = setOfNotNull(kept.entries.maxByOrNull { it.value.used }?.key))
 
-    private fun trim(limit: Long, keep: Any? = null) {
+    /** Counts what [shown] says it drew as in use, until [hides]. */
+    internal fun shows(shown: Showing) {
+        showing += shown
+    }
+
+    /** The element of [shown] is gone. */
+    internal fun hides(shown: Showing) {
+        showing -= shown
+    }
+
+    // Trims to [limit], but keeps what the windows show and the picture that just [came]. Several
+    // large pictures shown at once (a zoomed photo and the ones beside it) would otherwise drive
+    // each other out for as long as they are shown, each load drawing the elements of another
+    // without its picture: the photo flickers and never comes to rest.
+    private fun trimUnseen(limit: Long, came: Any? = null) {
+        if (bytes <= limit) return
+        val seen = HashSet<Any>()
+        if (came != null) seen += came
+        for (shown in showing) {
+            val key = shown.key ?: continue
+            if (shown.window.stillShows(shown.state, shown.frame)) seen += key
+        }
+        trim(limit, seen)
+    }
+
+    private fun trim(limit: Long, keep: Set<Any>) {
         if (bytes <= limit) return
         // Pairs, not the map's own entries: on Kotlin/Native and in the browser those must not be
         // read any more once something was removed.
         for ((key, entry) in kept.toList().sortedBy { (_, entry) -> entry.used }) {
             if (bytes <= limit) break
-            if (key == keep) continue
+            if (key in keep) continue
             kept.remove(key)
             bytes -= entry.bytes
         }
@@ -453,29 +493,54 @@ class LoadedImg(val request: ImageRequest) : Div() {
         if (plays) {
             val animation = animation(loader, cx)
             if (animation != null) {
+                // Its frames are held by themselves; the still picture may go.
+                (cx.state(elementId).slots[SHOWING] as ImageLoader.Showing?)?.key = null
                 paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx, tint, filter)
                 return
             }
+        } else {
+            stopWaiting(ANIMATION_WAITER, loader, cx)
         }
         val width = ceil(bounds.width * cx.scale).toInt()
         val height = ceil(bounds.height * cx.scale).toInt()
-        var image = loader.enough(request.key, width, height)
+        var key = request.key
+        var image = loader.enough(key, width, height)
         if (image == null) {
             loader.want(request, width, height, waiter(WAITER, loader, cx))
-            image = loader.cached(request.key)
+            image = loader.cached(key)
+        } else {
+            // What it waited for before, another picture (a reused row) or a larger size.
+            stopWaiting(WAITER, loader, cx)
         }
         val meanwhile = placeholder
         if (meanwhile != null) {
             if (image != null) {
-                // It is not waited for any more.
-                (cx.state(elementId).slots[PLACEHOLDER_WAITER] as ImageLoader.Waiter?)?.let(loader::release)
+                stopWaiting(PLACEHOLDER_WAITER, loader, cx)
             } else {
                 // At whatever size it is there: a sharper one is on its way already.
-                image = loader.cached(meanwhile.key)
+                key = meanwhile.key
+                image = loader.cached(key)
                 if (image == null) loader.want(meanwhile, width, height, waiter(PLACEHOLDER_WAITER, loader, cx))
             }
         }
+        val showing = showing(loader, cx)
+        showing.key = if (image != null) key else null
+        showing.frame = cx.frameNumber
         if (image != null) paintImage(image, bounds, fit, null, cx, tint, filter)
+    }
+
+    private fun stopWaiting(slot: Any, loader: ImageLoader, cx: Window) {
+        (cx.state(elementId).slots[slot] as ImageLoader.Waiter?)?.let(loader::release)
+    }
+
+    private fun showing(loader: ImageLoader, cx: Window): ImageLoader.Showing {
+        val state = cx.state(elementId)
+        (state.slots[SHOWING] as ImageLoader.Showing?)?.let { return it }
+        val created = ImageLoader.Showing(cx, state)
+        state.slots[SHOWING] = created
+        loader.shows(created)
+        state.onDrop { loader.hides(created) }
+        return created
     }
 
     private fun animation(loader: ImageLoader, cx: Window): AnimatedImage? {
@@ -501,6 +566,7 @@ class LoadedImg(val request: ImageRequest) : Div() {
 
     private companion object {
         val WAITER = Any()
+        val SHOWING = Any()
         val PLACEHOLDER_WAITER = Any()
         val ANIMATION_WAITER = Any()
     }
