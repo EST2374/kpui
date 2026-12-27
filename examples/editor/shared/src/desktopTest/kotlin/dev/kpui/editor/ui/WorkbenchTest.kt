@@ -112,7 +112,8 @@ class WorkbenchTest {
         assertTrue(window.shows("kpui Editor"))
         assertTrue(window.shows("Open Folder…") && window.shows("Open File…"))
         assertTrue(window.shows("No project was opened yet."))
-        assertTrue(window.shows("Ctrl+Shift+O opens a folder, Ctrl+O a file"), "the keys are said")
+        assertTrue(window.shows("Ctrl+Shift+O opens a folder, Ctrl+O a file, and so does dragging one here."), "the keys are said, in one line")
+        assertFalse(window.shows("Open a folder as a project, or a single file."), "the buttons say that")
         // Ctrl+Shift+O asks for a folder, starting at home.
         window.key("o", ctrlShift)
         val picker = assertNotNull(bench.picker)
@@ -479,7 +480,7 @@ class WorkbenchTest {
         // As in a browser, which hands over files and says no paths.
         bench.takeDropped = { bench.openDropped(listOf("$kpui/src/Util.kt")) }
         val window = open(bench)
-        assertTrue(window.window.shows("A folder or a file dragged here from the file manager opens too."))
+        assertTrue(window.window.shows("A folder or a file dragged here opens too."))
         val file = PickedFile("Util.kt", null) { ByteArray(0) }
         window.dropFiles("startScreen", files = listOf(file))
         settle(window)
@@ -1091,6 +1092,32 @@ class WorkbenchTest {
         assertTrue(ide.tree.isExpanded("$kpui/source"))
         assertTrue(window.shows("Util.kt"))
         assertTrue(ide.recent.paths.none { it.startsWith("$src/") })
+    }
+
+    @Test
+    fun bookmarksOfAClosedFileGoWithItsNameAndWithTheFile() {
+        val bench = bench(disk())
+        val window = openTree(bench, src)
+        val ide = bench.ide!!
+        for (name in listOf("Util.kt", "App.kt")) {
+            ide.open("$src/$name")
+            settle(window)
+            ide.activeEditor!!.code.edit(EditCommand.ToggleBookmark)
+        }
+        ide.close(ide.files.paths.indexOf("$src/Util.kt"))
+        assertEquals(listOf("$src/App.kt", "$src/Util.kt"), ide.bookmarks().map { it.path })
+        ide.select(src)
+        ide.openRenameFile()
+        settle(window)
+        window.type("source")
+        window.key(Keys.Enter)
+        assertEquals(listOf("$kpui/source/App.kt", "$kpui/source/Util.kt"), ide.bookmarks().map { it.path })
+        ide.select("$kpui/source")
+        ide.openDeleteFile()
+        settle(window)
+        ide.confirmDelete()
+        settle(window)
+        assertEquals(emptyList(), ide.bookmarks())
     }
 
     @Test

@@ -28,6 +28,7 @@ import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -105,7 +106,9 @@ class RemoteTest {
     fun aHostWaitsForAProofNeitherForEverNorForAnyNumber() = runTest {
         val said = ArrayList<String>()
         val host = RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting) { said += it }
-        host.strangerMillis = 300
+        // Long enough for 64 greetings: each needs a public number, which takes a test program
+        // on Kotlin/Native ten milliseconds.
+        host.strangerMillis = 1500
         val silent = List(RemoteProtocol.STRANGERS) { Pipe() }
         val waiting = silent.map { pipe -> backgroundScope.launch { host.serve(pipe.host) } }
         for (pipe in silent) assertNotNull(pipe.client.receive(), "each is greeted")
@@ -207,6 +210,66 @@ class RemoteTest {
         assertEquals("Fake stopped", (service.stateFor(path) as ServerState.Failed).reason)
         service.comeBack()
         assertEquals(2, servers.size)
+        project.close()
+    }
+
+    @Test
+    fun aConnectionThatWentWithoutAWordIsNoticed() = runTest {
+        val servers = ArrayList<MemoryTransport>()
+        val fake = LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) {
+            val (client, end) = MemoryTransport.pair()
+            FakeLanguageServer(end).start(backgroundScope)
+            client.also { servers += it }
+        }
+        val files = MemoryFs(mapOf("/work/app/A.kt" to "a"))
+        val host = RemoteHost("/work/app", files, TOKEN, listOf(fake), ::counting)
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(host, opened = opened), TOKEN, backgroundScope, ::counting)
+        val service = LanguageService(project.root, project.servers) { backgroundScope }
+        val path = "/work/app/A.kt"
+        service.attach(path, Document("x"))
+        suspend fun running() = withContext(Dispatchers.Default) {
+            assertNotNull(withTimeoutOrNull(10_000) { while (service.stateFor(path) !is ServerState.Running) delay(5); true }, "${service.stateFor(path)}")
+        }
+        running()
+        // While an answer is due.
+        project.patience = Patience(quietMillis = 100, idleMillis = 60_000, pingMillis = 60_000)
+        for (pipe in opened) pipe.mute = true
+        assertEquals("a", project.fs.read(path))
+        // The server's connection went the same way. The host still held the old one, and ends
+        // it before it starts a server for the same project again.
+        assertEquals("Fake: connection lost", (service.stateFor(path) as? ServerState.Failed)?.reason)
+        service.comeBack()
+        running()
+        assertEquals(2, servers.size)
+        assertTrue(servers[0].closed)
+        assertFalse(servers[1].closed)
+        // After a while without a request, sooner.
+        project.patience = Patience(quietMillis = 60_000, idleMillis = 0, pingMillis = 100)
+        val before = opened.size
+        assertEquals("a", project.fs.read(path))
+        assertEquals(before, opened.size, "someone answered")
+        for (pipe in opened) pipe.mute = true
+        project.fs.write(path, "b")
+        assertEquals("b", files.texts[path])
+        assertEquals(before + 1, opened.size)
+        project.close()
+    }
+
+    @Test
+    fun anAnswerThatTakesLongIsNoLostConnection() = runTest {
+        val files = MemoryFs(mapOf("/work/app/A.kt" to "a"))
+        val slow = object : ProjectFs by files {
+            override suspend fun read(path: String): String {
+                withContext(Dispatchers.Default) { delay(1_000) }
+                return files.read(path)
+            }
+        }
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", slow, TOKEN, emptyList(), ::counting), opened = opened), TOKEN, backgroundScope, ::counting)
+        project.patience = Patience(quietMillis = 100)
+        assertEquals("a", project.fs.read("/work/app/A.kt"))
+        assertEquals(1, opened.size)
         project.close()
     }
 
@@ -354,12 +417,15 @@ class RemoteTest {
         private val up = Channel<String>(Channel.UNLIMITED)
         private val down = Channel<String>(Channel.UNLIMITED)
 
+        /** Whether what is sent gets lost without an error, as when the phone left the network. */
+        var mute = false
+
         val client: LspTransport = End(up, down)
         val host: LspTransport = End(down, up)
 
         private inner class End(private val out: Channel<String>, private val into: Channel<String>) : LspTransport {
             override suspend fun send(message: String) {
-                out.send(message)
+                if (!mute) out.send(message)
             }
 
             override suspend fun receive(): String? = into.receiveCatching().getOrNull()

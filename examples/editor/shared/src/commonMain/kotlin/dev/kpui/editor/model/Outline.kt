@@ -15,18 +15,19 @@ data class OutlineSymbol(val name: String, val kind: SymbolKind, val offset: Int
  * EM3): classes, interfaces, objects and enums, and the functions and properties declared in
  * them or at the top. What a function declares inside its body is left out, as IntelliJ's
  * file structure leaves it out. It reads tokens, not a syntax tree, so it follows the usual
- * shape of Kotlin, C#, C and C++; code it does not understand costs entries, not the rest of the list.
+ * shape of Kotlin, Java, C#, C and C++; code it does not understand costs entries, not the rest of the list.
  */
 object Outline {
     /** The declarations of [rope], read with [tokenizer], in the order of the text. */
     fun of(rope: Rope, tokenizer: Tokenizer): List<OutlineSymbol> = when (tokenizer) {
         KotlinTokenizer -> Reader(rope, tokenizer, kotlin = true).read()
+        JavaTokenizer -> Reader(rope, tokenizer, kotlin = false, java = true).read()
         CSharpTokenizer -> Reader(rope, tokenizer, kotlin = false).read()
         CTokenizer -> COutline(rope).read()
         else -> emptyList()
     }
 
-    private class Reader(private val rope: Rope, private val tokenizer: Tokenizer, private val kotlin: Boolean) {
+    private class Reader(private val rope: Rope, private val tokenizer: Tokenizer, private val kotlin: Boolean, private val java: Boolean = false) {
         private val symbols = ArrayList<OutlineSymbol>()
 
         // Per open brace, whether what it holds is listed: a class's body is, a function's or a
@@ -110,7 +111,7 @@ object Outline {
                 }
                 else -> {
                     val symbolKind = when (waiting) {
-                        "interface" -> SymbolKind.Interface
+                        "interface", "@interface" -> SymbolKind.Interface
                         "object" -> SymbolKind.Object
                         "enum" -> SymbolKind.Enum
                         "namespace" -> SymbolKind.Namespace
@@ -127,7 +128,12 @@ object Outline {
         }
 
         private fun keyword(word: String) {
-            val declares = if (kotlin) word in KOTLIN_DECLARATIONS else word in CSHARP_DECLARATIONS
+            val declares = when {
+                kotlin -> word in KOTLIN_DECLARATIONS
+                // `Point.class` declares nothing.
+                java -> word in JAVA_DECLARATIONS && !lastText.endsWith(".")
+                else -> word in CSHARP_DECLARATIONS
+            }
             if (declares) {
                 // `enum class`, `companion object`, `fun interface`: the word before tells.
                 before = lastText
@@ -163,8 +169,8 @@ object Outline {
             }
         }
 
-        // C# declares methods and properties without a keyword: a name after a type, followed
-        // by `(` (a method) or `{` (a property).
+        // C# and Java declare their members without a keyword: a name after a type, followed by
+        // `(` (a method), in C# by `{` (a property), in Java by what ends a field's name.
         private fun csharpMember(kind: TokenKind, word: String, offset: Int, line: String, tokens: Tokens, index: Int) {
             if (!listing || braces.isEmpty()) return
             val afterType = when (lastKind) {
@@ -178,6 +184,10 @@ object Outline {
             if (kind == TokenKind.Function) {
                 add(word, SymbolKind.Function, offset)
                 opens = false
+            } else if (java) {
+                if (kind == TokenKind.Identifier || kind == TokenKind.Type) {
+                    if (FIELD_ENDS.any { nextIs(line, tokens, index, it) }) add(word, SymbolKind.Property, offset)
+                }
             } else if (nextIs(line, tokens, index, "{") || nextIs(line, tokens, index, "=>")) {
                 add(word, SymbolKind.Property, offset)
                 opens = false
@@ -201,11 +211,13 @@ object Outline {
     }
 
     private val KOTLIN_DECLARATIONS = setOf("class", "interface", "object", "fun", "val", "var", "typealias")
+    private val JAVA_DECLARATIONS = setOf("class", "interface", "@interface", "enum", "record")
+    private val FIELD_ENDS = listOf(";", "=", ",")
     private val CSHARP_DECLARATIONS = setOf("class", "struct", "interface", "enum", "record", "namespace")
 
     // Keywords after which a name followed by `(` is a call, not a method being declared.
     private val NOT_A_TYPE = setOf(
         "new", "return", "await", "throw", "in", "is", "as", "case", "nameof", "typeof", "sizeof",
-        "yield", "else", "if", "while", "for", "foreach", "switch", "using", "lock", "when", "base", "this",
+        "yield", "else", "if", "while", "for", "foreach", "switch", "using", "lock", "when", "base", "this", "throws", "extends", "implements", "permits",
     )
 }

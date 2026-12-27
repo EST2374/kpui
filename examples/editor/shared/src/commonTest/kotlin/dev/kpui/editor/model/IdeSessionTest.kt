@@ -29,6 +29,15 @@ class IdeSessionTest {
     }
 
     @Test
+    fun bookmarksAreKeptAlsoOfClosedFiles() {
+        val marks = mapOf("/p/a.kt" to listOf(Bookmark(0, "package a"), Bookmark(12, "")), "/p/closed.kt" to listOf(Bookmark(3, "fun x() { }")))
+        val session = IdeSession("/p", listOf("/p/a.kt"), "/p/a.kt", bookmarks = marks)
+        assertEquals(session, IdeSession.decode(session.encode()))
+        assertEquals(session, IdeSession.decode(session.encode() + "mark\nmark\t/p/a.kt\tx\ty\nmark\t/p/a.kt\t-1\ty\n"))
+        assertEquals(mapOf("/q/a.kt" to marks.getValue("/p/a.kt")), session.relocated("/q") { if ("closed" in it) null else it.replace("/p", "/q") }.bookmarks)
+    }
+
+    @Test
     fun brokenTextGivesNoSessionOrLeavesOutWhatIsBroken() {
         assertNull(IdeSession.decode(""))
         assertNull(IdeSession.decode("file\t/p/a.kt\n"))

@@ -533,8 +533,8 @@ class Workbench(
                 col(); gap(14.px); w(width.px); pt(top.px); pb(16.px); flex1(); minH(0.px)
                 div {
                     col(); gap(4.px); shrink0()
+                    // The buttons below say what there is to do.
                     text("kpui Editor") { semibold(); textSize(24.px) }
-                    text(if (opensFiles) "Open a folder as a project, or a single file." else "Open a folder as a project.") { textColor(palette.textMuted) }
                 }
                 div {
                     row(); gap(8.px); wrap(); shrink0()
@@ -542,12 +542,11 @@ class Workbench(
                     if (opensFiles) button("Open File…") { id("openFile"); onClick { pickFile() } }
                 }
                 if (opensFiles) {
-                    text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, here and in a project.") {
+                    text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, and so does dragging one here.") {
                         textColor(palette.textMuted); textSize(12.px); shrink0()
                     }
-                }
-                if (opensDropped) {
-                    text("A folder or a file dragged here from the file manager opens too.") {
+                } else if (opensDropped) {
+                    text("A folder or a file dragged here opens too.") {
                         textColor(palette.textMuted); textSize(12.px); shrink0()
                     }
                 }

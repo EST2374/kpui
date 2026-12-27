@@ -17,6 +17,7 @@ object Templates {
     fun of(tokenizer: Tokenizer): List<Template> = when (tokenizer) {
         CSharpTokenizer -> CSHARP
         KotlinTokenizer -> KOTLIN
+        JavaTokenizer -> JAVA
         CTokenizer -> C_CPP
         else -> emptyList()
     }
@@ -110,6 +111,30 @@ object Templates {
         Template("todo", "TODO()", "TODO(\"$1\")$0"),
         Template("try", "try and catch", "try {\n\t$1\n} catch (e: \${2:Exception}) {\n\t$0\n}"),
         Template("lazy", "Property by lazy", "val \${1:name} by lazy { $2 }$0"),
+    )
+
+    private val JAVA = listOf(
+        Template("main", "main method", "public static void main(String[] args) {\n\t$0\n}"),
+        Template("psvm", "main method", "public static void main(String[] args) {\n\t$0\n}"),
+        Template("sout", "System.out.println", "System.out.println($1);$0"),
+        Template("souf", "System.out.printf", "System.out.printf(\"\${1:%s}%n\", $2);$0"),
+        Template("serr", "System.err.println", "System.err.println($1);$0"),
+        Template("ctor", "Constructor", "public \$CLASS\$($1) {\n\t$0\n}"),
+        Template("fori", "for loop over indices", "for (int i = 0; i < \${1:count}; i++) {\n\t$0\n}"),
+        Template("for", "for loop over a collection", "for (\${1:var} \${2:item} : \${3:items}) {\n\t$0\n}"),
+        Template("iter", "for loop over a collection", "for (\${1:var} \${2:item} : \${3:items}) {\n\t$0\n}"),
+        Template("while", "while loop", "while ($1) {\n\t$0\n}"),
+        Template("if", "if statement", "if ($1) {\n\t$0\n}"),
+        Template("ifn", "if it is null", "if (\${1:value} == null) {\n\t$0\n}"),
+        Template("inn", "if it is not null", "if (\${1:value} != null) {\n\t$0\n}"),
+        Template("switch", "switch statement", "switch (\${1:value}) {\n\tcase $2 -> $0\n\tdefault -> {}\n}"),
+        Template("try", "try and catch", "try {\n\t$1\n} catch (\${2:Exception} e) {\n\t$0\n}"),
+        Template("class", "Class", "public class \${1:Name} {\n\t$0\n}"),
+        Template("record", "Record", "public record \${1:Name}($2) {}$0"),
+        Template("enum", "Enum", "public enum \${1:Name} {\n\t$0\n}"),
+        Template("interface", "Interface", "public interface \${1:Name} {\n\t$0\n}"),
+        Template("test", "JUnit test", "@Test\nvoid \${1:name}() {\n\t$0\n}"),
+        Template("psf", "public static final", "public static final \${1:String} \${2:NAME} = $0;"),
     )
 
     // C and C++ share their tokenizer, and so their templates; the C++ ones say so.

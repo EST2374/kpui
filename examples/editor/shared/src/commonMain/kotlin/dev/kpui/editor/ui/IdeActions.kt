@@ -243,6 +243,11 @@ object RecentFilesAction : Action {
     override val label: String get() = "Recent files"
 }
 
+/** Lists the marked lines of the project's files, to go to one (IntelliJ's Shift+F11). */
+object ShowBookmarks : Action {
+    override val label: String get() = "Show bookmarks"
+}
+
 /** Goes back to where the caret was before the last jump (IntelliJ's Ctrl+Alt+Left). */
 object NavigateBack : Action {
     override val label: String get() = "Back"
@@ -303,6 +308,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.NextChange -> "Next change"
             EditCommand.PreviousChange -> "Previous change"
             EditCommand.RollbackLines -> "Rollback lines"
+            EditCommand.ToggleBookmark -> "Toggle bookmark"
         }
 }
 
@@ -370,6 +376,7 @@ object IdeKeys {
             bind("primary-shift-m", GoToBracket)
             bind("primary-g", GoToLine)
             bind("primary-e", RecentFilesAction)
+            bind("shift-f11", ShowBookmarks)
             bind("ctrl-alt-left", NavigateBack)
             bind("ctrl-alt-right", NavigateForward)
             bind("primary-shift-backspace", LastEditLocation)
@@ -406,6 +413,7 @@ object IdeKeys {
             // IntelliJ goes from change to change with Ctrl+Alt+Shift+Up and Down, which add
             // carets here; these are VS Code's.
             bind("alt-f3", EditAction(EditCommand.NextChange))
+            bind("f11", EditAction(EditCommand.ToggleBookmark))
             bind("alt-shift-f3", EditAction(EditCommand.PreviousChange))
             bind("primary-alt-z", EditAction(EditCommand.RollbackLines))
             bind("primary-shift-c", CopyPath)

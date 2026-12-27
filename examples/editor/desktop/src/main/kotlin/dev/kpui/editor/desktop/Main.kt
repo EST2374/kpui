@@ -53,7 +53,7 @@ import kotlin.system.exitProcess
  * Ctrl+S saves, Ctrl+F4 closes a tab. Ctrl+Shift+I shows kpui's inspector.
  *
  * Language servers (stage E3) are started for the files they handle when they are installed:
- * `kotlin-lsp` for Kotlin, `csharp-ls` for C#, `clangd` for C and C++. `--lsp=.kt,.kts=kotlin:kotlin-lsp --stdio`
+ * `kotlin-lsp` for Kotlin, `csharp-ls` for C#, `clangd` for C and C++, `jdtls` for Java. `--lsp=.kt,.kts=kotlin:kotlin-lsp --stdio`
  * replaces or adds one: the extensions, the protocol's language id, and the command. Their logs
  * go to standard error with `--lsp-log`.
  *
@@ -61,7 +61,8 @@ import kotlin.system.exitProcess
  * path) to the editor on a phone instead of opening a window, on port 7341 of this machine only
  * (`--port=`, and `--listen=0.0.0.0` for the network); it prints the token the phone asks for,
  * which stays the same across starts. `--remote=host:port --token=...` opens such a served
- * project in a window here, as the phone does.
+ * project in a window here, as the phone does. The connection is sealed with keys from the
+ * token (`RemoteProtocol`), so the network it crosses cannot read or change the code.
  *
  * With `--startup` (stage E4) the program ends once the file it was given is painted, and prints
  * the memory it held then (the time to it is measured from outside), for comparing with the
@@ -180,7 +181,9 @@ private fun openRemote(address: String, token: String): RemoteProject {
     val host = address.substringBeforeLast(':')
     val port = address.substringAfterLast(':', "").toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
     return try {
-        runBlocking { RemoteProject.connect({ SocketLspTransport(host, port) }, token, CoroutineScope(Kpui.uiDispatcher + SupervisorJob())) }
+        runBlocking {
+            RemoteProject.connect({ SocketLspTransport(host, port) }, token, CoroutineScope(Kpui.uiDispatcher + SupervisorJob()), EditorServer::secureBytes)
+        }
     } catch (failure: Exception) {
         System.err.println("Could not open $address: ${failure.message}")
         exitProcess(1)
