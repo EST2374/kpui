@@ -44,6 +44,9 @@ private const val RAIN_BAR = 44
 
 private const val HOUR_W = 60
 
+// How far the deeper air behind the type over the sky reaches past it, and over how much it thins out.
+private const val TYPE_SHADE = 56f
+
 /**
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
  * whatever the window's light or dark theme, with the user's colour and shape ([AppLook]).
@@ -56,7 +59,8 @@ internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(Kp
             surfaceHover = Color.White.withAlpha(0.14f),
             surfacePressed = Color.White.withAlpha(0.18f),
             text = Color.White,
-            textMuted = Color.White.withAlpha(0.72f),
+            // Strong enough for 13 px on a card of glass (4.5:1, [glass]).
+            textMuted = Color.White.withAlpha(GLASS_MUTED),
             border = Color.White.withAlpha(0.14f),
             borderStrong = Color.White.withAlpha(0.3f),
             track = Color.White.withAlpha(0.18f),
@@ -64,14 +68,22 @@ internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(Kp
     )
 }, Follows.ShapeAndColour)
 
+/** How strong the quieter white type is on a card of glass and on the page: its titles, the hours, the chance of rain. */
+internal const val GLASS_MUTED = 0.86f
+
 /**
- * A card of the page over the sky: the apps' drop shape as a pane of glass. kpui has no backdrop
- * blur (FEEDBACK.md), so a faint white that is a little brighter at the top, and a fine bright
- * edge. Every card of the page is one, over the scene and under it, so that they read as a set.
+ * A card of the page over the sky: the apps' drop shape as a pane of smoked glass. kpui has no
+ * backdrop blur (FEEDBACK.md), so the pane is tinted with the sky's own deep tone, a little
+ * brighter at the top, with a fine bright edge. What is behind it still shows through, and the
+ * white type on it keeps 4.5:1 even where the pane lies on the scene's light meadow: a faint
+ * white alone left the labels there at 1.5:1 to 3:1. Every card of the page is one, over the
+ * scene and under it, so that they read as a set.
  */
 internal fun Div.glass(radius: Float = 20f) {
     drop(radius)
-    bg(linearGradient(90f, Color.White.withAlpha(0.2f), Color.White.withAlpha(0.08f)))
+    // The page's own colour is the sky's deep tone ([sceneTheme]).
+    val tint = theme.palette.window.mix(Deep, 0.4f)
+    bg(linearGradient(90f, tint.mix(Color.White, 0.08f).withAlpha(0.82f), tint.mix(Color.White, 0.03f).withAlpha(0.72f)))
     border(1.px, Color.White.withAlpha(0.22f))
 }
 
@@ -95,7 +107,8 @@ object WeatherIcons {
     const val Drizzle = "M9 17.5v1.5M13 17.5v1.5M17 17.5v1.5M11 21v.8M15 21v.8"
     const val Snow = "M8.5 16.5v3M7 18h3M15.5 16.5v3M14 18h3M12 19.5v3M10.5 21h3"
     const val Bolt = "M13 15l-2.5 3.5h3.5L11.5 22"
-    const val Fog = "M4 8.5h16M6 12.5h12M4 16.5h16"
+    /** Lines of mist under a [HighCloud]: fog. Three bare lines alone read as a menu. */
+    const val Mist = "M5 17.5h14M8 20.5h8"
     const val Pin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 7.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
     const val List = "M4 6.5h16M4 12h16M4 17.5h16"
     const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
@@ -116,7 +129,10 @@ fun ParentElement.weatherIcon(kind: WeatherKind, day: Boolean, side: Px, cloud: 
             part(WeatherIcons.Cloud, cloud)
         }
         WeatherKind.Overcast -> part(WeatherIcons.Cloud, cloud)
-        WeatherKind.Fog -> part(WeatherIcons.Fog, cloud)
+        WeatherKind.Fog -> {
+            part(WeatherIcons.HighCloud, cloud)
+            part(WeatherIcons.Mist, cloud)
+        }
         WeatherKind.Drizzle -> {
             part(WeatherIcons.HighCloud, cloud)
             part(WeatherIcons.Drizzle, rainColor)
@@ -283,7 +299,7 @@ class WeatherView(
     private fun Div.now(place: Place, forecast: Forecast, at: Long) {
         val today = forecast.today
         val shown = model.shown
-        val soft = Color.White.withAlpha(0.86f)
+        val soft = Color.White.withAlpha(GLASS_MUTED)
         // White type over a sky that can be bright: a soft dark shadow behind every line.
         val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
@@ -304,25 +320,35 @@ class WeatherView(
                 it.propagate()
             }
             div {
-                row(); itemsCenter(); gap(6.px)
-                if (place.here) icon(WeatherIcons.Pin) { size(20.px); stroke(2f); color(Color.White) }
-                text(place.name) { size(24.px); weight(FontWeight.Normal); textShadow(shade) }
+                id("now-type"); col(); selfStart(); relative()
+                // The sky by day is too light for white type: small type on it stays near 3:1
+                // whatever its white. So the air behind the type is a little deeper, most
+                // behind the small lines at its foot, and thins out to all sides; the sky is still seen through it.
+                canvas({ absolute(); inset(0.px) }) {
+                    soft(Rect(-TYPE_SHADE, height - 150f, width + 2f * TYPE_SHADE, 210f), Deep.withAlpha(0.34f), TYPE_SHADE)
+                    soft(Rect(-TYPE_SHADE, -40f, width + 1.5f * TYPE_SHADE, height), Deep.withAlpha(0.14f), TYPE_SHADE)
+                }
+                div {
+                    row(); itemsCenter(); gap(6.px)
+                    if (place.here) icon(WeatherIcons.Pin) { size(20.px); stroke(2f); color(Color.White) }
+                    text(place.name) { size(24.px); weight(FontWeight.Normal); textShadow(shade) }
+                }
+                text(units.degrees(forecast.now.temperature)) { size(112.px); weight(FontWeight.Thin); mt(-4.px); textShadow(shade) }
+                text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Light); mt(-6.px); textShadow(shade) }
+                if (today != null) {
+                    text("↑ ${units.degrees(today.high)} / ↓ ${units.degrees(today.low)}") { size(16.px); color(soft); mt(12.px); textShadow(shade) }
+                }
+                text("Feels like ${units.degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px); textShadow(shade) }
+                val day = today?.let { forecast.weekday(it) }
+                text(listOfNotNull(day, forecast.clock(at)).joinToString(", ")) { size(16.px); color(soft); mt(2.px); textShadow(shade) }
+                val age = model.age(forecast)
+                val status = when {
+                    place.id in model.loading -> "Updating…"
+                    model.offline -> "Offline · $age".replace("Updated ", "updated ")
+                    else -> age
+                }
+                text(status) { size(12.px); color(soft); mt(6.px); textShadow(shade) }
             }
-            text(units.degrees(forecast.now.temperature)) { size(112.px); weight(FontWeight.Thin); mt(-4.px); textShadow(shade) }
-            text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Light); mt(-6.px); textShadow(shade) }
-            if (today != null) {
-                text("↑ ${units.degrees(today.high)} / ↓ ${units.degrees(today.low)}") { size(16.px); color(soft); mt(12.px); textShadow(shade) }
-            }
-            text("Feels like ${units.degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px); textShadow(shade) }
-            val day = today?.let { forecast.weekday(it) }
-            text(listOfNotNull(day, forecast.clock(at)).joinToString(", ")) { size(16.px); color(soft); mt(2.px); textShadow(shade) }
-            val age = model.age(forecast)
-            val status = when {
-                place.id in model.loading -> "Updating…"
-                model.offline -> "Offline · $age".replace("Updated ", "updated ")
-                else -> age
-            }
-            text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px); textShadow(shade) }
             // The most severe warning up here, where it is seen; the card below has them all.
             warningLine(model.warningsFor(place)) {
                 openWarnings = openWarnings + warningKey(it)
@@ -385,7 +411,7 @@ class WeatherView(
                             div {
                                 col(); itemsCenter(); gap(6.px); w(HOUR_W.px); flexNone()
                                 val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0') + ":00"
-                                text(label) { size(13.px); color(Color.White.withAlpha(if (index == 0) 1f else 0.8f)) }
+                                text(label) { size(13.px); color(Color.White.withAlpha(if (index == 0) 1f else GLASS_MUTED)) }
                                 weatherIcon(hour.kind, hour.day, 26.px, Color.White, 1.5f)
                                 text(units.degrees(hour.temperature)) { size(16.px); color(Color.White) }
                             }
@@ -399,8 +425,8 @@ class WeatherView(
                         for (hour in next) {
                             div {
                                 row(); center(); gap(2.px); w(HOUR_W.px); flexNone()
-                                icon(WeatherIcons.Droplet) { size(11.px); stroke(1.8f); color(Color.White.withAlpha(0.75f)) }
-                                text("${hour.rain ?: 0}%") { size(12.px); color(Color.White.withAlpha(0.75f)) }
+                                icon(WeatherIcons.Droplet) { size(11.px); stroke(1.8f); color(Color.White.withAlpha(GLASS_MUTED)) }
+                                text("${hour.rain ?: 0}%") { size(12.px); color(Color.White.withAlpha(GLASS_MUTED)) }
                             }
                         }
                     }

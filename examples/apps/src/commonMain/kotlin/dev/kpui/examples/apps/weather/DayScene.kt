@@ -95,6 +95,18 @@ internal fun PaintScope.glow(x: Float, y: Float, r: Float, color: Color, strengt
     soft(Rect(x - r * 0.25f, y - r * 0.25f, r * 0.5f, r * 0.5f), color.withAlpha(strength * 0.3f), r * 0.4f)
 }
 
+/**
+ * The sun at ([x], [y]), [veil] of it coming through the clouds: light in layers that thins out
+ * into the sky, from a wide warm air over a corona to a disc without a hard rim and a hotter
+ * middle. One flat disc looked stuck onto the sky beside the shaded scene below it.
+ */
+internal fun PaintScope.sun(x: Float, y: Float, veil: Float) {
+    glow(x, y, 120f, rgb(0xFFE6A8), veil)
+    soft(Rect(x - 30f, y - 30f, 60f, 60f), rgb(0xFFE3A0).withAlpha(0.42f * veil), 18f)
+    soft(Rect(x - 15f, y - 15f, 30f, 30f), rgb(0xFFEFC6).withAlpha(veil), 4f)
+    soft(Rect(x - 8f, y - 8f, 16f, 16f), rgb(0xFFFBEF).withAlpha(0.85f * veil), 7f)
+}
+
 // A number between 0 and 1 for [i], the same each frame: where a star or a drop is.
 internal fun hash(i: Int, salt: Int = 0): Float {
     var h = i * 374761393 + salt * 668265263
@@ -181,9 +193,7 @@ internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Land
         val f = (minute - sunrise) / dayLength.toFloat()
         val x = w * (0.45f + 0.45f * f)
         val y = groundTop * 0.72f - sin(PI.toFloat() * f) * groundTop * 0.5f
-        val veil = if (clear) 1f else 0.35f
-        glow(x, y, 90f, rgb(0xFFE6A8), veil)
-        circle(x, y, 16f, rgb(0xFFEDC2).withAlpha(veil))
+        sun(x, y, if (clear) 1f else 0.35f)
     } else if (sky.night > 0.5f) {
         val f = Math.floorMod(minute - sunset, 1440) / (1440 - dayLength).toFloat()
         val x = w * (0.45f + 0.45f * f)

@@ -98,6 +98,31 @@ class NotesTest {
     }
 
     @Test
+    fun aCardSaysHowManyItemsItLeavesOut() {
+        val (window, _) = open()
+        // Five things to buy, two ticked; the card shows the first four, one of them ticked.
+        assertTrue(window.shows("2/5"))
+        assertTrue(window.shows("+1 more, done"), "the fifth, which is ticked")
+        // A list that is shown whole says nothing more: the weekend's three items.
+        assertTrue(window.shows("1/3"))
+        val trip = window.boundsOf("note-trip.md")
+        assertTrue(window.find { it.text?.startsWith("+") == true }.none { it.bounds.y in trip.y..trip.bottom })
+    }
+
+    @Test
+    fun theLastNoteScrollsClearOfTheButton() {
+        val (window, model) = open()
+        window.renderFrame()
+        assertTrue(window.window.scroll(195f, 400f, 0f, 5000f), "the list scrolls")
+        window.renderFrame()
+        val last = window.boundsOf("note-${model.otherNotes.last().name}")
+        val button = window.boundsOf("new-note")
+        assertTrue(last.bottom <= button.y, "the last card ($last) ends above the button ($button)")
+        java.io.File("build/notes").mkdirs()
+        window.screenshot(java.io.File("build/notes/list-end.png"))
+    }
+
+    @Test
     fun theListShowsPinnedNotesFirstAndTheSearchNarrowsIt() {
         val (window, model) = open()
         assertTrue(window.shows("Pinned"))
