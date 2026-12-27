@@ -186,4 +186,12 @@ class CompoundSlipsTest {
         // Words the list has are not looked at: these read as a word and a noun, and are neither.
         for (word in listOf("folgende", "politisch", "mehrfach", "bestehen", "vereinbart")) assertEquals("$word ", typed("$word ", real))
     }
+
+    @Test
+    fun aSyllableThatMakesAnotherWordIsNoSlip() {
+        val list = WordList(listOf("Wache" to 110, "Herbst" to 110, "Winter" to 130, "mich" to 175, "Zeit" to 170, "glich" to 90, "Herbs" to 60, "vergessen" to 120))
+        val keys = KeyNeighbours.of(KeyboardLanguage.German)
+        for (word in listOf("herbstlich", "winterlich", "winterliche", "wachheit", "vergesslich")) assertNull(list.compound(word, keys), word)
+        assertEquals("Winterzeit", list.compound("winterzeot", keys)?.word, "a slip is one still")
+    }
 }

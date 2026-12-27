@@ -700,6 +700,8 @@ class KeyboardModel(
         shift = ShiftState.Off
         control = false
         updateAutoShift()
+        // What the user often begins with stands there before the first letter. A word the cursor is in waits for a key.
+        if (field.corrects && kept.textBefore(CONTEXT_LOOKBACK).let(::contextOf) == NextWords.START) suggest()
     }
 
     /** Something was copied while the keyboard is up, or before it came: offers it. */
@@ -1404,7 +1406,7 @@ class KeyboardModel(
     private fun lookFor(press: Press, from: Landing, text: String): Look? {
         val spoken = spoken(press.typed.length) ?: return null
         // What the user writes after the word before is likelier than its letters alone say.
-        val previous = if (field.learns) wordBeforeSpace(if (text.endsWith(" ")) text else "$text ") else null
+        val previous = if (field.learns) contextOf(if (text.isEmpty() || text.endsWith(" ")) text else "$text ") else null
         val next = if (previous == null) emptyList() else nextWords.after(previous, FOLLOWING).map { it.lowercase() }
         return Look(SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height), spoken, learned.list(), next, refused)
     }
@@ -1610,7 +1612,7 @@ class KeyboardModel(
         if (!field.learns || !field.corrects) return
         val before = target?.textBefore(word.length + CONTEXT_LOOKBACK) ?: return
         if (!before.endsWith(word)) return
-        val previous = wordBeforeSpace(before.dropLast(word.length)) ?: return
+        val previous = contextOf(before.dropLast(word.length)) ?: return
         nextWords.record(previous, word)
     }
 
@@ -1906,8 +1908,10 @@ class KeyboardModel(
         if (field.corrects && typed.isEmpty()) {
             // After a word and a space: what the user wrote after it before, then what is usual
             // there. In a field that asked not to learn, which shows no history either, only that.
-            val previous = target?.textBefore(CONTEXT_LOOKBACK)?.let(::wordBeforeSpace)
-            val own = if (previous == null || !field.learns) emptyList() else nextWords.after(previous, 3)
+            val previous = target?.textBefore(CONTEXT_LOOKBACK)?.let(::contextOf)
+            // The strip of an empty field is for what the user often begins with, not for what was begun with once.
+            val least = if (previous == NextWords.START) NextWords.OFTEN else 1
+            val own = if (previous == null || !field.learns) emptyList() else nextWords.after(previous, 3, least)
             val usual = if (previous == null || own.size >= 3) emptyList() else usualNext { UsualNext.after(previous, it) }
             val next = (own + usual).distinctBy { it.lowercase() }.take(3).map { Suggestion(it) }
             if (next != suggestionsShown) suggestionsShown = next
@@ -1935,7 +1939,7 @@ class KeyboardModel(
         if (!learned.knows(typed)) {
             // Known, but not as it was typed: a noun's or a name's capital ("haus" for "Haus",
             // "i" for "I"), or the far more usual word with an apostrophe ("cant" for "can't")
-            // or with an "ß" ("gross" for "groß").
+            // or with an "ß" or an umlaut ("gross" for "groß", "gluck" for "Glück").
             // What the user put right twice is put right by itself from then on, unless it is a
             // usual word too: that is only offered the other.
             val own = if (learnsSlips && !open) slips.meant(typed) else null
@@ -1944,7 +1948,7 @@ class KeyboardModel(
             // A word in place of another, a key beside ("hast di"): what the user wrote after the word before tells.
             val before = if (open || !field.learns) null else wordBefore(typed)
             val told = before?.let { nextWords.meant(it, typed, list.isEverywhere(typed) || spoken.other?.isEverywhere(typed) == true, neighbours, landings) }
-            val better = slip?.meant ?: told ?: if (known && !open) list.withSharpS(typed) ?: home.capitalFor(typed) ?: home.withApostrophe(typed) else null
+            val better = slip?.meant ?: told ?: if (known && !open) list.withSharpS(typed) ?: home.withUmlaut(typed) ?: home.capitalFor(typed) ?: home.withApostrophe(typed) else null
             // Of the words a word that is none may be, the one the user wrote after the word before is
             // likelier than its letters say: looked for among twice as many.
             val followed = before?.takeIf { !known && nextWords.knows(it) }
@@ -2005,9 +2009,18 @@ class KeyboardModel(
         suggestionsShown = offered
     }
 
-    /** The word before [typed], which ends right before the caret, and the space between the two. */
+    /**
+     * What the next word follows, where [before] is the text up to it: the word before, or
+     * [NextWords.START] at a sentence's beginning. That only where sentences are written, which
+     * a field says by asking for their capitals ([capitalAfter] knows where): what a search or a name begins with is no
+     * message's first word.
+     */
+    private fun contextOf(before: String): String? =
+        wordBeforeSpace(before) ?: if (field.capitals == Capitals.Sentences && capitalAfter(before, whole = true, Capitals.Sentences) == true) NextWords.START else null
+
+    /** The word before [typed], which ends right before the caret, or a sentence's beginning ([contextOf]). */
     private fun wordBefore(typed: String): String? =
-        target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) }
+        target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { contextOf(it.dropLast(typed.length)) }
 
     /** What [words] has for the language that is written, or for the other one where it has nothing for that. */
     private inline fun usualNext(words: (KeyboardLanguage) -> List<String>): List<String> {

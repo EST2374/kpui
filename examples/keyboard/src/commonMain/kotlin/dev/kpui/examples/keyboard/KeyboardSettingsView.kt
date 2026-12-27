@@ -210,7 +210,7 @@ class KeyboardSettingsView(
         val pairs = model.learnedPairs
         val emoji = model.recentEmojiCount
         text(
-            "Words the keyboard did not know and you typed, how often you write the others, which word you typed after which, and the emoji " +
+            "Words the keyboard did not know and you typed, how often you write the others, which word you typed after which or began with, and the emoji " +
                 "you used last. They stay on this phone; fields that ask for privacy teach nothing.",
         ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
         val often = model.ownFrequencies

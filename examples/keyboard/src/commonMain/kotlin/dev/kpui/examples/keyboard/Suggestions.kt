@@ -199,6 +199,32 @@ class WordList private constructor(
         return best
     }
 
+    /**
+     * [typed] with the dots it lacks, where it was written small and is only a name or a rare
+     * noun so, and the word with an umlaut is far more usual ("gluck" for "Glück", "mueller"
+     * for "Müller"). With its capital the name was meant, and "schon" and "zahlt" are words of
+     * their own, which nothing here tells from "schön" and "zählt".
+     */
+    fun withUmlaut(typed: String): String? {
+        if (capitalFor(typed) == null) return null
+        val own = frequency(typed)
+        var best: String? = null
+        var most = -1
+        fun consider(word: String, margin: Int) {
+            val index = find(word)
+            if (index < 0 || frequencyAt(index) < maxOf(own + margin, most + 1)) return
+            most = frequencyAt(index)
+            best = wordAt(index)
+        }
+        for (i in typed.indices) {
+            val dotted = KeyNeighbours.dotted(typed[i]) ?: continue
+            val before = typed.substring(0, i) + dotted
+            consider(before + typed.substring(i + 1), DOTS_MARGIN)
+            if (typed.getOrNull(i + 1) == 'e') consider(before + typed.substring(i + 2), TWO_FOR_ONE_MARGIN)
+        }
+        return best
+    }
+
     /** Where the list has [word] written exactly so, or -1. */
     private fun written(word: String): Int {
         val small = word.lowercase()
@@ -286,9 +312,10 @@ class WordList private constructor(
     fun corrections(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?> = emptyList()): List<Correction> {
         val word = typed.lowercase()
         val found = ArrayList<Correction>()
+        val shortest = KeyNeighbours.shortest(word) - 1
         eachNear(word, keys, landings, begins = false) { index, slips ->
             val length = lengthAt(index)
-            if (length in word.length - 1..word.length + 1) {
+            if (length in shortest..word.length + 1) {
                 val cost = slips.cost(length)
                 if (cost <= MAX_COST && cost > 0f && frequencyAt(index) > 0) found.add(Correction(wordAt(index), cost, frequencyAt(index)))
             }
@@ -308,12 +335,14 @@ class WordList private constructor(
         val costs = FloatArray(limit)
         val scores = FloatArray(limit)
         var found = 0
+        val shortest = KeyNeighbours.shortest(word)
         eachNear(word, keys, landings, begins = true) { index, slips ->
             val length = lengthAt(index)
             val frequency = frequencyAt(index)
-            if (length <= word.length || frequency == 0) return@eachNear
+            if (length <= shortest || frequency == 0) return@eachNear
             val cost = slips.begun(min(word.length + 1, length - 1))
-            if (cost > MAX_BEGUN) return@eachNear
+            // One no longer than what was typed goes on from it only where two letters are one of its own ("gruess", "Grüße").
+            if (cost > if (length <= word.length) KeyNeighbours.TWO_FOR_ONE * (word.length - shortest) else MAX_BEGUN) return@eachNear
             val score = cost * COST - frequency
             if (found == limit && score >= scores[limit - 1]) return@eachNear
             var at = if (found < limit) found++ else limit - 1
@@ -338,7 +367,8 @@ class WordList private constructor(
     private inline fun eachNear(word: String, keys: KeyNeighbours, landings: List<Landing?>, begins: Boolean, action: (index: Int, slips: Slips) -> Unit) {
         if (word.isEmpty()) return
         val slips = Slips(word, keys, landings.takeIf { it.size == word.length })
-        for (first in (keys.near(word[0]) + word[0]).distinct()) {
+        // A word begins with the letter typed, one beside it, or the umlaut whose dots were left out ("uber").
+        for (first in (keys.near(word[0]) + word[0] + listOfNotNull(KeyNeighbours.dotted(word[0]))).distinct()) {
             // The words stand in alphabetical order, so each shares its first letters, and what
             // they cost, with the one before it; where those cost too much, all that begin with
             // them are left out at once.
@@ -477,7 +507,10 @@ class WordList private constructor(
         // "Heu" for "hsu", is no likelier than the frequent one two slips away).
         val candidates = if (typed.length <= 3) corrections.take(1) else corrections
         val compound = own < 0 && isJoined(typed.lowercase())
-        return candidates.firstOrNull {
+        // A name the list has with two letters for the umlaut is somebody's ("Krueger").
+        val name = own >= 0 && typed != typed.lowercase() && written(typed) >= 0
+        val meant = candidates.firstOrNull {
+            if (name && it.word.length < typed.length && it.word.any { c -> c in "äöüÄÖÜ" }) return@firstOrNull false
             val most = when {
                 own >= USUAL -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - FAR_MORE_USUAL) * PER_FREQUENCY, USUAL_MOST)
                 own >= 0 -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - MORE_USUAL) * PER_FREQUENCY, SLIPPED_MOST)
@@ -487,7 +520,9 @@ class WordList private constructor(
             // An abbreviation in capitals ("NSU") is offered, never put in by a space.
             // And no finger tells whether the dots of a usual word were left out ("schon").
             it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
-        }
+        } ?: return null
+        // The list has some words as the Swiss write them too: "groessere" is "größere", not "grössere".
+        return withSharpS(meant.word)?.let { meant.copy(word = it) } ?: meant
     }
 
     /**
@@ -538,7 +573,8 @@ class WordList private constructor(
      * The compound [typed] was meant as, where the list has neither it nor a word near it: two
      * words written as one, as German makes its nouns, one of them as the list has it and the
      * other with a slip in it ("Hausaufgabenhfet"). `null` where [typed] reads as words put
-     * together as it stands ([isJoined]): the list lacks far more compounds than it has, and
+     * together as it stands ([isJoined]), or as one with a syllable that makes another of it
+     * ([isDerived]): the list lacks far more compounds than it has, and
      * one that is right must stay.
      *
      * It is [Compound.sure], and a space writes it, where two letters are swapped or the finger
@@ -548,12 +584,12 @@ class WordList private constructor(
      */
     fun compound(typed: String, keys: KeyNeighbours, landings: List<Landing?> = emptyList()): Compound? {
         val small = typed.lowercase()
-        if (small.length < 2 * PART - 1 || small.any { !it.isLetter() } || frequency(small) >= 0 || isJoined(small)) return null
+        if (small.length < 2 * PART - 1 || small.any { !it.isLetter() } || frequency(small) >= 0 || isJoined(small) || isDerived(small)) return null
         val landed = landings.takeIf { it.size == small.length }
         var best: Compound? = null
         // [wrong] is the part with the slip, from [from] on; [first] and [second] are the two as they were typed.
         fun consider(first: String, second: String, wrong: String, from: Int) {
-            if (wrong.length < PART - 1 || frequency(wrong) >= 0) return
+            if (wrong.length < PART - 1 || frequency(wrong) >= 0 || from > 0 && wrong in SYLLABLES) return
             val near = corrections(wrong, keys, PART_TRIED, landed?.subList(from, from + wrong.length) ?: emptyList())
                 .filter { it.word.length >= PART && it.frequency >= PART_USUAL && it.word.any { c -> c.isLowerCase() } }
             val slip = near.firstOrNull() ?: return
@@ -596,6 +632,11 @@ class WordList private constructor(
             if (begins(small, from, end) && isJoined(small, end, before + 1)) return true
         }
         return false
+    }
+
+    /** Whether [small] reads as a word of the list and a syllable that makes another of it ("herbstlich", "Wachheit"). */
+    private fun isDerived(small: String): Boolean = SYLLABLES.any {
+        small.length - it.length >= PART && small.endsWith(it) && begins(small, 0, small.length - it.length)
     }
 
     /**
@@ -775,6 +816,12 @@ class WordList private constructor(
         // "gross" (88), "außer" (137) for "ausser" (89), not "Maße" (111) for "Masse" (114).
         private const val SHARP_S_MARGIN = 40
 
+        // And one with an umlaut, to replace a name without: its dots left out ("Glück" (109) for
+        // "Gluck" (73), not "erhält" (137) for "Erhalt" (104)), or written as two letters, which
+        // tells more ("höchst" (112) for "Hoechst" (82)).
+        private const val DOTS_MARGIN = 35
+        private const val TWO_FOR_ONE_MARGIN = 28
+
         // And how much more usual a word with its capital, to replace one that is known small:
         // "American" (153) for "american" (72), not "Apple" (109) for "apple" (107).
         private const val CAPITAL_MARGIN = 46
@@ -883,6 +930,11 @@ class WordList private constructor(
             .flatMap { ending -> listOf("", "e", "en", "er", "es", "em").map { ending + it } } +
             listOf("ieren", "iert", "ierte", "ierten", "fach", "mal", "weise", "wegs", "esten", "este", "ester", "estes", "stand", "standen",
                 "ellen", "elle", "eller", "elles", "ehen", "farben", "abel", "samt", "erhand", "orts")
+
+        // What makes a word of another at its end: right as it stands, whatever word is a key beside
+        // it ("vergesslich" is not "vergess" and "mich", "Wachheit" no "Zeit").
+        private val SYLLABLES = listOf("lich", "isch", "keit", "heit", "schaft", "haft", "chen", "ieren", "iert")
+            .flatMap { ending -> listOf("", "e", "en", "er", "es", "em").map { ending + it } }.toSet()
 
         // Nouns of every day that are the last word of many compounds, and that the list has
         // small, as the verb or adjective they are too, or that end as adjectives do.
@@ -1161,7 +1213,7 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
      * where they are known.
      */
     fun distance(a: String, b: String, limit: Float, landings: List<Landing?>? = null): Float {
-        if (abs(a.length - b.length) > 1) return limit + 1f
+        if (b.length > a.length + 1 || b.length < shortest(a) - 1) return limit + 1f
         val slips = Slips(a, this, landings)
         for (i in b.indices) if (!slips.put(i, b[i], limit)) return limit + 1f
         return slips.cost(b.length)
@@ -1177,9 +1229,43 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
         private const val EXTRA = 1f
         internal const val DOUBLED = 0.5f
         internal const val APOSTROPHE = 0.2f
-        internal const val SHARP_S = 0.2f
+        internal const val TWO_FOR_ONE = 0.2f
         internal const val SWAP = 0.6f
         private val UMLAUTS = mapOf('ä' to 'a', 'ö' to 'o', 'ü' to 'u', 'ß' to 's')
+
+        /** The umlaut that is [char] without its dots, or `null`. */
+        internal fun dotted(char: Char): Char? = when (char) {
+            'a' -> 'ä'
+            'o' -> 'ö'
+            'u' -> 'ü'
+            else -> null
+        }
+
+        /**
+         * Whether [a] and [b] are how [char] is written where it has no key, or by who is in a
+         * hurry: "ss" for "ß", "ae", "oe" and "ue" for the umlauts.
+         */
+        internal fun isTwoForOne(a: Char, b: Char, char: Char): Boolean = when (char) {
+            'ß' -> a == 's' && b == 's'
+            'ä', 'ö', 'ü' -> b == 'e' && UMLAUTS[char] == a
+            else -> false
+        }
+
+        /** How long [typed] is where each two letters that may stand for one ([isTwoForOne]) do. */
+        internal fun shortest(typed: String): Int {
+            var length = typed.length
+            var i = 1
+            while (i < typed.length) {
+                val a = typed[i - 1]
+                val b = typed[i]
+                if (b == 's' && a == 's' || b == 'e' && (a == 'a' || a == 'o' || a == 'u')) {
+                    length--
+                    i++
+                }
+                i++
+            }
+            return length
+        }
 
         // How near two keys' middles are for the keys to be next to each other.
         private const val NEXT = 1.3f
@@ -1208,11 +1294,13 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
  * How unlike words are to what was [typed], a weighted edit distance: a letter for another as
  * [KeyNeighbours.substitution] says, a letter less 0.8 (0.5 for a doubled one, 0.2 for an
  * apostrophe), one more the same or 1 where no key beside it explains it
- * ([KeyNeighbours.extra]), two swapped 0.6. The words are given letter by letter ([put]), so
+ * ([KeyNeighbours.extra]), two swapped 0.6, two that
+ * stand for an umlaut or an "ß" 0.2 ([KeyNeighbours.isTwoForOne]). The words are given letter by letter ([put]), so
  * that words with the same beginning share its cost.
  */
 internal class Slips(private val typed: String, private val keys: KeyNeighbours, private val landings: List<Landing?>?) {
     private val extra = FloatArray(typed.length) { keys.extra(typed, it) }
+    private val shortest = KeyNeighbours.shortest(typed)
     private val word = CharArray(typed.length + 2)
 
     // For each count of letters of the word, what it costs against each beginning of [typed],
@@ -1239,7 +1327,7 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
      */
     fun begun(length: Int): Float {
         var cost = Float.MAX_VALUE
-        for (letters in max(typed.length - 1, 1)..length) cost = min(cost, this.cost(letters))
+        for (letters in max(shortest - 1, 1)..length) cost = min(cost, this.cost(letters))
         return cost
     }
 
@@ -1259,8 +1347,8 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
             if (i >= 2 && index >= 1 && typed[i - 1] == word[index - 1] && typed[i - 2] == char && typed[i - 1] != char) {
                 value = min(value, rows[index - 1][i - 2] + KeyNeighbours.SWAP)
             }
-            // Two letters for one: who is in a hurry, or writes as the Swiss do, types "ss" for the "ß".
-            if (char == 'ß' && i >= 2 && typed[i - 1] == 's' && typed[i - 2] == 's') value = min(value, above[i - 2] + KeyNeighbours.SHARP_S)
+            // Two letters for one: "ss" for the "ß", "ue" for the "ü".
+            if (i >= 2 && KeyNeighbours.isTwoForOne(typed[i - 2], typed[i - 1], char)) value = min(value, above[i - 2] + KeyNeighbours.TWO_FOR_ONE)
             row[i] = value
             if (value < best) best = value
         }
@@ -1514,9 +1602,9 @@ class NextWords(private val settings: SettingsStore) {
     /** Whether anything was typed after [previous]. */
     fun knows(previous: String): Boolean = previous.lowercase() in pairs
 
-    /** The words typed after [previous], most often first. */
-    fun after(previous: String, limit: Int): List<String> =
-        pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
+    /** The words typed after [previous] at least [least] times, most often first. */
+    fun after(previous: String, limit: Int, least: Int = 1): List<String> =
+        pairs[previous.lowercase()]?.entries?.filter { it.value >= least }?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
 
     /**
      * The word [typed] was meant as after [previous]: one the user wrote there many times as
@@ -1631,33 +1719,37 @@ class NextWords(private val settings: SettingsStore) {
         settings.setLines(KEY, pairs.flatMap { (previous, after) -> after.map { (next, n) -> "$previous\t$next\t$n" } })
     }
 
-    private companion object {
-        const val KEY = "keyboard.next"
-        const val LIMIT = 5000
-        const val UNSAVED = 50
+    companion object {
+        /** Stands for the word before a sentence's first, which has none. */
+        const val START = "."
+
+        private const val KEY = "keyboard.next"
+        private const val LIMIT = 5000
+        private const val UNSAVED = 50
 
         // A word written after another, and one never written there: that counts as written
         // half a time, and once where it is a word that is written everywhere.
-        const val UNSEEN = 0.5f
-        const val UNSEEN_EVERYWHERE = 1f
+        private const val UNSEEN = 0.5f
+        private const val UNSEEN_EVERYWHERE = 1f
 
         // How many times as often (as a logarithm) the other word must have been written there
         // for a finger on the edge between the two keys: a right word made wrong is worse
         // than a slip that stays. Then what each step more lets the finger be nearer its own
         // key's middle, as in [KeyNeighbours], and the furthest: never where it is not known
         // where the finger was (0.45 for a neighbour).
-        const val SURE = 2f
-        const val PER_LIKELIER = 0.044f
-        const val MOST = 0.4f
+        private const val SURE = 2f
+        private const val PER_LIKELIER = 0.044f
+        private const val MOST = 0.4f
 
-        // How often a word was written after another to be offered there or to count as
-        // likelier, how far on the keys one that is offered may be (a key beside from its
-        // middle, not a letter more or less), and how much more usual each doubling makes a
-        // word there: as much as in the list, up to what sets a usual word apart from a rare one.
-        const val OFTEN = 3
-        const val BESIDE = 0.75f
-        const val PER_TIMES = 13f
-        const val RAISED_MOST = 40
+        /** How often a word was written after another to be offered there or to count as likelier. */
+        internal const val OFTEN = 3
+
+        // How far on the keys one that is offered may be (a key beside from its middle, not a
+        // letter more or less), and how much more usual each doubling makes a word there: as
+        // much as in the list, up to what sets a usual word apart from a rare one.
+        private const val BESIDE = 0.75f
+        private const val PER_TIMES = 13f
+        private const val RAISED_MOST = 40
     }
 }
 
@@ -1841,14 +1933,101 @@ object EverydayWords {
             "hackeln raunzen schifahren skifahren rodeln schifoan pfiat griaß servas bussal bissal daham heuriger Heuriger Heurigen"
         ).split(' ').distinct()
 
+    // More of what is said and not written in an encyclopedia, found by looking which of the 30,000 most
+    // usual words of films and forums were changed though they were typed right: "geschmeckt" was made
+    // "geschmückt", "geguckt" "geduckt", "konntest" "könntest", "deins" "eins".
+    private val germanSpoken = (
+        "geschmeckt leckere leckeren leckerer leckeres eklige ekligen nennst konntest wurdest musstest solltet durftest sagtest " +
+            "möchtet verkaufe verkaufst anfange anfängst fängst schalte schaltest tippst getippt verpasse wirfst trägst bluten drucke " +
+            "ausdrucken ausgedruckt kapiere kapierst kapiert kapieren labern labert gelabert geguckt angeguckt geduscht geklickt " +
+            "klicke geklingelt klingelt verlinken verlinkt fieser blöder blöden blödes doofen dämlich dämliche bescheuert bekloppt " +
+            "abartig wurscht schlapp mieser fleißig Mikros Promis Schiri Dinger Dingen Nickerchen Kissen rausgehen rausgeh " +
+            "rausgegangen rauskommen rauskommt rausgekommen rausholen rausfinden rausgefunden reinkommen reinkommt reingehen " +
+            "reinschauen runterkommen rumliegen rumlaufen hinfahren hinkommen hinbekommen hinkriegen vorbeischauen vorbeikommst " +
+            "nachschauen anschaue angeschaut anmachen aufregen aufgeregt aufpassen aufgepasst klarkommen klarkomme loslegen " +
+            "durchatmen wohlfühlen wohlfühle nachdenken nachdenke bedanke wundere wunderst beneide informiere zweifle sammle packst " +
+            "stirbst zahlst schwöre schwörst schwör gönnst traust erkläre erklärst erklär erfährst erfahre bestelle bestellst tausche " +
+            "rieche riechst schiebe platze vorstelle vorstellst verbringe verbringst erwartest gefrühstückt genieße wehtun gekriegt " +
+            "unsers andersrum irgendwem irgendwen meinetwegen vorhin schätze nachhause hinterm unterm"
+        ).split(' ')
+
+    private val germanRareSpoken = (
+        "hehe hihihi boah aua autsch pfui igitt häh hä jup jap soo sooo jawohl ähem hust huch pst psst oha sprech lern ess nehm " +
+            "nenn schaun sagste haste biste kannste willste siehste gehn sehn stehn müd nich vllt vll eigtl jmd iwie iwas vlt glg " +
+            "hdgdl gn8 omg deko Deko reha Reha Quali Kita Kitas Azubi Azubis Shirt Shirts Smoothies Trampolin Shisha Mobbing " +
+            "Shitstorm Fastfood Papierkram Bauchgefühl Hustensaft Sauerei Abzocke Knackpunkt Kracher Fehlanzeige Viecher Teenie " +
+            "Teenies shoppe shoppen geshoppt bemerke bemerkst entscheide entscheidest erwähne erwähnst heul heule heulst geheult " +
+            "kiffen gekifft furz furzen ausrasten ausgerastet rausschmeißen rausgeschmissen rauswerfen rausgeworfen reingefallen " +
+            "reinziehen reinlegen rumhängen rumgehangen runterfallen runtergefallen hochladen hochgeladen anfühlt angefühlt anlügen " +
+            "angelogen verarschen verarscht versaut versaue versauen anprobieren anprobiert aufwachen aufgewacht aufwache einschlafen " +
+            "eingeschlafen aufstehe aufgestanden abhauen abgehauen abhole mitkommst mitkomme vorbeibringen vorbeigebracht zurückrufen " +
+            "zurückrufe knackig ungut schwindelig langweile stinkt stinken gestunken nervig nervige nervt genervt cooles coole cooler " +
+            "coolen tolles toller tollen blocken geblockt stocken auftragen verschlafen verpennt pennen gepennt brummt glitzert " +
+            "wehgetan tschuldigung komischerweise überraschenderweise gottseidank samstagmorgen gestrige geile geilen geiler geiles " +
+            "geilste Glitzer Herzchen gabs weils siehts machts solls sprecht schwimm starrte verrecken äquivalent äquivalente merci " +
+            "neon Fliesen Bein Beine toppen rocken eklig draus nenne mögt esst fange tippe wirf trag trage blute fies fiese faden " +
+            "fade blöde doof doofe wirr mies miese Mikro Promi Karre Heft Decke packe pack zahle gönne gönn tanze tanzt atme atmen " +
+            "deins meins seins überm übern"
+        ).split(' ')
+
+    // Known, so that they stay as they were typed ("scheisse" is no "schieße"), and never offered, as what
+    // LatinIME marks as offensive. Not here: what is a key beside a usual word and mostly its slip
+    // (one letter from "Jacke"), which nobody wants to have sent.
+    private val germanRude = (
+        "scheiss scheisse beschissen beschissene beschissenen geschissen scheißegal scheissegal schiss schiß gekackt verkackt " +
+            "gepisst verpiss verpisst angepisst fickt gefickt verfickt verfickte verfickten gebumst fotze fotzen arschlöcher wichsen " +
+            "hurensohn hurensöhne pimmel muschi geilsten vollidioten bitch fuck fucking"
+        ).split(' ')
+
+    // LatinIME's German list has 63 words that begin with a small umlaut, where it has 886 with a
+    // capital one: "Übernahme", but not "übernehmen", nor "ändern", "öffnen", "älter". A word that is
+    // not there was made into one that is ("älter" into "Ämter").
+    private val germanUmlauts = (
+        "ändern ändere änderst ändert änderte geändert ähnlich ähnliche ähnlichen ähnlicher ähnliches älter ältere älteren " +
+            "älterer älteres älteste ältesten ältester ängstlich ängstliche ärgern ärgere ärgerst ärgert ärgerlich äußern äußert " +
+            "äußerst äußere äußeren öffnen öffne öffnest öffnet öffnete öffentlich öffentliche öffentlichen öffentlicher öfter öfters " +
+            "österreichisch österreichische österreichischen örtlich üben übe übst übt geübt übel üblich übliche üblichen " +
+            "üblicherweise übrig übrige übrigen überall überhaupt übermorgen übernächste übernächsten übernächstes überlegen überlege " +
+            "überlegst überlegt überraschen überrascht überraschend übernehmen übernehme übernimmst übernimmt übernommen übernachten " +
+            "übernachte übernachtest übernachtet übersetzen übersetze übersetzt übertreiben übertreibe übertreibst übertreibt " +
+            "übertrieben überprüfen überprüfe überprüfst überprüft überweisen überweise überweist überwiesen überzeugen überzeugt " +
+            "überzeugend überholen überholt überspringen überspringe übersprungen überreden überredet überfahren überleben überlebe " +
+            "überlebt überlassen überlasse übersehen übersehe übersieht übertragen überträgt überarbeiten überarbeite überarbeitet " +
+            "überfordert überflüssig übersichtlich überfüllt"
+        ).split(' ')
+
+    private val germanRareUmlauts = (
+        "änderten ähneln ähnelt ärgerte ärgerliche ärztlich ärztliche ärztlichen äußerte äußerer äußeres äußerlich äh ähm ätzend " +
+            "ätzende ästhetisch ächzen öffneten öffentliches ökologisch ökologische ökologischen ökonomisch ökonomische " +
+            "österreichischer österreichisches öde ölig ölen örtliche örtlichen östlich östliche östlichen übte übten übend üble " +
+            "üblen übler übles üblicher übliches übriges übrigbleiben üppig üppige übernächster übereinander überaus überdies " +
+            "übermäßig überglücklich überfällig überwiegend überraschende überregional übermüdet übergewichtig überqualifiziert " +
+            "übertriebene überheblich überlegte überlegten überrasche überraschst überraschte übernahm übernachteten übersetzte " +
+            "überprüfte überwies überzeuge überzeugte überziehen überzieht überzogen überhole überholst überholte überqueren " +
+            "überquere überquert überrede überredest überfährt überlebst überlebte überlässt überlastet überwachen überwacht " +
+            "überträgst übertragbar überblicken überbrücken überdenken überdenke überdacht übereinstimmen überfallen überfällt " +
+            "überfliegen überfliege überflogen überfluten überflutet überfordern übergeben übergebe übergibt übergab übergehen " +
+            "übergangen überhören überhört überkommen überreichen überreicht überreichte überschätzen überschätzt überschneiden " +
+            "überschneidet überschreiben überschrieben überschreiten überschreitet überschritten überschwemmt überspielen überspielt " +
+            "überstanden überstehen übersteht übersteigen übersteigt überstürzen übertönt übertreffen übertrifft übertroffen " +
+            "überwältigt überwältigend überwiegen überwiegt überwinden überwunden überladen überbacken überbackene überbewertet " +
+            "übergeschnappt übergriffig überkochen überlaufen überläuft überliefert übermitteln übermittelt überrannt überrumpelt " +
+            "überschaubar überschüssig übersät übersiedeln übersiedelt überspannt überstimmt übertrumpfen überwintern überwintert " +
+            "übereilt überdimensional übertragbare überpünktlich überempfindlich"
+        ).split(' ')
+
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
-            "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
+            "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid"
         ).split(' ')
+
+    // Known, but no more usual than that: in a German sentence it is an "über" without its dots.
+    private val englishNow = listOf("uber")
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
         if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
-            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY } + germanNow.map { it to NOW }
-        else (english + englishTalk).map { it to FREQUENCY }
+            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk + germanSpoken + germanUmlauts).map { it to FREQUENCY } +
+            (germanNow + germanRareSpoken + germanRareUmlauts).map { it to NOW } + germanRude.map { it to 0 }
+        else (english + englishTalk).map { it to FREQUENCY } + englishNow.map { it to NOW }
 }

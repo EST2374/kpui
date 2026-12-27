@@ -3051,13 +3051,49 @@ among what replaces Samsung's apps; this builds it.
 - **"ss" for "ß"** (2026-12-26, sprint 8). The "ß" is a long press on the s, so who is in a hurry types "ss" for it, as the
   Swiss always do. To the corrections that was a letter too many and a wrong one, as far as any slip: of 45 everyday words
   typed so 17 came out with their "ß", 27 stayed as they were ("fuss", "süss", "heissen", "ausserdem", "strassenbahn") and
-  "weisst" became "weist". Now two s for the one "ß" cost what dots left out cost (`KeyNeighbours.SHARP_S`, in
-  `Slips.put`), so the word with the "ß" is the nearest by far. A word the list knows as the Swiss write it gives way to
+  "weisst" became "weist". Now two s for the one "ß" cost what dots left out cost (`KeyNeighbours.TWO_FOR_ONE`,
+  in `Slips.put`), so the word with the "ß" is the nearest by far. A word the list knows as the Swiss write it gives way to
   the one with the "ß" where that is far more usual (`WordList.withSharpS`: "gross", "Strasse", "Spass", "weiss", "ausser",
   thirty in the list), and stays where it is a word of its own ("Masse" and "Maße", "floss" and "Floß", "Busse"). Of the
   45, 44 come out with their "ß" now, all but the rare "Stoß". Taken back once, a word stays as it was typed, so who
   writes as the Swiss do says so once a word; a setting for that is not built. Messages typed by the simulation come out
   as before, but for "weißt" (`SharpSTest`).
+- **"ue" for "ü"** (2026-12-27). Who comes from a keyboard without umlauts writes "gruesse" and "fuer", and nearly nothing of
+  it was understood: of the 2,098 usual words of the list that have an umlaut one came out right typed so, and 286 became
+  another word ("schoen" was made "schien", "muessen" "liessen"). Two letters for one now cost what dots left out cost, as
+  "ss" for "ß" does (`KeyNeighbours.isTwoForOne`), and a word may be shorter by as many letters as there are such pairs
+  (`KeyNeighbours.shortest`): all but four of them come out right, and all but two of those typed with "ss" for an "ß" too
+  ("groesste"); the strip offers "Grüße" at "gruess". A word that is spelled so ("neue", "aktuell", "Feuer") is in the list and stays; one that the
+  list lacks is hardly hit by mistake, since the one with the umlaut must exist. A name typed with its capital stays as well
+  ("Krueger"); typed small it is the far more usual word (`WordList.withUmlaut`: "koenig", "mueller", and without its dots
+  "gluck", which was "Gluck", the composer). Looking for this it showed that a word that *begins* with an umlaut was never
+  found without its dots: "uber", "offnung" and "ubrigens" stayed, because the search began with the letter typed and those beside
+  it alone. Simulated German, English and mixed messages come out letter for letter as before (`UmlautTest`).
+- **Words that begin with an umlaut** (2026-12-27). LatinIME's German list has 886 words that begin with a capital umlaut
+  and 63 with a small one: "Übernahme", but not "übernehmen", nor "ändern", "öffnen", "älter", "öffentlich". What it lacks
+  was made into what it has, though it was typed right: of 303 such words of every day 20 were changed ("älter" into
+  "Ämter", "üben" into "übel", "übernommen" into "überkommen"), and none was offered or could be put right. They are written by
+  hand now, the usual ones as `EverydayWords.germanUmlauts`, the others behind them; typed right all 303 stay, and typed
+  without dots or with "ue" all but four and all come out. "ängstlich" had become "ängstmich": a word and the syllable that
+  makes another of it ("-lich", "-heit", "-keit") read as two words put together with a slip in the second, and so did any the
+  list lacks ("vergesslich" "vergessmich", "wachheit" "Wachzeit"). Such a one stays now (`WordList.isDerived`).
+- **Words that are said** (2026-12-27). To see what else is changed though it is typed right, the 30,000 most usual German
+  words of films, forums and news (the Python package `wordfreq`, for measuring only) were typed with every key hit in its
+  middle: 681 came out as another, half of them the Swiss "ss", which is meant, and the rest names, English, and words an
+  encyclopedia has no use for: "geschmeckt" was made "geschmückt", "geguckt" "geduckt", "konntest" "könntest", "leckeren"
+  "lockeren", "deins" "eins", "tippe" "Rippe". 387 of those are written by hand now (`EverydayWords.germanSpoken` and the rarer
+  ones behind it); 581 are left. 35 coarse ones are known and never offered, as those LatinIME marks: "scheisse" had become
+  "schieße". One that is a key beside a usual word is left out on purpose: as a slip of "Jacke" it would be sent. Short words
+  that are mostly slips of usual ones ("hatt" of "hat") are not in it either. Simulated messages come out letter for
+  letter as before (`WordListTest`).
+- **What sentences begin with** (2026-12-27). A sentence's first word has none before it, so the pairs of words said nothing
+  about it. They now know a beginning too (`NextWords.START`): in a field that writes sentences, which it says by asking for
+  their capitals, the first word of a message, of a line and after a sentence's end counts as written after it. A slip there
+  is told like any other ("wir" for "wie" with the finger on the edge between the two keys), and what the user began with
+  three times or more stands in the strip before the first letter; less often may be chance, and an empty field is what
+  everyone who looks on sees. Not in a search, a name or a field that asks not to learn, and forgotten with the rest. What
+  it does for slips is small: with thumbs that scatter 12 logical pixels 148 of 1,920 first words came out wrong where there
+  were 177, with 9 pixels 49 for 59, and no run had more wrong words than before (`FirstWordsTest`).
 
 ### W11 · Log viewer and database client
 
