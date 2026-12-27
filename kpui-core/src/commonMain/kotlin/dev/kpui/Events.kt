@@ -55,7 +55,10 @@ class MouseEvent(
     val button: MouseButton = MouseButton.Left,
     val modifiers: Modifiers = Modifiers.None,
     val clickCount: Int = 1,
-    /** `true` for move events while the left button is held, i.e. during a drag. */
+    /**
+     * `true` for a move while the left button is held or a finger is down, and for the release of
+     * a press that moved too far to be a tap, whether or not anything took it as a drag.
+     */
     val isDragging: Boolean = false,
     /**
      * What moved the pointer: a text field places its caret on a finger's tap and selects on a

@@ -982,7 +982,8 @@ open class Div : Element(), Styled, ParentElement {
      * counts as one of them: a dial in a list turns, a list in a panel that can be dragged
      * scrolls as long as it can. With an [axis] the other direction is left to them, so a row
      * pushed aside with [DragAxis.Horizontal] still scrolls its list up and down. A press that
-     * an element inside takes with its own [onMouseDown] is that element's, as a slider's is.
+     * an element inside takes with its own [onMouseDown] is that element's, as a slider's is
+     * with the mouse.
      * [DragEvent.propagate] on the start leaves the drag to the elements around.
      */
     fun onDrag(axis: DragAxis = DragAxis.Both, handler: (DragEvent) -> Unit): Div = apply { dragHandler = handler; dragAxis = axis }

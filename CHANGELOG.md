@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a finger that scrolls a page and happens to start on a `slider` leaves its
+  value as it is. The slider took the value under the finger as soon as it came down. It now
+  waits until the finger moves to the side or lifts without having moved; the mouse still picks
+  where it is pressed.
+  The new `onChangeEnd` of a slider is called once the pointer lets go or a key was pressed. An
+  element around the slider no longer hears `onMouseUp` after a finger's drag; use this instead.
+- `kpui-components`: the hand of `timePicker`'s dial follows a finger on a page that scrolls. A
+  drag that began up or down changed the time once and then scrolled the page instead.
+- `kpui-core`: `MouseEvent.isDragging` is `true` as well for the release of a press that moved too
+  far to be a tap, so an `onMouseUp` can tell the two apart without keeping where it began.
 - `kpui-core` on the desktop: `ApplicationScope.keepRunning()` keeps a program running without a
   window, until the subscription it returns is cancelled. A messenger can tell of new messages with
   its window closed, and open one again.

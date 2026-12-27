@@ -71,6 +71,23 @@ class DragTest {
     }
 
     @Test
+    fun aReleaseSaysWhetherThePressWasATap() {
+        val dragged = ArrayList<Boolean>()
+        val window = window { div { size(200.px); onDrag(DragAxis.Horizontal) { }; onMouseUp { dragged += it.isDragging } } }
+        window.touchDown(0, 20f, 20f, 0)
+        window.touchMove(0, 23f, 22f, 20)
+        window.touchUp(0, 23f, 22f, 40)
+        // Down, where nothing scrolls and nobody drags.
+        window.swipe(20f, 20f, 0f, 60f)
+        window.swipe(20f, 20f, 60f, 0f)
+        window.click(20f, 20f)
+        window.mouseDown(20f, 20f)
+        window.mouseMove(20f, 80f)
+        window.mouseUp(20f, 80f)
+        assertEquals(listOf(false, true, true, false, true), dragged)
+    }
+
+    @Test
     fun aFingerLiftsWithItsSpeed() {
         val window = window { div { size(200.px); drags("box") } }
         window.touchDown(0, 20f, 100f, 0)
