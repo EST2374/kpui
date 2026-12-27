@@ -285,7 +285,7 @@ class ClockView(
                 }
             }
             daysRow(alarm)
-            textField(alarm.label, placeholder = "Label", style = { id("edit-label") }) { text ->
+            textField(alarm.label, placeholder = "Label", style = { id("edit-label"); includeComposition() }) { text ->
                 model.changeDraft { it.copy(label = text.replace('\n', ' ').replace('\t', ' ')) }
             }
             settingRow("edit-sound", "Sound", model.soundName(alarm.sound)) { model.pickSound() }
@@ -411,7 +411,7 @@ class ClockView(
                 onClick { model.nav.pop() }
                 icon(AppIcons.Back) { size(22.px); stroke(2f) }
             }
-            textField(model.cityQuery, placeholder = "Search a city", style = { id("city-search"); flex1(); autoFocus() }) { model.cityQuery = it }
+            textField(model.cityQuery, placeholder = "Search a city", style = { id("city-search"); includeComposition(); flex1(); autoFocus() }) { model.cityQuery = it }
         }
         val found = model.foundCities
         list(count = found.size, key = { found[it] }, estimatedHeight = 56.px, block = { id("city-list"); flex1() }) { index ->

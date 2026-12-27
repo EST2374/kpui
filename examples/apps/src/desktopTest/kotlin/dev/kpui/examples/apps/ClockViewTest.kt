@@ -167,6 +167,22 @@ class ClockViewTest {
     }
 
     @Test
+    fun theCitySearchFollowsAWordAPhonesKeyboardStillComposes() {
+        val window = window()
+        window.click("tab-world")
+        window.advance(0)
+        window.click("city-new")
+        window.slide()
+        window.click("city-search")
+        // A phone's keyboard composes a word until a space or its tick ends it, and none has.
+        assertTrue(window.window.setComposition("Tokyo"))
+        window.advance(0)
+        window.click("add-Asia/Tokyo")
+        window.slide()
+        assertEquals(listOf("Asia/Tokyo"), model.cities)
+    }
+
+    @Test
     fun theWorldClockAddsACityFromTheSearch() {
         val window = window()
         window.click("tab-world")

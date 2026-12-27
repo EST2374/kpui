@@ -555,7 +555,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 text("An album is a list of photos. They stay in their folders, and one can be in several albums.") { size(13.px); color(theme.palette.textMuted) }
             }
             textField(albumName, placeholder = "Name", style = {
-                id("album-name"); w(100.percent); autoFocus(); selectAllOnFocus()
+                id("album-name"); includeComposition(); w(100.percent); autoFocus(); selectAllOnFocus()
                 onSubmit { done() }
             }) { albumName = it }
             if (problem != null) text(problem) { size(13.px); color(theme.palette.danger) }
@@ -2017,7 +2017,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val chosen = editor.selectedLabel
         div {
             row(); itemsCenter(); gap(8.px)
-            textArea(chosen?.text ?: "", placeholder = if (editor.item.video) "Write on the video" else "Write on the photo", minLines = 1, style = { id("label-text"); flex1(); minW(0.px); maxH(56.px); bg(Chip); borderColor(Color.Transparent); textColor(White); placeholderColor(White.withAlpha(0.6f)) }) { editor.write(it) }
+            textArea(chosen?.text ?: "", placeholder = if (editor.item.video) "Write on the video" else "Write on the photo", minLines = 1, style = { id("label-text"); includeComposition(); flex1(); minW(0.px); maxH(56.px); bg(Chip); borderColor(Color.Transparent); textColor(White); placeholderColor(White.withAlpha(0.6f)) }) { editor.write(it) }
             val filled = chosen?.filled ?: editor.labelFilled
             smallSwitch("label-field", GalleryIcons.Field, "On a coloured field", filled) { editor.labelField(!filled) }
             if (chosen != null) smallSwitch("label-remove", GalleryIcons.Trash, "Remove", false) { editor.removeLabel() }
