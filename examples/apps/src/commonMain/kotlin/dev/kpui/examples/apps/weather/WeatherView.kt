@@ -29,7 +29,8 @@ private const val LOCATION_NOT_FOUND =
 /** How much room the day's scene keeps below the weather's type, for its house, train or park. */
 private const val SCENE_STAGE = 228
 
-// The card of the next hours, which lies over the scene's lower part.
+// The card of the next hours, which lies over the scene's lower part: how high it is at
+// least. Larger text makes it higher.
 private const val HOURS_AREA = 180
 
 // From the card of the hours to the card under it, as between the cards further down.
@@ -165,6 +166,13 @@ class WeatherView(
     // The minute the day's scene shows, moved on by a ticker while the view is shown.
     private var minute by state(0L)
 
+    // How high the card of the hours came out, which the scene behind it has to know.
+    private var hoursHeight by state(HOURS_AREA.toFloat())
+
+    // How much larger than designed the phone's user wants text: columns that hold a word or a
+    // number are as much wider, or "Today" breaks after its fourth letter and the hours run into each other.
+    private val larger: Float get() = (SystemAppearance.fontScale.scale(100f) / 100f).coerceAtLeast(1f)
+
     init {
         if (animate) {
             launch {
@@ -287,7 +295,10 @@ class WeatherView(
             id("now"); col(); px(24.px); pt(4.px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
             // idea, in the manner of Samsung's weather); it reaches down behind the hours.
-            child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = (HOURS_AREA + CARD_GAP).toFloat()) }) { it.at = at }
+            child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = hoursHeight + CARD_GAP) }) {
+                it.at = at
+                it.under = hoursHeight + CARD_GAP
+            }
             textColor(Color.White)
             onMouseDown {
                 downX = it.position.x
@@ -338,10 +349,7 @@ class WeatherView(
             }
             // The stage of the scene, then the hours over its lower part.
             div { h(SCENE_STAGE.px); flexNone() }
-            div {
-                col(); h(HOURS_AREA.px); flexNone(); mx(-12.px)
-                hours(forecast)
-            }
+            hours(forecast)
         }
     }
 
@@ -368,19 +376,23 @@ class WeatherView(
      */
     private fun Div.hours(forecast: Forecast) {
         val next = forecast.nextHours()
+        val column = HOUR_W * larger
         div {
-            id("hours"); col(); flex1(); minH(0.px); py(12.px); glass()
+            // As high as its lines need: a phone set to larger text makes them higher, and so
+            // does a title of two lines. The scene behind it is told, and keeps its ground above the card.
+            id("hours"); col(); minH(HOURS_AREA.px); flexNone(); mx(-12.px); py(12.px); glass()
+            onSizeChange { hoursHeight = it.height }
             // Its title, where the cards under it have theirs.
             text(summary(forecast)) { size(13.px); color(theme.palette.textMuted); px(16.px); pb(8.px) }
             div {
-                row(); overflowXScroll(); px(4.px); flex1()
+                row(); overflowXScroll(); px(4.px); flexNone()
                 div {
                     col(); flexNone()
                     div {
                         row(); flexNone()
                         next.forEachIndexed { index, hour ->
                             div {
-                                col(); itemsCenter(); gap(6.px); w(HOUR_W.px); flexNone()
+                                col(); itemsCenter(); gap(6.px); w(column.px); flexNone()
                                 val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0') + ":00"
                                 text(label) { size(13.px); color(Color.White.withAlpha(if (index == 0) 1f else 0.8f)) }
                                 weatherIcon(hour.kind, hour.day, 26.px, Color.White, 1.5f)
@@ -390,12 +402,12 @@ class WeatherView(
                     }
                     // The temperatures as a soft curve, each hour a dot under its own column.
                     val temps = FloatArray(next.size) { next[it].temperature.toFloat() }
-                    canvas({ w((HOUR_W * next.size).px); h(34.px); flexNone() }) { sparkline(temps) }
+                    canvas({ w((column * next.size).px); h(34.px); flexNone() }) { sparkline(temps, column) }
                     div {
                         row(); flexNone()
                         for (hour in next) {
                             div {
-                                row(); center(); gap(2.px); w(HOUR_W.px); flexNone()
+                                row(); center(); gap(2.px); w(column.px); flexNone()
                                 icon(WeatherIcons.Droplet) { size(11.px); stroke(1.8f); color(Color.White.withAlpha(0.75f)) }
                                 text("${hour.rain ?: 0}%") { size(12.px); color(Color.White.withAlpha(0.75f)) }
                             }
@@ -456,15 +468,19 @@ class WeatherView(
         val highest = days.maxOf { it.high }
         val span = (highest - lowest).coerceAtLeast(1.0)
         val today = forecast.today
+        // Wider columns for larger text, as far as a phone's width has room for them beside the
+        // bar: the day's name and the chance of rain the most, which are the longest.
+        val named = larger.coerceAtMost(1.7f)
+        val wider = larger.coerceAtMost(1.4f)
         card("days", "${days.size} days") {
             for (day in days) {
                 div {
                     row(); itemsCenter(); gap(10.px); h(44.px); px(16.px)
-                    text(if (day == today) "Today" else forecast.weekday(day)) { w(52.px); flexNone() }
+                    text(if (day == today) "Today" else forecast.weekday(day)) { w((52 * named).px); flexNone() }
                     val rain = day.rain
-                    text(if (rain != null && rain >= 20) "$rain%" else "") { w(34.px); flexNone(); size(12.px); color(rainColor) }
+                    text(if (rain != null && rain >= 20) "$rain%" else "") { w((34 * named).px); flexNone(); size(12.px); color(rainColor) }
                     weatherIcon(day.kind, true, 24.px, palette.textMuted)
-                    text(units.degrees(day.low)) { w(38.px); flexNone(); textEnd(); color(palette.textMuted) }
+                    text(units.degrees(day.low)) { w((38 * wider).px); flexNone(); textEnd(); color(palette.textMuted) }
                     // The day's span on the scale of all ten days, as a bar in a track.
                     div {
                         row(); flex1(); h(6.px); roundedFull(); bg(palette.textMuted.withAlpha(0.15f)); overflowHidden()
@@ -475,7 +491,7 @@ class WeatherView(
                         }
                         div { flexWeight(((highest - day.high) / span).toFloat()) }
                     }
-                    text(units.degrees(day.high)) { w(38.px); flexNone() }
+                    text(units.degrees(day.high)) { w((38 * wider).px); flexNone() }
                 }
             }
         }
@@ -708,17 +724,17 @@ class WeatherView(
 }
 
 /**
- * A soft line through [values], one at the middle of each [HOUR_W] column, with a dot on each:
- * the temperatures of the hours, highest at the top.
+ * A soft line through [values], one at the middle of each column, [column] wide, with a dot on
+ * each: the temperatures of the hours, highest at the top.
  */
-private fun PaintScope.sparkline(values: FloatArray) {
+private fun PaintScope.sparkline(values: FloatArray, column: Float) {
     if (values.isEmpty()) return
     val lo = values.min()
     val hi = values.max()
     val span = (hi - lo).coerceAtLeast(1f)
     val top = 6f
     val bottom = height - 6f
-    fun x(i: Int) = HOUR_W * (i + 0.5f)
+    fun x(i: Int) = column * (i + 0.5f)
     fun y(i: Int) = bottom - (values[i] - lo) / span * (bottom - top)
     val line = Path().moveTo(x(0), y(0))
     // A curve through every point (Catmull-Rom as cubic Béziers), so it bends without corners.

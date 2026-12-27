@@ -2123,3 +2123,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
     `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer
     itself, or a style that says it is not used here.
+261. **A box with a height in pixels cuts its text when the phone's text is larger (weather).**
+    The hours had a card of 144 pixels, right for four lines of text at the normal size. With
+    Android's font size above "Default" the lines grow and the box does not, so the last one, the
+    chance of rain, was cut at the card's edge; nothing in a test or a picture shows it, since
+    both run at the normal size. Workaround: `minH` in place of `h`, and for the columns' width,
+    which has no text to grow with, the view reads `SystemAppearance.fontScale` itself.
+    *Would help:* a length that follows the text's scale (`48.sp` beside `48.px`), and one
+    picture of each app with large text among the screenshots, so that somebody looks at it.

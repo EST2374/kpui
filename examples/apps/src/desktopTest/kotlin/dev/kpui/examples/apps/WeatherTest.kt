@@ -479,6 +479,50 @@ class WeatherTest {
     }
 
     @Test
+    fun theHoursKeepTheirChanceOfRainWhenTheTextIsLarger() {
+        // On a phone set to larger text the card of the hours, of a fixed height, cut its last
+        // line off: the chance of rain. Tall enough for the cards under it to be seen too.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        // From the hours' last line to the title of the card under them: the room under the
+        // line, the space between the cards, and the next card's own.
+        fun check(what: String): Float {
+            window.advance(0)
+            window.renderFrame()
+            val chances = window.find { it.text?.endsWith("%") == true && it.text!!.length <= 4 }.take(6)
+            val next = window.find { it.text == "10 days" }.single()
+            assertEquals(6, chances.size, what)
+            for (chance in chances) {
+                assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
+                assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
+            }
+            return next.bounds.top
+        }
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            val designed = check("as designed")
+            for (larger in listOf(1.15f, 1.3f, 1.5f, 2f)) {
+                SystemAppearance.fontScale = FontScale { it * larger }
+                window.window.refresh()
+                assertTrue(check("text $larger times as large") > designed, "the page makes room")
+                // The hours stay apart, and "Today" on one line as the days after it.
+                val now = window.find { it.text == "Now" }.single().bounds
+                val next = window.find { it.text == "14:00" }.first().bounds
+                assertTrue(now.right < next.left, "text $larger times as large: Now ends at ${now.right}, 14:00 begins at ${next.left}")
+                assertEquals(window.find { it.text == "Mon" }.first().bounds.height, window.find { it.text == "Today" }.single().bounds.height)
+                assertTrue(window.shows("72%"), "a day's chance of rain on one line")
+            }
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.window.refresh()
+            assertEquals(designed, check("as designed again"))
+        } finally {
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.dispose()
+        }
+    }
+
+    @Test
     fun theCardsOfThePageAreOneSet() {
         // Tall enough for the whole page: the hours over the scene, the days and the details
         // under it.
