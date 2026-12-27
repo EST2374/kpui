@@ -372,7 +372,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         code.readOnly = isNoText
         if (pages != null) pdfView.show(pages, name)
         if (shown != null) pictureView.show(shown, name)
-        code.tokenizer = Tokenizer.forFile(name)
+        code.tokenizer = Tokenizer.forFile(name, rope.line(0))
         code.filePath = from ?: name
         code.rope = rope
         code.documentKey = ++opened
@@ -688,7 +688,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         filePath = to
         code.filePath = to
         code.accessibilityName = name
-        code.tokenizer = Tokenizer.forFile(name)
+        code.tokenizer = Tokenizer.forFile(name, code.document.rope.line(0))
         showPage(name, to, code.document.rope)
         connect(to)
         readStyle()

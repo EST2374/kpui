@@ -3555,6 +3555,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     undo and the rest go across the files; each change goes to the file's own editor, which saves
     it, and what changes there comes back. The files' names cannot be changed; a click on one, or
     Ctrl+B in a place, opens the file. Phones have no Find in Files yet.
+  - [x] 44 more languages: Lua, Ruby, PHP, Swift, Dart, Zig, Scala, Groovy, Haskell, OCaml, F#, Elixir, Erlang, R, Julia,
+    Perl, Terraform, Nix, CMake, Protocol Buffers, GraphQL, PowerShell, shaders and others, with their colours, comments,
+    folding, indentation, outline and Go to Symbol. Most are data, a `LanguageDescription` in `Languages`, which one tokenizer
+    (`DescribedTokenizer`) and one outline (`DescribedOutline`) read; PHP in its pages, Makefiles, patches and LaTeX have
+    a tokenizer each. They are coloured between a Markdown text's fences too, where Rust and Go were left out before, and a
+    script without an ending is known by its first line (`#!/usr/bin/env ruby`). Ruby, PHP and Perl were compared with
+    their own parsers. Not done: their language servers by themselves (`--lsp=` takes one), running their files, descriptions
+    in files of the user's. Pictures `language-*`.
   - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
     folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
     one that starts there. Deleting such a folder asks first where something in it is in no commit.

@@ -19,10 +19,7 @@ object AsciiDocTokenizer : Tokenizer {
     // Behind `[source,…]`: this and the language's number.
     private const val NAMED = 1
 
-    // The bits: 25 of the inner state with its sign, 5 of the language, 2 of the delimiter's place in [FENCES].
-    private const val INNER_BITS = 25
-    private const val INNER = (1 shl INNER_BITS) - 1
-    private const val LANGUAGE = 31
+    // The bits above those of [FencedCode]: the delimiter's place in [FENCES].
     private const val FENCE_SHIFT = 30
     private const val FENCES = "-.`+"
 
@@ -36,22 +33,15 @@ object AsciiDocTokenizer : Tokenizer {
             out.add(0, n, TokenKind.Comment)
             return if (isFence(line, '/')) 0 else state
         }
-        if (isInBlock(state)) {
+        if (FencedCode.isIn(state)) {
             if (isFence(line, FENCES[state ushr FENCE_SHIFT])) {
                 out.add(0, n, TokenKind.Punctuation)
                 return 0
             }
-            val inner = languageOf(state).tokenize(line, innerOf(state), out)
-            return state and INNER.inv() or (inner and INNER)
+            return FencedCode.with(state, FencedCode.languageOf(state).tokenize(line, FencedCode.innerOf(state), out))
         }
         return text(line, if (state == 0) 1 else state - NAMED, out)
     }
-
-    private fun isInBlock(state: Int) = (state ushr INNER_BITS) and LANGUAGE != 0
-
-    private fun languageOf(state: Int): Tokenizer = MarkdownTokenizer.numbered((state ushr INNER_BITS) and LANGUAGE)
-
-    private fun innerOf(state: Int): Int = (state shl (32 - INNER_BITS)) shr (32 - INNER_BITS)
 
     // Whether the line is nothing but four of [c] or more, or three backticks and a language.
     private fun isFence(line: CharSequence, c: Char): Boolean {
@@ -81,7 +71,7 @@ object AsciiDocTokenizer : Tokenizer {
             while (end < n && line[end] == c) end++
             out.add(0, end, TokenKind.Punctuation)
             out.add(end, n, TokenKind.Annotation)
-            return ((if (c == '`' && own == 1) language else own) shl INNER_BITS) or (fence shl FENCE_SHIFT)
+            return FencedCode.begin(if (c == '`' && own == 1) language else own) or (fence shl FENCE_SHIFT)
         }
         if (c in "=*_-|" && isRule(line)) {
             out.add(0, n, TokenKind.Punctuation)
@@ -188,9 +178,9 @@ object AsciiDocTokenizer : Tokenizer {
         }
     }
 
-    override fun languageAt(state: Int): Tokenizer = if (isInBlock(state)) languageOf(state).languageAt(innerOf(state)) else this
+    override fun languageAt(state: Int): Tokenizer = if (FencedCode.isIn(state)) FencedCode.languageOf(state).languageAt(FencedCode.innerOf(state)) else this
 
-    override fun isInside(state: Int): Boolean = state == IN_COMMENT || isInBlock(state)
+    override fun isInside(state: Int): Boolean = state == IN_COMMENT || FencedCode.isIn(state)
 
     override val lineComment: String get() = "//"
 

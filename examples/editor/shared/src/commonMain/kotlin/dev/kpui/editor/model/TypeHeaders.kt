@@ -1,5 +1,8 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.language.DescribedTokenizer
+import dev.kpui.editor.model.language.PhpTokenizer
+
 /**
  * A type and what its header says it extends or implements, [supers], as plain names. [offset] is
  * where the type is declared; in Rust there is one more for each `impl Brew for Cup`, with where
@@ -18,7 +21,7 @@ class TypeHeader(val name: String, val offset: Int, val supers: List<Super>, val
  */
 object TypeHeaders {
     /** Whether the types in files that [tokenizer] reads say what they extend. */
-    fun reads(tokenizer: Tokenizer): Boolean = Outline.reads(tokenizer) && tokenizer !== GoTokenizer
+    fun reads(tokenizer: Tokenizer): Boolean = Outline.reads(tokenizer) && tokenizer !== GoTokenizer && tokenizer !is DescribedTokenizer && tokenizer !== PhpTokenizer
 
     /** Whether a type in one of the languages can extend one in the other. */
     fun mix(one: Tokenizer, other: Tokenizer): Boolean = family(one) == family(other)

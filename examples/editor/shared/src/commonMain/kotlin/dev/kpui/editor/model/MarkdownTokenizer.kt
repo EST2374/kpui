@@ -1,5 +1,8 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.language.Languages
+import dev.kpui.editor.model.language.PhpTokenizer
+
 /**
  * Splits a line of Markdown into [Tokens]: headings, code, links, quotes and lists. The code
  * between two fences is read by the tokenizer of the language the first one names.
@@ -25,27 +28,17 @@ object MarkdownTokenizer : Tokenizer {
 
     private const val IN_COMMENT = 1
 
-    // The bits: 25 of the inner state with its sign, 5 of the language, the fence's character, and whether it has more than three.
-    private const val INNER_BITS = 25
-    private const val INNER = (1 shl INNER_BITS) - 1
-    private const val LANGUAGE = 31
+    // The bits above those of [FencedCode]: the fence's character, and whether it has more than three.
     private const val TILDES = 1 shl 30
     private const val LONG = 1 shl 31
-
-    // The numbers of the languages; 0 is none. An order that changes changes nothing: states are not kept in files.
-    private val languages: List<Tokenizer> by lazy {
-        listOf(
-            PlainTokenizer, KotlinTokenizer, JavaTokenizer, CSharpTokenizer, CTokenizer, ScriptTokenizer.JavaScript, ScriptTokenizer.TypeScript,
-            ScriptTokenizer.TypeScriptTags, PythonTokenizer, ShellTokenizer.Posix, ShellTokenizer.Fish, SqlTokenizer, JsonTokenizer, YamlTokenizer,
-            ConfigTokenizer.Toml, ConfigTokenizer.Properties, ConfigTokenizer.Ini, ConfigTokenizer.Lines, DockerTokenizer, MarkupTokenizer.Xml,
-            MarkupTokenizer.Html, StyleTokenizer.Css, StyleTokenizer.Scss,
-        )
-    }
 
     // What a fence may call a language other than by the end of its files' names.
     private val NAMES = mapOf(
         "kotlin" to "kt", "csharp" to "cs", "c#" to "cs", "c++" to "cpp", "javascript" to "js", "typescript" to "ts", "python" to "py", "rust" to "rs", "golang" to "go",
         "python3" to "py", "shell" to "sh", "console" to "sh", "zsh" to "sh", "markup" to "html", "dotenv" to "env",
+        "ruby" to "rb", "terraform" to "tf", "powershell" to "ps1", "pwsh" to "ps1", "perl" to "pl", "haskell" to "hs", "ocaml" to "ml", "fsharp" to "fs", "f#" to "fs", "elixir" to "ex", "erlang" to "erl",
+        "julia" to "jl", "clojure" to "clj", "protobuf" to "proto", "solidity" to "sol", "pascal" to "pas", "fortran" to "f90", "crystal" to "cr", "batch" to "bat", "vbnet" to "vb",
+        "gdscript" to "gd", "assembly" to "asm", "scheme" to "scm",
     )
 
     override fun tokenize(line: CharSequence, state: Int, out: Tokens): Int {
@@ -63,23 +56,14 @@ object MarkdownTokenizer : Tokenizer {
             out.add(from, from + length, TokenKind.Punctuation)
             return 0
         }
-        val inner = languageOf(state).tokenize(line, innerOf(state), out)
-        return state and INNER.inv() or (inner and INNER)
+        return FencedCode.with(state, FencedCode.languageOf(state).tokenize(line, FencedCode.innerOf(state), out))
     }
 
     /** The language that a fence names by [name], as `kotlin` or `kt`; [PlainTokenizer] for one that is not known. */
     fun languageNamed(name: String): Tokenizer = called(name)
 
-    /** The number, from 1 on, that a state keeps for the language called [name]; 1 for one that is not known. */
-    internal fun numberOf(name: String): Int = languages.indexOf(called(name)).coerceAtLeast(0) + 1
-
-    /** The language that [numberOf] gave [number]. */
-    internal fun numbered(number: Int): Tokenizer = languages[number - 1]
-
-    private fun languageOf(state: Int): Tokenizer = languages[((state ushr INNER_BITS) and LANGUAGE) - 1]
-
-    // The inner state with its sign: some languages count below zero.
-    private fun innerOf(state: Int): Int = (state shl (32 - INNER_BITS)) shr (32 - INNER_BITS)
+    /** The number of the language called [name] in [FencedCode]; 1 for one that is not known. */
+    internal fun numberOf(name: String): Int = FencedCode.numberOf(called(name))
 
     private fun run(line: CharSequence, from: Int, c: Char): Int {
         var i = from
@@ -106,8 +90,7 @@ object MarkdownTokenizer : Tokenizer {
         if ((c == '`' || c == '~') && length >= 3 && !(c == '`' && line.indexOf('`', i + length) >= 0)) {
             out.add(i, i + length, TokenKind.Punctuation)
             out.add(i + length, n, TokenKind.Annotation)
-            val number = languages.indexOf(called(line.subSequence(i + length, n).toString())) + 1
-            return (number shl INNER_BITS) or (if (c == '~') TILDES else 0) or (if (length > 3) LONG else 0)
+            return FencedCode.begin(numberOf(line.subSequence(i + length, n).toString())) or (if (c == '~') TILDES else 0) or (if (length > 3) LONG else 0)
         }
         if (c == '#' && length <= 6 && (i + length == n || Scan.isBlank(line[i + length]))) {
             out.add(i, n, TokenKind.Keyword)
@@ -124,7 +107,9 @@ object MarkdownTokenizer : Tokenizer {
     private fun called(info: String): Tokenizer {
         val name = info.trim().removePrefix("{").removePrefix(".").takeWhile { !it.isWhitespace() && it !in ",{}:" }.lowercase()
         if (name.isEmpty()) return PlainTokenizer
-        val found = if (name == "dockerfile") DockerTokenizer else Tokenizer.forFile("a." + (NAMES[name] ?: name))
+        val found = if (name == "dockerfile" || name == "docker") DockerTokenizer else Tokenizer.forFile("a." + (NAMES[name] ?: name))
+        // Between fences PHP is written without the `<?php` that begins it in a file.
+        if (found === PhpTokenizer) return Languages.of(Languages.Php)
         return if (found === this || found === AsciiDocTokenizer) PlainTokenizer else found
     }
 
@@ -243,7 +228,7 @@ object MarkdownTokenizer : Tokenizer {
         return -1
     }
 
-    override fun languageAt(state: Int): Tokenizer = if (state == 0 || state == IN_COMMENT) this else languageOf(state).languageAt(innerOf(state))
+    override fun languageAt(state: Int): Tokenizer = if (state == 0 || state == IN_COMMENT) this else FencedCode.languageOf(state).languageAt(FencedCode.innerOf(state))
 
     override val blockComment: Pair<String, String> get() = "<!--" to "-->"
 

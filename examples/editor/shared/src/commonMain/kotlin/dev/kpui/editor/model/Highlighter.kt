@@ -1,5 +1,11 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.language.DiffTokenizer
+import dev.kpui.editor.model.language.Languages
+import dev.kpui.editor.model.language.MakeTokenizer
+import dev.kpui.editor.model.language.PhpTokenizer
+import dev.kpui.editor.model.language.TexTokenizer
+
 /**
  * Turns one line into tokens. What a line hands on to the next (inside a comment, a string) is
  * an int; 0 is the state of the first line.
@@ -83,7 +89,7 @@ interface Tokenizer {
                 "js", "mjs", "cjs", "jsx" -> ScriptTokenizer.JavaScript
                 "ts", "mts", "cts" -> ScriptTokenizer.TypeScript
                 "tsx" -> ScriptTokenizer.TypeScriptTags
-                "py", "pyw", "pyi" -> PythonTokenizer
+                "py", "pyw", "pyi", "bzl", "star", "sconstruct" -> PythonTokenizer
                 "rs" -> RustTokenizer
                 "go" -> GoTokenizer
                 "sh", "bash", "zsh", "ksh", "bashrc", "bash_profile", "zshrc", "zshenv", "zprofile", "profile", "pkgbuild", "gradlew" -> ShellTokenizer.Posix
@@ -97,7 +103,7 @@ interface Tokenizer {
                 "env", "conf", "cfg", "desktop", "service", "timer", "socket", "editorconfig", "gitconfig", "gitignore", "gitattributes", "gitmodules",
                 "dockerignore", "npmrc",
                 -> ConfigTokenizer.Lines
-                "html", "htm", "xhtml", "vue", "svelte" -> MarkupTokenizer.Html
+                "html", "htm", "xhtml", "vue", "svelte", "astro" -> MarkupTokenizer.Html
                 "xml", "svg", "xsd", "xsl", "xslt", "xaml", "axaml", "plist", "csproj", "fsproj", "vbproj", "vcxproj", "props", "targets", "nuspec", "resx",
                 "iml", "rss", "wsdl",
                 -> MarkupTokenizer.Xml
@@ -105,7 +111,35 @@ interface Tokenizer {
                 "scss", "less" -> StyleTokenizer.Scss
                 "md", "markdown", "mdown", "mkd" -> MarkdownTokenizer
                 "adoc", "asciidoc", "asc" -> AsciiDocTokenizer
-                else -> PlainTokenizer
+                // A page with code in it; the rest is what a description is enough for.
+                in Languages.Php.endings -> PhpTokenizer
+                "makefile", "gnumakefile", "mk", "mak", "make" -> MakeTokenizer
+                "diff", "patch", "rej" -> DiffTokenizer
+                "tex", "sty", "cls", "ltx", "latex" -> TexTokenizer
+                else -> Languages.named(lower) ?: Languages.ending(lower.substringAfterLast('.')) ?: PlainTokenizer
+            }
+        }
+
+        /**
+         * As [forFile] by the name alone, and for a script without an ending by [firstLine]: what
+         * runs it stands there, as in `#!/usr/bin/env python3`.
+         */
+        fun forFile(name: String, firstLine: CharSequence): Tokenizer {
+            val known = forFile(name)
+            if (known !== PlainTokenizer || !firstLine.startsWith("#!")) return known
+            val words = firstLine.substring(2).trim().split(' ', '\t').filter { it.isNotEmpty() }
+            val first = words.firstOrNull()?.substringAfterLast('/') ?: return known
+            // `env -S deno run` and `env A=1 ruby` name it further on.
+            val program = if (first != "env") first else words.drop(1).firstOrNull { !it.startsWith("-") && '=' !in it }?.substringAfterLast('/') ?: return known
+            return when (val plain = program.trimEnd('.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9')) {
+                "sh", "bash", "zsh", "ksh", "dash", "ash" -> ShellTokenizer.Posix
+                "fish" -> ShellTokenizer.Fish
+                "python", "pypy" -> PythonTokenizer
+                "node", "nodejs" -> ScriptTokenizer.JavaScript
+                "deno", "bun", "ts-node", "tsx" -> ScriptTokenizer.TypeScript
+                "kotlin", "kotlinc" -> KotlinTokenizer
+                "make", "gmake" -> MakeTokenizer
+                else -> Languages.program(plain.lowercase()) ?: known
             }
         }
     }

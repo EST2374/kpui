@@ -229,13 +229,14 @@ object Blocks {
         fun indent(line: Int): Int = known.getOrPut(line) {
             val text = rope.line(line)
             if (text.isNotEmpty() && highlighter.startsInside(line)) return@getOrPut IN_TEXT
+            val comment = highlighter.languageAt(line).lineComment
             var columns = 0
-            for (c in text) {
-                when (c) {
+            for (i in text.indices) {
+                when (text[i]) {
                     ' ' -> columns++
                     '\t' -> columns += COLUMNS_OF_TAB - columns % COLUMNS_OF_TAB
-                    '#', '\r' -> return@getOrPut NOTHING
-                    else -> return@getOrPut columns
+                    '\r' -> return@getOrPut NOTHING
+                    else -> return@getOrPut if (comment != null && text.startsWith(comment, i)) NOTHING else columns
                 }
             }
             NOTHING

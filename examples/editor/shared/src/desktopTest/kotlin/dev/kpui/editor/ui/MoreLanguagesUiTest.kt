@@ -111,6 +111,74 @@ class MoreLanguagesUiTest {
         |
     """.trimMargin()
 
+    private val ruby = """
+        |# Boils the water, and waits.
+        |module Tea
+        |  class Cup < Struct.new(:name, :minutes)
+        |    LIMIT = 4.5
+        |    attr_reader :sugar
+        |
+        |    def empty? = name.nil? || name =~ /\A\s*\z/
+        |
+        |    def self.brew(names, sugar: false)
+        |      @sugar ||= %w[brown white]
+        |      cups = names.map { |name| new(name, name.size / 2) }
+        |      puts <<~NOTE unless cups.empty?
+        |        #{cups.size} cups, "#{cups.map(&:name).join(", ")}"
+        |      NOTE
+        |      cups # four, mostly
+        |    end
+        |  end
+        |end
+        |
+    """.trimMargin()
+
+    private val php = """
+        |<ul class="cups">
+        |<?php
+        |final class Cup
+        |{
+        |    // Four, mostly.
+        |    private const LIMIT = 4;
+        |
+        |    public function __construct(private string ${'$'}name, public ?int ${'$'}minutes = null) {}
+        |
+        |    public function label(): string
+        |    {
+        |        return "{${'$'}this->name}\t${'$'}{this} min";
+        |    }
+        |}
+        |foreach (${'$'}cups as ${'$'}cup): ?>
+        |  <li><?= htmlspecialchars(${'$'}cup->label()) ?></li>
+        |<?php endforeach ?>
+        |</ul>
+        |
+    """.trimMargin()
+
+    private val terraform = """
+        |# Where the tea is served.
+        |terraform {
+        |  required_version = ">= 1.6"
+        |}
+        |
+        |variable "cups" {
+        |  type    = number
+        |  default = 2
+        |}
+        |
+        |resource "aws_instance" "kitchen" {
+        |  count = var.cups > 0 ? 1 : 0
+        |  ami   = data.aws_ami.kettle.id
+        |  tags  = { Name = "kitchen-${'$'}{var.cups}", Hot = true }
+        |
+        |  user_data = <<-EOT
+        |    #!/bin/sh
+        |    brew --cups ${'$'}{var.cups}
+        |  EOT
+        |}
+        |
+    """.trimMargin()
+
     @BeforeTest
     fun setUp() {
         Kpui.staleReadCheck = { staleReads.add(it) }
@@ -124,7 +192,8 @@ class MoreLanguagesUiTest {
     }
 
     private fun open(path: String, theme: Theme = Theme.light(), scale: Float = 1f): Pair<CodeView, HeadlessWindow> {
-        val files = MemoryFs("/work/tea/index.html" to page, "/work/tea/README.md" to readme, "/work/tea/brew.rs" to rust, "/work/tea/brew.go" to go, "/work/tea/brew.py" to "if tea:\nbrew()\n",
+        val files = MemoryFs("/work/tea/index.html" to page, "/work/tea/README.md" to readme, "/work/tea/brew.rs" to rust, "/work/tea/brew.go" to go, "/work/tea/brew.rb" to ruby, "/work/tea/brew.php" to php, "/work/tea/kitchen.tf" to terraform,
+            "/work/tea/boil" to "#!/usr/bin/env ruby\ndef boil\nend\n", "/work/tea/brew.py" to "if tea:\nbrew()\n",
             "/work/tea/Cup.java" to "class Cup {\n\tint size;\n}\n", "/work/tea/new.yml" to "")
         val ide = IdeView(files, "/work/tea", emptyList())
         val window = HeadlessWindow(900, 560, scale = scale, clock = clock) { Themed(theme, ide) }
@@ -189,6 +258,14 @@ class MoreLanguagesUiTest {
     }
 
     @Test
+    fun aScriptWithoutAnEndingIsReadByItsFirstLine() {
+        val (code, window) = open("/work/tea/boil")
+        code.document.setCaret(code.document.rope.toString().indexOf("\nend"))
+        window.key(Keys.Enter)
+        assertEquals("#!/usr/bin/env ruby\ndef boil\n  \nend\n", code.document.rope.toString())
+    }
+
+    @Test
     fun aFileKeepsItsOwnIndentation() {
         val (code, window) = open("/work/tea/Cup.java")
         assertTrue(window.shows("Tabs"))
@@ -236,7 +313,7 @@ class MoreLanguagesUiTest {
     fun pictures() {
         val dir = File("build/editor").apply { mkdirs() }
         val dark = Theme.dark()
-        for (theme in listOf(Theme.light(), dark)) for (path in listOf("index.html", "README.md", "brew.rs", "brew.go")) {
+        for (theme in listOf(Theme.light(), dark)) for (path in listOf("index.html", "README.md", "brew.rs", "brew.go", "brew.rb", "brew.php", "kitchen.tf")) {
             val (_, window) = open("/work/tea/$path", theme, scale = 2f)
             settle(window, 300)
             val name = "language-${path.substringAfterLast('.')}-${if (theme === dark) "dark" else "light"}.png"

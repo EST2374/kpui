@@ -1,5 +1,10 @@
 package dev.kpui.editor.model
 
+import dev.kpui.editor.model.language.DiffTokenizer
+import dev.kpui.editor.model.language.Languages
+import dev.kpui.editor.model.language.MakeTokenizer
+import dev.kpui.editor.model.language.PhpTokenizer
+import dev.kpui.editor.model.language.TexTokenizer
 import dev.kpui.editor.svg.VectorPicture
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,15 +20,16 @@ class LongLinesTest {
             ScriptTokenizer.JavaScript, ScriptTokenizer.TypeScript, ScriptTokenizer.TypeScriptTags, StyleTokenizer.Css, StyleTokenizer.Scss, MarkupTokenizer.Html, MarkupTokenizer.Xml, PythonTokenizer,
             ShellTokenizer.Posix, ShellTokenizer.Fish, SqlTokenizer, JsonTokenizer, YamlTokenizer, ConfigTokenizer.Toml, ConfigTokenizer.Properties,
             ConfigTokenizer.Lines, DockerTokenizer, MarkdownTokenizer, AsciiDocTokenizer,
-        )
-        val pieces = listOf("a", " ", "(", "{", "}", "[", "<", "</", "&", "\"", "'", "`", "/", "/=a ", "\${", "f\"{", "# ", ": ", "a:", "](", "``a", "<a ", "<script>", "- ", "x=", "\\", "*", "'a {", ";a:")
+            PhpTokenizer, MakeTokenizer, DiffTokenizer, TexTokenizer,
+        ) + Languages.all.map { Languages.of(it) }
+        val pieces = listOf("a", " ", "(", "{", "}", "[", "<", "</", "&", "\"", "'", "`", "/", "/=a ", "\${", "f\"{", "# ", ": ", "a:", "](", "``a", "<a ", "<script>", "- ", "x=", "\\", "*", "'a {", ";a:", "\"#{", "$(", "<<A", "%w[", "s/", "(*", "{-", "\\begin{")
         for (tokenizer in all) for (piece in pieces) {
             val line = piece.repeat(60_000 / piece.length)
             val start = TimeSource.Monotonic.markNow()
             val tokens = Tokens()
             tokenizer.tokenize(line, 0, tokens)
             val took = start.elapsedNow()
-            assertTrue(took.inWholeMilliseconds < 1_000, "${tokenizer::class.simpleName} took $took for \"$piece\"")
+            assertTrue(took.inWholeMilliseconds < 1_000, "$tokenizer took $took for \"$piece\"")
             var at = 0
             for (i in 0 until tokens.count) {
                 assertEquals(at, tokens.start(i), "a gap for \"$piece\"")
