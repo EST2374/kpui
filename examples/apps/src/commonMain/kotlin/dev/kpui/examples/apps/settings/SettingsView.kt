@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
+import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.files.formatSize
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
@@ -164,6 +165,8 @@ internal fun ParentElement.card(rows: Div.() -> Unit) = div {
 class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes(), private val shell: FollowedLook? = null) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Settings")
+
+    private val appScroll = ScrollHandle()
 
     // What is asked before a schedule is removed, or left with something changed.
     private var asking: Confirmation? by state(null)
@@ -1002,13 +1005,15 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun Div.appPage(id: String) {
         val palette = theme.palette
         val app = model.app(id)
+        relative()
+        headGlow(app?.icon?.mainColor, size = 64f, middle = 60f + 4f + 32f) { appScroll.scrollY }
         header(app?.label ?: "App")
         if (app == null) {
             note("app-gone", "This app is no longer on the phone.")
             return
         }
         div {
-            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(appScroll); pb(24.px); pt(4.px)
             div {
                 col(); itemsCenter(); gap(8.px); pb(16.px); flexNone()
                 appIcon(app, 64)

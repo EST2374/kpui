@@ -3674,6 +3674,9 @@ class Window(private val host: WindowHost, private val root: View) {
         if (changed.isNotEmpty() || structure || speaks.isNotEmpty()) listener(SemanticsUpdate(changed, structure, speaks))
     }
 
+    /** The element that [node], of the tree built last, stands for. */
+    internal fun elementIdOf(node: SemanticsNode): ElementId? = semanticElements[node.id]
+
     /** The id of [id] in the tree being built: the one it had, or a new one. */
     internal fun semanticsId(id: ElementId): Int {
         val ids = building!!

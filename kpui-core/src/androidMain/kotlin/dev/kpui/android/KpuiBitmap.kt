@@ -21,7 +21,10 @@ import kotlin.math.ceil
  * thread, as the view's models expect.
  */
 @ExperimentalKpuiApi
-fun renderBitmap(width: Float, height: Float, density: Float, view: () -> View): Bitmap {
+fun renderBitmap(width: Float, height: Float, density: Float, view: () -> View): Bitmap = drawOnce(width, height, density, view) {}
+
+/** [renderBitmap], and [look] at the window once it is drawn. */
+internal fun drawOnce(width: Float, height: Float, density: Float, view: () -> View, look: (Window) -> Unit): Bitmap {
     val host = BitmapHost()
     val window = Window(host, view())
     try {
@@ -35,6 +38,7 @@ fun renderBitmap(width: Float, height: Float, density: Float, view: () -> View):
         val canvas = Canvas(bitmap)
         canvas.scale(density, density)
         AndroidSceneRenderer().also { it.scale = density }.render(canvas, scene)
+        look(window)
         return bitmap
     } finally {
         window.dispose()

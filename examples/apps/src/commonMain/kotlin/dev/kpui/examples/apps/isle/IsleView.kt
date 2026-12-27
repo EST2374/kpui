@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.launcher.LauncherApp
+import dev.kpui.examples.apps.launcher.clockText
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -104,8 +105,8 @@ class IsleView(
                 active { opacity(0.7f) }
                 reached()
                 onClick { model.showClock() }
-                text(model.time) {
-                    size(if (short) 56.px else 92.px); weight(FontWeight.Light); lineHeight(1.05f)
+                clockText(model.time, if (short) 56f else 92f) {
+                    lineHeight(1.05f)
                     textShadow(shade.color, shade.blur.px, offsetY = shade.offsetY.px)
                 }
             }
@@ -434,11 +435,8 @@ internal class IsleWorldView(
     /** What the Studio covers at the right. */
     var panel by state(0f)
 
-    // The press under way: where it began, and what became of it.
-    private var from = Point(0f, 0f)
-    private var at = Point(0f, 0f)
+    // Whether a press is under way that nothing has taken over.
     private var down = false
-    private var dragging = false
 
     override fun render(): Element = div {
         id("world"); absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
@@ -457,47 +455,38 @@ internal class IsleWorldView(
         onMouseDown { event ->
             if (event.button != MouseButton.Left) { event.propagate(); return@onMouseDown }
             down = true
-            dragging = false
-            from = event.localPosition
-            at = from
             stage.hold()
-            val index = stage.appAt(at.x, at.y)
+            val index = stage.appAt(event.localPosition.x, event.localPosition.y)
             stage.pressed = model.apps.getOrNull(index)?.id
             notify()
         }
-        onMouseMove { event ->
-            if (!down || !event.isDragging) return@onMouseMove
-            val p = event.localPosition
-            if (!dragging && abs(p.x - from.x) < SLOP && abs(p.y - from.y) < SLOP) return@onMouseMove
-            dragging = true
-            stage.pressed = null
-            stage.drag(p.x - at.x, p.y - at.y)
-            at = p
-            if (model.page == IslePage.Apps && stage.front != model.front) {
-                performHaptic(Haptic.Tick)
-                model.bringToFront(stage.front)
+        onDrag { drag ->
+            // Not after a long press, which opened a menu.
+            if (!down) return@onDrag
+            when (drag.phase) {
+                GesturePhase.Start -> {
+                    stage.pressed = null
+                    notify()
+                }
+                GesturePhase.Move -> {
+                    stage.drag(drag.deltaX, drag.deltaY)
+                    if (model.page == IslePage.Apps && stage.front != model.front) {
+                        performHaptic(Haptic.Tick)
+                        model.bringToFront(stage.front)
+                    }
+                    notify()
+                }
+                GesturePhase.End -> letGo(drag)
             }
-            notify()
         }
         onMouseUp { event ->
             if (!down) return@onMouseUp
             finish()
-            // Flicked up: one looks up.
-            val p = event.localPosition
-            val speed = if (event.velocityY != 0f) event.velocityY else stage.downSpeed
-            if (dragging && model.page == IslePage.Island && from.y - p.y > 70f && from.y - p.y > 1.6f * abs(p.x - from.x) && speed < -450f) {
-                stage.release(0f)
-                stage.lookUp()
-                model.show(IslePage.Sky)
-                return@onMouseUp
-            }
-            val front = stage.release(if (dragging) event.velocityX else 0f)
-            if (model.page == IslePage.Apps) model.bringToFront(front)
-            if (!dragging && event.button == MouseButton.Left) tap(event.localPosition)
+            settle()
+            if (event.button == MouseButton.Left) tap(event.localPosition)
         }
         onPressCancel { if (down) { finish(); settle() } }
         onLongPress { event ->
-            if (dragging) return@onLongPress
             finish(); settle()
             performHaptic(Haptic.LongPress)
             menu(event)
@@ -520,6 +509,22 @@ internal class IsleWorldView(
         down = false
         stage.pressed = null
         notify()
+    }
+
+    /** The finger that turned the island or the ring lifted: it glides on, or one looks up. */
+    private fun letGo(drag: DragEvent) {
+        finish()
+        if (drag.cancelled) return settle()
+        // Flicked up: one looks up.
+        val speed = if (drag.velocityY != 0f) drag.velocityY else stage.downSpeed
+        if (model.page == IslePage.Island && -drag.movedY > 70f && -drag.movedY > 1.6f * abs(drag.movedX) && speed < -450f) {
+            stage.release(0f)
+            stage.lookUp()
+            model.show(IslePage.Sky)
+            return
+        }
+        val front = stage.release(drag.velocityX)
+        if (model.page == IslePage.Apps) model.bringToFront(front)
     }
 
     /** The ring goes to the app that is nearest, without a flick. */
@@ -548,6 +553,5 @@ internal class IsleWorldView(
     }
 
     private companion object {
-        const val SLOP = 8f
     }
 }

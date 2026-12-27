@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.log2
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -157,10 +158,6 @@ internal class HereDot(val model: MapsModel) : View() {
 internal class MapSurface(val model: MapsModel) : View() {
     // Where the pointer was at the last event of a drag, and whether it moved at all: a press
     // that never moved is a click, one that did must not become one.
-    private var lastX = 0f
-    private var lastY = 0f
-    private var pressed = false
-    private var dragged = false
 
     // Whether the drag turns the map instead of moving it.
     private var turns = false
@@ -366,41 +363,29 @@ internal class MapSurface(val model: MapsModel) : View() {
     }
 
     private fun Div.gestures() {
-        onMouseDown { event ->
-            model.press()
-            lastX = event.position.x
-            lastY = event.position.y
-            pressed = true
-            dragged = false
-            // A mouse has no second finger to turn the map with: Ctrl makes its drag a turn, as
-            // on the maps of a browser.
-            turns = event.modifiers.control && event.pointer == PointerKind.Mouse
-        }
-        onMouseMove { event ->
-            if (pressed && event.isDragging) {
-                if (turns) {
-                    model.turnBy((event.position.x - lastX) * TURN_PER_PIXEL)
-                } else {
-                    model.panBy(event.position.x - lastX, event.position.y - lastY)
+        onMouseDown { model.press() }
+        onDrag { drag ->
+            when (drag.phase) {
+                GesturePhase.Start -> {
+                    // A mouse has no second finger to turn the map with: Ctrl makes its drag a
+                    // turn, as on the maps of a browser.
+                    turns = drag.modifiers.control && drag.pointer == PointerKind.Mouse
+                    moving = true
                 }
-                lastX = event.position.x
-                lastY = event.position.y
-                dragged = true
-                moving = true
+                GesturePhase.Move -> {
+                    // A finger goes some way before its press is a drag. The first step leaves that
+                    // out, or the map would hop by it.
+                    val far = hypot(drag.movedX, drag.movedY)
+                    val first = drag.pointer == PointerKind.Touch && drag.deltaX == drag.movedX && drag.deltaY == drag.movedY
+                    val share = if (first && far > 0f) (1f - drag.window.touchSettings.slop / far).coerceAtLeast(0f) else 1f
+                    if (turns) model.turnBy(drag.deltaX * share * TURN_PER_PIXEL) else model.panBy(drag.deltaX * share, drag.deltaY * share)
+                }
+                GesturePhase.End -> {
+                    // Two fingers may have taken over, or the system: the pinch or nothing carries on.
+                    if (turns) model.turnEnded() else if (!drag.cancelled) model.fling(drag.velocityX, drag.velocityY)
+                    moving = false
+                }
             }
-        }
-        onMouseUp { event ->
-            if (pressed && dragged) {
-                if (turns) model.turnEnded() else model.fling(event.velocityX, event.velocityY)
-            }
-            pressed = false
-            moving = false
-        }
-        onPressCancel {
-            // Two fingers took over, or the system did: the pinch or nothing carries on.
-            pressed = false
-            dragged = false
-            moving = false
         }
         onPinch { event ->
             when (event.phase) {
@@ -427,11 +412,6 @@ internal class MapSurface(val model: MapsModel) : View() {
         }
         onDoubleTap { event -> closer(event) }
         onClick { event ->
-            // The click that ends a drag is the drag's, not a tap on the map.
-            if (dragged) {
-                dragged = false
-                return@onClick
-            }
             if (event.clickCount == 2 && event.pointer == PointerKind.Mouse) {
                 closer(event)
             } else {
@@ -872,8 +852,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     flex1(); minW(0.px); liveRegion()
                     text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 }
-                if (open) placeStar(model, place, cardDrag)
-                if (open) placeClose(model, cardDrag)
+                if (open) placeStar(model, place)
+                if (open) placeClose(model)
             }
             val saved = model.savedPlaces.of(place)?.title?.takeIf { it != place.name }
             val detail = listOfNotNull(saved, place.detail.ifEmpty { null }).joinToString(" · ")
@@ -881,7 +861,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             // A place with a name also says where it is; a pin's detail already does.
             if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) text(place.point.label()) { size(12.px); color(palette.textMuted) }
             div { flex1() }
-            if (open) placeButtons(model, place, cardDrag)
+            if (open) placeButtons(model, place)
         }
     }
 
@@ -1013,27 +993,27 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     }
 }
 
-/** The button that closes a place's card, dragged by [drag]. */
-internal fun Div.placeClose(model: MapsModel, drag: SheetDrag) = div {
+/** The button that closes a place's card. */
+internal fun Div.placeClose(model: MapsModel) = div {
     val palette = theme.palette
     id("place-close"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
     role(Role.Button); label("Close")
     active { bg(palette.surfacePressed) }
-    onClick { if (!drag.wasDrag) model.closePlace() }
+    onClick { model.closePlace() }
     icon(AppIcons.Close) { size(18.px); stroke(1.9f); color(palette.textMuted) }
 }
 
 /** What can be done with [place], along the bottom of its card. */
-internal fun Div.placeButtons(model: MapsModel, place: MapPlace, drag: SheetDrag) = div {
+internal fun Div.placeButtons(model: MapsModel, place: MapPlace) = div {
     row(); justifyEnd(); gap(8.px); flexNone()
     if (model.canOpenElsewhere) {
         button("Open in another app") {
-            id("place-elsewhere"); onClick { if (!drag.wasDrag) model.openElsewhere() }
+            id("place-elsewhere"); onClick { model.openElsewhere() }
         }
     }
     if (model.routes != null) {
         button("Directions", ButtonVariant.Primary) {
-            id("place-directions"); onClick { if (!drag.wasDrag) model.directionsTo(place) }
+            id("place-directions"); onClick { model.directionsTo(place) }
         }
     }
 }

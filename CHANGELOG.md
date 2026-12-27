@@ -6,6 +6,22 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `renderWidget(context, size, open, tap) { dark -> view }` (`dev.kpui.android`) makes the
+  `RemoteViews` of an Android home-screen widget from a kpui view: its picture for the light and the
+  dark theme, a tap on every element with an `id` and an `onClick`, and what a screen reader says.
+  `widgetSize(options)` is the size the home screen gives it, `@layout/kpui_widget` an empty one for
+  the provider's `initialLayout`.
+- `kpui-core` on Android: a 3D scene in which something without a picture is drawn after
+  something with one, such as a glTF model of which only some parts have a texture, no longer
+  ends the app.
+- `kpui-core`: `mesh(..., tint = )` in a 3D scene multiplies the mesh's colours, or its picture's,
+  by a colour as it is drawn: `Color.White.withAlpha(0.5f)` fades it to half. So far a mesh that
+  faded needed a copy for every step.
+- `kpui-core`: `Mesh.picture(image, width, height)`, an image on a flat rectangle in a 3D scene: a
+  sign, an icon, a photo in its frame. It takes the scene's light and shows what is behind it
+  where it is clear. Before Android 10 it shows one colour instead.
+- `kpui-core`: `Image.mainColor`, the colour a picture is remembered by, for a light behind a
+  portrait or the background of a page that a cover heads. `null` for a picture of greys.
 - `kpui-web`: on a phone, closing the keyboard or pressing its Done leaves the text field, and a
   tap elsewhere no longer opens the keyboard again.
 - `kpui-core`: a text field left with `Window.blur()` or a `FocusHandle` stays left when its handle
@@ -269,6 +285,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core`: `TextInput.literal()` for a field whose text is meant to the letter (a command, an
+  address, a user name): a phone's keyboard neither corrects nor capitalises it. Input methods
+  read it as the new `TextKind.Literal`; a `when` over `TextKind` needs a branch for it.
 - `kpui-core` on Android: while nothing but a slow canvas moves (`nextFrame(afterMillis)`), the
   whole screen refreshes less often, on phones too that pass over the rate a view asks for: 30
   times a second for a scene at 30 frames, 48 for one at 24, instead of 120. A touch, or anything

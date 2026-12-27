@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
@@ -9,7 +10,7 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
-import kotlin.math.hypot
+import kotlin.math.ceil
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -66,9 +67,6 @@ private const val CROSSFADE = 0.35f
 /** How far a finger swipes down on the home screen before the notification shade comes. */
 private const val SHADE_PULL = 48f
 
-/** How far a finger may move before a press stops counting as a tap. */
-private const val PRESS_SLOP = 10f
-
 /** The part of a page's width a sideways swipe must cover to turn the page. */
 private const val PAGE_TURN = 0.15f
 
@@ -106,8 +104,18 @@ private const val FOLDER_TOP = 6
  */
 private const val WIDGET_INSET = 14f
 
+/** How far such a band stands from the sides of its cells. */
+private const val WIDGET_MARGIN = 10f
+
+/** The handles at a widget's sides in the edit mode: how long, and how far a finger may miss them. */
+private const val HANDLE = 28f
+private const val HANDLE_REACH = 14f
+
 /** How much of a home page's cell an icon of the usual size fills at most, from side to side. */
 private const val CELL_FILL = 0.72f
+
+/** How much of its share of the dock an icon fills at most. */
+private const val DOCK_FILL = 0.93f
 
 /** What stands above and below the pages' rows at most: the dots, the edit mode's bar, the dock and the space between. */
 private const val AROUND_ROWS = 236f
@@ -124,6 +132,9 @@ private const val LEAST_ICON = 36f
 /** How tall a row of the drawer's grid is at least. */
 private const val DRAWER_ROW = 100f
 
+/** How tall the row with the drawer's tabs is, where there are work apps. */
+private const val DRAWER_TABS = 44f
+
 /** The same on a phone on its side, where 100 leaves two rows: an icon and its label need 80. */
 private const val DRAWER_ROW_LANDSCAPE = 84f
 
@@ -131,7 +142,19 @@ private const val DRAWER_ROW_LANDSCAPE = 84f
 private const val RESULT_ROW = 44f
 
 /** What a press on the launcher has turned into, once the finger moved. */
-private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, Ignored }
+private enum class Gesture { None, PageSwipe, DrawerSwipe, PullUp, PullDown, ShadeDown, Drag, WidgetDrag, WidgetResize, Ignored }
+
+/**
+ * What a drop bar offers a dragged app: to take it off, in the words of [remove] (`null`: to carry
+ * it onto the home screen instead), and to uninstall it. The finger is over [over].
+ */
+private data class DropOffer(val remove: String?, val canUninstall: Boolean, val over: DropSlot?)
+
+/** An app's or a folder's [icon] as a place to drop an app onto, in the [cell] whose apps make room beside it. */
+private class Onto(val icon: DropSlot, val cell: DropSlot)
+
+/** Where a widget was last shown ([spot]) and where it glides there from. */
+private class WidgetShown(val spot: WidgetSpot, var from: WidgetSpot)
 
 /**
  * A press in progress, kept in the view and not in state: nothing is drawn from it. The press
@@ -144,6 +167,9 @@ private class Press(
     val app: LauncherApp?,
     val source: DragSource?,
     val widget: String?,
+    /** The side of [widget] that the press took, and how large a cell is there. */
+    val edge: WidgetEdge?,
+    val cell: Size,
     val inDrawer: Boolean,
     /** Whether a long press here starts the edit mode: on the home screen, off any app or control. */
     val onFreePlace: Boolean,
@@ -157,6 +183,9 @@ private class Press(
     var last = start
     var longPressed = false
     var gesture = Gesture.None
+
+    /** How many cells the [edge] was moved. */
+    var edgeCells = 0
 
     /** How far sideways the finger was when it began to swipe: the page starts from there, without a jump. */
     var slop = 0f
@@ -269,10 +298,9 @@ class LauncherView(
     // last: an app, a widget, or a control whose long press means nothing.
     private var pressedApp: Pair<LauncherApp, DragSource>? = null
     private var pressedWidget: String? = null
+    private var pressedEdge: WidgetEdge? = null
+    private var pressedCell = Size(0f, 0f)
     private var pressedControl = false
-    // The click that follows a drag or a swipe is not a tap (the window drops the one after a
-    // long press).
-    private var swallowClick = false
     // How many presses in a row ended as taps on a free place of the home screen outside the
     // edit mode: a double tap locks only when both of its taps were such, and not when the
     // first one ended the edit mode.
@@ -282,7 +310,7 @@ class LauncherView(
     // The page's cell a dragged app is over, the icon in it if the app is over that, and the
     // wait before the apps there make room.
     private var hoveredSlot: DropSlot? = null
-    private var hoveredIcon: DropSlot.Folder? = null
+    private var hoveredIcon: DropSlot? = null
     private var reorderJob: Job? = null
     // Where the open folder's apps are scrolled to, for the mark beside them.
     private val folderScroll = ScrollHandle()
@@ -292,10 +320,9 @@ class LauncherView(
     private val shownAt = HashMap<String, IntArray>()
     private val dockShownAt = HashMap<String, IntArray>()
     private val drawerShownAt = HashMap<String, IntArray>()
-    // The same for widgets: page, row and column as last shown, then the row and column they
-    // glide from, so that a widget another one pushes aside glides like an app (FEEDBACK.md,
-    // launcher: widgets jumped while apps glided).
-    private val widgetShownAt = HashMap<String, IntArray>()
+    // The same for widgets, so that one that another pushes aside, or that gets another size,
+    // glides like an app (FEEDBACK.md, launcher: widgets jumped while apps glided).
+    private val widgetShownAt = HashMap<String, WidgetShown>()
     // Counts the times the glides above ended and their old cells were forgotten: the icons are
     // built again then, without a glide, so that building them anew later starts none. An entity
     // of its own, read by the views that show icons: one of the launcher view's would build them
@@ -363,7 +390,7 @@ class LauncherView(
         if (model.kids.active) {
             onBack { model.kids.closePad() }
             kidsHome()
-            if (model.kids.pad != PinPad.Closed) pinPad()
+            pinPad()
             return@surface
         }
         // Back closes what is open; on the home screen itself a launcher ignores it.
@@ -374,7 +401,7 @@ class LauncherView(
                 model.settingsOpen -> model.closeSettings()
                 model.menu != null -> model.closeMenu()
                 model.openFolder != null -> model.closeFolder()
-                model.drag != null || model.widgetDrag != null -> model.cancelDrag()
+                model.drag != null || model.widgetDrag != null || model.widgetResize != null -> model.cancelDrag()
                 model.drawerOpen -> model.closeDrawer()
                 model.editing -> model.stopEditing()
                 else -> model.guide.back()
@@ -390,8 +417,16 @@ class LauncherView(
                 else -> forgetPressedElement()
             }
         }
-        onMouseMove { event -> if (event.isDragging) movePress(event.position) }
-        onMouseUp { event -> if (event.button == MouseButton.Left) endPress(event.velocityX, event.velocityY) }
+        // From here on nothing under the finger is tapped, and an Android widget there lets go of
+        // the press (K2), so that its buttons do not take the release.
+        onDrag { drag ->
+            when (drag.phase) {
+                GesturePhase.Start -> if (press == null) drag.propagate()
+                GesturePhase.Move -> movePress(drag.position)
+                GesturePhase.End -> endPress(drag.velocityX, drag.velocityY, drag.cancelled)
+            }
+        }
+        onMouseUp { event -> if (event.button == MouseButton.Left) endPress() }
         // The system can take a finger away mid-gesture (a widget under it keeps the touch, the
         // activity pauses): without this a pull stayed half done and the home screen half faded.
         onPressCancel { endPress(cancelled = true) }
@@ -405,16 +440,17 @@ class LauncherView(
         drawerShade(drawerShown)
         home()
         drawer(drawerShown)
-        model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
+        val folder = model.openFolder?.let { model.folder(it) }
+        (folder ?: model.closingFolder)?.let { folderSheet(it, open = folder != null) }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.guide.step != null) firstGuide(drawerShown)
         settingsPage()
-        if (model.widgetPickerOpen) widgetPicker()
+        widgetPicker()
         if (model.lockHintShown) lockHint()
-        model.pendingRemoval?.let { removalQuestion(it) }
-        if (model.kids.setupOpen) kidsSetup()
-        if (model.kids.pad != PinPad.Closed) pinPad()
+        removalQuestion()
+        kidsSetup()
+        pinPad()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -432,7 +468,7 @@ class LauncherView(
         if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
         div {
             col(); gap(2.px); flexNone()
-            text(model.time) { size(56.px); weight(FontWeight.Light) }
+            clockText(model.time, 56f)
             text(model.date) { size(16.px); opacity(0.82f) }
         }
         div {
@@ -475,16 +511,16 @@ class LauncherView(
      * Where a parent picks the kids mode's apps, before choosing its PIN: every app, each a row
      * that a tap turns on or off.
      */
-    private fun ParentElement.kidsSetup() = div {
-        id("kids-setup"); modal()
+    private fun ParentElement.kidsSetup() = popover(
+        // From edge to edge, and back stays with this view, as with the settings.
+        model.kids.setupOpen, onClose = { model.kids.closeSetup() }, Placement.Start, modal = true, dismissible = false,
+    ) {
+        id("kids-setup")
         val safe = SystemAppearance.safeArea
-        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
+        w(windowSize().width.px)
         col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
         bg(LauncherColors.Sheet); textColor(Color.White)
-        animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
-        control()
-        onClick {}
-        role(Role.Dialog)
+        role(Role.Dialog); label("Kids mode")
         text("Kids mode") { size(22.px); weight(FontWeight.Medium); flexNone() }
         text("Choose the apps a child may open. The home screen then shows only these, until your PIN ends it.") {
             size(14.px); color(Color.White.withAlpha(0.7f)); flexNone()
@@ -516,57 +552,45 @@ class LauncherView(
                 dialogButton("kids-next", "Choose PIN", primary = true) { model.kids.choosePin() }
             }
         }
-    }
+    }.id("kids-page").motion(PopoverMotion.fade(200, 150))
 
     /** The PIN pad over everything: dots for the digits typed, a line for what went wrong, the keys. */
-    private fun ParentElement.pinPad() = div {
-        id("pin-pad"); modal()
+    private fun ParentElement.pinPad() = launcherDialog(
+        "pin-pad", model.kids.pad != PinPad.Closed, width = 320f, scrim = 0.6f, onClose = { model.kids.closePad() },
+    ) {
         val kids = model.kids
-        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
-        col(); itemsCenter(); justifyCenter(); p(24.px)
-        bg(Color.Black.withAlpha(0.6f)); textColor(Color.White)
-        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t) }
-        control()
-        onClick { kids.closePad() }
+        itemsCenter(); gap(18.px); p(24.px)
+        val title = when (kids.pad) {
+            PinPad.Choose -> "Choose a PIN"
+            PinPad.Confirm -> "Enter the PIN again"
+            else -> "Enter the parents' PIN"
+        }
+        text(title) { size(18.px); weight(FontWeight.Medium) }
         div {
-            col(); itemsCenter(); gap(18.px); p(24.px); w(Fraction(1f)); maxW(320.px)
-            drop(28f); bg(LauncherColors.Sheet)
-            shadow(Color.Black.withAlpha(0.5f), 24.px)
-            control()
-            onClick {}
-            role(Role.Dialog)
-            val title = when (kids.pad) {
-                PinPad.Choose -> "Choose a PIN"
-                PinPad.Confirm -> "Enter the PIN again"
-                else -> "Enter the parents' PIN"
-            }
-            text(title) { size(18.px); weight(FontWeight.Medium) }
-            div {
-                id("pin-dots")
-                row(); gap(14.px)
-                for (i in 0 until KidsMode.PIN_LENGTH) {
-                    div {
-                        size(14.px); roundedFull()
-                        if (i < kids.entry.length) bg(Color.White) else border(2.px, Color.White.withAlpha(0.5f))
-                    }
+            id("pin-dots")
+            row(); gap(14.px)
+            for (i in 0 until KidsMode.PIN_LENGTH) {
+                div {
+                    size(14.px); roundedFull()
+                    if (i < kids.entry.length) bg(Color.White) else border(2.px, Color.White.withAlpha(0.5f))
                 }
             }
-            text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else LauncherColors.Error) }
-            div {
-                col(); gap(10.px); w(Fraction(1f))
-                if (kids.waiting) opacity(0.35f)
-                for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
-                    div {
-                        row(); gap(10.px)
-                        for (d in row) pinKey("pin-$d", d.toString()) { kids.digit(d) }
-                    }
-                }
+        }
+        text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else LauncherColors.Error) }
+        div {
+            col(); gap(10.px); w(Fraction(1f))
+            if (kids.waiting) opacity(0.35f)
+            for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
                 div {
                     row(); gap(10.px)
-                    pinKey("pin-cancel", "Cancel", small = true) { kids.closePad() }
-                    pinKey("pin-0", "0") { kids.digit(0) }
-                    pinKey("pin-erase", "Delete", small = true) { kids.erase() }
+                    for (d in row) pinKey("pin-$d", d.toString()) { kids.digit(d) }
                 }
+            }
+            div {
+                row(); gap(10.px)
+                pinKey("pin-cancel", "Cancel", small = true) { kids.closePad() }
+                pinKey("pin-0", "0") { kids.digit(0) }
+                pinKey("pin-erase", "Delete", small = true) { kids.erase() }
             }
         }
     }
@@ -580,52 +604,54 @@ class LauncherView(
     }
 
     /** Asks before a minus takes something off the home screen. */
-    private fun ParentElement.removalQuestion(removal: Removal) = div {
-        id("removal"); modal()
-        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
-        col(); itemsCenter(); justifyCenter(); p(24.px)
-        bg(Color.Black.withAlpha(0.45f))
-        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t) }
-        // A tap beside the card says no, as on Android's dialogs.
-        control()
-        onClick { model.cancelRemoval() }
+    private fun ParentElement.removalQuestion() = launcherDialog(
+        "removal", model.pendingRemoval != null, width = 340f, scrim = 0.45f, onClose = { model.cancelRemoval() },
+    ) {
+        val removal = model.pendingRemoval ?: return@launcherDialog
+        gap(18.px); p(22.px)
+        val question = when (removal) {
+            is Removal.App -> "Remove ${removal.label} from the home screen?"
+            is Removal.Widget -> "Remove ${removal.label} from the home screen?"
+            is Removal.Page -> "Remove page ${removal.index + 1}?"
+        }
+        text(question) { size(18.px); weight(FontWeight.Medium) }
+        if (removal is Removal.Page) {
+            val (apps, widgets) = model.pageContents(removal.index)
+            val parts = listOfNotNull(
+                if (apps > 0) "$apps ${if (apps == 1) "app" else "apps"}" else null,
+                if (widgets > 0) "$widgets ${if (widgets == 1) "widget" else "widgets"}" else null,
+            )
+            val note = when {
+                parts.isEmpty() -> "The page is empty."
+                apps > 0 -> "Its ${parts.joinToString(" and ")} leave the home screen. The apps stay installed and in All apps."
+                else -> "Its ${parts.joinToString(" and ")} leave the home screen."
+            }
+            text(note) { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        } else if (removal is Removal.App && model.isPin(removal.id)) {
+            text("The shortcut is deleted; its app stays installed.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        } else if (removal is Removal.App && !model.isFolder(removal.id)) {
+            text("The app stays installed and in All apps.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
+        }
         div {
-            col(); gap(18.px); p(22.px); w(Fraction(1f)); maxW(340.px)
-            drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
-            shadow(Color.Black.withAlpha(0.5f), 24.px)
-            control()
-            onClick {}
-            role(Role.Dialog)
-            val question = when (removal) {
-                is Removal.App -> "Remove ${removal.label} from the home screen?"
-                is Removal.Widget -> "Remove ${removal.label} from the home screen?"
-                is Removal.Page -> "Remove page ${removal.index + 1}?"
-            }
-            text(question) { size(18.px); weight(FontWeight.Medium) }
-            if (removal is Removal.Page) {
-                val (apps, widgets) = model.pageContents(removal.index)
-                val parts = listOfNotNull(
-                    if (apps > 0) "$apps ${if (apps == 1) "app" else "apps"}" else null,
-                    if (widgets > 0) "$widgets ${if (widgets == 1) "widget" else "widgets"}" else null,
-                )
-                val note = when {
-                    parts.isEmpty() -> "The page is empty."
-                    apps > 0 -> "Its ${parts.joinToString(" and ")} leave the home screen. The apps stay installed and in All apps."
-                    else -> "Its ${parts.joinToString(" and ")} leave the home screen."
-                }
-                text(note) { size(14.px); color(Color.White.withAlpha(0.7f)) }
-            } else if (removal is Removal.App && model.isPin(removal.id)) {
-                text("The shortcut is deleted; its app stays installed.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
-            } else if (removal is Removal.App && !model.isFolder(removal.id)) {
-                text("The app stays installed and in All apps.") { size(14.px); color(Color.White.withAlpha(0.7f)) }
-            }
-            div {
-                row(); gap(8.px); justifyEnd()
-                dialogButton("removal-cancel", "Cancel", primary = false) { model.cancelRemoval() }
-                dialogButton("removal-confirm", "Remove", primary = true) { model.confirmRemoval() }
-            }
+            row(); gap(8.px); justifyEnd()
+            dialogButton("removal-cancel", "Cancel", primary = false) { model.cancelRemoval() }
+            dialogButton("removal-confirm", "Remove", primary = true) { model.confirmRemoval() }
         }
     }
+
+    /**
+     * A question or a pad in the middle of the screen, over all of it, up to [width] wide: the
+     * card [block] fills. A tap beside it and back say no.
+     */
+    private fun ParentElement.launcherDialog(
+        key: String, open: Boolean, width: Float, scrim: Float, onClose: () -> Unit, block: Div.() -> Unit,
+    ) = popover(open, onClose, Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(scrim)) {
+        id(key); role(Role.Dialog)
+        col(); w(minOf(width, windowSize().width - 48f).px)
+        drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
+        shadow(Color.Black.withAlpha(0.5f), 24.px)
+        block()
+    }.id("$key-dialog").motion(theme.motion.dialog)
 
     // -----------------------------------------------------------------------------------------
     // Home screen
@@ -649,7 +675,7 @@ class LauncherView(
         // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
         if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
         // A tap on a free place ends the edit mode, as on Android's launchers.
-        onClick { if (!swallowClick && model.editing) model.stopEditing() }
+        onClick { if (model.editing) model.stopEditing() }
         // An element that takes clicks is read as one button, everything inside it merged into
         // its label and its apps, folders and clock lost to a screen reader: the home screen is
         // a group whose elements are read one by one.
@@ -677,16 +703,26 @@ class LauncherView(
                 homeDots(ink)
                 if (model.editing) editBar(ink) else allApps(ink)
             }
-            dock(ink)
+            if (model.dockShown) dock(ink)
         } else {
             col(); py(if (compact) 12.px else 24.px)
             pager(pagesWidth(), ink)
             homeDots(ink)
             if (model.editing) editBar(ink) else allApps(ink)
-            dock(ink)
+            if (model.dockShown) dock(ink)
         }
-        model.drag?.let { dropBar(it.source == DragSource.Drawer, it.canUninstall, it.over) }
-        model.widgetDrag?.let { dropBar(fromDrawer = false, canUninstall = false, over = if (it.removing) DropSlot.Remove else null) }
+        // At the top while an app or a widget is dragged: where to drop it to take it off or uninstall it.
+        val app = model.drag
+        val widget = model.widgetDrag
+        child("drops", { DropBar(inDrawer = false) }) {
+            it.show(
+                when {
+                    app != null -> DropOffer(if (app.source == DragSource.Drawer) "Cancel" else "Remove", app.canUninstall, app.over)
+                    widget != null -> DropOffer("Remove", canUninstall = false, if (widget.removing) DropSlot.Remove else null)
+                    else -> null
+                },
+            )
+        }
     }
 
     private fun ParentElement.pager(width: Float, ink: Color) = div {
@@ -756,6 +792,9 @@ class LauncherView(
             }
         }
         val cells = model.pageCells(index)
+        // While something is arranged every cell shows where it is, the free ones at the side too.
+        val arranging = model.editing || model.drag != null || model.widgetDrag != null
+        val inset = if (arranging) PageInset.None else PageInset.of(model.grid, cells, bandItems(index).map { it.second })
         if (landscape) {
             // Both halves have room for the same number of rows, so that all rows are as high.
             val split = landscapeSplit(index)
@@ -764,24 +803,27 @@ class LauncherView(
                 flex1(); row(); py(4.px)
                 for ((from, to) in listOf(0 to split, split to model.grid.rows)) div {
                     flex1(); col(); minW(0.px)
-                    pageRows(index, from, to, cells, ink, split)
+                    pageRows(index, from, to, cells, ink, split, inset)
                     val empty = slots - (to - from)
                     if (empty > 0) div { flexWeight(empty.toFloat()) }
                 }
             }
         } else {
             div {
-                flex1(); col(); py(4.px)
-                pageRows(index, 0, model.grid.rows, cells, ink, model.grid.rows)
+                // The outline above moves it in the tree: without an id the inset would jump.
+                id("cells"); flex1(); col(); py(4.px)
+                div { animate(inset.rows, SHIFT_MILLIS) { rows -> flexWeight(rows) } }
+                pageRows(index, 0, model.grid.rows, cells, ink, model.grid.rows, inset)
             }
         }
     }
 
     /**
      * Rows [from] until [to] of page [index]: rows of apps, and widgets as high as their rows.
-     * [split] is the row where the second half begins on a phone on its side.
+     * [split] is the row where the second half begins on a phone on its side. The page stands in
+     * by [inset], which the last column and the last row give up.
      */
-    private fun ParentElement.pageRows(index: Int, from: Int, to: Int, cells: List<HomeCell>, ink: Color, split: Int) {
+    private fun ParentElement.pageRows(index: Int, from: Int, to: Int, cells: List<HomeCell>, ink: Color, split: Int, inset: PageInset) {
         val items = bandItems(index)
         var row = from
         while (row < to) {
@@ -789,12 +831,12 @@ class LauncherView(
             val inBand = items.filter { it.second.row in row until end }
             val single = inBand.singleOrNull()?.takeIf { (_, spot) -> spot.spans(model.grid.columns) && spot.row == row && spot.rows == end - row }
             when {
-                inBand.isEmpty() -> gridRow(index, row, cells, split)
+                inBand.isEmpty() -> gridRow(index, row, cells, split, inset)
                 single != null -> when (val id = single.first) {
                     null -> widgetLanding(index, row, end - row, cells, split)
                     else -> placedWidget(id, index, single.second, ink).flexWeight((end - row).toFloat())
                 }
-                else -> widgetBand(index, row, end, inBand, cells, ink, split)
+                else -> widgetBand(index, row, end, inBand, cells, ink, split, inset)
             }
             row = end
         }
@@ -844,16 +886,18 @@ class LauncherView(
         cells: List<HomeCell>,
         ink: Color,
         split: Int,
+        inset: PageInset,
     ) = div {
         flexWeight((to - from).toFloat()); col(); relative()
-        for (r in from until to) gridRow(page, r, cells, split)
+        for (r in from until to) gridRow(page, r, cells, split, inset)
         val rows = (to - from).toFloat()
         val columns = model.grid.columns.toFloat()
         for ((id, spot) in items) {
             val box = Div()
             box.apply {
                 absolute(); col()
-                left(Fraction(spot.col / columns)); w(Fraction(spot.cols / columns))
+                w(Fraction(spot.cols / columns))
+                animate(if (spot.spans(model.grid.columns)) 0f else inset.columns, SHIFT_MILLIS) { by -> left(Fraction((spot.col + by) / columns)) }
                 top(Fraction((spot.row - from) / rows)); h(Fraction(spot.rows / rows))
             }
             when (id) {
@@ -910,13 +954,16 @@ class LauncherView(
     /** How wide the grid of [shownCell] is. */
     private val shownColumns: Int get() = if (landscape) 2 * model.grid.columns else model.grid.columns
 
-    private fun ParentElement.gridRow(page: Int, row: Int, cells: List<HomeCell>, split: Int) = div {
-        flex1(); row()
+    private fun ParentElement.gridRow(page: Int, row: Int, cells: List<HomeCell>, split: Int, inset: PageInset = PageInset.None) = div {
         val columns = model.grid.columns
+        flex1(); row()
+        if (!landscape && row == model.grid.rows - 1) animate(inset.rows, SHIFT_MILLIS) { rows -> flexWeight(1f - rows) }
+        div { flexNone(); animate(inset.columns, SHIFT_MILLIS) { by -> w(Fraction(by / columns)) } }
         for (column in 0 until columns) {
             val cell = row * columns + column
-            cell(DropSlot.Page(page, cell), "cell-$page-$cell", cells[cell], DragSource.Home, split)
-                .w(Fraction(1f / columns))
+            val slot = cell(DropSlot.Page(page, cell), "cell-$page-$cell", cells[cell], DragSource.Home, split)
+            if (column < columns - 1) slot.w(Fraction(1f / columns))
+            else slot.animate(inset.columns, SHIFT_MILLIS) { by -> w(Fraction((1f - by) / columns)) }
         }
     }
 
@@ -937,10 +984,10 @@ class LauncherView(
         id(key)
         col(); itemsCenter(); justifyCenter(); minW(0.px)
         // An app or a folder on a page is a place to drop onto, by its icon, too.
-        val onto = (slot as? DropSlot.Page)?.let { DropSlot.Folder(it.page, it.index) }
+        val onto = (slot as? DropSlot.Page)?.let { Onto(DropSlot.Folder(it.page, it.index), it) }
         val occupied = onto != null && (content is HomeCell.App || content is HomeCell.Folder)
         onHover { inside -> hoverCell(slot, occupied, inside) }
-        val side = if (slot is DropSlot.Page) pageIconSide(split) else homeIconSide()
+        val side = if (slot is DropSlot.Page) pageIconSide(split) else dockIconSide()
         when (content) {
             is HomeCell.App if slot is DropSlot.Page -> shifting(shownAt, content.app.id, slot.page, shownCell(slot.index, split), shownColumns) {
                 appIcon(content.app, source, label = model.settings.homeLabels, onto = onto, side = side)
@@ -1023,10 +1070,7 @@ class LauncherView(
             for (shown in arrayOf(shownAt, dockShownAt, drawerShownAt)) {
                 for (record in shown.values) record[2] = record[1]
             }
-            for (record in widgetShownAt.values) {
-                record[3] = record[1]
-                record[4] = record[2]
-            }
+            for (record in widgetShownAt.values) record.from = record.spot
             glidesEnded.count++
         }
     }
@@ -1066,19 +1110,18 @@ class LauncherView(
     }
 
     /** A dragged app is over the icon of the app or folder that [onto] names, or left it. */
-    private fun hoverIcon(onto: DropSlot.Folder, inside: Boolean) {
+    private fun hoverIcon(onto: Onto, inside: Boolean) {
         if (model.drag == null) return
-        val cell = DropSlot.Page(onto.page, onto.index)
         if (inside) {
-            hoveredIcon = onto
+            hoveredIcon = onto.icon
             reorderJob?.cancel()
             reorderJob = null
-            model.dragOver(onto)
-        } else if (hoveredIcon == onto) {
+            model.dragOver(onto.icon)
+        } else if (hoveredIcon == onto.icon) {
             hoveredIcon = null
-            model.dragOut(onto)
+            model.dragOut(onto.icon)
             // Still in the icon's cell: the apps there make room after a rest, as on entering it.
-            if (hoveredSlot == cell) hoverCell(cell, occupied = true, inside = true)
+            if (hoveredSlot == onto.cell) hoverCell(onto.cell, occupied = true, inside = true)
         }
     }
 
@@ -1086,7 +1129,7 @@ class LauncherView(
     private fun ParentElement.landingGap(source: DragSource, label: Boolean = source == DragSource.Home, side: Px = iconSide(label)) = div {
         col(); itemsCenter(); gap(6.px)
         div {
-            size(side); rounded(18.px)
+            size(side); iconCorners(side)
             border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         }
         if (label) div { h(15.px) }
@@ -1114,12 +1157,12 @@ class LauncherView(
         // The time opens the clock app, the date the calendar, as on Android's launchers.
         div {
             id("time"); cursorPointer(); active { opacity(0.6f) }
-            onClick { if (!takeSwallowedClick() && !model.editing) model.openClock() }
-            text(model.time) { size((if (large) 96 else 72).px); weight(FontWeight.Light) }
+            onClick { if (!model.editing) model.openClock() }
+            clockText(model.time, if (large) 96f else 72f)
         }
         div {
             id("date"); cursorPointer(); active { opacity(0.6f) }
-            onClick { if (!takeSwallowedClick() && !model.editing) model.openCalendar() }
+            onClick { if (!model.editing) model.openCalendar() }
             text(model.date) { size((if (large) 19 else 17).px); color(ink.withAlpha(0.82f)) }
         }
         if (model.editing) {
@@ -1130,42 +1173,46 @@ class LauncherView(
     /**
      * Widget [widgetId] at [spot] of page [page]: the clock or a hosted widget, in a box that
      * fills the place its parent gives it. When the widget stood elsewhere on the same page in
-     * the last frame (another widget pushed it aside), it glides over from there, as
-     * [shifting] moves an app; the offset is in parts of its own size, so it needs no
+     * the last frame (another widget pushed it aside, or it was given another size), it glides
+     * over from there, as [shifting] moves an app; the offset is in parts of its own size, so it needs no
      * measurement.
      */
     private fun ParentElement.placedWidget(widgetId: String, page: Int, spot: WidgetSpot, ink: Color) = div {
         // The dragged widget lands where the finger leaves it, not from where it started.
         model.widgetDrag?.let { widgetShownAt.remove(it.id) }
         var record = widgetShownAt[widgetId]
-        if (record == null || record[0] != page || record[1] != spot.row || record[2] != spot.col) {
-            val samePage = record != null && record[0] == page
-            val placed = intArrayOf(
-                page, spot.row, spot.col,
-                if (samePage) record!![1] else spot.row, if (samePage) record!![2] else spot.col,
-            )
-            widgetShownAt[widgetId] = placed
-            record = placed
-            if (placed[3] != spot.row || placed[4] != spot.col) forgetGlidesLater()
+        if (record == null || record.spot != spot) {
+            record = WidgetShown(spot, record?.spot?.takeIf { it.page == page } ?: spot)
+            widgetShownAt[widgetId] = record
+            if (record.from != spot) forgetGlidesLater()
         }
         // Read, so that the widgets are built again once the glides are over.
         glidesEnded.count
-        val dy = (record[3] - spot.row).toFloat() / spot.rows
-        val dx = (record[4] - spot.col).toFloat() / spot.cols
+        val from = record.from
+        var dLeft = (from.col - spot.col).toFloat() / spot.cols
+        var dTop = (from.row - spot.row).toFloat() / spot.rows
+        var dRight = (spot.col + spot.cols - from.col - from.cols).toFloat() / spot.cols
+        var dBottom = (spot.row + spot.rows - from.row - from.rows).toFloat() / spot.rows
+        if (from.rows != spot.rows || from.cols != spot.cols) {
+            // It grows into its new cells. The cells it gave up are the apps' at once: over them
+            // its native view would be hidden (K2).
+            dLeft = dLeft.coerceAtLeast(0f); dTop = dTop.coerceAtLeast(0f)
+            dRight = dRight.coerceAtLeast(0f); dBottom = dBottom.coerceAtLeast(0f)
+        }
         col(); relative(); minH(0.px)
         val inner = Div()
         inner.apply {
             // A new id for every move, so that the glide starts over from the old place.
-            id("at-${record[3]}-${record[4]}")
+            id("at-${from.row}-${from.col}-${from.rows}-${from.cols}")
             absolute(); top(0.px); bottom(0.px); left(0.px); right(0.px); col()
-            if (dx != 0f || dy != 0f) {
+            if (dLeft != 0f || dTop != 0f || dRight != 0f || dBottom != 0f) {
                 animate(0f, SHIFT_MILLIS, Easing.EaseOut, from = 1f) { t ->
-                    left(Fraction(dx * t)); right(Fraction(-dx * t))
-                    top(Fraction(dy * t)); bottom(Fraction(-dy * t))
+                    left(Fraction(dLeft * t)); right(Fraction(dRight * t))
+                    top(Fraction(dTop * t)); bottom(Fraction(dBottom * t))
                 }
             }
         }
-        if (widgetId == LauncherModel.CLOCK) inner.clockWidget(ink).flex1() else inner.hostedWidget(widgetId).flex1()
+        if (widgetId == LauncherModel.CLOCK) inner.clockWidget(ink).flex1() else inner.hostedWidget(widgetId, page).flex1()
         add(inner)
     }
 
@@ -1175,7 +1222,7 @@ class LauncherView(
         col(); itemsCenter(); p(8.px); opacity(0.9f); rounded(24.px)
         bg(Color.Black.withAlpha(0.35f)); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
         if (drag.id == LauncherModel.CLOCK) {
-            text(model.time) { size(56.px); weight(FontWeight.Light); color(Color.White) }
+            clockText(model.time, 56f) { color(Color.White) }
             text(model.date) { size(13.px); color(Color.White.withAlpha(0.82f)) }
         } else {
             val info = model.widgetInfo(drag.id)
@@ -1193,15 +1240,19 @@ class LauncherView(
      * widget's name while its native view is hidden. A long press starts the edit mode, where it
      * is dragged and taken off like the clock.
      */
-    private fun ParentElement.hostedWidget(id: String) = div {
+    private fun ParentElement.hostedWidget(id: String, page: Int) = div {
         id("widget-$id")
         // The badge sits in this padding, at the corner, beside the widget and not over it: a
         // native view under kpui content is hidden as a whole.
         val inset = WIDGET_INSET
-        col(); relative(); minH(0.px); mx(10.px); p(inset.px)
+        col(); relative(); minH(0.px); mx(WIDGET_MARGIN.px); p(inset.px)
+        val spot = model.shownWidgets(page)[id]
         onMouseDown { event ->
             event.propagate()
             pressedWidget = id
+            if (spot != null) {
+                pressedCell = Size((event.bounds.width + 2 * WIDGET_MARGIN) / spot.cols, event.bounds.height / spot.rows)
+            }
         }
         if (model.drag != null) opacity(0.2f)
         rounded(24.px)
@@ -1218,6 +1269,14 @@ class LauncherView(
             if (info?.sample != null) widgetFace(info)
         }
         if (model.editing) {
+            if (info?.resizesWide != false) {
+                resizeHandle(id, WidgetEdge.Left)
+                resizeHandle(id, WidgetEdge.Right)
+            }
+            if (info?.resizesHigh != false) {
+                resizeHandle(id, WidgetEdge.Top)
+                resizeHandle(id, WidgetEdge.Bottom)
+            }
             val offset = (inset - 24f)
             removeBadge("remove-$id", info?.label ?: "Widget") { model.askRemoval(Removal.Widget(id, info?.label ?: "Widget")) }
                 .absolute().top(offset.px).left(offset.px)
@@ -1225,6 +1284,35 @@ class LauncherView(
                 cornerBadge("configure-$id", SlidersIcon, "Set up ${info.label}") { model.configureWidget(id) }
                     .absolute().top(offset.px).right(offset.px)
             }
+        }
+    }
+
+    /**
+     * In the edit mode: the handle in the middle of a widget's [edge], which gives it another
+     * size when it is pulled. It is drawn in the widget's padding, beside its native view; the
+     * place that takes the finger reaches further.
+     */
+    private fun ParentElement.resizeHandle(widget: String, edge: WidgetEdge) = div {
+        id("resize-${edge.name.lowercase()}-$widget")
+        val upright = edge == WidgetEdge.Left || edge == WidgetEdge.Right
+        val long = HANDLE + 2 * HANDLE_REACH
+        val wide = WIDGET_INSET + 2 * HANDLE_REACH
+        absolute(); col(); itemsCenter(); justifyCenter()
+        if (upright) {
+            top(Fraction(0.5f)); mt((-long / 2).px); w(wide.px); h(long.px); cursor(Cursor.ResizeHorizontal)
+            if (edge == WidgetEdge.Left) left((-HANDLE_REACH).px) else right((-HANDLE_REACH).px)
+        } else {
+            left(Fraction(0.5f)); ml((-long / 2).px); w(long.px); h(wide.px); cursor(Cursor.ResizeVertical)
+            if (edge == WidgetEdge.Top) top((-HANDLE_REACH).px) else bottom((-HANDLE_REACH).px)
+        }
+        onMouseDown { event ->
+            event.propagate()
+            pressedEdge = edge
+        }
+        val held = model.widgetResize?.let { it.id == widget && it.edge == edge } == true
+        div {
+            if (upright) { w(6.px); h(HANDLE.px) } else { w(HANDLE.px); h(6.px) }
+            roundedFull(); bg(if (held) LauncherColors.Accent else Color.White.withAlpha(0.95f)); border(1.px, Color.Black.withAlpha(0.3f))
         }
     }
 
@@ -1281,7 +1369,7 @@ class LauncherView(
             label("Page ${i + 1} of $count"); selected(i == current)
             p(6.px); cursorPointer()
             control()
-            onClick { if (!takeSwallowedClick()) show(i) }
+            onClick { show(i) }
             div {
                 size(if (i == current) 8.px else 6.px); roundedFull()
                 bg(ink.withAlpha(if (i == current) 0.95f else 0.45f))
@@ -1294,7 +1382,7 @@ class LauncherView(
         col(); itemsCenter(); gap(2.px); py(if (landscape) 0.px else 6.px); cursorPointer(); flexNone()
         control()
         // A sideways swipe that starts and ends on it turns the page; it is no tap.
-        onClick { if (!takeSwallowedClick()) model.openDrawer() }
+        onClick { model.openDrawer() }
         icon(ChevronUp) { size(22.px); stroke(2.4f); color(ink.withAlpha(0.85f)) }
         if (!landscape) text("All apps") { size(12.px); color(ink.withAlpha(0.85f)) }
     }
@@ -1318,7 +1406,7 @@ class LauncherView(
         active { opacity(0.6f) }
         control()
         // A swipe over the bar turns the page and presses no button, "Remove page" least of all.
-        onClick { if (!takeSwallowedClick()) action() }
+        onClick { action() }
         icon(path) { size(20.px); stroke(2f); color(ink) }
         // Six buttons share a phone's width: a long label takes a second line rather than an ellipsis.
         text(label) { size(10.px); color(ink); textCenter(); maxW(Fraction(1f)) }
@@ -1348,27 +1436,74 @@ class LauncherView(
             cell(DropSlot.Dock(i), "dock-slot-$i", content, DragSource.Dock).flex1().selfStretch().relative()
         }
         // While dragging, the dock's free room takes an app at its end.
-        if (drag != null && entries.size < LauncherModel.DOCK_SIZE) {
-            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(homeIconSide())
+        if (drag != null && entries.size < model.settings.dockSize) {
+            cell(DropSlot.Dock(entries.size), "dock-end", HomeCell.Free, DragSource.Dock).flex1().h(dockIconSide())
         }
     }
 
-    /** At the top while an app or the clock is dragged: where to drop it to take it off or uninstall it. */
-    private fun ParentElement.dropBar(fromDrawer: Boolean, canUninstall: Boolean, over: DropSlot?) = div {
-        id("drop-bar")
-        absolute(); top(0.px); left(0.px); right(0.px)
-        row(); gap(12.px); p(if (compact) 20.px else 32.px)
-        dropZone("drop-remove", if (fromDrawer) "Cancel" else "Remove", CloseIcon, DropSlot.Remove, over, Color.White)
-        if (canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, over, rgb(0xFF8A80))
+    /**
+     * The places over the home screen, or the drawer's search field, that take a dragged app off,
+     * carry it onto the home screen or uninstall it. They glide in as something is lifted and out
+     * once it is dropped; on their way out they keep what they said and take nothing.
+     */
+    private inner class DropBar(private val inDrawer: Boolean) : View() {
+        private var offer by state<DropOffer?>(null)
+        private var open by state(false)
+
+        /** At the bottom of the drawer, where its search field is. */
+        var atBottom by state(false)
+
+        /** What there is to drop onto now, or `null` when nothing is dragged. */
+        fun show(new: DropOffer?) {
+            open = new != null
+            if (new != null) offer = new
+        }
+
+        override fun render(): Element = div {
+            val offer = offer
+            id(if (inDrawer) "drawer-drop-bar" else "drop-bar")
+            absolute(); left(0.px); right(0.px)
+            if (atBottom) bottom(0.px) else top(0.px)
+            row(); gap(12.px)
+            if (inDrawer) { px(16.px); py(8.px) } else p(if (compact) 20.px else 32.px)
+            if (offer == null) {
+                hidden()
+                return@div
+            }
+            glideDropBar(open)
+            when {
+                offer.remove != null -> dropZone(if (inDrawer) "drop-ungroup" else "drop-remove", offer.remove, CloseIcon, DropSlot.Remove, offer.over, Color.White, open)
+                else -> div {
+                    id("drop-home")
+                    flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
+                    bg(Color.Black.withAlpha(0.45f))
+                    // Reaching it is enough: the drawer goes, and the app is placed on a page.
+                    if (open) onHover { inside -> if (inside) model.carryHome() }
+                    icon(HomeIcon) { size(20.px); stroke(2.2f); color(Color.White) }
+                    text("Home screen") { size(15.px); color(Color.White); weight(FontWeight.Medium) }
+                }
+            }
+            if (offer.canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, offer.over, rgb(0xFF8A80), open)
+        }
     }
 
-    private fun ParentElement.dropZone(key: String, label: String, path: String, slot: DropSlot, over: DropSlot?, ink: Color) = div {
+    /** Fades a drop bar in or, not [shown], out. What lies under it in the drawer does the opposite. */
+    private fun Div.glideDropBar(shown: Boolean) =
+        animate(if (shown) 1f else 0f, if (shown) 150 else 100, if (shown) Easing.EaseOut else Easing.EaseIn, from = 0f) { t ->
+            if (t <= 0f && !shown) hidden() else opacity(t)
+        }
+
+    /** Hides the drawer's search field or tabs under its drop bar; they keep their room. */
+    private fun Div.underDropBar() =
+        animate(if (model.dragInDrawer) 0f else 1f, if (model.dragInDrawer) 100 else 150) { t -> opacity(t) }
+
+    private fun ParentElement.dropZone(key: String, label: String, path: String, slot: DropSlot, over: DropSlot?, ink: Color, open: Boolean) = div {
         id(key)
         flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
         val here = over == slot
         bg(Color.Black.withAlpha(if (here) 0.55f else 0.35f))
         if (here) border(2.px, ink)
-        onHover { inside -> if (inside) model.dragOver(slot) else model.dragOut(slot) }
+        if (open) onHover { inside -> if (inside) model.dragOver(slot) else model.dragOut(slot) }
         icon(path) { size(20.px); stroke(2.2f); color(ink) }
         text(label) { size(15.px); color(ink); weight(FontWeight.Medium) }
     }
@@ -1377,8 +1512,8 @@ class LauncherView(
     private fun ParentElement.dragged(drag: AppDrag) = div {
         val side = 64f
         absolute(); left((drag.at.x - side / 2).px); top((drag.at.y - side / 2).px)
-        opacity(0.95f); rounded((side * 0.3f).px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
-        val folder = model.folders[drag.app.id]
+        opacity(0.95f); iconCorners(side.px); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
+        val folder = model.folder(drag.app.id)
         if (folder != null) folderGlyph(model.appsOf(folder), side.px) else appGlyph(drag.app, side.px)
     }
 
@@ -1386,11 +1521,6 @@ class LauncherView(
     // App drawer
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * The drawer, over the home screen and the bars: a search field (at the top or the bottom, as
-     * the settings say) and pages of apps. It glides in and out, and follows a finger that pulls
-     * it. Closed, it stays in the tree, hidden, so that its apps are ready when it opens.
-     */
     /**
      * The shade over the wallpaper, which comes with the drawer from the start: in its colour,
      * which costs nothing, where an opacity would draw the whole screen into a layer of its own.
@@ -1416,6 +1546,11 @@ class LauncherView(
         bg(linearGradient(90f, 0f to Color.Black.withAlpha(0.2f), 0.5f to Color.Black.withAlpha(0.14f), 1f to Color.Black.withAlpha(0f)))
     }
 
+    /**
+     * The drawer, over the home screen and the bars: a search field (at the top or the bottom, as
+     * the settings say) and pages of apps. It glides in and out, and follows a finger that pulls
+     * it. Closed, it stays in the tree, hidden, so that its apps are ready when it opens.
+     */
     private fun ParentElement.drawer(shown: Boolean) = div {
         id("drawer")
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
@@ -1447,35 +1582,38 @@ class LauncherView(
             val bottomSearch = model.settings.searchBar == SearchBarPlace.Bottom
             val results = model.searchResults
             if (!bottomSearch) searchBar()
+            val commands = model.commands
+            val typed = model.typedCommand
+            if (commands != null && typed != null) {
+                commandPanel(commands, typed) { model.search("${LauncherCommands.PREFIX} $it") }
+                if (bottomSearch) searchBar()
+                return@div
+            }
             if (!bottomSearch) searchResults(results)
             val resultsHeight = results.size * RESULT_ROW + if (results.isEmpty()) 0f else 8f
-            drawerPager(room.width, room.height - resultsHeight)
+            // The search looks through all apps, so it has no use for the tabs.
+            val tabs = model.hasWork && model.query.isBlank()
+            if (tabs && !bottomSearch) drawerTabs()
+            if (tabs && model.drawerWork && model.workPaused == true) workIsPaused()
+            else drawerPager(room.width, room.height - resultsHeight - if (tabs) DRAWER_TABS else 0f)
+            if (tabs && bottomSearch) drawerTabs()
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
-            model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it, bottomSearch) }
+            // While an app is moved about the drawer: a place that carries it onto the home
+            // screen, and "Uninstall" for apps that are not the system's. Over the search field:
+            // at the top, with the field at the bottom, it would cover the first row of apps.
+            val drag = model.drag?.takeIf { model.dragInDrawer }
+            child("drops", { DropBar(inDrawer = true) }) {
+                it.atBottom = bottomSearch
+                it.show(
+                    when {
+                        drag == null -> null
+                        model.isFolder(drag.app.id) -> DropOffer("Remove folder", canUninstall = false, drag.over)
+                        else -> DropOffer(null, drag.canUninstall, drag.over)
+                    },
+                )
+            }
         }
-    }
-
-    /**
-     * Over the drawer's search field while an app is moved about it: a place that carries it
-     * onto the home screen, and "Uninstall" for apps that are not the system's. [bottom] when the
-     * field is at the bottom: at the top the bar would cover the first row of apps.
-     */
-    private fun ParentElement.drawerDropBar(drag: AppDrag, bottom: Boolean) = div {
-        id("drawer-drop-bar")
-        absolute(); left(0.px); right(0.px)
-        if (bottom) bottom(0.px) else top(0.px)
-        row(); gap(12.px); px(16.px); py(8.px)
-        div {
-            id("drop-home")
-            flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
-            bg(Color.Black.withAlpha(0.45f))
-            // Reaching it is enough: the drawer goes, and the app is placed on a page.
-            onHover { inside -> if (inside) model.carryHome() }
-            icon(HomeIcon) { size(20.px); stroke(2.2f); color(Color.White) }
-            text("Home screen") { size(15.px); color(Color.White); weight(FontWeight.Medium) }
-        }
-        if (drag.canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, drag.over, rgb(0xFF8A80))
     }
 
     /**
@@ -1503,11 +1641,13 @@ class LauncherView(
         row(); itemsCenter(); gap(8.px); p(12.px, 16.px); flexNone()
         // Under the drop bar while an app is moved about the drawer; it keeps its room, so that
         // the apps stay where the finger found them.
-        if (model.dragInDrawer) opacity(0f)
+        underDropBar()
         control()
         onKey("enter") { model.launchFirstMatch() }
         textField(model.query, placeholder = "Search apps", style = {
             includeComposition(); flex1(); h(44.px); px(18.px); roundedFull()
+            // A command is run as it was typed: no keyboard makes "of" out of its "df".
+            literal(model.typedCommand != null)
             bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
             textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
         }) { model.search(it) }
@@ -1527,6 +1667,7 @@ class LauncherView(
                 row(); itemsCenter(); gap(12.px); h(RESULT_ROW.px); px(10.px); rounded(14.px)
                 val (mark, label) = when (result) {
                     is SearchResult.Calculation -> "=" to result.text
+                    is SearchResult.Device -> "" to result.value.label
                     is SearchResult.Person -> "" to result.contact.name
                     is SearchResult.AllowContacts -> "+" to "Find contacts too: allow access"
                     is SearchResult.Settings -> "⚙" to result.page.label
@@ -1538,10 +1679,13 @@ class LauncherView(
                 }
                 if (result !is SearchResult.Calculation) {
                     cursorPointer(); active { bg(Color.White.withAlpha(0.12f)) }
-                    onClick { model.open(result) }
+                    onClick { if (result is SearchResult.Device) it.window.clipboardText = result.value.value else model.open(result) }
                 }
+                if (result is SearchResult.Device) { role(Role.Button); label("Copy ${result.value.label}, ${result.value.value}") }
                 if (result is SearchResult.Person) {
                     avatar(result.contact.name, result.contact.hue, 24.px).ml((-2).px).mr((-2).px)
+                } else if (result is SearchResult.Device) {
+                    icon(AppIcons.Copy) { size(18.px); mr(2.px); stroke(1.8f); color(Color.White.withAlpha(0.7f)); flexNone() }
                 } else {
                     text(mark) { w(20.px); color(Color.White.withAlpha(0.7f)); size(16.px) }
                 }
@@ -1549,7 +1693,50 @@ class LauncherView(
                     flex1(); color(Color.White)
                     size(if (result is SearchResult.Calculation) 22.px else 15.px)
                 }.ellipsis()
+                if (result is SearchResult.Device) text(result.value.value) { flexNone(); size(15.px); color(Color.White) }
             }
+        }
+    }
+
+    /** The user's own apps or the work profile's, which can be paused here. */
+    private fun ParentElement.drawerTabs() = div {
+        id("drawer-tabs")
+        row(); itemsCenter(); h(DRAWER_TABS.px); flexNone(); gap(8.px); px(16.px)
+        // As the search field: under the drop bar where that is at the top, and of no use to a moved app.
+        underDropBar()
+        div {
+            role(Role.TabList); row(); gap(8.px); flex1()
+            for (work in listOf(false, true)) div {
+                val shown = model.drawerWork == work
+                id(if (work) "work" else "personal"); role(Role.Tab); selected(shown)
+                row(); itemsCenter(); h(36.px); px(16.px); roundedFull(); cursorPointer()
+                if (shown) bg(Color.White.withAlpha(0.22f)) else active { bg(Color.White.withAlpha(0.12f)) }
+                onClick { model.showWork(work) }
+                text(if (work) "Work" else "Personal") {
+                    size(14.px); weight(FontWeight.Medium); color(Color.White.withAlpha(if (shown) 1f else 0.7f))
+                }
+            }
+        }
+        if (model.drawerWork && model.workPaused == false) div {
+            id("pause-work"); role(Role.Button); label("Pause work apps")
+            row(); itemsCenter(); justifyCenter(); size(36.px); roundedFull(); cursorPointer()
+            active { bg(Color.White.withAlpha(0.12f)) }
+            onClick { model.pauseWork(true) }
+            icon(PauseIcon) { size(20.px); stroke(2.2f); color(Color.White.withAlpha(0.8f)) }
+        }
+    }
+
+    /** In place of the work profile's apps while they are paused. */
+    private fun ParentElement.workIsPaused() = div {
+        id("work-paused")
+        flex1(); col(); itemsCenter(); justifyCenter(); gap(16.px); px(32.px)
+        text("Work apps are paused") { size(16.px); color(Color.White) }
+        div {
+            id("resume-work"); role(Role.Button)
+            row(); itemsCenter(); h(44.px); px(24.px); roundedFull(); cursorPointer()
+            bg(Color.White.withAlpha(0.22f)); active { opacity(0.6f) }
+            onClick { model.pauseWork(false) }
+            text("Turn on") { size(15.px); weight(FontWeight.Medium); color(Color.White) }
         }
     }
 
@@ -1570,7 +1757,7 @@ class LauncherView(
             if (landscape) mx(1.px) // As the home screen's pager.
             // Where a moved app is, for the strips at the sides that turn the drawer's page.
             onHover { inside -> overDrawerPages = inside }
-            if (apps.isEmpty()) {
+            if (apps.isEmpty() && model.query.isNotBlank()) {
                 div {
                     flex1(); col(); itemsCenter(); py(48.px)
                     text("No apps match “${model.query.trim()}”") { color(Color.White.withAlpha(0.75f)) }
@@ -1595,7 +1782,8 @@ class LauncherView(
         var rows by state(1)
 
         override fun render(): Element = div {
-            id("drawer-strip-${model.visits}")
+            // Another strip for each tab: gliding to its first page would go through the other's.
+            id("drawer-strip-${model.visits}-${if (model.drawerWork) "work" else "own"}")
             val current = model.drawerPage.coerceAtMost(count - 1)
             slide(current)
             for (p in 0 until count) {
@@ -1631,12 +1819,13 @@ class LauncherView(
                 flex1(); row(); itemsCenter()
                 for (c in 0 until columns) {
                     val index = page * perPage + r * columns + c
-                    val app = apps.getOrNull(index)
+                    val cell = apps.getOrNull(index)
                     when {
-                        arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), app, index < apps.size, columns, perPage)
+                        arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), cell, columns, perPage)
                             .w(Fraction(1f / columns))
                         // The whole cell takes the press, not only the icon and its label.
-                        app != null -> appIcon(app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
+                        cell is HomeCell.App -> appIcon(cell.app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
+                        cell is HomeCell.Folder -> folderIcon(cell, DragSource.Drawer, null, iconSide(true)).w(Fraction(1f / columns)).px(4.px)
                         else -> div { w(Fraction(1f / columns)) }
                     }
                 }
@@ -1652,20 +1841,26 @@ class LauncherView(
     }
 
     /**
-     * A cell of the drawer while an app is moved about it: the place [slot], showing [app], the
-     * gap where the moved one would land ([filled] without an app), or nothing past the last app.
+     * A cell of the drawer while an app is moved about it: the place [slot], showing [content],
+     * which may be the gap where the moved one would land, or nothing past the last app.
      */
-    private fun ParentElement.drawerCell(slot: DropSlot.Drawer, app: LauncherApp?, filled: Boolean, columns: Int, perPage: Int) = div {
-        id("drawer-cell-${slot.index}-${app?.id ?: if (filled) "gap" else "end"}")
-        col(); itemsCenter(); justifyCenter(); minW(0.px); selfStretch(); relative()
-        onHover { inside -> hoverCell(slot, occupied = false, inside = inside) }
-        when {
-            // The apps the moved one pushes aside glide to their new cells.
-            app != null -> shifting(drawerShownAt, app.id, slot.index / perPage, slot.index % perPage, columns) {
-                appIcon(app, DragSource.Drawer, label = true).px(4.px)
-            }
-            filled -> landingGap(DragSource.Drawer, label = true)
+    private fun ParentElement.drawerCell(slot: DropSlot.Drawer, content: HomeCell?, columns: Int, perPage: Int) = div {
+        val itemId = when (content) {
+            is HomeCell.App -> content.app.id
+            is HomeCell.Folder -> content.folder.id
+            else -> null
         }
+        id("drawer-cell-${slot.index}-${itemId ?: if (content != null) "gap" else "end"}")
+        col(); itemsCenter(); justifyCenter(); minW(0.px); selfStretch(); relative()
+        // An app may go into a folder here, as on a page; a folder only between the others.
+        val onto = itemId?.takeIf { model.drag?.let { model.isFolder(it.app.id) } == false }?.let { Onto(DropSlot.DrawerFolder(it), slot) }
+        onHover { inside -> hoverCell(slot, occupied = onto != null, inside = inside) }
+        // The apps the moved one pushes aside glide to their new cells.
+        if (itemId != null) shifting(drawerShownAt, itemId, slot.index / perPage, slot.index % perPage, columns) {
+            if (content is HomeCell.App) appIcon(content.app, DragSource.Drawer, label = true, onto = onto).px(4.px)
+            if (content is HomeCell.Folder) folderIcon(content, DragSource.Drawer, onto, iconSide(true)).px(4.px)
+        }
+        if (content == HomeCell.Landing) landingGap(DragSource.Drawer, label = true)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1683,7 +1878,7 @@ class LauncherView(
     ) {
         id("settings"); label("Settings")
         child(settings)
-    }
+    }.id("settings-page")
 
     /**
      * The first start's guide, where the home screen is at rest: whatever the user opened from
@@ -1717,14 +1912,14 @@ class LauncherView(
     }
 
     /** A sheet over the edit mode that lists the widgets there are; a tap adds one to the page shown. */
-    private fun ParentElement.widgetPicker() = div {
-        id("widget-picker")
-        absolute(); left(0.px); right(0.px); bottom(0.px); maxH(Fraction(0.75f))
+    private fun ParentElement.widgetPicker() = popover(
+        model.widgetPickerOpen, onClose = { model.closeWidgetPicker() }, Placement.Bottom, modal = true,
+    ) {
+        id("widget-picker"); role(Role.Dialog); label("Widgets")
+        maxH((windowSize().height * 0.75f).px)
         col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
         roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
-        animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
-        control()
         val shownApp = model.widgetPickerApp
         div {
             row(); itemsCenter(); gap(8.px); flexNone()
@@ -1784,7 +1979,7 @@ class LauncherView(
                 }
             }
         }
-    }
+    }.id("widget-sheet").motion(theme.motion.sheet)
 
     /**
      * What a widget will look like: its preview at its width and height, or, where its app
@@ -1809,7 +2004,7 @@ class LauncherView(
     // One app
     // -----------------------------------------------------------------------------------------
 
-    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: DropSlot.Folder? = null, side: Px = iconSide(label)) = div {
+    private fun ParentElement.appIcon(app: LauncherApp, source: DragSource, label: Boolean, onto: Onto? = null, side: Px = iconSide(label)) = div {
         id(app.id)
         col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
@@ -1826,20 +2021,20 @@ class LauncherView(
                 else -> model.open(app, from)
             }
         }
-        onClick { event -> if (!takeSwallowedClick()) tap(event.bounds) }
-        // A screen reader's double tap comes without a press of its own: what the last swipe or
-        // drag left to swallow is not for it.
-        onAccessibilityAction(AccessibilityAction.Default) { swallowClick = false; tap(null) }
+        onClick { event -> tap(event.bounds) }
+        onAccessibilityAction(AccessibilityAction.Default) { tap(null) }
         onContextMenu { model.openMenu(app, it.position) }
         val count = model.badge(app)
         // Read by its name alone, also in the dock, where no name shows, and not as the letter
         // of a glyph followed by the name.
-        this.label(if (count > 0) "${app.label}, $count new" else app.label)
+        val name = if (app.isWork) "${app.label}, work" else app.label
+        this.label(if (count > 0) "$name, $count new" else name)
 
         div {
             relative(); flexNone()
             if (onto != null) dropOntoIcon(onto, side)
-            appGlyph(app, side)
+            // Paused with its profile: a tap asks whether to turn it on.
+            if (app.isWork && model.workPaused == true) div { opacity(0.45f); appGlyph(app, side) } else appGlyph(app, side)
             if (count > 0) countBadge(count)
         }
         if (label) {
@@ -1862,10 +2057,12 @@ class LauncherView(
                 else -> item("Add to home", icon = menuIcon(HomeIcon)) { model.addToHome(app) }
             }
             when {
+                !model.dockShown -> {}
                 model.isInDock(app) -> item("Remove from dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
                 model.dockIsFull -> item("Dock is full", enabled = false, icon = menuIcon(DockIcon)) {}
                 else -> item("Add to dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
             }
+            if (!model.isPin(app.id) && !model.isAbsent(app.id)) item("Name and icon", icon = menuIcon(AppIcons.Edit)) { model.openAppLook(app) }
             item("App info", icon = menuIcon(InfoIcon)) { model.showDetails(app) }
             if (model.menuCanUninstall) item("Uninstall", danger = true, icon = menuIcon(TrashIcon)) { model.uninstall(app) }
         }
@@ -1875,9 +2072,9 @@ class LauncherView(
      * Makes the icon box it is called in a place to drop an app onto ([onto]), with a halo behind
      * the icon while the dragged app would land there.
      */
-    private fun Div.dropOntoIcon(onto: DropSlot.Folder, side: Px) {
+    private fun Div.dropOntoIcon(onto: Onto, side: Px) {
         onHover { inside -> hoverIcon(onto, inside) }
-        if (model.drag?.over == onto) {
+        if (model.drag?.over == onto.icon) {
             div {
                 id("onto")
                 absolute(); left((-8).px); top((-8).px); size((side.value + 16f).px)
@@ -1887,11 +2084,12 @@ class LauncherView(
     }
 
     /**
-     * A folder on a page: up to four of its apps small, in a frosted square, and its name. A tap
-     * opens it, a long press lifts it as an app would be.
+     * A folder on a page or in the drawer: up to four of its apps small, in a frosted square, and
+     * its name. A tap opens it, a long press lifts it as an app would be.
      */
-    private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: DropSlot.Folder?, side: Px) = div {
+    private fun ParentElement.folderIcon(cell: HomeCell.Folder, source: DragSource, onto: Onto?, side: Px) = div {
         val folder = cell.folder
+        val inDrawer = source == DragSource.Drawer
         id(folder.id)
         col(); itemsCenter(); gap(6.px); cursorPointer(); minW(0.px); maxW(Fraction(1f)); relative()
         active { opacity(0.6f) }
@@ -1899,8 +2097,9 @@ class LauncherView(
             event.propagate()
             pressedApp = model.asApp(folder) to source
         }
-        onClick { if (!takeSwallowedClick()) model.openFolder(folder.id) }
-        onAccessibilityAction(AccessibilityAction.Default) { swallowClick = false; model.openFolder(folder.id) }
+        // The drawer gliding out takes no taps.
+        onClick { if (!inDrawer || model.drawerOpen) model.openFolder(folder.id) }
+        onAccessibilityAction(AccessibilityAction.Default) { model.openFolder(folder.id) }
         val name = folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME }
         val count = model.badge(folder)
         val what = "folder with ${cell.apps.size} apps"
@@ -1912,8 +2111,8 @@ class LauncherView(
             folderGlyph(cell.apps, side)
             if (count > 0) countBadge(count)
         }
-        if (model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
-        if (model.editing) {
+        if (inDrawer || model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
+        if (model.editing && !inDrawer) {
             removeBadge("remove", name) { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }
     }
@@ -1924,7 +2123,7 @@ class LauncherView(
         val gap = side.value * 0.06f
         val mini = Px((side.value - 2f * inset - gap) / 2f)
         size(side); flexNone(); col(); gap(gap.px); p(inset.px)
-        rounded((side.value * 0.3f).px); bg(Color.White.withAlpha(0.28f))
+        iconCorners(side); bg(Color.White.withAlpha(0.28f))
         for (row in 0 until 2) div {
             row(); gap(gap.px)
             for (column in 0 until 2) {
@@ -1935,11 +2134,15 @@ class LauncherView(
     }
 
     /**
-     * An open folder, over the home screen: its name, which can be edited, and its apps. A tap
+     * An open folder, over the home screen or the drawer: its name, which can be edited, and its apps. A tap
      * beside it or back closes it; a long press lifts an app out of it.
+     *
+     * No popover, whose presses would end in it: the finger that lifts an app here goes on over
+     * the pages. So it goes out by itself, not [open] any more: the same picture, in which
+     * nothing takes a press, so that one goes to what is below.
      */
-    private fun ParentElement.folderSheet(folder: LauncherFolder) = div {
-        id("folder-open"); modal()
+    private fun ParentElement.folderSheet(folder: LauncherFolder, open: Boolean) = div {
+        id("folder-open"); if (open) modal()
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         col(); itemsCenter(); px(20.px)
         // With the keyboard up (its name being edited) the panel goes to the top of the room
@@ -1948,27 +2151,42 @@ class LauncherView(
         // The safe area's bottom counts the keyboard in.
         pt((12f + SystemAppearance.safeArea.top).px); pb((12f + SystemAppearance.safeArea.bottom).px)
         bg(Color.Black.withAlpha(0.45f)); textColor(Color.White)
-        // A swipe here turns no page and pulls no drawer.
-        control()
-        onClick { if (!takeSwallowedClick()) model.closeFolder() }
+        val millis = if (open) 180 else LauncherModel.FOLDER_OUT_MILLIS.toInt()
+        val easing = if (open) Easing.EaseOut else Easing.EaseIn
+        animate(if (open) 1f else 0f, millis, easing, from = 0f) { t -> if (t <= 0f && !open) hidden() else opacity(t) }
+        if (open) {
+            // A swipe here turns no page and pulls no drawer.
+            control()
+            onClick { model.closeFolder() }
+        }
         val apps = model.appsOf(folder)
+        val source = if (model.isInDrawer(folder)) DragSource.Drawer else DragSource.Folder
         div {
             id("folder-panel")
             // On a phone on its side, or above the keyboard, it is as high as there is room.
             col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px); minH(0.px)
             rounded(28.px); bg(LauncherColors.Folder.withAlpha(0.96f))
             shadow(Color.Black.withAlpha(0.5f), 24.px)
-            animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
+            animate(if (open) 1f else 0f, millis, easing, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
-            onClick {}
-            role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
-            onAccessibilityAction(AccessibilityAction.Dismiss) { model.closeFolder() }
-            textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
+            if (open) {
+                onClick {}
+                role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
+                onAccessibilityAction(AccessibilityAction.Dismiss) { model.closeFolder() }
+            }
+            if (open) textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
                 id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
                 textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
                 textSize(18.px); fontWeight(FontWeight.Medium)
-            }) { model.renameFolder(folder.id, it) }
+            }) { model.renameFolder(folder.id, it) } else div {
+                h(44.px); flexNone(); px(16.px); rounded(14.px); row(); itemsCenter()
+                bg(Color.White.withAlpha(0.1f))
+                text(folder.name.ifEmpty { LauncherModel.DEFAULT_FOLDER_NAME }) {
+                    size(18.px); weight(FontWeight.Medium); ellipsis()
+                    if (folder.name.isEmpty()) color(Color.White.withAlpha(0.6f))
+                }
+            }
             // A folder holds as many apps as one puts in, and its panel never grows past four
             // rows: the rest is reached by scrolling, and a mark at the side says where one is.
             div {
@@ -1977,14 +2195,20 @@ class LauncherView(
                 val rowHeight = maxOf(FOLDER_ROW_HEIGHT - 16f, iconSide(true).value + 22f)
                 div {
                     id("folder-apps")
-                    col(); gap(16.px); pt(FOLDER_TOP.px); minH(0.px); overflowYScroll()
+                    col(); gap(16.px); pt(FOLDER_TOP.px); minH(0.px)
                     maxH((FOLDER_ROWS * FOLDER_ROW_HEIGHT - 16 + FOLDER_TOP).px)
-                    scrollbars(false); trackScroll(folderScroll)
-                    for (row in apps.chunked(FOLDER_COLUMNS)) div {
+                    if (open) {
+                        overflowYScroll(); scrollbars(false); trackScroll(folderScroll)
+                    } else {
+                        overflowHidden()
+                    }
+                    for ((at, row) in apps.chunked(FOLDER_COLUMNS).withIndex()) div {
+                        // Where it was scrolled to, without what scrolls.
+                        if (at == 0 && !open) mt((-folderScroll.scrollY).px)
                         // Of one height whatever the font gives the names, so that four rows
                         // are exactly what fits and a folder of sixteen has nothing to scroll.
                         row(); flexNone(); h(rowHeight.px)
-                        for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+                        for (app in row) (if (open) appIcon(app, source, label = true) else restingIcon(app, source)).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
                     }
                 }
                 // Painted after the apps, so it reads where this frame has scrolled them to.
@@ -2004,6 +2228,21 @@ class LauncherView(
         }
     }
 
+    /** An app of a folder that is closing, as [appIcon] draws it; one just lifted out of it is under the finger already. */
+    private fun ParentElement.restingIcon(app: LauncherApp, source: DragSource) = div {
+        col(); itemsCenter(); gap(6.px); minW(0.px); relative()
+        if (model.drag?.app?.id == app.id) opacity(0f)
+        div {
+            relative(); flexNone()
+            if (app.isWork && model.workPaused == true) opacity(0.45f)
+            appGlyph(app, iconSide(true))
+            val count = model.badge(app)
+            if (count > 0) countBadge(count)
+        }
+        text(app.label) { size(12.px); ellipsis(); textCenter(); px(2.px); maxW(Fraction(1f)) }
+        if (model.editing && source != DragSource.Drawer) removeBadge("remove", app.label, null).absolute().top((-6).px).left((-2).px)
+    }
+
     /** How many notifications an app has, at its icon's corner, as Android's launchers show it. */
     private fun ParentElement.countBadge(count: Int) = div {
         id("badge")
@@ -2020,16 +2259,19 @@ class LauncherView(
     }
 
     /** In the edit mode: the button at a corner that takes an app or the clock off the home screen. */
-    private fun ParentElement.removeBadge(key: String, name: String, remove: () -> Unit) = cornerBadge(key, MinusIcon, "Remove $name", remove)
+    private fun ParentElement.removeBadge(key: String, name: String, remove: (() -> Unit)?) = cornerBadge(key, MinusIcon, "Remove $name", remove)
 
     /** In the edit mode: a round button at a corner of an item, such as remove or settings. */
-    private fun ParentElement.cornerBadge(key: String, path: String, name: String, action: () -> Unit) = div {
-        id(key); label(name)
-        size(24.px); roundedFull(); cursorPointer(); touchOutset(8.px)
+    private fun ParentElement.cornerBadge(key: String, path: String, name: String, action: (() -> Unit)?) = div {
+        id(key)
+        size(24.px); roundedFull()
         col(); itemsCenter(); justifyCenter()
         bg(LauncherColors.Badge); border(1.5.px, Color.White.withAlpha(0.85f))
-        control()
-        onClick { action() }
+        // Without an action it is only a picture, in what is on its way out.
+        if (action != null) {
+            label(name); cursorPointer(); control(); touchOutset(8.px)
+            onClick { action() }
+        }
         icon(path) { size(14.px); stroke(2.6f); color(Color.White) }
     }
 
@@ -2040,9 +2282,20 @@ class LauncherView(
     private fun ParentElement.appGlyph(app: LauncherApp, side: Px, image: Image? = app.icon) {
         if (image != null) {
             img(image) { size(side); flexNone() }
+        } else if (model.isAbsent(app.id)) {
+            div {
+                size(side); flexNone(); center(); iconCorners(side); bg(Color.White.withAlpha(0.2f))
+                icon(CardIcon) { size((side.value * 0.5f).px); stroke(1.8f); color(Color.White) }
+            }
         } else {
-            cover(app.label, app.hue, app.hue + 40f, side, radius = Px(side.value * 0.3f))
+            cover(app.label, app.hue, app.hue + 40f, side).iconCorners(side)
         }
+    }
+
+    /** The corners of an icon [side] wide, as the settings cut icons. */
+    private fun <S : Styled> S.iconCorners(side: Px): S {
+        val corners = model.settings.iconShape.corners(side.value)
+        return rounded(corners.topLeft.px, corners.topRight.px, corners.bottomRight.px, corners.bottomLeft.px)
     }
 
     private fun iconSide(label: Boolean): Px {
@@ -2057,10 +2310,21 @@ class LauncherView(
      * wide as the window would reach under.
      */
     private fun pagesWidth(): Float =
-        windowSize().width - SystemAppearance.safeArea.horizontal - if (landscape) LANDSCAPE_DOCK_WIDTH + 16f else 0f
+        windowSize().width - SystemAppearance.safeArea.horizontal - if (landscape && model.dockShown) LANDSCAPE_DOCK_WIDTH + 16f else 0f
 
     /**
-     * [iconSide] on the home pages and in the dock: smaller where the grid's columns are narrow,
+     * [homeIconSide] in the dock: smaller where it takes so many apps that they would touch. By
+     * how many it takes and not by how many are in it, so that no icon changes its size while
+     * one is dragged in.
+     */
+    private fun dockIconSide(): Px {
+        val length = if (landscape) windowSize().height + SystemAppearance.keyboardHeight - SystemAppearance.safeArea.vertical - 32f
+        else pagesWidth() - (if (compact) 32f else 56f) - 24f
+        return Px(kotlin.math.floor(minOf(homeIconSide().value, length / maxOf(model.settings.dockSize, 1) * DOCK_FILL)))
+    }
+
+    /**
+     * [iconSide] on the home pages: smaller where the grid's columns are narrow,
      * so that five icons beside each other keep the room between them that four have.
      */
     private fun homeIconSide(): Px {
@@ -2090,13 +2354,6 @@ class LauncherView(
         }
     }
 
-    /** Whether this click ends a long press, a drag or a swipe and is no tap; it is taken. */
-    private fun takeSwallowedClick(): Boolean {
-        if (!swallowClick) return false
-        swallowClick = false
-        return true
-    }
-
     // -----------------------------------------------------------------------------------------
     // Presses: tap, long press, swipes and drags
     // -----------------------------------------------------------------------------------------
@@ -2104,13 +2361,14 @@ class LauncherView(
     private fun forgetPressedElement() {
         pressedApp = null
         pressedWidget = null
+        pressedEdge = null
         pressedControl = false
     }
 
     private fun beginPress(event: MouseEvent) {
-        swallowClick = false
         val app = pressedApp
         val widget = pressedWidget.takeIf { !model.drawerOpen }
+        val edge = pressedEdge
         val control = pressedControl
         forgetPressedElement()
         val p = Press(
@@ -2119,6 +2377,8 @@ class LauncherView(
             app = app?.first,
             source = app?.second,
             widget = widget.takeIf { app == null },
+            edge = edge.takeIf { app == null && model.editing },
+            cell = pressedCell,
             inDrawer = model.drawerOpen,
             onFreePlace = app == null && widget == null && !control && !model.drawerOpen && model.openFolder == null,
             arriving = model.arriving,
@@ -2169,10 +2429,19 @@ class LauncherView(
     }
 
     private fun startDrag(p: Press, app: LauncherApp, at: Point) {
-        p.window.claimPress()
         p.gesture = Gesture.Drag
-        swallowClick = true
         model.startDrag(app, p.source ?: DragSource.Home, at)
+    }
+
+    /** Takes [widget] by its [edge]: it gets no smaller than its app says it can be drawn, in cells of [cell]. */
+    private fun startResize(widget: String, edge: WidgetEdge, cell: Size) {
+        val info = model.widgetInfo(widget)
+        val around = 2 * WIDGET_INSET
+        model.startWidgetResize(
+            widget, edge,
+            leastRows = ceil(((info?.leastHeight ?: 0f) + around) / cell.height).toInt(),
+            leastCols = ceil(((info?.leastWidth ?: 0f) + around + 2 * WIDGET_MARGIN) / cell.width).toInt(),
+        )
     }
 
     private fun movePress(at: Point) {
@@ -2186,6 +2455,16 @@ class LauncherView(
                 model.dragTo(at)
                 followEdge(at)
             }
+            Gesture.WidgetResize -> {
+                val sideways = p.edge == WidgetEdge.Left || p.edge == WidgetEdge.Right
+                val moved = if (sideways) dx / p.cell.width else dy / p.cell.height
+                // A little past the middle of a cell, so that a finger resting there does not
+                // have the widget change with every tremble.
+                if (abs(moved - p.edgeCells) > 0.6f) {
+                    p.edgeCells = kotlin.math.round(moved).toInt()
+                    if (model.resizeWidget(p.edgeCells)) p.window.performHaptic(Haptic.Tick)
+                }
+            }
             Gesture.PageSwipe -> homeStrip.follow(dx - p.slop)
             Gesture.DrawerSwipe -> drawerStrip.follow(dx - p.slop)
             Gesture.PullUp -> pull = (-dy / pullHeight).coerceIn(0f, 1f)
@@ -2198,14 +2477,16 @@ class LauncherView(
             }
             Gesture.Ignored -> {}
             Gesture.None -> {
-                if (hypot(dx, dy) <= PRESS_SLOP) return
-                swallowClick = true
+                val slop = p.window.touchSettings.slop
                 val app = p.app
                 when {
                     app != null && (p.longPressed || (model.editing && p.source != DragSource.Drawer)) ->
                         startDrag(p, app, at)
+                    p.widget != null && p.edge != null -> {
+                        p.gesture = Gesture.WidgetResize
+                        startResize(p.widget, p.edge, p.cell)
+                    }
                     p.widget != null && (p.longPressed || model.editing) -> {
-                        p.window.claimPress()
                         p.gesture = Gesture.WidgetDrag
                         model.startWidgetDrag(at, p.widget)
                     }
@@ -2213,7 +2494,7 @@ class LauncherView(
                     model.openFolder != null -> p.gesture = Gesture.Ignored
                     p.inDrawer -> p.gesture = when {
                         abs(dx) > abs(dy) -> {
-                            p.slop = dx.coerceIn(-PRESS_SLOP, PRESS_SLOP)
+                            p.slop = dx.coerceIn(-slop, slop)
                             drawerStrip.grab()
                             Gesture.DrawerSwipe
                         }
@@ -2221,7 +2502,7 @@ class LauncherView(
                         else -> Gesture.Ignored
                     }
                     abs(dx) > abs(dy) -> {
-                        p.slop = dx.coerceIn(-PRESS_SLOP, PRESS_SLOP)
+                        p.slop = dx.coerceIn(-slop, slop)
                         homeStrip.grab()
                         p.gesture = Gesture.PageSwipe
                     }
@@ -2229,9 +2510,6 @@ class LauncherView(
                     !model.editing -> p.gesture = Gesture.ShadeDown
                     else -> p.gesture = Gesture.Ignored
                 }
-                // A swipe or a pull is the launcher's: an Android widget under the finger lets go
-                // of the press (K2), so that its buttons do not take the release.
-                if (p.gesture != Gesture.Ignored) p.window.claimPress()
                 if (p.gesture != Gesture.Drag && p.gesture != Gesture.WidgetDrag) movePress(at)
             }
         }
@@ -2264,6 +2542,7 @@ class LauncherView(
                 model.drop()
                 if (lands) p.window.performHaptic(Haptic.Drop)
             }
+            Gesture.WidgetResize -> if (cancelled) model.cancelDrag() else model.drop()
             Gesture.PageSwipe -> {
                 val before = model.page
                 val page = if (cancelled) before else pageAfter(before, homeStrip.count, dx, velocityX)
@@ -2356,13 +2635,15 @@ class LauncherView(
         const val LANDSCAPE_MAX_HEIGHT = 520f
         const val LANDSCAPE_DOCK_WIDTH = 72f
         /** Wider than the dock ever gets, so that its slots count as one line of a grid. */
-        const val DOCK_LINE = LauncherModel.DOCK_SIZE + 1
+        const val DOCK_LINE = LauncherModel.MAX_DOCK_SIZE + 1
         const val BackIcon = "M15 5l-7 7 7 7"
         const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
         const val DockIcon = "M6 3h12v18H6zM9 17h6"
         const val InfoIcon = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
+        const val CardIcon = "M7 21h10a2 2 0 0 0 2-2V8l-5-5H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2zM9 7v3M12 7v3"
         const val PlusIcon = "M12 5v14M5 12h14"
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
+        const val PauseIcon = "M9 5v14M15 5v14"
         const val PlayIcon = "M8 5l11 7-11 7z"
         const val MinusIcon = "M6 12h12"
         const val CloseIcon = "M6 6l12 12M18 6L6 18"

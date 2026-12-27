@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.launcher.AppLook
 import dev.kpui.examples.apps.launcher.KidsState
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherFolder
@@ -12,6 +13,7 @@ import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MovedLayout
+import dev.kpui.examples.apps.launcher.OwnIcon
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.movedLayout
@@ -178,11 +180,19 @@ class MovingTest {
             dock = listOf("a/b", clock),
             pages = listOf(listOf(null, notes, "pin:0/site"), listOf("folder:1", photos)),
             widgets = linkedMapOf("clock" to WidgetSpot(0, 1), "app-12" to WidgetSpot(1, 2), "app-13" to WidgetSpot(0, 3)),
-            settings = mapOf("labels" to "off"),
+            settings = mapOf("labels" to "off", "hidden-apps" to "a/b,$clock"),
             folders = listOf(LauncherFolder("folder:1", "Time", listOf(clock, "a/b"))),
+            drawerFolders = listOf(LauncherFolder("drawer-folder:1", "Tools", listOf(photos, clock))),
             launches = mapOf(clock to 4, "a/b" to 1),
             drawer = listOf(notes, clock),
             kids = KidsState(false, "1234", listOf(clock)),
+            looks = mapOf(
+                clock to AppLook("Time", OwnIcon("org.lines", "ic_clock")),
+                "a/b" to AppLook("B", OwnIcon(null, "icon1.png")),
+                photos to AppLook(icon = OwnIcon(null, "icon2.png")),
+            ),
+            choices = mapOf("Clock" to clock, "Notes" to notes),
+            before = mapOf("Clock" to "a/b"),
         )
         val moved: MovedLayout = movedLayout(old.write()) { it == newClock }!!
         assertEquals(
@@ -191,10 +201,16 @@ class MovingTest {
                 // The photos are not installed on their own yet; the test build's stay.
                 pages = listOf(listOf(null, notes), listOf("folder:1", photos)),
                 widgets = mapOf("clock" to WidgetSpot(0, 1)),
+                settings = mapOf("labels" to "off", "hidden-apps" to "a/b,$newClock"),
                 folders = listOf(LauncherFolder("folder:1", "Time", listOf(newClock, "a/b"))),
+                drawerFolders = listOf(LauncherFolder("drawer-folder:1", "Tools", listOf(photos, newClock))),
                 launches = mapOf(newClock to 4, "a/b" to 1),
                 drawer = listOf(notes, newClock),
                 kids = KidsState(false, "1234", listOf(newClock)),
+                // The user's own pictures are in the old launcher's files.
+                looks = mapOf(newClock to AppLook("Time", OwnIcon("org.lines", "ic_clock")), "a/b" to AppLook("B")),
+                // A tap on the time opens the clock that has the old one's icon.
+                choices = mapOf("Clock" to newClock, "Notes" to notes),
             ),
             LauncherLayout.parse(moved.text),
         )

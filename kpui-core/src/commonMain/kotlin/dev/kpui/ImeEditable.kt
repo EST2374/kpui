@@ -8,6 +8,13 @@ enum class TextKind {
     /** One line, as a text field holds: Enter finishes it. */
     Line,
 
+    /**
+     * One line that means what it says to the letter, as a [TextInput.literal] holds: a command,
+     * an address, a user name. The keyboard neither corrects nor capitalises it, and Enter
+     * finishes it. Suggestions, gesture typing and composing still work.
+     */
+    Literal,
+
     /** Several lines of prose, as a text area holds: corrections, capitals at sentence starts, Enter breaks the line. */
     Prose,
 

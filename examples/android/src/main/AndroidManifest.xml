@@ -123,6 +123,16 @@
         </intent>
         <!-- Shizuku: kpui Settings offers what needs a shell only where it is installed. -->
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Icon packs, for the launcher's choice of icons. -->
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="org.adw.ActivityStarter.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
     </queries>
 
     <!-- Android's own questions (a permission, the default SMS app, deleting a photo) and a toast
@@ -344,6 +354,12 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="true">
+            <!-- The hands of the icon, for launchers that turn them (ic_clock_foreground.xml). -->
+            <meta-data android:name="com.android.launcher3.LEVEL_PER_TICK_ICON_ROUND" android:resource="@mipmap/ic_clock" />
+            <meta-data android:name="com.android.launcher3.HOUR_LAYER_INDEX" android:value="1" />
+            <meta-data android:name="com.android.launcher3.MINUTE_LAYER_INDEX" android:value="2" />
+            <meta-data android:name="com.android.launcher3.DEFAULT_HOUR" android:value="10" />
+            <meta-data android:name="com.android.launcher3.DEFAULT_MINUTE" android:value="10" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
