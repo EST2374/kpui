@@ -431,9 +431,16 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             }
         }
         "phone" -> run {
-            // A made-up phone: its contacts and calls, and a line that calls nobody.
-            val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, settings = Kpui.settings("phone"))
-            window(title = "Phone", width = 420, height = 820) { dev.kpui.examples.apps.phone.PhoneView(model) }.also { model.resume() }
+            // A made-up phone: its contacts and calls, which are of today, and a line whose calls
+            // are made up too, timed by the computer's clock.
+            val dates = SystemDates
+            val log = dev.kpui.examples.apps.phone.SampleCalls(dates.now())
+            lateinit var model: dev.kpui.examples.apps.phone.PhoneModel
+            val line = dev.kpui.examples.apps.phone.MadeUpCalls(dates, log) { model.contacts.contacts }
+            model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, line = line, callLog = log, dates = dates, settings = Kpui.settings("phone"))
+            window(title = "Phone", width = 420, height = 820) {
+                dev.kpui.examples.apps.phone.PhoneWithCalls(dev.kpui.examples.apps.phone.PhoneView(model), line)
+            }.also { model.resume() }
         }
         "contacts" -> run {
             // The user's contacts in a folder (`--folder=`), as the calendar's: vCards that khard and

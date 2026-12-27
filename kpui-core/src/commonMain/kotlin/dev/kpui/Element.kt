@@ -1195,11 +1195,12 @@ open class Div : Element(), Styled, ParentElement {
 
     /**
      * Hears of files and folders that are dragged out of another program and let go over the
-     * element: [FileDropEvent.paths] are their absolute paths. As with every event, the
+     * element: [FileDropEvent.files] are the files to read, [FileDropEvent.paths] the absolute
+     * paths, which a browser does not tell. As with every event, the
      * innermost element under the pointer that has a handler takes it, so a handler on a
      * window's root takes whatever no pane inside it wants. While something is dragged over
      * the window, the host shows that it would be taken only where such an element is
-     * ([Window.acceptsFiles]). The desktop hosts send it; Android and the browser do not.
+     * ([Window.acceptsFiles]). The desktop hosts and the browser's send it; Android does not.
      */
     fun onFileDrop(handler: (FileDropEvent) -> Unit): Div = apply { fileDropHandler = handler }
 

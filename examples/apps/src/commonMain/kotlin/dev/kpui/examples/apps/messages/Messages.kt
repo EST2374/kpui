@@ -349,9 +349,11 @@ interface MessageStore {
 
 /** Made-up conversations for the desktop, the tests and the screenshots. */
 class SampleMessages(
-    private val now: Long = SampleDates.DEC_6_2026_NOON,
+    now: Long = SampleDates.DEC_6_2026_NOON,
     /** The SIMs of the made-up phone (S6); none by default, as most phones have one. */
     private val simCards: List<Sim> = emptyList(),
+    /** The time a message sent now gets; it stands still unless a page that people use lets it run. */
+    private val clock: () -> Long = { now },
 ) : MessageStore, MessageArchive {
     /** The SIM each conversation was given with [chooseSim]. */
     val chosenSims = HashMap<Long, Int>()
@@ -494,7 +496,7 @@ class SampleMessages(
         sent += id
         val sim = simOf(thread)?.also { sentWith[id] = it }
         drafts.remove(thread)
-        receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending, sim = sim))
+        receive(thread, Message(id, listOf(MessagePart.Text(text)), clock(), outgoing = true, delivery = Delivery.Sending, sim = sim))
     }
 
     /** The MMS [sendMms] sent, by id, with what they carried, for a test to look at. */
@@ -511,7 +513,7 @@ class SampleMessages(
         simOf(thread)?.let { sentWith[id] = it }
         drafts.remove(thread)
         val parts = attachments.map { partOf(it) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
-        receive(thread, Message(id, parts, now, outgoing = true, mms = true, delivery = Delivery.Sending))
+        receive(thread, Message(id, parts, clock(), outgoing = true, mms = true, delivery = Delivery.Sending))
         return emptyList()
     }
 

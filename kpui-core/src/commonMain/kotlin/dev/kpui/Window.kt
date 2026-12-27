@@ -5093,15 +5093,23 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Files and folders, dragged out of another program, were let go at this point: the
      * innermost element there with [Div.onFileDrop] hears of them. Returns `false` if none
-     * took them, and for an empty list. [paths] are absolute paths of the machine's files.
+     * took them, and where nothing was dropped. [paths] are absolute paths of the machine's files,
+     * none where the platform does not tell them; [files] are the files to be read
+     * ([FileDropEvent.files]).
      */
-    fun dropFiles(x: Float, y: Float, paths: List<String>, modifiers: Modifiers = Modifiers.None): Boolean {
+    fun dropFiles(
+        x: Float,
+        y: Float,
+        paths: List<String>,
+        modifiers: Modifiers = Modifiers.None,
+        files: List<PickedFile> = emptyList(),
+    ): Boolean {
         dragFilesExit()
-        if (paths.isEmpty()) return false
+        if (paths.isEmpty() && files.isEmpty()) return false
         val point = Point(x, y)
         // The pointer was the other program's while it dragged; from here on it is ours again.
         mouseMove(x, y, modifiers)
-        return bubble(chainAt(point), FileDropEvent(point, paths.toList(), modifiers)) { it.fileDropHandler }
+        return bubble(chainAt(point), FileDropEvent(point, paths.toList(), modifiers, files.toList())) { it.fileDropHandler }
     }
 
     /**

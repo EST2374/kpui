@@ -907,8 +907,102 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   used to drop the picture the last one had begun. Fixed on the way: a mirrored photo turned
   against the clock, and its crop with it. Four cases more in `GalleryTest`, the screenshot
   `photos-edit-straighten`. Left: the desktop's copies still lose their EXIF.
-- Left for later: changing the original (`createWriteRequest`), filters, and a preview drawn by
-  the GPU instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
+- Light, colour and filters (2026-12-25), what Samsung Gallery's editor has under "Tone" and
+  "Filters": twelve sliders where there were three (brightness, exposure, contrast, highlights,
+  shadows, saturation, warmth, tint, sharpness, definition, vignette, grain), "Auto", which sets
+  them by the picture's own histogram as one step, and twelve filters, each previewed on the
+  picture itself and as strong as its slider says. A dot marks the sliders that were moved; a tap
+  on a slider's name takes it back. A finger that rests on the picture shows it as it was. All of
+  it in common code (`PhotoLight.kt`): curves by a pixel's brightness, one colour matrix, and two
+  blurs of the brightness for the edges. What depends on a size takes it from the picture's, so
+  that a saved copy looks like its preview (`aLargePictureLooksLikeItsPreview`), and the copy is
+  coloured in the memory it already has. On a laptop's JVM each costs between 110 and 420 ms for
+  12.6 megapixels. Nine cases more in `GalleryTest`, the screenshot `photos-edit-filters`.
+- Drawing, words and stickers (2026-12-25): "Draw" has a pen, a marker one sees through, a mosaic
+  for faces and number plates (it takes the mean of a block of the finished picture, so nothing
+  is left to read) and an eraser that takes a whole stroke; "Text" puts words, or one of twenty
+  emoji, on the photo, dragged with a finger, turned and sized by their corner, in nine inks and
+  on a coloured field. Marks are kept in fractions of the uncropped photo and turn, mirror and
+  lean with it, so a crop can still change after drawing; each stroke, move and word is one
+  "Undo". The letters come from the platform's own fonts (`MediaSource.write`), and are drawn
+  into the photo only when it is saved. `PhotoMarksTest`, the screenshots `photos-edit-draw` and
+  `photos-edit-text`. Left: in the browser there is no "Text" yet.
+- Saving to the photo itself (2026-12-25): "Save" asks whether to change this photo or save a
+  copy, on Android 11 and newer, for JPEG, PNG and WebP. Android asks the user once more
+  (`createWriteRequest`), unless the photo is the app's own. The file as it was is kept, byte for
+  byte and with its place, in the app's own storage (`PhotoOriginals.kt`): the editor offers
+  "Revert" as long as the photo is still the one that was saved, also after several edits, and
+  what belongs to no photo any more goes after a month. The new picture is written whole into the
+  app's cache first and the original is kept before the photo is touched, so neither a full
+  storage nor the app's end in between loses it. A picture's cache key says when its file changed
+  now, so a photo that another app edited is shown anew too. `aPhotoIsSavedOverAndItsOriginalBroughtBack`,
+  the screenshots `photos-edit-save` and `photos-edit-original`. Left: a HEIF photo can only be
+  saved as a copy; a photo with more than 4096 pixels a side is saved smaller, as a copy is; the
+  kept originals go with the app when it is uninstalled; and the desktop saves copies only.
+- Single colours (2026-12-25): "Colours" among the sliders changes hue, saturation and brightness
+  of the reds, the oranges, ... eight of them, by themselves; a tap on the photo chooses the
+  colour that is there, and "Only this" makes the others grey. A pixel between two colours gets
+  its share of both (`aSunsetGetsNoEdges`), near-greys keep out of it, a turned hue stays as
+  bright as it was. It comes before the filters, so a filter without colours can be given a dark
+  sky. `PhotoColours.kt`, the screenshot `photos-edit-colours`.
+- Taking things out (2026-12-25): on "Remove" a finger paints over a thing or circles it, and
+  the phone fills the gap from the rest of the photo, with no service and no model
+  (`PhotoRemoval.kt`): the best-fitting 7 × 7 patches ("PatchMatch"), found in a small picture
+  first and then in finer ones, neighbours made to come from the same place, their brightness
+  fitted to what is around. Kept is from where each pixel comes and not what it is, so the
+  search runs on the preview and the saved picture still gets the filling at its own sharpness
+  (`aLargePhotoIsFilledAsItsPreview`). On a laptop's JVM a tenth of the picture takes about a
+  second; it shows how far it is and can be cancelled. It is good at grass, sky, walls, water and
+  straight edges, and knows nothing of what a photo shows: where half a face or a wheel would
+  have to be made up, it cannot. `PhotoRemovalTest`, the screenshot `photos-edit-remove`.
+- Videos (2026-12-25): "Edit" on a video opens the same editor. "Trim" has a strip of its
+  pictures with a grip at both ends of what is kept, the speed (0.25 to 4 times, voices as high
+  as they were) and the sound on or off; turn, mirror, straighten, crop, the filters and the
+  sliders that a colour matrix can do (brightness, contrast, saturation, warmth, tint) are the
+  photo's own panels on the picture the video stands at, with the same steps to undo. The copy is
+  written with the platform's codecs, no dependency (`VideoExport.kt`): the decoder draws into a
+  texture, OpenGL turns, crops and colours it into the encoder's surface; H.264 up to 4K and 60
+  pictures a second, HDR becomes SDR. A copy that is only shorter, turned by quarters or silent
+  is not encoded at all where it begins at a key frame, so it loses nothing. It keeps the
+  original's date and place, shows how far it is, and can be cancelled. The player shows the
+  edit while it plays (`TextureView`'s transform and a colour filter). `cameFrom` says for both
+  where a picture's corners come from and is tested against the photo's pixels; `Tempo` stretches
+  the sound. `VideoEditTest`, the screenshots `photos-edit-video` and `photos-edit-video-filter`;
+  on an Android 11 emulator checked against ffmpeg's own turn, crop and speed. Not tried on a
+  phone: how long 4K takes, what it costs in battery, HDR.
+- Drawing and words on a video (2026-12-26): "Draw" (pen, marker, eraser) and "Text" (words on
+  a field or without, stickers) are the photo's panels on the picture the video stands at; what
+  is drawn stays on the video from its first picture to its last. There is no mosaic, which is
+  made of the pixels under it. Under "Trim" the marks lie over the playing video, which is drawn
+  in place. For the copy, `markLayer` paints them once into a clear picture of the video's
+  size, with the photo's own painter, and the shader lays that over each picture after the
+  colours, so that a filter leaves them theirs. `VideoEditTest` compares the layer over a
+  picture with the same edit of a photo; the screenshots `photos-edit-video-draw` and
+  `photos-edit-video-marks`.
+- Saving in the background (2026-12-26): while a video is saved, a foreground service
+  (`VideoSaveService`, "media processing", "data sync" before Android 15) and a wake lock keep the
+  app at it after the user left it or the screen went off, with the progress in a notification
+  that brings the editor back. The export stays in the gallery's coroutine; the service only
+  stands by and ends with it, also when it is cancelled. The page then says "It goes on when you
+  leave the app." and no longer keeps the screen on. Photos' own app asks for the three
+  permissions of such a service and for the wake lock, none of which the user is asked about;
+  without the permission for notifications the service runs all the same and only its
+  notification is not shown. A host without the service in its manifest saves as before.
+- Left for later: putting several videos together, music under one, and marks that come and go at
+  a time of the video. For photos a filter of one's own taken from another photo, and a preview drawn by the GPU
+  instead of pixels on the CPU (FEEDBACK.md, "Everyday apps" 13).
+
+**In the browser** (2026-12-25): the page of the example apps (`/try/?app=photos`) opens a
+folder of the user's own beside the made-up photos, with the folders in it as albums
+(`FolderMedia` on what the files app has for that, W4). When, where and with what a photo was
+taken is in its first 128 KB, which `PhotoHead` reads in common code; other files go by when they
+were changed. In Chromium's browsers the editor saves its copies into the folder and the trash is
+the one the files app has there; Firefox and Safari hand the files over to be looked at, and the
+app offers neither. Favourites are kept by the page, since a file has no place for them. Videos
+play in the viewer as on a phone (`WebVideo`): a `<video>` behind the canvas, which is see-through
+there. What the browser has no decoder for says so, and "Open with" still opens it in a tab.
+6,000 photos take 6 to 7 seconds at every visit, and the app counts along. `PhotoHeadTest`;
+`FolderMediaTest` on the browser's own storage and `WebVideoTest`, in Chrome and Firefox.
 
 ## Messages
 
@@ -1794,6 +1888,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   files. `DiskFiles` takes the host's decoder (`pictures`): on Android the system's thumbnails
   (`ThumbnailUtils`, Android 10 and later; the picture decoded small before), on the desktop
   `FileImage`. The kind's icon stays under a preview until it has loaded.
+  **In the browser** (2026-12-25): the page of the example apps (`/try/?app=files`) opens a
+  folder of the user's own beside the made-up storage. Chromium's browsers let a page change
+  what is in it (the File System API), so everything works there as on a phone, the trash and
+  zip files too; Firefox and Safari hand over the files to be looked at, and the app offers
+  nothing that would change them (`FileSource.readOnly`). A browser tells neither the room on
+  the disk nor when a folder was changed, and a copy has the time it was made. A file opens in
+  a tab, web pages and SVGs as their text, since the tab belongs to the site. The right mouse
+  button picks a file, as a long press does. `FolderSourceTest` on the browser's own storage,
+  in Chrome and Firefox.
 
 ### W5 · Weather
 
@@ -2057,6 +2160,24 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Back closes the search** (2026-12-23). The reader is the first screen of its `navHost`,
   which asks for back only while another lies below: with the search open, back closed the
   document. The search's bar takes back itself now, and `PdfTest` presses the window's back.
+- **Real documents in the browser** (2026-12-26). A browser gives a page no way to draw a PDF,
+  so the page of `examples/isle-web` brings PDF.js, Mozilla's library that is Firefox's own
+  reader (Apache License 2.0; `gradle/pdfjs.gradle.kts` fetches its release from the npm
+  registry by checksum, and it lies in `pdfjs/` beside the page, 4.7 MB, of which a visitor
+  loads 1.9 MB when the first document is opened and nothing before). `WebPdf.kt` is the
+  reader's `PdfDocument` on it and `kpui-pdf.mjs` its few lines of JavaScript: pages and tiles
+  drawn at the size they show at, the search (capitals and line ends do not count, a word in
+  several pieces is found, a box on each line), links to pages and addresses, passwords. The
+  reader's page (`?app=pdf`) still starts with the made-up handbook; "Open a PDF" asks for a
+  file, and one dropped onto the reader opens (`PdfModel.openFile`). In the files app a PDF of
+  the user's folder opens in the reader, which lies over the files until one goes back, in
+  place of a tab of the browser. The service worker keeps the library, so documents open
+  without a network. `WebPdfTest` reads a document `make_documents.py` writes (sizes, pixels,
+  search boxes on ink, links, password, damaged files, a drop, the files app) in Chromium and
+  Firefox. Left: without a network, text that needs one of Adobe's character maps (East Asian
+  text of older documents) is missing, since the 169 maps are not kept; forms, outlines and
+  copying text; and a page cannot be zoomed with a mouse, since `zoomPan` knows two fingers
+  and a double tap only.
 
 ### W8 · Maps (maybe)
 

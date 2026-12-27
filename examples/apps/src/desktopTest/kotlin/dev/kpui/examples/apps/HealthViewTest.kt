@@ -156,6 +156,23 @@ class HealthViewTest {
         assertTrue(window.shows("Open Android's page"))
     }
 
+    /** Shortly after midnight nothing is known of the night yet; by the morning it is. */
+    @Test
+    fun aNightThatGoesOnIsNotCalledShort() {
+        phone.use(today * DAY - 3 * HOUR, 60, "notes")
+        val short = "No three hours in a row without the phone last night."
+        time.millis = today * DAY + HOUR
+        val model = model()
+        val window = window(model)
+        assertTrue(window.shows("This night shows here in the morning."))
+        assertFalse(window.shows(short))
+        for (hour in 0..8 step 2) phone.use(today * DAY + hour * HOUR, 30, "fox")
+        time.millis = today * DAY + 9 * HOUR
+        model.resume()
+        window.advance(0)
+        assertTrue(window.shows(short))
+    }
+
     @Test
     fun theAppsAddUpToTheDay() {
         phone.use(today * DAY + 9 * HOUR, 30, "fox")

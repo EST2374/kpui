@@ -13,3 +13,5 @@
 *.ttf binary
 *.otf binary
 *.jar binary
+# A PDF finds its parts by their place in the file.
+*.pdf binary

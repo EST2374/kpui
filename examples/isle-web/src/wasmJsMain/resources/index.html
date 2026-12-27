@@ -47,6 +47,14 @@
     <canvas id="kpui-isle"></canvas>
     <div id="message">Loading…</div>
 </main>
+<script>
+  // A file let go beside an app: the browser would leave the page and show it.
+  for (const type of ['dragover', 'drop']) addEventListener(type, e => {
+    if (e.defaultPrevented || !e.dataTransfer || !e.dataTransfer.types.includes('Files')) return;
+    e.dataTransfer.dropEffect = 'none';
+    e.preventDefault();
+  });
+</script>
 <script src="kpui-isle.js"></script>
 </body>
 </html>

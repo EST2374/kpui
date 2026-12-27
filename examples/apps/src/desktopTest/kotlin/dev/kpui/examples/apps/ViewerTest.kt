@@ -94,6 +94,26 @@ class ViewerTest {
         assertEquals(Backdrop.Squares, model.backdrop)
     }
 
+    /** A phone on its side: the player beside the stage, which would have no height above it. */
+    @Test
+    fun aLowWindowHasThePlayerBesideTheStage() {
+        val model = model("planet.glb", "sunset.json")
+        for (width in listOf(780, 568)) {
+            host?.dispose()
+            val window = window(model, width, 300)
+            window.play(300)
+            File(scratch, "low-$width.png").writeBytes(window.renderPng(maxFrames = 1))
+            val stage = window.boundsOf("stage")
+            val player = window.boundsOf("player")
+            assertTrue(stage.height > 200f && stage.width > 200f, "$stage")
+            assertTrue(player.x >= stage.right && player.right <= width && player.bottom <= 300f, "$player")
+            assertTrue(window.shows("Open files"))
+            window.clickText("sunset.json")
+            assertEquals("sunset.json", model.selected?.name)
+            model.select(model.samples.first())
+        }
+    }
+
     @Test
     fun aWindowWithoutRoomForItIsNoError() {
         val model = model("heart.json", "planet.glb", "dots.gif")
@@ -414,6 +434,23 @@ class ViewerTest {
         window.renderFrame()
         assertEquals("sunset.json", model.selected?.name)
         assertIs<ViewerContent.Vector>(model.content)
+    }
+
+    @Test
+    fun aFolderDroppedOntoAPageOpensWithoutWhatIsNotShown() {
+        val model = model("heart.json")
+        val window = window(model)
+        fun file(name: String, bytes: ByteArray) = PickedFile(name, bytes.size.toLong()) { bytes }
+        // A browser hands over what is in the folder, and no paths.
+        window.dropFiles("stage", files = listOf(file("license.txt", ByteArray(5)), file("dots.gif", File(samples, "dots.gif").readBytes())))
+        window.renderFrame()
+        assertEquals(listOf("dots.gif"), model.opened.map { it.name })
+        assertIs<ViewerContent.Frames>(model.content)
+        // Alone it is opened, for the viewer to say why it does not show it.
+        window.dropFiles("stage", files = listOf(file("model.blend", ByteArray(5) { 1 })))
+        window.renderFrame()
+        assertEquals("model.blend", model.selected?.name)
+        assertTrue(model.failure.orEmpty().contains("Blender"))
     }
 
     @Test

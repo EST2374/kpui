@@ -52,6 +52,14 @@ import kotlin.math.sqrt
  * - Coordinates are multiplied by the window's scale here: a frame is in device pixels.
  */
 class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore? = null) {
+    /**
+     * For a host that shows native views behind its picture: whether the one with this key
+     * ([dev.kpui.PlatformView]) does. The frame then has a hole where it lies
+     * ([GpuFrame.DRAW_HOLES]). Not while it is in a layer, which has nothing of the picture
+     * under it to make a hole in: what the element itself paints shows meanwhile.
+     */
+    var isBehind: ((key: Any) -> Boolean)? = null
+
     private val walker = Walker()
     private var frame: GpuFrame? = null
     private var scale = 1f
@@ -268,7 +276,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         }
 
         /** Adds a box with its bounds and clip, unless nothing of it shows: then -1, else where it starts. */
-        private fun placeQuad(x: Float, y: Float, width: Float, height: Float): Int {
+        private fun placeQuad(x: Float, y: Float, width: Float, height: Float, kind: Int = GpuFrame.DRAW_QUADS): Int {
             val s = scale
             val left = x * s
             val top = y * s
@@ -276,13 +284,22 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             val h = height * s
             // One pixel more on each side for the smoothed edge.
             if (!visible(left - 1f, top - 1f, left + w + 1f, top + h + 1f)) return -1
-            val command = place(GpuFrame.DRAW_QUADS, 0, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
+            val command = place(kind, 0, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
             val at = quads.add()
             quadCommands = recordCommand(quadCommands, quads.count - 1, command)
             val d = quads.data
             d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
             writeClip(d, at + QuadInstance.CLIP_RECT)
             return at
+        }
+
+        override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
+            if (layerDepth > 0 || width <= 0f || height <= 0f || isBehind?.invoke(key) != true) return
+            val at = placeQuad(x, y, width, height, GpuFrame.DRAW_HOLES)
+            if (at < 0) return
+            val d = quads.data
+            d.fill(0f, at + QuadInstance.RADII, at + QuadInstance.CLIP_RECT)
+            writePlainFill(d, at, Color.Black.argb)
         }
 
         private fun writePlainFill(d: FloatArray, at: Int, argb: Int) {
@@ -1271,7 +1288,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         for (c in 0 until commands) {
             when (val kind = kinds[c]) {
                 NONE -> {}
-                GpuFrame.DRAW_QUADS -> {
+                GpuFrame.DRAW_QUADS, GpuFrame.DRAW_HOLES -> {
                     cursor[c] = quadNext
                     frame.addCommand(kind, 0, quadNext, counts[c], 1f)
                     quadNext += counts[c]

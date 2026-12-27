@@ -72,6 +72,14 @@ class Workbench(
      */
     var opensFiles: Boolean = true
 
+    /**
+     * Opens what was let go over the window where the system tells no paths of it, as a browser
+     * does not: finds paths for it and hands them to [openDropped]. Set before a project opens.
+     */
+    var takeDropped: (() -> Unit)? = null
+
+    private val opensDropped get() = opensFiles || takeDropped != null
+
     /** What the program adds to the start screen, between its buttons and the recent projects. */
     var startExtra: (Div.() -> Unit)? by state(null)
 
@@ -205,6 +213,10 @@ class Workbench(
      * beside it are left), files in tabs, of the project that is open or of their own.
      */
     fun openDropped(paths: List<String>) {
+        if (paths.isEmpty()) {
+            takeDropped?.invoke()
+            return
+        }
         val all = paths.map { PathText.normalize(it) }
         later {
             val folder = all.firstOrNull { fs.isFolder(it) == true }
@@ -376,7 +388,7 @@ class Workbench(
         if (opensFiles) view.onOpenFile = ::pickFile
         view.onCloseProject = ::closeProject
         view.onOpenRecent = ::openPath
-        if (opensFiles) view.onDropFiles = ::openDropped
+        if (opensDropped) view.onDropFiles = ::openDropped
         view.onCloseWindow = ::closing
         view.mainMenu = true
         view.doubleShift = doubleShift
@@ -508,8 +520,8 @@ class Workbench(
             onAction<OpenFolder> { pickFolder() }
             if (opensFiles) {
                 onAction<OpenFile> { pickFile() }
-                onFileDrop { openDropped(it.paths) }
             }
+            if (opensDropped) onFileDrop { openDropped(it.paths) }
             onKeyDown { event ->
                 when (event.key) {
                     Keys.Down -> event.window.focusNext()
@@ -533,6 +545,8 @@ class Workbench(
                     text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, here and in a project.") {
                         textColor(palette.textMuted); textSize(12.px); shrink0()
                     }
+                }
+                if (opensDropped) {
                     text("A folder or a file dragged here from the file manager opens too.") {
                         textColor(palette.textMuted); textSize(12.px); shrink0()
                     }

@@ -84,7 +84,7 @@ private fun install(): Promise<JsAny?> = js(
 )
 
 private fun remove(): Promise<JsAny?> = js(
-    """navigator.serviceWorker.getRegistration('/kpui-offline/').then(r => r && r.unregister()).then(() => caches.delete('kpui-isle-page')).then(() => {
+    """navigator.serviceWorker.getRegistration('/kpui-offline/').then(r => r && r.unregister()).then(() => caches.delete('kpui-page ' + location.origin + '/kpui-offline/')).then(() => {
         document.querySelectorAll('iframe.offline').forEach(frame => frame.remove());
         return null;
     })""",
@@ -119,5 +119,5 @@ private fun keepFiles(hashed: String): Promise<JsBoolean> = js(
 )
 
 private fun keptFiles(): Promise<JsString> = js(
-    """caches.open('kpui-isle-page').then(c => c.keys()).then(keys => keys.map(k => k.url.split('/kpui-offline/')[1]).filter(name => name).sort().reverse().join(', '))""",
+    """caches.open('kpui-page ' + location.origin + '/kpui-offline/').then(c => c.keys()).then(keys => keys.map(k => k.url.split('/kpui-offline/')[1]).filter(name => name).sort().reverse().join(', '))""",
 )

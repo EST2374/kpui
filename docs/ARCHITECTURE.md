@@ -694,20 +694,24 @@ element hears the steps through `onBackProgress { }`. While a popover is open th
 the gesture is the popover's and no element hears it. The desktop sends no steps.
 
 Files and folders dragged out of another program, a file manager as a rule, arrive as one more
-pointer event: `onFileDrop { it.paths }` on the innermost element under the pointer that asks
+pointer event: `onFileDrop { it.files }` on the innermost element under the pointer that asks
 for them, bubbling like a click, so a handler on a window's root takes what no pane inside it
 wants and a modal popover keeps drops from what is behind it. A host calls
-`Window.dropFiles(x, y, paths)` when they are let go. While they hover it calls
+`Window.dropFiles(x, y, paths, modifiers, files)` when they are let go: the paths where the
+platform tells them, and the files to read. While they hover it calls
 `Window.dragFiles(x, y)`, which says whether they would be taken, for the pointer to show, and
 `Window.dragFilesExit()` when they leave; the element that would take them has its
 `filesOver { }` style meanwhile and hears of it through `onFilesOver { }`. Only that one, not
 the elements around it: it answers where the files would go. The AWT window does all of it
 through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
-hovering, and SDL does not say before the drop whether files or a text are dragged); Android
-and the browser have no paths to give and send nothing. The other program has the pointer
+hovering, and SDL does not say before the drop whether files or a text are dragged). A browser
+tells a page no paths, so its event has only files, those in a dropped folder with them; the
+canvas takes every drop, wanted or not, since the browser would leave the page and show the
+file. Android sends nothing. The other program has the pointer
 while it drags, so `hover { }` follows nothing until the drop, which moves the pointer there
 first. A test drags with `window.dragFiles("id")` and drops with
-`window.dropFiles("id", "/a/path")`.
+`window.dropFiles("id", "/a/path")`, or `window.dropFiles("id", files = listOf(...))` as a
+browser does.
 
 ### Turned elements
 
@@ -867,6 +871,16 @@ child and to the window; a scroll that the window starts, a held press, or a box
 showing cancels the child's part. A child that calls `requestDisallowInterceptTouchEvent`
 keeps the rest of the touch, and the window's part of it is cancelled. Screen readers find
 the shown native views as children of the view's node.
+
+In the browser it is the other way round: `BrowserWindow.addPlatformView(key, element)` puts the
+page's element into a layer *behind* the canvas, and kpui cuts a hole into its picture where the
+view is. `SceneBatcher.isBehind` says for which keys, `GpuFrame.DRAW_HOLES` is the draw call, a box
+that takes colour and opacity away (`target * (1 - coverage)`). What is painted later draws over the
+hole as over anything else, so controls and menus lie on a playing video, clips cut the hole as they
+cut a box, and the video's own frames need none of kpui's. In a layer there is no hole, since nothing
+of the picture is under it yet: what the view paints itself shows until the layer is gone. The
+canvas has an alpha channel for this (WebGL's always, WebGPU's once there is such an element), and is
+cleared opaque, so the page shows nowhere else.
 
 ### Notifications (roadmap K6)
 

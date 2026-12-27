@@ -709,6 +709,17 @@ class WeatherTest {
         assertTrue(window.shows("Updated just now"))
     }
 
+    /** The first place is looked for by its name: what is typed goes into the search without another tap. */
+    @Test
+    fun findingTheFirstPlaceStartsInTheSearch() {
+        val (window, model) = open()
+        window.click("find-place")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        window.window.textInput("Vie")
+        assertEquals("Vie", model.query)
+    }
+
     @Test
     fun placesAreSwitchedAndRemoved() {
         val (window, model) = open()

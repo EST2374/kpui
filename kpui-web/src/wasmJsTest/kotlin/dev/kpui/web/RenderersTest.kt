@@ -87,9 +87,10 @@ class RenderersTest {
      * one rasteriser and out for the next. SwiftShader, which a headless Chrome draws both with,
      * decides a handful of them apart from [CpuRenderer], the same ones with WebGL and WebGPU.
      */
-    private suspend fun check(with: Renderers, name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
+    private suspend fun check(with: Renderers, name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0, isBehind: ((Any) -> Boolean)? = null) {
         val white = floatArrayOf(1f, 1f, 1f, 1f)
         val frame = GpuFrame()
+        with.batcher.isBehind = isBehind
         with.batcher.batch(scene, scale, width, height, frame)
         val cpu = IntArray(width * height) { 0xFFFFFFFF.toInt() }
         with.cpu.render(frame, cpu)
@@ -109,7 +110,7 @@ class RenderersTest {
         // cannot share one: WebGPU's gets an atlas, and so a frame, of its own.
         val gpuAtlas = GlyphAtlas(WebGlyphRasterizer(with.fonts), paths = WebPathRasterizer())
         val gpuFrame = GpuFrame()
-        SceneBatcher(gpuAtlas, with.images).batch(scene, scale, width, height, gpuFrame)
+        SceneBatcher(gpuAtlas, with.images).apply { this.isBehind = isBehind }.batch(scene, scale, width, height, gpuFrame)
         val gpuTarget = OffscreenTarget(with.gpu, width, height)
         val gpuRenderer = WebGpuRenderer(with.gpu, gpuAtlas, with.images)
         val webGpu = try {
@@ -128,6 +129,31 @@ class RenderersTest {
                 difference.worst <= 2 || difference.over <= edgePixels,
                 "$name: $renderer differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
             )
+        }
+    }
+
+    /** Holes for views behind the canvas ([SceneBatcher.isBehind]): clipped, at uneven places and with something over them. */
+    @Test
+    fun holes() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val scene = Scene().apply {
+                quad(Rect(0f, 0f, 160f, 100f), Corners.Zero, rgb(0x2F6FEB))
+                platformView("video", Rect(10.3f, 10.6f, 60.5f, 40.2f))
+                quad(Rect(20f, 30f, 80f, 12f), Corners.all(6f), rgba(0, 0, 0, 0.5f))
+                pushClip(Rect(80f, 10f, 60f, 60f), Corners.all(20f))
+                platformView("other", Rect(70f, 0f, 80f, 60f))
+                popClip()
+                pushLayer(0.5f)
+                platformView("video", Rect(20f, 60f, 40f, 30f))
+                quad(Rect(20f, 60f, 40f, 30f), Corners.all(4f), rgb(0xD63B30))
+                popLayer()
+            }
+            for (scale in listOf(1f, 1.5f)) {
+                check(with, "holes-$scale", scene, (160 * scale).toInt(), (100 * scale).toInt(), scale, isBehind = { true })
+            }
+        } finally {
+            with.close()
         }
     }
 

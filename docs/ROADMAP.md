@@ -2337,9 +2337,10 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   reaches the model, the fallback, sharing, the one-at-a-time queue, the filter table); the
   dialogs themselves are checked on the platform, not in the headless tests, and the Android
   round-trip was not driven on a phone for this item.
-- Not done: the browser (the web host answers with its fallback, an empty answer — the File
-  System Access API wants a user gesture inside the page, which a window call has none of), a
-  saver (`ACTION_CREATE_DOCUMENT`, SDL's save dialog), and sharing *into* an app on the desktop
+- The browser came later: a file input, which browsers open for some seconds after a press or a
+  key, long enough for a handler's `launch`, and `navigator.share`, or a download where the
+  browser shares no files of that kind (`BrowserFiles.kt`, `BrowserFilesTest`).
+- Not done: a saver (`ACTION_CREATE_DOCUMENT`, SDL's save dialog), and sharing *into* an app on the desktop
   (none has a share sheet).
 
 **K11 · A pager.**
@@ -3268,8 +3269,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] In the browser: `examples/editor/web` is the same IDE as a web page, published under
     `/editor/`. Its projects are folders of the computer, read and written in place in browsers
     based on Chromium (the File System API; the page asks once and remembers the folder), and
-    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. The
-    first visit opens a small sample project. Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
+    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. A
+    folder or files dropped onto the page open the same two ways. A public repository opens by
+    its address, only to be read (`?repo=github.com/owner/name` links to one): from GitHub,
+    GitLab, and Forgejo where its server lets web pages ask it, but not from Bitbucket. GitHub and
+    GitLab give their files one by one, so a search looks into those opened before. The
+    first visit opens a small sample project. Once it was open, the page starts without a network
+    and can be installed; the system then offers it for source files ("Open with", Chromium only). Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
     Ctrl+Tab) have others there, and the menus name them. Not done: a terminal, Git and
     language servers, which need a program beside the page; Safari, which nobody has checked.
 

@@ -98,14 +98,23 @@ typealias ClickEvent = MouseEvent
 
 /**
  * Files and folders that were dragged out of another program, a file manager as a rule, and let
- * go over the window: what [Div.onFileDrop] hears. The desktop hosts send it
- * ([Window.dropFiles]); a phone and a browser's page have no such paths and send nothing.
+ * go over the window: what [Div.onFileDrop] hears. The desktop hosts and the browser's send it
+ * ([Window.dropFiles]), Android does not. [files] is what works on all of them.
  */
 class FileDropEvent(
     position: Point,
-    /** The absolute paths of what was dropped, in the order the other program gave them. Never empty. */
+    /**
+     * The absolute paths of what was dropped, in the order the other program gave them. Empty in a
+     * browser, which tells a page no paths.
+     */
     val paths: List<String>,
     val modifiers: Modifiers = Modifiers.None,
+    /**
+     * The files among what was dropped, to be read, as [Window.pickFiles] answers them. On the
+     * desktop a folder is not among them, only among the [paths]; in a browser the files in it are
+     * here instead of it, with those of the folders below, up to a thousand.
+     */
+    val files: List<PickedFile> = emptyList(),
 ) : InputEvent() {
     /** Where the pointer let go, in window coordinates; for an element painted turned ([rotate]), where it is before the turn. */
     var position: Point = position
