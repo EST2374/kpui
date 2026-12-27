@@ -30,8 +30,8 @@ import kotlin.math.tan
 class Path {
     enum class Verb { Move, Line, Quad, Cubic, Close }
 
-    private var verbArray = Array(8) { Verb.Close }
-    private var coordinateArray = FloatArray(16)
+    private var verbArray = NO_VERBS
+    private var coordinateArray = NO_COORDINATES
 
     /** Whether ([x], [y]) is within the box around this path, drawn at ([left], [top]) and scaled. */
     internal fun spans(x: Float, y: Float, left: Float, top: Float, scaleX: Float, scaleY: Float): Boolean {
@@ -77,7 +77,7 @@ class Path {
 
     /** The verbs, read-only; boxes nothing, but [verb] needs no object at all. */
     @Deprecated("Read the verbs with verbCount and verb(index)", ReplaceWith("List(verbCount) { verb(it) }"))
-    val verbs: List<Verb> = object : AbstractList<Verb>() {
+    val verbs: List<Verb> get() = object : AbstractList<Verb>() {
         override val size: Int get() = verbCount
         override fun get(index: Int): Verb = verb(index)
     }
@@ -87,7 +87,7 @@ class Path {
         "Read the coordinates with coordinateCount and coordinate(index), which box nothing",
         ReplaceWith("List(coordinateCount) { coordinate(it) }"),
     )
-    val points: List<Float> = object : AbstractList<Float>() {
+    val points: List<Float> get() = object : AbstractList<Float>() {
         override val size: Int get() = coordinateCount
         override fun get(index: Int): Float = coordinate(index)
     }
@@ -187,13 +187,37 @@ class Path {
     private fun add(verb: Verb, coordinates: Int) {
         if (verbCount == verbArray.size) {
             val old = verbArray
-            verbArray = Array(verbCount * 2) { if (it < old.size) old[it] else Verb.Close }
+            verbArray = Array(maxOf(8, verbCount * 2)) { if (it < old.size) old[it] else Verb.Close }
         }
         verbArray[verbCount++] = verb
         val needed = coordinateCount + coordinates
-        if (needed > coordinateArray.size) coordinateArray = coordinateArray.copyOf(maxOf(needed, coordinateArray.size * 2))
+        if (needed > coordinateArray.size) coordinateArray = coordinateArray.copyOf(maxOf(16, needed, coordinateArray.size * 2))
         platformPath = null
         revision++
+    }
+
+    /** Makes room for a path whose points are known at once, so that it does not have to grow; for an empty one. */
+    internal fun reserve(verbs: Int, coordinates: Int): Path = apply {
+        verbArray = Array(verbs) { Verb.Close }
+        coordinateArray = FloatArray(coordinates)
+    }
+
+    /** Takes everything out of this path, whose arrays stay as long as they have become. */
+    internal fun clear() {
+        verbCount = 0
+        coordinateCount = 0
+        lastX = 0f; lastY = 0f; startX = 0f; startY = 0f
+        platformPath = null
+        revision++
+    }
+
+    /** A path with the same outline as this one, and no more room than it needs. */
+    internal fun copy(): Path = Path().also {
+        it.verbArray = verbArray.copyOfRange(0, verbCount)
+        it.coordinateArray = coordinateArray.copyOfRange(0, coordinateCount)
+        it.verbCount = verbCount
+        it.coordinateCount = coordinateCount
+        it.lastX = lastX; it.lastY = lastY; it.startX = startX; it.startY = startY
     }
 
     private fun put(x: Float, y: Float) {
@@ -272,6 +296,9 @@ class Path {
     }
 
     companion object {
+        private val NO_VERBS = emptyArray<Verb>()
+        private val NO_COORDINATES = FloatArray(0)
+
         /** Parses SVG path data (the `d` attribute), supporting all standard commands. */
         fun svg(data: String): Path {
             val path = Path()

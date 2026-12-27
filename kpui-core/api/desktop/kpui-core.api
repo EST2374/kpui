@@ -129,6 +129,8 @@ public final class dev/kpui/BlendMode : java/lang/Enum {
 	public static final field Color Ldev/kpui/BlendMode;
 	public static final field ColorBurn Ldev/kpui/BlendMode;
 	public static final field ColorDodge Ldev/kpui/BlendMode;
+	public static final field Cut Ldev/kpui/BlendMode;
+	public static final field CutByBrightness Ldev/kpui/BlendMode;
 	public static final field Darken Ldev/kpui/BlendMode;
 	public static final field Difference Ldev/kpui/BlendMode;
 	public static final field Exclusion Ldev/kpui/BlendMode;
@@ -137,12 +139,14 @@ public final class dev/kpui/BlendMode : java/lang/Enum {
 	public static final field Lighten Ldev/kpui/BlendMode;
 	public static final field Luminosity Ldev/kpui/BlendMode;
 	public static final field Mask Ldev/kpui/BlendMode;
+	public static final field MaskByBrightness Ldev/kpui/BlendMode;
 	public static final field Multiply Ldev/kpui/BlendMode;
 	public static final field Normal Ldev/kpui/BlendMode;
 	public static final field Overlay Ldev/kpui/BlendMode;
 	public static final field Saturation Ldev/kpui/BlendMode;
 	public static final field Screen Ldev/kpui/BlendMode;
 	public static final field SoftLight Ldev/kpui/BlendMode;
+	public final fun getCuts ()Z
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/BlendMode;
 	public static fun values ()[Ldev/kpui/BlendMode;

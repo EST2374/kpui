@@ -831,8 +831,9 @@ void main() {
         frag_color = min(vec4(1.0), over + under);
         return;
     }
-    if (mode == 17) {
-        frag_color = under * over.w;
+    if (mode >= 17) {
+        float covers = mode >= 19 ? dot(over.xyz, vec3(0.2126, 0.7152, 0.0722)) : over.w;
+        frag_color = under * (mode == 18 || mode == 20 ? 1.0 - covers : covers);
         return;
     }
     vec4 color = over * (1.0 - under.w) + under * (1.0 - over.w);

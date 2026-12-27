@@ -1785,6 +1785,11 @@ price is a new tile whenever the path changes or moves by a part of a pixel.
 
 What no path can cut (an image, a font's letters) and what has to be cut as a whole is drawn
 into a layer, and a second layer with `BlendMode.Mask` over it keeps of it what that one covers.
+A matte that is more in one place than in another cannot be paths either: an image, a font's
+letters, a gradient, a layer with a shadow or a matte of its own. It is drawn as it is into that
+second layer, which `BlendMode` has four of: by opacity or by brightness, and each the other way
+round (`Cut`, `CutByBrightness`). Mattes of plain shapes stay paths, which are sharper and need no
+layer. The brightness is that of the finished layer, so shapes over each other count as they look.
 
 Merged paths (`PathMerge.kt`) are worked out on the outlines, not left to a renderer's path
 operations, because a stroke, a trim or a matte below them needs the merged outline, and because
@@ -1801,7 +1806,7 @@ Effects, and never with the page below. Files without a blend mode have neither.
 
 The effects that change colours (`LottieEffect`: Fill, Tint, Tritone) are worked out on the
 colours of the paints before they reach the scene, also those of a precomposition's layers, so no
-renderer knows of them. An image keeps its own.
+renderer knows of them.
 
 Blurs, shadows and a mask's feather come down to soft paths as well: no renderer reads a finished
 picture back to blur it. Every shape under a Gaussian Blur gets a softer edge, a Drop Shadow is
@@ -1812,6 +1817,47 @@ does show is a feathered mask over shapes that lie on each other: cut one by one
 shine through along the edge. So those are drawn into a layer that is cut as a whole, as is an
 image or a font's text under any mask. A blur is measured where After Effects measures it: for
 shapes and text on the stage, for everything else in the layer's own coordinates.
+
+An image under effects is a changed copy of itself (`LottiePicture.kt`), worked out from its pixels
+in common code, so again no renderer knows of it: other colours, blurred, or for a shadow its
+shape in one colour. A blur leaves nothing fine, so the copy has one and a half to three pixels to
+the blur's sigma (from one on where that would be very many) and is drawn larger, which keeps the
+cost the same however wide the blur is. It is worked out from the image at that size, halved as
+often as it takes, and those sizes are kept: a blur that moves does not read the large image again.
+Its width is rounded to steps of two to three hundredths, so one that moves in a loop comes back to
+the same copies, of which the image keeps a million pixels (`KEPT_PIXELS`). What a new copy costs
+counts against what a picture may cost (`MAX_WORK`).
+
+A Gaussian Blur can go level or upright only, which no soft path does. All blurs a layer is under
+are one Gaussian, so the painter keeps them as that (`Softness`): as wide as it is to all sides, and
+along one line (`Smear`) as much wider as it is there. Without a smear everything is as above. With
+one, an image's copy is blurred more one way than the other, and a shape becomes a picture too
+(`LottieSmear.kt`): how much of each cell its path and its own masks cover, filled in common code
+in rows that run along the smear, then blurred. Cells are long where the smear leaves nothing fine
+and a pixel high across it, so a shape as large as the stage takes one to a few milliseconds on the
+desktop. A smear that is aslant is worked out as if it were not and drawn in a turned layer, a
+gradient is cut by the smeared shape, and what lies outside the smear, a matte say, cuts the picture
+in a layer as it cuts an image. The picture is kept with the shape's paint while that rests.
+
+Layer styles (`LottieStyle`) are made of what the layer shows with its effects, each of the layer
+alone and not of the other styles, in the page's lengths. A drop shadow and an outer glow are the
+layer in one colour beneath it, as the effect's shadow is. A stroke is that too, not blurred but
+grown: `Softness.grows` says by how much, and everything the layer holds grows by it on its own, a
+path by the outline of a stroke as wide on each side, a mask and the box of a composition with it, a
+hole the other way, an image by the distance of each pixel to the nearest covered one, a font's
+letters as copies in rings around their place. The spread of a shadow grows it as well before the
+rest of its size blurs it, as in Photoshop; Skottie makes the blur steeper instead. A shadow or a
+glow inside a layer is its colour everywhere, in a layer of the scene that is cut by the blurred
+layer and then by the layer itself.
+
+What a frame has in common with the one before is not worked out again either. `LottieRests` knows
+from the keyframes when nothing in a layer's shapes changes, and as long as that lasts and the layer
+is turned, sized and coloured as before, its paths are the ones already made, drawn somewhere else
+if the layer moved. Renderers keep what they make of a path, so they save work too. Clips lie where
+they are: under a mask or a matte the paths are kept only while the layer stands still, and so are
+the clips a layer's own masks come to. **Whoever adds a property that decides how a shape or a mask
+looks adds it to `LottieTimes` too**; `LottieKeptTest` compares every frame of the samples with a
+freshly read file's.
 
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each
