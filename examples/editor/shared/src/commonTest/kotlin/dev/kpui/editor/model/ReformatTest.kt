@@ -134,4 +134,13 @@ class ReformatTest {
         document.undo()
         assertEquals("fun f() {\nval a = 1\n}", document.rope.toString())
     }
+
+    @Test
+    fun bracketsThatOnlyOpenAreIndentedAHundredDeepAtMost() {
+        val lines = reformat("{\n".repeat(300) + "a").lines()
+        assertEquals("    ".repeat(99) + "{", lines[99])
+        assertEquals("    ".repeat(100) + "{", lines[100])
+        assertEquals("    ".repeat(100) + "{", lines[250])
+        assertEquals("    ".repeat(100) + "a", lines[300])
+    }
 }

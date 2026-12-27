@@ -98,4 +98,12 @@ class LongCodeTest {
         assertEquals(emptyList(), folds)
         assertTrue(took < 10.seconds, "took $took")
     }
+
+    @Test
+    fun aFileOfBracketsThatOnlyOpenIsReformattedWithinTheMemory() {
+        val rope = Rope.of("{\n".repeat(20_000))
+        val (_, texts) = Reformat.edits(rope, Highlighter(rope, KotlinTokenizer), "    ")
+        // Each line a level deeper was two hundred million blanks.
+        assertTrue(texts.sumOf { it.length } < 10_000_000)
+    }
 }
