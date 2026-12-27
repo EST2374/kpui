@@ -1,8 +1,10 @@
 package dev.kpui
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -91,7 +93,8 @@ class Model3D internal constructor(
      * Turns the lights of the file into those of a scene. A file gives them in lux and candela,
      * from a desk lamp's hundred to the sun's hundred thousand, and leaves it to whoever shows it
      * how much of that is bright; a scene's light goes from black to white. So all of them
-     * together are white light where the model is, each with its share.
+     * together are white light where the model is, each with its share. Spots light their own
+     * places instead: white is then the brightest of those and the middle.
      */
     private fun shine(): List<ShownLight> {
         if (sources.isEmpty()) return emptyList()
@@ -111,7 +114,9 @@ class Model3D internal constructor(
             light.strength / max(dx * dx + dy * dy + dz * dz, nearest * nearest)
         }
         // What is shown grows with about the root of the light, and a scene adds up what is shown.
-        val white = arrives.fold(0f) { sum, it -> sum + sqrt(it) }.let { it * it }
+        val together = arrives.fold(0f) { sum, it -> sum + sqrt(it) }
+        val white = (if (sources.any { it.angle > 0f }) brightest(Point3D(x, y, z), max(radius / 2f, 0.0001f)) else 0f)
+            .let { if (it > 0f) it * it else together * together }
         if (!(white > 0f) || white.isInfinite()) return emptyList()
         return sources.indices.sortedByDescending { arrives[it] }.take(MAX_LIGHTS).mapNotNull { i ->
             val light = sources[i]
@@ -123,9 +128,72 @@ class Model3D internal constructor(
                 // A PointLight that ends six times as far away as where its lamp is white fades
                 // much like that.
                 val reach = min(6f * sqrt(light.strength / white), light.range)
-                if (reach > 0f) ShownLight(light.node, shownColor(light.red, light.green, light.blue), reach) else null
+                if (reach > 0f) ShownLight(light.node, shownColor(light.red, light.green, light.blue), reach, light.angle, light.softness) else null
             }
         }
+    }
+
+    /**
+     * How much light, as it is shown, falls on the brightest of these places: the [middle] and,
+     * for each spot, where the line it shines along leaves the model, which for a lamp over a
+     * stage is the floor. 0 when none of it falls there. No lamp counts as closer than [nearest].
+     */
+    private fun brightest(middle: Point3D, nearest: Float): Float {
+        // Per light: where it is and which way it shines.
+        val stands = FloatArray(sources.size * 6)
+        val place = FloatArray(16)
+        val spots = ArrayList<Point3D>()
+        spots += middle
+        sources.forEachIndexed { i, light ->
+            still.world(light.node, place)
+            val length = length(place[8], place[9], place[10])
+            for (k in 0..2) {
+                stands[i * 6 + k] = place[12 + k]
+                stands[i * 6 + 3 + k] = if (length > 0f) -place[8 + k] / length else 0f
+            }
+            if (light.angle > 0f && spots.size <= MAX_LIGHTS) lands(stands, i * 6)?.let { spots += it }
+        }
+        return spots.maxOf { at ->
+            var sum = 0f
+            sources.forEachIndexed { i, light ->
+                if (light.sun) { sum += sqrt(light.strength); return@forEachIndexed }
+                val dx = at.x - stands[i * 6]
+                val dy = at.y - stands[i * 6 + 1]
+                val dz = at.z - stands[i * 6 + 2]
+                val away = length(dx, dy, dz)
+                val shown = sqrt(light.strength) / max(away, nearest)
+                sum += if (light.angle <= 0f || away == 0f) shown else {
+                    val half = light.angle * (PI.toFloat() / 360f)
+                    val rim = cos(half)
+                    val full = cos(half * (1f - light.softness))
+                    val here = (dx * stands[i * 6 + 3] + dy * stands[i * 6 + 4] + dz * stands[i * 6 + 5]) / away
+                    shown * ((here - rim) / max(full - rim, 0.001f)).coerceIn(0f, 1f)
+                }
+            }
+            sum
+        }
+    }
+
+    /** Where a line from the first three numbers at [at] of [line] along the next three leaves the model's box, if it meets it. */
+    private fun lands(line: FloatArray, at: Int): Point3D? {
+        var into = 0f
+        var out = Float.MAX_VALUE
+        for (k in 0..2) {
+            val from = line[at + k]
+            val along = line[at + 3 + k]
+            val low = if (k == 0) min.x else if (k == 1) min.y else min.z
+            val high = if (k == 0) max.x else if (k == 1) max.y else max.z
+            if (along == 0f) {
+                if (from < low || from > high) return null
+                continue
+            }
+            val a = (low - from) / along
+            val b = (high - from) / along
+            into = max(into, min(a, b))
+            out = min(out, max(a, b))
+        }
+        if (out < into || out == Float.MAX_VALUE) return null
+        return Point3D(line[at] + line[at + 3] * out, line[at + 1] + line[at + 4] * out, line[at + 2] + line[at + 5] * out)
     }
 
     /** The animation called [name], or `null`: a Blender action keeps its name in the file. */
@@ -238,13 +306,18 @@ class ModelCamera internal constructor(
     override fun toString(): String = "ModelCamera($name, $fieldOfView°)"
 }
 
-/** A light as the file has it: a [sun], in lux, or a lamp, in candela; its colour's largest part is 1. */
+/**
+ * A light as the file has it: a [sun], in lux, or a lamp, in candela; its colour's largest part is
+ * 1. A lamp with an [angle] shines in a cone that wide, in degrees, and fades towards its rim
+ * over the [softness] of the way there.
+ */
 internal class ModelLight(
     val node: Int, val sun: Boolean, val red: Float, val green: Float, val blue: Float, val strength: Float, val range: Float,
+    val angle: Float = 0f, val softness: Float = 0f,
 )
 
 /** A light as a scene takes it: a sun when [reach] is 0, else a lamp that reaches so far, in the file's units. */
-internal class ShownLight(val node: Int, val color: Color, val reach: Float)
+internal class ShownLight(val node: Int, val color: Color, val reach: Float, val angle: Float = 0f, val softness: Float = 0f)
 
 /** One animation of a [Model3D]: its [name] in the file and how long it runs, in seconds. */
 class ModelAnimation internal constructor(
@@ -414,9 +487,10 @@ class ModelPose internal constructor(
      * the model is drawn with, if there is one; the lights move along.
      *
      * A file's lights have no upper end, a scene's do: together they are as bright as white light
-     * at the middle of the model, each with its share. The strongest of its suns casts the
-     * shadows, or in a scene with lamps alone the strongest lamp, as if it were far away. A spot
-     * shines to all sides, and Blender leaves area lights out of the file.
+     * at the middle of the model, each with its share; with spots, which are [SpotLight]s here,
+     * where the most light falls, the middle or the end of a spot's cone. The strongest of its
+     * suns casts the shadows, or in a scene with lamps alone the strongest lamp, as if it were far
+     * away. Blender leaves area lights out of the file.
      */
     fun lighting(base: Lighting = Lighting.Default, placed: Transform3D? = null): Lighting {
         val lights = model.lights
@@ -435,7 +509,13 @@ class ModelPose internal constructor(
             if (light.reach > 0f) {
                 val at = Point3D(place[12], place[13], place[14])
                 if (main == null && lamps.isEmpty()) direction = Point3D(at.x - middle.x, at.y - middle.y, at.z - middle.z)
-                lamps += PointLight(at, light.color, light.reach * size)
+                lamps += if (light.angle > 0f) {
+                    // A spot shines along its own -z, as a sun does.
+                    val ahead = Point3D(at.x - place[8], at.y - place[9], at.z - place[10])
+                    SpotLight(at, ahead, light.color, light.reach * size, light.angle, light.softness)
+                } else {
+                    PointLight(at, light.color, light.reach * size)
+                }
                 continue
             }
             // A sun shines along its own -z, so from its z.

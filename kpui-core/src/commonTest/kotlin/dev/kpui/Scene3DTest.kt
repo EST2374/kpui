@@ -8,6 +8,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -371,6 +372,85 @@ class Scene3DTest {
         // Carried over to the other box, it lights that one and leaves the first, dark now, at rest.
         frame(2) { at = Point3D(3f, 2f, 0f) }
         frame(4)
+    }
+
+    /** How bright a floor of 1 by 1 fields around the origin is at a corner (x, z) under [lamp], from 0 to 255. */
+    private fun floorUnder(lamp: PointLight): (x: Int, z: Int) -> Int {
+        val floor = Mesh.plane(12f, 12f, Color.White, segments = 12)
+        val drawn = triangles(above, Lighting(color = Color.Black, ambient = Color.Black, points = listOf(lamp))) { mesh(floor) }.single()
+        return { x, z ->
+            val at = (0 until drawn.count * 3).first { abs(drawn.xy[2 * it] - 50f - x * 5f) < 0.1f && abs(drawn.xy[2 * it + 1] - 50f - z * 5f) < 0.1f }
+            Color(drawn.colors[at]).red
+        }
+    }
+
+    @Test
+    fun aSpotLightsWhatIsInItsCone() {
+        val lamp = Point3D(0f, 4f, 0f)
+        val all = floorUnder(PointLight(lamp, range = 40f))
+        // 60 degrees to each side reach 6.9 on the floor, 30 degrees 2.3.
+        val sharp = floorUnder(SpotLight(lamp, Point3D.Origin, range = 40f, angle = 60f, softness = 0f))
+        for (x in -5..5) for (z in -5..5) {
+            val inside = x * x + z * z < 2.3f * 2.3f
+            assertEquals(if (inside) all(x, z) else 0, sharp(x, z), "$x, $z")
+        }
+        assertTrue(all(5, 0) > 40, "the lamp itself lights that: ${all(5, 0)}")
+        // Soft from the middle on, it is as bright there and fades outwards to the same rim.
+        val soft = floorUnder(SpotLight(lamp, Point3D.Origin, range = 40f, angle = 60f, softness = 1f))
+        assertEquals(all(0, 0), soft(0, 0))
+        assertTrue(soft(1, 0) in 1 until all(1, 0) && soft(2, 0) in 1 until soft(1, 0) && soft(3, 0) == 0, "${soft(1, 0)}, ${soft(2, 0)}")
+        // Leaning, it lights the floor where it points; how far its target is does not matter.
+        val aside = floorUnder(SpotLight(lamp, Point3D(3f, 0f, 0f), range = 40f, angle = 20f))
+        val further = floorUnder(SpotLight(lamp, Point3D(6f, -4f, 0f), range = 40f, angle = 20f))
+        assertEquals(all(3, 0), aside(3, 0))
+        for (x in -5..5) assertEquals(aside(x, 0), further(x, 0))
+        assertEquals(0, aside(0, 0))
+        // At 180 degrees it lights all that is in front of it, and without a way to shine all around.
+        assertEquals(all(5, 5), floorUnder(SpotLight(lamp, Point3D.Origin, range = 40f, angle = 180f, softness = 0f))(5, 5))
+        assertEquals(all(5, 5), floorUnder(SpotLight(lamp, lamp, range = 40f, angle = 10f))(5, 5))
+        assertFailsWith<IllegalArgumentException> { SpotLight(lamp, Point3D.Origin, angle = 0f) }
+        assertFailsWith<IllegalArgumentException> { SpotLight(lamp, Point3D.Origin, softness = 1.5f) }
+    }
+
+    /** A spot that wanders costs only what it falls on its light, and never leaves out what it reaches. */
+    @Test
+    fun aSpotChangesOnlyWhatItFallsOn() {
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        val camera = Camera(Point3D(0f, 2f, 9f), fieldOfView = 90f)
+        val dice = Random(5)
+        var spot = SpotLight(Point3D(0f, 3f, 0f), Point3D(-3f, 0f, 0f), angle = 30f)
+        var scope: Scene3DScope? = null
+        val draw: Scene3DScope.() -> Unit = {
+            scope = this
+            for (x in -4..4) mesh(box, Transform3D().translate(x * 1.5f, 0f, 0f))
+        }
+        val lighting = { Lighting(ambient = Color.Black, color = Color.Black, points = listOf(spot)) }
+        val view = SceneView(draw, { camera }, lighting)
+        val window = Window(FakeHost(), view)
+        window.draw(100f, 100f)
+        view.frame++
+        window.draw(100f, 100f)
+        spot = SpotLight(spot.position, Point3D(-3f, 0f, 0.5f), angle = 30f)
+        view.frame++
+        window.draw(100f, 100f)
+        assertTrue(scope!!.copiedCalls >= 5, "${scope!!.copiedCalls} of nine boxes were left as they were")
+        // Left out only where nothing of it arrives: a corner far away, in no triangle, makes the
+        // same box one that every lamp may reach.
+        val wide = Mesh.box(1f, 1f, 1f, Color.White).apply { vertex(80f, 0f, 0f, 0f, 1f, 0f, Color.White) }
+        var dark = 0
+        repeat(400) {
+            fun number(from: Float, to: Float) = from + dice.nextFloat() * (to - from)
+            val light = SpotLight(
+                Point3D(number(-4f, 4f), number(-1f, 4f), number(-3f, 4f)), Point3D(number(-4f, 4f), number(-1f, 4f), number(-3f, 4f)),
+                range = 30f, angle = number(1f, 180f), softness = dice.nextFloat(),
+            )
+            val alone = Lighting(ambient = Color.Black, color = Color.Black, points = listOf(light))
+            val lit = triangles(camera, alone) { mesh(box) }.single()
+            val expected = triangles(camera, alone) { mesh(wide) }.single()
+            assertContentEquals(expected.colors.copyOf(expected.count * 3), lit.colors.copyOf(lit.count * 3), "${light.position} to ${light.target}, ${light.angle}")
+            if (lit.colors.copyOf(lit.count * 3).all { it == Color.Black.argb }) dark++
+        }
+        assertTrue(dark in 40..360, "$dark of 400 missed the box")
     }
 
     /** A shadow cast on its own is the one the mesh would cast, without the mesh. */

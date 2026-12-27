@@ -70,7 +70,7 @@ class ViewerTest {
 
     @Test
     fun everySampleIsShown() {
-        val model = model("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
+        val model = model("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "stage.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
         val window = window(model)
         for (item in model.samples) {
             model.select(item)

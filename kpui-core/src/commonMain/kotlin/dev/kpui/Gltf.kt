@@ -165,7 +165,19 @@ internal class GltfReader(
         val strength = (source["intensity"]?.let { number(it, "a light's strength") } ?: 1f) * most
         if (!(most > 0f && strength > 0f && strength < Float.POSITIVE_INFINITY)) return null
         val range = source["range"]?.let { number(it, "how far a light reaches") } ?: Float.MAX_VALUE
-        return ModelLight(at, source["type"] == "directional", color[0] / most, color[1] / most, color[2] / most, strength, range)
+        var angle = 0f
+        var softness = 0f
+        val spot = obj(source["spot"])
+        if (source["type"] == "spot") {
+            // The file has the angles from the middle of the cone to its rim, a scene the whole cone's.
+            val rim = (spot?.get("outerConeAngle")?.let { number(it, "how wide a spot opens") } ?: (PI.toFloat() / 4f)).coerceAtMost(PI.toFloat() / 2f)
+            val bright = spot?.get("innerConeAngle")?.let { number(it, "how wide a spot is bright") } ?: 0f
+            if (rim > 0f) {
+                angle = (rim * 360f / PI.toFloat()).coerceAtMost(180f)
+                softness = (1f - bright / rim).coerceIn(0f, 1f)
+            }
+        }
+        return ModelLight(at, source["type"] == "directional", color[0] / most, color[1] / most, color[2] / most, strength, range, angle, softness)
     }
 
     // -----------------------------------------------------------------------------------------

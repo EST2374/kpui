@@ -276,7 +276,8 @@ PNG, a JPEG or a WebP; one small sheet of colour fields, the usual way of colour
 models, costs nothing extra. Metallic and rough materials, normal maps and glowing parts come
 across too. Tick <em>Cameras</em> and <em>Punctual Lights</em> under <em>Include</em> and the scene is
 seen and lit as you set it up: <code>scene3d(pose.camera(model.cameras[0]), pose.lighting())</code>;
-an animated camera flies, and a lamp on a swinging lantern takes its light along.
+an animated camera flies, a lamp on a swinging lantern takes its light along, and a spot lights
+what is in its cone (<code>SpotLight</code>, for scenes of your own too).
 <code>Camera.framing(center, radius, width, height)</code> makes the camera from what it should
 show, a ball that fills the canvas or a part of it, seen from a <code>yaw</code> and a
 <code>pitch</code>; <code>camera.pixelsPerUnit(distance, height)</code> says how large a unit of

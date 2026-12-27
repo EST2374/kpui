@@ -94,7 +94,34 @@ class Camera(
 }
 
 /** A lamp at [position] that lights what is within [range] of it, less with distance. */
-class PointLight(val position: Point3D, val color: Color = Color.White, val range: Float = 10f)
+open class PointLight(val position: Point3D, val color: Color = Color.White, val range: Float = 10f)
+
+/**
+ * A lamp at [position] that shines towards [target] only: a reading lamp, a headlight, a
+ * spotlight on a stage. It stands among the [Lighting.points] like any other lamp.
+ *
+ * [angle] is how wide its cone opens, from one side to the other, in degrees; at 180 it lights
+ * everything in front of it. [softness] is how much of the way from the cone's rim to its middle
+ * the light fades over: 0 has a sharp rim, 1 is bright in the middle only. How far it reaches is
+ * its [range], not where the [target] is.
+ *
+ * The round spot it throws shows where the light is worked out: at each pixel of what has a
+ * [Finish], else at the vertices, so a wall or floor has to be cut finer than the spot is large
+ * ([Mesh.plane] takes a number of segments for this).
+ */
+class SpotLight(
+    position: Point3D,
+    val target: Point3D,
+    color: Color = Color.White,
+    range: Float = 10f,
+    val angle: Float = 45f,
+    val softness: Float = 0.2f,
+) : PointLight(position, color, range) {
+    init {
+        require(angle > 0f && angle <= 180f) { "A spot opens by more than 0° and at most 180°, not $angle" }
+        require(softness in 0f..1f) { "A spot's softness is between 0 and 1, not $softness" }
+    }
+}
 
 /**
  * Air between the camera and what it sees: from [start] away from the camera on, colours fade
@@ -132,7 +159,8 @@ class CastShadows(val color: Color = Color(0x4D000000), val groundY: Float = 0f,
 /**
  * How a [PaintScope.scene3d] is lit, per vertex: [ambient] everywhere, a light from far away
  * (the sun or the moon) shining from [direction], so on what faces that way, in [color], and
- * the [points], lamps that light what is near them. [fog] fades distant colours. A surface
+ * the [points], lamps that light what is near them, all around or in a cone ([SpotLight]).
+ * [fog] fades distant colours. A surface
  * gets its own colour times the light that falls on it. [shadows] says how the meshes that
  * cast a shadow darken the ground.
  *
@@ -269,10 +297,10 @@ class Scene3DScope internal constructor() {
     private var ambientR = 0f
     private var ambientG = 0f
     private var ambientB = 0f
-    private var points = FloatArray(7 * 4)
+    private var points = FloatArray(LAMP * 4)
     private var pointCount = 0
     // Those of [points] that reach the mesh being drawn, and how many.
-    private var lamps = FloatArray(7 * 4)
+    private var lamps = FloatArray(LAMP * 4)
     private var lampCount = 0
     private var fogStart = 0f
     private var fogEnd = 0f
@@ -575,13 +603,13 @@ class Scene3DScope internal constructor() {
         ambientB = lighting.ambient.blue / 255f
         val lit = lighting.points
         pointCount = lit.size
-        if (points.size < 7 * pointCount) {
-            points = FloatArray(7 * pointCount)
-            lamps = FloatArray(7 * pointCount)
+        if (points.size < LAMP * pointCount) {
+            points = FloatArray(LAMP * pointCount)
+            lamps = FloatArray(LAMP * pointCount)
         }
         for (i in 0 until pointCount) {
             val p = lit[i]
-            val at = 7 * i
+            val at = LAMP * i
             val q = p.position
             points[at] = v[0] * q.x + v[1] * q.y + v[2] * q.z + v[9]
             points[at + 1] = v[3] * q.x + v[4] * q.y + v[5] * q.z + v[10]
@@ -590,6 +618,8 @@ class Scene3DScope internal constructor() {
             points[at + 4] = p.color.green / 255f
             points[at + 5] = p.color.blue / 255f
             points[at + 6] = max(p.range, 0.0001f)
+            points.fill(0f, at + 7, at + LAMP)
+            if (p is SpotLight) aim(p, at)
         }
         val fog = lighting.fog
         hasFog = fog != null
@@ -605,6 +635,30 @@ class Scene3DScope internal constructor() {
         copiedCalls = 0
         keptTriangles = 0
         if (!sameFrameKey()) turn++
+    }
+
+    /**
+     * Writes the cone of [spot] behind its lamp at [at] in [points]: the way it shines, and two
+     * numbers that make of the cosine of an angle to that way how much of the light goes there,
+     * `cosine * the first + 1 + the second`, between 0 and 1. A lamp that shines all
+     * around has zeros there, so whoever works out the light needs not ask which it is.
+     */
+    private fun aim(spot: SpotLight, at: Int) {
+        val v = view
+        val x = spot.target.x - spot.position.x
+        val y = spot.target.y - spot.position.y
+        val z = spot.target.z - spot.position.z
+        val length = sqrt(x * x + y * y + z * z)
+        // On its own target it shines nowhere in particular, so all around.
+        if (!(length > 0f)) return
+        points[at + 7] = (v[0] * x + v[1] * y + v[2] * z) / length
+        points[at + 8] = (v[3] * x + v[4] * y + v[5] * z) / length
+        points[at + 9] = (v[6] * x + v[7] * y + v[8] * z) / length
+        val half = spot.angle * (PI.toFloat() / 360f)
+        val rim = cos(half)
+        val over = 1f / max(cos(half * (1f - spot.softness)) - rim, 0.001f)
+        points[at + 10] = over
+        points[at + 11] = -rim * over - 1f
     }
 
     /** Writes the light of this frame as finishes take it; its lamps come once it is known which count. */
@@ -641,10 +695,11 @@ class Scene3DScope internal constructor() {
         var count = 0
         for (i in 0 until pointCount) {
             if (count == FinishLight.LAMPS) break
-            val at = 7 * i
+            val at = LAMP * i
             if (!lightsFinish(at)) continue
             finishLight.row(8 + 2 * count, points[at], points[at + 1], points[at + 2], points[at + 6])
-            finishLight.row(9 + 2 * count, points[at + 3], points[at + 4], points[at + 5], 0f)
+            finishLight.row(9 + 2 * count, points[at + 3], points[at + 4], points[at + 5], points[at + 10])
+            finishLight.row(8 + 2 * FinishLight.LAMPS + count, points[at + 7], points[at + 8], points[at + 9], points[at + 11])
             count++
         }
         finishLight.numbers[3] = count.toFloat()
@@ -656,7 +711,9 @@ class Scene3DScope internal constructor() {
             val entry = kept[i]
             if (entry.finish == null) continue
             for (k in 0 until entry.lampCount) {
-                if (entry.lamps[7 * k] == points[at] && entry.lamps[7 * k + 1] == points[at + 1] && entry.lamps[7 * k + 2] == points[at + 2]) return true
+                var same = true
+                for (n in 0 until LAMP) if (entry.lamps[LAMP * k + n] != points[at + n]) same = false
+                if (same) return true
             }
         }
         return false
@@ -754,8 +811,8 @@ class Scene3DScope internal constructor() {
 
     /**
      * Finds the ball around [mesh] where [model] puts it, and for a [lit] one the lamps that
-     * reach into it: beyond a lamp's range nothing of it arrives, so the others can change
-     * without the mesh's light changing.
+     * reach into it: beyond a lamp's range and beside a spot's cone nothing of it arrives, so
+     * the others can change without the mesh's light changing.
      */
     private fun place(mesh: Mesh, model: FloatArray?, lit: Boolean) {
         mesh.measure()
@@ -777,11 +834,20 @@ class Scene3DScope internal constructor() {
         val cy = v[3] * ballX + v[4] * ballY + v[5] * ballZ + v[10]
         val cz = v[6] * ballX + v[7] * ballY + v[8] * ballZ + v[11]
         for (i in 0 until pointCount) {
-            val p = 7 * i
+            val p = LAMP * i
             val dx = points[p] - cx; val dy = points[p + 1] - cy; val dz = points[p + 2] - cz
             val reach = points[p + 6] + ballRadius
-            if (dx * dx + dy * dy + dz * dz >= reach * reach) continue
-            points.copyInto(lamps, 7 * lampCount, p, p + 7)
+            val squared = dx * dx + dy * dy + dz * dz
+            if (squared >= reach * reach) continue
+            val over = points[p + 10]
+            if (over != 0f) {
+                // How far the ball's middle is from the cone, or less behind the lamp.
+                val rim = -(points[p + 11] + 1f) / over
+                val ahead = -(dx * points[p + 7] + dy * points[p + 8] + dz * points[p + 9])
+                val aside = sqrt(max(0f, squared - ahead * ahead))
+                if (rim * aside - sqrt(max(0f, 1f - rim * rim)) * ahead >= ballRadius) continue
+            }
+            points.copyInto(lamps, LAMP * lampCount, p, p + LAMP)
             lampCount++
         }
     }
@@ -933,7 +999,7 @@ class Scene3DScope internal constructor() {
             ) return false
             if (model != null) for (i in 0 until 16) if (this.model[i] != model[i]) return false
             if (lampCount != this@Scene3DScope.lampCount) return false
-            for (i in 0 until 7 * lampCount) if (lamps[i] != this@Scene3DScope.lamps[i]) return false
+            for (i in 0 until LAMP * lampCount) if (lamps[i] != this@Scene3DScope.lamps[i]) return false
             return true
         }
 
@@ -947,8 +1013,8 @@ class Scene3DScope internal constructor() {
             this.level = level
             this.tint = tint
             lampCount = this@Scene3DScope.lampCount
-            if (lamps.size < 7 * lampCount) lamps = FloatArray(7 * lampCount)
-            this@Scene3DScope.lamps.copyInto(lamps, 0, 0, 7 * lampCount)
+            if (lamps.size < LAMP * lampCount) lamps = FloatArray(LAMP * lampCount)
+            this@Scene3DScope.lamps.copyInto(lamps, 0, 0, LAMP * lampCount)
         }
 
         /** Keeps the frame's vertices from [v0] to [v1] and triangles from [t0] to [t1]. */
@@ -1499,7 +1565,7 @@ class Scene3DScope internal constructor() {
                 lg = ambientG + lightG * sun
                 lb = ambientB + lightB * sun
                 for (q in 0 until lamps) {
-                    val p = 7 * q
+                    val p = LAMP * q
                     val dx = points[p] - ex
                     val dy = points[p + 1] - ey
                     val dz = points[p + 2] - ez
@@ -1510,7 +1576,14 @@ class Scene3DScope internal constructor() {
                     if (facing <= 0f) continue
                     val distance = sqrt(squared)
                     val fade = 1f - distance / range
-                    val strength = facing / distance * fade * fade
+                    var strength = facing / distance * fade * fade
+                    val over = points[p + 10]
+                    if (over != 0f) {
+                        val along = -(dx * points[p + 7] + dy * points[p + 8] + dz * points[p + 9]) / distance
+                        val share = along * over + 1f + points[p + 11]
+                        if (share <= 0f) continue
+                        if (share < 1f) strength *= share
+                    }
                     lr += points[p + 3] * strength
                     lg += points[p + 4] * strength
                     lb += points[p + 5] * strength
@@ -2280,6 +2353,10 @@ private fun levelOf(layer: Int): Int {
     val clamped = if (layer < -64) -64 else if (layer > 63) 63 else layer
     return 2 * (clamped + 64) + 1
 }
+
+// The numbers of a lamp in view space: its place, its colour, its range, the way a spot shines and
+// the two that make its cone; see Scene3DScope.aim.
+private const val LAMP = 12
 
 // Outside the class: a private function of a companion object is reached through an accessor,
 // a call per use on Android's runtime, and these run once a vertex.

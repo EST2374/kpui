@@ -508,7 +508,7 @@ fn picture_triangle_fragment(input: PictureTriangleVaryings) -> @location(0) vec
 
 // ---------------------------------------------------------------------------------------------
 // Triangles with a finish, lit at each pixel: 22 vec4s, FinishTriangleInstance has them. The
-// lights are among the instances as well, 16 vec4s each (kpui-core's FinishLight), behind the
+// lights are among the instances as well, 20 vec4s each (kpui-core's FinishLight), behind the
 // triangles. What is blended across a triangle is divided by how far each corner is and
 // multiplied by it again at the pixel, so that it lies as the camera sees it. What the light
 // is made of is explained in kpui-core's FinishShader.
@@ -640,7 +640,10 @@ fn finish_triangle_fragment(input: FinishTriangleVaryings) -> @location(0) vec4<
         }
         let l = way / far;
         let left = 1.0 - far / lamp.w;
-        let ray = instances[light + 9u + 2u * i].rgb * (left * left);
+        let beam = instances[light + 9u + 2u * i];
+        let aim = instances[light + ${8 + 2 * FinishLight.LAMPS}u + i];
+        let cone = clamp(1.0 + aim.w - dot(l, aim.xyz) * beam.w, 0.0, 1.0);
+        let ray = beam.rgb * (left * left * cone);
         lit += ray * max(dot(n, l), 0.0);
         extra += shine(n, v, l, nv, a, f0) * ray * ray;
     }
