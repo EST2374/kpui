@@ -2211,6 +2211,13 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   handoff at both zooms, the hitbox, the translate) beside the pager's nine. Not done: the
   tiles a 200 MP picture needs once zoomed in (the viewer's `BitmapRegionDecoder`, with K8's
   cache).
+- **With a mouse** (2026-12-26). Ctrl and the wheel zoom about the pointer, a notch by a
+  quarter whatever distance the platform gives it, glided to; smaller steps are a touchpad's
+  pinch, which browsers send as the wheel with Ctrl, and follow the fingers without a glide. A
+  double click does what a double tap does. Zoomed, the wheel alone moves the content to its
+  edge, and from there on, as at a zoom of 1, it is for the container around. Four more cases
+  in `ZoomPanTest`. Not done: keys for the zoom, and a touchpad's pinch on the JVM and the
+  native desktop, where AWT and SDL do not tell of it.
 
 **K6 · System notifications.**
 - Notifications in the system's status bar and shade, posted from common code, with buttons,

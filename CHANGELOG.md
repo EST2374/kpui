@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `zoomPan` zooms with a mouse and a touchpad. Ctrl and the wheel zoom about the
+  pointer, a notch a quarter more or a fifth less; a touchpad's pinch does where the platform
+  sends it as the wheel with Ctrl (a browser); a double click does what a double tap does.
+  Zoomed, the wheel alone moves the content, and what it cannot move goes on to what is around.
+  Until now only two fingers and a double tap zoomed, so on a computer nothing did.
 - `kpui-core` on Android: an activity that is closed gives its memory back. Its window stayed in
   kpui's list of open windows until the process ended, and the activity, its views, models and
   pictures with it. `KpuiView` lets go of all of that when it leaves its window and takes it up
