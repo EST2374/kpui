@@ -121,14 +121,40 @@ float clip_coverage(vec2 p, vec4 rect, vec4 radii) {
     // -----------------------------------------------------------------------------------------
 
     const val QUAD_VERTEX = VERTEX + """
+flat out vec4 v_plain;
+
+// Whether each pixel of the quad has its one colour and nothing else: see Shaders.WGSL.
+bool quad_is_plain(int base) {
+    vec4 b = at(base);
+    vec4 clip = at(base + 4);
+    return at(base + 12).x <= 1.0
+        && all(lessThanEqual(at(base + 1), vec4(0.0)))
+        && all(lessThanEqual(at(base + 5), vec4(0.0)))
+        && (at(base + 3).a <= 0.0 || all(lessThanEqual(at(base + 2), vec4(0.0))))
+        && b == floor(b) && clip == floor(clip);
+}
+
 void main() {
     int i = gl_InstanceID + u_first;
-    vec4 b = at(i * 13);
-    place(b.xy - vec2(1.0), b.xy + b.zw + vec2(1.0), i);
+    int base = i * 13;
+    vec4 b = at(base);
+    vec2 lo = b.xy - vec2(1.0);
+    vec2 hi = b.xy + b.zw + vec2(1.0);
+    v_plain = vec4(-1.0);
+    if (quad_is_plain(base)) {
+        vec4 clip = at(base + 4);
+        lo = max(b.xy, clip.xy);
+        hi = max(lo, min(b.xy + b.zw, clip.zw));
+        vec4 fill = at(base + 8);
+        v_plain = vec4(fill.rgb * fill.a, fill.a);
+    }
+    place(lo, hi, i);
 }
 """
 
     const val QUAD_FRAGMENT = FRAGMENT + """
+flat in vec4 v_plain;
+
 vec4 fill_at(int base, vec2 p) {
     int count = int(at(base + 12).x);
     if (count <= 1) {
@@ -160,6 +186,10 @@ vec4 fill_at(int base, vec2 p) {
 }
 
 void main() {
+    if (v_plain.a >= 0.0) {
+        frag_color = v_plain;
+        return;
+    }
     int base = v_instance * 13;
     vec2 p = pixel();
     float clip = clip_coverage(p, at(base + 4), at(base + 5));

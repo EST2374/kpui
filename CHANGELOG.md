@@ -1080,6 +1080,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   others instead.
 - `kpui-components`: a `slider` that is given a height (`style = { h(44.px) }`, a finger's size)
   keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
+- `kpui-gpu`, `kpui-native`, `kpui-wgpu`, `kpui-web`: an area of one colour with straight edges on
+  whole pixels, which most of a window is, is drawn without working out its corners, its border and
+  its clip for each pixel. Scrolling takes the graphics unit less time.
 - `kpui-core` on Linux: a window on a workspace that is not shown no longer holds up its program
   on Wayland. Every frame waited there for a screen that never came, about a second each on the
   event thread, so a program that was started unseen loaded its data at that pace. Such a window
