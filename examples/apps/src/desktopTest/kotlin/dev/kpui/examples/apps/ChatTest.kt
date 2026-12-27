@@ -2101,9 +2101,43 @@ class ChatTest {
         assertEquals(ChatTab.Chats, model.tab)
     }
 
-    /** Ways for messages to come, as a phone has them. */
-    private class Alerts(vararg ways: AlertWay) : ChatAlerts {
-        override val state = MutableStateFlow(AlertState(ways = ways.toList()))
+    @Test
+    fun whatComesWhileNobodyLooksIsNotReadAndMarkedOnceTheyDo() {
+        val all = FakeChatBackend().state.value.let { it.copy(chats = it.chats.map { chat -> chat.copy(unread = 0) }) }
+        val now = MutableStateFlow(all)
+        val told = ArrayList<String>()
+        val model = ChatModel(object : ChatBackend by FakeChatBackend() {
+            override val state = now
+            override fun markRead(chatId: String, tellOthers: Boolean) {
+                told += chatId
+                now.update { it.copy(chats = it.chats.map { chat -> if (chat.id == chatId) chat.copy(unread = 0) else chat }) }
+            }
+        })
+        val window = open { ChatView(model) }
+        val id = all.chats[1].id
+        fun comes(message: String) = now.update {
+            it.copy(chats = it.chats.map { chat -> if (chat.id == id) chat.copy(messages = chat.messages + Message(message, message, false, chat.messages.last().at + 1), unread = chat.unread + 1) else chat })
+        }
+        model.select(id)
+        comes("seen")
+        window.advance(100)
+        assertEquals(listOf(id), told)
+        // The window is behind another one.
+        model.watched = false
+        comes("first")
+        comes("second")
+        window.advance(100)
+        assertEquals(1, told.size, "nobody may be told that it was read")
+        assertEquals(2, model.selected?.unread)
+        model.watched = true
+        assertEquals(listOf(id, id), told)
+        assertEquals(0, model.selected?.unread)
+        assertEquals("first" to 2, model.newSince)
+    }
+
+    /** Ways for messages to come, as a phone has them, or a [computer]. */
+    private class Alerts(vararg ways: AlertWay, computer: Boolean = false) : ChatAlerts {
+        override val state = MutableStateFlow(AlertState(ways = ways.toList(), computer = computer))
         override suspend fun choose(way: AlertWay) = state.update { it.copy(way = way) }
     }
 
@@ -2131,6 +2165,27 @@ class ChatTest {
         window.click("alerts")
         window.renderPng()
         assertTrue(window.shows("does not let the app stay connected"))
+    }
+
+    @Test
+    fun aComputerSpeaksOfItsWindowAndNotOfABattery() {
+        val alerts = Alerts(AlertWay.Connection, computer = true)
+        val model = ChatModel(alerting = alerts)
+        val window = open { ChatView(model) }
+        window.click("change-alerts")
+        window.renderPng()
+        assertTrue(window.shows("while the window is closed"))
+        assertFalse(window.shows("battery"))
+        assertFalse(window.shows("ntfy"), "no other app wakes this one")
+        window.clickText("At once")
+        window.renderPng()
+        assertEquals(AlertWay.Connection, alerts.state.value.way)
+        model.closePage()
+        window.renderPng()
+        window.clickText("You")
+        window.renderPng()
+        assertTrue(window.shows("While the window is closed"))
+        assertTrue(window.shows("They come at once"))
     }
 
     @Test

@@ -189,7 +189,7 @@ class ChatView(
         id("ask-alerts")
         row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
         icon(ChatIcons.Bell) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
-        text("Messages wait until you open the app") { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
+        text(WAITING) { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
         button("Change") { id("change-alerts"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Alerts) } }
     }
 

@@ -89,9 +89,10 @@ fun main(args: Array<String>) {
         remindOfEvents(calendars.absoluteFile, backend())
         exitProcess(0)
     }
-    // One toolbox for the session, and one calendar for a folder: started again, it tells the one that runs and ends here.
+    // One toolbox for the session, one calendar for a folder and one chat for its store: started again, it tells the one that runs and ends here.
     val instance = when {
         app == "toolbox" -> ToolboxInstance.claim() ?: exitProcess(0)
+        app == "chat" && "--matrix" in args -> ToolboxInstance.claim(ToolboxInstance.socketPath("kpui-chat")) ?: exitProcess(0)
         calendars != null -> ToolboxInstance.claim(DesktopCalendars.socket(calendars), calendarAsked(args)) ?: exitProcess(0)
         else -> null
     }
@@ -117,16 +118,19 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             // The made-up chats, or with `--matrix` the user's own on a server. Nothing on the screen offers
             // those yet: too much of an app for people to write in is still missing (MESSENGER-ROADMAP).
             val account = backend()
-            val model = if ("--matrix" !in args) dev.kpui.examples.apps.chat.ChatModel(place = account.savePlace)
-            else dev.kpui.examples.apps.chat.ChatModel(
-                dev.kpui.examples.messenger.MatrixChats(
-                    SystemDates, account, dev.kpui.examples.messenger.LoopbackBrowser { java.awt.Desktop.getDesktop().browse(java.net.URI(it)) },
-                    store = dev.kpui.examples.messenger.FileChatStore(File(System.getProperty("user.home"), ".local/share/kpui-examples/chats")),
-                ),
-                dev.kpui.Kpui.settings("chat"),
-                place = account.savePlace,
-                sound = dev.kpui.examples.messenger.DesktopChatSound(),
-            )
+            if ("--matrix" in args) {
+                val chats = DesktopChats(
+                    this,
+                    dev.kpui.examples.messenger.MatrixChats(
+                        SystemDates, account, dev.kpui.examples.messenger.LoopbackBrowser { java.awt.Desktop.getDesktop().browse(java.net.URI(it)) },
+                        store = dev.kpui.examples.messenger.FileChatStore(File(System.getProperty("user.home"), ".local/share/kpui-examples/chats")),
+                    ),
+                    account,
+                )
+                instance?.onStartedAgain = { javax.swing.SwingUtilities.invokeLater { chats.open() } }
+                return@run chats.open()!!
+            }
+            val model = dev.kpui.examples.apps.chat.ChatModel(place = account.savePlace)
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
         }
         "music" -> run {

@@ -210,7 +210,7 @@ internal class YouView(private val model: ChatModel) : View() {
             sheetOfRows {
                 if (model.bringsChats) settingRow(ChatIcons.Import, "Bring old chats along", "From WhatsApp", "import", onClick = { model.open(ChatPage.Import) }) { forth() }
                 model.alerts?.let { alerts ->
-                    settingRow(AppIcons.Chat, "While the app is closed", alerts.line, "alerts", onClick = { model.open(ChatPage.Alerts) }) { forth() }
+                    settingRow(AppIcons.Chat, "While the ${alerts.closed} is closed", alerts.line, "alerts", onClick = { model.open(ChatPage.Alerts) }) { forth() }
                 }
                 if (model.exports) {
                     val running = model.exported

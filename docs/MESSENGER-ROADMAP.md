@@ -356,7 +356,9 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
 
 Built: `ChatNotifier` (what is said) and `PhoneAlerts` (how a message reaches a closed app) in
 `examples/apps`, the server's part in `MatrixChats` (`catchUp`, `pushTo`), and Android's in
-`ServerChats`, `UnifiedPush` and `ChatLink`, in the development APK only.
+`ServerChats`, `UnifiedPush` and `ChatLink`, in the development APK only. On a computer
+`ComputerAlerts` and `DesktopNotificationHost` in `examples/apps`, and `DesktopChats` in
+`examples/desktop`.
 
 - The user chooses on a page of its own, "While the app is closed", and a row above the chats asks
   once. Until then, and with "Not at all", messages wait until the app is opened.
@@ -379,16 +381,29 @@ Built: `ChatNotifier` (what is said) and `PhoneAlerts` (how a message reaches a 
   words. Muted chats say nothing, and nothing is said while the app is on the screen. With
   "Words in notifications" off it only says that somebody wrote. A message that can't be decrypted
   yet is "New message".
+- **On a Linux desktop** a notification comes while the chat's window is closed or another one has the
+  keyboard: a click opens the chat, "Mark as read" needs no window. On the same page the user chooses
+  whether the chat goes on without its window ("At once"); then it runs until they log out, and starting it
+  again opens the window of the one that runs. It ends when the server signs the device out. The
+  notifications go through `notify-send`, as the calendar's do, and are gone with the program.
+- What comes into the open chat while the app is in the background, or its window behind another one, is
+  not read (`ChatModel.watched`): the sender sees no ticks, the notification stays, and coming back shows
+  the line above the first new one.
 - The three switches of the "You" page are kept now, on the desktop too.
 - Checked: `ChatNotifierTest` and `PhoneAlertsTest` without a server, `ServerPushTest` with one. By
   hand on Android 11 and 16 emulators with a real ntfy server and a small waking app in the place of ntfy's:
-  a message, an answer and "Mark as read" with the process ended, a restart, a lost network.
+  a message, an answer and "Mark as read" with the process ended, a restart, a lost network. For the
+  desktop with dunst on a virtual screen (Xvfb) and a real Tuwunel: a message with the window behind,
+  closed and opened again, a click, "Mark as read", no program that shows notifications, a session the
+  server ended.
 - Left:
   - A real phone, with the ntfy app, with the screen off for a night, and what it costs of the battery.
     Makers of phones end services that Android would leave alone.
   - A push server beside the homeserver at home: Tuwunel calls no address in its own network unless its
     `ip_range_denylist` lets it, which is for kpui-backend's settings.
-  - On the desktop messages come while the window is open.
+  - On the desktop: answering in the notification (`notify-send` has no field for it), coming back by itself
+    after a login, and Windows and macOS, where nothing is shown. Without its window the program keeps
+    about 320 MB.
 - Check: phone locked, a message from the desktop arrives as a notification, reply from it.
 
 ### C9 · Groups, invites and profiles

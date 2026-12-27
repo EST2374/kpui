@@ -5,7 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * How the user hears of messages while the app is closed, on a device where that is a choice:
- * a phone ends what nobody looks at. Where [ChatModel.alerts] is `null` nothing is asked.
+ * a phone ends what nobody looks at, and a computer's program ends with its window. Where
+ * [ChatModel.alerts] is `null` nothing is asked.
  */
 interface ChatAlerts {
     val state: StateFlow<AlertState>
@@ -21,7 +22,12 @@ data class AlertState(
     val ways: List<AlertWay> = emptyList(),
     /** Why messages don't come at the moment although they should, in plain words. */
     val trouble: String? = null,
-)
+    /** Whether this is a computer, where the app is a window and the battery is not what counts. */
+    val computer: Boolean = false,
+) {
+    /** What is closed when messages have to find another way. */
+    internal val closed: String get() = if (computer) "window" else "app"
+}
 
 /** One way for a message to reach a closed app. */
 sealed interface AlertWay {
@@ -35,18 +41,22 @@ sealed interface AlertWay {
     data class Through(val app: String, val name: String) : AlertWay
 }
 
-/** What a way is called, and what it means for the user. */
-private val AlertWay.words: Pair<String, String>
-    get() = when (this) {
-        AlertWay.Off -> "Not at all" to "Messages wait until you open the app"
-        AlertWay.Connection -> "On its own" to "Stays connected, which uses more battery"
-        is AlertWay.Through -> "Through $name" to "One connection for all your apps, so the battery lasts longer"
-    }
+/** What a [way] is called, and what it means for the user. */
+private fun AlertState.words(way: AlertWay): Pair<String, String> = when (way) {
+    AlertWay.Off -> "Not at all" to WAITING
+    AlertWay.Connection ->
+        if (computer) "At once" to "The chat goes on without its window, until you log out or turn the computer off"
+        else "On its own" to "Stays connected, which uses more battery"
+    is AlertWay.Through -> "Through ${way.name}" to "One connection for all your apps, so the battery lasts longer"
+}
+
+/** What the user is told as long as nothing reaches them. */
+internal const val WAITING = "Messages wait until you open the app"
 
 /** What stands beside the setting that leads to [alertWays]. */
 internal val AlertState.line: String
     get() = when {
-        way == null || way == AlertWay.Off -> "Messages wait until you open the app"
+        way == null || way == AlertWay.Off -> WAITING
         trouble != null -> "Does not work at the moment"
         way is AlertWay.Through -> "They come through ${way.name}"
         else -> "They come at once"
@@ -55,13 +65,13 @@ internal val AlertState.line: String
 /** The page where the user picks how messages reach them. */
 internal fun Div.alertWays(model: ChatModel) {
     val state = model.alerts ?: return
-    text("How messages reach you while the app is closed.") { size(15.px); lineHeight(1.45f); color(theme.palette.textMuted); px(20.px); pb(14.px) }
+    text("How messages reach you while the ${state.closed} is closed.") { size(15.px); lineHeight(1.45f); color(theme.palette.textMuted); px(20.px); pb(14.px) }
     state.trouble?.let { trouble ->
         text(trouble) { size(15.px); lineHeight(1.45f); color(theme.palette.danger); px(20.px); pb(14.px) }
     }
     sheetOfRows {
         for (way in state.ways + AlertWay.Off) {
-            val (title, line) = way.words
+            val (title, line) = state.words(way)
             val chosen = way == (state.way ?: AlertWay.Off)
             settingRow(
                 when (way) {
@@ -73,7 +83,7 @@ internal fun Div.alertWays(model: ChatModel) {
             ) { radio(chosen, style = { id("radio"); label(title) }) { model.alertBy(way) } }
         }
     }
-    if (state.ways.none { it is AlertWay.Through }) {
+    if (!state.computer && state.ways.none { it is AlertWay.Through }) {
         text("An app such as ntfy can wake this one and others like it, with a single connection for all of them. Once it is installed, you can choose it here.") {
             size(14.px); lineHeight(1.45f); color(theme.palette.textMuted); px(20.px); pt(14.px)
         }

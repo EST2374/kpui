@@ -63,12 +63,34 @@ class ChatModel(
         if (wasOffline && !held.offline) picturesAgain()
         openWanted()
         opened?.let(::markNew)
-        // What comes into the open chat is read there.
+        // What comes into the open chat is read there, if somebody looks.
+        if (!watched) return
         val open = selected ?: return
         if (open.unread > 0) {
             backend.markRead(open.id, tellOthers = readTicks)
             held = backend.state.value
         }
+    }
+
+    /**
+     * Whether the user has the chats before them. While they don't, in an app in the background or
+     * a window behind another one, what comes into the open chat stays unread: nobody is told that
+     * it was read, and a notification says it. Coming back reads it, with a line above the first.
+     */
+    var watched = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) return
+            selected?.let(::missed)
+            take()
+        }
+
+    // What came into [chat] unseen is marked in it, until it is left again.
+    private fun missed(chat: Chat) {
+        if (chat.unread == 0) return
+        newSince = null
+        opened = chat.last?.let { Opened(chat.id, it.id, chat.unread) }
     }
 
     // Of the commands. It is not the entity's scope, because they start in the caller's place.
@@ -178,9 +200,9 @@ class ChatModel(
         page = null
         if (id != selectedId) {
             stopComposing()
-            // What came while the chat was closed is marked in it, until it is left again.
             newSince = null
-            opened = chat.last?.takeIf { chat.unread > 0 }?.let { Opened(id, it.id, chat.unread) }
+            opened = null
+            missed(chat)
         }
         selectedId = id
         take()

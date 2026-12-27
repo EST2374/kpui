@@ -221,11 +221,11 @@ class PhoneAlerts(
         /** Whether [AlertWay.Connection] is what the [settings] hold, for a start of the phone, before there are any chats. */
         fun staysConnected(settings: SettingsStore): Boolean = settings.lines(WAY).firstOrNull() == CONNECTION
 
-        private const val WAY = "alert-way"
+        internal const val WAY = "alert-way"
         private const val WORD = "alert-word"
         private const val ADDRESS = "alert-address"
-        private const val OFF = "off"
-        private const val CONNECTION = "connection"
+        internal const val OFF = "off"
+        internal const val CONNECTION = "connection"
         private const val THROUGH = "through"
 
         /** How long a waking app may think about it. It asks its own server meanwhile. */
