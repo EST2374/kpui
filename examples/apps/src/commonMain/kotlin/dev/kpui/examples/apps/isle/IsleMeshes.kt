@@ -534,10 +534,13 @@ internal object IsleMeshes {
     /**
      * The sea about the island, its waves where they are [phase] seconds in, [height] high:
      * foam at the shore, bright over the sand and deep further out, icy the more [cold] it is.
-     * It is built for every frame, so it is no more than what moves: [farSea] is the rest.
+     * It is built for every frame, so it is no more than what moves: [farSea] is the rest. After [round]
+     * seconds, if that is not 0, the waves are where they were.
      */
-    fun sea(mesh: Mesh, phase: Float, height: Float, cold: Float) {
+    fun sea(mesh: Mesh, phase: Float, round: Float, height: Float, cold: Float) {
         mesh.clear()
+        val east = phase * inRounds(1.1f, round)
+        val south = phase * inRounds(0.9f, round)
         val stride = STEPS / SEA_STEPS
         for (ring in SEA_OUT.indices) {
             val out = SEA_OUT[ring]
@@ -546,12 +549,12 @@ internal object IsleMeshes {
             val color = seaColor(out, cold)
             for (step in 0 until STEPS step stride) {
                 // The foam's edge goes in and out along the shore.
-                val wash = if (ring == 1) 0.05f * sin(phase * 0.9f + step * (2f * PI.toFloat() * 5f / STEPS)) else 0f
+                val wash = if (ring == 1) 0.05f * sin(south + step * (2f * PI.toFloat() * 5f / STEPS)) else 0f
                 val r = seaRadius(out + wash, step)
                 val x = r * sines[step]
                 val z = r * cosines[step]
-                val a = x * 1.3f + phase * 1.1f
-                val b = z * 1.7f - phase * 0.9f + x * 0.6f
+                val a = x * 1.3f + east
+                val b = z * 1.7f - south + x * 0.6f
                 // The slope of the waves, drawn steeper than it is: it is what catches the light.
                 val sx = h * 4f * (1.3f * cos(a) + 0.6f * cos(b))
                 val sz = h * 4f * 1.7f * cos(b)

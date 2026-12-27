@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.isle.AppPixels
+import dev.kpui.examples.apps.isle.IslandScene
 import dev.kpui.examples.apps.isle.IsleAccent
 import dev.kpui.examples.apps.isle.IsleMeshes
 import dev.kpui.examples.apps.isle.IsleModel
@@ -112,6 +113,51 @@ class IsleTest {
             told
         }
         assertNotEquals(seen[0], seen[1])
+    }
+
+    /** What the project's site films: the island alone, at the hour the film asks for. */
+    @Test
+    fun theIslandByItselfHasTheHourOneAsksFor() {
+        var minute = 12 * 60
+        val made = VirtualClock()
+        val window = HeadlessWindow(320, 180, clock = made) {
+            IslandScene(catalog.apps(), lower = 1.4f, zoom = 0.7f, IsleSeason.Summer, round = 0f, minute = { minute.toFloat() }, turn = { 0f })
+        }
+        host = window
+        fun sky(): Int {
+            window.run(1500)
+            val image = javax.imageio.ImageIO.read(window.renderPng().inputStream())
+            val corner = image.getRGB(2, 2)
+            return (corner shr 16 and 255) + (corner shr 8 and 255) + (corner and 255)
+        }
+        val noon = sky()
+        minute = 60
+        val night = sky()
+        assertTrue(night < noon / 3, "the sky at noon $noon, at night $night")
+        assertFalse(window.shows("Island"), "no bar, no clock")
+    }
+
+    @Test
+    fun aFilmOfTheIslandEndsWhereItBegan() {
+        val window = HeadlessWindow(320, 180, clock = VirtualClock()) {
+            IslandScene(catalog.apps(), lower = 1.4f, zoom = 0.7f, IsleSeason.Summer, round = 10f, minute = { 720f }, turn = { 0f })
+        }
+        host = window
+        fun frames(count: Int) = repeat(count) { window.advance(20); window.renderFrame() }
+        fun picture() = javax.imageio.ImageIO.read(window.renderPng(maxFrames = 1).inputStream()).getRGB(0, 0, 320, 180, null, 0, 320)
+        fun apart(a: IntArray, b: IntArray) = a.indices.count { i -> listOf(0, 8, 16).any { abs((a[i] shr it and 255) - (b[i] shr it and 255)) > 12 } }
+        // Until the camera has arrived.
+        frames(250)
+        val began = picture()
+        // Taking the picture moved the clock on by a frame of 16 ms.
+        window.advance(4); window.renderFrame()
+        frames(249)
+        val middle = picture()
+        window.advance(4); window.renderFrame()
+        frames(249)
+        val ended = picture()
+        assertTrue(apart(began, middle) > 500, "half way the island looks different: ${apart(began, middle)} pixels")
+        assertTrue(apart(began, ended) < 40, "after a round it looks the same: ${apart(began, ended)} pixels")
     }
 
     @Test
@@ -635,7 +681,7 @@ class IsleTest {
             assertTrue(under.any { hypot(it.x - at.x, it.z - at.z) < 0.05f && hypot(it.x, it.z) > hypot(at.x, at.z) }, "the sea is under the beach at $at")
         }
         // The sea that is built for every frame moves, but not where it meets the beach or the still sea.
-        val sea = Mesh().also { IsleMeshes.sea(it, 3f, 0.12f, 0f) }
+        val sea = Mesh().also { IsleMeshes.sea(it, 3f, 0f, 0.12f, 0f) }
         val water = (0 until sea.vertexCount).map { sea.position(it) }
         assertTrue(water.any { abs(it.y - IsleMeshes.SEA) > 0.03f })
         val far = water.maxOf { hypot(it.x, it.z) }

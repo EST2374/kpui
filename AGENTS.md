@@ -35,7 +35,8 @@ new contributors.
 | One test class | `./gradlew :kpui-core:desktopTest --tests 'dev.kpui.LayoutTest'` |
 | Render the gallery to PNGs in `screenshots/` | `./gradlew :examples:desktop:screenshots` |
 | Render the site's component demos (`SiteDemos`) to the pictures in `site/components/images/` | `./gradlew :examples:desktop:siteImages` |
-| Render the example apps to the pictures of the site's apps section in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
+| Render the example apps and the editor to the pictures of the site's start page in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
+| Film the island at the top of the site's start page into `site/images/island/` (needs ffmpeg, takes about a quarter of an hour; `-Pat=0,5` writes only the frames at those seconds) | `./gradlew :examples:desktop:siteIsland` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
@@ -142,7 +143,9 @@ docs/              ARCHITECTURE.md, ROADMAP.md,
                    RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
-site/              the project site (static HTML; guide/ is for the apps' users, in plain words);
+site/              the project site (static HTML; guide/ is for the apps' users, in plain words). The
+                   start page has a look of its own, landing.css and landing.js; every other page
+                   has the quiet one of style.css;
                    .github/workflows/pages.yml publishes it with docs/images, examples/web as
                    /gallery/, examples/isle-web as /try/ and examples/editor/web as /editor/
 ```
