@@ -30,6 +30,8 @@ import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -99,6 +101,30 @@ class WgpuRendererTest {
     }
 
     /** Pictures come and go in a store with room for none: each frame must show its own, not one drawn before. */
+    @Test
+    fun theSharedDeviceIsOpenedOnce() {
+        // Whoever asks first opens it; a window that comes later draws with the same one.
+        val first = WgpuContext.shared
+        var opened = false
+        val again = WgpuContext.shared {
+            opened = true
+            null
+        }
+        assertSame(first, again)
+        assertFalse(opened, "the device was opened a second time")
+    }
+
+    @Test
+    fun aDeviceThatOpensCanDraw() {
+        // Opening refuses an adapter the renderer's shaders cannot run on (no storage buffers in
+        // the vertex stage); one it took must give no error when the pipelines are made.
+        val own = WgpuContext.open() ?: return println("WGPU no adapter: skipped")
+        val drawing = WgpuRenderer(own, GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer()))
+        own.checkErrors()
+        drawing.close()
+        own.close()
+    }
+
     @Test
     fun forgottenPictures() {
         val context = context ?: return println("WGPU no adapter: forgotten pictures skipped")

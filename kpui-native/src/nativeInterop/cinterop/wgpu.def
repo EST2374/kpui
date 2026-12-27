@@ -66,7 +66,32 @@ static void kpui_wgpu_on_error(WGPUDevice const *device, WGPUErrorType type, WGP
     kpui_wgpu_has_error = 1;
 }
 
-/* An adapter (compatible with surface, unless it is NULL), or NULL if there is none. */
+/*
+ * An instance with wgpu's defaults. display is the connection to the window system that its
+ * windows are on, a wl_display or an Xlib Display, as type says (0 for none): OpenGL can only
+ * draw into windows of a display it was opened for, and wgpu takes none later. screen is X11's.
+ */
+static WGPUInstance kpui_wgpu_create_instance(WGPUNativeDisplayHandleType type, void *display, int screen) {
+    WGPUInstanceExtras extras;
+    memset(&extras, 0, sizeof extras);
+    extras.chain.sType = (WGPUSType) WGPUSType_InstanceExtras;
+    /* What an instance without this struct gets. */
+    extras.flags = WGPUInstanceFlag_Default;
+    if (display != NULL && type == WGPUNativeDisplayHandleType_Wayland) {
+        extras.displayHandle.type = type;
+        extras.displayHandle.data.wayland.display = display;
+    } else if (display != NULL && type == WGPUNativeDisplayHandleType_Xlib) {
+        extras.displayHandle.type = type;
+        extras.displayHandle.data.xlib.display = display;
+        extras.displayHandle.data.xlib.screen = screen;
+    }
+    WGPUInstanceDescriptor descriptor;
+    memset(&descriptor, 0, sizeof descriptor);
+    descriptor.nextInChain = &extras.chain;
+    return wgpuCreateInstance(&descriptor);
+}
+
+/* An adapter (one that can draw into surface, unless it is NULL), or NULL if there is none. */
 static WGPUAdapter kpui_wgpu_request_adapter(WGPUInstance instance, WGPUSurface surface) {
     WGPURequestAdapterOptions options;
     memset(&options, 0, sizeof options);

@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: a window under Wayland or X11 on a machine without Vulkan no longer ends the
+  program. wgpu found an OpenGL adapter there that could not draw into the window, and setting up
+  the surface aborted. The first window now opens the device for its own display and with its
+  surface, so such a machine draws with OpenGL. Where no adapter can show anything in the window,
+  or its driver has no storage buffers for vertex shaders (OpenGL ES before 3.1, Arm's driver for
+  Mali), the window is drawn on the CPU and a line says why. `WgpuContext.open()` returns `null`
+  for an adapter that gives no device instead of throwing.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
+  the window appears; the window is drawn with Skia and a line says why.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
