@@ -278,6 +278,7 @@ final class dev.kpui.native/WgpuRenderer { // dev.kpui.native/WgpuRenderer|null[
 
 final object dev.kpui.native/FreeTypeFonts : dev.kpui/FontSystem { // dev.kpui.native/FreeTypeFonts|null[0]
     final fun covers(dev.kpui/FontId, kotlin/Int): kotlin/Boolean // dev.kpui.native/FreeTypeFonts.covers|covers(dev.kpui.FontId;kotlin.Int){}[0]
+    final fun emoji(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui.native/FreeTypeFonts.emoji|emoji(dev.kpui.FontId;kotlin.Int){}[0]
     final fun fallback(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui.native/FreeTypeFonts.fallback|fallback(dev.kpui.FontId;kotlin.Int){}[0]
     final fun font(kotlin/String?, dev.kpui/FontWeight, kotlin/Boolean): dev.kpui/FontId // dev.kpui.native/FreeTypeFonts.font|font(kotlin.String?;dev.kpui.FontWeight;kotlin.Boolean){}[0]
     final fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui.native/FreeTypeFonts.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
