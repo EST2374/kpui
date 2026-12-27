@@ -491,6 +491,37 @@ class Model3DTest {
         assertPoint(1f, 2f, 0f, model.pose().mesh(sheet, 0).position(5))
     }
 
+    /** A face or a hand hangs on more bones than fit into one list of four. */
+    @Test
+    fun aVertexHangsOnMoreThanFourBones() {
+        val file = File()
+        val attributes = file.triangle()
+        // All six hold the first vertex alike, the sixth alone the second, and the third by a third.
+        val first = file.ints(5121, "VEC4", 0, 1, 2, 3, 0, 0, 0, 0, 2, 0, 0, 0)
+        val second = file.ints(5121, "VEC4", 4, 5, 0, 0, 0, 5, 0, 0, 0, 0, 5, 0)
+        val byFirst = file.floats("VEC4", 1f, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 2f, 0f, 0f, 0f)
+        val bySecond = file.floats("VEC4", 1f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f)
+        fun model(more: String): Model3D = Model3D.gltf(
+            file.glb(
+                // Bound at the origin, each bone now stands as far along x as its number says.
+                """"nodes":[${(0..5).joinToString(",") { """{"translation":[$it,0,0]}""" }},{"name":"skin","mesh":0,"skin":0}],""" +
+                    """"meshes":[{"primitives":[{"attributes":{$attributes,"JOINTS_0":$first,"WEIGHTS_0":$byFirst$more}}]}],""" +
+                    """"skins":[{"joints":[0,1,2,3,4,5]}]""",
+            ),
+        )
+        val model = model(""","JOINTS_1":$second,"WEIGHTS_1":$bySecond""")
+        val still = model("")
+        val skin = model.nodeNames.indexOf("skin")
+        val mesh = model.pose().mesh(skin, 0)
+        val flat = still.pose().mesh(skin, 0)
+        assertNear(2.5f, mesh.position(0).x, "the middle of all six")
+        assertNear(1f + 5f, mesh.position(1).x, "the sixth alone, from the second list")
+        assertNear((2f * 2f + 5f) / 3f, mesh.position(2).x, "two thirds and one third")
+        assertNear(1.5f, flat.position(0).x, "without the second list the middle of four")
+        // A second list that says nothing of its weights is as good as none.
+        assertNear(1.5f, model(""","JOINTS_1":$second""").pose().mesh(skin, 0).position(0).x)
+    }
+
     @Test
     fun morphTargetsMoveVerticesByTheirWeights() {
         val file = File()

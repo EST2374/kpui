@@ -752,12 +752,10 @@ internal class GltfReader(
         val laid = material.laid
         var places = laid?.let { attributes["TEXCOORD_${it.set}"] }?.let { floats(it, 2, "the texture coordinates of $what") }
         if (places != null && places.size != count * 2) fail("$what has ${places.size / 2} texture coordinates for $count vertices")
-        var joints = attributes["JOINTS_0"]?.let { ints(it, 4, "the bones of $what") }
-        var weights = attributes["WEIGHTS_0"]?.let { floats(it, 4, "the bone weights of $what") }
-        if (joints == null || weights == null || joints.size != count * 4 || weights.size != count * 4) {
-            joints = null
-            weights = null
-        }
+        val hold = hold(attributes, count, what)
+        val bones = hold?.perVertex ?: 0
+        var joints = hold?.joints
+        var weights = hold?.weights
         val morphs = list(source["targets"])
         var targets: Array<FloatArray>? = null
         var targetNormals: Array<FloatArray?>? = null
@@ -795,8 +793,8 @@ internal class GltfReader(
             positions = gather(positions, from, 3)
             colors = colors?.let { gather(it, from, colorWidth) }
             places = places?.let { gather(it, from, 2) }
-            joints = joints?.let { gather(it, from) }
-            weights = weights?.let { gather(it, from, 4) }
+            joints = joints?.let { gather(it, from, bones) }
+            weights = weights?.let { gather(it, from, bones) }
             targets = targets?.let { all -> Array(all.size) { gather(all[it], from, 3) } }
             targetNormals = targetNormals?.let { all -> Array(all.size) { k -> all[k]?.let { gather(it, from, 3) } } }
             count = from.size
@@ -814,18 +812,6 @@ internal class GltfReader(
                 }
             }
             normals = flat
-        }
-        if (weights != null) {
-            // Each vertex's weights add up to 1, or it would shrink towards the origin.
-            for (v in 0 until count) {
-                val at = v * 4
-                var sum = 0f
-                for (k in 0 until 4) {
-                    if (weights[at + k] < 0f || joints!![at + k] < 0) weights[at + k] = 0f
-                    sum += weights[at + k]
-                }
-                if (sum > 0f) for (k in 0 until 4) weights[at + k] /= sum
-            }
         }
 
         val finish = material.finish
@@ -1021,8 +1007,53 @@ internal class GltfReader(
     private fun gather(from: FloatArray, order: IntArray, width: Int): FloatArray =
         FloatArray(order.size * width) { from[order[it / width] * width + it % width] }
 
-    private fun gather(from: IntArray, order: IntArray): IntArray =
-        IntArray(order.size * 4) { from[order[it / 4] * 4 + it % 4] }
+    private fun gather(from: IntArray, order: IntArray, width: Int): IntArray =
+        IntArray(order.size * width) { from[order[it / width] * width + it % width] }
+
+    /** Which bones hold each vertex, [perVertex] places each, and by how much; a free place holds by 0. */
+    private class Hold(val perVertex: Int, val joints: IntArray, val weights: FloatArray)
+
+    /**
+     * The bones that hold the vertices of a mesh, or `null` where none do. A file lists them in
+     * fours, `JOINTS_0` and `WEIGHTS_0`, then `JOINTS_1` and so on: faces and hands often need
+     * more than one four. What holds a vertex by nothing is left out, so that a pose goes through
+     * as many as the busiest vertex has, be that two or nine.
+     */
+    private fun hold(attributes: Map<String, Any?>, count: Int, what: String): Hold? {
+        val joints = ArrayList<IntArray>()
+        val weights = ArrayList<FloatArray>()
+        while (joints.size < MOST_FOURS) {
+            val four = joints.size
+            val bones = ints(attributes["JOINTS_$four"] ?: break, 4, "the bones of $what")
+            val by = floats(attributes["WEIGHTS_$four"] ?: break, 4, "the bone weights of $what")
+            if (bones.size != count * 4 || by.size != count * 4) break
+            joints += bones
+            weights += by
+        }
+        if (joints.isEmpty()) return null
+        fun holds(four: Int, at: Int) = weights[four][at] > 0f && joints[four][at] >= 0
+        var perVertex = 1
+        for (v in 0 until count) {
+            var n = 0
+            for (four in joints.indices) for (at in v * 4 until v * 4 + 4) if (holds(four, at)) n++
+            perVertex = max(perVertex, n)
+        }
+        val hold = Hold(perVertex, IntArray(count * perVertex), FloatArray(count * perVertex))
+        for (v in 0 until count) {
+            val start = v * perVertex
+            var to = start
+            var sum = 0f
+            for (four in joints.indices) for (at in v * 4 until v * 4 + 4) {
+                if (!holds(four, at)) continue
+                hold.joints[to] = joints[four][at]
+                hold.weights[to++] = weights[four][at]
+                sum += weights[four][at]
+            }
+            // A vertex's weights add up to 1, or it would shrink towards the origin.
+            for (k in start until to) hold.weights[k] /= sum
+        }
+        return hold
+    }
 
     // -----------------------------------------------------------------------------------------
     // Skins and animations
@@ -1136,6 +1167,9 @@ internal class GltfReader(
 
         // TEXCOORD_0 and TEXCOORD_1 are what files have; a few more cost nothing.
         const val MAX_SETS = 8
+
+        // How many fours of bones a vertex may list: 32 bones are more than any figure needs.
+        const val MOST_FOURS = 8
 
         // A picture's stored value, 0..255, as the share of light it stands for.
         val LINEAR = FloatArray(256) {

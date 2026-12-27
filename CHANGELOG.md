@@ -14,6 +14,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `canvas`. They compiled there and did nothing: only a `div` faded and turned. Each paints
   into a layer now, as a `div` does, turned around the middle of its box; text or an icon that
   is only meant fainter is cheaper with a colour that has the alpha.
+- `kpui-core`: a glTF model's vertices hang on all the bones the file lists for them, up to 32,
+  and no longer on the first four alone.
 - `kpui-core`: 3D lamps with a cone. `SpotLight(position, target, color, range, angle, softness)`
   goes into `Lighting.points` like the `PointLight` it extends, which is an open class now; the
   spots of a glTF file are ones, where they shone to all sides before.
