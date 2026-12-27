@@ -2323,6 +2323,44 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   settings (`SavedRoutes`), their ways to two metres. Four cases in `RoutesTest`, screenshots
   `maps-saved-routes` and `maps-saved-offline-dark`. Left: saving an
   area without a route.
+- **A route calls its trains what the platform's signs say.** The ICE 276 from Frankfurt to
+  Berlin was a "12" in a route and every night train an "NJ": the timetable's name for the
+  route, not the train. Routes take MOTIS's name for display now, as the departures did, and a
+  British operator's internal code ("GN004500") is no name at all. A case in `RoutesTest`.
+- **A route's stops show what leaves them.** A tap on a stop in a route's details, one between
+  two others included, opens its departures from the time the route is there: what else goes
+  from a change, or after a line that was missed. The arrow and back return to the route as it
+  was, without asking for it again. Not during a journey, whose map follows the phone. A case
+  in `RoutesTest`, screenshot `maps-route-stop`.
+- **A train is listed once.** One that crosses a border is in the timetables of each country it
+  runs through, and Transitous reads them all: Vienna's main station listed the REX 2540 to
+  Bratislava as the Slovak "RRR 2540" as well, Salzburg the EN 414 three times. Rows with the
+  same planned minute and the same number of the railway are one now (`SameTrain.kt`); the one
+  that knows whether the train is late stays, with the name people look for. Found on an
+  Android 11 emulator with the real server. A case in `DeparturesTest`.
+- **A saved route knows its map again.** Opened later, a route saved with its map offered to
+  save it once more: its kept way has fewer points, so that a tile or two at the edge were
+  counted as missing. The tiles are reckoned from the thinned way both times. A case in
+  `VectorMapTest`.
+- **A place that is the other end already changes sides.** "Your location" could be the start
+  and the destination at once, for a walk of one minute to where one stands. Whoever chooses it
+  as the destination gets the way back now. A case in `RoutesTest`.
+- **A route does not wait for a place that is refused.** Whoever closed the question about the
+  location read "Waiting for the phone to say where it is" for ever. The list of routes says now
+  that the app may not see it, with a button that asks again (and leads to the settings once it
+  is refused for good); another time or way to travel does not. A phone that says nothing for a
+  quarter of a minute, its location switched off for example, is told so. Found in v14's test
+  on the S24. A case in `RoutesTest`.
+- **Home, work and other places can be saved.** Only the last eight places were kept, so the way
+  home had to be typed again once other searches had pushed it out. The star on a place's card
+  saves it as home, as work or by a name of its own, a point pressed on the map too. The saved
+  places come first wherever one is chosen, in the search and for both ends of a route, and are
+  found by the name they were given and by their own; the way home is "Directions" and one tap.
+  A new home leaves the old one among the others. On the map each has its sign, from a town's
+  size on, and a tap on it opens its card. They are in the app's settings
+  (`SavedPlaces`) and are sent to nobody until a route is asked for. Four cases in `MapsTest`,
+  one in `RoutesTest`, screenshots `maps-saved-places`, `maps-saved-on-map`,
+  `maps-save-place-dark` and `maps-route-saved-places`. Left: the look at it on the S24.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name

@@ -2,6 +2,8 @@ package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaTextSystem
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -265,12 +267,57 @@ private class DrawerScreen : View() {
     }
 }
 
+/** A round frame that holds a bare field, as a chat's composer does, and something to copy. */
+private class Composer : View() {
+    var draft by state("")
+
+    override fun render(): Element = surface {
+        col(); gap(12.px); p(16.px); bg(Color.White)
+        div {
+            id("frame"); row(); itemsCenter(); h(48.px); px(8.px); rounded(24.px); bg(rgb(0xDDEEFF))
+            focusWithin { bg(rgb(0xFFEEDD)) }
+            textField(draft, style = { id("field"); bare(); flex1() }) { draft = it }
+        }
+        copyButton("kpui.example/invite", "Copy link") { id("copy") }
+    }
+}
+
 class ComponentsTest {
     private val view = Form()
     private val host = HeadlessWindow(320, 320) { view }
     private val window = host.window
 
     private fun frame() { host.renderPng() }
+
+    @Test
+    fun aBareFieldLeavesItsLookToTheFrameAroundIt() {
+        val view = Composer()
+        val host = HeadlessWindow(320, 160) { view }
+        val field = host.boundsOf("field")
+        // Nothing but the frame's own colour at the field's edges, at rest, under the pointer and with focus.
+        fun colours(): Set<Int> {
+            val picture = ImageIO.read(ByteArrayInputStream(host.renderPng()))
+            val y = field.y.toInt()
+            return (field.x.toInt()..(field.x + field.width).toInt() step 3).map { picture.getRGB(it, y) and 0xFFFFFF }.toSet()
+        }
+        assertEquals(setOf(0xDDEEFF), colours())
+        host.window.mouseMove(field.x + 40f, field.y + 10f)
+        assertEquals(setOf(0xDDEEFF), colours())
+        host.click("field")
+        assertEquals(setOf(0xFFEEDD), colours())
+        host.window.dispose()
+    }
+
+    @Test
+    fun aCopyButtonSaysThatItWorked() {
+        val host = HeadlessWindow(320, 160) { Composer() }
+        host.click("copy")
+        assertEquals("kpui.example/invite", host.clipboardText)
+        assertTrue(host.shows("Copied"))
+        host.advance(1_700)
+        assertTrue(host.shows("Copy link") && !host.shows("Copied"))
+        host.window.dispose()
+    }
 
     // Every frame of these tests also checks that the components render only from state.
     private val staleReads = ArrayList<StaleRead>()
@@ -1135,6 +1182,28 @@ class ComponentsTest {
     }
 
     @Test
+    fun aDialogTallerThanTheWindowScrolls() {
+        val view = object : View() {
+            override fun render(): Element = div {
+                sizeFull()
+                dialog(true, onClose = {}, title = "Long") {
+                    repeat(12) { row -> div { h(40.px); flexNone(); text("Row $row") } }
+                }
+            }
+        }
+        val window = HeadlessWindow(600, 200, clock = VirtualClock()) { view }
+        try {
+            window.renderPng()
+            assertFalse(window.find { it.text == "Row 11" }.any { it.isVisible })
+            window.window.scroll(300f, 100f, 0f, 2000f)
+            window.renderPng()
+            assertTrue(window.find { it.text == "Row 11" }.single().isVisible)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun aDialogCoversThePageAndClosesOnEscapeOrTheScrim() {
         overlays { view, window ->
             window.clickText("Dialog")
@@ -1377,6 +1446,53 @@ class TextAreaComponentTest {
         assertEquals(0f, area.radii.topLeft)
         assertEquals(Color.Black, area.fill)
         assertEquals(Color.White, field.fill)
+    }
+
+    @Test
+    fun aPageCoversTheWindowAndClosesWithEscape() {
+        class Screen : View() {
+            var open by state(false)
+            var menu by state(false)
+            var under = 0
+            override fun render(): Element = surface {
+                relative(); sizeFull(); p(16.px)
+                button("Under") { id("under"); sizeFull(); onClick { under++ } }
+                page(open, onClose = { open = false }) {
+                    button("More") {
+                        id("more"); onClick { menu = true }
+                        menu(menu, onClose = { menu = false }) { item("Entry") { menu = false } }
+                    }
+                }
+            }
+        }
+        val screen = Screen()
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { screen }
+        try {
+            SystemAppearance.safeArea = Edges(30f, 0f, 20f, 0f)
+            phone.click("under")
+            screen.open = true
+            phone.renderPng()
+            assertEquals(Rect(0f, 0f, 320f, 480f), phone.boundsOf("box"))
+            assertEquals(30f, phone.boundsOf("more").y, "clear of the status bar")
+            // Nothing under it is reached, whether the page has something there or not.
+            phone.click(160f, 300f)
+            assertEquals(1, screen.under)
+            // A menu of its own lies above it and closes alone.
+            phone.click("more")
+            assertTrue(phone.shows("Entry"))
+            phone.window.keyDown("escape")
+            phone.renderPng()
+            assertFalse(screen.menu)
+            assertTrue(screen.open)
+            phone.window.keyDown("escape")
+            assertFalse(screen.open)
+            phone.renderPng()
+            phone.click("under")
+            assertEquals(2, screen.under)
+        } finally {
+            SystemAppearance.safeArea = Edges(0f, 0f, 0f, 0f)
+            phone.dispose()
+        }
     }
 
     @Test

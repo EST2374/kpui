@@ -113,6 +113,11 @@ class BrowserWindow private constructor(
     private var frameScheduled = false
     private var closed = false
     private var textInput = false
+
+    private val keyboard = SoftKeyboard()
+
+    /** When the textarea was last given the focus: a phone's keyboard takes a moment to open. */
+    private var keyboardAsked = Double.NEGATIVE_INFINITY
     private var cursor: Cursor? = null
 
     /** The last clipboard text this page wrote or was pasted; a page cannot read the clipboard at will. */
@@ -193,6 +198,7 @@ class BrowserWindow private constructor(
             onTheme = { dark -> SystemAppearance.isDark = dark },
             onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
             onActive = window::setWindowActive,
+            onViewport = ::viewport,
         )
         // A browser takes a WebGL context away when a page has too many, the GPU's driver
         // restarts or a phone needs the memory, and with it every texture and program. The
@@ -240,12 +246,36 @@ class BrowserWindow private constructor(
     override fun setKeepScreenOn(on: Boolean) = jsKeepScreenOn(canvas, on)
 
     override fun setTextInputActive(active: Boolean) {
-        if (active == textInput) return
+        if (active == textInput) {
+            // The field that has the focus was tapped again: a keyboard that was closed comes back.
+            if (active) focusTextarea()
+            return
+        }
         textInput = active
         // The textarea takes the keys while a field has focus, the canvas otherwise: a focused
         // textarea opens a phone's keyboard, which finds the field's text in it already.
         if (active) mirror.sync() else mirror.clear()
-        jsFocus(if (active) textarea else canvas)
+        if (active) focusTextarea() else jsFocus(canvas)
+    }
+
+    private fun focusTextarea() {
+        keyboardAsked = jsNow()
+        jsFocus(textarea)
+    }
+
+    /** What can be seen of a phone's page has a new size, in CSS pixels: its keyboard opened or closed, or the phone was turned. */
+    internal fun viewport(width: Double, height: Double) {
+        if (keyboard.resized(width, height)) leaveField()
+    }
+
+    /**
+     * The user is done with the field: they closed the phone's keyboard, or pressed its Done.
+     * The page's focus goes first, which has the input method commit what it composes.
+     */
+    private fun leaveField() {
+        if (!textInput || closed) return
+        jsFocus(canvas)
+        window.blur()
     }
 
     override fun resetInputMethod() = mirror.forget()
@@ -408,7 +438,11 @@ class BrowserWindow private constructor(
         val millis = time.toLong()
         when (kind) {
             POINTER_DOWN -> {
-                if (fingers.isEmpty()) focusInput()
+                // A browser opens the keyboard for every tap while a text field of the page has
+                // the focus, wherever the tap is. So a finger gives the textarea the focus only
+                // through the field it taps (setTextInputActive), and takes it away while no
+                // keyboard is open, as after a field that had the focus when the page opened.
+                if (fingers.isEmpty() && !keyboard.isOpen && jsNow() - keyboardAsked > KEYBOARD_OPENS) jsFocus(canvas)
                 var id = 0
                 while (fingers.containsValue(id)) id++
                 fingers[pointerId] = id
@@ -456,6 +490,8 @@ class BrowserWindow private constructor(
         val name = keyName(code, key) ?: return false
         val modifiers = modifiers(mods)
         if (!down) return window.keyUp(name, modifiers).also { mirrorField() }
+        // A keyboard with keys, after a finger took the focus from the textarea: what it types goes there.
+        if (textInput && !jsHasFocus(textarea)) focusTextarea()
         // A paste shortcut whose event never came (nothing to paste) is not waiting any more.
         pendingPaste = null
         // Pasting waits for the paste event, which carries what is pasted.
@@ -463,7 +499,14 @@ class BrowserWindow private constructor(
             pendingPaste = modifiers
             return false
         }
+        val field = window.focused
         val handled = window.keyDown(name, modifiers, repeat, typedBy(key, modifiers))
+        // Done on a phone's keyboard ends the typing, as on Android (`KpuiInputConnection`),
+        // unless it went on to another field. Prose and code have a line break there instead.
+        if (name == "enter" && keyboard.isOpen && window.focused == field) {
+            val kind = window.focusedTextKind
+            if (kind == TextKind.Line || kind == TextKind.Password) leaveField()
+        }
         // What the key did to the field (Backspace, an arrow) is in the textarea before the
         // keyboard's next step, which builds on it.
         mirrorField()
@@ -546,6 +589,9 @@ class BrowserWindow private constructor(
         internal const val POINTER_UP = 2
         internal const val POINTER_CANCEL = 3
         internal const val POINTER_LEAVE = 4
+
+        /** How long a phone may take to open its keyboard, in milliseconds. */
+        private const val KEYBOARD_OPENS = 1000.0
 
         private const val COMPOSITION_START = 0
         private const val COMPOSITION_UPDATE = 1
@@ -720,6 +766,10 @@ private fun jsKeepScreenOn(canvas: JsAny, on: Boolean) {
 
 private fun jsFocus(element: JsAny) { js("element.focus({ preventScroll: true })") }
 
+private fun jsHasFocus(element: JsAny): Boolean = js("document.activeElement === element")
+
+private fun jsNow(): Double = js("performance.now()")
+
 private fun jsPrefersDark(): Boolean = js("window.matchMedia('(prefers-color-scheme: dark)').matches")
 
 private fun jsPrefersReducedMotion(): Boolean = js("window.matchMedia('(prefers-reduced-motion: reduce)').matches")
@@ -823,6 +873,7 @@ private fun jsAttach(
     onTheme: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
     onActive: (Boolean) -> Unit,
+    onViewport: (Double, Double) -> Unit,
 ) {
     js(
         """{
@@ -896,6 +947,17 @@ private fun jsAttach(
         // none and stays as it is.
         listen(window, 'focus', () => onActive(true));
         listen(window, 'blur', () => onActive(false));
+        // A phone's keyboard makes the part of the page that can be seen lower. A computer's
+        // window that is made higher is no keyboard that closed. Zoomed in with two fingers,
+        // the page shows less of itself, which the scale takes out again.
+        const view = window.visualViewport;
+        if (view) {
+            const seen = () => {
+                if (window.matchMedia('(pointer: coarse)').matches) onViewport(view.width * view.scale, view.height * view.scale);
+            };
+            listen(view, 'resize', seen);
+            seen();
+        }
         // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
         let ratio = null;
         const watchRatio = () => {

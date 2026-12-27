@@ -254,8 +254,9 @@ internal open class SceneParts {
             val then = last.objects[lastObj + k]
             if (now === then) {
                 if (now != null && revisionOf(now) != revisions[lastObj + k]) return false
-            } else if (kind != Scene.QUAD && kind != Scene.SHADOW || now != then) {
-                // Fills and shadows are values, often made anew by a view that paints again.
+            } else if (kind != Scene.QUAD && kind != Scene.SHADOW && kind != Scene.PICTURE || now != then) {
+                // Fills, shadows and a picture's colour filter are values, often made anew by a view
+                // that paints again.
                 // A text, a path or a picture made anew is taken for another.
                 return false
             }

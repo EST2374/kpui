@@ -13,6 +13,9 @@ object Icons {
     const val ChevronRight = "m9 18 6-6-6-6"
     const val ChevronDown = "m6 9 6 6 6-6"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
+
+    /** Two sheets, one over the other. */
+    const val Copy = "M9 9h11v11H9zM15 5V4H4v11h1"
 }
 
 /** A stronger shade of a colour for hover and pressed states: darker on light themes, lighter on dark ones. */
@@ -227,6 +230,41 @@ fun ParentElement.button(
     enabled: Boolean = true,
     block: Div.() -> Unit = {},
 ): Div = add(dev.kpui.button(label, variant, enabled, block))
+
+/**
+ * A [button] that puts [text] on the clipboard and says "Copied" for a moment, to the eye and to a
+ * screen reader ([Window.copy], [justCopied]):
+ *
+ * ```
+ * copyButton(invite.link, "Copy link")
+ * ```
+ *
+ * Where several buttons can hold the same text, give each a [key] of its own, or all of them say so.
+ */
+fun copyButton(
+    text: String,
+    label: String = "Copy",
+    variant: ButtonVariant = ButtonVariant.Default,
+    key: Any = text,
+    block: Div.() -> Unit = {},
+): Div {
+    val copied = justCopied(key)
+    return button(if (copied) "Copied" else label, variant) {
+        // A live region only while it has news: its label coming back is none.
+        if (copied) liveRegion()
+        onClick { it.window.copy(text, key) }
+        block()
+    }
+}
+
+/** Adds a [copyButton] to this element. */
+fun ParentElement.copyButton(
+    text: String,
+    label: String = "Copy",
+    variant: ButtonVariant = ButtonVariant.Default,
+    key: Any = text,
+    block: Div.() -> Unit = {},
+): Div = add(dev.kpui.copyButton(text, label, variant, key, block))
 
 /**
  * A round button that shows only an icon: back, more, search, a toggle in a toolbar. [icon] is
@@ -737,6 +775,29 @@ fun textArea(
         style()
     }
     return area
+}
+
+/**
+ * Takes a text field's own look away, for one that sits in a frame of the app's: no fill, no border
+ * and no ring when it has focus. Size, padding and the colours of the text stay. Call it in the
+ * field's `style`, and show the focus on the frame ([Div.focusWithin]) where it should be seen:
+ *
+ * ```
+ * div {
+ *     row(); itemsCenter(); rounded(24.px); bg(theme.palette.surface); border(1.px, theme.palette.border)
+ *     focusWithin { borderColor(theme.palette.accent) }
+ *     textField(draft, placeholder = "Message", style = { bare(); flex1() }) { draft = it }
+ *     iconButton(Icons.Plus, "Attach a file") { onClick { attach() } }
+ * }
+ * ```
+ */
+fun TextInput.bare(): TextInput {
+    bg(Color.Transparent)
+    border(0.px, Color.Transparent)
+    minW(0.px)
+    hover { borderColor(Color.Transparent) }
+    focus { borderColor(Color.Transparent); shadowNone() }
+    return this
 }
 
 /** What a text field and a text area share: the box, its states and what a finger's selection shows. */

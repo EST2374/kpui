@@ -645,6 +645,7 @@ class Img(val image: Image) : Element(), Styled {
     private var fit = ObjectFit.Cover
     private var tint: Color? = null
     private var tintsAsText = false
+    private var filter: ColorMatrix? = null
 
     fun fit(value: ObjectFit): Img = apply { fit = value }
 
@@ -661,6 +662,14 @@ class Img(val image: Image) : Element(), Styled {
     /** [tint] with the colour of the text around it, as an [icon] has it. */
     fun tint(): Img = apply { tintsAsText = true }
 
+    /**
+     * Draws the image with its colours changed by [matrix], or as it is with `null`: a photo's
+     * filter or its brightness, a map's tiles in the dark. The renderer changes them as it
+     * draws, in every frame; the image keeps its pixels. A [tint] leaves no colours to change
+     * and wins over it.
+     */
+    fun colorFilter(matrix: ColorMatrix?): Img = apply { filter = matrix }
+
     override val kind: String get() = "img"
 
     override fun describe(into: MutableList<String>) {
@@ -669,6 +678,7 @@ class Img(val image: Image) : Element(), Styled {
         into.add("style=$style")
         into.add("fit=$fit")
         if (tintsAsText) into.add("tint=text") else tint?.let { into.add("tint=$it") }
+        filter?.let { into.add("colorFilter=$it") }
     }
 
     override fun buildLayout(cx: Window): LayoutNode {
@@ -683,7 +693,7 @@ class Img(val image: Image) : Element(), Styled {
         val bounds = boundsAt(origin, cx)
         if (bounds.isEmpty) return
         val look = beginLook(style, origin, cx)
-        paintImage(image, bounds, fit, null, cx, tint)
+        paintImage(image, bounds, fit, null, cx, tint, filter)
         endLook(look, cx)
     }
 
@@ -700,9 +710,18 @@ internal fun imageSize(w: Float, h: Float, knownW: Float?, knownH: Float?, avail
 
 /**
  * Draws [image] into [bounds] as [fit] says, with rounded corners: [radii], or the style's of
- * the drawn area when `null`. With a [tint] it is the image's shape in that colour.
+ * the drawn area when `null`. With a [tint] it is the image's shape in that colour, else its
+ * colours go through [filter] where there is one.
  */
-internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radii: Corners?, cx: Window, tint: Color? = null) {
+internal fun Element.paintImage(
+    image: Image,
+    bounds: Rect,
+    fit: ObjectFit,
+    radii: Corners?,
+    cx: Window,
+    tint: Color? = null,
+    filter: ColorMatrix? = null,
+) {
     if (image.width == 0 || image.height == 0) return
     val iw = image.width.toFloat()
     val ih = image.height.toFloat()
@@ -724,7 +743,11 @@ internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radi
         }
     }
     val corners = radii ?: (this as Styled).style.radii.clampTo(target.width, target.height)
-    if (tint == null) cx.scene.picture(image, target, source, corners) else cx.scene.picture(image, target, source, corners, tint)
+    when {
+        tint != null -> cx.scene.picture(image, target, source, corners, tint)
+        filter != null -> cx.scene.picture(image, target, source, corners, filter)
+        else -> cx.scene.picture(image, target, source, corners)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -922,10 +945,13 @@ class PaintScope internal constructor(
      * moved. What lies outside the canvas is drawn too; clip the element around it
      * (`overflowHidden()`) where that shows.
      */
-    fun image(image: Image, bounds: Rect) {
+    fun image(image: Image, bounds: Rect) = image(image, bounds, ColorMatrix.Identity)
+
+    /** [image] in [bounds] with its colours changed by [filter], as [Img.colorFilter] has it. */
+    fun image(image: Image, bounds: Rect, filter: ColorMatrix) {
         if (image.width == 0 || image.height == 0 || bounds.isEmpty) return
         val source = Rect(0f, 0f, image.width.toFloat(), image.height.toFloat())
-        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f))
+        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f), filter)
     }
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
@@ -1045,6 +1071,7 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
 class UniformList(
     private val count: Int,
     private val itemHeight: Float,
+    private val handle: ListHandle? = null,
     private val item: Div.(Int) -> Unit,
 ) : Div() {
     // The rows built so far, for the indices from [builtFrom] up to [builtTo]. The list is laid
@@ -1078,11 +1105,18 @@ class UniformList(
         val state = cx.state(elementId)
         // The viewport height is only known after layout, so the previous frame's value decides
         // which rows to build; the first frame assumes the list could fill the window.
-        val viewport = (state.slots[VIEWPORT] as? Float) ?: cx.height
+        val known = state.slots[VIEWPORT] as? Float
+        val viewport = known ?: cx.height
+        val asked = handle != null && handle.isPending
+        if (handle != null) {
+            handle.attach(cx, elementId, state.slot(POSITION) { ListMemory() })
+            // Before the first paint tells the list's height, only a place at its top is known.
+            if (known != null) carryOut(handle, state, viewport)
+        }
         // A list that sticks to its end and was there (a new one counts) is moved to the end
         // while it is painted, after the rows were chosen: choose the rows down there now, or
         // they come a frame late, after a blank one (FEEDBACK.md, apps 115).
-        val keptAtEnd = sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        val keptAtEnd = !asked && sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
         val firstVisible = if (keptAtEnd) {
             max(0, count - ceil(viewport / itemHeight).toInt())
         } else {
@@ -1113,6 +1147,22 @@ class UniformList(
         if (from > 0) add(spacer(above, "kpui.before", from * itemHeight).also { above = it })
         for (i in rows.indices) add(rows[i])
         if (to < count) add(spacer(below, "kpui.after", (count - to) * itemHeight).also { below = it })
+    }
+
+    /** Scrolls to what [handle] was asked for, in a list whose box is [height] high. */
+    private fun carryOut(handle: ListHandle, state: ElementState, height: Float) {
+        val request = handle.take()
+        if (request == ListHandle.NONE) return
+        val room = height - style.padding.vertical - style.borderWidths.vertical
+        val most = max(0f, count * itemHeight - room)
+        val top = handle.index.coerceIn(0, max(0, count - 1)) * itemHeight
+        val y = when (request) {
+            ListHandle.TOP -> top + handle.offset
+            ListHandle.END -> most
+            else -> if (top < state.scrollY || itemHeight > room) top else max(state.scrollY, top + itemHeight - room)
+        }
+        // Kept within the range now and not only by the paint: the rows are chosen by it.
+        state.scrollY = y.coerceIn(0f, most)
     }
 
     private fun filler(key: Any, height: Float): Div {
@@ -1149,10 +1199,20 @@ class UniformList(
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil(bounds.height / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from < builtFrom || to > builtTo) cx.invalidate(elementId)
+        if (handle == null) return
+        val position = state.slot(POSITION) { ListMemory() }
+        val inner = bounds.height - style.padding.vertical - style.borderWidths.vertical
+        position.anchorIndex = firstVisible.coerceIn(0, max(0, count - 1))
+        position.anchorOffset = max(0f, state.scrollY - position.anchorIndex * itemHeight)
+        position.lastIndex = min(count, ceil((state.scrollY + inner) / itemHeight).toInt()) - 1
+        position.atEnd = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        // Asked for before the list had a height: carried out before anyone sees this frame.
+        if (previous == null && handle.isPending) cx.drawAgain(elementId) else handle.painted(cx)
     }
 
     private companion object {
         const val VIEWPORT = "kpui.viewport"
+        const val POSITION = "kpui.position"
         const val OVERSCAN = 3
     }
 }
@@ -1227,8 +1287,9 @@ fun uniformList(
     count: Int,
     itemHeight: Px,
     block: Div.() -> Unit = {},
+    handle: ListHandle? = null,
     item: Div.(Int) -> Unit,
-): UniformList = UniformList(count, itemHeight.value, item).apply(block)
+): UniformList = UniformList(count, itemHeight.value, handle, item).apply(block)
 
 /**
  * Adds a virtualised list. [block] styles the list itself (give it a height or `flex1()`),
@@ -1239,13 +1300,16 @@ fun uniformList(
  *     text(names[index])
  * }
  * ```
+ *
+ * A [ListHandle] scrolls to an item from code and tells which are in view.
  */
 fun ParentElement.uniformList(
     count: Int,
     itemHeight: Px,
     block: Div.() -> Unit = {},
+    handle: ListHandle? = null,
     item: Div.(Int) -> Unit,
-): UniformList = add(UniformList(count, itemHeight.value, item).apply(block))
+): UniformList = add(UniformList(count, itemHeight.value, handle, item).apply(block))
 
 /** Creates standalone empty space that takes up all free room along a flex container's main axis. */
 fun spacer(): Div = Div().flex1()

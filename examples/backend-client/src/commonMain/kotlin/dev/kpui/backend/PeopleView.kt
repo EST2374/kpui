@@ -13,7 +13,6 @@ internal class PeopleView(private val backend: Backend) : View() {
     // The invite made last, until the view goes or it is put away.
     private var made: Invite? by state(null)
     private var inviting by state(false)
-    private var copied by state(false)
 
     // The one to withdraw, while the question about it shows.
     private var withdrawing: OpenInvite? by state(null)
@@ -80,13 +79,7 @@ internal class PeopleView(private val backend: Backend) : View() {
             text("Send it to one person. In the app they choose \"I have an invite\" and paste it.") { size(13.px); color(palette.textMuted) }
             div {
                 row(); gap(10.px); wrap()
-                button(if (copied) "Copied" else "Copy", ButtonVariant.Primary) {
-                    id("invite-copy")
-                    onClick {
-                        it.window.clipboardText = message
-                        copied = true
-                    }
-                }
+                copyButton(message, variant = ButtonVariant.Primary) { id("invite-copy") }
                 button("Done", ButtonVariant.Default) { id("invite-done"); onClick { made = null } }
             }
         }
@@ -95,7 +88,6 @@ internal class PeopleView(private val backend: Backend) : View() {
     private fun make() {
         if (inviting) return
         inviting = true
-        copied = false
         run("No invite was made") {
             try {
                 made = backend.invite()

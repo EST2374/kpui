@@ -213,8 +213,9 @@ whichever way it runs. A box inside can turn back with <code>textDirection(TextD
 it is placed from the right and laid out from the left inside.</p>
 
 <h2 id="states">Hover, active, focus</h2>
-<p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> and
-<code>focusVisible { }</code> take the same calls and apply while the element is in that state.
+<p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code>,
+<code>focusVisible { }</code> and <code>focusWithin { }</code> (the element or something inside it
+has focus) take the same calls and apply while the element is in that state.
 They do not render the view again: the window lays out and paints the elements it has, which is
 cheap. <code>animate(target) { t -> … }</code> eases a value towards its target over frames the
 same way. For a panel that a finger drags,
@@ -314,6 +315,22 @@ three.</p>
 <p><code>img(picture) { tint() }</code> draws only the picture's shape, in the colour of the text around it as an
 icon does, and <code>tint(color)</code> in that colour: for icons that come as pictures, such as those of
 other apps' notifications.</p>
+<p><code>colorFilter(matrix)</code> changes a picture's colours while it is drawn: what a photo app's filters
+and its sliders for light and colour do. A <code>ColorMatrix</code> is ready-made
+(<code>Grayscale</code>, <code>Sepia</code>, <code>Invert</code>, <code>brightness</code>, <code>contrast</code>,
+<code>saturation</code>, <code>warmth</code>, <code>hue</code>) or made of twenty numbers of your own;
+<code>then</code> joins two, and <code>fade</code> is how strong a filter is:</p>
+<pre class="code"><code class="language-kotlin">class PhotoLook(val photo: Image) : View() {
+    private var light by state(0f)
+
+    override fun render() = div {
+        col(); gap(2)
+        img(photo) { colorFilter(ColorMatrix.Sepia.fade(0.6f).then(ColorMatrix.brightness(light))) }
+        slider(light, -0.5f..0.5f) { light = it }
+    }
+}</code></pre>
+<p>The picture keeps its pixels, so a moving slider costs no more than a frame. To save a changed photo,
+ask the matrix for each pixel: <code>matrix.apply(color)</code>.</p>
 <p>A picture that is loaded when it is shown, <code>img(FileImage(file))</code> on the desktop or
 <code>img(ContentImage(context, uri))</code> on Android, shows the first frame of an animated GIF, WebP or PNG.
 <code>play()</code> in its block has it move, and changes nothing for a photo:</p>

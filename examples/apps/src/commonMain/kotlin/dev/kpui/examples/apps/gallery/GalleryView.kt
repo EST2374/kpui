@@ -10,7 +10,9 @@ import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
+import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -99,7 +101,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.library() {
         // A photo another app opened lies over its album, but back returns to that app: the
         // stack below must not take it (the viewer takes it while it has details to close).
-        navHost(model.nav, back = model::back, takesBack = !(model.external && model.viewing != null)) { screen ->
+        navHost(model.nav, back = model::back, takesBack = model.nav.canPop && !(model.external && model.viewing != null)) { screen ->
             when (screen) {
                 GalleryScreen.Library -> tabsScreen()
                 is GalleryScreen.OpenAlbum -> model.albumOf(screen.key)?.let { albumScreen(it) }
@@ -242,7 +244,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.albumList() {
         val albums = model.shownAlbums
         val hidden = model.hiddenAlbums
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (albums.size + columns - 1) / columns
@@ -386,7 +388,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             return
         }
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = maxOf(4, (width / MIN_CELL).toInt())
         val side = (width - GAP * (columns - 1)) / columns
         val rows = (items.size + columns - 1) / columns
@@ -625,7 +627,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             PlacesState.Done -> if (places.isEmpty()) "None of the photos says where it was taken." else null
             else -> if (model.placesTotal > 0) "Finding places: ${model.placesRead} of ${model.placesTotal} photos read." else null
         }
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (places.size + columns - 1) / columns
@@ -683,7 +685,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
      * and drag, a fast scroller along the right edge, and a pinch that changes the columns.
      */
     private fun Div.mediaGrid(key: String, handle: ListHandle, rowsFor: (Int) -> List<GridRow>) {
-        val width = windowSize().width
+        val width = pageWidth()
         val columns = model.columnsFor(width, MIN_CELL)
         val side = cellSide(width, columns)
         val rows = rowsFor(columns)
@@ -837,7 +839,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 if (model.selecting) model.toggleSelected(item) else model.open(item)
             }
             val at = scrubAt
-            if (at != null) {
+            if (at == null) child(handle, { ScrollPlace(handle) }) { it.rows = rows.size }
+            else {
                 val row = rows[(at * (rows.size - 1)).toInt()]
                 val first = when (row) {
                     is GridRow.Cells -> row.items.first()
@@ -862,6 +865,44 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
+    /**
+     * Where the grid is among its rows, beside it while it scrolls and a moment after. It reads
+     * where the list is, so it renders again as that changes, and the grid does not.
+     */
+    private class ScrollPlace(private val list: ListHandle) : View() {
+        var rows by state(0)
+
+        // Where the list lay still last, once it was shown; elsewhere it moves, or did a moment ago.
+        private var restsAt = -1
+        private var seenAt = -1
+        private var resting: Job? = null
+
+        override fun render(): Element = div {
+            absolute(); right(0.px); top(0.px); bottom(0.px); w(SCROLLER_W.px)
+            val first = list.firstVisibleIndex
+            if (restsAt < 0) restsAt = first
+            val moving = first != restsAt
+            if (first != seenAt) {
+                seenAt = first
+                resting?.cancel()
+                resting = launch {
+                    delay(PLACE_MILLIS)
+                    restsAt = first
+                    notify()
+                }
+            }
+            // From one end of the strip to the other, however many rows are in view at once.
+            val way = rows - 1 - (list.lastVisibleIndex - first)
+            val at = if (way > 0) (first.toFloat() / way).coerceIn(0f, 1f) else 0f
+            div {
+                id("fast-scroller-place")
+                absolute(); right(2.px); top(Fraction(at)); mt((-THUMB_H * at).px); w(6.px); h(THUMB_H.px); roundedFull()
+                bg(theme.palette.textMuted)
+                animate(if (moving) 1f else 0f, if (moving) PLACE_IN else PLACE_OUT) { t -> if (t == 0f) hidden() else opacity(t * 0.7f) }
+            }
+        }
+    }
+
     // A pinch: the scale since the columns last changed, and the item under the fingers.
     private var pinchScale = 1f
 
@@ -877,7 +918,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             else -> return
         }
         pinchScale = 1f
-        val width = windowSize().width
+        val width = pageWidth()
         val before = model.columnsFor(width, MIN_CELL)
         val y = event.position.y - event.bounds.top
         val anchor = itemIndexAt(rowsFor(before), cellSide(width, before), handle, event.position.x - event.bounds.left, y)
@@ -899,7 +940,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             val all = model.daySelected(row.day)
             div {
                 id("day-${row.day}")
-                size(28.px); center(); cursorPointer(); flexNone()
+                size(28.px); center(); cursorPointer(); flexNone(); touchOutset(10.px)
                 role(Role.Checkbox); label("Select ${row.label}")
                 onClick { model.toggleDay(row.day) }
                 check(all, onPicture = false)
@@ -1616,7 +1657,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             div {
                 id("edit-save")
-                h(44.px); px(18.px); center()
+                h(44.px); px(14.px); center(); flexNone()
                 // Off is neutral on the editor's dark ground, as the components' disabled
                 // primary buttons are, not a faded accent whose text no longer reads.
                 val enabled = !edit.isNone && !editor.saving
@@ -1637,33 +1678,39 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         // the stage clips them otherwise.
         val areaW = (editStage.width - HANDLE - 8f).coerceAtLeast(0f)
         val areaH = (editStage.height - HANDLE - 8f).coerceAtLeast(0f)
+        // Held sideways the panel stands beside the picture: under it, it left a stamp of it.
+        val sideways = heldSideways()
         div {
-            id("edit-stage")
-            flex1(); center(); overflowHidden()
-            onSizeChange { editStage = it }
-            when {
-                editor.failed -> text("This picture cannot be read.") { color(Dim) }
-                editor.previewWidth == 0 -> text("Opening…") { color(Dim) }
-                else -> {
-                    val scale = minOf(areaW / editor.previewWidth, areaH / editor.previewHeight)
-                    val w = editor.previewWidth * scale
-                    val h = editor.previewHeight * scale
-                    div {
-                        size(w.px, h.px); flexNone()
-                        val picture = editor.preview
-                        if (picture != null) img(picture) { size(w.px, h.px); fit(ObjectFit.Fill) } else div { size(w.px, h.px); bg(Chip) }
-                        if (editor.tool == EditTool.Crop) cropFrame(editor, edit.crop, w, h)
+            if (sideways) row() else col()
+            flex1(); minH(0.px)
+            div {
+                id("edit-stage")
+                flex1(); center(); overflowHidden()
+                onSizeChange { editStage = it }
+                when {
+                    editor.failed -> text("This picture cannot be read.") { color(Dim) }
+                    editor.previewWidth == 0 -> text("Opening…") { color(Dim) }
+                    else -> {
+                        val scale = minOf(areaW / editor.previewWidth, areaH / editor.previewHeight)
+                        val w = editor.previewWidth * scale
+                        val h = editor.previewHeight * scale
+                        div {
+                            size(w.px, h.px); flexNone()
+                            val picture = editor.preview
+                            if (picture != null) img(picture) { size(w.px, h.px); fit(ObjectFit.Fill) } else div { size(w.px, h.px); bg(Chip) }
+                            if (editor.tool == EditTool.Crop) cropFrame(editor, edit.crop, w, h)
+                        }
                     }
                 }
             }
-        }
-        div {
-            col(); h(PANEL.px); flexNone(); gap(10.px); px(16.px); pb(8.px); justifyEnd()
-            if (editor.tool == EditTool.Crop) cropPanel(editor) else adjustPanel(editor)
             div {
-                row(); justifyCenter(); gap(8.px)
-                tab("edit-tab-crop", GalleryIcons.Crop, "Crop", editor.tool == EditTool.Crop) { editor.show(EditTool.Crop) }
-                tab("edit-tab-adjust", GalleryIcons.Adjust, "Adjust", editor.tool == EditTool.Adjust) { editor.show(EditTool.Adjust) }
+                col(); if (sideways) w(SIDE_PANEL.px) else h(PANEL.px); flexNone(); gap(10.px); px(16.px); pb(8.px); justifyEnd()
+                if (editor.tool == EditTool.Crop) cropPanel(editor) else adjustPanel(editor)
+                div {
+                    row(); justifyCenter(); gap(8.px)
+                    tab("edit-tab-crop", GalleryIcons.Crop, "Crop", editor.tool == EditTool.Crop) { editor.show(EditTool.Crop) }
+                    tab("edit-tab-adjust", GalleryIcons.Adjust, "Adjust", editor.tool == EditTool.Adjust) { editor.show(EditTool.Adjust) }
+                }
             }
         }
     }
@@ -1851,6 +1898,11 @@ private const val HEADER = 44f
 private const val FAST_SCROLL_ROWS = 40
 private const val SCROLLER_W = 16f
 private const val THUMB_H = 44f
+
+// How long the grid's place stays beside it once it lies still, and how it comes and goes.
+private const val PLACE_MILLIS = 900L
+private const val PLACE_IN = 100
+private const val PLACE_OUT = 250
 private const val BUBBLE_W = 170f
 /** How far two fingers spread or close before the grid changes by a column. */
 private const val PINCH_STEP = 1.3f
@@ -1866,6 +1918,7 @@ private const val ALBUM_GAP = 14f
 /** The narrowest an album's card gets before the list takes another column; a phone has two. */
 private const val MIN_ALBUM = 170f
 private const val PANEL = 190f
+private const val SIDE_PANEL = 360f
 private const val HANDLE = 36f
 private val Black = rgb(0x000000)
 private val White = rgb(0xFFFFFF)

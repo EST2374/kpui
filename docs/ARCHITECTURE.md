@@ -475,7 +475,8 @@ kinds of text system.
 from version 12 on. It stands on two small platform layers and does the rest itself:
 
 ```
-FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback
+FontSystem   font(family, weight, italic) -> FontId, metrics, covers(font, codePoint), fallback,
+             emoji
 TextShaper   shape(text, range, fonts, size) -> GlyphRuns; lineBreaks(text, range) -> offsets
 ---------------------------------------------------------------------------------------------
 ShapedTextSystem   which font each character comes from, lines, order of right-to-left runs,
@@ -600,6 +601,10 @@ the window finds the topmost hitbox under the pointer and walks up that chain; f
 it starts at the focused element. A handler consumes the event unless it calls `propagate()`.
 Clicks need press and release on the same element. While a button is held, move and release
 events go to the pressed chain, which is what makes dragging a slider outside its bounds work.
+`Div.touchOutset` widens the part of a hitbox that is tested, never its box. A point in no box
+but in several outsets goes to the nearest one; a box that holds the point wins over an outset
+painted above it if it lies beside that element, and loses if it lies behind it (it is an
+ancestor, or holds the middle of the element's box). A window without outsets does not pay for it.
 
 A press of the left button moves focus to the focusable element under it, or takes it away; a
 touch does so only when the finger lifts, so one that becomes a scroll, or a swipe that ends
@@ -819,8 +824,8 @@ to none.
 
 The components in `Popovers.kt` are thin: `menu` (entries, separators, sections, Up and Down
 between entries), `contextMenu` (a menu at a point, for `onContextMenu`, which a right press or
-Shift+F10 sends), `tooltip`, `dialog` (centred, modal) and `sheet` (along the bottom edge, full
-width, clear of the navigation bar).
+Shift+F10 sends), `tooltip`, `dialog` (centred, modal), `sheet` (along the bottom edge, full
+width, clear of the navigation bar) and `page` (over the whole window).
 
 ### Platform views (roadmap K2)
 
@@ -1730,8 +1735,8 @@ A picture by request plays when its element says so: `img(request) { play() }`. 
 still picture (its first frame, decoded at the size of the box) comes first, then
 `ImageRequest.loadAnimation` reads the file for its frames; `FileImage` and `ContentImage` look at
 its first bytes before, so that a photo of several megabytes is not read twice. `ImageLoader`
-runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out,
-an animation as long as an element shows it, since its frames can take as much as all the kept
+runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out
+(never while a window shows it), an animation as long as an element shows it, since its frames can take as much as all the kept
 pictures together and would push out a whole grid of them. Playing is asked for, not assumed,
 because the same request serves a grid's cell, where twenty moving pictures would be a
 nuisance and a cost, and the viewer.
@@ -2110,6 +2115,11 @@ composes, since a write restarts the input method), and reads back what the keyb
 the difference between the text the textarea held and the text it holds, which it does to
 the field through the calls Android's keyboards use (`textInput`, `setComposition`,
 `setCompositionRange`, `deleteSurroundingText`, `setImeSelection`).
+
+A browser opens the keyboard for every tap while a text field has the page's focus, and does
+not say when the user closes it. So the page watches its visible height (`SoftKeyboard`): a
+keyboard that closed, or its Done in a field of one line, leaves the field, and a finger gives
+the textarea the focus only by tapping the field.
 
 A page has only the fonts it brings, so a character none of them has (an emoji a person
 types, another script) falls back to the browser's own fonts (`BrowserFonts`): a face that

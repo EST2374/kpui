@@ -839,6 +839,25 @@ class GalleryTest {
         assertFalse(window.shows(month), "gone when the finger lifts")
     }
 
+    @Test
+    fun theGridShowsWhereItIsWhileItScrolls() {
+        val (window, _) = open(editable())
+        fun place() = window.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.bounds.width == 6f && it.bounds.height == 44f }
+        window.renderPng()
+        assertEquals(0, place().size, "a grid that lies still has nothing at its edge")
+        val strip = window.boundsOf("fast-scroller")
+        window.window.scroll(100f, strip.center.y, 0f, 600f)
+        repeat(10) { window.advance(20); window.renderFrame() }
+        val shown = place().single().bounds
+        assertTrue(shown.top > strip.top && shown.bottom < strip.bottom, "$shown in $strip")
+        window.window.scroll(100f, strip.center.y, 0f, 100_000f)
+        repeat(10) { window.advance(20); window.renderFrame() }
+        assertEquals(strip.bottom, place().single().bounds.bottom, 1f)
+        repeat(80) { window.advance(20); window.renderFrame() }
+        window.renderPng()
+        assertEquals(0, place().size, "gone a moment after")
+    }
+
     // G6: the default viewer.
 
     @Test
@@ -1120,6 +1139,51 @@ class GalleryTest {
         window.tap(195f, 400f)
         window.settle()
         assertEquals(390f, window.photo().width, 1f, "a double tap zoomed in goes back")
+    }
+
+    @Test
+    fun aZoomedPhotoKeepsItsPictureWhileItsNeighboursAreThereToo() {
+        // Seen on a phone (3 pixels to one, 12 MP photos): the zoomed photo and the two beside it
+        // take more than the 64 MB that pictures may, and each one that came drove out another,
+        // so that the photo flickered between sharp and nothing for as long as it was zoomed.
+        val loads = ArrayList<String>()
+        val pixels = square(4, 3).platformImage
+        val source = SampleMedia(picture = { item, w, h ->
+            // As a phone decodes: whole, half or a quarter of the photo, whichever covers the box.
+            var sample = 1
+            while (item.width / (sample * 2) >= w && item.height / (sample * 2) >= h) sample *= 2
+            if (w > 400) loads += "${item.id} ${item.width / sample}"
+            Image(item.width / sample, item.height / sample, pixels)
+        })
+        lateinit var window: HeadlessWindow
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }, source, dates, EmptyCoroutineContext)
+        window = HeadlessWindow(360, 780, scale = 3f, clock = VirtualClock()) { GalleryView(model) }
+        window.answerRequests = { r ->
+            if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Granted }) else r.fallback
+        }
+        host = window
+        model.resume()
+        window.advance(0)
+        val item = openLandscape(window, model)
+        window.tap(180f, 390f)
+        window.tap(180f, 390f)
+        window.settle()
+        window.pictures()
+        loads.clear()
+        // A finger moves the photo a little: every frame paints it again.
+        val touched = touchAt
+        window.window.touchDown(0, 180f, 390f, touched)
+        for (k in 1..30) {
+            window.window.touchMove(0, 180f + 2f * k, 390f, touched + 16L * k)
+            val shown = window.renderFrame().ops.filterIsInstance<DrawOp.Picture>().maxBy { it.bounds.width }
+            assertEquals(item.width, shown.image.width, "the sharp picture in frame $k")
+            window.advance(16)
+        }
+        window.window.touchUp(0, 240f, 390f, touched + 500)
+        assertEquals(emptyList<String>(), loads, "nothing is loaded again")
     }
 
     @Test

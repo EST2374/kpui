@@ -123,4 +123,35 @@ class SceneTest {
             window.draw(100f, 100f).ops.filterIsInstance<DrawOp.Picture>().map { it.tint },
         )
     }
+
+    @Test
+    fun aPictureIsDrawnThroughAColourMatrix() {
+        val image = Image(4, 4, "pixels")
+        val box = Rect(1f, 2f, 8f, 8f)
+        val scene = Scene()
+        scene.picture(image, box, Rect(0f, 0f, 4f, 4f), Corners.Zero, ColorMatrix.Sepia)
+        scene.picture(image, box, Rect(0f, 0f, 4f, 4f), Corners.Zero, ColorMatrix.brightness(0f))
+        scene.quad(box, Corners.Zero, Color.White)
+        assertEquals(listOf(ColorMatrix.Sepia, null), scene.ops.filterIsInstance<DrawOp.Picture>().map { it.filter }, "nothing to change is no filter")
+        val again = Scene().apply { scene.ops.forEach(::add); translate(10f, 0f, 1f) }
+        assertEquals(ColorMatrix.Sepia, (again.ops[0] as DrawOp.Picture).filter)
+        assertEquals(Rect(11f, 2f, 8f, 8f), (again.ops[2] as DrawOp.Quad).bounds, "what follows is read from its own place")
+    }
+
+    @Test
+    fun anImgAndACanvasTakeAColourFilter() {
+        val image = Image(4, 4, "pixels")
+        val window = Window(FakeHost(), object : View() {
+            override fun render(): Element = div {
+                img(image)
+                img(image) { colorFilter(ColorMatrix.Invert) }
+                img(image) { colorFilter(ColorMatrix.Invert); colorFilter(null) }
+                img(image) { colorFilter(ColorMatrix.Invert); tint(rgb(0x112233)) }
+                canvas { image(image, Rect(0f, 0f, 4f, 4f), ColorMatrix.Grayscale) }
+            }
+        })
+        val pictures = window.draw(100f, 100f).ops.filterIsInstance<DrawOp.Picture>()
+        assertEquals(listOf(null, ColorMatrix.Invert, null, null, ColorMatrix.Grayscale), pictures.map { it.filter })
+        assertEquals(rgb(0x112233), pictures[3].tint, "a tint leaves no colours to change")
+    }
 }
