@@ -315,6 +315,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core` on Android: `KpuiView.takeSafeArea()`, for an input method whose settings are an activity
+  of the same process. That activity's edges stayed in the shared safe area, and an empty strip as tall as
+  the navigation bar stood under the keys afterwards. Call it from `onStartInputView`.
 - `kpui-core`: a keyed `list` keeps its place when items come or go above it in the same frame as it
   is scrolled. It used to land as many items off as there were new ones, so a chat that reads its
   older messages while a finger or a fling moves it jumped.

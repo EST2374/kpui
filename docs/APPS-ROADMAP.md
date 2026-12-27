@@ -3187,6 +3187,135 @@ among what replaces Samsung's apps; this builds it.
   offered where they are likelier than the words the beginning goes on to. Measured with word frequencies of another
   source (wordfreq, not shipped): 1 letter in 250 less to type, so it is these words that gain, not the average; what a
   space puts in stays as right as it was, and of 2,508 pairs typed as one word 38 are no longer offered apart.
+- **Emoji for words** (2026-12-24, sprint 7; the rest of "Later, maybe" for the strip). A word that stands for a picture
+  is offered it in the last place above the keys, while it is typed or drawn and after its space: "Pizza" and its slice. A
+  tap ends the word as a space does, which puts "pizzs" right too, and writes the emoji after it, in the skin tone
+  chosen for it. The words, some 400 in German and 340 in English (`EmojiWords`), are written for the keyboard: the
+  emoji's own names are those of pictures ("Weinglas") and their search words fit too much. Illness and
+  death have none. Words of two and three letters wait for their space, since "bee" is mostly the beginning of "been". The
+  emoji list is loaded when the first such word is typed, not with the keyboard. A switch in the settings turns it off.
+  `EmojiForWordsTest`.
+- **Long words in the strip** (2026-12-24, sprint 7; found on the emulator). "zusammengefasst" ran over its neighbour's place
+  and the edge of the screen. A word too long for its third is written smaller, down to 11 px; of one that is too long
+  even so ("Zusammengehörigkeitsgefühl") the middle goes, since such words are told apart by their ends.
+- **Two languages at once** (2026-12-25, sprint 8). Whoever writes German on a phone writes English there as well, and
+  the German list took it for slips: "could" became "Gould", "night" "nicht". Now the words of both lists count, whatever the
+  letters. Which language is written is told by the last words before the caret (`leaning`), and its list is the one that
+  offers, corrects and is drawn from; a word of the other one counts there as 45 steps rarer than its own list says
+  (`STRANGE`), which is enough to be kept as it was typed and to be found where nothing of the first is as near. Simulated
+  with 30 messages in each language and 20 mixed ones: of an English message typed on the German keys with thumbs that
+  scatter by 9 px, 2.5 % of the words come out wrong instead of 25.5 (none instead of 10 % typed without a slip), as many as on the
+  English keys (2.4); German ones stay at 2.9 (2.8), mixed ones go from 8.7 to 4.8. Of 4,000 words drawn from a German
+  dictionary 123 are changed instead of 121. An English word drawn in one stroke among German ones is found 87 times of 100
+  instead of 22, and German ones as often as before. Looking for a stroke takes a quarter longer on the desktop, the words for the
+  strip twice as long (0.7 ms), both away from the key itself. Words of the other language are not kept as the user's own. A switch in the
+  settings turns it off; it is off from the start only where both the phone and the keyboard are English.
+  The second list takes 5 MB on an Android 12 emulator. `TwoLanguagesTest`. Not tried on a phone.
+- **Words of now, and of Austria** (2026-12-25, sprint 8). LatinIME's list is of 2014 and of Germany: of 440 words of phones, school,
+  shops and food it lacked 160, and typed right "gecheckt" became "gescheckt", "gehostet" "gekostet" and "Billa" "Villa". Some 370 are
+  added (`EverydayWords`), less usual than what was there, so that they come after it. 3 of the 440 are changed now instead of 20, all
+  three slips of far more usual words ("haten" for "hatten"). In the messages above that mix both languages 3.7 % come out wrong instead
+  of 4.8, and in the German ones as many as before. `WordListTest`.
+- **The next word, from the first day** (2026-12-25, sprint 8). After a space the strip was empty until the user had written the same two
+  words before. `UsualNext` has what usually follows some 300 words of messages in both languages ("guten": "Morgen", "Abend", "Tag"),
+  written for the keyboard. The user's own come before them, and those that begin with the letters typed come before other words that do
+  ("habe" after "ich h"). A field that asks not to learn shows these too, since they are nobody's history. In the simulated messages above
+  the next word is offered for 19 % of the words in German and 23 % in English, and whoever picks each word as soon as it is offered needs
+  14 % fewer taps (1,080 instead of 1,259 in German). The messages and the pairs are by the same hand, so a person will see less of it.
+  `LearnedWordsTest`.
+- **Keys to be heard** (2026-12-25, sprint 8). A switch in the settings, off to begin with: every key plays the phone's own key sound, and
+  the space bar, the backspace and Enter have theirs (`AudioManager.playSoundEffect`, which needs no permission). A silent phone stays
+  silent. `KeyboardTest`.
+- **Words taken with a slide** (2026-12-25, sprint 8). Several words were deleted by holding the backspace, which takes a letter
+  every 60 ms, fifteen of them, before it goes on by words, and stops a word too late. The finger now slides from the backspace
+  to the left, as on Gboard: after 28 px the word before the caret is gone, and one more every 28 px. On the way back they
+  return, the last one first, and back on the key everything stands there again, the letter included that went with the touch.
+  The other keys step back meanwhile, each word ticks, and the finger may leave the key's row. A thumb that rolls, one on its
+  way up to the letters and one that rests on the key while another types take no word (`KeyboardModel.wiping`,
+  `WipeWordsTest`). What was taken is kept nowhere once the finger lifts. No switch: held still, the backspace does what it did.
+- **Slips in words put together** (2026-12-26, sprint 8). German writes words together, and the list has the fewest of them:
+  of 476 compounds from messages it lacks 221. A slip in one stayed ("Hausaufgabenhfet"), and a few that were right were
+  taken for the nearest word of the list ("Teetasse" became "Terrasse", "Postkasten" became "Postkarten"). A word now stays where
+  it reads as two or three words of the list, with what joins them and without the ending a word loses before the next
+  ("Wollmütze"; `WordList.isJoined`). Where one part is a word and the other is one with a slip, the whole is put right
+  (`WordList.compound`): by a space where two letters are swapped or the finger was nearer the key beside than the middle of
+  its own, and no second word is as near; offered in the strip otherwise ("Schneehode": "Hose" or "Hofe"). Only where German is
+  written. Simulated messages full of such words, typed by scattering thumbs: 102 wrong words of 1,528 where there were 168,
+  none where every key was hit, and none more in everyday German, English and mixed messages (`CompoundSlipsTest`).
+- **Capitals for words put together** (2026-12-26, sprint 8). A noun of the list gets its capital by itself ("haus"), one
+  the list lacks stayed small ("winterjacke"), among words that all had theirs. A word that reads as words of the list
+  (`WordList.isJoined`) and ends in a noun now gets it too (`WordList.joinedNoun`): the last word says what the whole is, so
+  "steinalt" and "weiterschlafen" stay small. Two things stand in the way and are met by hand. The list has many nouns small,
+  for the verb or adjective they are too ("regen", "essen", "fest", "kabel"): some sixty of every day count as nouns after a
+  noun ("Schneeregen", but "aufregen"). And many words end in letters that spell a noun ("folgende" in "Ende", "politisch" in
+  "Tisch"): a word with an adjective's or a participle's ending gets none. Measured on the list itself: of 221 compounds from
+  messages that it lacks 184 get their capital (of the other 37, twelve are no nouns), and of its 27,752 usual small words
+  131 would, were they not in it (0.5 %).
+- **A usual word for another** (2026-12-26, sprint 8). "hast di" for "hast du", "mit mit" for "mit mir": the key beside,
+  and a word again, often as usual as the one that was meant. No list tells the two apart, so they stayed, and they are
+  most of what scattering thumbs still get wrong in everyday messages. What the user wrote after the word before tells
+  (`NextWords.meant`): the pairs kept for the words offered after a space say how often each word followed, and one that
+  was written there many times as often as what was typed is meant, where the finger landed near its key. How near goes
+  by how often: after ten "hast du" within 3 logical pixels of the edge between the two keys (a key is 35 wide), after a
+  hundred within 8, never from the key's middle, and not where the place of the finger is not known. A right word made
+  wrong is worse than a slip that stays: on the very edge the other word must have been written seven times as often
+  (`SURE`), a word written everywhere ("wir", "dem") counts as written there once though it never was, and dots left out or
+  two letters the wrong way round are not told this way. Taken back with the backspace, what was typed is kept from then
+  on and counted as written there. Nothing of it in a field that asks not to learn. Simulated with thumbs that scatter
+  9 logical pixels, after other messages typed three times: 70 wrong words of 2,792 where there were 77 in German, 60 of
+  2,936 for 70 in English, 46 of 1,472 for 50 in mixed ones; after the same messages typed twenty times 58, 57 and 39. No
+  right word was made wrong in any of them. By the numbers alone, who writes "mit Tim" for the first time after ten "mit
+  Tom" has it changed three times in a hundred, after fifty eleven times (`PairSlipsTest`). The pairs serve twice more.
+  Where the word is not put in, it is offered in the strip (`NextWords.near`). And of the words a word that is none may
+  be, the one written there before counts as likelier by how often (`NextWords.likelier`): "mit mur" is "mit mir" to who
+  writes that, whatever "nur" is to the list. In the same simulation that is up to 6 wrong words fewer in a run, and 3 to
+  20 with thumbs that scatter 12 pixels, where more words have two slips; one word came out wrong that was right before.
+- **"ss" for "ß"** (2026-12-26, sprint 8). The "ß" is a long press on the s, so who is in a hurry types "ss" for it, as the
+  Swiss always do. To the corrections that was a letter too many and a wrong one, as far as any slip: of 45 everyday words
+  typed so 17 came out with their "ß", 27 stayed as they were ("fuss", "süss", "heissen", "ausserdem", "strassenbahn") and
+  "weisst" became "weist". Now two s for the one "ß" cost what dots left out cost (`KeyNeighbours.TWO_FOR_ONE`,
+  in `Slips.put`), so the word with the "ß" is the nearest by far. A word the list knows as the Swiss write it gives way to
+  the one with the "ß" where that is far more usual (`WordList.withSharpS`: "gross", "Strasse", "Spass", "weiss", "ausser",
+  thirty in the list), and stays where it is a word of its own ("Masse" and "Maße", "floss" and "Floß", "Busse"). Of the
+  45, 44 come out with their "ß" now, all but the rare "Stoß". Taken back once, a word stays as it was typed, so who
+  writes as the Swiss do says so once a word; a setting for that is not built. Messages typed by the simulation come out
+  as before, but for "weißt" (`SharpSTest`).
+- **"ue" for "ü"** (2026-12-27). Who comes from a keyboard without umlauts writes "gruesse" and "fuer", and nearly nothing of
+  it was understood: of the 2,098 usual words of the list that have an umlaut one came out right typed so, and 286 became
+  another word ("schoen" was made "schien", "muessen" "liessen"). Two letters for one now cost what dots left out cost, as
+  "ss" for "ß" does (`KeyNeighbours.isTwoForOne`), and a word may be shorter by as many letters as there are such pairs
+  (`KeyNeighbours.shortest`): all but four of them come out right, and all but two of those typed with "ss" for an "ß" too
+  ("groesste"); the strip offers "Grüße" at "gruess". A word that is spelled so ("neue", "aktuell", "Feuer") is in the list and stays; one that the
+  list lacks is hardly hit by mistake, since the one with the umlaut must exist. A name typed with its capital stays as well
+  ("Krueger"); typed small it is the far more usual word (`WordList.withUmlaut`: "koenig", "mueller", and without its dots
+  "gluck", which was "Gluck", the composer). Looking for this it showed that a word that *begins* with an umlaut was never
+  found without its dots: "uber", "offnung" and "ubrigens" stayed, because the search began with the letter typed and those beside
+  it alone. Simulated German, English and mixed messages come out letter for letter as before (`UmlautTest`).
+- **Words that begin with an umlaut** (2026-12-27). LatinIME's German list has 886 words that begin with a capital umlaut
+  and 63 with a small one: "Übernahme", but not "übernehmen", nor "ändern", "öffnen", "älter", "öffentlich". What it lacks
+  was made into what it has, though it was typed right: of 303 such words of every day 20 were changed ("älter" into
+  "Ämter", "üben" into "übel", "übernommen" into "überkommen"), and none was offered or could be put right. They are written by
+  hand now, the usual ones as `EverydayWords.germanUmlauts`, the others behind them; typed right all 303 stay, and typed
+  without dots or with "ue" all but four and all come out. "ängstlich" had become "ängstmich": a word and the syllable that
+  makes another of it ("-lich", "-heit", "-keit") read as two words put together with a slip in the second, and so did any the
+  list lacks ("vergesslich" "vergessmich", "wachheit" "Wachzeit"). Such a one stays now (`WordList.isDerived`).
+- **Words that are said** (2026-12-27). To see what else is changed though it is typed right, the 30,000 most usual German
+  words of films, forums and news (the Python package `wordfreq`, for measuring only) were typed with every key hit in its
+  middle: 681 came out as another, half of them the Swiss "ss", which is meant, and the rest names, English, and words an
+  encyclopedia has no use for: "geschmeckt" was made "geschmückt", "geguckt" "geduckt", "konntest" "könntest", "leckeren"
+  "lockeren", "deins" "eins", "tippe" "Rippe". 387 of those are written by hand now (`EverydayWords.germanSpoken` and the rarer
+  ones behind it); 581 are left. 35 coarse ones are known and never offered, as those LatinIME marks: "scheisse" had become
+  "schieße". One that is a key beside a usual word is left out on purpose: as a slip of "Jacke" it would be sent. Short words
+  that are mostly slips of usual ones ("hatt" of "hat") are not in it either. Simulated messages come out letter for
+  letter as before (`WordListTest`).
+- **What sentences begin with** (2026-12-27). A sentence's first word has none before it, so the pairs of words said nothing
+  about it. They now know a beginning too (`NextWords.START`): in a field that writes sentences, which it says by asking for
+  their capitals, the first word of a message, of a line and after a sentence's end counts as written after it. A slip there
+  is told like any other ("wir" for "wie" with the finger on the edge between the two keys), and what the user began with
+  three times or more stands in the strip before the first letter; less often may be chance, and an empty field is what
+  everyone who looks on sees. Not in a search, a name or a field that asks not to learn, and forgotten with the rest. What
+  it does for slips is small: with thumbs that scatter 12 logical pixels 148 of 1,920 first words came out wrong where there
+  were 177, with 9 pixels 49 for 59, and no run had more wrong words than before (`FirstWordsTest`).
 
 ### W11 · Log viewer and database client
 
