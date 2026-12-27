@@ -2372,17 +2372,6 @@ final class dev.kpui/Point3D { // dev.kpui/Point3D|null[0]
     }
 }
 
-final class dev.kpui/PointLight { // dev.kpui/PointLight|null[0]
-    constructor <init>(dev.kpui/Point3D, dev.kpui/Color = ..., kotlin/Float = ...) // dev.kpui/PointLight.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;kotlin.Float){}[0]
-
-    final val color // dev.kpui/PointLight.color|{}color[0]
-        final fun <get-color>(): dev.kpui/Color // dev.kpui/PointLight.color.<get-color>|<get-color>(){}[0]
-    final val position // dev.kpui/PointLight.position|{}position[0]
-        final fun <get-position>(): dev.kpui/Point3D // dev.kpui/PointLight.position.<get-position>|<get-position>(){}[0]
-    final val range // dev.kpui/PointLight.range|{}range[0]
-        final fun <get-range>(): kotlin/Float // dev.kpui/PointLight.range.<get-range>|<get-range>(){}[0]
-}
-
 final class dev.kpui/Popover : dev.kpui/Element { // dev.kpui/Popover|null[0]
     final val box // dev.kpui/Popover.box|{}box[0]
         final fun <get-box>(): dev.kpui/Div // dev.kpui/Popover.box.<get-box>|<get-box>(){}[0]
@@ -2900,6 +2889,17 @@ final class dev.kpui/Size { // dev.kpui/Size|null[0]
         final val Zero // dev.kpui/Size.Companion.Zero|{}Zero[0]
             final fun <get-Zero>(): dev.kpui/Size // dev.kpui/Size.Companion.Zero.<get-Zero>|<get-Zero>(){}[0]
     }
+}
+
+final class dev.kpui/SpotLight : dev.kpui/PointLight { // dev.kpui/SpotLight|null[0]
+    constructor <init>(dev.kpui/Point3D, dev.kpui/Point3D, dev.kpui/Color = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ...) // dev.kpui/SpotLight.<init>|<init>(dev.kpui.Point3D;dev.kpui.Point3D;dev.kpui.Color;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+
+    final val angle // dev.kpui/SpotLight.angle|{}angle[0]
+        final fun <get-angle>(): kotlin/Float // dev.kpui/SpotLight.angle.<get-angle>|<get-angle>(){}[0]
+    final val softness // dev.kpui/SpotLight.softness|{}softness[0]
+        final fun <get-softness>(): kotlin/Float // dev.kpui/SpotLight.softness.<get-softness>|<get-softness>(){}[0]
+    final val target // dev.kpui/SpotLight.target|{}target[0]
+        final fun <get-target>(): dev.kpui/Point3D // dev.kpui/SpotLight.target.<get-target>|<get-target>(){}[0]
 }
 
 final class dev.kpui/Spring { // dev.kpui/Spring|null[0]
@@ -4070,6 +4070,17 @@ open class dev.kpui/Entity { // dev.kpui/Entity|null[0]
     final fun saved(kotlin/String, kotlin/String, dev.kpui/SettingsStore = ...): dev.kpui/SavedProperty<kotlin/String> // dev.kpui/Entity.saved|saved(kotlin.String;kotlin.String;dev.kpui.SettingsStore){}[0]
     final fun subscribe(kotlin.reflect/KClass<*>, kotlin/Function1<kotlin/Any, kotlin/Unit>): dev.kpui/Subscription // dev.kpui/Entity.subscribe|subscribe(kotlin.reflect.KClass<*>;kotlin.Function1<kotlin.Any,kotlin.Unit>){}[0]
     open fun release() // dev.kpui/Entity.release|release(){}[0]
+}
+
+open class dev.kpui/PointLight { // dev.kpui/PointLight|null[0]
+    constructor <init>(dev.kpui/Point3D, dev.kpui/Color = ..., kotlin/Float = ...) // dev.kpui/PointLight.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;kotlin.Float){}[0]
+
+    final val color // dev.kpui/PointLight.color|{}color[0]
+        final fun <get-color>(): dev.kpui/Color // dev.kpui/PointLight.color.<get-color>|<get-color>(){}[0]
+    final val position // dev.kpui/PointLight.position|{}position[0]
+        final fun <get-position>(): dev.kpui/Point3D // dev.kpui/PointLight.position.<get-position>|<get-position>(){}[0]
+    final val range // dev.kpui/PointLight.range|{}range[0]
+        final fun <get-range>(): kotlin/Float // dev.kpui/PointLight.range.<get-range>|<get-range>(){}[0]
 }
 
 sealed class dev.kpui/NotificationStyle { // dev.kpui/NotificationStyle|null[0]

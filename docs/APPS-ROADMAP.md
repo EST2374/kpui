@@ -380,10 +380,18 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     a pose, so an animated camera flies; `ModelPose.lighting` puts the file's suns and lamps
     (`KHR_lights_punctual`) in place of a scene's own. A file counts light in lux and candela
     without an upper end; here all of it together is white light at the middle of the model,
-    each source with its share. A spot shines to all sides, and Blender writes no area lights.
+    each source with its share. Blender writes no area lights.
     *Acceptance:* the rules in `Model3DTest`; the viewer's `camp.glb`, a fire and a swinging
     lantern under a moon, made in Blender, looked at through both of its cameras. *Done.*
-  - *Not yet.* More than four bones per vertex, and spots with a cone, are items of their own.
+  - *Spots with a cone* (added 2026-12-27). A headlight or a stage's lamp lit everything around
+    it. `SpotLight` is a `PointLight` with a target, the angle of its cone and how soft its rim
+    is, for scenes written by hand too, on vertices and in the shader of every renderer; a file's
+    spots become ones, with their angles. White is then the brightest of the places they light,
+    or three lamps over a stage would each give a third of what one does.
+    *Acceptance:* the rules in `Scene3DTest` and `Model3DTest`, every renderer against the CPU
+    reference; the viewer's `stage.glb`, three spots that sweep over a dancing robot, made in
+    Blender and looked at. *Done.*
+  - *Not yet.* More than four bones per vertex are an item of their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
     platforms' decoders give one frame, or frames only on some of them) and `img(animation)`

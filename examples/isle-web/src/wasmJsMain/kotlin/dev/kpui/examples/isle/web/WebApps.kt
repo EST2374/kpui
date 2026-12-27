@@ -226,7 +226,7 @@ internal val webApps: List<WebApp> = listOf(
 )
 
 /** What the animation viewer shows without a file, by its path in the page's folder. */
-internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }
+internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "stage.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }
 
 private fun entry(id: String, name: String, about: String, icon: AppIcon, vararg keywords: String, tool: Boolean = false) =
     ToolboxApp(id, name, about, if (tool) ToolboxGroup.Tools else ToolboxGroup.Apps, icon, keywords.toList())

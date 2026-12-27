@@ -1143,6 +1143,55 @@ class Model3DTest {
         assertNear(0.5f, light.points[1].range, "no further than the file says")
     }
 
+    /** A spot shines along its own -z, in a cone as wide as the file says and as soft at its rim. */
+    @Test
+    fun theFilesSpotsShineInTheirCones() {
+        val model = staged(
+            // The first looks straight down, turned by -90 degrees around x.
+            lightNode(0, ""","translation":[0,4,0],"rotation":[-0.70710677,0,0,0.70710677]""") + "," +
+                lightNode(1, ""","translation":[0,0,3]""") + "," + lightNode(2, ""","translation":[3,0,0]"""),
+            lights = """{"type":"spot","intensity":100,"spot":{"outerConeAngle":0.5235988,"innerConeAngle":0.3926991}},""" +
+                """{"type":"spot","intensity":50},{"type":"spot","intensity":1,"spot":{"outerConeAngle":0}}""",
+        )
+        val placed = Transform3D().translate(1f, 0f, 0f).scale(2f)
+        val points = model.pose().lighting(placed = placed).points
+        val down = points[0] as SpotLight
+        assertPoint(1f, 8f, 0f, down.position)
+        assertPoint(1f, 7f, 0f, Point3D(down.target.x, down.position.y + (down.target.y - down.position.y) / 2f, down.target.z))
+        assertNear(60f, down.angle, "the whole cone, not half of it")
+        assertNear(0.25f, down.softness)
+        // What the file leaves out is glTF's: 45 degrees to each side, fading from the middle on.
+        val ahead = points[1] as SpotLight
+        assertNear(90f, ahead.angle)
+        assertNear(1f, ahead.softness)
+        assertPoint(0f, 0f, -1f, Point3D(0f, 0f, (ahead.target.z - ahead.position.z) / 2f))
+        assertFalse(points[2] is SpotLight, "one without a cone is a lamp")
+        assertFailsWith<ModelFormatException> {
+            staged(lightNode(0), lights = """{"type":"spot","spot":{"outerConeAngle":"wide"}}""", shown = "0,1")
+        }
+    }
+
+    /** Spots that light a place each are each as bright there as a lamp that has the model to itself. */
+    @Test
+    fun spotsDoNotShareTheLightOfPlacesTheyDoNotReach() {
+        val narrow = ""","spot":{"outerConeAngle":0.1,"innerConeAngle":0.08}}"""
+        val down = ""","rotation":[-0.70710677,0,0,0.70710677]"""
+        fun ranges(vararg nodes: String): List<Float> {
+            val lights = nodes.joinToString(",") { """{"type":"spot","intensity":100$narrow""" }
+            val shown = nodes.indices.joinToString(",")
+            return staged(nodes.mapIndexed { i, more -> lightNode(i, more) }.joinToString(","), lights = lights, shown = "$shown,${nodes.size}").pose().lighting().points.map { it.range }
+        }
+        val alone = ranges(""","translation":[0,4,0]$down""").single()
+        val apart = ranges(""","translation":[0,4,0]$down""", ""","translation":[0.9,4,0]$down""")
+        assertNear(alone, apart[0])
+        assertNear(alone, apart[1])
+        val same = ranges(""","translation":[0,4,0]$down""", ""","translation":[0,4,0]$down""")
+        assertNear(alone / 2f, same[0], "two on one place are half of its light each")
+        val missing = ranges(""","translation":[0,4,0]$down""", ""","translation":[50,4,0]$down""")
+        assertNear(alone, missing[0], "one that shines past the model takes nothing from the others")
+        assertTrue(ranges(""","translation":[50,4,0]$down""").single() > 0f, "one that shines past it alone still shines")
+    }
+
     @Test
     fun aFileWithoutLightsLeavesTheLightAlone() {
         val dark = staged(

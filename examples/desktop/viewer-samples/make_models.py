@@ -5,7 +5,8 @@ planet.glb is a small world with a rocket and a moon around it: plain objects th
 empties. jelly.glb hops: shape keys that squash and stretch it. walker.glb, which a skeleton
 bends, is the gallery's figure (examples/gallery/models/walker.py --keep). Together they are the
 three ways a model moves in kpui. camp.glb brings its own light and cameras: the moon, a fire, a
-lantern that swings, one camera that stands and one that flies round. After a change here, run
+lantern that swings, one camera that stands and one that flies round. stage.glb has three spots
+whose cones sweep over the stage a small robot dances on. After a change here, run
 
     blender --background --python examples/desktop/viewer-samples/make_models.py
 
@@ -303,6 +304,7 @@ def jelly():
 
 MEADOW, TENT, TENT_IN, EMBER, LOG = ("Meadow", 0x6FA35E), ("Tent", 0xE08A4B), ("Tent inside", 0x8A4B2A), ("Ember", 0xFFB347), ("Log", 0x8A5F40)
 IRON, FIR, STONE = ("Iron", 0x4A4F57), ("Fir", 0x3F7D5A), ("Stone", 0xA9ADB3)
+BOARDS, TIN = ("Boards", 0xC9C4CF), ("Tin", 0xE8E8EE)
 
 
 def lamp(kind, name, color, energy, parent=None):
@@ -448,6 +450,94 @@ def camp():
     export("camp", staged=True)
 
 
+def stage():
+    start()
+
+    # Cut fine, for light falls on corners: a cone's rim is as round as they allow.
+    floor = Shape("Stage")
+    rings, around = 24, 72
+    rows = [[floor.bm.verts.new((0, 0, 0))]]
+    for ring in range(1, rings + 1):
+        turned = [2 * math.pi * (k + 0.5 * (ring % 2)) / around for k in range(around)]
+        rows.append([floor.bm.verts.new((2.4 * ring / rings * math.cos(a), 2.4 * ring / rings * math.sin(a), 0)) for a in turned])
+    for k in range(around):
+        n = (k + 1) % around
+        floor.bm.faces.new((rows[0][0], rows[1][k], rows[1][n]))
+        for ring in range(1, rings):
+            a, b = rows[ring], rows[ring + 1]
+            if ring % 2:
+                floor.bm.faces.new((a[k], b[k], b[n]))
+                floor.bm.faces.new((a[k], b[n], a[n]))
+            else:
+                floor.bm.faces.new((a[k], b[k], a[n]))
+                floor.bm.faces.new((b[k], b[n], a[n]))
+    floor._paint(floor.bm.verts, *BOARDS, True)
+    floor.object()
+    edge = Shape("Edge")
+    upper, lower = ([edge.bm.verts.new((2.4 * math.cos(2 * math.pi * k / around), 2.4 * math.sin(2 * math.pi * k / around), z)) for k in range(around)] for z in (0, -0.25))
+    for k in range(around):
+        n = (k + 1) % around
+        edge.bm.faces.new((lower[k], lower[n], upper[n], upper[k]))
+    edge._paint(edge.bm.verts, *IRON, True)
+    edge.object()
+
+    frame = Shape("Frame")
+    for side in (1, -1):
+        frame.cone(Matrix.Translation((2.0 * side, -0.7, 0)), 0.05, 0.05, 2.9, IRON, segments=8)
+    frame.box(Matrix.Translation((0, -0.7, 2.86)), (4.2, 0.1, 0.1), IRON)
+    frame.object()
+
+    # Each lamp hangs from the frame and sweeps over the stage, and its cone with it.
+    for name, x, aim, color, swing in (
+        ("Rose", -1.45, (-0.75, -0.55), 0xFF4F8B, 14), ("Warm", 0.0, (0.0, -0.1), 0xFFE2B0, 5), ("Blue", 1.45, (0.75, -0.55), 0x4F8BFF, -14),
+    ):
+        hung = empty(name)
+        hung.location = (x, -0.7, 2.74)
+        hung.rotation_mode = "QUATERNION"
+        down = Vector((aim[0] - x, aim[1] + 0.7, -2.74)).to_track_quat("-Z", "Y")
+        can = Shape(name + " can")
+        can.cone(Matrix.Translation((0, 0, -0.2)), 0.13, 0.08, 0.26, IRON, segments=12)
+        can.cone(Matrix.Translation((0, 0, -0.205)), 0.115, 0.115, 0.01, (name + " glass", color), segments=12)
+        glow = material(name + " glass", color).node_tree.nodes["Principled BSDF"]
+        glow.inputs["Emission Color"].default_value = linear(color)
+        glow.inputs["Emission Strength"].default_value = 1.0
+        can.object(hung)
+        beam = lamp("SPOT", name + " light", color, 420, hung)
+        beam.location = (0, 0, -0.22)
+        beam.data.spot_size = math.radians(30)
+        beam.data.spot_blend = 0.25
+        for step in range(17):
+            sway = Matrix.Rotation(math.radians(swing) * math.sin(2 * math.pi * step / 16), 3, "Y").to_quaternion()
+            hung.rotation_quaternion = sway @ down
+            hung.keyframe_insert("rotation_quaternion", frame=1 + 6 * step)
+        even(hung.animation_data.action)
+        hung.rotation_quaternion = down
+        keep_as(hung, "Show")
+
+    dancer = empty("Dancer")
+    robot = Shape("Robot")
+    for side in (1, -1):
+        robot.cone(Matrix.Translation((0.13 * side, 0, 0)), 0.09, 0.05, 0.3, IRON, segments=10)
+        robot.ball(Matrix.Translation((0.31 * side, -0.02, 0.5)), 0.08, IRON)
+        robot.cone(Matrix.Translation((0.07 * side, 0, 1.02)) @ Matrix.Rotation(0.4 * side, 4, "Y"), 0.012, 0.012, 0.16, IRON, segments=6)
+        robot.ball(Matrix.Translation((0.1 * side, -0.2, 0.92)), 0.045, IRON, smooth=True)
+    robot.cone(Matrix.Translation((0, 0, 0.27)), 0.24, 0.2, 0.42, TIN, segments=20)
+    robot.ball(Matrix.Translation((0, 0, 0.88)), 0.22, TIN, subdivisions=3, smooth=True)
+    robot.object(dancer)
+    for step in range(33):
+        beat = 2 * math.pi * step / 8
+        dancer.location = (0.18 * math.sin(beat / 2), 0, 0.09 * abs(math.sin(beat / 2)))
+        dancer.rotation_euler = (0, 0.12 * math.sin(beat / 2), 0.35 * math.sin(beat / 4))
+        dancer.keyframe_insert("location", frame=1 + 3 * step)
+        dancer.keyframe_insert("rotation_euler", frame=1 + 3 * step)
+    keep_as(dancer, "Show")
+
+    lamp("SUN", "Hall", 0x8F9BC8, 0.25).rotation_euler = (math.radians(35), math.radians(20), 0)
+    camera("From the seats", (0.0, -6.6, 2.1), (0, 0, 1.3), 38)
+    export("stage", staged=True)
+
+
 planet()
 jelly()
 camp()
+stage()

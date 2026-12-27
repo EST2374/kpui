@@ -1552,6 +1552,16 @@ out, and white is where they are together. Shown brightness goes with about the 
 light, so a lamp's falls with the distance and not its square, which is close to how a
 `PointLight` fades when its range is six times the distance at which the lamp alone is white.
 Of several suns the strongest is the scene's; the others are lamps a thousand sizes away.
+With spots the middle says little, for their cones may all miss it and light a place each. White
+is then the brightest of the middle and of where each spot's line leaves the model's box, which
+for a lamp over a stage is the floor.
+
+A `SpotLight` is a lamp whose light is multiplied by its share of the cone: with the cosine `c`
+between its direction and the ray, `clamp(c * s + t + 1, 0, 1)`, where `s` and `t` make that 1 where
+the soft rim begins and 0 where it ends. Both are 0 for a lamp that shines all around, so no
+renderer asks which it is. glTF squares that share, in linear light; what is multiplied here is
+shown brightness, about the root of it, so it is not squared. A mesh wholly outside the cone does
+not count the lamp among those that reach it.
 
 A material's picture (its base colour texture) is used twice. While the file is read it is
 looked up once per vertex, where the vertex's coordinates point (after the sampler's wrapping
