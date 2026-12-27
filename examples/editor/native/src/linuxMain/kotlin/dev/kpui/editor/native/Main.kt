@@ -110,6 +110,8 @@ private class PosixStore(private val folder: String) : EditorStore {
             // Not remembered this time; the editor works without.
         }
     }
+
+    override fun pathOf(name: String): String = "$folder/$name"
 }
 
 // The path with links and dots resolved, as the JVM's File.absoluteFile.normalize() gives it;
