@@ -1070,8 +1070,8 @@ critically damped spring, solved exactly for the time since the last frame (`Spr
 the way does not depend on the frame rate. Such a spring still passes its target when the
 finger was faster than its pace times the distance left; it then takes the pace at which it
 comes in without. `Window.animate` counts from the frame before the one in which the finger let
-go (`movingSince`), or the value would stand still for a frame. Sheets, drawers and pagers step
-a `SpringGlide` of their own. A finger that stays
+go (`movingSince`), or the value would stand still for a frame. Sheets, drawers, pagers and
+standing sheets step a `SpringGlide` of their own. A finger that stays
 on an element with `onLongPress` fires it when the window draws after the long press time
 (the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
 makes no click, and the window plays `Haptic.LongPress` through the host
@@ -1092,7 +1092,9 @@ scroll, no click) and a `DragEvent` for its start, every step and its end, a can
 included. The other elements that had the press hear `onPressCancel`, as when a list scrolls, so
 a pager around it does not take the release for a flick, and a finger's drag leaves focus where
 it is. `canScroll` walks the same elements, so an element that drags wins over the lists
-around it and a list over the draggable panel it is in. An `onMouseDown` further in that
+around it and a list over the draggable panel it is in. One panel turns that round: a
+`standingSheet` that can still rise takes a finger moving up before the list in it scrolls
+(`Div.dragsBeforeScroll`, asked only when a list would otherwise scroll). An `onMouseDown` further in that
 consumed the press keeps it from the elements around, as a slider in a draggable page does with
 the mouse. For a finger the slider is an element with a horizontal `onDrag` instead: it leaves the
 press alone until it knows whether the finger scrolls the page.
