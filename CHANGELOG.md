@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a `switch` that a style rule or its own style makes larger slides its thumb to
+  the end of the track. It always moved by 16 px, so in kpui Chat, whose switches are 48 px wide, the
+  thumb of one that is on stood 6 px from the right end instead of 2.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
