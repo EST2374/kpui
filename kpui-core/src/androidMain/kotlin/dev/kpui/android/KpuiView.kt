@@ -42,6 +42,7 @@ import dev.kpui.Edges
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
+import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
@@ -949,6 +950,21 @@ class KpuiView @JvmOverloads constructor(
             val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             manager.setPrimaryClip(ClipData.newPlainText("text", value ?: ""))
         }
+
+    // From the clip's description alone: reading the clip itself has Android tell the user that
+    // the app pasted something.
+    override val clipboardHasPicture: Boolean
+        get() {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            return manager.primaryClipDescription?.hasMimeType("image/*") == true
+        }
+
+    override fun clipboardPicture(): PickedFile? {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = manager.primaryClip ?: return null
+        val uri = (0 until clip.itemCount).firstNotNullOfOrNull { clip.getItemAt(it).uri } ?: return null
+        return pickedFile(context.contentResolver, uri)
+    }
 
     // -----------------------------------------------------------------------------------------
     // Touch

@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
+  the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
+  keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On
+  the desktop a copied picture file counts too. `Window.clipboardHasPicture` and
+  `clipboardPicture()` are for a paste button of the app's own. A host of your own can override
+  `WindowHost.clipboardHasPicture` and `clipboardPicture()`; without them it pastes text, as before.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

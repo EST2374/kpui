@@ -1928,6 +1928,13 @@ public final class dev/kpui/PickedFile {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/PictureEvent : dev/kpui/InputEvent {
+	public final fun getPicture ()Ldev/kpui/PickedFile;
+	public final fun getSelectionEnd ()I
+	public final fun getSelectionStart ()I
+	public final fun getText ()Ljava/lang/String;
+}
+
 public final class dev/kpui/PictureRepeat : java/lang/Enum {
 	public static final field Clamp Ldev/kpui/PictureRepeat;
 	public static final field Mirror Ldev/kpui/PictureRepeat;
@@ -3200,6 +3207,7 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public synthetic fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public final fun onPastePicture (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
 	public final fun password ()Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
@@ -3551,6 +3559,7 @@ public final class dev/kpui/Window {
 	public final fun cancelComposition ()Z
 	public final fun cancelPress ()V
 	public final fun claimPress ()V
+	public final fun clipboardPicture ()Ldev/kpui/PickedFile;
 	public final fun close ()V
 	public final fun closeRequested ()Z
 	public final fun commitComposition (Ljava/lang/String;)Z
@@ -3576,7 +3585,9 @@ public final class dev/kpui/Window {
 	public final fun forgetState (Ljava/lang/String;)V
 	public final fun get (Ldev/kpui/Inherited;)Ljava/lang/Object;
 	public final fun getAcceptsMultiLineText ()Z
+	public final fun getAcceptsPictures ()Z
 	public final fun getAcceptsTextInput ()Z
+	public final fun getClipboardHasPicture ()Z
 	public final fun getClipboardText ()Ljava/lang/String;
 	public final fun getComposition ()Ljava/lang/String;
 	public final fun getContentColor-pBnECoE ()Ldev/kpui/Color;
@@ -3632,6 +3643,7 @@ public final class dev/kpui/Window {
 	public final fun mouseUp (FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;I)V
 	public static synthetic fun mouseUp$default (Ldev/kpui/Window;FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IILjava/lang/Object;)V
 	public final fun nowNanos ()J
+	public final fun pastePicture (Ldev/kpui/PickedFile;)Z
 	public final fun performAccessibilityAction (ILdev/kpui/AccessibilityAction;)Z
 	public final fun performHaptic (Ldev/kpui/Haptic;)V
 	public final fun platformViewAt (FF)Ljava/lang/Object;
@@ -3682,7 +3694,9 @@ public final class dev/kpui/Window {
 
 public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public fun clipboardPicture ()Ldev/kpui/PickedFile;
 	public fun closeWindow ()V
+	public fun getClipboardHasPicture ()Z
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public fun getHasDepthBuffer ()Z
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
@@ -3702,7 +3716,9 @@ public abstract interface class dev/kpui/WindowHost {
 
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public static fun clipboardPicture (Ldev/kpui/WindowHost;)Ldev/kpui/PickedFile;
 	public static fun closeWindow (Ldev/kpui/WindowHost;)V
+	public static fun getClipboardHasPicture (Ldev/kpui/WindowHost;)Z
 	public static fun getHasDepthBuffer (Ldev/kpui/WindowHost;)Z
 	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
@@ -3934,10 +3950,12 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public static synthetic fun addPlatformView$default (Ldev/kpui/android/KpuiView;Ljava/lang/Object;Landroid/view/View;ZILjava/lang/Object;)V
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public fun clipboardPicture ()Ldev/kpui/PickedFile;
 	public fun closeWindow ()V
 	public final fun computeInsets (Landroid/inputmethodservice/InputMethodService$Insets;)V
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;
+	public fun getClipboardHasPicture ()Z
 	public fun getClipboardText ()Ljava/lang/String;
 	public fun getHasDepthBuffer ()Z
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
