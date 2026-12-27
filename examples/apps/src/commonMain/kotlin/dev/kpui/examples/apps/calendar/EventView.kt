@@ -97,7 +97,7 @@ internal fun Div.eventPage(view: CalendarView) {
             group {
                 val ring = model.openedRing
                 leadChooser(view, "ring", "Alarm", CalendarWords.choices(ring, event.allDay), ring, event.allDay) { model.ringOpened(it) }
-                text(if (event.repeats) "The clock app rings each time, until you stop it." else "The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
+                text(if (event.repeats) "It rings each time like an alarm, until you stop it." else "It rings like an alarm until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
             }
         }
     }
@@ -176,7 +176,7 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
             notificationRows(view, editor)
             if (model.platform.canRing) {
                 leadChooser(view, "ring", "Alarm", editor.ringLeads, editor.ring, draft.allDay) { editor.ring = it }
-                if (editor.ring != null) text("The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
+                if (editor.ring != null) text("It rings like an alarm until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
             }
         }
 

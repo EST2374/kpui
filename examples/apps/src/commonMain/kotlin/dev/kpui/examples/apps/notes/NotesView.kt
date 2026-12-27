@@ -12,6 +12,8 @@ import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
@@ -139,6 +141,8 @@ class NotesView(
             }) { model.query = it }
         }
         sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
+        whatsNew { mx(16.px); mb(8.px) }
+        moving { mx(16.px); mb(8.px) }
         val columns = if (windowSize().width >= 640f && !sideBySide()) 2 else 1
         val pinned = model.pinnedNotes
         val others = model.otherNotes

@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.withAppNavigation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -161,6 +163,8 @@ class CalendarView(
     private fun Div.pages() {
         header()
         sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
+        whatsNew { mx(16.px); mb(8.px) }
+        moving { mx(16.px); mb(8.px) }
         // The app's own calendars need no permission; without it only the phone's are missing.
         if (model.reads && !model.access.allowed) page() else accessGate(
             model.access, "Your calendar",

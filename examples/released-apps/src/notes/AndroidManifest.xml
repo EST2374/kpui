@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notes (APPS-ROADMAP.md, W3). They stay on the phone unless the user signs in to a server of their own. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The notes in step with the user's own kpui server, once they sign in to one. Nothing is asked
+         of any server before that. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 keeps an app from the devices in the user's own network without this one, a
+         server there for one: asked for when signing in to it (HomeNetwork). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <application
+        android:label="@string/notes_name"
+        android:icon="@mipmap/ic_notes">
+
+        <activity
+            android:name="dev.kpui.examples.android.NotesActivity"
+            android:icon="@mipmap/ic_notes"
+            android:label="@string/notes_name"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- "Shape and colour" for an app that is released alone, from Android's page about it. -->
+        <activity
+            android:name="dev.kpui.examples.android.LookActivity"
+            android:label="@string/look_name"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

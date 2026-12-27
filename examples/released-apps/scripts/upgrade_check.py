@@ -39,7 +39,8 @@ import phone_check  # noqa: E402  (its folder has to be on the path first)
 
 DOWNLOADS = "https://github.com/EST2374/kpui/releases/download"
 ACTIVITIES = {"launcher": "LauncherActivity", "calculator": "CalculatorActivity",
-              "clock": "ClockActivity", "photos": "GalleryActivity"}
+              "clock": "ClockActivity", "photos": "GalleryActivity", "calendar": "CalendarActivity",
+              "maps": "MapsActivity", "notes": "NotesActivity"}
 
 # An emulator without KVM needs most of it, a fast one goes on as soon as the screen is there.
 PATIENCE = 90
@@ -218,7 +219,73 @@ class Photos:
         app.report.check("the photos are there without asking for access again", found is not None)
 
 
-CHECKS = {"calculator": Calculator, "clock": Clock, "launcher": Launcher, "photos": Photos}
+class Calendar:
+    def fill(self, app):
+        for permission in ("READ_CALENDAR", "WRITE_CALENDAR"):
+            app.shell(f"pm grant {app.package} android.permission.{permission}")
+        app.stop()
+        app.start()
+        app.tap("Week")
+
+    def untouched(self, app):
+        pass
+
+    def check(self, app):
+        # The events are Android's; the page the calendar was left on is its own.
+        # The week's number is headed "Week" too, so look for the tab: the one that can be selected.
+        week = phone_check.wait_for(lambda: any(n["text"] == "Week" and n["selected"] for n in app.phone.nodes()),
+                                    timeout=PATIENCE, step=1)
+        app.report.check("it opens on the week, without asking for access again", bool(week) and app.find("Allow") is None)
+
+
+class Maps:
+    SWITCH = "Suggest places while typing"
+
+    def suggests(self, app):
+        """Whether the switch in the settings is on; its label is beside it as a text of its own."""
+        app.tap("Map settings")
+        app.wait(self.SWITCH)
+        return next(((n["checked"], n) for n in app.phone.nodes()
+                     if n["text"] == self.SWITCH and n["class"].endswith("Switch")), (None, None))
+
+    def fill(self, app):
+        on, switch = self.suggests(app)
+        app.report.check("places are suggested until it is turned off", on is True)
+        app.phone.tap_node(switch)
+        time.sleep(1)
+        app.tap("Back")
+
+    def untouched(self, app):
+        pass
+
+    def check(self, app):
+        on, _ = self.suggests(app)
+        app.report.check("no places are suggested, as set before", on is False)
+        app.tap("Back")
+
+
+class Notes:
+    TEXT = "Buymilk"
+
+    def fill(self, app):
+        app.tap("New note")
+        app.shell(f"input text {self.TEXT}")
+        time.sleep(1)
+        app.tap("Back")
+        app.report.check("the note is in the list", self.listed(app))
+
+    def listed(self, app):
+        return phone_check.wait_for(lambda: any(self.TEXT in n["text"] for n in app.phone.nodes()), timeout=PATIENCE, step=1)
+
+    def untouched(self, app):
+        pass
+
+    def check(self, app):
+        app.report.check("the note is still there", self.listed(app))
+
+
+CHECKS = {"calculator": Calculator, "calendar": Calendar, "clock": Clock, "launcher": Launcher, "maps": Maps,
+          "notes": Notes, "photos": Photos}
 
 
 # --- The two APKs -----------------------------------------------------------------------------

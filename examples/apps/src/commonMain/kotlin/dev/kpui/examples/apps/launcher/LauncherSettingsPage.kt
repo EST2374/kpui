@@ -479,7 +479,7 @@ internal class LauncherSettingsView(
         if (Moving.exports) {
             val said = Moving.problem
                 ?: if (Moving.exported) "Saved. Each new app asks for the file on its first screen, the new launcher here."
-                else "Saves this test build's settings to a file for them"
+                else "Saves this test build's settings and notes to a file for them"
             linkRow("move-export", "Move to the new apps", said) { event -> Moving.export(event.window) }
         }
     }

@@ -326,3 +326,19 @@ class AppChoices internal constructor(
         catalog.chose(this.chosen)
     }
 }
+
+/**
+ * What another of kpui's launchers has to say to an app: the phone may hold more than one, each in
+ * a package with a page "Your apps" of its own. [others] are the answers of those beside the app's
+ * own package [self], whose launcher keeps [own], and [home] is the package of the home screen.
+ *
+ * The home screen in use counts, also when nothing was chosen on it. With another maker's home
+ * screen the app's own launcher comes first, then whichever knows a choice. Returns that one's
+ * choices, or `null` where the app's own count.
+ */
+fun choicesThatCount(own: Map<String, String>, self: String, others: Map<String, Map<String, String>>, home: String?): Map<String, String>? = when {
+    home == self -> null
+    home != null && home in others -> others[home]
+    own.isNotEmpty() -> null
+    else -> others.values.firstOrNull { it.isNotEmpty() }
+}

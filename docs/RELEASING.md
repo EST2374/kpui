@@ -54,8 +54,8 @@ users will get them.
 
 # Releasing the apps
 
-The launcher, calculator, clock and photos (`examples/released-apps`) are released one by one,
-each with a version of its own, by a tag such as `launcher-v1.2.0`
+The launcher, calculator, clock, photos, calendar, maps and notes (`examples/released-apps`) are
+released one by one, each with a version of its own, by a tag such as `launcher-v1.2.0`
 ([UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) says why). The tag starts
 [the workflow](../.github/workflows/apps-release.yml), which builds, signs and makes the GitHub
 Release.
@@ -67,7 +67,7 @@ The release key was made on the maintainer's machine (`~/kpui-release.p12`, alia
 
 1. In the repository's settings, Environments, make `apps-release`. Set the maintainer as
    required reviewer, so that no tag is signed without a click, and allow only the tags
-   `launcher-v*`, `calculator-v*`, `clock-v*` and `photos-v*`.
+   `launcher-v*`, `calculator-v*`, `clock-v*`, `photos-v*`, `calendar-v*`, `maps-v*` and `notes-v*`.
 2. In that environment, not in the repository's own secrets, add:
    - `ANDROID_RELEASE_KEYSTORE`: the output of `base64 -w0 ~/kpui-release.p12`;
    - `ANDROID_RELEASE_KEYSTORE_PASSWORD`: its password.

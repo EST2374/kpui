@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The maps (APPS-ROADMAP.md, W8). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The map's tiles, the search and the routes come from servers the user can change. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Where the phone is, to the metre or roughly, as the user allows; asked for only when they
+         tap the button for it. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- A journey goes on with another app on screen, says so in a notification, which Android 16
+         may show beside the clock, and is felt when it is time to get off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:label="@string/maps_name"
+        android:icon="@mipmap/ic_maps">
+
+        <!-- It takes geo: links, an event's place in the calendar for one. -->
+        <activity
+            android:name="dev.kpui.examples.android.MapsActivity"
+            android:icon="@mipmap/ic_maps"
+            android:label="@string/maps_name"
+            android:launchMode="singleTask"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
+            </intent-filter>
+        </activity>
+
+        <!-- Keeps the app going while the user is on the way. -->
+        <service
+            android:name="dev.kpui.examples.android.JourneyKeeper"
+            android:foregroundServiceType="location"
+            android:exported="false" />
+
+        <!-- "Shape and colour" for an app that is released alone, from Android's page about it. -->
+        <activity
+            android:name="dev.kpui.examples.android.LookActivity"
+            android:label="@string/look_name"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -6,12 +6,13 @@ import dev.kpui.examples.apps.launcher.movedLayout
 /**
  * The way from the kpui test build, one APK with every app inside, to the apps of their own
  * (UPDATES-ROADMAP.md, R4). They have other ids, so they start empty and cannot read what the
- * test build saved. It writes the settings of all of them into one file ([export]), and each
- * released app takes its part out of that file on request ([take]).
+ * test build saved. It writes the settings of all of them, the notes and the calendars from the web
+ * into one file ([export]), and each released app takes its part out of that file on request ([take]).
  *
  * The host calls [start] once. An app shows the offer with [moving] at the top of its first
  * screen, the launcher in its settings; it is there only while the test build is installed, so
- * nobody else ever sees it. Photos, contacts and messages are Android's and need no moving.
+ * nobody else ever sees it. Photos, contacts, messages and the
+ * phone's calendars are Android's and need no moving; what is on a kpui server comes back with the account.
  */
 object Moving : Entity() {
     /** What the platform does for the move. */
@@ -21,6 +22,9 @@ object Moving : Entity() {
 
         /** Puts [values] in place of what the store [name] holds; they are on the disk when it returns. */
         fun replace(name: String, values: Map<String, Any>)
+
+        /** What the app of the store [name] keeps in files beside it, or `null` for one that has none. */
+        fun files(name: String): MovedFiles? = null
 
         /** Whether the app or the screen with the id [id] (`package` or `package/activity`) is installed. */
         fun installed(id: String): Boolean
@@ -36,12 +40,15 @@ object Moving : Entity() {
     const val TEST_BUILD = "dev.kpui.examples.gallery"
 
     /** The stores that move: what the apps that are released so far keep. */
-    val STORES = listOf("launcher", "calculator", "clock", "gallery")
+    val STORES = listOf("launcher", "calculator", "clock", "gallery", "calendar", "maps", "notes")
 
     // Where this app keeps how far it is with the move.
     private const val STATE = "moving"
     private const val DONE = "done"
     private const val NOTE = "note"
+
+    // Where in the export the files of an app are, beside its store.
+    private fun filesOf(store: String) = "$store-files"
 
     private var host: Host? = null
     private var store: String? = null
@@ -57,6 +64,9 @@ object Moving : Entity() {
     /** What is left to do by hand after a move, until it is closed. */
     var note: String? by state(null)
         private set
+
+    /** Whether what the app has now stays beside what [take] brings, as the notes do. */
+    val adds: Boolean get() = store == "notes"
 
     /** Why the last [take] or [export] did not work. */
     var problem: String? by state(null)
@@ -95,9 +105,10 @@ object Moving : Entity() {
         val host = host ?: return
         problem = null
         exported = false
-        val text = MoveFile.write(STORES.associateWith { host.read(it) }.filterValues { it.isNotEmpty() })
         launch {
             try {
+                val stores = STORES.associateWith { host.read(it) } + STORES.associate { filesOf(it) to host.files(it)?.read().orEmpty() }
+                val text = MoveFile.write(stores.filterValues { it.isNotEmpty() })
                 exported = host.save(window, "kpui-test-build.txt", text)
             } catch (e: Exception) {
                 problem = "The file could not be written. ${reasonOf(e)}"
@@ -116,20 +127,27 @@ object Moving : Entity() {
         launch {
             val file = window.pickFiles().firstOrNull() ?: return@launch
             val stores = try {
-                // What the picker offers can be anything, a film too; an export is a few kilobytes.
+                // What the picker offers can be anything, a film too; an export is small.
                 if ((file.size ?: 0) > MoveFile.MAX_BYTES) null else MoveFile.parse(file.read().decodeToString())
             } catch (e: Exception) {
                 problem = "${file.name} could not be read. ${reasonOf(e)}"
                 return@launch
             }
             val saved = stores?.get(store)
-            if (saved == null) {
+            val files = stores?.get(filesOf(store))
+            if (saved == null && files == null) {
                 problem = if (stores == null) "${file.name} is not an export of the test build."
                 else "The test build had nothing saved for this app."
                 return@launch
             }
-            val (values, left) = adopted(store, saved, host::installed)
+            try {
+                if (files != null) host.files(store)?.add(files)
+            } catch (e: Exception) {
+                problem = "Not everything could be saved here. ${reasonOf(e)}"
+                return@launch
+            }
             val before = host.read(store)
+            val (values, left) = adopted(store, saved ?: before, before, host::installed)
             val copy = "$store-before-move"
             if (before.isNotEmpty() && host.read(copy).isEmpty()) host.replace(copy, before)
             host.replace(store, values)
@@ -146,14 +164,23 @@ object Moving : Entity() {
         problem = null
     }
 
-    /** What the app of [store] saves of [values], and what its user has to know. */
-    private fun adopted(store: String, values: Map<String, Any>, installed: (String) -> Boolean): Pair<Map<String, Any>, String?> =
+    /** What the app of [store] saves of [values] where [before] was, and what its user has to know. */
+    private fun adopted(
+        store: String, values: Map<String, Any>, before: Map<String, Any>, installed: (String) -> Boolean,
+    ): Pair<Map<String, Any>, String?> =
         when (store) {
             "launcher" -> {
                 val moved = movedLayout(values["layout"] as? String, installed)
                 if (moved == null) values to null else values + ("layout" to moved.text) to moved.left
             }
             "clock" -> values to "Your alarms are here now. Turn them off in the test build, or each of them rings twice."
+            // Which are pinned, and the colours, a line for each: the notes that were here keep theirs.
+            "notes" -> before + values.mapValues { (key, value) ->
+                val here = before[key]
+                if (value is String && here is String) (value.lines() + here.lines()).distinct().joinToString("\n") else value
+            } to null
+            "calendar" -> values to "Is an event set to ring here? Turn that off in the test build, or it rings twice. " +
+                "If you use a kpui server, sign in to it here again."
             else -> values to null
         }
 }
@@ -166,8 +193,8 @@ object MoveFile {
     private const val HEADER = "kpui-move"
     private const val VERSION = 1
 
-    /** More than any export: the largest part is a launcher's layout, a few kilobytes. */
-    const val MAX_BYTES = 4_000_000L
+    /** More than any export: the largest parts are the notes and the calendars from the web. */
+    const val MAX_BYTES = 32_000_000L
 
     /** [stores] by name, each with its values, as the text [parse] reads. */
     fun write(stores: Map<String, Map<String, Any>>): String = buildString {
@@ -236,7 +263,7 @@ fun ParentElement.moving(look: Div.() -> Unit = {}) {
         notice("moved", "Taken over from the test build", note, look, onClose = { Moving.close() })
     } else if (Moving.offered) {
         val text = "It is still installed. Export there (kpui Launcher, Settings), then choose the file here. " +
-            "It replaces what you have set in this app."
+            if (Moving.adds) "Your notes here stay." else "It replaces what you have set in this app."
         notice("move", "Take over from the kpui test build?", text, look, onClose = { Moving.close() }) {
             Moving.problem?.let { problem -> text(problem) { size(14.px); weight(FontWeight.Medium) } }
             div {

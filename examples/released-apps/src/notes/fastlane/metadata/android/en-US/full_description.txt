@@ -1,0 +1,12 @@
+Notes and checklists, on your phone and nowhere else unless you say so.
+
+• Headings, lists, checklists, tables and pictures, in plain Markdown files
+• Pin what matters, give notes a colour, search all of them
+• Take in text shared from other apps
+• Show a note as slides
+• Export to a folder you choose: the files open in any editor
+• What you delete stays in the trash for 30 days
+
+If you run a kpui server of your own, or somebody you trust does, you can sign in to it and have the same notes on your phone and your computer. That is all the internet permission is for. Without an account the app asks no server for anything.
+
+No ads, no tracking.
