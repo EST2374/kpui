@@ -70,6 +70,17 @@ class TouchSelectionTest {
     }
 
     @Test
+    fun aFieldThatIsLeftStaysLeftAsItsHandleGoes() {
+        // The handle hangs in a popover, which gave the focus back to the field as it closed.
+        val (window, _) = window()
+        window.tap(x(8), 50f)
+        window.blur()
+        repeat(3) { window.after(16) }
+        assertNull(window.focused)
+        assertFalse(window.has("caretHandle"))
+    }
+
+    @Test
     fun aDragOverTheFieldSelectsNothing() {
         val (window, _) = window()
         window.touchDown(0, x(2), 50f, 0)

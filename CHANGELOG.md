@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: on a phone, closing the keyboard or pressing its Done leaves the text field, and a
+  tap elsewhere no longer opens the keyboard again.
+- `kpui-core`: a text field left with `Window.blur()` or a `FocusHandle` stays left when its handle
+  for a finger or its toolbar closes.
 - `kpui-core`: pictures shown together that take more than `Kpui.images.maxBytes` no longer drive
   each other out. A zoomed photo flickered between sharp and blurred for as long as it was zoomed.
 - `kpui-core` on Android: a permission whose question the user closed without an answer (back, or

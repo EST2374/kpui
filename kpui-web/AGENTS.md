@@ -35,6 +35,9 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   only a password's textarea carries it. After a change here, drive the built page through
   Chromium's input method with the DevTools protocol (`Input.imeSetComposition`,
   `Input.insertText`), and count the writes to the textarea: typing and composing make none.
+- The textarea may have the page's focus only while the user types: phones open the keyboard for
+  every tap while it has it. `BrowserWindow.leaveField` is the way out, `setTextInputActive(true)`
+  the way in; `SoftKeyboard` tells an open keyboard from the page's height, since no event does.
 - A character no registered face has comes from the browser's fonts (`BrowserFonts.kt`): font
   ids from `BrowserFonts.FIRST` on have no `WebFonts.Face`, so whatever takes a `FontId` in this
   module asks `fonts.isBrowser(font)` before `fonts.face(font)`. Tests that hold pictures

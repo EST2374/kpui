@@ -2866,7 +2866,14 @@ class Window(private val host: WindowHost, private val root: View) {
         revealFocused()
     }
 
-    fun blur() = setFocus(null, visible = false)
+    /** Takes the focus from the element that has it. */
+    fun blur() {
+        val left = focused ?: return
+        // A popover beside the element (a field's "Paste", a completion) goes with it as a rule,
+        // and must not give the focus back then.
+        for (open in openPopovers) if (!isInside(left, open.id)) open.restoreFocus = null
+        setFocus(null, visible = false)
+    }
 
     /**
      * Whether the element with [id] in the frame painted last is the one [handle] was given to:
