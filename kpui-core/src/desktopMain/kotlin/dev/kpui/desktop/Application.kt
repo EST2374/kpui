@@ -407,6 +407,53 @@ class DesktopWindow internal constructor(
             }
         }
 
+    // Files copied in a file manager come with their paths as text beside them, so the files say
+    // what was copied. A picture that comes with text of its own (cells of a table) is that text.
+    override val clipboardHasPicture: Boolean
+        get() = try {
+            val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+            copiedPicture(clipboard) != null ||
+                clipboard.isDataFlavorAvailable(DataFlavor.imageFlavor) && !clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)
+        } catch (_: Exception) {
+            false
+        }
+
+    override fun clipboardPicture(): PickedFile? = try {
+        val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+        copiedPicture(clipboard)?.let { file ->
+            PickedFile(file.name, file.length(), pictureType(file)) { onReadThread { file.readBytes() } }
+        } ?: (clipboard.getData(DataFlavor.imageFlavor) as? java.awt.Image)?.let { image ->
+            PickedFile("picture.png", null, "image/png") { onReadThread { pngOf(image) } }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** The picture file that is copied, when it is one file and a picture. */
+    private fun copiedPicture(clipboard: java.awt.datatransfer.Clipboard): java.io.File? {
+        if (!clipboard.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null
+        val file = (clipboard.getData(DataFlavor.javaFileListFlavor) as? List<*>)?.singleOrNull() as? java.io.File
+        return file?.takeIf { it.isFile && pictureType(it) != null }
+    }
+
+    private fun pictureType(file: java.io.File): String? = try {
+        Files.probeContentType(file.toPath())?.takeIf { it.startsWith("image/") }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun pngOf(image: java.awt.Image): ByteArray {
+        val drawn = image as? java.awt.image.BufferedImage
+            ?: java.awt.image.BufferedImage(image.getWidth(null), image.getHeight(null), java.awt.image.BufferedImage.TYPE_INT_ARGB).also {
+                val graphics = it.createGraphics()
+                graphics.drawImage(image, 0, 0, null)
+                graphics.dispose()
+            }
+        val out = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(drawn, "png", out)
+        return out.toByteArray()
+    }
+
     override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) {
         when (request) {
             is PickFilesRequest -> pickFiles(request, answer)

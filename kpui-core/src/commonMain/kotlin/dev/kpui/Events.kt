@@ -246,6 +246,27 @@ class EnterEvent internal constructor(
 }
 
 /**
+ * A picture pasted into a text field, given to [TextInput.onPastePicture]: one from the clipboard
+ * (a screenshot, a picture copied in a browser or a file manager), or one that a soft keyboard
+ * offers from its own clipboard. Its bytes are read with [PickedFile.read], which suspends.
+ *
+ * The offsets count UTF-16 code units of [text], the field's text when the picture came; the
+ * selection runs from [selectionStart] to [selectionEnd], the same offset twice for a caret. The
+ * field changes nothing itself. A handler that does not want the picture calls [propagate], and
+ * the clipboard's text is pasted, if it has any.
+ */
+class PictureEvent internal constructor(
+    /** The picture; its [PickedFile.type] says which format it has, `image/png` for example. */
+    val picture: PickedFile,
+    /** The field's text as the picture found it, without what an input method still composes. */
+    val text: String,
+    /** Where the selection starts; the caret's offset when nothing is selected. */
+    val selectionStart: Int,
+    /** Where the selection ends, never before [selectionStart]. */
+    val selectionEnd: Int,
+) : InputEvent()
+
+/**
  * The focused text field as an input method reads it, from [Window.imeText]: its text with
  * what is being composed in place, the selection, and where the composition is. Offsets count
  * UTF-16 code units, as Kotlin's strings and Android's input methods do. An input method uses

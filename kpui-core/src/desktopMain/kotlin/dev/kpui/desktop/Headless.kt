@@ -74,6 +74,11 @@ class HeadlessWindow(
     override val textSystem = SkiaTextSystem()
     override var clipboardText: String? = null
 
+    /** The picture a test puts on the clipboard, for a field that takes pictures. */
+    var copiedPicture: PickedFile? = null
+    override val clipboardHasPicture: Boolean get() = copiedPicture != null
+    override fun clipboardPicture(): PickedFile? = copiedPicture
+
     /** Width in logical pixels; change it with [resize]. */
     var width: Int = width
         private set

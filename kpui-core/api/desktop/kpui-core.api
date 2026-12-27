@@ -2003,6 +2003,13 @@ public final class dev/kpui/PickedFile {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/PictureEvent : dev/kpui/InputEvent {
+	public final fun getPicture ()Ldev/kpui/PickedFile;
+	public final fun getSelectionEnd ()I
+	public final fun getSelectionStart ()I
+	public final fun getText ()Ljava/lang/String;
+}
+
 public final class dev/kpui/PictureRepeat : java/lang/Enum {
 	public static final field Clamp Ldev/kpui/PictureRepeat;
 	public static final field Mirror Ldev/kpui/PictureRepeat;
@@ -3292,6 +3299,7 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public synthetic fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public final fun onPastePicture (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
 	public final fun password ()Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
@@ -3645,6 +3653,7 @@ public final class dev/kpui/Window {
 	public final fun cancelComposition ()Z
 	public final fun cancelPress ()V
 	public final fun claimPress ()V
+	public final fun clipboardPicture ()Ldev/kpui/PickedFile;
 	public final fun close ()V
 	public final fun closeRequested ()Z
 	public final fun commitComposition (Ljava/lang/String;)Z
@@ -3672,7 +3681,9 @@ public final class dev/kpui/Window {
 	public final fun forgetState (Ljava/lang/String;)V
 	public final fun get (Ldev/kpui/Inherited;)Ljava/lang/Object;
 	public final fun getAcceptsMultiLineText ()Z
+	public final fun getAcceptsPictures ()Z
 	public final fun getAcceptsTextInput ()Z
+	public final fun getClipboardHasPicture ()Z
 	public final fun getClipboardText ()Ljava/lang/String;
 	public final fun getComposition ()Ljava/lang/String;
 	public final fun getContentColor-pBnECoE ()Ldev/kpui/Color;
@@ -3728,6 +3739,7 @@ public final class dev/kpui/Window {
 	public final fun mouseUp (FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;I)V
 	public static synthetic fun mouseUp$default (Ldev/kpui/Window;FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IILjava/lang/Object;)V
 	public final fun nowNanos ()J
+	public final fun pastePicture (Ldev/kpui/PickedFile;)Z
 	public final fun performAccessibilityAction (ILdev/kpui/AccessibilityAction;)Z
 	public final fun performHaptic (Ldev/kpui/Haptic;)V
 	public final fun platformViewAt (FF)Ljava/lang/Object;
@@ -3778,7 +3790,9 @@ public final class dev/kpui/Window {
 
 public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public fun clipboardPicture ()Ldev/kpui/PickedFile;
 	public fun closeWindow ()V
+	public fun getClipboardHasPicture ()Z
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public fun getHasDepthBuffer ()Z
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
@@ -3798,7 +3812,9 @@ public abstract interface class dev/kpui/WindowHost {
 
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public static fun clipboardPicture (Ldev/kpui/WindowHost;)Ldev/kpui/PickedFile;
 	public static fun closeWindow (Ldev/kpui/WindowHost;)V
+	public static fun getClipboardHasPicture (Ldev/kpui/WindowHost;)Z
 	public static fun getHasDepthBuffer (Ldev/kpui/WindowHost;)Z
 	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
@@ -3884,8 +3900,10 @@ public abstract interface class dev/kpui/desktop/DesktopSurfaceFactory {
 
 public final class dev/kpui/desktop/DesktopWindow : dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public fun clipboardPicture ()Ldev/kpui/PickedFile;
 	public final fun close ()V
 	public fun closeWindow ()V
+	public fun getClipboardHasPicture ()Z
 	public fun getClipboardText ()Ljava/lang/String;
 	public final fun getFrame ()Ljavax/swing/JFrame;
 	public fun getHasDepthBuffer ()Z
@@ -3942,6 +3960,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun click (Ljava/lang/Object;)V
 	public final fun clickText (Ljava/lang/String;Ljava/lang/Object;)V
 	public static synthetic fun clickText$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/String;Ljava/lang/Object;ILjava/lang/Object;)V
+	public fun clipboardPicture ()Ldev/kpui/PickedFile;
 	public fun closeWindow ()V
 	public final fun dispose ()V
 	public final fun drag (FFFFJIJZ)V
@@ -3956,8 +3975,10 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public static synthetic fun find$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/desktop/HeadlessWindow;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public final fun getAnswerRequests ()Lkotlin/jvm/functions/Function1;
+	public fun getClipboardHasPicture ()Z
 	public fun getClipboardText ()Ljava/lang/String;
 	public final fun getClock ()Ldev/kpui/VirtualClock;
+	public final fun getCopiedPicture ()Ldev/kpui/PickedFile;
 	public final fun getCursor ()Ldev/kpui/Cursor;
 	public final fun getFrameRequested ()Z
 	public final fun getHaptics ()Ljava/util/ArrayList;
@@ -3994,6 +4015,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun semantics ()Ldev/kpui/SemanticsTree;
 	public final fun setAnswerRequests (Lkotlin/jvm/functions/Function1;)V
 	public fun setClipboardText (Ljava/lang/String;)V
+	public final fun setCopiedPicture (Ldev/kpui/PickedFile;)V
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
 	public fun setKeepScreenOn (Z)V

@@ -109,6 +109,16 @@ interface WindowHost {
     }
 
     var clipboardText: String?
+
+    /**
+     * Whether the clipboard holds a picture rather than text, for a field that takes pictures
+     * ([TextInput.onPastePicture]). Asked while such a field shows "Paste", so it does not read
+     * the picture. `false` by default, where a host pastes text alone.
+     */
+    val clipboardHasPicture: Boolean get() = false
+
+    /** The clipboard's picture when [clipboardHasPicture], or `null`. */
+    fun clipboardPicture(): PickedFile? = null
 }
 
 /**
@@ -1134,6 +1144,16 @@ class Window(private val host: WindowHost, private val root: View) {
             info.copied(null)
         }
     }
+
+    /** Whether the clipboard holds a picture rather than text, where the platform can tell. */
+    val clipboardHasPicture: Boolean get() = host.clipboardHasPicture
+
+    /**
+     * The picture on the clipboard, or `null` when it holds none ([clipboardHasPicture]). A text
+     * field that takes pictures ([TextInput.onPastePicture]) asks for it by itself; this is for a
+     * paste button of the app's own.
+     */
+    fun clipboardPicture(): PickedFile? = if (host.clipboardHasPicture) host.clipboardPicture() else null
 
     // -----------------------------------------------------------------------------------------
     // Saved state: what survives the platform dropping the window and making it again
@@ -5768,6 +5788,22 @@ class Window(private val host: WindowHost, private val root: View) {
             val target = textTarget() ?: return null
             return target.element.imeEditableValue?.textKind ?: TextKind.Line
         }
+
+    /**
+     * Whether the focused field takes pictures ([TextInput.onPastePicture]). Hosts tell the soft
+     * keyboard, which offers the pictures of its clipboard only then.
+     */
+    val acceptsPictures: Boolean
+        get() = (textTarget()?.element as? TextInput)?.takesPictures == true
+
+    /** Where the focused field is, for an event that comes from no pointer and no key. */
+    internal fun textTargetBounds(): Rect = textTarget()?.bounds ?: Rect.Zero
+
+    /** Gives [picture], which a soft keyboard sent, to the focused field; `false` when it takes none. */
+    fun pastePicture(picture: PickedFile): Boolean {
+        val field = textTarget()?.element as? TextInput ?: return false
+        return field.takePicture(picture, this)
+    }
 
     // -----------------------------------------------------------------------------------------
     // Input methods, called by the host (and by elements, to end a composition)
