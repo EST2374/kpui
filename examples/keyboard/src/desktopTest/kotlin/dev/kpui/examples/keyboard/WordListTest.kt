@@ -250,4 +250,17 @@ class WordListTest {
         assertEquals("Morgen", list.completions("morg", 3).first().replaceFirstChar { it.uppercaseChar() })
         assertTrue(list.frequency("checken") < list.frequency("schauen"))
     }
+
+    /** LatinIME's German list is an encyclopedia's: what is only said was made into what it has. */
+    @Test
+    fun aSpokenWordTypedRightStays() {
+        val list = real() ?: return
+        for (word in listOf("geschmeckt", "leckeren", "geguckt", "konntest", "wurdest", "musstest", "solltet", "deins", "nennst", "eklig", "kapiert", "tippe", "boah", "draus", "angepisst", "scheisse")) {
+            assertEquals(word, list.space(word, List(word.length) { Landing(0f, 0f, 35f, 56f) }), word)
+        }
+        assertEquals("Mikro", list.capitalFor("mikro"))
+        assertEquals(0, list.frequency("beschissen"), "known, and never offered")
+        assertEquals("Jacke", list.space("kacke"), "mostly a slip, and one nobody wants to have sent")
+        assertEquals("nein", list.space("bein", landings(4, 0, 17f)), "the finger was between b and n")
+    }
 }

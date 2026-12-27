@@ -1929,6 +1929,52 @@ object EverydayWords {
             "hackeln raunzen schifahren skifahren rodeln schifoan pfiat griaß servas bussal bissal daham heuriger Heuriger Heurigen"
         ).split(' ').distinct()
 
+    // More of what is said and not written in an encyclopedia, found by looking which of the 30,000 most
+    // usual words of films and forums were changed though they were typed right: "geschmeckt" was made
+    // "geschmückt", "geguckt" "geduckt", "konntest" "könntest", "deins" "eins".
+    private val germanSpoken = (
+        "geschmeckt leckere leckeren leckerer leckeres eklige ekligen nennst konntest wurdest musstest solltet durftest sagtest " +
+            "möchtet verkaufe verkaufst anfange anfängst fängst schalte schaltest tippst getippt verpasse wirfst trägst bluten drucke " +
+            "ausdrucken ausgedruckt kapiere kapierst kapiert kapieren labern labert gelabert geguckt angeguckt geduscht geklickt " +
+            "klicke geklingelt klingelt verlinken verlinkt fieser blöder blöden blödes doofen dämlich dämliche bescheuert bekloppt " +
+            "abartig wurscht schlapp mieser fleißig Mikros Promis Schiri Dinger Dingen Nickerchen Kissen rausgehen rausgeh " +
+            "rausgegangen rauskommen rauskommt rausgekommen rausholen rausfinden rausgefunden reinkommen reinkommt reingehen " +
+            "reinschauen runterkommen rumliegen rumlaufen hinfahren hinkommen hinbekommen hinkriegen vorbeischauen vorbeikommst " +
+            "nachschauen anschaue angeschaut anmachen aufregen aufgeregt aufpassen aufgepasst klarkommen klarkomme loslegen " +
+            "durchatmen wohlfühlen wohlfühle nachdenken nachdenke bedanke wundere wunderst beneide informiere zweifle sammle packst " +
+            "stirbst zahlst schwöre schwörst schwör gönnst traust erkläre erklärst erklär erfährst erfahre bestelle bestellst tausche " +
+            "rieche riechst schiebe platze vorstelle vorstellst verbringe verbringst erwartest gefrühstückt genieße wehtun gekriegt " +
+            "unsers andersrum irgendwem irgendwen meinetwegen vorhin schätze nachhause hinterm unterm"
+        ).split(' ')
+
+    private val germanRareSpoken = (
+        "hehe hihihi boah aua autsch pfui igitt häh hä jup jap soo sooo jawohl ähem hust huch pst psst oha sprech lern ess nehm " +
+            "nenn schaun sagste haste biste kannste willste siehste gehn sehn stehn müd nich vllt vll eigtl jmd iwie iwas vlt glg " +
+            "hdgdl gn8 omg deko Deko reha Reha Quali Kita Kitas Azubi Azubis Shirt Shirts Smoothies Trampolin Shisha Mobbing " +
+            "Shitstorm Fastfood Papierkram Bauchgefühl Hustensaft Sauerei Abzocke Knackpunkt Kracher Fehlanzeige Viecher Teenie " +
+            "Teenies shoppe shoppen geshoppt bemerke bemerkst entscheide entscheidest erwähne erwähnst heul heule heulst geheult " +
+            "kiffen gekifft furz furzen ausrasten ausgerastet rausschmeißen rausgeschmissen rauswerfen rausgeworfen reingefallen " +
+            "reinziehen reinlegen rumhängen rumgehangen runterfallen runtergefallen hochladen hochgeladen anfühlt angefühlt anlügen " +
+            "angelogen verarschen verarscht versaut versaue versauen anprobieren anprobiert aufwachen aufgewacht aufwache einschlafen " +
+            "eingeschlafen aufstehe aufgestanden abhauen abgehauen abhole mitkommst mitkomme vorbeibringen vorbeigebracht zurückrufen " +
+            "zurückrufe knackig ungut schwindelig langweile stinkt stinken gestunken nervig nervige nervt genervt cooles coole cooler " +
+            "coolen tolles toller tollen blocken geblockt stocken auftragen verschlafen verpennt pennen gepennt brummt glitzert " +
+            "wehgetan tschuldigung komischerweise überraschenderweise gottseidank samstagmorgen gestrige geile geilen geiler geiles " +
+            "geilste Glitzer Herzchen gabs weils siehts machts solls sprecht schwimm starrte verrecken äquivalent äquivalente merci " +
+            "neon Fliesen Bein Beine toppen rocken eklig draus nenne mögt esst fange tippe wirf trag trage blute fies fiese faden " +
+            "fade blöde doof doofe wirr mies miese Mikro Promi Karre Heft Decke packe pack zahle gönne gönn tanze tanzt atme atmen " +
+            "deins meins seins überm übern"
+        ).split(' ')
+
+    // Known, so that they stay as they were typed ("scheisse" is no "schieße"), and never offered, as what
+    // LatinIME marks as offensive. Not here: what is a key beside a usual word and mostly its slip
+    // (one letter from "Jacke"), which nobody wants to have sent.
+    private val germanRude = (
+        "scheiss scheisse beschissen beschissene beschissenen geschissen scheißegal scheissegal schiss schiß gekackt verkackt " +
+            "gepisst verpiss verpisst angepisst fickt gefickt verfickt verfickte verfickten gebumst fotze fotzen arschlöcher wichsen " +
+            "hurensohn hurensöhne pimmel muschi geilsten vollidioten bitch fuck fucking"
+        ).split(' ')
+
     // LatinIME's German list has 63 words that begin with a small umlaut, where it has 886 with a
     // capital one: "Übernahme", but not "übernehmen", nor "ändern", "öffnen", "älter". A word that is
     // not there was made into one that is ("älter" into "Ämter").
@@ -1977,7 +2023,7 @@ object EverydayWords {
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
         if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
-            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk + germanUmlauts).map { it to FREQUENCY } +
-            (germanNow + germanRareUmlauts).map { it to NOW }
+            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk + germanSpoken + germanUmlauts).map { it to FREQUENCY } +
+            (germanNow + germanRareSpoken + germanRareUmlauts).map { it to NOW } + germanRude.map { it to 0 }
         else (english + englishTalk).map { it to FREQUENCY } + englishNow.map { it to NOW }
 }

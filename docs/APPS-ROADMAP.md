@@ -2968,6 +2968,15 @@ among what replaces Samsung's apps; this builds it.
   without dots or with "ue" all but four and all come out. "ängstlich" had become "ängstmich": a word and the syllable that
   makes another of it ("-lich", "-heit", "-keit") read as two words put together with a slip in the second, and so did any the
   list lacks ("vergesslich" "vergessmich", "wachheit" "Wachzeit"). Such a one stays now (`WordList.isDerived`).
+- **Words that are said** (2026-12-27). To see what else is changed though it is typed right, the 30,000 most usual German
+  words of films, forums and news (the Python package `wordfreq`, for measuring only) were typed with every key hit in its
+  middle: 681 came out as another, half of them the Swiss "ss", which is meant, and the rest names, English, and words an
+  encyclopedia has no use for: "geschmeckt" was made "geschmückt", "geguckt" "geduckt", "konntest" "könntest", "leckeren"
+  "lockeren", "deins" "eins", "tippe" "Rippe". 387 of those are written by hand now (`EverydayWords.germanSpoken` and the rarer
+  ones behind it); 581 are left. 35 coarse ones are known and never offered, as those LatinIME marks: "scheisse" had become
+  "schieße". One that is a key beside a usual word is left out on purpose: as a slip of "Jacke" it would be sent. Short words
+  that are mostly slips of usual ones ("hatt" of "hat") are not in it either. Simulated messages come out letter for
+  letter as before (`WordListTest`).
 
 ### W11 · Log viewer and database client
 
