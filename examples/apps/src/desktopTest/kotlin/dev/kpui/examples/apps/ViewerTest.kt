@@ -164,14 +164,24 @@ class ViewerTest {
             model.turning = false
             model.ground = false
             window.play(300)
-            fun order(): List<Float> = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().last().let { it.xy.take(it.count * 6) }
+            // The model's own triangles in the order they are drawn, and how many more fade out around its outline.
+            fun drawn(): Pair<List<Float>, Int> = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().last().let { op ->
+                val own = ArrayList<Float>()
+                var faded = 0
+                for (t in 0 until op.count) {
+                    if ((0..2).any { op.colors[t * 3 + it] ushr 24 == 0 }) faded++ else for (k in t * 6 until t * 6 + 6) own += op.xy[k]
+                }
+                own to faded
+            }
             model.orbit(30f, 0f)
             window.renderFrame()
-            val moving = order()
+            val (moving, smoothMoving) = drawn()
             window.play(300)
-            val standing = order()
+            val (standing, smoothStanding) = drawn()
             assertEquals(moving.size, standing.size)
             assertEquals(large, moving != standing, if (large) "it moves as it is sorted, and is put right after" else "a small one is right all along")
+            assertTrue(smoothStanding > 0, "its outline is smooth once it stands")
+            assertEquals(large, smoothMoving == 0, if (large) "it moves with its edges as they are" else "a small one has smooth edges all along")
         }
     }
 
