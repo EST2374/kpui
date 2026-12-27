@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a glTF model brings its cameras and lights (roadmap K17). `Model3D.cameras` has the
+  cameras of the file, `ModelPose.camera(camera)` what one sees, also while an animation moves
+  it; `ModelPose.lighting(base)` lights a scene with the file's suns and lamps
+  (`KHR_lights_punctual`) where `Model3D.hasLights`. The animation viewer has buttons for both.
 - `kpui-core`: a `scene3d` in a page that scrolls keeps what it worked out. The size a `canvas`
   draws on (`PaintScope.width`, `height`) differed in its last digits from one place of the page to
   the next, which made it another canvas for the scene and had all of it projected and sorted

@@ -1597,6 +1597,17 @@ checks what it reads (lengths, indices within their arrays, counts that fit the 
 says what is wrong in a `ModelFormatException`; a model comes from an artist, a download or a
 user's folder.
 
+A file's cameras and lights hang on nodes like its meshes, so a pose says where they are:
+`pose.camera(camera, placed)` is an ordinary `Camera` made from the node's matrix, and
+`pose.lighting(base, placed)` an ordinary `Lighting`; the scene knows nothing of files. The
+numbers of the lights are the difficult part. glTF has them in lux and candela, physically right
+and without an upper end, and expects an exposure from whoever shows them. `Model3D` finds one
+while the model is made: what each light gives at the middle of the model at rest is worked
+out, and white is where they are together. Shown brightness goes with about the root of the
+light, so a lamp's falls with the distance and not its square, which is close to how a
+`PointLight` fades when its range is six times the distance at which the lamp alone is white.
+Of several suns the strongest is the scene's; the others are lamps a thousand sizes away.
+
 A material's picture (its base colour texture) is used twice. While the file is read it is
 looked up once per vertex, where the vertex's coordinates point (after the sampler's wrapping
 and `KHR_texture_transform`), in linear light, and multiplied into the vertex's colour with the

@@ -70,7 +70,7 @@ class ViewerTest {
 
     @Test
     fun everySampleIsShown() {
-        val model = model("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
+        val model = model("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
         val window = window(model)
         for (item in model.samples) {
             model.select(item)
@@ -202,6 +202,44 @@ class ViewerTest {
         window.clickText("Reset")
         assertEquals(1f, model.zoom)
         assertEquals(0f, model.panX)
+    }
+
+    @Test
+    fun aModelIsSeenThroughItsCamerasInItsLight() {
+        val model = model("camp.glb", "jelly.glb")
+        val window = window(model)
+        model.play(false)
+        assertTrue("own light" in model.facts)
+        assertEquals(listOf("By the fire", "Flight"), model.cameras.map { it.name })
+        fun picture(): List<Any> {
+            window.renderFrame()
+            return window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().flatMap { it.xy.take(it.count * 6) + it.colors.take(it.count * 3) }
+        }
+        val around = picture()
+        window.clickText("By the fire")
+        assertEquals(0, model.seenThrough)
+        val byTheFire = picture()
+        assertNotEquals(around, byTheFire)
+        window.clickText("Its light")
+        assertNotEquals(byTheFire, picture())
+        window.clickText("Its light")
+        assertEquals(byTheFire, picture())
+        // A drag takes the model in hand again, a mere click does not.
+        val stage = window.window.boundsOf("stage")!!
+        val x = stage.x + stage.width / 2f
+        val y = stage.y + stage.height / 2f
+        window.window.mouseDown(x, y, MouseButton.Left)
+        window.window.mouseMove(x, y)
+        assertEquals(0, model.seenThrough)
+        window.window.mouseMove(x + 40f, y)
+        window.window.mouseUp(x + 40f, y, MouseButton.Left)
+        assertEquals(ViewerModel.AROUND, model.seenThrough)
+        window.clickText("Flight")
+        // The next file has neither.
+        model.step(1)
+        window.renderFrame()
+        assertEquals(ViewerModel.AROUND, model.seenThrough)
+        assertFalse(window.shows("Around it") || window.shows("Its light"))
     }
 
     @Test
