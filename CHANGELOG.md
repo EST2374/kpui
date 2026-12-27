@@ -227,6 +227,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   snows, snow lies on the roofs, the trees and the ground.
 - The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
+  smooth lines instead of teeth, and nobody sinks into a seat.
+- The weather's people have hands with a thumb and four fingers, and fists where they run,
+  stretch or hold a mug.
+- A bun and a ponytail in the weather's scenes end at the head, with a band around their foot,
+  instead of going through it.
+- The weather's people have a clean line where the neck meets the collar, also while the head
+  turns or bows.
+- The weather's park is cleaner: the kerb is one even row of stones beside a path of sand, and
+  the bench's iron no longer shows through its slats and its seat.
 - The weather app has a rain radar for Austria, Germany and the places around them (roadmap W5):
   a map of where it rains in the next hours, with a slider through its moments and a line that
   says when it rains at the place itself. In Austria the rain is GeoSphere Austria's, three
@@ -236,6 +246,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a
   building from behind any more.
+- Isle's island is cleaner from every side: no slivers of wall in the roof or of rock in the
+  lighthouse's foot, a jetty and a boat whose planks and deck stay in place, firs with clear
+  tiers, and mill sails without teeth.
+- In Isle's winter snow lies on the house's roof, the mill's cap, the lighthouse, the rocks and
+  the bench, and its gulls are birds with a body, a beak and wings that bend as they beat.
+- Isle's shore is a curve, its meadow has soft patches in place of triangles in two greens,
+  and its sea has a line of foam at the beach and lies still far out, where it was blotchy.
 - `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
   colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
 - `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and

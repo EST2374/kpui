@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.isle.AppPixels
 import dev.kpui.examples.apps.isle.IsleAccent
+import dev.kpui.examples.apps.isle.IsleMeshes
 import dev.kpui.examples.apps.isle.IsleModel
 import dev.kpui.examples.apps.isle.IslePage
 import dev.kpui.examples.apps.isle.IsleSeason
@@ -17,7 +18,11 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.imageio.ImageIO
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -552,5 +557,91 @@ class IsleTest {
         window.click("go-island")
         window.run(600)
         assertEquals("dock-${model.dock.first().id}", window.window.focused?.key.toString())
+    }
+
+    /** Every corner of [model]: where it is, where it looks, and its colour before the light. */
+    private fun corners(model: Model3D): List<Triple<Point3D, Point3D, Color>> {
+        val seen = ArrayList<Triple<Point3D, Point3D, Color>>()
+        model.recolored { place, normal, color -> seen.add(Triple(place, normal, color)); color }
+        return seen
+    }
+
+    // White or, in the shade worked into a model, a pale blue; never a tile's or a plank's red and brown.
+    private val Color.isSnow: Boolean get() = green > 140 && blue >= red - 10
+
+    @Test
+    fun inWinterSnowLiesOnTheRoofAndNotOnTheFire() {
+        val m = IsleMeshes
+        // The tiles are red; in winter everything of the roof that looks up is snow.
+        fun roof(model: Model3D) = corners(model).filter { (place, normal, _) -> place.y > 0.62f && place.y < 1.1f && normal.y > 0.5f }
+        assertTrue(roof(m.house).none { it.third.isSnow })
+        assertTrue(roof(m.houseSnowy).isNotEmpty())
+        assertTrue(roof(m.houseSnowy).all { it.third.isSnow })
+        // The bench's seat is white, the stones round the fire and its logs are as in summer.
+        fun atTheFire(place: Point3D) = abs(place.x - m.FireAt.x) < 0.32f && abs(place.z - m.FireAt.z) < 0.32f && place.y < 0.15f
+        val seat = corners(m.thingsSnowy).filter { (place, normal, _) -> abs(place.y - 0.21f) < 0.005f && normal.y > 0.9f }
+        assertTrue(seat.isNotEmpty() && seat.all { it.third.isSnow })
+        assertEquals(corners(m.things).filter { atTheFire(it.first) }.map { it.third }, corners(m.thingsSnowy).filter { atTheFire(it.first) }.map { it.third })
+        assertTrue(corners(m.windmillSnowy).any { it.first.y > 1.7f && it.third.isSnow })
+        assertTrue(corners(m.lighthouseSnowy).any { it.first.y > 2.8f && it.third.isSnow })
+    }
+
+    @Test
+    fun aGullsPiecesFitWhereTheyAreTurned() {
+        val m = IsleMeshes
+        // The body looks along x, with the beak in front; a wing begins on its skin.
+        val body = corners(m.gullBody).map { it.first }
+        assertTrue(body.maxOf { it.x } > 0.1f && body.minOf { it.x } < -0.1f)
+        assertEquals(m.GullShoulder.z, body.maxOf { abs(it.z) }, 0.004f)
+        for (wing in 0 until 2) {
+            val side = if (wing == 0) 1f else -1f
+            // An arm goes from the shoulder, at its origin, out to the wrist, where the hand begins.
+            val arm = corners(m.gullArms[wing]).map { it.first.z * side }
+            assertEquals(0f, arm.min(), 0.001f)
+            assertEquals(m.GULL_ARM, arm.max(), 0.001f)
+            val hand = corners(m.gullHands[wing]).map { it.first.z * side }
+            assertEquals(0f, hand.min(), 0.001f)
+            assertTrue(hand.max() > 0.15f)
+            // Both sides of a wing are there: the grey one looks up, the white one down.
+            assertTrue(corners(m.gullArms[wing]).any { it.second.y > 0.9f } && corners(m.gullArms[wing]).any { it.second.y < -0.9f })
+        }
+    }
+
+    @Test
+    fun theShoreIsACurveTheMeadowHasNoFacetsAndTheSeaBeginsAtTheBeach() {
+        val land = Mesh().also { IsleMeshes.land(it, IsleSeason.Summer, IsleSeason.Summer, 1f) }
+        val corners = (0 until land.vertexCount).map { land.position(it) }
+        // Along the shore, where the beach has reached the sea's level, the line turns a little at each corner.
+        val shore = corners.filter { it.y == IsleMeshes.SEA }.sortedBy { atan2(it.x, it.z) }
+        assertTrue(shore.size >= 90, "${shore.size} corners along the shore")
+        for (i in shore.indices) {
+            val a = shore[i]
+            val b = shore[(i + 1) % shore.size]
+            val c = shore[(i + 2) % shore.size]
+            var turn = abs(atan2(c.x - b.x, c.z - b.z) - atan2(b.x - a.x, b.z - a.z)) * 180f / PI.toFloat()
+            if (turn > 180f) turn = 360f - turn
+            assertTrue(turn < 12f, "the shore turns by $turn degrees at one corner")
+        }
+        // Triangles of the meadow share their corners, colour and all: it has no facets.
+        assertTrue(land.vertexCount < land.triangleCount, "${land.vertexCount} corners for ${land.triangleCount} triangles")
+        val flat = (0 until land.vertexCount).filter { land.position(it).y == 0f && land.color(it).green > land.color(it).red }
+        assertTrue(flat.map { land.color(it) }.toSet().size > 20, "the meadow's green changes from place to place")
+
+        // The sea that lies still reaches under the land's edge all round, so nothing shows between beach and water.
+        val still = Mesh().also { IsleMeshes.farSea(it, 0f) }
+        val under = (0 until still.vertexCount).map { still.position(it) }
+        assertTrue(under.all { it.y == IsleMeshes.SEA })
+        for (at in shore) {
+            assertTrue(under.any { hypot(it.x - at.x, it.z - at.z) < 0.05f && hypot(it.x, it.z) > hypot(at.x, at.z) }, "the sea is under the beach at $at")
+        }
+        // The sea that is built for every frame moves, but not where it meets the beach or the still sea.
+        val sea = Mesh().also { IsleMeshes.sea(it, 3f, 0.12f, 0f) }
+        val water = (0 until sea.vertexCount).map { sea.position(it) }
+        assertTrue(water.any { abs(it.y - IsleMeshes.SEA) > 0.03f })
+        val far = water.maxOf { hypot(it.x, it.z) }
+        assertTrue(water.filter { hypot(it.x, it.z) > far - 0.01f }.all { it.y == IsleMeshes.SEA })
+        val spokes = water.groupBy { (atan2(it.x, it.z) * 200f).roundToInt() }
+        assertTrue(spokes.size >= 48 && spokes.values.all { spoke -> spoke.minBy { hypot(it.x, it.z) }.y == IsleMeshes.SEA })
+        assertTrue(under.any { hypot(it.x, it.z) < far - 0.1f && hypot(it.x, it.z) > far - 1f }, "the still sea begins under the moving one")
     }
 }
