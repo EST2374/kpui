@@ -1948,7 +1948,11 @@ class KeyboardModel(
             // A word in place of another, a key beside ("hast di"): what the user wrote after the word before tells.
             val before = if (open || !field.learns) null else wordBefore(typed)
             val told = before?.let { nextWords.meant(it, typed, list.isEverywhere(typed) || spoken.other?.isEverywhere(typed) == true, neighbours, landings) }
-            val better = slip?.meant ?: told ?: if (known && !open) list.withSharpS(typed) ?: home.withUmlaut(typed) ?: home.capitalFor(typed) ?: home.withApostrophe(typed) else null
+            val marked = if (known && !open) list.withSharpS(typed) ?: home.withUmlaut(typed) ?: home.capitalFor(typed) else null
+            // A noun typed small, or a word without its dots, is a more usual word's slip where the finger was all but
+            // on that one's key ("fass" for "dass", "gabe" for "habe").
+            val beside = if (marked == null || slip != null || told != null) null else list.beside(typed, neighbours, NEAR, landings, elsewhere)?.word
+            val better = slip?.meant ?: told ?: beside ?: marked ?: if (known && !open) home.withApostrophe(typed) else null
             // Of the words a word that is none may be, the one the user wrote after the word before is
             // likelier than its letters say: looked for among twice as many.
             val followed = before?.takeIf { !known && nextWords.knows(it) }
