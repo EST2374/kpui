@@ -221,9 +221,11 @@ class ViewerTest {
         model.play(false)
         assertTrue("own light" in model.facts)
         assertEquals(listOf("By the fire", "Flight"), model.cameras.map { it.name })
-        fun picture(): List<Any> {
+        // Each triangle by itself: of two that are equally far away either may come first.
+        fun picture(): Set<List<Any>> {
             window.renderFrame()
-            return window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().flatMap { it.xy.take(it.count * 6) + it.colors.take(it.count * 3) }
+            return window.window.scene.ops.filterIsInstance<DrawOp.Triangles>()
+                .flatMap { op -> (0 until op.count).map { op.xy.slice(it * 6 until it * 6 + 6) + op.colors.slice(it * 3 until it * 3 + 3) } }.toSet()
         }
         val around = picture()
         window.clickText("By the fire")
