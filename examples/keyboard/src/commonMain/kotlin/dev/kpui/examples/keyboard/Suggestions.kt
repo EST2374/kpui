@@ -199,6 +199,32 @@ class WordList private constructor(
         return best
     }
 
+    /**
+     * [typed] with the dots it lacks, where it was written small and is only a name or a rare
+     * noun so, and the word with an umlaut is far more usual ("gluck" for "Glück", "mueller"
+     * for "Müller"). With its capital the name was meant, and "schon" and "zahlt" are words of
+     * their own, which nothing here tells from "schön" and "zählt".
+     */
+    fun withUmlaut(typed: String): String? {
+        if (capitalFor(typed) == null) return null
+        val own = frequency(typed)
+        var best: String? = null
+        var most = -1
+        fun consider(word: String, margin: Int) {
+            val index = find(word)
+            if (index < 0 || frequencyAt(index) < maxOf(own + margin, most + 1)) return
+            most = frequencyAt(index)
+            best = wordAt(index)
+        }
+        for (i in typed.indices) {
+            val dotted = KeyNeighbours.dotted(typed[i]) ?: continue
+            val before = typed.substring(0, i) + dotted
+            consider(before + typed.substring(i + 1), DOTS_MARGIN)
+            if (typed.getOrNull(i + 1) == 'e') consider(before + typed.substring(i + 2), TWO_FOR_ONE_MARGIN)
+        }
+        return best
+    }
+
     /** Where the list has [word] written exactly so, or -1. */
     private fun written(word: String): Int {
         val small = word.lowercase()
@@ -286,9 +312,10 @@ class WordList private constructor(
     fun corrections(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?> = emptyList()): List<Correction> {
         val word = typed.lowercase()
         val found = ArrayList<Correction>()
+        val shortest = KeyNeighbours.shortest(word) - 1
         eachNear(word, keys, landings, begins = false) { index, slips ->
             val length = lengthAt(index)
-            if (length in word.length - 1..word.length + 1) {
+            if (length in shortest..word.length + 1) {
                 val cost = slips.cost(length)
                 if (cost <= MAX_COST && cost > 0f && frequencyAt(index) > 0) found.add(Correction(wordAt(index), cost, frequencyAt(index)))
             }
@@ -308,12 +335,14 @@ class WordList private constructor(
         val costs = FloatArray(limit)
         val scores = FloatArray(limit)
         var found = 0
+        val shortest = KeyNeighbours.shortest(word)
         eachNear(word, keys, landings, begins = true) { index, slips ->
             val length = lengthAt(index)
             val frequency = frequencyAt(index)
-            if (length <= word.length || frequency == 0) return@eachNear
+            if (length <= shortest || frequency == 0) return@eachNear
             val cost = slips.begun(min(word.length + 1, length - 1))
-            if (cost > MAX_BEGUN) return@eachNear
+            // One no longer than what was typed goes on from it only where two letters are one of its own ("gruess", "Grüße").
+            if (cost > if (length <= word.length) KeyNeighbours.TWO_FOR_ONE * (word.length - shortest) else MAX_BEGUN) return@eachNear
             val score = cost * COST - frequency
             if (found == limit && score >= scores[limit - 1]) return@eachNear
             var at = if (found < limit) found++ else limit - 1
@@ -338,7 +367,8 @@ class WordList private constructor(
     private inline fun eachNear(word: String, keys: KeyNeighbours, landings: List<Landing?>, begins: Boolean, action: (index: Int, slips: Slips) -> Unit) {
         if (word.isEmpty()) return
         val slips = Slips(word, keys, landings.takeIf { it.size == word.length })
-        for (first in (keys.near(word[0]) + word[0]).distinct()) {
+        // A word begins with the letter typed, one beside it, or the umlaut whose dots were left out ("uber").
+        for (first in (keys.near(word[0]) + word[0] + listOfNotNull(KeyNeighbours.dotted(word[0]))).distinct()) {
             // The words stand in alphabetical order, so each shares its first letters, and what
             // they cost, with the one before it; where those cost too much, all that begin with
             // them are left out at once.
@@ -477,7 +507,10 @@ class WordList private constructor(
         // "Heu" for "hsu", is no likelier than the frequent one two slips away).
         val candidates = if (typed.length <= 3) corrections.take(1) else corrections
         val compound = own < 0 && isJoined(typed.lowercase())
-        return candidates.firstOrNull {
+        // A name the list has with two letters for the umlaut is somebody's ("Krueger").
+        val name = own >= 0 && typed != typed.lowercase() && written(typed) >= 0
+        val meant = candidates.firstOrNull {
+            if (name && it.word.length < typed.length && it.word.any { c -> c in "äöüÄÖÜ" }) return@firstOrNull false
             val most = when {
                 own >= USUAL -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - FAR_MORE_USUAL) * PER_FREQUENCY, USUAL_MOST)
                 own >= 0 -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - MORE_USUAL) * PER_FREQUENCY, SLIPPED_MOST)
@@ -487,7 +520,9 @@ class WordList private constructor(
             // An abbreviation in capitals ("NSU") is offered, never put in by a space.
             // And no finger tells whether the dots of a usual word were left out ("schon").
             it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
-        }
+        } ?: return null
+        // The list has some words as the Swiss write them too: "groessere" is "größere", not "grössere".
+        return withSharpS(meant.word)?.let { meant.copy(word = it) } ?: meant
     }
 
     /**
@@ -774,6 +809,12 @@ class WordList private constructor(
         // And the word with an "ß" to replace one the list knows with "ss": "groß" (150) for
         // "gross" (88), "außer" (137) for "ausser" (89), not "Maße" (111) for "Masse" (114).
         private const val SHARP_S_MARGIN = 40
+
+        // And one with an umlaut, to replace a name without: its dots left out ("Glück" (109) for
+        // "Gluck" (73), not "erhält" (137) for "Erhalt" (104)), or written as two letters, which
+        // tells more ("höchst" (112) for "Hoechst" (82)).
+        private const val DOTS_MARGIN = 35
+        private const val TWO_FOR_ONE_MARGIN = 28
 
         // And how much more usual a word with its capital, to replace one that is known small:
         // "American" (153) for "american" (72), not "Apple" (109) for "apple" (107).
@@ -1161,7 +1202,7 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
      * where they are known.
      */
     fun distance(a: String, b: String, limit: Float, landings: List<Landing?>? = null): Float {
-        if (abs(a.length - b.length) > 1) return limit + 1f
+        if (b.length > a.length + 1 || b.length < shortest(a) - 1) return limit + 1f
         val slips = Slips(a, this, landings)
         for (i in b.indices) if (!slips.put(i, b[i], limit)) return limit + 1f
         return slips.cost(b.length)
@@ -1177,9 +1218,43 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
         private const val EXTRA = 1f
         internal const val DOUBLED = 0.5f
         internal const val APOSTROPHE = 0.2f
-        internal const val SHARP_S = 0.2f
+        internal const val TWO_FOR_ONE = 0.2f
         internal const val SWAP = 0.6f
         private val UMLAUTS = mapOf('ä' to 'a', 'ö' to 'o', 'ü' to 'u', 'ß' to 's')
+
+        /** The umlaut that is [char] without its dots, or `null`. */
+        internal fun dotted(char: Char): Char? = when (char) {
+            'a' -> 'ä'
+            'o' -> 'ö'
+            'u' -> 'ü'
+            else -> null
+        }
+
+        /**
+         * Whether [a] and [b] are how [char] is written where it has no key, or by who is in a
+         * hurry: "ss" for "ß", "ae", "oe" and "ue" for the umlauts.
+         */
+        internal fun isTwoForOne(a: Char, b: Char, char: Char): Boolean = when (char) {
+            'ß' -> a == 's' && b == 's'
+            'ä', 'ö', 'ü' -> b == 'e' && UMLAUTS[char] == a
+            else -> false
+        }
+
+        /** How long [typed] is where each two letters that may stand for one ([isTwoForOne]) do. */
+        internal fun shortest(typed: String): Int {
+            var length = typed.length
+            var i = 1
+            while (i < typed.length) {
+                val a = typed[i - 1]
+                val b = typed[i]
+                if (b == 's' && a == 's' || b == 'e' && (a == 'a' || a == 'o' || a == 'u')) {
+                    length--
+                    i++
+                }
+                i++
+            }
+            return length
+        }
 
         // How near two keys' middles are for the keys to be next to each other.
         private const val NEXT = 1.3f
@@ -1208,11 +1283,13 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
  * How unlike words are to what was [typed], a weighted edit distance: a letter for another as
  * [KeyNeighbours.substitution] says, a letter less 0.8 (0.5 for a doubled one, 0.2 for an
  * apostrophe), one more the same or 1 where no key beside it explains it
- * ([KeyNeighbours.extra]), two swapped 0.6. The words are given letter by letter ([put]), so
+ * ([KeyNeighbours.extra]), two swapped 0.6, two that
+ * stand for an umlaut or an "ß" 0.2 ([KeyNeighbours.isTwoForOne]). The words are given letter by letter ([put]), so
  * that words with the same beginning share its cost.
  */
 internal class Slips(private val typed: String, private val keys: KeyNeighbours, private val landings: List<Landing?>?) {
     private val extra = FloatArray(typed.length) { keys.extra(typed, it) }
+    private val shortest = KeyNeighbours.shortest(typed)
     private val word = CharArray(typed.length + 2)
 
     // For each count of letters of the word, what it costs against each beginning of [typed],
@@ -1239,7 +1316,7 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
      */
     fun begun(length: Int): Float {
         var cost = Float.MAX_VALUE
-        for (letters in max(typed.length - 1, 1)..length) cost = min(cost, this.cost(letters))
+        for (letters in max(shortest - 1, 1)..length) cost = min(cost, this.cost(letters))
         return cost
     }
 
@@ -1259,8 +1336,8 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
             if (i >= 2 && index >= 1 && typed[i - 1] == word[index - 1] && typed[i - 2] == char && typed[i - 1] != char) {
                 value = min(value, rows[index - 1][i - 2] + KeyNeighbours.SWAP)
             }
-            // Two letters for one: who is in a hurry, or writes as the Swiss do, types "ss" for the "ß".
-            if (char == 'ß' && i >= 2 && typed[i - 1] == 's' && typed[i - 2] == 's') value = min(value, above[i - 2] + KeyNeighbours.SHARP_S)
+            // Two letters for one: "ss" for the "ß", "ue" for the "ü".
+            if (i >= 2 && KeyNeighbours.isTwoForOne(typed[i - 2], typed[i - 1], char)) value = min(value, above[i - 2] + KeyNeighbours.TWO_FOR_ONE)
             row[i] = value
             if (value < best) best = value
         }
@@ -1843,12 +1920,15 @@ object EverydayWords {
 
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
-            "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
+            "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid"
         ).split(' ')
+
+    // Known, but no more usual than that: in a German sentence it is an "über" without its dots.
+    private val englishNow = listOf("uber")
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
         if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
             germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY } + germanNow.map { it to NOW }
-        else (english + englishTalk).map { it to FREQUENCY }
+        else (english + englishTalk).map { it to FREQUENCY } + englishNow.map { it to NOW }
 }

@@ -2,7 +2,6 @@ package dev.kpui.examples.keyboard
 
 import java.io.File
 import java.util.Random
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -64,8 +63,8 @@ class WordListTest {
         repeat(300) {
             val typed = words[random.nextInt(words.size)].let { word -> if (word.length < 3) word else word.removeRange(1, 2) + "s" }
             val landings = if (it % 2 == 0) emptyList() else List(typed.length) { Landing(random.nextFloat() * 30f - 15f, random.nextFloat() * 40f - 20f, 35f, 56f) }
-            val firsts = keys.near(typed[0]) + typed[0]
-            val each = words.filter { word -> word[0] in firsts && abs(word.length - typed.length) <= 1 }
+            val firsts = keys.near(typed[0]) + typed[0] + listOfNotNull(KeyNeighbours.dotted(typed[0]))
+            val each = words.filter { word -> word[0] in firsts && word.length <= typed.length + 1 }
                 .associateWith { word -> keys.distance(typed, word, WordList.MAX_COST, landings.takeIf { l -> l.isNotEmpty() }) }
                 .filterValues { cost -> cost > 0f && cost <= WordList.MAX_COST }
             val found = list.corrections(typed, keys, 10_000, landings).associate { correction -> correction.word to correction.cost }

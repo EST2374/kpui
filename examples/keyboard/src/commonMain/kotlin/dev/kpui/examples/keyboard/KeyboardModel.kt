@@ -1935,7 +1935,7 @@ class KeyboardModel(
         if (!learned.knows(typed)) {
             // Known, but not as it was typed: a noun's or a name's capital ("haus" for "Haus",
             // "i" for "I"), or the far more usual word with an apostrophe ("cant" for "can't")
-            // or with an "ß" ("gross" for "groß").
+            // or with an "ß" or an umlaut ("gross" for "groß", "gluck" for "Glück").
             // What the user put right twice is put right by itself from then on, unless it is a
             // usual word too: that is only offered the other.
             val own = if (learnsSlips && !open) slips.meant(typed) else null
@@ -1944,7 +1944,7 @@ class KeyboardModel(
             // A word in place of another, a key beside ("hast di"): what the user wrote after the word before tells.
             val before = if (open || !field.learns) null else wordBefore(typed)
             val told = before?.let { nextWords.meant(it, typed, list.isEverywhere(typed) || spoken.other?.isEverywhere(typed) == true, neighbours, landings) }
-            val better = slip?.meant ?: told ?: if (known && !open) list.withSharpS(typed) ?: home.capitalFor(typed) ?: home.withApostrophe(typed) else null
+            val better = slip?.meant ?: told ?: if (known && !open) list.withSharpS(typed) ?: home.withUmlaut(typed) ?: home.capitalFor(typed) ?: home.withApostrophe(typed) else null
             // Of the words a word that is none may be, the one the user wrote after the word before is
             // likelier than its letters say: looked for among twice as many.
             val followed = before?.takeIf { !known && nextWords.knows(it) }
