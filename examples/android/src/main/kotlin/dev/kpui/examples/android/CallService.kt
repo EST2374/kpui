@@ -224,7 +224,7 @@ object CallNotifier {
     /** The number Android knows the notification by, for `startForeground`. */
     val ID: Int get() = AndroidNotifications.androidId(KEY)
     private var keeping = false
-    private var host: AndroidNotifications? = null
+    private var host: AppNotifications? = null
 
     /** Set by [CallKeeper] once it runs in the foreground: only then may a CallStyle be posted. */
     internal var foreground = false
@@ -297,8 +297,8 @@ object CallNotifier {
     /** The Android notification for [CallKeeper]'s `startForeground`. */
     fun build(context: Context): android.app.Notification = hostFor(context).build(notification())
 
-    private fun hostFor(context: Context): AndroidNotifications = host ?: AndroidNotifications(
-        context, smallIcon = R.mipmap.ic_phone, open = { CallActivity.intent(context.applicationContext) },
+    private fun hostFor(context: Context): AppNotifications = host ?: AppNotifications(
+        context, PhoneActivity::class.java, smallIcon = R.drawable.ic_phone_notification, open = { CallActivity.intent(context.applicationContext) },
     ).also { host = it }
 
     /** What the notification shows for the call on the screen. */

@@ -20,6 +20,8 @@ import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
 import dev.kpui.gpu.SceneBatcher
 import dev.kpui.hoverText
+import dev.kpui.kpuiTest
+import dev.kpui.settleFrames
 import dev.kpui.shows
 
 /**
@@ -45,9 +47,10 @@ class HeadlessWindow(
     private val background: Color = Color.White,
     /**
      * Time for the coroutines of the views and models: installed as [Kpui.uiDispatcher], run
-     * before every frame and moved by [advance]. `null` leaves the dispatcher alone.
+     * before every frame and moved by [advance]. The clock of the [kpuiTest] around it, if there
+     * is one; `null` leaves the dispatcher alone.
      */
-    val clock: VirtualClock? = null,
+    val clock: VirtualClock? = VirtualClock.current,
     /** Draws the frames with WebGPU instead of the CPU, into a texture that [readGpu] reads. */
     gpu: WebGpuContext? = null,
     /** Draws the frames with WebGL 2 instead, into a texture that [readGl] reads; not with a [gpu]. */
@@ -116,12 +119,32 @@ class HeadlessWindow(
         frameRequested = true
     }
 
-    /** Draws exactly one frame into [pixels], whether or not one was requested, and returns its scene. */
-    fun renderFrame(): Scene {
+    /**
+     * Draws frames until nothing moves any more: animations have come to their end, and the
+     * coroutines have nothing to do that is ready. The clock goes on by 16 ms a frame; a
+     * coroutine in a `delay` longer than the motion stays in it, [advance] is for that. What
+     * coroutines left to other dispatchers is not waited for, as it is on the JVM and the
+     * native desktop: the page has one thread, and it is the one that would wait.
+     *
+     * A window that still moves after [maxMillis] of its time is an error: a spinner
+     * never settles.
+     */
+    fun settle(maxMillis: Long = 10_000) {
+        settleFrames(clock, maxMillis, background = false, { frameRequested }, { drawFrame() }, { advance(it) })
+        // Only what it settled on is drawn as pixels.
+        renderFrame()
+    }
+
+    private fun drawFrame(): Scene {
         // What was launched or resumed since the last frame runs first, as on a UI thread.
         clock?.runCurrent()
         frameRequested = false
-        val scene = window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
+        return window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
+    }
+
+    /** Draws exactly one frame into [pixels], whether or not one was requested, and returns its scene. */
+    fun renderFrame(): Scene {
+        val scene = drawFrame()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuTarget != null) {
             gpuRenderer!!.render(frame, gpuTarget, clear)

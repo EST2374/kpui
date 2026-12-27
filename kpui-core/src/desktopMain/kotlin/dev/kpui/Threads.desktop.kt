@@ -17,3 +17,20 @@ internal actual class ThreadLock actual constructor() {
     actual fun lock() = lock.lock()
     actual fun unlock() = lock.unlock()
 }
+
+internal actual fun restThread(millis: Long): Boolean {
+    Thread.sleep(millis)
+    return true
+}
+
+internal actual fun othersAtWork(): Boolean {
+    var group = Thread.currentThread().threadGroup ?: return false
+    while (true) group = group.parent ?: break
+    val threads = arrayOfNulls<Thread>(group.activeCount() + 16)
+    group.enumerate(threads)
+    // The workers of Dispatchers.Default and IO; one that has nothing to do is parked.
+    return threads.any {
+        it != null && it !== Thread.currentThread() && it.name.startsWith("DefaultDispatcher-worker") &&
+            (it.state == Thread.State.RUNNABLE || it.state == Thread.State.BLOCKED)
+    }
+}

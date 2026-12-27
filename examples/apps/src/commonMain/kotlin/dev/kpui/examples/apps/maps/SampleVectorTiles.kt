@@ -114,6 +114,10 @@ internal object SampleVectorTiles {
                 view.point(SampleTown.point(-900.0, 300.0))?.let {
                     point(it.first, it.second, mapOf("class" to "railway", "subclass" to "station", "name" to "Central Station", "rank" to 1))
                 }
+                // Its underground has a point of its own beside it, as OpenStreetMap's stations do.
+                view.point(SampleTown.point(-870.0, 285.0))?.let {
+                    point(it.first, it.second, mapOf("class" to "railway", "subclass" to "subway", "name" to "Central Station", "rank" to 2))
+                }
                 view.point(SampleTown.point(-750.0, -800.0))?.let {
                     point(it.first, it.second, mapOf("class" to "park", "subclass" to "park", "name" to "Entity Park", "rank" to 2))
                 }

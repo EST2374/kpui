@@ -300,8 +300,8 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   `layout.unreadable` in the preferences) before the first save writes over a layout of another
   version or an unreadable one; `ChatCapture` writes its file afresh only when it is of its own
   version and otherwise only adds to it. `FormatsTest` loads the fixtures in
-  `examples/apps/src/desktopTest/resources/formats/` (the launcher's version 1 and 2, the latter
-  with every kind of line). Left: the other apps' files as they get version lines.
+  `examples/apps/src/desktopTest/resources/formats/` (the launcher's versions 1 to 3, the
+  later ones with every kind of line). Left: the other apps' files as they get version lines.
 - **"What's new" built** (2026-12-22): `WhatsNew.kt` in `examples/apps`, one line for the
   calculator, the clock (over the alarms), the photos and the launcher's settings. The text is the
   English changelog of F-Droid's texts; `examples/released-apps` puts the one of its versionCode into
@@ -414,10 +414,10 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
     library's manifest brings it in. Two things open a page in the browser, on a tap: "Send
     feedback" (the project's issues on GitHub) and the launcher's web search, which goes to the
     search engine chosen in its settings, Startpage unless someone changes it.
-  - One thing leaves the phone without that permission: the photos give the places of the
-    pictures to Android's own `Geocoder` when the search opens, to name the towns
-    (`AndroidMedia.townAt`). On most phones that is Google's and asks its server. No picture goes
-    there, but the store text does not say so yet; it should, or the names should be a choice.
+  - One thing can leave the phone without that permission, and only once the user turns it on:
+    with "Show town names" in the photos' search, the places of the pictures go to Android's own
+    `Geocoder` (`AndroidMedia.townAt`). On most phones that is Google's and asks its server. No
+    picture goes there. The switch is off at first and says so, and so does the store text.
 - What F-Droid asks for beyond the build
   ([inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/), read on 2026-12-23):
   - **Six months of development in public**, unless the app is known to have users. The repository

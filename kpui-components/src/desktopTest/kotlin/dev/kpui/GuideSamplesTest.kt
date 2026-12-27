@@ -1,7 +1,9 @@
 package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
@@ -85,6 +87,21 @@ class Stopwatch : View() {
     }
 
     override fun render() = text("$seconds s")
+}
+
+class Notes(private val read: () -> List<String>) : Entity() {
+    var titles by state(emptyList<String>())
+
+    init {
+        launch { titles = withContext(Dispatchers.Default) { read() } }
+    }
+}
+
+class NoteList(private val notes: Notes) : View() {
+    override fun render() = div {
+        col()
+        for (title in notes.titles) text(title)
+    }
 }
 
 class Adaptive : View() {
@@ -305,6 +322,25 @@ class Editor : View() {
                 item("Save", shortcut = "Ctrl+S") { saved++ }
                 item("Delete", danger = true) { }
             }
+        }
+    }
+}
+
+class Swipe : View() {
+    private var pull by state(0f)
+    private var gone by state(false)
+
+    override fun render() = surface {
+        if (gone) return@surface
+        div {
+            id("card"); relative(); left(pull.px); w(200.px); p(4)
+            onDrag(DragAxis.Horizontal) { drag ->
+                val ends = drag.phase == GesturePhase.End
+                // Let go far enough away, or fast enough, it stays away.
+                if (ends) gone = !drag.cancelled && (drag.movedX > 100f || drag.velocityX > 800f)
+                pull = if (ends) 0f else drag.movedX
+            }
+            text("Swipe me away")
         }
     }
 }
@@ -636,6 +672,31 @@ class SlidersSample : View() {
     }
 }
 
+class QrCodeSample : View() {
+    private val invite = QrCode.of("https://example.org/join/7Q4X")
+
+    override fun render() = surface {
+        col(); gap(2); p(4); itemsCenter()
+        invite?.let { qrCode(it, "Invitation as a QR code") }
+        caption("Point another phone's camera at it")
+    }
+}
+
+class BarChartSample : View() {
+    private val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    private val steps = listOf(6204f, 9120f, 4310f, 11020f, 7600f, 2980f, 0f)
+    private var day by state(3)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        text("${days[day]}: ${steps[day].toInt()} steps")
+        barChart(
+            steps, days, selected = day, goal = 8000f,
+            describe = { "${days[it]}, ${steps[it].toInt()} steps" },
+        ) { day = it }
+    }
+}
+
 class ProgressCircleSample : View() {
     private var loading by state(true)
 
@@ -654,6 +715,17 @@ class TimePickerSample : View() {
     override fun render() = surface {
         col(); gap(3); p(4)
         timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -> hour = h; minute = m }
+        caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
+    }
+}
+
+class TimeWheelsSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timeWheels(hour, minute) { h, m -> hour = h; minute = m }
         caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
     }
 }
@@ -747,6 +819,21 @@ class DialogSample : View() {
                 }
             }
         }
+    }
+}
+
+class ConfirmSample : View() {
+    private var notes by state(listOf("Garden", "Soup"))
+    private var asking by state<Confirmation?>(null)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (note in notes) button("Delete $note", ButtonVariant.Danger) {
+            onClick {
+                asking = Confirmation("Delete $note?", "It cannot be brought back.", "Delete") { notes = notes - note }
+            }
+        }
+        confirmDialog(asking, onClose = { asking = null })
     }
 }
 
@@ -884,6 +971,7 @@ val componentSamples: List<() -> View> = listOf(
     { ToolbarSample() },
     { ContainersSample() },
     { DialogSample() },
+    { ConfirmSample() },
     { MenuSample() },
     { PaletteSample() },
     { FilesSample() },
@@ -1041,11 +1129,32 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun aNoteIsDeletedOnlyAfterAYes() {
+        val window = HeadlessWindow(480, 360) { ConfirmSample() }
+        window.clickText("Delete Garden")
+        window.click("confirm-cancel")
+        assertTrue(window.shows("Delete Garden"))
+        window.clickText("Delete Garden")
+        window.click("confirm-action")
+        assertTrue(!window.shows("Delete Garden") && window.shows("Delete Soup"))
+        window.dispose()
+    }
+
+    @Test
     fun theStopwatchRunsOnAVirtualClock() {
         val clock = VirtualClock()
         val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
         window.advance(3000)
         assertTrue(window.shows("3 s"))
+        window.dispose()
+    }
+
+    @Test
+    fun theNotesAreRead() = kpuiTest {
+        val notes = Notes { listOf("Groceries", "Garden") }
+        val window = HeadlessWindow(360, 240) { NoteList(notes) }
+        window.settle()
+        assertTrue(window.shows("Groceries"))
         window.dispose()
     }
 
@@ -1061,6 +1170,17 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theTimeWheelsTurnToTheNumberTapped() {
+        val window = HeadlessWindow(400, 520) { TimeWheelsSample() }
+        window.renderFrame()
+        window.clickText("08")
+        window.clickText("29")
+        window.renderFrame()
+        assertTrue(window.shows("Rings at 8:29"))
+        window.dispose()
+    }
+
+    @Test
     fun theTimePickerSetsTheHourThenTheMinutes() {
         val window = HeadlessWindow(400, 520) { TimePickerSample() }
         window.renderFrame()
@@ -1071,6 +1191,18 @@ class GuideSamplesTest {
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
         window.dispose()
+    }
+
+    @Test
+    fun theCardIsSwipedAwayByDistanceOrByAFlick() {
+        for (far in listOf(true, false)) {
+            val window = HeadlessWindow(400, 200) { Swipe() }
+            window.drag("card", 60f, 0f, holdMillis = 200)
+            assertTrue(window.shows("Swipe me away"), "neither far nor fast")
+            if (far) window.drag("card", 150f, 0f, holdMillis = 200) else window.drag("card", 60f, 0f, millis = 40)
+            assertTrue(!window.shows("Swipe me away"))
+            window.dispose()
+        }
     }
 
     @Test
@@ -1183,6 +1315,22 @@ class GuideSamplesTest {
         window.click("back")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Settings") && !window.shows("The Display page"))
+        window.dispose()
+    }
+
+    @Test
+    fun theQrCodeSampleShowsItsCode() {
+        val window = HeadlessWindow(400, 300) { QrCodeSample() }
+        assertTrue(window.semantics().nodes.any { it.role == Role.Image && it.label == "Invitation as a QR code" })
+        window.dispose()
+    }
+
+    @Test
+    fun theBarChartSampleShowsTheDayThatIsTapped() {
+        val window = HeadlessWindow(400, 240) { BarChartSample() }
+        assertTrue(window.shows("Thu: 11020 steps"))
+        window.click(1)
+        assertTrue(window.shows("Tue: 9120 steps"))
         window.dispose()
     }
 

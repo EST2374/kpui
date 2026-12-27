@@ -6,7 +6,8 @@ import dev.kpui.examples.apps.weather.Json
  * A journey as the settings keep it while the app is closed (W8 in APPS-ROADMAP.md): the
  * [route] travelled, the name of where it ends, the [question] it answered, to ask for its
  * live data again, and the two ends of the directions it was started from, so that "End"
- * returns to the route's details as it does without a restart.
+ * returns to the route's details as it does without a restart. A route saved to be looked at
+ * without a connection ([SavedRoutes]) is kept the same way.
  *
  * The route is written as MOTIS sends one ([Transitous.write]), so that there is one reader
  * for a route, the server's or a kept one. How far the traveller is along it is kept apart
@@ -19,8 +20,8 @@ internal class SavedJourney(
     val from: MapPlace?,
     val to: MapPlace?,
 ) {
-    /** The journey as one line of JSON. */
-    fun write(): String = Json.write(
+    /** The journey as one line of JSON, its way to [thin] metres. */
+    fun write(thin: Double = 0.0): String = Json.write(
         mapOf(
             "version" to VERSION,
             "destination" to destination,
@@ -35,7 +36,7 @@ internal class SavedJourney(
             },
             "from" to from?.let(::write),
             "to" to to?.let(::write),
-            "itinerary" to Transitous.write(route),
+            "itinerary" to Transitous.write(route, thin),
         ),
     )
 
