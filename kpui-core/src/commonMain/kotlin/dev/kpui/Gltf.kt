@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.io.encoding.Base64
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -130,7 +131,53 @@ internal class GltfReader(
             )
         }
         val animations = list(root["animations"]).map { animation(obj(it) ?: emptyMap(), renumbered, nodes) }
-        return Model3D(scene?.get("name") as? String ?: "", nodes, skins.toTypedArray(), animations)
+        val cameras = ArrayList<ModelCamera>()
+        val lights = ArrayList<ModelLight>()
+        for ((now, before) in order.withIndex()) {
+            if (!drawn[before]) continue
+            camera(sources[before], now)?.let(cameras::add)
+            light(sources[before], now)?.let(lights::add)
+        }
+        return Model3D(scene?.get("name") as? String ?: "", nodes, skins.toTypedArray(), animations, cameras, lights)
+    }
+
+    /** The camera on [node], the model's node number [at]; `null` without one, or for one without perspective. */
+    private fun camera(node: Map<String, Any?>, at: Int): ModelCamera? {
+        val all = list(root["cameras"])
+        val source = obj(all[index(node["camera"] ?: return null, all.size, "camera")]) ?: return null
+        val lens = obj(source["perspective"]) ?: return null
+        val angle = number(lens["yfov"], "a camera's field of view") * 180f / PI.toFloat()
+        val near = number(lens["znear"], "where a camera's view begins")
+        val far = lens["zfar"]?.let { number(it, "where a camera's view ends") } ?: ENDLESS
+        if (!(angle > 0f && angle < 180f && near > 0f && far > near)) return null
+        val aspect = lens["aspectRatio"]?.let { number(it, "the shape of a camera's picture") } ?: 0f
+        val name = (node["name"] ?: source["name"]) as? String ?: ""
+        return ModelCamera(name, angle, if (aspect > 0f && aspect < ENDLESS) aspect else 0f, near, min(far, ENDLESS), at)
+    }
+
+    /** The light on [node], the model's node number [at] (KHR_lights_punctual); `null` without one that shines. */
+    private fun light(node: Map<String, Any?>, at: Int): ModelLight? {
+        val given = obj(obj(node["extensions"])?.get("KHR_lights_punctual"))?.get("light") ?: return null
+        val all = list(obj(obj(root["extensions"])?.get("KHR_lights_punctual"))?.get("lights"))
+        val source = obj(all[index(given, all.size, "light")]) ?: return null
+        val color = source["color"]?.let { numbers(it, 3, "a light's colour") } ?: floatArrayOf(1f, 1f, 1f)
+        val most = max(color[0], max(color[1], color[2]))
+        val strength = (source["intensity"]?.let { number(it, "a light's strength") } ?: 1f) * most
+        if (!(most > 0f && strength > 0f && strength < Float.POSITIVE_INFINITY)) return null
+        val range = source["range"]?.let { number(it, "how far a light reaches") } ?: Float.MAX_VALUE
+        var angle = 0f
+        var softness = 0f
+        val spot = obj(source["spot"])
+        if (source["type"] == "spot") {
+            // The file has the angles from the middle of the cone to its rim, a scene the whole cone's.
+            val rim = (spot?.get("outerConeAngle")?.let { number(it, "how wide a spot opens") } ?: (PI.toFloat() / 4f)).coerceAtMost(PI.toFloat() / 2f)
+            val bright = spot?.get("innerConeAngle")?.let { number(it, "how wide a spot is bright") } ?: 0f
+            if (rim > 0f) {
+                angle = (rim * 360f / PI.toFloat()).coerceAtMost(180f)
+                softness = (1f - bright / rim).coerceIn(0f, 1f)
+            }
+        }
+        return ModelLight(at, source["type"] == "directional", color[0] / most, color[1] / most, color[2] / most, strength, range, angle, softness)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -636,9 +683,6 @@ internal class GltfReader(
         )
     }
 
-    private fun shownColor(red: Float, green: Float, blue: Float): Color =
-        Color((0xFF shl 24) or (channel(srgb(red)) shl 16) or (channel(srgb(green)) shl 8) or channel(srgb(blue)))
-
     // The pictures of finishes, by what they were made of: materials share them.
     private val finishPictures = HashMap<Any, TrianglePicture>()
 
@@ -708,12 +752,10 @@ internal class GltfReader(
         val laid = material.laid
         var places = laid?.let { attributes["TEXCOORD_${it.set}"] }?.let { floats(it, 2, "the texture coordinates of $what") }
         if (places != null && places.size != count * 2) fail("$what has ${places.size / 2} texture coordinates for $count vertices")
-        var joints = attributes["JOINTS_0"]?.let { ints(it, 4, "the bones of $what") }
-        var weights = attributes["WEIGHTS_0"]?.let { floats(it, 4, "the bone weights of $what") }
-        if (joints == null || weights == null || joints.size != count * 4 || weights.size != count * 4) {
-            joints = null
-            weights = null
-        }
+        val hold = hold(attributes, count, what)
+        val bones = hold?.perVertex ?: 0
+        var joints = hold?.joints
+        var weights = hold?.weights
         val morphs = list(source["targets"])
         var targets: Array<FloatArray>? = null
         var targetNormals: Array<FloatArray?>? = null
@@ -751,8 +793,8 @@ internal class GltfReader(
             positions = gather(positions, from, 3)
             colors = colors?.let { gather(it, from, colorWidth) }
             places = places?.let { gather(it, from, 2) }
-            joints = joints?.let { gather(it, from) }
-            weights = weights?.let { gather(it, from, 4) }
+            joints = joints?.let { gather(it, from, bones) }
+            weights = weights?.let { gather(it, from, bones) }
             targets = targets?.let { all -> Array(all.size) { gather(all[it], from, 3) } }
             targetNormals = targetNormals?.let { all -> Array(all.size) { k -> all[k]?.let { gather(it, from, 3) } } }
             count = from.size
@@ -770,18 +812,6 @@ internal class GltfReader(
                 }
             }
             normals = flat
-        }
-        if (weights != null) {
-            // Each vertex's weights add up to 1, or it would shrink towards the origin.
-            for (v in 0 until count) {
-                val at = v * 4
-                var sum = 0f
-                for (k in 0 until 4) {
-                    if (weights[at + k] < 0f || joints!![at + k] < 0) weights[at + k] = 0f
-                    sum += weights[at + k]
-                }
-                if (sum > 0f) for (k in 0 until 4) weights[at + k] /= sum
-            }
         }
 
         val finish = material.finish
@@ -974,20 +1004,56 @@ internal class GltfReader(
         )
     }
 
-    private fun srgb(linear: Float): Float = when {
-        linear <= 0f -> 0f
-        linear >= 1f -> 1f
-        linear <= 0.0031308f -> linear * 12.92f
-        else -> 1.055f * linear.pow(1f / 2.4f) - 0.055f
-    }
-
-    private fun channel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)
-
     private fun gather(from: FloatArray, order: IntArray, width: Int): FloatArray =
         FloatArray(order.size * width) { from[order[it / width] * width + it % width] }
 
-    private fun gather(from: IntArray, order: IntArray): IntArray =
-        IntArray(order.size * 4) { from[order[it / 4] * 4 + it % 4] }
+    private fun gather(from: IntArray, order: IntArray, width: Int): IntArray =
+        IntArray(order.size * width) { from[order[it / width] * width + it % width] }
+
+    /** Which bones hold each vertex, [perVertex] places each, and by how much; a free place holds by 0. */
+    private class Hold(val perVertex: Int, val joints: IntArray, val weights: FloatArray)
+
+    /**
+     * The bones that hold the vertices of a mesh, or `null` where none do. A file lists them in
+     * fours, `JOINTS_0` and `WEIGHTS_0`, then `JOINTS_1` and so on: faces and hands often need
+     * more than one four. What holds a vertex by nothing is left out, so that a pose goes through
+     * as many as the busiest vertex has, be that two or nine.
+     */
+    private fun hold(attributes: Map<String, Any?>, count: Int, what: String): Hold? {
+        val joints = ArrayList<IntArray>()
+        val weights = ArrayList<FloatArray>()
+        while (joints.size < MOST_FOURS) {
+            val four = joints.size
+            val bones = ints(attributes["JOINTS_$four"] ?: break, 4, "the bones of $what")
+            val by = floats(attributes["WEIGHTS_$four"] ?: break, 4, "the bone weights of $what")
+            if (bones.size != count * 4 || by.size != count * 4) break
+            joints += bones
+            weights += by
+        }
+        if (joints.isEmpty()) return null
+        fun holds(four: Int, at: Int) = weights[four][at] > 0f && joints[four][at] >= 0
+        var perVertex = 1
+        for (v in 0 until count) {
+            var n = 0
+            for (four in joints.indices) for (at in v * 4 until v * 4 + 4) if (holds(four, at)) n++
+            perVertex = max(perVertex, n)
+        }
+        val hold = Hold(perVertex, IntArray(count * perVertex), FloatArray(count * perVertex))
+        for (v in 0 until count) {
+            val start = v * perVertex
+            var to = start
+            var sum = 0f
+            for (four in joints.indices) for (at in v * 4 until v * 4 + 4) {
+                if (!holds(four, at)) continue
+                hold.joints[to] = joints[four][at]
+                hold.weights[to++] = weights[four][at]
+                sum += weights[four][at]
+            }
+            // A vertex's weights add up to 1, or it would shrink towards the origin.
+            for (k in start until to) hold.weights[k] /= sum
+        }
+        return hold
+    }
 
     // -----------------------------------------------------------------------------------------
     // Skins and animations
@@ -1102,6 +1168,9 @@ internal class GltfReader(
         // TEXCOORD_0 and TEXCOORD_1 are what files have; a few more cost nothing.
         const val MAX_SETS = 8
 
+        // How many fours of bones a vertex may list: 32 bones are more than any figure needs.
+        const val MOST_FOURS = 8
+
         // A picture's stored value, 0..255, as the share of light it stands for.
         val LINEAR = FloatArray(256) {
             val value = it / 255f
@@ -1122,6 +1191,9 @@ internal class GltfReader(
         // More than any model has, and few enough that a broken count cannot ask for all memory.
         const val MAX_ELEMENTS = 50_000_000
         const val MAX_DEPTH = 512
+
+        // Where a camera's view ends that has no end, in the units of its file.
+        const val ENDLESS = 1e6f
 
         val NO_PARTS = arrayOf<ModelPart>()
         // How far (of 1) a picture may be from what its triangle's corners say before the mesh
@@ -1347,3 +1419,16 @@ internal class JsonText(
         const val MAX_DEPTH = 64
     }
 }
+
+/** The colour that shows [red], [green] and [blue], given in linear light. */
+internal fun shownColor(red: Float, green: Float, blue: Float): Color =
+    Color((0xFF shl 24) or (channel(srgb(red)) shl 16) or (channel(srgb(green)) shl 8) or channel(srgb(blue)))
+
+private fun srgb(linear: Float): Float = when {
+    linear <= 0f -> 0f
+    linear >= 1f -> 1f
+    linear <= 0.0031308f -> linear * 12.92f
+    else -> 1.055f * linear.pow(1f / 2.4f) - 0.055f
+}
+
+private fun channel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)

@@ -205,19 +205,41 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
 
     val is3D: Boolean get() = content is ViewerContent.Model
 
+    /** The cameras the model's file brings. */
+    val cameras: List<ModelCamera> get() = (content as? ViewerContent.Model)?.model?.cameras.orEmpty()
+
+    /** Which of [cameras] the model is seen through; [AROUND] for the viewer's own, which a drag turns. */
+    var seenThrough: Int by state(AROUND)
+        private set
+
+    /** Whether the model stands in the light its file brings and not in the viewer's; it counts only if there is one. */
+    var ownLight: Boolean by state(true)
+
+    /** Looks through the camera [index] of [cameras], or from [AROUND]. */
+    fun lookThrough(index: Int) {
+        seenThrough = index
+        // What turns with its camera stands still in the picture, and would only cost frames.
+        if (index != AROUND) turning = false
+    }
+
     /** Turns the camera around a model by a drag of [dx], [dy] pixels. */
     fun orbit(dx: Float, dy: Float) {
+        if (dx == 0f && dy == 0f) return
+        seenThrough = AROUND
         yaw = (yaw - dx * TURN) % 360f
         pitch = (pitch + dy * TURN).coerceIn(-85f, 85f)
     }
 
     fun pan(dx: Float, dy: Float) {
+        if (dx == 0f && dy == 0f) return
+        seenThrough = AROUND
         panX += dx
         panY += dy
     }
 
     /** Zooms by [factor]; what is ([x], [y]) pixels from the middle of the stage stays under the pointer. */
     fun zoomBy(factor: Float, x: Float = 0f, y: Float = 0f) {
+        if (factor != 1f) seenThrough = AROUND
         val before = zoom
         zoom = (zoom * factor).coerceIn(0.1f, 20f)
         val k = zoom / before
@@ -227,6 +249,7 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
 
     /** Looks at it as when it was opened. */
     fun resetView() {
+        seenThrough = AROUND
         yaw = START_YAW; pitch = START_PITCH; zoom = 1f; panX = 0f; panY = 0f
         turned = 0f
         moved++
@@ -331,6 +354,7 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
                     facts += "${grouped(shown.model.triangleCount)} triangles"
                     val count = shown.model.animations.size
                     facts += if (count == 0) "no animation" else if (count == 1) "1 animation" else "$count animations"
+                    if (shown.model.hasLights) facts += "own light"
                 }
                 is ViewerContent.Vector -> {
                     facts += "${shown.animation.width} × ${shown.animation.height}"
@@ -350,6 +374,9 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
     internal companion object {
         const val NONE = -1
         const val ALL = -2
+
+        /** For [seenThrough]: none of the file's cameras. */
+        const val AROUND = -1
         const val START_YAW = 28f
         const val START_PITCH = 16f
 

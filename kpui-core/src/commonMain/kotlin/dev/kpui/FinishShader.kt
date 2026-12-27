@@ -161,7 +161,10 @@ half4 main(float2 at) {
         if (far >= lamp.w || far == 0.0) continue;
         to /= far;
         float fade = 1.0 - far / lamp.w;
-        float3 ray = light[9 + 2 * i].rgb * (fade * fade);
+        float4 beam = light[9 + 2 * i];
+        float4 aim = light[${8 + 2 * FinishLight.LAMPS} + i];
+        float cone = clamp(1.0 + aim.w - dot(to, aim.xyz) * beam.w, 0.0, 1.0);
+        float3 ray = beam.rgb * (fade * fade * cone);
         lit += ray * max(dot(n, to), 0.0);
         extra += shine(n, v, to, nv, a, f0) * ray * ray;
     }

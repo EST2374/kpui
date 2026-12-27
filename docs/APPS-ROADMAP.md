@@ -317,7 +317,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     that cannot be read says why in words (`ModelFormatException`); compressed meshes (Draco,
     meshopt) are refused by name.
   - *Moving.* Animations by name: translation, rotation, scale and morph weights, stepped,
-    linear or cubic. Skins with up to four bones per vertex and morph targets, both worked out
+    linear or cubic. Skins and morph targets, both worked out
     on the CPU into a mesh the pose keeps, so every renderer draws them. A `ModelPose` is one
     figure: `pose.rest().animate(walk, seconds)`, a second animation with a `weight` to blend
     or to lay a wave over a walk, and `nodeTransform(name)` for what a hand holds.
@@ -374,8 +374,27 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     on the desktop and with the GPU renderers, held against Skia (`PipelinesTest`) and against the
     CPU reference by each backend's tests; written for Android 13 and up, where looking at it on
     a phone, with its frame times and battery, is still open.
-  - *Not yet.* Cameras and lights of a file and more than four bones per vertex are items of
-    their own.
+  - *Cameras and lights* (added 2026-12-25). An artist frames a scene and lights it, and both
+    were left out: a camp at night came out in plain daylight, seen from wherever the app
+    stood. `Model3D.cameras` has the file's cameras and `ModelPose.camera` says what one sees in
+    a pose, so an animated camera flies; `ModelPose.lighting` puts the file's suns and lamps
+    (`KHR_lights_punctual`) in place of a scene's own. A file counts light in lux and candela
+    without an upper end; here all of it together is white light at the middle of the model,
+    each source with its share. Blender writes no area lights.
+    *Acceptance:* the rules in `Model3DTest`; the viewer's `camp.glb`, a fire and a swinging
+    lantern under a moon, made in Blender, looked at through both of its cameras. *Done.*
+  - *Spots with a cone* (added 2026-12-27). A headlight or a stage's lamp lit everything around
+    it. `SpotLight` is a `PointLight` with a target, the angle of its cone and how soft its rim
+    is, for scenes written by hand too, on vertices and in the shader of every renderer; a file's
+    spots become ones, with their angles. White is then the brightest of the places they light,
+    or three lamps over a stage would each give a third of what one does.
+    *Acceptance:* the rules in `Scene3DTest` and `Model3DTest`, every renderer against the CPU
+    reference; the viewer's `stage.glb`, three spots that sweep over a dancing robot, made in
+    Blender and looked at. *Done.*
+  - *More than four bones per vertex* (added 2026-12-27). Of a face or a hand that hangs on more,
+    only the first four pulled, so it creased. All that a file lists (up to 32) count now; Blender
+    writes them all with "Include All Bone Influences" under Data, Skinning. *Acceptance:* the rule
+    in `Model3DTest`; a model with fewer costs no more than before. *Done.*
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
     platforms' decoders give one frame, or frames only on some of them) and `img(animation)`
@@ -1799,7 +1818,35 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   models that have them in Central Europe and North America and are drawn between the hours
   elsewhere, so a quarter is as fine as it gets, and nothing is asked for more often than
   before (`Forecast.rainSoon`, `rainLine`). Two cases in `WeatherTest`, screenshot
-  `weather-rain`. Left: rain radar, and one look at the real service's quarters.
+  `weather-rain`. Left: one look at the real service's quarters.
+  **Rain radar** (2026-12-25): for places in and around Austria a row under the hours opens a
+  map of where it rains in the next three hours, a quarter of an hour at a time, with a slider,
+  a button that lets them run once, and what it means for the place ("Rain here from 14:00").
+  The rain is [GeoSphere Austria](https://data.hub.geosphere.at/dataset/nowcast-v1-15min-1km)'s
+  nowcast, cells of a kilometre, no account or key, CC BY 4.0 (`GeoSphereRadar`); RainViewer,
+  which covers the world, has given no forecast since 2026 and is for personal and educational
+  use. GeoSphere's points lie askew on the map, so `RadarMap` brings them onto a grid of its own
+  and draws outlines of six strengths (marching squares), which stay sharp at every zoom. The
+  map is the maps app's (`VectorTiles`, the same tiles on the disk). An answer is two and a
+  half megabytes, which the service does not pack, so it is fetched when the page opens and
+  again after ten minutes, not with the forecasts, and asks for a box rounded to a twentieth of
+  a degree, not for where the phone is. `RadarTest`, screenshots `weather-radar` and
+  `weather-radar-dark`. Real answers for five towns (2026-12-26, each in under two seconds, and
+  the service lets a web page ask) are read and drawn as the made-up ones are; drizzle looked
+  like a lake on the light map, so the rain has a thin edge.
+  **Germany's radar** (2026-12-26): for places in Germany and a strip around it the rain is the
+  Deutscher Wetterdienst's radar composite "RV", two hours ahead in steps of five minutes
+  (`DwdRadar`), through [Bright Sky](https://brightsky.dev), which serves the DWD's open data
+  as JSON without an account and for every use; the DWD's own files hold all of Germany packed
+  with bzip2, far too much for a look at one town. An answer for 60 km around a place is 0.7
+  megabytes of numbers, some ten kilobytes as it comes packed, in a fifth of a second. Its
+  cells lie in the DWD's projection (polar stereographic), from which each is brought onto the
+  map; a cell with rain and none around it is left out, as radars see wind turbines too. Both
+  services reach past their borders, so a place is asked of the one whose country it is in
+  (`RadarService.of`, by a rough outline of Austria): Munich of the DWD, Salzburg of
+  GeoSphere, Zürich of the DWD and Ljubljana of GeoSphere, which alone reach them. Real
+  answers for six German towns are read and drawn. Left: a look on a phone in the rain, and
+  the rest of Europe.
   **Warnings** (2026-12-20): Open-Meteo has none, so they come from
   [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
   account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by

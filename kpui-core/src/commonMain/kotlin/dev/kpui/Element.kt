@@ -101,7 +101,36 @@ abstract class Element {
             node.height,
         )
     }
+
+    /**
+     * Begins what the `opacity` and `rotate` of an element without children ask for, around
+     * what it paints: a layer as a `div` makes one, turned around the middle of the element's
+     * box. Returns what [endLook] ends it by. Nearly every element is opaque and upright, and
+     * for those this is two comparisons.
+     */
+    internal fun beginLook(s: Style, origin: Point, cx: Window): Int {
+        if (s.rotation != 0f) {
+            val bounds = boundsAt(origin, cx)
+            cx.pushTurn(s.opacity, bounds.x + bounds.width / 2f, bounds.y + bounds.height / 2f, s.rotation)
+            return LOOK_TURNED
+        }
+        if (s.opacity < 1f) {
+            cx.scene.pushLayer(s.opacity)
+            return LOOK_LAYERED
+        }
+        return LOOK_PLAIN
+    }
+
+    /** Ends what [beginLook] began and returned as [look]. */
+    internal fun endLook(look: Int, cx: Window) {
+        if (look == LOOK_TURNED) cx.popTurn() else if (look == LOOK_LAYERED) cx.scene.popLayer()
+    }
 }
+
+// What [Element.beginLook] began.
+private const val LOOK_PLAIN = 0
+private const val LOOK_LAYERED = 1
+private const val LOOK_TURNED = 2
 
 /** An element that can have children. The builder functions (`div`, `text`, ...) extend this. */
 @KpuiDsl

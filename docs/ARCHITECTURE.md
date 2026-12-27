@@ -709,7 +709,9 @@ first. A test drags with `window.dragFiles("id")` and drops with
 `rotate(degrees)` paints an element and everything in it turned around the middle of its box,
 clockwise, as CSS's `transform: rotate()` does: layout does not know of it, so the element
 keeps its room and its neighbours stay where they are. `Div.paint` wraps what it paints in
-`Window.pushTurn`/`popTurn`, which is a scene layer with a rotation. Everything inside is
+`Window.pushTurn`/`popTurn`, which is a scene layer with a rotation; the elements without
+children (`Text`, `Img`, `Icon`, `Canvas`) do the same through `Element.beginLook`, which also
+makes the layer their `opacity` asks for. Everything inside is
 written into the scene *upright*, where the layout has it, and the layer turns it; so a cached
 view inside a turning element is reused as it is, and turning something costs no render and no
 layout, only a paint of the element that turns.
@@ -1382,7 +1384,7 @@ that cheap up to the scene; what draws the scene still went through all of it. `
 (commonMain) compares each scene with the one before and finds the operations at its start and
 at its end that stay the same from frame to frame: the front and the back, around the middle
 that changes. It is not told by the views, so what it takes for unchanged is unchanged whatever
-painted it; triangles, whose arrays are filled again in place, never count as such. The parts
+painted it; triangles, whose arrays are filled again in place, count as such by their edition. The parts
 are cut outside of any opacity layer, and the clips open at a cut are closed before it and
 opened again after it, so that each part can be drawn into something of its own.
 
@@ -1392,6 +1394,20 @@ drawing what is in it again, and records the middle alone. A part must hold some
 text to be worth a picture as large as the window, and must have stood still for three frames,
 more each time it turned out not to; frames more than 150 ms apart (a blinking caret) are drawn
 as before. The pictures go when the window is no longer shown.
+
+In a page that scrolls there is no front and no back to speak of: everything is somewhere else
+in each frame, and on a phone half of the main thread's work was to hand the system the same
+cards, texts and shadows again a few pixels further up. So the middle has pieces (`ScenePieces`):
+operations are lined up with those of the frame before, from the start and from the end, and
+neighbours that all moved by the same are a piece, if they close the clips and layers they open.
+A `PieceDrawer` records a piece when it is new and moves the record after that; Android's has a
+`RenderNode` without a layer for each, so nothing is kept but the operations. A piece stays as it
+is while all of it goes on moving together. Where something within it changes, it is given up,
+and the stretches on either side become pieces of their own, so that beside a scene that moves
+24 times a second in a page scrolled at 120 the pieces soon end where the scene begins. In the
+weather, some 360 of 390 operations of most frames of a scroll come out of records. Android 11
+and earlier go without: their texts are drawn as `StaticLayout`s, which leave out lines beside
+the clip while they are recorded.
 
 ### How often the screen refreshes
 
@@ -1427,8 +1443,9 @@ use, there (Lambert per vertex: a sun, ambient light, point lights fading with d
 fog by distance). About half of a closed mesh's vertices sit only on faces turned away. It
 then cuts the triangles that cross the near plane into one or two, sorts all of them back to
 front by the depth of their middles, projects them and writes one `Scene.triangles`
-operation, clipped to the canvas. The sort is by radix, three passes over a key of the
-layer and the depth cut to 16 bits; it keeps the order of triangles at the same depth. Every
+operation, clipped to the canvas. The sort is by radix over a key of the layer and the depth
+cut to 16 bits, three passes, or two over longer digits from 1,024 triangles on; it keeps the
+order of triangles at the same depth. Every
 array is kept in the `ElementState` of what holds the canvas (its parent, or the view whose
 root it is), so a steady scene allocates nothing.
 5000 triangles cost about 0.2 ms on the desktop and 0.9 ms on a phone (the `scene3d`
@@ -1448,7 +1465,7 @@ shadow a mesh casts is kept as a call of its own (`castShadow`): no lamp changes
 scene can cast it with a simpler mesh, or in coarser steps, than the mesh it belongs to. The
 same ball (`Mesh.measure`, found once per shape) tells whether any of a mesh can be on the
 canvas at all; one that cannot is skipped before its vertices are moved. A call is kept only
-once it came twice the same, so a mesh that moves every
+once it came twice the same, or at once if it rested before it changed, so a mesh that moves every
 frame costs no copying. In the weather's scene this halved the 3D part of a frame while the person
 moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a
 depth buffer would have saved a tenth, and on the GPU only. On Android's runtime, `coerceIn` and the private functions of a companion object
@@ -1463,6 +1480,43 @@ them gives, which holds only while the frame spans the same distances, as the ke
 depths are relative to those: a figure that comes nearer than everything else is sorted with
 the rest as before. A frame of the weather's person at the desk, 320 of 13,300 triangles in
 motion, paints in less than half the time (0.72 ms to 0.29 ms on the JVM).
+
+What counts to the still ones is dear to change, as that sorts all of the scene once: a mesh that
+moved is put in with the moving ones for its next 40 frames, though it is copied, and only then
+joins them. Somebody who breathes moves in some frames and not in others, and would have the
+room sorted anew each time.
+
+For that is how a figure from a file moves (`ModelPose.updateFor`): a pose of which nothing would
+move by a quarter of a pixel of the screen since it was last worked out is left as it was. Its
+meshes are then the ones of the frame before, and are copied. Whether something would move is asked
+of the bones, not of the vertices: a bone's old and new matrix say how far the middle of the ball
+around what it holds goes (`ModelGrips`) and how much further its rim may, and a vertex
+between bones goes no further than the one that takes it furthest. The difference is always to what
+is on the screen, so slow movements add up instead of being lost. Of the frames of a sleeper in the
+weather's bedroom nineteen of twenty have nothing to do.
+
+Copying the kept ones was then half of what such a frame cost, and the renderer took them all
+in once more. But what is drawn before the first triangle that moves, and after the last one,
+is the same in every frame. So the two ends of each row (`TriangleRow`: the ground, the
+shadows, the rest) go to the scene as operations of their own, out of arrays that stay as they
+are, and only what is between them is written again. Where the moving part begins changes with
+every step of a figure; an end gives way to it with a little to spare and takes back what stayed
+free after some seconds, so that its arrays are filled again a few times and then not any more
+(`StillTriangles.lengthOf`). Such an operation carries an edition (`SceneVisitor.triangles`),
+which says that the same arrays hold what they did: Android's renderer records them once, in a
+render node, and `SceneParts` counts them to what stands still around the moving part of a
+window. What does move carries an edition too, another one in each frame of the scene: in a page
+that scrolls at 120 frames a second the window draws a scene that moves 24 times a second five
+times over, only elsewhere, and Android's renderer records its triangles when they come again.
+A canvas is as large in all of those frames, to the last digit (`Canvas.paint`): the edges of its
+box are put on pixels one by one, so that their distance differs by a rounding error from place to
+place, and a scene on a canvas of another size is worked out anew from the start. A window with a
+depth buffer gets one operation as before, since depths are compared
+within one, and so does a scene with pictures or finishes. In the weather's office, 7,600 of
+32,000 triangles are written in a frame, and its 3D takes 0.28 ms instead of 0.62. What stands
+still between two things that move lies apart too, the train's carriage between the town and the
+verge: a run of 256 triangles or more into which nothing came in two frames
+(`TriangleRow.liesApart`), at most four of them, as each is an operation.
 
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
@@ -1499,7 +1553,10 @@ of the triangle they lie along and not at their own, which would bring the rim o
 neck out in front of its cap, and `mendOverlaps` leaves them where they are. An edge of a
 triangle cut at the near plane gets none. The band lies outside the mesh and not half on it,
 which makes the mesh half a pixel larger all round: pulling the outline in by as much would open
-a light seam wherever two meshes touch.
+a light seam wherever two meshes touch. Two thirds of the triangles of the train's town were
+bands, nearly all along walls and roofs that run with the canvas' rows and columns and have no
+steps to hide. So such an edge gets none while its mesh is four pixels or more further in each
+frame (`isSwift`), unless the mesh is thin there, and gets it back in the frame in which it stops.
 
 The depth of a corner is one over its distance, which is what changes evenly across a
 triangle on the screen, scaled between the nearest and the furthest vertex of the frame, and
@@ -1556,9 +1613,10 @@ into them, and a `weight` below one goes part of the way from what the pose held
 blends two animations and lays one that moves few bones (a wave) over one that moves all (a
 walk). Nothing else happens until the pose is drawn or asked: then, if a number changed, the
 nodes' matrices are worked out down the tree, and every mesh with a skin or morph targets is
-shaped again into a mesh of the pose's own, on the CPU (targets first, then up to four bones
-per vertex from a palette of joint matrix times inverse bind matrix, normals by the same
-matrix and brought back to length). That is the only way every renderer can draw it, and for
+shaped again into a mesh of the pose's own, on the CPU (targets first, then the bones of each
+vertex from a palette of joint matrix times inverse bind matrix, normals by the same
+matrix and brought back to length). A file lists a vertex's bones in fours, as many as it needs;
+the reader leaves out those that hold it by nothing, so a mesh costs what its busiest vertex does. That is the only way every renderer can draw it, and for
 figures of a few thousand vertices it is cheap: the gallery's (760 vertices, 13 bones) costs
 about half a millisecond a frame on the desktop with its light and shadow. The shaped mesh says `moved()`, which moves its
 edition on for K16's cache but keeps its edges, since bending moves none and finding them
@@ -1570,6 +1628,27 @@ after the caller's (a skinned part takes only the caller's: its bones place it).
 checks what it reads (lengths, indices within their arrays, counts that fit the file) and
 says what is wrong in a `ModelFormatException`; a model comes from an artist, a download or a
 user's folder.
+
+A file's cameras and lights hang on nodes like its meshes, so a pose says where they are:
+`pose.camera(camera, placed)` is an ordinary `Camera` made from the node's matrix, and
+`pose.lighting(base, placed)` an ordinary `Lighting`; the scene knows nothing of files. The
+numbers of the lights are the difficult part. glTF has them in lux and candela, physically right
+and without an upper end, and expects an exposure from whoever shows them. `Model3D` finds one
+while the model is made: what each light gives at the middle of the model at rest is worked
+out, and white is where they are together. Shown brightness goes with about the root of the
+light, so a lamp's falls with the distance and not its square, which is close to how a
+`PointLight` fades when its range is six times the distance at which the lamp alone is white.
+Of several suns the strongest is the scene's; the others are lamps a thousand sizes away.
+With spots the middle says little, for their cones may all miss it and light a place each. White
+is then the brightest of the middle and of where each spot's line leaves the model's box, which
+for a lamp over a stage is the floor.
+
+A `SpotLight` is a lamp whose light is multiplied by its share of the cone: with the cosine `c`
+between its direction and the ray, `clamp(c * s + t + 1, 0, 1)`, where `s` and `t` make that 1 where
+the soft rim begins and 0 where it ends. Both are 0 for a lamp that shines all around, so no
+renderer asks which it is. glTF squares that share, in linear light; what is multiplied here is
+shown brightness, about the root of it, so it is not squared. A mesh wholly outside the cone does
+not count the lamp among those that reach it.
 
 A material's picture (its base colour texture) is used twice. While the file is read it is
 looked up once per vertex, where the vertex's coordinates point (after the sampler's wrapping

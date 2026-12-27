@@ -33,7 +33,7 @@ class ViewerFile(
 class ViewerException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** The names of the samples in `examples/desktop/viewer-samples`, which every host brings, in the order of the list. */
-val VIEWER_SAMPLES: List<String> = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
+val VIEWER_SAMPLES: List<String> = listOf("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "stage.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
 
 /** What the viewer opens, by the endings of the names. */
 internal val MODELS = setOf("glb", "gltf")

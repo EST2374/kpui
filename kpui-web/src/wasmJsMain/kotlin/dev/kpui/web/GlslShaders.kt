@@ -550,7 +550,7 @@ void main() {
 
     // -----------------------------------------------------------------------------------------
     // Triangles with a finish, lit at each pixel: 22 vec4s, FinishTriangleInstance has them, and
-    // behind the triangles the lights, 16 vec4s each.
+    // behind the triangles the lights, 20 vec4s each.
     // -----------------------------------------------------------------------------------------
 
     private const val FINISH_TRIANGLE_MAIN = """
@@ -675,7 +675,10 @@ void main() {
         if (far >= lamp.w || far == 0.0) continue;
         vec3 l = way / far;
         float left = 1.0 - far / lamp.w;
-        vec3 ray = at(light + 9 + 2 * i).rgb * (left * left);
+        vec4 beam = at(light + 9 + 2 * i);
+        vec4 aim = at(light + ${8 + 2 * FinishLight.LAMPS} + i);
+        float cone = clamp(1.0 + aim.w - dot(l, aim.xyz) * beam.w, 0.0, 1.0);
+        vec3 ray = beam.rgb * (left * left * cone);
         lit += ray * max(dot(n, l), 0.0);
         extra += shine(n, v, l, nv, a, f0) * ray * ray;
     }
