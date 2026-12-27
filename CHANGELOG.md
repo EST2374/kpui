@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on the desktop with the JVM: a notch of the mouse wheel scrolls its way over the next
+  frames, in about a seventh of a second, instead of jumping there. A touchpad on Linux, which AWT
+  only tells in whole notches, moves the page smoothly this way. A handler (`onScrollWheel`) still gets
+  the whole distance at once.
 - `kpui-components`: a finger that scrolls a page and happens to start on a `slider` leaves its
   value as it is. The slider took the value under the finger as soon as it came down. It now
   waits until the finger moves to the side or lifts without having moved; the mouse still picks
