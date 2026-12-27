@@ -317,7 +317,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     that cannot be read says why in words (`ModelFormatException`); compressed meshes (Draco,
     meshopt) are refused by name.
   - *Moving.* Animations by name: translation, rotation, scale and morph weights, stepped,
-    linear or cubic. Skins with up to four bones per vertex and morph targets, both worked out
+    linear or cubic. Skins and morph targets, both worked out
     on the CPU into a mesh the pose keeps, so every renderer draws them. A `ModelPose` is one
     figure: `pose.rest().animate(walk, seconds)`, a second animation with a `weight` to blend
     or to lay a wave over a walk, and `nodeTransform(name)` for what a hand holds.
@@ -391,7 +391,10 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     *Acceptance:* the rules in `Scene3DTest` and `Model3DTest`, every renderer against the CPU
     reference; the viewer's `stage.glb`, three spots that sweep over a dancing robot, made in
     Blender and looked at. *Done.*
-  - *Not yet.* More than four bones per vertex are an item of their own.
+  - *More than four bones per vertex* (added 2026-12-27). Of a face or a hand that hangs on more,
+    only the first four pulled, so it creased. All that a file lists (up to 32) count now; Blender
+    writes them all with "Include All Bone Influences" under Data, Skinning. *Acceptance:* the rule
+    in `Model3DTest`; a model with fewer costs no more than before. *Done.*
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
     platforms' decoders give one frame, or frames only on some of them) and `img(animation)`

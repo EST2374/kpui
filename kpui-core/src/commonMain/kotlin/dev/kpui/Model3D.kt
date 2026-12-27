@@ -260,7 +260,7 @@ class Model3D internal constructor(
          *
          * Blender writes both (File, Export, glTF 2.0); `.glb` is the one to take. Read are
          * triangle meshes with their normals, the base colour of their materials and their
-         * vertex colours, the node tree, skins (up to four bones a vertex), morph targets
+         * vertex colours, the node tree, skins (up to 32 bones a vertex), morph targets
          * (shape keys), and animations of position, rotation, scale and morph weights, stepped,
          * linear or as cubic splines, and the scene's [cameras] and lights
          * ([ModelPose.lighting]; Blender writes both when "Cameras" and "Punctual Lights" are
@@ -606,6 +606,7 @@ class ModelPose internal constructor(
         val skin = nodes[n].skin
         val palette = if (joints != null && influence != null && skin >= 0) palettes[skin] else null
         val own = n * 16
+        val bones = if (palette != null) part.bones else 0
         for (v in 0 until source.vertexCount) {
             val at = v * 3
             var x = from[at]; var y = from[at + 1]; var z = from[at + 2]
@@ -627,10 +628,10 @@ class ModelPose internal constructor(
                 var a8 = 0f; var a9 = 0f; var a10 = 0f
                 var a12 = 0f; var a13 = 0f; var a14 = 0f
                 var total = 0f
-                for (k in 0 until 4) {
-                    val w = influence!![v * 4 + k]
+                for (k in v * bones until v * bones + bones) {
+                    val w = influence!![k]
                     if (w == 0f) continue
-                    val j = joints!![v * 4 + k] * 16
+                    val j = joints!![k] * 16
                     a0 += palette[j] * w; a1 += palette[j + 1] * w; a2 += palette[j + 2] * w
                     a4 += palette[j + 4] * w; a5 += palette[j + 5] * w; a6 += palette[j + 6] * w
                     a8 += palette[j + 8] * w; a9 += palette[j + 9] * w; a10 += palette[j + 10] * w
@@ -784,13 +785,16 @@ internal class ModelNode(
 internal class ModelPart(
     val mesh: Mesh,
     val lit: Boolean,
-    /** Per vertex four joints of the node's skin, and how much each holds it; or none. */
+    /** Per vertex [bones] joints of the node's skin, and how much each holds it; or none. */
     val joints: IntArray?,
     val weights: FloatArray?,
     /** Per morph target what it adds to each vertex's position, and to its normal if it says. */
     val targets: Array<FloatArray>?,
     val targetNormals: Array<FloatArray?>?,
 ) {
+    /** How many places for a joint each vertex has: as many as hold the one with the most. */
+    val bones: Int get() = if (joints == null || mesh.vertexCount == 0) 0 else joints.size / mesh.vertexCount
+
     fun with(mesh: Mesh) = ModelPart(mesh, lit, joints, weights, targets, targetNormals)
 }
 

@@ -1527,9 +1527,10 @@ into them, and a `weight` below one goes part of the way from what the pose held
 blends two animations and lays one that moves few bones (a wave) over one that moves all (a
 walk). Nothing else happens until the pose is drawn or asked: then, if a number changed, the
 nodes' matrices are worked out down the tree, and every mesh with a skin or morph targets is
-shaped again into a mesh of the pose's own, on the CPU (targets first, then up to four bones
-per vertex from a palette of joint matrix times inverse bind matrix, normals by the same
-matrix and brought back to length). That is the only way every renderer can draw it, and for
+shaped again into a mesh of the pose's own, on the CPU (targets first, then the bones of each
+vertex from a palette of joint matrix times inverse bind matrix, normals by the same
+matrix and brought back to length). A file lists a vertex's bones in fours, as many as it needs;
+the reader leaves out those that hold it by nothing, so a mesh costs what its busiest vertex does. That is the only way every renderer can draw it, and for
 figures of a few thousand vertices it is cheap: the gallery's (760 vertices, 13 bones) costs
 about half a millisecond a frame on the desktop with its light and shadow. The shaped mesh says `moved()`, which moves its
 edition on for K16's cache but keeps its edges, since bending moves none and finding them
