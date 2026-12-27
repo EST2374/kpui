@@ -1993,11 +1993,20 @@ of a frame that run for everything on screen are written to reuse memory:
 - Layout works in a `LayoutEngine` that the window keeps. A length that is not known is NaN
   instead of a boxed `null`, a size is two floats packed into a `Long`, and the flex items and
   lines of a container live on stacks that it takes from and gives back to.
-- `Text` paints from the layout it kept, with a few float operations.
+- `Text` paints from the layout it kept, with a few float operations. A text is laid out
+  once: measured without a width and then given the room it asked for, as most are, it keeps
+  that layout, which is line for line the one at the width it got (`TextLayout.staysAt`; not
+  for lines the width places, centred ones or those from the right, nor for an ellipsis).
+- A list keeps the two boxes that stand for its rows out of sight and gives them another
+  height, instead of making them again with every row that scrolls in.
+- The hitboxes under the pointer are compared with those of the frame before as they are; a
+  list and a set of them are made only in the frame in which they changed.
 
 What still allocates in a steady frame is what is new in it: the elements of a row that
-scrolls into a `uniformList`, a restyled `Div`'s copy of its style, a rectangle per painted
-`Div`. `./gradlew :benchmarks:run` reports the bytes per frame, and `BenchmarksTest` fails if
+scrolls into a `uniformList`, each with its `Style` and its layout node, a restyled `Div`'s
+copy of its style, and a rectangle and a point per painted `Div` (`paintedBounds` and the
+origin its children are painted from: both are objects in the API of an element).
+`./gradlew :benchmarks:run` reports the bytes per frame, and `BenchmarksTest` fails if
 the steady scenarios start allocating like they used to.
 
 ## Blocks and chains

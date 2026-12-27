@@ -2550,6 +2550,62 @@ class WindowTest {
     }
 
     @Test
+    fun aUniformListScrolledAwayAndBackHasItsRowsWhereTheyBelong() {
+        // The boxes that stand for the rows out of sight are kept and resized, taken out at
+        // either end of the list and put back: the rows follow every time.
+        val (window, _, _) = window {
+            div {
+                uniformList(count = 1_000, itemHeight = 20.px, block = { h(100.px) }) { index -> text("Row $index") }
+            }
+        }
+        fun tops() = window.redraw().ops.filterIsInstance<DrawOp.Text>().associate { it.layout.text to it.y }
+        assertEquals(0f, tops()["Row 0"])
+        window.scroll(10f, 10f, 0f, 2_000f)
+        assertEquals(0f, tops()["Row 100"])
+        window.scroll(10f, 10f, 0f, 30f)
+        assertEquals(-10f, tops()["Row 101"])
+        // To the end, where no row is left below: the last one ends at the foot of the list.
+        window.scroll(10f, 10f, 0f, 1_000_000f)
+        assertEquals(80f, tops()["Row 999"])
+        // To the top, where none is left above, and down again to where it was first.
+        window.scroll(10f, 10f, 0f, -1_000_000f)
+        assertEquals(0f, tops()["Row 0"])
+        window.scroll(10f, 10f, 0f, 2_000f)
+        val again = tops()
+        assertEquals(0f, again["Row 100"])
+        assertEquals(80f, again["Row 104"])
+    }
+
+    @Test
+    fun hoverFollowsWhatIsScrolledUnderAPointerThatRests() {
+        val (window, view, host) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    div { h(100.px); flexNone(); onHover { log.add("a $it") } }
+                    div { h(100.px); flexNone(); cursorPointer(); onHover { log.add("b $it") } }
+                }
+            }
+        }
+        window.mouseMove(10f, 10f)
+        window.redraw()
+        assertEquals(listOf("a true"), view.log)
+        // Frames in which nothing moved say nothing again.
+        window.redraw()
+        window.redraw()
+        assertEquals(listOf("a true"), view.log)
+        assertEquals(Cursor.Default, host.lastCursor)
+        window.scroll(10f, 10f, 0f, 100f)
+        window.redraw()
+        assertEquals(listOf("a true", "a false", "b true"), view.log)
+        assertEquals(Cursor.Pointer, host.lastCursor)
+        window.scroll(10f, 10f, 0f, -100f)
+        window.redraw()
+        assertEquals(listOf("a true", "a false", "b true", "b false", "a true"), view.log)
+        assertEquals(Cursor.Default, host.lastCursor)
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {
@@ -5267,6 +5323,40 @@ class WindowTest {
         assertTrue(built <= 2, "only rows coming into reach are built, not $built")
         window.scroll(10f, 10f, 0f, -15f)
         assertEquals(0f, window.redraw().textTops()["Row 0"])
+    }
+
+    @Test
+    fun aListScrolledAwayAndBackHasItsRowsWhereTheyBelong() {
+        // As for the uniform list: the boxes for the rows out of sight are kept and resized.
+        val (window, _, _) = window {
+            div {
+                list(count = 300, block = { h(100.px) }) { index ->
+                    h(mixedHeight(index).px)
+                    text("Row $index")
+                }
+            }
+        }
+        assertEquals(0f, window.redraw().textTops()["Row 0"])
+        // Rows 0 to 29 are 600 tall together.
+        repeat(20) {
+            window.scroll(10f, 10f, 0f, 30f)
+            window.redraw()
+        }
+        assertEquals(0f, window.redraw().textTops()["Row 30"])
+        // Twice: the rows down there are measured only when they are built, which moves the
+        // end by what their heights differ from the guess.
+        repeat(2) {
+            window.scroll(10f, 10f, 0f, 1_000_000f)
+            window.redraw()
+        }
+        // The last row is 30 tall and ends at the foot.
+        assertEquals(70f, window.redraw().textTops()["Row 299"])
+        window.scroll(10f, 10f, 0f, -1_000_000f)
+        window.redraw()
+        val top = window.redraw().textTops()
+        assertEquals(0f, top["Row 0"])
+        assertEquals(10f, top["Row 1"])
+        assertEquals(30f, top["Row 2"])
     }
 
     @Test

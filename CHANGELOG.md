@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a frame allocates less, a fifth less where a list or a page of text scrolls
+  (docs/PERFORMANCE.md). A text is laid out once instead of twice where it gets the room it
+  asked for, which is most texts; `list` and `uniformList` keep the boxes that stand for the
+  rows out of sight; a pointer resting over the window costs a frame nothing; the desktop's
+  renderer shares the corners of boxes that have the same. Nothing looks or behaves differently.
 - `kpui-core`: a column or a block that takes its width from its content, or from `minW`, lays its
   children out as high as they are at that width. A `dialog` or a `popover` with a row whose text
   is `flex1()` beside a button was as high as that text with a letter on each line, and had empty
