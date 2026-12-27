@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-gpu`: a path with a gradient or a clip (a Lottie's layers) costs the processor less in every
+  frame it changes. Of a shape wider than the clip it is seen through only what the clip's shapes
+  can show is worked on and kept in the atlas, colours that run straight down or straight across a
+  shape are looked up once for a row or a column, and the colours of a gradient are not laid out
+  again while they are the same. The pixels are the same as before.
 - `kpui-components`: a `switch` that a style rule or its own style makes larger slides its thumb to
   the end of the track. It always moved by 16 px, so in kpui Chat, whose switches are 48 px wide, the
   thumb of one that is on stood 6 px from the right end instead of 2.
