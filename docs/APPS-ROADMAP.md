@@ -2960,6 +2960,14 @@ among what replaces Samsung's apps; this builds it.
   "gluck", which was "Gluck", the composer). Looking for this it showed that a word that *begins* with an umlaut was never
   found without its dots: "uber", "offnung" and "ubrigens" stayed, because the search began with the letter typed and those beside
   it alone. Simulated German, English and mixed messages come out letter for letter as before (`UmlautTest`).
+- **Words that begin with an umlaut** (2026-12-27). LatinIME's German list has 886 words that begin with a capital umlaut
+  and 63 with a small one: "Übernahme", but not "übernehmen", nor "ändern", "öffnen", "älter", "öffentlich". What it lacks
+  was made into what it has, though it was typed right: of 303 such words of every day 20 were changed ("älter" into
+  "Ämter", "üben" into "übel", "übernommen" into "überkommen"), and none was offered or could be put right. They are written by
+  hand now, the usual ones as `EverydayWords.germanUmlauts`, the others behind them; typed right all 303 stay, and typed
+  without dots or with "ue" all but four and all come out. "ängstlich" had become "ängstmich": a word and the syllable that
+  makes another of it ("-lich", "-heit", "-keit") read as two words put together with a slip in the second, and so did any the
+  list lacks ("vergesslich" "vergessmich", "wachheit" "Wachzeit"). Such a one stays now (`WordList.isDerived`).
 
 ### W11 · Log viewer and database client
 

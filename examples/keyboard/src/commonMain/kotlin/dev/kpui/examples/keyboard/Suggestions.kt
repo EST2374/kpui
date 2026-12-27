@@ -573,7 +573,8 @@ class WordList private constructor(
      * The compound [typed] was meant as, where the list has neither it nor a word near it: two
      * words written as one, as German makes its nouns, one of them as the list has it and the
      * other with a slip in it ("Hausaufgabenhfet"). `null` where [typed] reads as words put
-     * together as it stands ([isJoined]): the list lacks far more compounds than it has, and
+     * together as it stands ([isJoined]), or as one with a syllable that makes another of it
+     * ([isDerived]): the list lacks far more compounds than it has, and
      * one that is right must stay.
      *
      * It is [Compound.sure], and a space writes it, where two letters are swapped or the finger
@@ -583,12 +584,12 @@ class WordList private constructor(
      */
     fun compound(typed: String, keys: KeyNeighbours, landings: List<Landing?> = emptyList()): Compound? {
         val small = typed.lowercase()
-        if (small.length < 2 * PART - 1 || small.any { !it.isLetter() } || frequency(small) >= 0 || isJoined(small)) return null
+        if (small.length < 2 * PART - 1 || small.any { !it.isLetter() } || frequency(small) >= 0 || isJoined(small) || isDerived(small)) return null
         val landed = landings.takeIf { it.size == small.length }
         var best: Compound? = null
         // [wrong] is the part with the slip, from [from] on; [first] and [second] are the two as they were typed.
         fun consider(first: String, second: String, wrong: String, from: Int) {
-            if (wrong.length < PART - 1 || frequency(wrong) >= 0) return
+            if (wrong.length < PART - 1 || frequency(wrong) >= 0 || from > 0 && wrong in SYLLABLES) return
             val near = corrections(wrong, keys, PART_TRIED, landed?.subList(from, from + wrong.length) ?: emptyList())
                 .filter { it.word.length >= PART && it.frequency >= PART_USUAL && it.word.any { c -> c.isLowerCase() } }
             val slip = near.firstOrNull() ?: return
@@ -631,6 +632,11 @@ class WordList private constructor(
             if (begins(small, from, end) && isJoined(small, end, before + 1)) return true
         }
         return false
+    }
+
+    /** Whether [small] reads as a word of the list and a syllable that makes another of it ("herbstlich", "Wachheit"). */
+    private fun isDerived(small: String): Boolean = SYLLABLES.any {
+        small.length - it.length >= PART && small.endsWith(it) && begins(small, 0, small.length - it.length)
     }
 
     /**
@@ -924,6 +930,11 @@ class WordList private constructor(
             .flatMap { ending -> listOf("", "e", "en", "er", "es", "em").map { ending + it } } +
             listOf("ieren", "iert", "ierte", "ierten", "fach", "mal", "weise", "wegs", "esten", "este", "ester", "estes", "stand", "standen",
                 "ellen", "elle", "eller", "elles", "ehen", "farben", "abel", "samt", "erhand", "orts")
+
+        // What makes a word of another at its end: right as it stands, whatever word is a key beside
+        // it ("vergesslich" is not "vergess" and "mich", "Wachheit" no "Zeit").
+        private val SYLLABLES = listOf("lich", "isch", "keit", "heit", "schaft", "haft", "chen", "ieren", "iert")
+            .flatMap { ending -> listOf("", "e", "en", "er", "es", "em").map { ending + it } }.toSet()
 
         // Nouns of every day that are the last word of many compounds, and that the list has
         // small, as the verb or adjective they are too, or that end as adjectives do.
@@ -1918,6 +1929,43 @@ object EverydayWords {
             "hackeln raunzen schifahren skifahren rodeln schifoan pfiat griaß servas bussal bissal daham heuriger Heuriger Heurigen"
         ).split(' ').distinct()
 
+    // LatinIME's German list has 63 words that begin with a small umlaut, where it has 886 with a
+    // capital one: "Übernahme", but not "übernehmen", nor "ändern", "öffnen", "älter". A word that is
+    // not there was made into one that is ("älter" into "Ämter").
+    private val germanUmlauts = (
+        "ändern ändere änderst ändert änderte geändert ähnlich ähnliche ähnlichen ähnlicher ähnliches älter ältere älteren " +
+            "älterer älteres älteste ältesten ältester ängstlich ängstliche ärgern ärgere ärgerst ärgert ärgerlich äußern äußert " +
+            "äußerst äußere äußeren öffnen öffne öffnest öffnet öffnete öffentlich öffentliche öffentlichen öffentlicher öfter öfters " +
+            "österreichisch österreichische österreichischen örtlich üben übe übst übt geübt übel üblich übliche üblichen " +
+            "üblicherweise übrig übrige übrigen überall überhaupt übermorgen übernächste übernächsten übernächstes überlegen überlege " +
+            "überlegst überlegt überraschen überrascht überraschend übernehmen übernehme übernimmst übernimmt übernommen übernachten " +
+            "übernachte übernachtest übernachtet übersetzen übersetze übersetzt übertreiben übertreibe übertreibst übertreibt " +
+            "übertrieben überprüfen überprüfe überprüfst überprüft überweisen überweise überweist überwiesen überzeugen überzeugt " +
+            "überzeugend überholen überholt überspringen überspringe übersprungen überreden überredet überfahren überleben überlebe " +
+            "überlebt überlassen überlasse übersehen übersehe übersieht übertragen überträgt überarbeiten überarbeite überarbeitet " +
+            "überfordert überflüssig übersichtlich überfüllt"
+        ).split(' ')
+
+    private val germanRareUmlauts = (
+        "änderten ähneln ähnelt ärgerte ärgerliche ärztlich ärztliche ärztlichen äußerte äußerer äußeres äußerlich äh ähm ätzend " +
+            "ätzende ästhetisch ächzen öffneten öffentliches ökologisch ökologische ökologischen ökonomisch ökonomische " +
+            "österreichischer österreichisches öde ölig ölen örtliche örtlichen östlich östliche östlichen übte übten übend üble " +
+            "üblen übler übles üblicher übliches übriges übrigbleiben üppig üppige übernächster übereinander überaus überdies " +
+            "übermäßig überglücklich überfällig überwiegend überraschende überregional übermüdet übergewichtig überqualifiziert " +
+            "übertriebene überheblich überlegte überlegten überrasche überraschst überraschte übernahm übernachteten übersetzte " +
+            "überprüfte überwies überzeuge überzeugte überziehen überzieht überzogen überhole überholst überholte überqueren " +
+            "überquere überquert überrede überredest überfährt überlebst überlebte überlässt überlastet überwachen überwacht " +
+            "überträgst übertragbar überblicken überbrücken überdenken überdenke überdacht übereinstimmen überfallen überfällt " +
+            "überfliegen überfliege überflogen überfluten überflutet überfordern übergeben übergebe übergibt übergab übergehen " +
+            "übergangen überhören überhört überkommen überreichen überreicht überreichte überschätzen überschätzt überschneiden " +
+            "überschneidet überschreiben überschrieben überschreiten überschreitet überschritten überschwemmt überspielen überspielt " +
+            "überstanden überstehen übersteht übersteigen übersteigt überstürzen übertönt übertreffen übertrifft übertroffen " +
+            "überwältigt überwältigend überwiegen überwiegt überwinden überwunden überladen überbacken überbackene überbewertet " +
+            "übergeschnappt übergriffig überkochen überlaufen überläuft überliefert übermitteln übermittelt überrannt überrumpelt " +
+            "überschaubar überschüssig übersät übersiedeln übersiedelt überspannt überstimmt übertrumpfen überwintern überwintert " +
+            "übereilt überdimensional übertragbare überpünktlich überempfindlich"
+        ).split(' ')
+
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
             "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid"
@@ -1929,6 +1977,7 @@ object EverydayWords {
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
         if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
-            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY } + germanNow.map { it to NOW }
+            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk + germanUmlauts).map { it to FREQUENCY } +
+            (germanNow + germanRareUmlauts).map { it to NOW }
         else (english + englishTalk).map { it to FREQUENCY } + englishNow.map { it to NOW }
 }

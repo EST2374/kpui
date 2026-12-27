@@ -147,4 +147,21 @@ class UmlautTest {
         // Words with these letters in them, and names, are not touched.
         for (typed in listOf("neue", "aktuell", "Feuer", "zuerst", "Abenteuer", "Poesie", "Michael", "Israel", "Goethe", "Krueger", "Mueller")) assertEquals(typed, written(typed), typed)
     }
+
+    /** LatinIME's list has nearly no word that begins with a small umlaut ("Übernahme", not "übernehmen"). */
+    @Test
+    fun wordsThatBeginWithAnUmlautAreKnown() {
+        val file = File("../keyboard-android/src/main/assets/keyboard/de.txt")
+        if (!file.exists()) return
+        val german = WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German))
+        model.wordLists = mapOf(KeyboardLanguage.German to german)
+        assertEquals("älter ", typed("älter "), "not \"Ämter\"")
+        assertEquals("ich will üben ", typed("ich will üben "), "not \"übel\"")
+        assertEquals("ängstlich ", typed("ängstlich "), "not \"ängstmich\"")
+        assertEquals("die Tür öffnen ", typed("die tuer offnen "))
+        assertEquals("ähnlich ", typed("aehnlich "))
+        assertEquals("übernehmen ", typed("übernehnen "), "a slip in one is put right")
+        typed("überr")
+        assertTrue(model.suggestions.any { it.word.startsWith("überr") && it.word.length > 5 }, "${model.suggestions}")
+    }
 }
