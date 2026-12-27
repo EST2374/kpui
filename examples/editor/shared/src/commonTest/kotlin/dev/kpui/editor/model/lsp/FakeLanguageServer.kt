@@ -2,6 +2,7 @@ package dev.kpui.editor.model.lsp
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.launch
 
 /** Two ends of a connection in memory: what one sends, the other receives. */
@@ -129,7 +130,12 @@ class FakeLanguageServer(
                 } catch (refused: Refused) {
                     mapOf("jsonrpc" to "2.0", "id" to id, "error" to mapOf("code" to refused.code, "message" to refused.message))
                 }
-                transport.send(Json.write(reply))
+                try {
+                    transport.send(Json.write(reply))
+                } catch (_: ClosedSendChannelException) {
+                    // The client went while its question was being answered.
+                    break
+                }
             }
         }
     }
