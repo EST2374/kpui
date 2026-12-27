@@ -800,8 +800,10 @@ open class FileUris {
         var i = 0
         while (i < rest.length) {
             val c = rest[i]
-            if (c == '%' && i + 2 < rest.length) {
-                bytes.add(rest.substring(i + 1, i + 3).toInt(16).toByte())
+            // A percent sign that no two hexadecimal digits follow is itself: some servers leave the one of a folder "100%" as it is.
+            val code = if (c == '%' && i + 2 < rest.length) hexOf(rest[i + 1]) * 16 + hexOf(rest[i + 2]) else -1
+            if (code >= 0) {
+                bytes.add(code.toByte())
                 i += 3
             } else {
                 for (b in c.toString().encodeToByteArray()) bytes.add(b)
@@ -811,6 +813,14 @@ open class FileUris {
         val path = bytes.toByteArray().decodeToString()
         // file:///C:/src is the Windows path C:\src.
         return if (path.length >= 3 && path[0] == '/' && path[2] == ':' && path[1].isLetter()) path.substring(1).replace('/', '\\') else path
+    }
+
+    private fun hexOf(char: Char): Int = when (char) {
+        in '0'..'9' -> char - '0'
+        in 'a'..'f' -> char - 'a' + 10
+        in 'A'..'F' -> char - 'A' + 10
+        // So far below that no second digit brings a sum back above zero.
+        else -> -1000
     }
 
     /** The default, for local paths. */
