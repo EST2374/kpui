@@ -1018,6 +1018,7 @@ class NotesTest {
             if (files.size == failAfter) throw IOException("No space left")
             files[name] = text
         }
+        override fun write(name: String, bytes: ByteArray) = write(name, bytes.decodeToString())
     }
 
     private fun HeadlessWindow.export() {
@@ -1044,6 +1045,7 @@ class NotesTest {
                 writesOnIo += onIo
                 folder.write(name, text)
             }
+            override fun write(name: String, bytes: ByteArray) = folder.write(name, bytes)
         }
         val (window, model) = open(platform = ExportPlatform { watched }, io = io)
         window.export()

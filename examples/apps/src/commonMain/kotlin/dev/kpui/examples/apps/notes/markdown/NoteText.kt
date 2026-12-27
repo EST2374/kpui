@@ -9,6 +9,29 @@ package dev.kpui.examples.apps.notes.markdown
 object NoteText {
     private val item = Regex("^[-*+] \\[([ xX])] ?(.*)$")
 
+    // The picture files the app keeps itself, `pictures/note-1765022400000-1.png`, and no others:
+    // no path leads out of the folder, and a file somebody else put there is never the app's.
+    private const val OWN_PICTURE = "pictures/note-\\d+(?:-\\d+)?\\.[a-z0-9]{1,5}"
+    private val ownPicture = Regex(OWN_PICTURE)
+    private val picture = Regex("!\\[([^]\\n]*)]\\(($OWN_PICTURE)\\)")
+
+    /** Whether [source], what a picture in a note names, is a file the app put there. */
+    fun isOwnPicture(source: String): Boolean = ownPicture.matches(source)
+
+    /** The picture [line] is when it holds one the app keeps and nothing else, or `null`. */
+    fun pictureOf(line: String): NotePicture? {
+        if (!line.startsWith("![")) return null
+        val match = picture.matchEntire(line) ?: return null
+        return NotePicture(match.groupValues[1], match.groupValues[2])
+    }
+
+    /** The files of the pictures in [text] that the app keeps, each once. */
+    fun pictures(text: String): Set<String> = picture.findAll(text).mapTo(LinkedHashSet()) { it.groupValues[2] }
+
+    /** [text] with every picture the app keeps written as [replace] says. */
+    fun replacePictures(text: String, replace: (NotePicture) -> String): String =
+        picture.replace(text) { replace(NotePicture(it.groupValues[1], it.groupValues[2])) }
+
     /** The title and the body of [text]. */
     fun split(text: String): Pair<String, String> {
         if (!text.startsWith("# ")) return "" to text
@@ -37,8 +60,9 @@ object NoteText {
 
     /**
      * [body] as blocks: runs of text lines (their empty lines among them, so that reading a note
-     * and writing it back changes nothing), each table, and each checklist item on its own. A
-     * table becomes a block of its own so that the editor shows it as a grid of cells.
+     * and writing it back changes nothing), each table, each picture the app keeps ([pictureOf])
+     * and each checklist item on its own. A table becomes a block of its own so that the editor
+     * shows it as a grid of cells, and a picture so that it shows it.
      */
     fun blocks(body: String, ids: () -> Int): List<NoteBlock> {
         val out = ArrayList<NoteBlock>()
@@ -48,8 +72,20 @@ object NoteText {
             text.clear()
         }
         val lines = body.split('\n')
+        // The marks that opened the code the line is in: there a picture is code.
+        var fence: String? = null
         var i = 0
         while (i < lines.size) {
+            val mark = lines[i].trimStart().take(3).takeIf { it == "```" || it == "~~~" }
+            if (mark != null) {
+                if (fence == null) fence = mark else if (fence == mark) fence = null
+            }
+            if (fence == null && pictureOf(lines[i]) != null) {
+                endText()
+                out += NoteBlock(ids(), lines[i])
+                i++
+                continue
+            }
             val table = Markdown.tableAt(lines, i)
             if (table != null) {
                 endText()
@@ -109,6 +145,11 @@ object NoteText {
             // a callout's card by its text, not by its marker.
             val trimmed = line.trim()
             if (isFenceOrRule(trimmed)) continue
+            val picture = pictureOf(trimmed)
+            if (picture != null) {
+                out += PreviewLine(picture.description)
+                continue
+            }
             val shown = Markdown.plain(
                 trimmed.substring(leadingMarks(trimmed)).replace(calloutMark, "").trim().trim('|').replace(" | ", "  ·  "),
             )
@@ -218,6 +259,12 @@ data class ListEdit(val start: Int, val end: Int, val replacement: String)
  * blocks come and go; it is not saved.
  */
 data class NoteBlock(val id: Int, val text: String, val item: Boolean = false, val checked: Boolean = false, val bullet: Char = '-')
+
+/** A picture in a note, `![alt](source)`, whose file the app keeps at [source] in the notes' folder. */
+data class NotePicture(val alt: String, val source: String) {
+    /** What to say where the picture cannot be shown. */
+    val description: String get() = alt.ifBlank { "Picture" }
+}
 
 /** One line of a note's preview in the list. */
 data class PreviewLine(val text: String, val item: Boolean = false, val checked: Boolean = false)

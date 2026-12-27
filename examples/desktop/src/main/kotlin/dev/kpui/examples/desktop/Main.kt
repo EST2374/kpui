@@ -179,6 +179,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     } ?: return null
                     return object : dev.kpui.examples.apps.notes.NotesFolder {
                         override fun write(name: String, text: String) = File(dir, name).writeText(text)
+                        override fun write(name: String, bytes: ByteArray) = File(dir, name).writeBytes(bytes)
                     }
                 }
             }

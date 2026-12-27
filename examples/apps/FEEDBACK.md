@@ -2115,3 +2115,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     warm grey page with the standard palette had bluish icon buttons and tabs under the pointer,
     and each component needed a rule of its own. *Would help:* hover and pressed states mixed
     from the text's colour by default, so they fit any page.
+256. **A picture's box does not take its height from the picture (notes).** `img(request)` is as
+    large as it is told, and what it loads is only known to the loader, so a pasted screenshot
+    and a wide photo both get a box 220 px tall, with bare sides beside the tall one. *Would
+    help:* a mode in which the box keeps its width and takes the picture's aspect ratio once it
+    is loaded, or a request that can say its size before.
+257. **A field that takes the focus puts the caret at its end (notes).** A picture pasted into the
+    middle of a text cuts it in two, and the part below the picture is a new field: writing
+    should go on at its start, `autoFocus()` goes to its end. *Would help:* `autoFocus(caret = 0)`.
