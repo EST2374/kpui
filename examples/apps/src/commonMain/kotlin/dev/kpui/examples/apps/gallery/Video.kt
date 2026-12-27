@@ -45,6 +45,12 @@ interface VideoPlayer {
     /** Turns the sound off, or on again. */
     fun mute(on: Boolean)
 
+    /** Plays [factor] times as fast, the voices as high as they were. */
+    fun speed(factor: Float) {}
+
+    /** Shows its picture as [edit] turns, crops and colours it (the video editor's preview, G9). */
+    fun show(edit: PhotoEdit) {}
+
     /** Frees the decoder and takes the picture away. */
     fun release()
 }
@@ -96,6 +102,11 @@ class VideoModel(
 
     private var ticker: Job? = null
 
+    // The part that plays, and how fast: all of it but in the editor.
+    private var partFrom = 0L
+    private var partTo = Long.MAX_VALUE
+    private var speed = 1f
+
     init {
         if (player != null) {
             if (startAt > 0) player.seekTo(startAt, exact = true)
@@ -112,6 +123,7 @@ class VideoModel(
             position = 0
             p.seekTo(0, exact = true)
         }
+        if (position < partFrom || position >= partTo) seek(partFrom, dragging = false)
         p.play()
         // A player may fail at once, before it ever played.
         if (!failed) changePlaying(true)
@@ -124,6 +136,15 @@ class VideoModel(
 
     /** Plays when it is paused, pauses when it plays: the play button. */
     fun toggle() = if (playing) pause() else play()
+
+    /** Plays only from [from] to [to] from now on (`Long.MAX_VALUE`: its end), [speed] times as fast. */
+    fun playPart(from: Long, to: Long, speed: Float) {
+        partFrom = from
+        partTo = to
+        if (speed == this.speed) return
+        this.speed = speed
+        player?.speed(speed)
+    }
 
     /**
      * Moves to [millis], as the seek bar says. While [dragging] the player shows the nearest key
@@ -176,11 +197,21 @@ class VideoModel(
         } else if (ticker == null) {
             ticker = launch {
                 while (true) {
-                    delay(tickMillis(duration))
+                    val left = if (partTo == Long.MAX_VALUE) Long.MAX_VALUE else ((partTo - position) / speed).toLong()
+                    delay(minOf(tickMillis(duration), maxOf(MIN_TICK, left)))
                     player?.let { if (ready) position = it.position }
+                    if (position >= partTo) {
+                        pause()
+                        position = partTo
+                    }
                 }
             }
         }
+    }
+
+    private companion object {
+        /** No more often than a picture comes. */
+        const val MIN_TICK = 16L
     }
 
     /** Stops it and frees the player. */

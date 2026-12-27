@@ -33,6 +33,8 @@ data class MediaItem(
      * read it, a platform URI. Empty for the library's own media.
      */
     val uri: String = "",
+    /** When the file last changed, 0 where unknown: a photo saved over itself keeps its [id]. */
+    val modified: Long = 0,
 ) {
     /** Whether this came from another app and is shown on its own, outside the library. */
     val outside: Boolean get() = uri.isNotEmpty()
@@ -80,6 +82,34 @@ interface MediaSource {
      */
     suspend fun pixels(item: MediaItem, maxSide: Int): Pixels? = null
 
+    /**
+     * The pictures of the video [item] at [times] (milliseconds from its start), upright and no
+     * side longer than [maxSide], handed to [onFrame] with their index one by one as they come;
+     * one that cannot be read is left out. Switches to a background thread itself and calls
+     * [onFrame] where it was called.
+     */
+    suspend fun frames(item: MediaItem, times: List<Long>, maxSide: Int, onFrame: (Int, Pixels) -> Unit) {}
+
+    /**
+     * Saves the video [item] as [edit] says as a new one next to it, as [saveCopy] does a photo,
+     * and tells [progress] how much of it is done (0 to 1) where it was called. `null` when it
+     * could not be saved. It takes about as long as the video plays; cancelled, it leaves
+     * nothing behind.
+     */
+    suspend fun saveVideo(item: MediaItem, edit: PhotoEdit, progress: (Float) -> Unit): Long? = null
+
+    /** Whether [frames] and [saveVideo] work: a video has an editor only then. */
+    val canEditVideos: Boolean get() = false
+
+    /** Whether [saveVideo] goes on when the app is left or the screen turns off; if not, the editor keeps the screen on and says to stay. */
+    val savesVideosInBackground: Boolean get() = false
+
+    /**
+     * Whether the storage has too little room for an edited copy of [item]: asked after a save
+     * failed, to say so only where it is so.
+     */
+    suspend fun lacksRoom(item: MediaItem): Boolean = false
+
     /** An image to show [pixels] with, or `null` where this source cannot make one. */
     fun image(pixels: Pixels): Image? = null
 
@@ -88,6 +118,41 @@ interface MediaSource {
      * is, and returns the new one's id, or `null` when it could not be saved.
      */
     suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = null
+
+    /**
+     * Whether [replace] can save over [item] itself: only a file the platform can write again
+     * in the format it has.
+     */
+    fun canReplace(item: MediaItem): Boolean = false
+
+    /**
+     * Asks the platform, which may ask the user, whether [item]'s file may be changed. Before
+     * [replace] and [revert], and before the work of making the new picture.
+     */
+    suspend fun mayReplace(item: MediaItem): Boolean = false
+
+    /**
+     * Writes [pixels] over [item], which keeps its id and its date, and keeps the file as it was
+     * for [revert]: the first one, however often the photo is edited. Returns whether it is
+     * written; if not, the photo is as it was.
+     */
+    suspend fun replace(item: MediaItem, pixels: Pixels): Boolean = false
+
+    /** Whether the file [item] was before [replace] is kept, and still belongs to it. */
+    suspend fun hasOriginal(item: MediaItem): Boolean = false
+
+    /** Writes the kept file back, byte for byte. Returns whether it did. */
+    suspend fun revert(item: MediaItem): Boolean = false
+
+    /**
+     * A picture of [look]'s words for the editor to lay over a photo: every line [lineHeight]
+     * pixels high, one under the other in the middle, clear around the letters, or `null` where
+     * this source has no fonts at hand ([canWrite]). Called on a background thread.
+     */
+    fun write(look: LabelLook, lineHeight: Int): Pixels? = null
+
+    /** Whether [write] works: the editor offers words and stickers only then. */
+    val canWrite: Boolean get() = false
 
     /** Whether [pixels] and [saveCopy] work: the editor is offered only then. */
     val canEdit: Boolean get() = false
@@ -249,6 +314,8 @@ class SampleMedia(
      * its [dev.kpui.VirtualClock]'s.
      */
     private val clock: () -> Long = realTime(),
+    /** Draws the editor's words; without it, it offers none. */
+    private val writer: ((LabelLook, Int) -> Pixels?)? = null,
 ) : MediaSource {
     override val need = Need(listOf(SamplePermissions.Photos), partly = listOf(SamplePermissions.SelectedPhotos))
 
@@ -321,7 +388,44 @@ class SampleMedia(
         return Subscription { watchers -= onChange }
     }
 
-    /** The pixels of the copies saved with [saveCopy], by id. */
+    /** Whether its photos can be saved over; the made-up user is asked as for any change ([confirms]). */
+    var replaces = false
+
+    // What was in [saved] before a photo was saved over: `null` for the made-up pixels.
+    private val originals = HashMap<Long, Pair<MediaItem, Pixels?>>()
+
+    override fun canReplace(item: MediaItem): Boolean = replaces && !item.video && !item.outside
+
+    override suspend fun mayReplace(item: MediaItem): Boolean = confirms
+
+    override suspend fun replace(item: MediaItem, pixels: Pixels): Boolean {
+        val at = items.indexOfFirst { it.id == item.id }
+        if (at < 0) return false
+        val before = items[at]
+        originals.getOrPut(item.id) { before to saved[item.id] }
+        saved[item.id] = pixels
+        items[at] = before.copy(width = pixels.width, height = pixels.height, modified = before.modified + 1)
+        changed()
+        return true
+    }
+
+    override suspend fun hasOriginal(item: MediaItem): Boolean = item.id in originals
+
+    override suspend fun revert(item: MediaItem): Boolean {
+        val at = items.indexOfFirst { it.id == item.id }
+        val (before, pixels) = originals.remove(item.id) ?: return false
+        if (pixels == null) saved.remove(item.id) else saved[item.id] = pixels
+        if (at >= 0) items[at] = items[at].copy(width = before.width, height = before.height, modified = items[at].modified + 1)
+        changed()
+        return true
+    }
+
+    private fun changed() {
+        generation++
+        for (watcher in watchers.toList()) watcher()
+    }
+
+    /** The pixels of the photos saved with [saveCopy] and [replace], by id. */
     val saved = HashMap<Long, Pixels>()
 
     override val canEdit: Boolean get() = true
@@ -351,7 +455,43 @@ class SampleMedia(
         return Pixels(w, h, argb)
     }
 
+    override val canEditVideos: Boolean get() = true
+
+    /** What a test makes of [MediaSource.savesVideosInBackground]. */
+    override var savesVideosInBackground: Boolean = false
+
+    // The item's made-up picture, darker towards the video's end.
+    override suspend fun frames(item: MediaItem, times: List<Long>, maxSide: Int, onFrame: (Int, Pixels) -> Unit) {
+        val whole = pixels(item, maxSide) ?: return
+        times.forEachIndexed { i, at ->
+            val light = 1f - 0.6f * at / maxOf(1L, item.durationMillis)
+            onFrame(i, PhotoEdit(filter = PhotoFilter.Mono, filterStrength = 1f - light).apply(whole))
+        }
+    }
+
+    /** The videos saved with [saveVideo], by id, with what was done to them. */
+    val savedVideos = HashMap<Long, PhotoEdit>()
+
+    /** What [saveVideo] waits for after each tenth of its work: nothing unless a test gives it something. */
+    var savingStep: suspend () -> Unit = {}
+
+    override suspend fun saveVideo(item: MediaItem, edit: PhotoEdit, progress: (Float) -> Unit): Long? {
+        for (i in 1..10) {
+            savingStep()
+            progress(i / 10f)
+        }
+        val id = (items.maxOfOrNull { it.id } ?: 0L) + 1
+        savedVideos[id] = edit
+        val (w, h) = edit.videoSize(item.width, item.height)
+        add(item.copy(id = id, width = w, height = h, durationMillis = edit.clip.plays(item.durationMillis), mime = "video/mp4"))
+        return id
+    }
+
     override fun image(pixels: Pixels): Image? = toImage?.invoke(pixels)
+
+    override fun write(look: LabelLook, lineHeight: Int): Pixels? = writer?.invoke(look, lineHeight)
+
+    override val canWrite: Boolean get() = writer != null
 
     override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? {
         val id = (items.maxOfOrNull { it.id } ?: 0L) + 1
@@ -519,10 +659,26 @@ class SampleMedia(
         private var from = 0L
         private var since = 0L
 
+        /** How fast it plays, and the edit it shows (the editor's preview). */
+        var speed = 1f
+            private set
+        var shows = PhotoEdit()
+            private set
+
+        override fun speed(factor: Float) {
+            from = position
+            since = clock()
+            speed = factor
+        }
+
+        override fun show(edit: PhotoEdit) {
+            shows = edit
+        }
+
         override val position: Long
             get() {
                 if (!playing) return from
-                val at = from + (clock() - since)
+                val at = from + ((clock() - since) * speed).toLong()
                 if (item.durationMillis in 1..at) {
                     from = item.durationMillis
                     playing = false
@@ -568,7 +724,7 @@ class SampleMedia(
     }
 
     private class SampleThumbnail(val item: MediaItem, val picture: ((MediaItem, Int, Int) -> Image?)?, prefix: String = "sample:") : ImageRequest() {
-        override val key: Any = "$prefix${item.id}"
+        override val key: Any = "$prefix${item.id}" + if (item.modified > 0) "#${item.modified}" else ""
         override suspend fun load(width: Int, height: Int): Image? = picture?.invoke(item, width, height)
     }
 }

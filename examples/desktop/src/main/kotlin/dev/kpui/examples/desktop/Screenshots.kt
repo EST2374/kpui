@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.gallery.GalleryModel
+import dev.kpui.examples.apps.gallery.MediaItem
 // The component gallery is GalleryView too.
 import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
 import dev.kpui.examples.apps.gallery.SampleMedia
@@ -2707,11 +2708,16 @@ private fun appShots(shot: Shot) {
         }
     }
     // The viewer and the editor (G2, G9), at phone width: the first landscape photo.
-    fun photo(name: String, step: (GalleryModel, HeadlessWindow) -> Unit) {
+    fun photo(
+        name: String,
+        replaces: Boolean = false,
+        media: SampleMedia = SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia).also { it.replaces = replaces },
+        step: (GalleryModel, HeadlessWindow) -> Unit,
+    ) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800), SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
+        }, media, SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
         shot(name, 390, 800, ThemeMode.Light, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -2748,6 +2754,144 @@ private fun appShots(shot: Shot) {
         editor.adjustment = dev.kpui.examples.apps.gallery.Adjustment.Saturation
         editor.adjust(dev.kpui.examples.apps.gallery.Adjustment.Saturation, -0.6f)
     }
+    photo("photos-edit-filters") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
+        editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        editor.filterStrength(0.7f)
+    }
+    photo("photos-edit-colours") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Adjust)
+        editor.mixing = true
+        editor.pickColour(0.5f, 0.8f)
+        editor.shift(dev.kpui.examples.apps.gallery.ColourShift(hue = -0.7f, saturation = -0.4f, brightness = 0.3f))
+    }
+    photo("photos-edit-remove") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Remove)
+        // Painted over at the left, circled at the right.
+        editor.drawFrom(0.2f, 0.7f)
+        for (i in 1..20) editor.drawTo(0.2f + i * 0.01f, 0.7f + (i % 2) * 0.03f)
+        editor.endDrawing()
+        editor.reach = 0f
+        editor.drawFrom(0.85f, 0.3f)
+        for (i in 1..40) editor.drawTo(0.72f + 0.13f * kotlin.math.cos(i * 0.157f), 0.3f + 0.17f * kotlin.math.sin(i * 0.157f))
+        editor.endDrawing()
+    }
+    // A video cut at both ends and made faster, and how far its copy is.
+    fun videoEditor(model: dev.kpui.examples.apps.gallery.GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.PhotoEditor {
+        model.open(model.media.first { it.video && it.durationMillis > 30_000 })
+        window.renderFrame()
+        window.advance(1000)
+        window.renderFrame()
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        val film = editor.film!!
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.From, film.length / 5, last = true)
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.To, film.length * 3 / 4, last = true)
+        film.speed(1.5f)
+        film.seek(film.length / 2, last = true)
+        return editor
+    }
+    photo("photos-edit-video") { model, window -> videoEditor(model, window) }
+    photo("photos-edit-video-filter") { model, window ->
+        val editor = videoEditor(model, window)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
+        window.advance(0)
+        editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Film)
+    }
+    // A video drawn and written on: at the picture it stands at, and under the cut while it plays.
+    fun markedVideo(model: dev.kpui.examples.apps.gallery.GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.PhotoEditor {
+        val editor = videoEditor(model, window)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Text)
+        window.advance(0)
+        window.renderFrame()
+        editor.write("First snow")
+        editor.labelField(true)
+        editor.holdLabel()
+        editor.moveLabel(-0.18f, 0.3f, last = true)
+        editor.select(-1)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Draw)
+        window.advance(0)
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[4]
+        editor.thickness = 0.35f
+        editor.drawFrom(0.9f, 0.28f)
+        for (i in 1..40) editor.drawTo(0.72f + 0.18f * kotlin.math.cos(i * 0.157f), 0.28f + 0.2f * kotlin.math.sin(i * 0.157f))
+        editor.endDrawing()
+        return editor
+    }
+    photo("photos-edit-video-draw") { model, window -> markedVideo(model, window) }
+    photo("photos-edit-video-marks") { model, window ->
+        val editor = markedVideo(model, window)
+        window.advance(0)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Trim)
+    }
+    photo("photos-edit-draw") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Draw)
+        fun line(brush: dev.kpui.examples.apps.gallery.Brush, vararg at: Float) {
+            editor.brush = brush
+            editor.drawFrom(at[0], at[1])
+            for (i in 2 until at.size step 2) editor.drawTo(at[i], at[i + 1])
+            editor.endDrawing()
+        }
+        editor.thickness = 0.7f
+        line(dev.kpui.examples.apps.gallery.Brush.Mosaic, 0.08f, 0.55f, 0.35f, 0.55f)
+        editor.thickness = 0.3f
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[4]
+        line(dev.kpui.examples.apps.gallery.Brush.Marker, 0.45f, 0.8f, 0.9f, 0.8f)
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[0]
+        line(dev.kpui.examples.apps.gallery.Brush.Pen, *FloatArray(82) { i -> if (i % 2 == 0) 0.6f + 0.2f * kotlin.math.cos(i * 0.0785f) else 0.3f + 0.2f * kotlin.math.sin(i * 0.0785f) })
+    }
+    photo("photos-edit-text") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Text)
+        window.renderFrame()
+        editor.addLabel("\uD83D\uDE0E", 0.18f)
+        editor.holdLabel()
+        editor.moveLabel(0.3f, -0.25f, last = true)
+        editor.labelColor(dev.kpui.examples.apps.gallery.INKS[4])
+        editor.select(-1)
+        editor.write("Christmas\n2026")
+        editor.labelField(true)
+        editor.holdLabel()
+        editor.pullLabel(50f, 20f, 50f, 8f, last = true)
+    }
+    // Edited once and saved to the photo itself, then opened and edited again.
+    photo("photos-edit-save", replaces = true) { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        model.editor!!.saveOver()
+        repeat(2) { window.advance(300) }
+        window.click("viewer-edit")
+        window.advance(300)
+        model.editor!!.turn()
+        window.renderFrame()
+        window.click("edit-save")
+        window.advance(300)
+    }
+    photo("photos-edit-original", replaces = true) { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        model.editor!!.saveOver()
+        repeat(2) { window.advance(300) }
+        window.click("viewer-edit")
+        repeat(2) { window.advance(300) }
+    }
     photo("photos-viewer-details") { model, window ->
         model.openDetails()
         window.advance(0)
@@ -2780,6 +2924,23 @@ private fun appShots(shot: Shot) {
         val video = model.video!!
         video.pause()
         video.seek(12_000, dragging = false)
+    }
+    // The same over a white photo and a white video that fill the screen: every sign still shows.
+    fun white(): SampleMedia = SampleMedia(picture = { _, w, h ->
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
+        surface.canvas.clear(org.jetbrains.skia.Color.WHITE)
+        Image(w, h, surface.makeImageSnapshot())
+    }).apply {
+        add(MediaItem(id = 9001, taken = SampleDates.DEC_6_2026_NOON, width = 1080, height = 2215))
+        add(MediaItem(id = 9002, taken = SampleDates.DEC_6_2026_NOON, width = 1080, height = 2215, video = true, durationMillis = 42_000))
+    }
+    photo("photos-viewer-white", media = white()) { model, _ -> model.open(model.media.first { it.id == 9001L }) }
+    photo("photos-viewer-white-video", media = white()) { model, window ->
+        model.open(model.media.first { it.id == 9002L })
+        window.renderFrame()
+        window.advance(1000)
+        model.video!!.pause()
+        model.video!!.seek(12_000, dragging = false)
     }
     photo("photos-trash") { model, window ->
         repeat(5) {
