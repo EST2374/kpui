@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on the desktop: `ApplicationScope.keepRunning()` keeps a program running without a
+  window, until the subscription it returns is cancelled. A messenger can tell of new messages with
+  its window closed, and open one again.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A

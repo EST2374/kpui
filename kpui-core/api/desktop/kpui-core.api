@@ -3743,6 +3743,7 @@ public final class dev/kpui/desktop/ApplicationKt {
 }
 
 public final class dev/kpui/desktop/ApplicationScope {
+	public final fun keepRunning ()Ldev/kpui/Subscription;
 	public final fun window-CEF0BCc (Ljava/lang/String;IIZILkotlin/jvm/functions/Function0;)Ldev/kpui/desktop/DesktopWindow;
 	public static synthetic fun window-CEF0BCc$default (Ldev/kpui/desktop/ApplicationScope;Ljava/lang/String;IIZILkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/desktop/DesktopWindow;
 }
