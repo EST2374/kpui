@@ -383,6 +383,32 @@ class ChatLogTest {
     }
 
     @Test
+    fun aGroupSaysWhoAskedToBeLetIn() {
+        val eli = UserId("@eli:example.org")
+        fun rule(rule: JoinRulesEventContent.JoinRule) = JoinRulesEventContent(rule)
+        say("1", ben, "Hello")
+        state(ben, rule(JoinRulesEventContent.JoinRule.Knock), rule(JoinRulesEventContent.JoinRule.Invite))
+        member(cleo, cleo, Membership.KNOCK)
+        member(eli, eli, Membership.KNOCK)
+        member(anna, cleo, Membership.INVITE, Membership.KNOCK)
+        member(cleo, cleo, Membership.JOIN, Membership.INVITE)
+        member(ben, eli, Membership.LEAVE, Membership.KNOCK)
+        // A server that does not say what was before.
+        member(eli, eli, Membership.KNOCK)
+        member(eli, eli, Membership.LEAVE)
+        state(ben, rule(JoinRulesEventContent.JoinRule.Public), rule(JoinRulesEventContent.JoinRule.Knock))
+        say("2", ben, "Hello")
+        state(ben, rule(JoinRulesEventContent.JoinRule.Invite), rule(JoinRulesEventContent.JoinRule.KnockRestricted))
+        assertEquals(
+            listOf(
+                "Ben turned on asking to join by link", "Cleo and Eli asked to be let in", "You let Cleo in", "Cleo joined", "Ben did not let Eli in",
+                "Eli asked to be let in", "Eli stopped asking to be let in", "Ben turned on joining by link", "Ben turned off joining by link",
+            ),
+            notes(),
+        )
+    }
+
+    @Test
     fun manyAreCounted() {
         member(UserId("@eli:example.org"), UserId("@eli:example.org"), Membership.JOIN)
         val many = (1..6).map { UserId("@p$it:example.org") }

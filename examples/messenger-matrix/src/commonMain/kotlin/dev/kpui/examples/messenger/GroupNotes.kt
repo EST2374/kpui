@@ -20,6 +20,26 @@ import dev.kpui.examples.apps.chat.Person
 /** What was there before this, where the server says so. */
 internal val StateEvent<*>.before: StateEventContent? get() = unsigned?.previousContent
 
+/** Who comes into a group without having been asked. */
+internal enum class Door {
+    /** Nobody. */
+    Closed,
+
+    /** Whoever asks, and is let in by somebody. */
+    OnRequest,
+
+    /** Everybody. */
+    Open;
+
+    companion object {
+        fun of(rules: JoinRulesEventContent?): Door = when (rules?.joinRule) {
+            JoinRulesEventContent.JoinRule.Public -> Open
+            JoinRulesEventContent.JoinRule.Knock, JoinRulesEventContent.JoinRule.KnockRestricted -> OnRequest
+            else -> Closed
+        }
+    }
+}
+
 /** From this level on somebody is an admin, as every Matrix app counts it. */
 internal const val ADMIN = 100L
 
@@ -34,7 +54,7 @@ internal const val MODERATOR = 50L
 internal class GroupNotes(private val me: UserId, private val person: (UserId) -> Person) {
     private class Line(val first: TimelineEvent, val after: String?, val kind: Kind, val by: UserId, val whom: ArrayList<UserId>, val what: String = "")
 
-    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin, Moderator, NoModerator, KeptOut, Allowed, Opened, Closed, Ended }
+    private enum class Kind { Made, Asked, Came, Declined, Left, TookBack, Removed, Renamed, Picture, NoPicture, Admin, NoAdmin, Moderator, NoModerator, KeptOut, Allowed, Opened, OnRequest, Closed, Knocked, TookBackKnock, LetIn, Refused, Ended }
 
     private val lines = ArrayList<Line>()
     private val members = HashMap<UserId, Membership>()
@@ -64,9 +84,9 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             is NameEventContent -> if (maker == null && content.name.isNotBlank() && (before as? NameEventContent)?.name != content.name) line(event, Kind.Renamed, by, what = content.name)
             is AvatarEventContent -> if (maker == null && (before as? AvatarEventContent)?.url != content.url) line(event, if (content.url.isNullOrEmpty()) Kind.NoPicture else Kind.Picture, by)
             is JoinRulesEventContent -> if (maker == null) {
-                val was = (before as? JoinRulesEventContent)?.joinRule is JoinRulesEventContent.JoinRule.Public
-                val now = content.joinRule is JoinRulesEventContent.JoinRule.Public
-                if (now != was) line(event, if (now) Kind.Opened else Kind.Closed, by)
+                val was = Door.of(before as? JoinRulesEventContent)
+                val now = Door.of(content)
+                if (now != was) line(event, when (now) { Door.Open -> Kind.Opened; Door.OnRequest -> Kind.OnRequest; Door.Closed -> Kind.Closed }, by)
             }
             is PowerLevelsEventContent -> if (maker == null && before is PowerLevelsEventContent) {
                 for (user in content.users.keys + before.users.keys) {
@@ -97,17 +117,17 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
         when (now) {
             Membership.INVITE -> {
                 maker = null
-                line(event, Kind.Asked, by, user)
+                line(event, if (was == Membership.KNOCK) Kind.LetIn else Kind.Asked, by, user)
             }
+            Membership.KNOCK -> line(event, Kind.Knocked, by, user)
             // Whoever makes a group is in it.
             Membership.JOIN -> if (user != maker) line(event, Kind.Came, by, user)
             Membership.LEAVE -> when {
                 was == Membership.BAN -> line(event, Kind.Allowed, by, user)
-                user == by -> line(event, if (was == Membership.INVITE) Kind.Declined else Kind.Left, by, user)
-                else -> line(event, if (was == Membership.INVITE) Kind.TookBack else Kind.Removed, by, user)
+                user == by -> line(event, if (was == Membership.INVITE) Kind.Declined else if (was == Membership.KNOCK) Kind.TookBackKnock else Kind.Left, by, user)
+                else -> line(event, if (was == Membership.INVITE) Kind.TookBack else if (was == Membership.KNOCK) Kind.Refused else Kind.Removed, by, user)
             }
             Membership.BAN -> line(event, Kind.KeptOut, by, user)
-            else -> Unit
         }
     }
 
@@ -121,7 +141,7 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
         }
     }
 
-    private val Kind.alone get() = this == Kind.Came || this == Kind.Left || this == Kind.Declined
+    private val Kind.alone get() = this == Kind.Came || this == Kind.Left || this == Kind.Declined || this == Kind.Knocked || this == Kind.TookBackKnock
 
     fun read(): List<Note> = lines.map { Note(it.first.eventId.full, words(it), it.first.originTimestamp, it.after) }
 
@@ -148,6 +168,11 @@ internal class GroupNotes(private val me: UserId, private val person: (UserId) -
             Kind.KeptOut -> "$by removed $whom for good"
             Kind.Allowed -> "$by allowed $whom back"
             Kind.Opened -> "$by turned on joining by link"
+            Kind.OnRequest -> "$by turned on asking to join by link"
+            Kind.Knocked -> "$they asked to be let in"
+            Kind.TookBackKnock -> "$they stopped asking to be let in"
+            Kind.LetIn -> "$by let $whom in"
+            Kind.Refused -> "$by did not let $whom in"
             Kind.Closed -> "$by turned off joining by link"
         }
     }

@@ -158,7 +158,10 @@ class ChatView(
             if (model.locked != null && !forwarding && model.search.isBlank()) locked()
             if (model.asksForAlerts && !forwarding && model.search.isBlank()) alerts()
             // Somebody who wants to write stands first, and only where the user looks for chats.
-            if (!forwarding && model.search.isBlank() && model.filter == ChatFilter.All) for (invite in model.invites) invite(invite)
+            if (!forwarding && model.search.isBlank() && model.filter == ChatFilter.All) {
+                for (invite in model.invites) invite(invite)
+                for (request in model.requests) request(request)
+            }
             val chats = model.visibleChats
             if (chats.isEmpty()) {
                 div {
@@ -203,6 +206,20 @@ class ChatView(
         }
         tool(AppIcons.Close, "Decline $title", "decline") { model.decline(invite) }
         button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(invite) } }
+    }
+
+    /** A group that has not said yet whether the user may come in. */
+    private fun ParentElement.request(request: JoinRequest) = div {
+        val title = request.group ?: "A group"
+        id("request-${request.id}")
+        row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        face(model, title, request.hue, request.picture, 40f)
+        div {
+            col(); flex1(); minW(0.px); gap(1.px)
+            text(title) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            text("You asked to join") { size(13.px); color(theme.palette.textMuted); ellipsis() }
+        }
+        tool(AppIcons.Close, "Take back that you asked to join $title", "take-back") { model.takeBack(request) }
     }
 
     private fun ParentElement.chatRow(chat: Chat, selected: Boolean) = div {

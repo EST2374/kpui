@@ -62,6 +62,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 onFilesOver { filesOver = it }
             }
             if (searching == chat.id) searchBar(chat) else header(chat)
+            if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat)
             timeline(chat)
             composerBar(chat)
             if (takesFiles(chat)) dropHint(chat)
@@ -72,6 +73,15 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 model.endPoll(chat.id, ends)
             }
         }
+    }
+
+    /** Somebody waits to be let in, and the user may say yes. */
+    private fun Div.knocking(chat: Chat) = div {
+        id("knocking"); row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(8.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        icon(ChatIcons.People) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        val first = chat.knocking.first()
+        text(if (chat.knocking.size == 1) "${first.name} wants to join" else "${chat.knocking.size} people want to join") { size(15.px); flex1(); minW(0.px); ellipsis() }
+        button("Answer") { id("answer-knocking"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
     }
 
     /** Whether files dropped on the window go beside the draft of [chat]. */

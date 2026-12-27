@@ -184,6 +184,73 @@ class ServerGroupsTest {
     }
 
     @Test
+    fun whoeverHasTheLinkOfAGroupThatAsksFirstWaitsToBeLetIn() = runBlocking<Unit> {
+        val (anna, ben, dora, eli) = people("Anna", "Ben", "Dora", "Eli")
+        val id = anna.newGroup("Hikers", listOf(ben.me))
+        ben.join(id)
+        anna.chat(id, "her rights") { it.rights?.opens == true }
+        anna.setOpen(id, open = true, asksFirst = true)
+        val opened = anna.state.value.chats.single()
+        assertTrue(opened.asksFirst, "at once")
+        val link = assertNotNull(opened.link)
+        assertEquals(link, ben.said(id, "Anna turned on asking to join by link").link, "for him to pass on")
+
+        assertNull(dora.join(link))
+        val request = dora.state.value.requests.single()
+        assertEquals("Hikers", request.group)
+        assertEquals(emptyList(), dora.state.value.chats)
+        assertNull(dora.join(link), "again is no harm")
+        assertEquals(listOf(request), dora.state.value.requests)
+        assertNull(eli.join(link))
+
+        val asks = ben.chat(id, "both who ask") { it.knocking.size == 2 }
+        assertEquals(listOf("Dora", "Eli"), asks.knocking.map(Person::name))
+        assertEquals(listOf("Anna"), asks.names())
+        assertTrue(asks.rights!!.add, "he may let them in")
+        assertEquals(emptySet(), asks.rights!!.below, "and not send them away")
+        assertEquals(2, anna.chat(id, "both who ask") { it.knocking.size == 2 }.rights!!.below.count { it != ben.me.address })
+
+        // Whoever asked needs no second yes, and nothing of what was written before.
+        anna.send(id, NewMessage("Before she came"))
+        ben.message(id, "Before she came")
+        ben.addPeople(id, listOf(dora.me))
+        val hers = dora.said(id, "You joined")
+        assertEquals("Hikers", hers.name)
+        dora.until("no request") { it.requests.isEmpty() && it.invites.isEmpty() }
+        anna.said(id, "Ben let Dora in")
+        anna.chat(id, "her") { chat -> chat.people.any { it.name == "Dora" } }
+        ben.chat(id, "her") { chat -> chat.people.any { it.name == "Dora" } }
+        ben.send(id, NewMessage("Welcome"))
+        dora.message(id, "Welcome")
+        assertTrue(dora.state.value.chats.single().messages.none { it.text == "Before she came" })
+
+        anna.removePerson(id, eli.me)
+        assertEquals(emptyList(), anna.state.value.chats.single().knocking)
+        eli.until("no request") { it.requests.isEmpty() }
+        ben.said(id, "Anna did not let Eli in")
+
+        // They may ask again, and take it back. Somebody who asks them in after that waits for a yes.
+        assertNull(eli.join(link))
+        ben.chat(id, "him again") { it.knocking.size == 1 }
+        eli.takeBack(eli.state.value.requests.single())
+        assertEquals(emptyList(), eli.state.value.requests)
+        assertEquals(emptyList(), ben.said(id, "Eli stopped asking to be let in").knocking)
+        ben.addPeople(id, listOf(eli.me))
+        assertEquals("Hikers", eli.until("the invite") { it.invites.isNotEmpty() }.invites.single().group)
+        assertEquals(emptyList(), eli.state.value.chats)
+
+        // With the door open again nobody asks, and closed nobody can.
+        anna.setOpen(id, true)
+        assertFalse(anna.state.value.chats.single().asksFirst)
+        val (finn) = people("Finn")
+        assertEquals(id, finn.join(link))
+        anna.setOpen(id, false)
+        val (gina) = people("Gina")
+        assertEquals("This group takes only whom it asks. Ask somebody who is in it.", assertFailsWith<ChatProblem> { gina.join(link) }.message)
+        assertEquals(emptyList(), gina.state.value.requests)
+    }
+
+    @Test
     fun aGroupHasItsPictureFromTheStart() = runBlocking<Unit> {
         val (anna, ben) = people("Anna", "Ben")
         val id = anna.newGroup("Hikers", listOf(ben.me), picture("peak.jpg"))

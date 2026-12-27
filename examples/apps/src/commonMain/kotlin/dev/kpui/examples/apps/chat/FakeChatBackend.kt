@@ -239,11 +239,15 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false, private
     }
 
     // In the samples nobody has to be asked twice: whoever is added is there.
-    override suspend fun addPeople(chatId: String, people: List<Person>) = note(chatId, "You added ${people.joinToString(" and ") { it.firstName }}") {
-        it.copy(people = it.people + people, rights = it.rights?.run { people.map { one -> one.address }.let { new -> copy(below = below + new, keepsOut = if (above) keepsOut + new else keepsOut) } })
+    override suspend fun addPeople(chatId: String, people: List<Person>) = note(chatId, people.joinToString(" and ") { it.firstName }.let { if (knocks(chatId, people)) "You let $it in" else "You added $it" }) {
+        it.copy(people = it.people + people, knocking = it.knocking - people, rights = it.rights?.run { people.map { one -> one.address }.let { new -> copy(below = below + new, keepsOut = if (above) keepsOut + new else keepsOut) } })
     }
 
-    override suspend fun removePerson(chatId: String, person: Person) = note(chatId, "You removed ${person.firstName}") { it.copy(people = it.people - person) }
+    override suspend fun removePerson(chatId: String, person: Person) = note(chatId, if (knocks(chatId, listOf(person))) "You did not let ${person.firstName} in" else "You removed ${person.firstName}") {
+        it.copy(people = it.people - person, knocking = it.knocking - person)
+    }
+
+    private fun knocks(chatId: String, people: List<Person>) = held.value.chats.firstOrNull { it.id == chatId }?.knocking.orEmpty().containsAll(people)
 
     override suspend fun renameGroup(chatId: String, name: String) = note(chatId, "You called the group “$name”") { it.copy(name = name) }
 
@@ -264,17 +268,44 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false, private
         )
     }
 
-    override suspend fun setOpen(chatId: String, open: Boolean) =
-        note(chatId, if (open) "You turned on joining by link" else "You turned off joining by link") { it.copy(link = if (open) GROUP_LINK + chatId else null) }
+    override suspend fun setOpen(chatId: String, open: Boolean, asksFirst: Boolean) {
+        note(chatId, if (!open) "You turned off joining by link" else if (asksFirst) "You turned on asking to join by link" else "You turned on joining by link") {
+            it.copy(link = if (open) GROUP_LINK + chatId else null, asksFirst = open && asksFirst)
+        }
+        if (!open || !asksFirst) return
+        // Somebody has the link already.
+        val nora = SamplePeople.nora
+        launch {
+            delay(ANSWER_MILLIS)
+            val chat = held.value.chats.firstOrNull { it.id == chatId }?.takeIf { it.asksFirst && nora !in it.people + it.knocking + it.keptOut } ?: return@launch
+            note(chat.id, "${nora.firstName} asked to be let in") { it.copy(knocking = it.knocking + nora, rights = it.rights?.run { copy(below = below + nora.address) }) }
+        }
+    }
 
     override fun isGroupLink(text: String): Boolean = text.startsWith(GROUP_LINK) && text.length > GROUP_LINK.length
 
     // In the samples every link leads somewhere: to the group it is of, or to one that is new here.
-    override suspend fun join(link: String): String {
+    override suspend fun join(link: String): String? {
         if (!isGroupLink(link)) return super.join(link)
         held.value.chats.firstOrNull { it.link == link }?.let { return it.id }
+        if (!link.startsWith(ASK_LINK)) return joined(link, "Book Club", 265f)
+        val request = JoinRequest(link, 95f, "Choir")
+        if (request in held.value.requests) return null
+        held.update { it.copy(requests = it.requests + request) }
+        launch {
+            delay(2 * ANSWER_MILLIS)
+            if (request !in held.value.requests) return@launch
+            held.update { it.copy(requests = it.requests - request) }
+            joined(link, "Choir", request.hue)
+        }
+        return null
+    }
+
+    override suspend fun takeBack(request: JoinRequest) = held.update { it.copy(requests = it.requests - request) }
+
+    private fun joined(link: String, name: String, hue: Float): String {
         val people = listOf(SamplePeople.nora, SamplePeople.leo)
-        return add(Chat(newId(), "Book Club", 265f, emptyList(), group = true, people = people, notes = listOf(Note(newId(), "You joined", dates.now())), rights = GroupRights(add = true, admins = setOf(SamplePeople.nora.address)), link = link))
+        return add(Chat(newId(), name, hue, emptyList(), group = true, people = people, notes = listOf(Note(newId(), "You joined", dates.now())), rights = GroupRights(add = true, admins = setOf(SamplePeople.nora.address)), link = link, asksFirst = link.startsWith(ASK_LINK)))
     }
 
     override suspend fun letIn(chatId: String, person: Person) = note(chatId, "You allowed ${person.firstName} back") { it.copy(keptOut = it.keptOut - person) }
@@ -394,6 +425,9 @@ class FakeChatBackend(signedIn: Boolean = true, locked: Boolean = false, private
     private companion object {
         const val PARTS = 5
 
+        /** How long somebody takes to ask to be let into a group, and half as long as one takes to let the user in. */
+        const val ANSWER_MILLIS = 2_500L
+
         /** How long a video with a picture says it plays. */
         const val SAMPLE_VIDEO = 12_000L
 
@@ -431,6 +465,9 @@ internal object SamplePeople {
 
 /** How the link of a sample group starts. */
 internal const val GROUP_LINK = "https://chat.example/g/"
+
+/** How the link of one starts where somebody has to let the user in first. */
+internal const val ASK_LINK = "${GROUP_LINK}ask-"
 
 /** What the user may do in a group they made. */
 private fun ownRights(people: List<Person>) =

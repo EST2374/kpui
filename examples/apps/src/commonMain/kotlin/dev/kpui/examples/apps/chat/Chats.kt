@@ -131,7 +131,7 @@ data class Note(
 data class GroupRights(
     /** Whether they may give it another name and picture. */
     val change: Boolean = false,
-    /** Whether they may ask others in. */
+    /** Whether they may ask others in, and say yes to [Chat.knocking]. */
     val add: Boolean = false,
     /** Whether they may make somebody an admin. */
     val appoint: Boolean = false,
@@ -141,7 +141,7 @@ data class GroupRights(
     val admins: Set<String> = emptySet(),
     /** The addresses of those the user may send away. An admin among them can be made one no more. */
     val below: Set<String> = emptySet(),
-    /** Whether they may decide if anybody comes in who has [Chat.link]. */
+    /** Whether they may decide if there is a [Chat.link], and whether it only leads to a question. */
     val opens: Boolean = false,
     /** The addresses of the moderators, the user's too: they stand between a member and an admin, and may send people away and delete what others wrote. */
     val moderators: Set<String> = emptySet(),
@@ -178,8 +178,12 @@ data class Chat(
     val rights: GroupRights? = null,
     /** Who was sent out of a group for good: nobody can ask them in. */
     val keptOut: List<Person> = emptyList(),
-    /** The link through which anybody can come into a group, or `null` where only who is asked comes in. */
+    /** The link through which anybody can come into a group or [asksFirst], or `null` where only who is asked comes in. */
     val link: String? = null,
+    /** Whether whoever comes with the [link] only asks to be let in, and somebody who may ask others in says yes or no. */
+    val asksFirst: Boolean = false,
+    /** Who asked to be let into a group, and waits for an answer. */
+    val knocking: List<Person> = emptyList(),
 ) {
     val last: Message? get() = messages.lastOrNull()
 
@@ -205,6 +209,17 @@ data class Invite(
     val group: String? = null,
     /** The picture of the group, or of [from]; see [Person.picture]. */
     val picture: String? = from.picture,
+)
+
+/** A group the user asked to be let into. Nobody there has answered yet. */
+data class JoinRequest(
+    /** The group's id. */
+    val id: String,
+    val hue: Float,
+    /** What it is called, or `null` where the server does not say. */
+    val group: String? = null,
+    /** Its picture; see [Person.picture]. */
+    val picture: String? = null,
 )
 
 /** Which chats the list shows. */

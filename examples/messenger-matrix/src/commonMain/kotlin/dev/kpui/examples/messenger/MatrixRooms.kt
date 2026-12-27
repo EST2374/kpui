@@ -61,6 +61,7 @@ import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.GroupRights
 import dev.kpui.examples.apps.chat.Invite
+import dev.kpui.examples.apps.chat.JoinRequest
 import dev.kpui.examples.apps.chat.MessageState
 import dev.kpui.examples.apps.chat.NewMessage
 import dev.kpui.examples.apps.chat.Person
@@ -119,7 +120,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     /** The rooms as [run] has told of them. */
     private val toldRooms = MutableStateFlow(emptyMap<RoomId, Row>())
 
-    /** The chats and the invites that [run] has told of. */
+    /** The chats, and the invites and requests, that [run] has told of. */
     private val shown = MutableStateFlow(emptySet<String>() to emptySet<String>())
 
     /** How far the user has read here, before the server says so too. */
@@ -135,10 +136,11 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
     fun somebody(user: UserId): Person =
         rooms.value.values.firstNotNullOfOrNull { row -> (row as? Row.Open)?.chat?.people?.firstOrNull { it.address == user.full } } ?: Person(user.localpart, hueOf(user.full), user.full)
 
-    /** What a room is to the user: a chat, somebody asking them into one, or nothing they see. */
+    /** What a room is to the user: a chat, somebody asking them into one, one they asked to be let into, or nothing they see. */
     private sealed interface Row {
         class Open(val chat: Chat, val last: EventId?, val at: Long) : Row
         class Asked(val invite: Invite) : Row
+        class Waiting(val request: JoinRequest) : Row
         data object Hidden : Row
     }
 
@@ -176,9 +178,10 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             val (chats, invites, people) = overview(now.rooms, now.read)
             // Chats that are on their way from the store don't wait for the server.
             val waits = now.offline && (known || now.announced == null)
-            change { it.copy(chats = chats, invites = invites, people = people, chatsKnown = known, offline = waits) }
+            val requests = now.rooms.values.filterIsInstance<Row.Waiting>().map { it.request }
+            change { it.copy(chats = chats, invites = invites, requests = requests, people = people, chatsKnown = known, offline = waits) }
             toldRooms.value = now.rooms
-            shown.value = chats.mapTo(HashSet()) { it.id } to invites.mapTo(HashSet()) { it.id }
+            shown.value = chats.mapTo(HashSet()) { it.id } to (invites.map { it.id } + requests.map { it.id }).toHashSet()
         }
     }
 
@@ -222,10 +225,14 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         private var joined: List<Person> = emptyList()
         private var invited: List<Person> = emptyList()
         private var keptOut: List<Person> = emptyList()
-        private var open = false
+        private var knocking: List<Person> = emptyList()
+        private var door = Door.Closed
         private var rights: GroupRights? = null
         private var membersOf: Any? = null
         private var asked = false
+
+        /** Whether the user asked to be let in: whoever says yes to that needs no yes of theirs. */
+        private var knocked = false
 
         /** Whether the server has more than the log. */
         private val hasOlder: Boolean get() = !log.fromTheStart
@@ -263,10 +270,33 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
             // A space is a folder of rooms, and one that was replaced goes on in another.
             if (room.hasBeenReplaced || room.type is CreateEventContent.RoomType.Space) return Row.Hidden
             return when (room.membership) {
-                Membership.INVITE -> Row.Asked(invite(room))
-                Membership.JOIN -> chat(room, now)
-                else -> Row.Hidden
+                Membership.INVITE -> if (knocked) letIn(room) else Row.Asked(invite(room))
+                Membership.KNOCK -> {
+                    knocked = true
+                    Row.Waiting(request(room))
+                }
+                else -> {
+                    knocked = false
+                    if (room.membership == Membership.JOIN) chat(room, now) else Row.Hidden
+                }
             }
+        }
+
+        private fun request(room: Room) = JoinRequest(id.full, hueOf(id.full), room.name?.explicitName?.takeIf { it.isNotBlank() }, faceOf(room.avatarUrl))
+
+        private var comingIn: Job? = null
+
+        /** Somebody said yes to the user, who comes in. If that fails it is an invite like others, for the user to try again. */
+        private suspend fun letIn(room: Room): Row {
+            if (comingIn?.isActive != true) {
+                val from = UserId(invite(room).from.address)
+                comingIn = scope.launch {
+                    if (client.api.room.joinRoom(id, via = setOfNotNull(from.domain.takeIf { it != me.domain })).isSuccess) return@launch
+                    knocked = false
+                    changes.update { it + 1 }
+                }
+            }
+            return Row.Waiting(request(room))
         }
 
         private suspend fun invite(room: Room): Invite {
@@ -303,7 +333,8 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                     picture = if (room.isDirect) others.firstOrNull()?.picture else faceOf(room.avatarUrl),
                     notes = reading.notes, asked = if (room.isDirect) emptyList() else invited, rights = if (room.isDirect) null else rights,
                     keptOut = if (room.isDirect) emptyList() else keptOut,
-                    link = if (open && !room.isDirect) GroupLink.to(id.full, me.domain) else null,
+                    link = if (door != Door.Closed && !room.isDirect) GroupLink.to(id.full, me.domain) else null,
+                    asksFirst = door == Door.OnRequest, knocking = if (room.isDirect) emptyList() else knocking,
                     closed = if (room.isDirect) others.firstOrNull()?.takeIf { isGone(UserId(it.address)) }?.let { "${it.firstName} is not in this chat any more" } else null,
                 ),
                 log.last, reading.at,
@@ -470,7 +501,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         private suspend fun person(user: UserId): Person {
             val known = client.user.getById(id, user).first()
             val said = known?.event?.content
-            if (said != null && said.displayName.isNullOrBlank() && said.membership != Membership.JOIN && said.membership != Membership.INVITE) {
+            if (said != null && said.displayName.isNullOrBlank() && said.membership != Membership.JOIN && said.membership != Membership.INVITE && said.membership != Membership.KNOCK) {
                 // Not every server still names whom somebody sent away: they are called what they were called before.
                 members[user]?.let { return it }
                 val before = (known.event as? ClientEvent.RoomEvent.StateEvent<*>)?.before as? MemberEventContent
@@ -491,8 +522,9 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
                 joined = of(Membership.JOIN)
                 invited = of(Membership.INVITE)
                 keptOut = of(Membership.BAN)
-                open = client.room.getState<JoinRulesEventContent>(id).first()?.content?.joinRule is JoinRulesEventContent.JoinRule.Public
-                rights = if (room.isDirect) null else rights(there[Membership.JOIN].orEmpty() + there[Membership.INVITE].orEmpty(), there[Membership.BAN].orEmpty())
+                knocking = of(Membership.KNOCK)
+                door = Door.of(client.room.getState<JoinRulesEventContent>(id).first()?.content)
+                rights = if (room.isDirect) null else rights(listOf(Membership.JOIN, Membership.INVITE, Membership.KNOCK).flatMap { there[it].orEmpty() }, there[Membership.BAN].orEmpty())
                 membersOf = of
             }
             // The server names a member only with the first message of theirs that it sends.
@@ -569,7 +601,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         if (client.di.get<AccountStore>().getAccount()?.syncBatchToken != null) announced.value = client.room.getAll().first().keys
         client.api.sync.subscribe { sync ->
             val said = sync.syncResponse.room
-            announced.update { it.orEmpty() + said?.join?.keys.orEmpty() + said?.invite?.keys.orEmpty() - said?.leave?.keys.orEmpty() }
+            announced.update { it.orEmpty() + said?.join?.keys.orEmpty() + said?.invite?.keys.orEmpty() + said?.knock?.keys.orEmpty() - said?.leave?.keys.orEmpty() }
             val counts = sync.syncResponse.room?.join.orEmpty().mapNotNull { (id, room) -> room.unreadNotifications?.notificationCount?.let { id to it.toInt() } }
             if (counts.isNotEmpty()) unreadThere.update { it + counts }
         }
@@ -770,7 +802,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
 
     suspend fun removePerson(chatId: String, person: Person) {
         client.api.room.kickUser(RoomId(chatId), UserId(person.address)).getOrThrow()
-        until(chatId) { chat -> (chat.asked + chat.people).none { it.address == person.address } }
+        until(chatId) { chat -> (chat.asked + chat.people + chat.knocking).none { it.address == person.address } }
     }
 
     suspend fun setAdmin(chatId: String, person: Person, admin: Boolean) {
@@ -798,23 +830,30 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         until(chatId) { chat -> chat.keptOut.none { it.address == person.address } }
     }
 
-    suspend fun setOpen(chatId: String, open: Boolean) {
-        val rule = if (open) JoinRulesEventContent.JoinRule.Public else JoinRulesEventContent.JoinRule.Invite
-        change(chatId, JoinRulesEventContent(rule)) { chat -> (chat.link != null) == open }
+    suspend fun setOpen(chatId: String, open: Boolean, asksFirst: Boolean) {
+        val rule = if (!open) JoinRulesEventContent.JoinRule.Invite else if (asksFirst) JoinRulesEventContent.JoinRule.Knock else JoinRulesEventContent.JoinRule.Public
+        change(chatId, JoinRulesEventContent(rule)) { chat -> (chat.link != null) == open && chat.asksFirst == (open && asksFirst) }
     }
 
-    suspend fun join(link: String): String {
+    suspend fun join(link: String): String? {
         val to = GroupLink.parse(link) ?: throw ChatProblem("There is no group behind this link.")
         val via = to.via.ifEmpty { null }
         val joined = if (to.named) client.api.room.joinRoom(RoomAliasId(to.room), via) else client.api.room.joinRoom(RoomId(to.room), via)
-        val id = joined.getOrElse { e ->
+        joined.onSuccess { return arrived(it) }
+        // The link does not say whether one has to ask first; the server does by saying no.
+        val refused = (joined.exceptionOrNull() as? MatrixServerException)?.statusCode == HttpStatusCode.Forbidden
+        if (refused && rooms.value[RoomId(to.room)] is Row.Waiting) return null
+        val asked = if (!refused) joined else if (to.named) client.api.room.knockRoom(RoomAliasId(to.room), via) else client.api.room.knockRoom(RoomId(to.room), via)
+        val id = asked.getOrElse { e ->
             throw when ((e as? MatrixServerException)?.statusCode) {
                 HttpStatusCode.Forbidden -> ChatProblem("This group takes only whom it asks. Ask somebody who is in it.", e)
                 HttpStatusCode.NotFound -> ChatProblem("There is no group behind this link.", e)
                 else -> e
             }
         }
-        return arrived(id)
+        // Somebody can have said yes by now.
+        val there = withTimeoutOrNull(ANSWER) { shown.first { (chats, waiting) -> id.full in chats || id.full in waiting } } ?: throw NotReached()
+        return id.full.takeIf { it in there.first }
     }
 
     /** Who is in a group is known only of those who wrote lately, until somebody wants to see them all. */
@@ -836,7 +875,7 @@ internal class MatrixRooms(private val client: MatrixClient, private val scope: 
         return arrived(client.api.room.joinRoom(RoomId(invite.id), via = setOfNotNull(domain.takeIf { it != me.domain })).getOrThrow())
     }
 
-    /** Leaves a chat, or says no to an invite, and waits until it is gone from the screen too. */
+    /** Leaves a chat, says no to an invite, or takes back that the user asked to be let in, and waits until it is gone from the screen too. */
     suspend fun leave(chatId: String) {
         client.api.room.leaveRoom(RoomId(chatId)).getOrThrow()
         withTimeoutOrNull(ANSWER) { shown.first { (chats, invites) -> chatId !in chats && chatId !in invites } }

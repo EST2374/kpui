@@ -818,6 +818,25 @@ private fun appShots(shot: Shot) {
         window.window.textInput("https://chat.example/g/readers")
         window.advance(1_000)
     }
+    // Somebody asks to be let into a group, over its messages and on its page; and the user waits to be let into one.
+    phone("chat-phone-knocking") { window, model ->
+        model.select("2")
+        model.setOpen("2", open = true, asksFirst = true)
+        window.advance(3_000)
+    }
+    phone("chat-phone-let-in", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        model.setOpen("2", open = true, asksFirst = true)
+        window.advance(3_000)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 260f)
+        window.advance(1_000)
+    }
+    phone("chat-phone-asked-to-join") { window, model ->
+        model.joinGroup("https://chat.example/g/ask-choir")
+        window.advance(1_000)
+    }
     // A poll of which this device can't open two of the votes.
     val asked = FakeChatBackend()
     val partly = kotlinx.coroutines.flow.MutableStateFlow(

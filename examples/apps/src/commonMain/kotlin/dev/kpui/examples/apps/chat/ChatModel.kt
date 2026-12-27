@@ -927,13 +927,24 @@ class ChatModel(
 
     fun letIn(chatId: String, person: Person) = ask { backend.letIn(chatId, person) }
 
-    fun setOpen(chatId: String, open: Boolean) = ask { backend.setOpen(chatId, open) }
+    fun setOpen(chatId: String, open: Boolean, asksFirst: Boolean = false) = ask { backend.setOpen(chatId, open, asksFirst) }
 
     /** Whether [text] is a link to a group, which [joinGroup] follows. */
     fun isGroupLink(text: String): Boolean = backend.isGroupLink(text.trim())
 
-    /** Comes into the group that [link] leads to, and shows it. */
-    fun joinGroup(link: String) = ask { showChat(backend.join(link.trim())) }
+    /** Comes into the group that [link] leads to, and shows it; or shows that the user waits to be let in. */
+    fun joinGroup(link: String) = ask {
+        val chatId = backend.join(link.trim())
+        if (chatId != null) return@ask showChat(chatId)
+        take()
+        tab = ChatTab.Chats
+        say("You asked to join. You are in once somebody there says yes.")
+    }
+
+    /** The groups the user asked to be let into. */
+    val requests: List<JoinRequest> get() = held.requests
+
+    fun takeBack(request: JoinRequest) = ask { backend.takeBack(request) }
 
     /** Whether a new picture of the user or of a group is on its way to the server. */
     var changingPicture by state(false)

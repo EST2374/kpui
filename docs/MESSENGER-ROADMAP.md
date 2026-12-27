@@ -416,9 +416,15 @@ a group, invites and leaving came with C3.
   Matrix apps write and read (`https://matrix.to/#/…`); pasted into the field where people are looked
   for, it offers to join. Nothing is asked of a server before the user says so. Whoever comes this
   way reads what is written from then on, like everybody who comes later. `GroupLink` reads the links.
+- **Asking to be let in** (Matrix's knock): with "Ask first" the same link only leads to a question. Whoever
+  follows it sees the group above the list as "You asked to join", and can take that back. In the group a
+  line over the messages says who waits, and its page has "Let in" for everybody who may ask others in, and
+  a cross for who may send people away. Whoever is let in is there without another yes, also when their
+  app was closed meanwhile. In the app's own words (`Chat.asksFirst`, `Chat.knocking`,
+  `ChatState.requests`), so that another protocol can fill them.
 - **What happened stands in the chat**: who made the group, came, left or was removed, for a while or for
-  good, its new name and picture, new admins and moderators, and that joining by link was turned on or
-  off. These lines are `Chat.notes` and no messages: they are not unread, don't notify and can't be
+  good, its new name and picture, new admins and moderators, and that joining or asking to join by link was
+  turned on or off, who asked and who was let in. These lines are `Chat.notes` and no messages: they are not unread, don't notify and can't be
   answered. What several do in a row is one line. A chat of two has none.
 - **Whoever comes later** sees what is written from their invite on. New groups say so to the server
   (`history_visibility: invited`), as the keys of what was before are not passed on, and it would only
@@ -426,10 +432,14 @@ a group, invites and leaving came with C3.
 - Checked: `ChatTest` and `ChatLogTest` without a server; `ServerGroupsTest` with three and four accounts: a
   group is made, renamed, gets a picture, an admin and somebody new; one is removed, one leaves; a
   moderator removes somebody for good, the server refuses to ask them in, an admin allows them back;
-  somebody comes in with the link of an open group, and nobody does once it is closed again.
+  somebody comes in with the link of an open group, and nobody does once it is closed again; others ask to
+  be let in, one is, one is not and asks again. `ServerStoreTest`: one is let in while their app is closed.
 - Left:
-  - Asking to be let into a group (Matrix's knock), and a list of groups to find one in. A link that
-    is tapped in another app does not open this one yet: it is copied and pasted.
+  - A list of groups to find one in. A link that is tapped in another app does not open this one yet: it
+    is copied and pasted.
+  - No notification says that somebody asks to be let in: it stands in the group. Whoever is not let in
+    is not told either, the question is just gone. On another device of theirs that never saw the
+    question, being let in is an invite like others.
   - A link can't be made new: who has it has it for as long as the group is open.
   - Somebody who was never in a group can't be kept out of it, and no reason is given with it.
   - Levels other than the three: whoever has 50 to 99 is a moderator here, whatever that level allows

@@ -80,6 +80,26 @@ class ServerStoreTest {
     private val Chat.words get() = messages.map { it.text }
 
     @Test
+    fun whoeverIsLetIntoAGroupWhileTheirAppIsClosedIsInAtItsNextStart() = runBlocking {
+        val anna = Phone("anna").signIn(account(address, "anna"))
+        val ben = Phone("ben").signIn(account(address, "ben"))
+        val id = anna.newGroup("Hikers", listOf(ben.state.value.me))
+        anna.chat(id, "her rights") { it.rights?.opens == true }
+        anna.setOpen(id, open = true, asksFirst = true)
+        val phone = Phone("dora")
+        val dora = phone.signIn(account(address, "dora"))
+        assertNull(dora.join(anna.state.value.chats.single().link!!))
+        val person = dora.state.value.me
+        dora.close()
+        anna.chat(id, "her") { it.knocking.size == 1 }
+        anna.addPeople(id, listOf(person))
+        val again = phone.start()
+        again.chat(id, "the group") { it.name == "Hikers" }
+        assertEquals(emptyList(), again.state.value.invites)
+        assertEquals(emptyList(), again.state.value.requests)
+    }
+
+    @Test
     fun inAirplaneModeTheChatsAreThereAndWhatIsWrittenArrivesInOrder() = runBlocking {
         val phone = Phone("anna")
         var anna = phone.signIn(account(address, "anna"))

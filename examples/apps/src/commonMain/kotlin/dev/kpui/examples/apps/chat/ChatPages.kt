@@ -42,7 +42,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
             val link = model.isGroupLink(query)
             if (link) {
                 section("A group's link")
-                settingRow(ChatIcons.People, "Join this group", "You read what is written from then on", "group-link") {
+                settingRow(ChatIcons.People, "Join this group", "Or ask to, where somebody has to let you in", "group-link") {
                     button("Join", ButtonVariant.Primary) {
                         id("join-group"); h(44.px)
                         onClick {
@@ -397,7 +397,7 @@ internal class PageView(private val model: ChatModel) : View() {
         profileDialog(model, changing, chat, name, onName = { name = it }, onClose = { changing = false })
         dialog(adding, onClose = { adding = false }, title = "Add people", style = { w(360.px) }) {
             id("add-form")
-            with(picker) { people((chat.people + chat.asked + chat.keptOut).mapTo(HashSet()) { it.address }) { notify() } }
+            with(picker) { people((chat.people + chat.asked + chat.knocking + chat.keptOut).mapTo(HashSet()) { it.address }) { notify() } }
             div {
                 row(); justifyEnd(); gap(8.px)
                 button("Cancel") { id("add-cancel"); onClick { adding = false } }
@@ -435,6 +435,17 @@ internal class PageView(private val model: ChatModel) : View() {
 
     private fun Div.groupPeople(chat: Chat) {
         val rights = chat.rights ?: GroupRights()
+        // They wait for an answer, so they come first.
+        if (chat.knocking.isNotEmpty()) {
+            section(if (chat.knocking.size == 1) "Wants to join" else "Want to join")
+            sheetOfRows {
+                for (person in chat.knocking) personRow(model, person, person.address, side = 40f) {
+                    px(16.px); gap(10.px); id("knocking-${person.address}")
+                    if (person.address in rights.below) tool(AppIcons.Close, "Don't let ${person.name} in", "refuse") { model.removePerson(chat.id, person) }
+                    if (rights.add) button("Let in", ButtonVariant.Primary) { id("let-in"); h(44.px); label("Let ${person.name} in"); onClick { model.addPeople(chat.id, listOf(person)) } }
+                }
+            }
+        }
         section("People")
         sheetOfRows {
             if (rights.add) settingRow(AppIcons.Plus, "Add people", "", "add-people", onClick = { picker.begin(); adding = true })
@@ -494,9 +505,15 @@ internal class PageView(private val model: ChatModel) : View() {
         val link = chat.link
         val decides = chat.rights?.opens == true
         if (!decides && link == null) return
-        val line = if (link != null) "Anybody with the link can join" else "Only who is asked can join"
+        val line = if (link == null) "Only who is asked can join" else if (chat.asksFirst) "Anybody with the link can ask to join" else "Anybody with the link can join"
         settingRow(ChatIcons.Link, "Join by link", line, "open", onClick = if (decides) ({ model.setOpen(chat.id, link == null) }) else null) {
             if (decides) switch(link != null, style = { id("switch"); label("Join by link") }) { model.setOpen(chat.id, it) }
+        }
+        if (link != null && decides) {
+            val first = chat.asksFirst
+            settingRow(ChatIcons.People, "Ask first", if (first) "Somebody here lets each one in" else "Whoever has the link is in at once", "ask-first", onClick = { model.setOpen(chat.id, open = true, asksFirst = !first) }) {
+                switch(first, style = { id("switch"); label("Ask first") }) { model.setOpen(chat.id, open = true, asksFirst = it) }
+            }
         }
         if (link != null) settingRow(AppIcons.Copy, "Copy the link", "", "copy-link").apply {
             role(Role.Button); cursorPointer(); focusable()
@@ -504,7 +521,7 @@ internal class PageView(private val model: ChatModel) : View() {
             active { bg(theme.palette.text.withAlpha(0.08f)) }
             onClick {
                 it.window.clipboardText = link
-                model.say("Link copied. Anybody who has it can join.")
+                model.say(if (chat.asksFirst) "Link copied. Anybody who has it can ask to join." else "Link copied. Anybody who has it can join.")
             }
         }
     }

@@ -128,10 +128,10 @@ interface ChatBackend {
     /** Gives a group the picture in [file], or none. Like [setPicture] it is not only for those in the group. */
     suspend fun setGroupPicture(chatId: String, file: PickedFile?)
 
-    /** Asks [people] into a group. */
+    /** Asks [people] into a group. Whoever asked for that themselves, in [Chat.knocking], is in it then. */
     suspend fun addPeople(chatId: String, people: List<Person>)
 
-    /** Sends [person] out of a group, or takes back that they were asked in. */
+    /** Sends [person] out of a group, takes back that they were asked in, or says no where they asked. */
     suspend fun removePerson(chatId: String, person: Person)
 
     /** Makes [person] an [admin] of a group, or no longer one. */
@@ -146,14 +146,24 @@ interface ChatBackend {
     /** Ends [keepOut]: [person] can be asked in again. It does not ask them. */
     suspend fun letIn(chatId: String, person: Person)
 
-    /** Lets anybody come into a group who has its [Chat.link], or again only whom somebody asks. */
-    suspend fun setOpen(chatId: String, open: Boolean)
+    /**
+     * Lets anybody come into a group who has its [Chat.link], or again only whom somebody asks.
+     * With [asksFirst] whoever has the link can only ask, and is in [Chat.knocking] until somebody
+     * says yes ([addPeople]) or no ([removePerson]).
+     */
+    suspend fun setOpen(chatId: String, open: Boolean, asksFirst: Boolean = false)
 
     /** Whether [text] is a link to a group, such as [Chat.link]: something that [join] takes. */
     fun isGroupLink(text: String): Boolean = false
 
-    /** Comes into the group that [link] leads to, and returns its id. */
-    suspend fun join(link: String): String = throw ChatProblem("There is no group behind this link.")
+    /**
+     * Comes into the group that [link] leads to, and returns its id. Where somebody there has to
+     * say yes first it asks them and returns `null`: the group is in [ChatState.requests] until then.
+     */
+    suspend fun join(link: String): String? = throw ChatProblem("There is no group behind this link.")
+
+    /** Takes back that the user asked to be let into a group. */
+    suspend fun takeBack(request: JoinRequest)
 
     /** Asks who is in a group and has not written lately. */
     suspend fun loadPeople(chatId: String) = Unit
@@ -241,6 +251,8 @@ data class ChatState(
     val chats: List<Chat> = emptyList(),
     /** Who wants to write to the user, or have them in a group, and waits for a yes. */
     val invites: List<Invite> = emptyList(),
+    /** The groups the user asked to be let into. One that says yes is in [chats] then, one that says no is gone. */
+    val requests: List<JoinRequest> = emptyList(),
     /** Everyone the user can write to. */
     val people: List<Person> = emptyList(),
     /** The user's contacts who are not here yet. */

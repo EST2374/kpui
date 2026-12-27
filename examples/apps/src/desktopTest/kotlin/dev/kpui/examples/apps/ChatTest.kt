@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.chat.ChatState
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.FakeChatBackend
+import dev.kpui.examples.apps.chat.ASK_LINK
 import dev.kpui.examples.apps.chat.GROUP_LINK
 import dev.kpui.examples.apps.chat.Invite
 import dev.kpui.examples.apps.chat.Message
@@ -1348,6 +1349,86 @@ class ChatTest {
         assertEquals(before + 1, model.chats.size)
         model.joinGroup("https://example.org/")
         assertEquals("There is no group behind this link.", model.said)
+    }
+
+    @Test
+    fun somebodyInTheGroupLetsInWhoeverAsks() {
+        val window = openGroup("2")
+        assertFalse(window.has("ask-first"), "there is no link yet")
+        window.click("open")
+        window.renderPng()
+        window.click("ask-first")
+        window.renderPng()
+        assertTrue(chat("2").asksFirst)
+        assertTrue(window.shows("Anybody with the link can ask to join"))
+        assertEquals("You turned on asking to join by link", chat("2").notes.last().text)
+        window.click("copy-link")
+        assertEquals("Link copied. Anybody who has it can ask to join.", model.said)
+
+        window.advance(3_000)
+        window.renderPng()
+        assertEquals(listOf("Nora Haddad"), chat("2").knocking.map { it.name })
+        assertTrue(window.shows("Wants to join"))
+        // In the chat it stands over the messages, and leads here.
+        model.closePage()
+        window.renderPng()
+        assertTrue(window.shows("Nora Haddad wants to join"))
+        window.click("answer-knocking")
+        window.renderPng()
+        assertEquals(ChatPage.Info, model.page)
+        window.click("let-in")
+        window.renderPng()
+        assertEquals(emptyList(), chat("2").knocking)
+        assertTrue(chat("2").people.any { it.name == "Nora Haddad" })
+        assertEquals("You let Nora in", chat("2").notes.last().text)
+        assertFalse(window.shows("Wants to join"))
+
+        // Without asking first the link is an open door again.
+        window.click("ask-first")
+        window.renderPng()
+        assertFalse(chat("2").asksFirst)
+        assertNotNull(chat("2").link)
+    }
+
+    @Test
+    fun whoeverIsNotLetInIsNotInTheGroup() {
+        val window = openGroup("2")
+        val before = chat("2").people
+        model.setOpen("2", open = true, asksFirst = true)
+        window.advance(3_000)
+        window.renderPng()
+        window.click("refuse")
+        window.renderPng()
+        assertEquals(emptyList(), chat("2").knocking)
+        assertEquals(before, chat("2").people)
+        assertEquals("You did not let Nora in", chat("2").notes.last().text)
+    }
+
+    @Test
+    fun aLinkMayLeadToAQuestion() {
+        val window = open()
+        model.joinGroup("${ASK_LINK}choir")
+        window.advance(500)
+        window.renderPng()
+        assertNull(model.selectedId)
+        assertEquals("You asked to join. You are in once somebody there says yes.", model.said)
+        assertEquals(listOf("Choir"), model.requests.map { it.group })
+        assertTrue(window.shows("You asked to join"))
+        // The same link again is the same question.
+        model.joinGroup("${ASK_LINK}choir")
+        window.advance(500)
+        assertEquals(1, model.requests.size)
+        window.click("take-back")
+        window.renderPng()
+        assertEquals(emptyList(), model.requests)
+        window.advance(10_000)
+        assertTrue(model.chats.none { it.name == "Choir" }, "nobody lets in who does not ask any more")
+
+        model.joinGroup("${ASK_LINK}choir")
+        window.advance(10_000)
+        window.renderPng()
+        assertEquals(emptyList(), model.requests)
+        assertEquals("Choir", model.chats.first().name)
     }
 
     /** Puts [text] into the field [id], in place of what is there. */
