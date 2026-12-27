@@ -2178,3 +2178,17 @@ to press, and the `VirtualClock` let a test wait out the long press.
     since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
     `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer
     itself, or a style that says it is not used here.
+261. **`opacity` on a small element costs a layer as large as what clips it (calendar).** The days
+    of the months beside the shown one were pale by `opacity(0.55f)`, a dozen cells a month and
+    three months in the pager. Android's renderer opens each with `saveLayerAlpha(null, …)`, so
+    every cell got a layer of the pager's size, and on the phone the pale days flickered while
+    the months were swiped. Workaround: paler colours (`withAlpha`) on the number, the ring and
+    the dots, and no layer. *Would help:* a layer no larger than the element's box, and no layer
+    at all for an element that paints one thing (a text, an icon, a filled box without children).
+262. **A list that is out of the tree for a moment begins at its top again (photos).** The photo
+    editor takes the place of the grids while it is open, and afterwards the grid of two
+    thousand photos stood at today's. Its `ListHandle` was the view's all the time. Workaround:
+    the grids' box stays in the tree, empty and `hidden()`, under the same id, which keeps the
+    element state below it, as `navHost` does for its covered screens. *Would help:* a handle
+    that keeps where its list was while the list is away, or a way to say "keep this subtree's
+    state" without knowing about the hidden box.
