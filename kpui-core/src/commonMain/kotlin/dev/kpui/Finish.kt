@@ -70,7 +70,13 @@ class Surroundings(val above: Color, val horizon: Color, val below: Color)
  * | 4 | the way up; 0 |
  * | 5, 6, 7 | the [Surroundings]: above, horizon, below; 0 |
  * | 8 + 2n | lamp n: its place; its range |
- * | 9 + 2n | its colour; 0 |
+ * | 9 + 2n | its colour; s |
+ * | 16 + n | the way lamp n shines; t |
+ *
+ * A lamp that shines in a cone ([SpotLight]) gives a place this share of its light:
+ * `c * s + 1 + t`, not less than 0 nor more than 1, where `c` is the cosine of the angle between
+ * the way it shines and the way from it to the place. For one that shines all around the
+ * numbers are 0 and the share is 1.
  *
  * Colours are as they are shown, not as linear light.
  */
@@ -89,6 +95,6 @@ class FinishLight {
         const val LAMPS: Int = 4
 
         /** The rows of [numbers]. */
-        const val ROWS: Int = 8 + 2 * LAMPS
+        const val ROWS: Int = 8 + 3 * LAMPS
     }
 }

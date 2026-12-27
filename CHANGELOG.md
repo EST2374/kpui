@@ -6,6 +6,47 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Camera.framing(center, radius, width, height, into, yaw, pitch, fieldOfView)`
+  makes a 3D camera from what it should show, a ball of the scene that fills the canvas or a
+  part of it, and `Camera.pixelsPerUnit(distance, height)` tells how many pixels a unit of the
+  scene takes at a distance.
+- `kpui-core`: `opacity(...)` and `rotate(...)` work on a `text`, an `img`, an `icon` and a
+  `canvas`. They compiled there and did nothing: only a `div` faded and turned. Each paints
+  into a layer now, as a `div` does, turned around the middle of its box; text or an icon that
+  is only meant fainter is cheaper with a colour that has the alpha.
+- `kpui-core`: a glTF model's vertices hang on all the bones the file lists for them, up to 32,
+  and no longer on the first four alone.
+- `kpui-core`: 3D lamps with a cone. `SpotLight(position, target, color, range, angle, softness)`
+  goes into `Lighting.points` like the `PointLight` it extends, which is an open class now; the
+  spots of a glTF file are ones, where they shone to all sides before.
+- `kpui-core`: a glTF model brings its cameras and lights (roadmap K17). `Model3D.cameras` has the
+  cameras of the file, `ModelPose.camera(camera)` what one sees, also while an animation moves
+  it; `ModelPose.lighting(base)` lights a scene with the file's suns and lamps
+  (`KHR_lights_punctual`) where `Model3D.hasLights`. The animation viewer has buttons for both.
+- `kpui-core`: a `scene3d` in a page that scrolls keeps what it worked out. The size a `canvas`
+  draws on (`PaintScope.width`, `height`) differed in its last digits from one place of the page to
+  the next, which made it another canvas for the scene and had all of it projected and sorted
+  again; and Android was handed all of its triangles in every frame, also in those in which the
+  scene did not move. Nothing to do for an app.
+- `kpui-core` on Android 12 and later: a page that scrolls is no longer recorded anew in every
+  frame. Stretches of it that are what they were but for their place, its cards with their text and
+  shadows, are recorded once and moved. Nothing to do for an app; what an app draws in a `canvas`
+  that changes is drawn as before.
+- `kpui-core`: a `scene3d` in which much goes by costs less: the triangles are sorted in two passes
+  instead of three, what stands still between two things that move is not written again, and with
+  `smoothEdges` upright and level edges of what is four pixels or more further in every frame go
+  without their soft band, which nobody sees there. A frame of the weather's train takes 0.6 ms
+  of 3D instead of 0.9 on a desktop JVM.
+- `kpui-core`: a `ModelPose` of which nothing moved by a quarter of a pixel since it was last
+  worked out is drawn as it was, so somebody who breathes or reads in a `scene3d` costs next to
+  nothing in most frames; and what rests between its movements no longer has the scene around it
+  sorted anew. The 3D of the weather's bedroom takes 0.03 ms a frame instead of 0.19 on a desktop
+  JVM, on average, that of its living room half.
+- `kpui-core`: what stands still before and behind the moving part of a `scene3d` is no longer
+  written again in every frame, and Android records it once instead of taking it in anew. The
+  picture is the same; the 3D of the weather's rooms takes half the time on a desktop JVM. A
+  renderer of your own can make use of it too: `SceneVisitor.triangles` comes with an `edition`,
+  which says that the same arrays hold what they did.
 - `kpui-gpu`: a path with a gradient or a clip (a Lottie's layers) costs the processor less in every
   frame it changes. Of a shape wider than the clip it is seen through only what the clip's shapes
   can show is worked on and kept in the atlas, colours that run straight down or straight across a
@@ -81,6 +122,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   snows, snow lies on the roofs, the trees and the ground.
 - The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- The weather app has a rain radar for Austria, Germany and the places around them (roadmap W5):
+  a map of where it rains in the next hours, with a slider through its moments and a line that
+  says when it rains at the place itself. In Austria the rain is GeoSphere Austria's, three
+  hours in quarters of an hour; in Germany the Deutscher Wetterdienst's, two hours in steps of
+  five minutes, through Bright Sky.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a

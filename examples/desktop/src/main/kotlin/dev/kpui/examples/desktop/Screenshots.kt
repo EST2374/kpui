@@ -1817,6 +1817,21 @@ private fun appShots(shot: Shot) {
         window.renderFrame()
         window.window.scroll(195f, 400f, 0f, 420f)
     }
+    // The rain radar (W5): the way to it on the page, and its own page as a front comes in. Without
+    // a map under the rain, which would come from a server.
+    for ((label, mode) in listOf("weather-radar" to ThemeMode.Light, "weather-radar-dark" to ThemeMode.Dark)) {
+        val radar = dev.kpui.examples.apps.weather.RadarModel(
+            dev.kpui.examples.apps.weather.SampleRadar { noon }, { noon }, worker = kotlinx.coroutines.Dispatchers.Unconfined,
+        )
+        val model = dev.kpui.examples.apps.weather.WeatherModel(dev.kpui.examples.apps.weather.SampleWeather { noon }, clock = { noon }, radar = radar)
+        shot(label, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[1])
+            window.advance(0)
+            model.openRadar()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            radar.show(6)
+        }
+    }
     // The day's scene behind the weather, through a day: its hours side by side in one picture
     // each, for a look at all of them.
     for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {

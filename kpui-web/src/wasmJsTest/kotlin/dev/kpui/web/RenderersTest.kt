@@ -538,6 +538,10 @@ class RenderersTest {
                 0.36f, 0.48f, 0.8f, 1f, 0.8f, 0.78f, 0.7f, if (fog) 1f else 0f, 0.3f, 0.32f, 0.36f, 3f, 0.6f, 0.7f, 0.8f, 6f, 0.1f, 0.98f, 0.17f, 0f,
                 0.5f, 0.6f, 0.9f, 0f, 0.8f, 0.8f, 0.8f, 0f, 0.3f, 0.25f, 0.2f, 0f, 0.6f, -0.3f, -2.6f, 3f, 1f, 0.5f, 0.2f, 0f,
             ).copyInto(light)
+            // A spot on the middle of the sheet, 14 degrees to its rim and half of that bright.
+            light[3] = 2f
+            floatArrayOf(-0.1f, 0.2f, -1f, 6f, 0.3f, 0.5f, 0.6f, 44.94f).copyInto(light, 4 * 10)
+            floatArrayOf(0.0995f, -0.0995f, -0.99f, -44.61f).copyInto(light, 4 * 17)
             for (t in 0 until 2) {
                 it.finishes[t] = finish
                 it.pictures[t] = picture

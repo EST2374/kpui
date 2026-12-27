@@ -1269,6 +1269,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     take, its tilt from two arc tangents. *Would help:* a camera made from what it should
     show, say `Camera.framing(box, into = rect)`, or at least `Scene3DScope` telling how many
     pixels a unit is at a distance.
+    *Done:* `Camera.framing(center, radius, width, height, into, yaw, pitch)` makes the camera
+    that shows a ball of the scene in a part of the canvas, and `camera.pixelsPerUnit(distance,
+    height)` tells how large a unit is drawn. The weather's stage keeps its own sums.
 149. **Layers are the depth order of a scene that moves (W5 scene, K16).** The train passing a
     town needed its own layers: the town's lit windows (decals, layer 1, see 111) came out in
     front of the train, which is nearer. So the train went to layer 2 and its windows to 3,
@@ -2115,3 +2118,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     warm grey page with the standard palette had bluish icon buttons and tabs under the pointer,
     and each component needed a rule of its own. *Would help:* hover and pressed states mixed
     from the text's colour by default, so they fit any page.
+256. **A canvas takes `opacity` and does nothing with it (weather).** The radar's bands lie over
+    each other and should cover the map as one, so its `canvas` got `opacity(0.7f)`: it compiles,
+    since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
+    `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer
+    itself, or a style that says it is not used here.

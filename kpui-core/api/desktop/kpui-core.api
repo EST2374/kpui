@@ -185,6 +185,7 @@ public final class dev/kpui/Breakpoints {
 }
 
 public final class dev/kpui/Camera {
+	public static final field Companion Ldev/kpui/Camera$Companion;
 	public fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;FFFLdev/kpui/Point3D;)V
 	public synthetic fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;FFFLdev/kpui/Point3D;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getFar ()F
@@ -193,6 +194,12 @@ public final class dev/kpui/Camera {
 	public final fun getPosition ()Ldev/kpui/Point3D;
 	public final fun getTarget ()Ldev/kpui/Point3D;
 	public final fun getUp ()Ldev/kpui/Point3D;
+	public final fun pixelsPerUnit (FF)F
+}
+
+public final class dev/kpui/Camera$Companion {
+	public final fun framing (Ldev/kpui/Point3D;FFFLdev/kpui/Rect;FFF)Ldev/kpui/Camera;
+	public static synthetic fun framing$default (Ldev/kpui/Camera$Companion;Ldev/kpui/Point3D;FFFLdev/kpui/Rect;FFFILjava/lang/Object;)Ldev/kpui/Camera;
 }
 
 public final class dev/kpui/Canvas : dev/kpui/Element, dev/kpui/Styled {
@@ -1465,6 +1472,8 @@ public final class dev/kpui/Model3D {
 	public static final field Companion Ldev/kpui/Model3D$Companion;
 	public final fun animation (Ljava/lang/String;)Ldev/kpui/ModelAnimation;
 	public final fun getAnimations ()Ljava/util/List;
+	public final fun getCameras ()Ljava/util/List;
+	public final fun getHasLights ()Z
 	public final fun getMax ()Ldev/kpui/Point3D;
 	public final fun getMin ()Ldev/kpui/Point3D;
 	public final fun getName ()Ljava/lang/String;
@@ -1494,6 +1503,13 @@ public final class dev/kpui/ModelAnimation {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/ModelCamera {
+	public final fun getAspect ()F
+	public final fun getFieldOfView ()F
+	public final fun getName ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class dev/kpui/ModelFormatException : java/lang/IllegalArgumentException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1503,7 +1519,11 @@ public final class dev/kpui/ModelPose {
 	public final fun animate (Ldev/kpui/ModelAnimation;FZF)Ldev/kpui/ModelPose;
 	public static synthetic fun animate$default (Ldev/kpui/ModelPose;Ldev/kpui/ModelAnimation;FZFILjava/lang/Object;)Ldev/kpui/ModelPose;
 	public final fun bounds ([F)Z
+	public final fun camera (Ldev/kpui/ModelCamera;Ldev/kpui/Transform3D;F)Ldev/kpui/Camera;
+	public static synthetic fun camera$default (Ldev/kpui/ModelPose;Ldev/kpui/ModelCamera;Ldev/kpui/Transform3D;FILjava/lang/Object;)Ldev/kpui/Camera;
 	public final fun getModel ()Ldev/kpui/Model3D;
+	public final fun lighting (Ldev/kpui/Lighting;Ldev/kpui/Transform3D;)Ldev/kpui/Lighting;
+	public static synthetic fun lighting$default (Ldev/kpui/ModelPose;Ldev/kpui/Lighting;Ldev/kpui/Transform3D;ILjava/lang/Object;)Ldev/kpui/Lighting;
 	public final fun nodeTransform (Ljava/lang/String;Ldev/kpui/Transform3D;)Z
 	public final fun rest ()Ldev/kpui/ModelPose;
 }
@@ -2049,7 +2069,7 @@ public final class dev/kpui/Point3D$Companion {
 	public final fun getOrigin ()Ldev/kpui/Point3D;
 }
 
-public final class dev/kpui/PointLight {
+public class dev/kpui/PointLight {
 	public synthetic fun <init> (Ldev/kpui/Point3D;IFILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ldev/kpui/Point3D;IFLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getColor-YtzwoA8 ()I
@@ -2361,6 +2381,7 @@ public abstract interface class dev/kpui/SceneVisitor {
 	public abstract fun triangles ([F[IIFF)V
 	public fun triangles ([F[IIFF[F)V
 	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;)V
+	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;I)V
 	public abstract fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 
@@ -2376,6 +2397,7 @@ public final class dev/kpui/SceneVisitor$DefaultImpls {
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FLdev/kpui/BlendMode;)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[F)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[FLdev/kpui/TrianglePictures;)V
+	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[FLdev/kpui/TrianglePictures;I)V
 }
 
 public final class dev/kpui/ScrollEvent : dev/kpui/InputEvent {
@@ -2609,6 +2631,14 @@ public final class dev/kpui/SizeClass : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/SizeClass;
 	public static fun values ()[Ldev/kpui/SizeClass;
+}
+
+public final class dev/kpui/SpotLight : dev/kpui/PointLight {
+	public synthetic fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;IFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;Ldev/kpui/Point3D;IFFFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAngle ()F
+	public final fun getSoftness ()F
+	public final fun getTarget ()Ldev/kpui/Point3D;
 }
 
 public final class dev/kpui/Spring {
@@ -3953,6 +3983,7 @@ public final class dev/kpui/desktop/SkiaSceneRenderer : dev/kpui/SceneRenderer, 
 	public fun triangles ([F[IIFF)V
 	public fun triangles ([F[IIFF[F)V
 	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;)V
+	public fun triangles ([F[IIFF[FLdev/kpui/TrianglePictures;I)V
 	public fun vector-fd8Uo74 (Ldev/kpui/Path;FFFFIIF)V
 }
 

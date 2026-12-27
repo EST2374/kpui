@@ -59,8 +59,12 @@ import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.viewer.ViewerFile
 import dev.kpui.examples.apps.viewer.ViewerModel
 import dev.kpui.examples.apps.viewer.ViewerView
+import dev.kpui.examples.apps.weather.DwdRadar
+import dev.kpui.examples.apps.weather.GeoSphereRadar
 import dev.kpui.examples.apps.weather.GeoSphereWarnings
 import dev.kpui.examples.apps.weather.OpenMeteo
+import dev.kpui.examples.apps.weather.RadarModel
+import dev.kpui.examples.apps.weather.SampleRadar
 import dev.kpui.examples.apps.weather.SampleWarnings
 import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
@@ -128,8 +132,13 @@ internal val webApps: List<WebApp> = listOf(
     WebApp(entry("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxIcons.Weather, "forecast", "rain"), "Tools", 205f) { host ->
         val service = if (host.sample) SampleWeather(::now) else OpenMeteo(::fetchText)
         val warnings = if (host.sample) SampleWarnings(::now) else GeoSphereWarnings(::fetchText)
-        val model = WeatherModel(service, Kpui.settings("weather"), clock = ::now, warningService = warnings)
-        RunningApp(WeatherView(model), resume = model::resume)
+        val radar = if (host.sample) {
+            RadarModel(SampleRadar(::now), ::now)
+        } else {
+            RadarModel(listOf(DwdRadar(::fetchText, ::now), GeoSphereRadar(::fetchText)), ::now, RadarModel.ground(BrowserHttp, null, ::drawTile))
+        }
+        val model = WeatherModel(service, Kpui.settings("weather"), clock = ::now, warningService = warnings, radar = radar)
+        RunningApp(WeatherView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("clock", "Clock", "Alarms, world clock, stopwatch and timer", ToolboxIcons.Clock, "alarm", "time"), "Tools", 225f) {
         val platform = BrowserClock()
@@ -226,7 +235,7 @@ internal val webApps: List<WebApp> = listOf(
 )
 
 /** What the animation viewer shows without a file, by its path in the page's folder. */
-internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }
+internal val viewerSamples = listOf("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "stage.glb", "sunset.json", "heart.json", "dots.gif").map { "viewer-samples/$it" }
 
 private fun entry(id: String, name: String, about: String, icon: AppIcon, vararg keywords: String, tool: Boolean = false) =
     ToolboxApp(id, name, about, if (tool) ToolboxGroup.Tools else ToolboxGroup.Apps, icon, keywords.toList())

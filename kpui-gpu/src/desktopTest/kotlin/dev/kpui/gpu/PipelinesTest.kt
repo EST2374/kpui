@@ -678,7 +678,7 @@ class PipelinesTest {
     }
 
     /**
-     * Balls and a box with a finish (K17), lit at each pixel by the sun and a lamp, in front of
+     * Balls and a box with a finish (K17), lit at each pixel by the sun, a lamp and a spot, in front of
      * one without: metal, lacquer, chalk and one that glows, in fog.
      */
     @Test
@@ -708,7 +708,11 @@ class PipelinesTest {
         override fun render(): dev.kpui.Element = dev.kpui.canvas({ size(320.px, 200.px) }) {
             quad(Rect(0f, 0f, width, height), rgb(0xE4E9EC))
             val lighting = dev.kpui.Lighting(
-                points = listOf(dev.kpui.PointLight(dev.kpui.Point3D(1f, 1.5f, 2f), rgb(0xFFC070), 4f)), fog = dev.kpui.Fog(rgb(0xE8F1FA), 5f, 16f),
+                points = listOf(
+                    dev.kpui.PointLight(dev.kpui.Point3D(1f, 1.5f, 2f), rgb(0xFFC070), 4f),
+                    dev.kpui.SpotLight(dev.kpui.Point3D(-3f, 2f, 3f), dev.kpui.Point3D(-0.5f, 0.6f, 0f), rgb(0x60A0FF), 9f, angle = 18f),
+                ),
+                fog = dev.kpui.Fog(rgb(0xE8F1FA), 5f, 16f),
             )
             scene3d(dev.kpui.Camera(dev.kpui.Point3D(1f, 1.5f, 7f), target = dev.kpui.Point3D.Origin, fieldOfView = 36f), lighting) {
                 ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
