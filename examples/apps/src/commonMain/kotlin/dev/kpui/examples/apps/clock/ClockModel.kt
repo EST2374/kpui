@@ -138,7 +138,10 @@ class ClockModel(
     private val platform: ClockPlatform = RecordedClockPlatform(),
     private val notifications: NotificationHost = RecordedNotifications(),
 ) : Entity() {
-    /** The moment the screen shows, moved on by [tick]. */
+    /**
+     * The moment the screen shows, moved on by [tick]: every second while the page counts
+     * seconds, otherwise once the minutes on it change ([restartTicking]).
+     */
     var now: Long by state(time.now())
         private set
 
@@ -148,6 +151,8 @@ class ClockModel(
         set(value) {
             tabState = value
             settings[TAB] = value.name
+            // The page before may have shown minutes only.
+            tick()
             restartTicking()
         }
 
@@ -710,7 +715,10 @@ class ClockModel(
         }
     }
 
-    // A second while the clocks show seconds; a frame's worth for the stopwatch's hundredths.
+    // Looks at the time once a second, a frame's worth for the stopwatch's hundredths, but moves
+    // [now] on, and has the screen drawn, only when something on it changes with that. Waiting
+    // for the next minute instead would show the old time after a laptop woke up or its clock
+    // was set.
     private fun restartTicking() {
         ticking?.cancel()
         ticking = null
@@ -719,9 +727,26 @@ class ClockModel(
             while (true) {
                 val fast = tab == ClockTab.Stopwatch && stopwatchRuns
                 delay(if (fast) FAST_TICK else 1000L - time.now().mod(1000L))
-                tick()
+                if (countsSeconds || minutesChanged()) tick()
             }
         }
+    }
+
+    // Whether seconds run on the screen: the stopwatch's, the timer's, or how long ago it ended.
+    private val countsSeconds: Boolean
+        get() = when (ringing) {
+            is Ringing.TimerEnds -> true
+            is Ringing.AlarmRings -> false
+            null -> tab == ClockTab.Stopwatch && stopwatchRuns || tab == ClockTab.Timer && timerEndsAt != null
+        }
+
+    // Whether the time of day reads differently than at [now], or the time until the next alarm:
+    // a snoozed one rings at any second, not at a full minute.
+    private fun minutesChanged(): Boolean {
+        val at = time.now()
+        if (at.floorDiv(MINUTE) != now.floorDiv(MINUTE)) return true
+        val next = nextAlarm?.second ?: return false
+        return minutesUntil(at, next) != minutesUntil(now, next)
     }
 
     /** Writes everything down and tells the platform and the notifications. */
@@ -895,6 +920,7 @@ class ClockModel(
         private const val LATE = 5 * 60_000L
 
         private const val FAST_TICK = 33L
+        private const val MINUTE = 60_000L
         private const val DAY = 86_400_000L
 
         private const val TAB = "tab"
