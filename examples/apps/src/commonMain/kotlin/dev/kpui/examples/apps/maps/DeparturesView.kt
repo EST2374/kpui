@@ -5,26 +5,20 @@ import dev.kpui.examples.apps.AppIcons
 
 /**
  * The card of a stop: its name, and what leaves it, soonest first; after a tap on a departure
- * the stops of its way instead. [drag] is the finger on its header, and [onThrow] takes the
- * card away once that finger has thrown it down.
+ * the stops of its way instead. It is the box of the map's `standingSheet`, which a finger on
+ * its header throws down.
  */
-internal class DeparturesPanel(private val model: MapsModel, private val drag: SheetDrag, private val onThrow: () -> Unit) {
+internal class DeparturesPanel(private val model: MapsModel) {
     private val departures get() = model.departures
 
-    /** The card for [place]; while it goes ([open] is false) nothing on it can be tapped. */
-    fun Div.card(place: MapPlace, open: Boolean) = div {
+    /** Makes the sheet's box the card for [place]; while it goes ([open] is false) nothing on it can be tapped. */
+    fun Div.card(place: MapPlace, open: Boolean) {
         val palette = theme.palette
         val followed = departures.followed
-        id("place-card"); flex1(); minH(0.px); col()
+        id("place-card")
         rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
         div {
             id("stop-header"); col(); flexNone(); px(16.px); pt(8.px); pb(8.px); borderB(1.px); borderColor(palette.border)
-            // The list scrolls under a finger, so the header alone drags the card away.
-            if (open) {
-                drag.dragZone(this) { pull, velocity ->
-                    if (pull > AWAY || velocity > SheetDrag.FLING) onThrow()
-                }
-            }
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
             div {
                 row(); itemsCenter(); gap(4.px)
@@ -221,9 +215,6 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
     )
 
     private companion object {
-        // How far the header is dragged down for the card to go.
-        const val AWAY = 80f
-
         // The badges stand in a column; a longer name makes its own wider and the destination begins after it.
         const val BADGE_WIDTH = 64f
     }
