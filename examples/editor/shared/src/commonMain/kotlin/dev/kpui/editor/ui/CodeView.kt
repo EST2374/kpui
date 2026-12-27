@@ -568,7 +568,7 @@ class CodeView : View() {
     fun toggleBreakpoint(line: Int) {
         if (!takesBreakpoints) return
         val doc = document
-        val at = if (line in doc.breakpoints) line else Breakpoints.lineFor(doc.rope, currentHighlighter(), line) ?: return say("No code here to stop at")
+        val at = if (line in doc.breakpoints) line else Breakpoints.lineFor(fileName, doc.rope, currentHighlighter(), line) ?: return say("No code here to stop at")
         doc.toggleBreakpoint(at)
         refresh()
         onBreakpoints?.invoke()
@@ -578,7 +578,7 @@ class CodeView : View() {
     fun editBreakpoint(line: Int) {
         val ask = onEditBreakpoint?.takeIf { takesBreakpoints } ?: return
         val doc = document
-        ask(if (line in doc.breakpoints) line else Breakpoints.lineFor(doc.rope, currentHighlighter(), line) ?: return say("No code here to stop at"))
+        ask(if (line in doc.breakpoints) line else Breakpoints.lineFor(fileName, doc.rope, currentHighlighter(), line) ?: return say("No code here to stop at"))
     }
 
     /** What the file is called: the language of what [onRun] starts comes from it. */

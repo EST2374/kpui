@@ -1,5 +1,7 @@
 package dev.kpui.editor.model.debug
 
+import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.PosixLspTransport
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.addressOf
@@ -62,6 +64,11 @@ object PosixLinks : ByteLinks {
             setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, on.ptr, sizeOf<IntVar>().convert())
         }
         PosixLink(fd)
+    }
+
+    override suspend fun start(command: List<String>): LspTransport? {
+        val program = PosixLspTransport.find(command.first()) ?: return null
+        return PosixLspTransport(listOf(program) + command.drop(1), "/")
     }
 
     private class PosixLink(private val fd: Int) : ByteLink {

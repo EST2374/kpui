@@ -1,7 +1,10 @@
 package dev.kpui.editor.model.debug
 
-/** A file of the project as a debugger knows it: by its [name] and the package it is in, `a.b` or empty. */
-data class DebugFile(val name: String, val inPackage: String)
+/**
+ * A file of the project as a debugger knows it: a JVM by its [name] and the package it is in,
+ * `a.b` or empty, everything else by its [path].
+ */
+data class DebugFile(val name: String, val inPackage: String, val path: String? = null)
 
 /** What a program that is debugged does now. */
 enum class DebugState { Connecting, Running, Paused, Ended }
@@ -13,8 +16,8 @@ enum class DebugStep { Over, Into, Out }
 data class DebugThread(val id: Long, val name: String)
 
 /**
- * A call that has not returned: of [function] in the class called [inClass], at [line] (from 0,
- * or -1) of [file]. The program's own code [isOwn]; the rest belongs to Java and Kotlin.
+ * A call that has not returned: of [function] in the class or file called [inClass], at [line] (from 0,
+ * or -1) of [file]. The program's own code [isOwn]; the rest belongs to libraries.
  * Two stops at the same line are two calls, however alike: their variables are others.
  */
 class DebugFrame(
@@ -33,9 +36,10 @@ class DebugValue internal constructor(
     val name: String,
     val text: String,
     val type: String,
-    /** Whether there is something in it to look at, by [JvmDebugger.inside]. */
+    /** Whether there is something in it to look at, by [Debugger.inside]. */
     val hasInside: Boolean,
-    internal val value: JdwpValue,
+    // How its debugger finds it again.
+    internal val value: Any,
     // Of what is not in the program: the rest of a long list.
     internal val from: Int = 0,
 ) {

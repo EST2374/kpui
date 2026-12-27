@@ -3398,8 +3398,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     lightning in the tool window at each that comes through its own code. "Attach to a program…"
     in the Run menu (Ctrl+Alt+F5) debugs one that runs already: at a port, with the option it has
     to be started with to copy, or an app on a phone or an emulator, which `adb` finds
-    (`AndroidApps`; debug builds only). Stop lets go of it then, and it runs on. Not done: other
-    languages, which have debug adapters of their own. Pictures `debug-*`.
+    (`AndroidApps`; debug builds only). Stop lets go of it then, and it runs on.
+    Pictures `debug-*`.
+  - [x] Debugging Python, C and C++, JavaScript and TypeScript with the same keys and the same window
+    (`Debugger`): breakpoints with conditions, steps, variables, expressions, exceptions. Python goes through
+    debugpy and C and C++ through gdb and `gdbserver`, by the protocol that debug adapters share (DAP,
+    `AdapterDebugger`); what is missing is said in the terminal with the command that installs it. Node.js
+    needs nothing: `NodeDebugger` speaks its inspector's protocol (`WebSocketLink`). A Python, JavaScript or
+    TypeScript file without a `main` runs from the menu too, TypeScript where Node runs it as it is (22.18 on).
+    Not done: these languages' tests, attaching to one of them that runs already, C# (its free adapter,
+    netcoredbg, is for a later part), source maps. An error while an ES module is loaded never counts as
+    uncaught for Node: only "every exception" stops there. Pictures `debug-python-*`.
   - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
     ticks take the place of the tree, over the message and the button; new files are not ticked
     by themselves. The file that is selected shows what changed in it, over the editors: gone

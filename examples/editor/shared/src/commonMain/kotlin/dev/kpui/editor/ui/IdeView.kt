@@ -3759,9 +3759,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun debug(target: RunTarget) {
         val tool = terminalTool() ?: return
         val links = links ?: return
-        val command = DebugCommands.of(target.command)
-        if (command == null) {
-            activeEditor?.code?.say("Only programs and tests on the JVM can be debugged")
+        val start = DebugCommands.of(target.command)
+        if (start == null) {
+            activeEditor?.code?.say("The debugger knows programs and tests on the JVM, and programs in Python, C, C++ and JavaScript")
             return
         }
         val debugger = debugTool(links)
@@ -3771,13 +3771,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             settled(editors.keys.toList())
             // Two programs would wait for the debugger at the same port.
             debugged?.let { before -> tool.tabs.firstOrNull { it.target === before } }?.let { tool.end(it) }
-            val started = target.copy(command = command)
+            val started = target.copy(command = start.command)
             debugged = started
             stopOnce = null
             bottomTool = BottomTool.Terminal
             tool.run(started)
             val tab = tool.tabs.firstOrNull { it.target === started }
-            debugger.attach(target.name, { tab != null && tool.isRunning(tab) }) { linesToStopAt() }
+            debugger.attach(target.name, start.kind, { tab != null && tool.isRunning(tab) }) { linesToStopAt() }
         }
     }
 
@@ -3789,6 +3789,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             it.onBound = { for ((path, editor) in editors) showBound(path, editor) }
             it.onStop = { terminals?.stop() }
             it.importsOf = { file -> importsOf(file) }
+            it.isOwn = { path -> PathText.isInside(path, root) && FOREIGN.none { folder -> folder in path } }
             debug = it
         }
 
@@ -4041,7 +4042,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val out = HashMap<DebugFile, Map<Int, String>>()
         suspend fun add(path: String, lines: (Rope) -> Map<Int, String>) {
             val rope = textOf(path) ?: return
-            val file = Breakpoints.fileOf(PathText.name(path), rope)
+            val file = Breakpoints.fileOf(path, rope)
             pathsOf[file] = path
             out[file] = out[file].orEmpty() + lines(rope)
         }
@@ -4102,14 +4103,18 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         settled(listOf(path))
         val rope = editors[path]?.code?.document?.rope ?: return
-        if (debug?.frame !== frame || frame.firstLine < 0) return
-        val lines = Highlighter(rope, Tokenizer.forFile(PathText.name(path)))
-        hold(path, CodeView.Held(frame.line, InlineValues.beside(rope, lines, frame.firstLine, frame.line, values.associate { it.name to it.text })))
+        if (debug?.frame !== frame) return
+        val tokenizer = Tokenizer.forFile(PathText.name(path))
+        val lines = Highlighter(rope, tokenizer)
+        // A JVM knows where the function begins, the others do not say.
+        val first = if (frame.firstLine >= 0) frame.firstLine else InlineValues.firstLine(rope, tokenizer, frame.function, frame.line)
+        hold(path, CodeView.Held(frame.line, InlineValues.beside(rope, lines, first, frame.line, values.associate { it.name to it.text })))
     }
 
     // Where the project has [file]: by its name, and of several so called by the package.
     private suspend fun pathOf(file: DebugFile): String? {
         pathsOf[file]?.let { return it }
+        file.path?.let { path -> return path.takeIf { PathText.isInside(it, root) && fs.isFolder(it) == false }?.also { pathsOf[file] = it } }
         if (indexStale || index.files.isEmpty()) {
             indexStale = false
             index.scan()
@@ -4119,7 +4124,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val named = index.files.filter { it.name == file.name }.sortedByDescending { PathText.parent(it.path).orEmpty().endsWith(folder) }
         for (candidate in named) {
             val rope = textOf(candidate.path) ?: continue
-            if (Breakpoints.fileOf(file.name, rope) == file) return candidate.path.also { pathsOf[file] = it }
+            if (Breakpoints.fileOf(candidate.path, rope) == file) return candidate.path.also { pathsOf[file] = it }
         }
         return null
     }
@@ -5436,6 +5441,9 @@ private const val RUNS_KEPT = 8
 
 private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
 private const val RUN_ICON = "M8 5v14l11-7z"
+// Folders in a project with what others wrote, which one does not want to step through.
+private val FOREIGN = listOf("/node_modules/", "/site-packages/", "/.venv/", "/venv/")
+
 private const val DEBUG_ICON = "M8.5 9a3.5 3.5 0 0 1 7 0M7 9h10v5a5 5 0 0 1-10 0zM12 12v7M4 7l3 3M20 7l-3 3M3 14h4M21 14h-4M5 20l3-3M19 20l-3-3"
 private const val STOP_ICON = "M7 7h10v10H7z"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"

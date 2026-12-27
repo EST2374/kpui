@@ -18,40 +18,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Everything here runs on the one thread that [run] was called on; [onChange] says that
  * [state], [frames] or [bound] are others now.
  */
-class JvmDebugger(link: ByteLink) {
-    /** What the program does. */
-    var state: DebugState = DebugState.Connecting
-        private set
-
-    /** The calls of the thread that is looked at, the innermost first, while the program is held. */
-    var frames: List<DebugFrame> = emptyList()
-        private set
-
-    /** The threads while the program is held, the one that stopped it first. */
-    var threads: List<DebugThread> = emptyList()
-        private set
-
-    /** Whose [frames] these are; [look] goes to another one. */
-    var thread: DebugThread? = null
-        private set
-
-    /** What there is to say about the stop: the exception that was thrown there, or why a condition could not be checked. */
-    var note: String? = null
-        private set
-
-    /** For lines (from 0) of a file with a breakpoint what has to be true there for the program to stop. */
-    var conditions: Map<DebugFile, Map<Int, String>> = emptyMap()
-
+class JvmDebugger(link: ByteLink) : Debugger() {
     /** What [file] imports, for the names in an expression: its lines by [dev.kpui.editor.model.Imports.read]. */
     var importsOf: suspend (file: DebugFile) -> List<ImportLine> = { emptyList() }
     private val imports = HashMap<DebugFile, List<ImportLine>>()
 
-    /** The lines (from 0) of each file at which the program really stops: their code has been loaded. */
-    val bound: Map<DebugFile, Set<Int>>
+    override val bound: Map<DebugFile, Set<Int>>
         get() = watched.values.associate { file -> file.file to file.lines.filterValues { it.isNotEmpty() }.keys.toSet() }
-
-    /** Called when something here changed. */
-    var onChange: () -> Unit = {}
 
     private val jvm = JdwpConnection(link)
 
@@ -145,11 +118,7 @@ class JvmDebugger(link: ByteLink) {
     private var hasNameFilter = false
     private var scope: CoroutineScope? = null
 
-    /**
-     * Connects to the program, with [lines] to stop at by file, lets it go and returns when it has
-     * ended; false when who answers is no JVM.
-     */
-    suspend fun run(lines: Map<DebugFile, Set<Int>>): Boolean = coroutineScope {
+    override suspend fun run(lines: Map<DebugFile, Set<Int>>): Boolean = coroutineScope {
         scope = this
         try {
             if (!jvm.greet()) return@coroutineScope false
@@ -176,16 +145,14 @@ class JvmDebugger(link: ByteLink) {
         true
     }
 
-    /** Lets the program run on without a debugger. */
     // One more than is known: it may be stopping just now, and to go on without a stop does nothing.
-    fun leave() = jvm.close((if (held == null) 0 else 1) + nextHeld.size + 1)
+    override fun leave() = jvm.close((if (held == null) 0 else 1) + nextHeld.size + 1)
 
     // -----------------------------------------------------------------------------------------
     // Lines to stop at
     // -----------------------------------------------------------------------------------------
 
-    /** Stops at [lines] (from 0) of each file, and at no others, from now on. */
-    suspend fun stopAt(lines: Map<DebugFile, Set<Int>>) {
+    override suspend fun stopAt(lines: Map<DebugFile, Set<Int>>) {
         wanted = lines
         imports.clear()
         try {
@@ -264,7 +231,7 @@ class JvmDebugger(link: ByteLink) {
      * Where to stop for exceptions: always where one ends its thread; with [all] at every one that
      * comes through the program's own code, also when something catches it, as a test's runner does.
      */
-    suspend fun stopAtExceptions(all: Boolean) {
+    override suspend fun stopAtExceptions(all: Boolean) {
         if (allExceptions == all) return
         allExceptions = all
         if (exceptions == 0) return
@@ -473,15 +440,13 @@ class JvmDebugger(link: ByteLink) {
     // Going on
     // -----------------------------------------------------------------------------------------
 
-    /** Lets the program go on until the next line to stop at. */
-    suspend fun resume() {
+    override suspend fun resume() {
         val now = held?.takeIf { state == DebugState.Paused } ?: return
         endStep()
         goOn(now)
     }
 
-    /** Goes on until the next line, by [how]. */
-    suspend fun step(how: DebugStep) {
+    override suspend fun step(how: DebugStep) {
         val now = held?.takeIf { state == DebugState.Paused } ?: return
         if (!now.byEvent) return resume()
         val at = try {
@@ -519,7 +484,7 @@ class JvmDebugger(link: ByteLink) {
     }
 
     /** Holds the program where it is, and looks at a thread that runs its own code. */
-    suspend fun pause() {
+    override suspend fun pause() {
         if (state != DebugState.Running) return
         if (held != null) {
             wantsPause = true
@@ -553,8 +518,7 @@ class JvmDebugger(link: ByteLink) {
         onChange()
     }
 
-    /** Shows the calls of [other], another of the held program's [threads]. */
-    suspend fun look(other: DebugThread) {
+    override suspend fun look(other: DebugThread) {
         val now = held ?: return
         val pause = pauses
         val calls = try {
@@ -703,7 +667,7 @@ class JvmDebugger(link: ByteLink) {
     // -----------------------------------------------------------------------------------------
 
     /** The variables of [frame], one of [frames], `this` first; empty when the program has gone on. */
-    suspend fun variables(frame: DebugFrame): List<DebugValue> = lookAt { pause ->
+    override suspend fun variables(frame: DebugFrame): List<DebugValue> = lookAt { pause ->
         val thread = thread?.id ?: return@lookAt emptyList()
         val (id, at) = rawFrames(thread, frame.index, 1).firstOrNull() ?: return@lookAt emptyList()
         val method = methodAt(at) ?: return@lookAt emptyList()
@@ -747,7 +711,7 @@ class JvmDebugger(link: ByteLink) {
      * What [text] is where [frame] is: a variable, a calculation, or what a function of the program
      * says; `name = value` changes a variable. Throws an [ExpressionProblem] that says why it has no value.
      */
-    suspend fun evaluate(text: String, frame: DebugFrame): DebugValue {
+    override suspend fun evaluate(text: String, frame: DebugFrame): DebugValue {
         val expression = Expressions.parse(text)
         return lookAt {
             val thread = thread?.id ?: return@lookAt null
@@ -758,9 +722,15 @@ class JvmDebugger(link: ByteLink) {
         } ?: throw ExpressionProblem("The program gave no answer")
     }
 
-    /** What is in [value]: the fields of an object, the elements of a list. */
-    suspend fun inside(value: DebugValue): List<DebugValue> = lookAt { pause ->
-        val id = value.value.bits
+    override fun isChange(text: String): Boolean = try {
+        Expressions.parse(text) is Expression.Assign
+    } catch (problem: ExpressionProblem) {
+        true
+    }
+
+    override suspend fun inside(value: DebugValue): List<DebugValue> = lookAt { pause ->
+        val held = value.value as JdwpValue
+        val id = held.bits
         val on = classOfObject(id)
         val out = ArrayList<DebugValue>()
         suspend fun elements(array: Long, name: suspend (Int, JdwpValue) -> DebugValue) {
@@ -770,12 +740,12 @@ class JvmDebugger(link: ByteLink) {
                 if (pause != pauses) return
                 out += name(value.from + i, each)
             }
-            if (end < length) out += DebugValue("…", "${length - end} more", "", true, value.value, end)
+            if (end < length) out += DebugValue("…", "${length - end} more", "", true, held, end)
         }
         when {
             on.signature.startsWith("[") -> elements(id) { i, each -> show("$i", each) }
-            isA(on, COLLECTION) && on.isLibrary -> call(value.value, on, "toArray", "()[Ljava/lang/Object;")?.let { all -> elements(all.bits) { i, each -> show("$i", each) } }
-            isA(on, MAP) && on.isLibrary -> call(value.value, on, "entrySet", "()Ljava/util/Set;")?.let { set ->
+            isA(on, COLLECTION) && on.isLibrary -> call(held, on, "toArray", "()[Ljava/lang/Object;")?.let { all -> elements(all.bits) { i, each -> show("$i", each) } }
+            isA(on, MAP) && on.isLibrary -> call(held, on, "entrySet", "()Ljava/util/Set;")?.let { set ->
                 call(set, classOfObject(set.bits), "toArray", "()[Ljava/lang/Object;")
             }?.let { all ->
                 elements(all.bits) { _, entry ->
@@ -1589,10 +1559,7 @@ class JvmDebugger(link: ByteLink) {
         const val MAP = "Ljava/util/Map;"
         const val CAPTURED = "Lkotlin/jvm/internal/Ref$"
 
-        const val MOST_FRAMES = 200
-        const val PAGE = 100
         const val SHOWN_OF_ARRAY = 10
-        const val LONGEST_TEXT = 300
 
         // How long an object may take to say what it is.
         const val PATIENCE = 1_000L
@@ -1624,8 +1591,6 @@ class JvmDebugger(link: ByteLink) {
 
         // What Object.toString() makes.
         private val PLAIN = Regex("""[\w.$/]+@[0-9a-f]+""")
-
-        private fun shortened(text: String): String = if (text.length <= LONGEST_TEXT) text else text.substring(0, LONGEST_TEXT) + "…"
 
         private fun escaped(text: String): String {
             val cut = if (text.length > LONGEST_TEXT * 2) text.substring(0, LONGEST_TEXT * 2) else text

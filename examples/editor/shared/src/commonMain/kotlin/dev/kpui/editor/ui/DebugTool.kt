@@ -2,22 +2,23 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.ImportLine
-import dev.kpui.editor.model.debug.ByteLink
 import dev.kpui.editor.model.debug.ByteLinks
 import dev.kpui.editor.model.debug.DebugCommands
 import dev.kpui.editor.model.debug.DebugFile
 import dev.kpui.editor.model.debug.DebugFrame
+import dev.kpui.editor.model.debug.DebugKind
 import dev.kpui.editor.model.debug.DebugState
 import dev.kpui.editor.model.debug.DebugStep
 import dev.kpui.editor.model.debug.DebugThread
 import dev.kpui.editor.model.debug.DebugValue
-import dev.kpui.editor.model.debug.Expression
+import dev.kpui.editor.model.debug.Debugger
 import dev.kpui.editor.model.debug.ExpressionProblem
-import dev.kpui.editor.model.debug.Expressions
 import dev.kpui.editor.model.debug.JvmDebugger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The debugger's tool window: the calls of the program that is held at a breakpoint on the left,
@@ -111,23 +112,34 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
     var isAttached: Boolean by state(false)
         private set
 
-    private var debugger: JvmDebugger? = null
+    private var debugger: Debugger? = null
     private var job: Job? = null
     private var starts = 0
     private var looking: Job? = null
     private var wasHeld = false
 
+    /** Whether a path is the project's own code, and not a library's. */
+    var isOwn: (path: String) -> Boolean = { true }
+
     /**
      * Waits until the program called [name], which was just started and [isAlive], listens for a
-     * debugger, and debugs it with [lines] to stop at, each with its condition or an empty one. A build that starts one JVM after the other
+     * debugger of its [kind], and debugs it with [lines] to stop at, each with its condition or an empty one. A build that starts one JVM after the other
      * is followed from each to the next.
      */
-    fun attach(name: String, isAlive: () -> Boolean, lines: suspend () -> Map<DebugFile, Map<Int, String>>) {
+    fun attach(name: String, kind: DebugKind, isAlive: () -> Boolean, lines: suspend () -> Map<DebugFile, Map<Int, String>>) {
+        // One that ended before anything listened may still be waited for, and would take this one.
+        leave()
         start(name, false) {
             while (isAlive()) {
-                val link = links.connect(DebugCommands.PORT)
-                if (link != null) {
-                    debug(link, lines)
+                val now = kind.connect(links, DebugCommands.PORT, isOwn)
+                if (now != null) {
+                    coroutineScope {
+                        val work = launch { debug(now, lines) }
+                        while (work.isActive && isAlive()) delay(RETRY_MILLIS)
+                        // It hears of the end by itself; gdb would go on looking for a program that did not compile.
+                        repeat(END_TRIES) { if (work.isActive) delay(RETRY_MILLIS) }
+                        work.cancel()
+                    }
                     state = DebugState.Connecting
                 }
                 delay(RETRY_MILLIS)
@@ -145,7 +157,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         start(name, true) {
             try {
                 links.connect(port)?.let { link ->
-                    debug(link, lines) {
+                    debug(JvmDebugger(link), lines) {
                         isTold = true
                         onTold(true)
                     }
@@ -158,11 +170,10 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
     }
 
     // Until the program ends. [onReady] comes when it answers as a JVM does.
-    private suspend fun debug(link: ByteLink, lines: suspend () -> Map<DebugFile, Map<Int, String>>, onReady: () -> Unit = {}) {
-        val now = JvmDebugger(link)
+    private suspend fun debug(now: Debugger, lines: suspend () -> Map<DebugFile, Map<Int, String>>, onReady: () -> Unit = {}) {
         debugger = now
         var isReady = false
-        now.importsOf = { importsOf(it) }
+        if (now is JvmDebugger) now.importsOf = { importsOf(it) }
         now.onChange = {
             if (!isReady && now.state == DebugState.Running) {
                 isReady = true
@@ -226,7 +237,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         launch { now.stopAt(linesFor(now, lines)) }
     }
 
-    private fun linesFor(now: JvmDebugger, lines: Map<DebugFile, Map<Int, String>>): Map<DebugFile, Set<Int>> {
+    private fun linesFor(now: Debugger, lines: Map<DebugFile, Map<Int, String>>): Map<DebugFile, Set<Int>> {
         now.conditions = lines.mapValues { (_, conditions) -> conditions.filterValues { it.isNotEmpty() } }
         return lines.mapValues { it.value.keys }
     }
@@ -253,7 +264,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
     /** Holds the program where it is. */
     fun pause() = go { it.pause() }
 
-    private fun go(command: suspend (JvmDebugger) -> Unit) {
+    private fun go(command: suspend (Debugger) -> Unit) {
         val now = debugger ?: return
         launch {
             try {
@@ -299,8 +310,10 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         beforeIn = shown.inClass + "." + shown.function
     }
 
-    private fun changed(now: JvmDebugger) {
+    private fun changed(now: Debugger) {
         if (debugger !== now) return
+        // It did not get there, and is about to try again.
+        if (state == DebugState.Connecting && now.state == DebugState.Ended) return
         // A program that ran already has its lines before it counts as running.
         val isThere = state == DebugState.Connecting && now.state != DebugState.Connecting
         if (isThere) state = DebugState.Running
@@ -363,7 +376,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         }
     }
 
-    private suspend fun ask(now: JvmDebugger, call: DebugFrame, text: String, isKept: Boolean): Asked = try {
+    private suspend fun ask(now: Debugger, call: DebugFrame, text: String, isKept: Boolean): Asked = try {
         val node = Node(ASKED + text, 0, now.evaluate(text, call))
         unfoldAgain(now, node)
         Asked(text, isKept, node, null)
@@ -414,19 +427,15 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
         asked = asked.map { if (it === what) Asked(it.text, !it.isKept, it.node, it.problem) else it }
     }
 
-    private fun canKeep(text: String): Boolean = try {
-        Expressions.parse(text) !is Expression.Assign
-    } catch (problem: ExpressionProblem) {
-        false
-    }
+    private fun canKeep(text: String): Boolean = debugger?.isChange(text) == false
 
-    private suspend fun unfoldAgain(now: JvmDebugger, node: Node) {
+    private suspend fun unfoldAgain(now: Debugger, node: Node) {
         if (node.path !in open || !node.value.hasInside) return
         read(now, node)
         for (child in node.inside.orEmpty()) unfoldAgain(now, child)
     }
 
-    private suspend fun read(now: JvmDebugger, node: Node) {
+    private suspend fun read(now: Debugger, node: Node) {
         node.inside = childrenOf(node, now.inside(node.value))
         insideRead++
     }
@@ -517,7 +526,7 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
                     val call = calls[row.key as Int]
                     text(call.function) { maxLines(1); shrink0(); if (!call.isOwn) textColor(palette.textMuted) }
                     val where = call.file?.let { if (call.line < 0) it.name else "${it.name}:${call.line + 1}" }
-                    text(if (where == null) call.inClass else "$where, ${call.inClass}") { maxLines(1); textColor(palette.textMuted) }
+                    text(listOfNotNull(where, call.inClass.ifEmpty { null }).joinToString(", ")) { maxLines(1); textColor(palette.textMuted) }
                 }
             }, second = { variablesTree(this) })
         }
@@ -677,6 +686,9 @@ class DebugTool internal constructor(private val links: ByteLinks) : View() {
 
     private companion object {
         const val RETRY_MILLIS = 150L
+
+        // So often is a debugger given time to end after its program.
+        const val END_TRIES = 14
 
         // So many calls of libraries in a row are shown as one.
         const val FOLDED_CALLS = 3
