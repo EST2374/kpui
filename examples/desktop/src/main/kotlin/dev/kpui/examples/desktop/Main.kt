@@ -29,7 +29,11 @@ import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.weather.DwdRadar
+import dev.kpui.examples.apps.weather.GeoSphereRadar
 import dev.kpui.examples.apps.weather.OpenMeteo
+import dev.kpui.examples.apps.weather.RadarModel
+import dev.kpui.examples.apps.weather.SampleRadar
 import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherView
@@ -250,7 +254,16 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             } else {
                 dev.kpui.examples.apps.weather.GeoSphereWarnings(get)
             }
-            val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings)
+            val radar = if (sample) {
+                RadarModel(SampleRadar(System::currentTimeMillis))
+            } else {
+                val store = dev.kpui.examples.apps.maps.TileStore(File(System.getProperty("user.home"), ".cache/kpui-maps/tiles"))
+                RadarModel(
+                    listOf(DwdRadar(get, System::currentTimeMillis), GeoSphereRadar(get)),
+                    tiles = RadarModel.ground(dev.kpui.examples.apps.maps.UrlHttp(), store, ::drawTile),
+                )
+            }
+            val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings, radar = radar)
             window(title = "Weather", width = 420, height = 820) { WeatherView(model) }.also { model.resume() }.whenClosed { model.release() }
         }
         "settings" -> run {

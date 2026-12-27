@@ -72,6 +72,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   snows, snow lies on the roofs, the trees and the ground.
 - The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- The weather app has a rain radar for Austria, Germany and the places around them (roadmap W5):
+  a map of where it rains in the next hours, with a slider through its moments and a line that
+  says when it rains at the place itself. In Austria the rain is GeoSphere Austria's, three
+  hours in quarters of an hour; in Germany the Deutscher Wetterdienst's, two hours in steps of
+  five minutes, through Bright Sky.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a

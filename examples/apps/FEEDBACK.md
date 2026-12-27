@@ -2115,3 +2115,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     warm grey page with the standard palette had bluish icon buttons and tabs under the pointer,
     and each component needed a rule of its own. *Would help:* hover and pressed states mixed
     from the text's colour by default, so they fit any page.
+256. **A canvas takes `opacity` and does nothing with it (weather).** The radar's bands lie over
+    each other and should cover the map as one, so its `canvas` got `opacity(0.7f)`: it compiles,
+    since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
+    `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer
+    itself, or a style that says it is not used here.
