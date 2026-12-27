@@ -69,3 +69,15 @@ kotlin {
         }
     }
 }
+
+// On CI every test class of the JVM says when it starts: a run that hangs is ended from outside
+// there, and the log then tells in which class it was.
+if (System.getenv("CI") != null) {
+    tasks.withType<Test>().configureEach {
+        testLogging {
+            events(org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED)
+            minGranularity = 2
+            maxGranularity = 2
+        }
+    }
+}
