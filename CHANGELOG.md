@@ -6,6 +6,18 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: `decodeImage` refuses a PNG whose header claims more pixels than its data can
+  hold before it takes the memory for them; a file of a hundred bytes could ask for two gigabytes.
+- `kpui-native`: a text of emoji alone has a line's height. Where the machine's colour emoji are a
+  font of bitmaps (Noto Color Emoji on most Linux desktops) such a line had no height at all: a
+  label of one emoji took no room, and a text field that held only emoji could not be clicked.
+- `kpui-web`: a damaged PNG no longer ends or hangs the page. A header that claims more pixels
+  than the file's data can hold had the page ask for more memory than a browser gives, which ends
+  it for good, and a chunk with a length that cannot be was read without end. Both are no picture
+  now: `decodeImage` throws `IllegalArgumentException`, as it does for other damaged files.
+- `kpui-web`: a font file with a damaged `CFF ` or `CBLC` table no longer holds the page up, for
+  seconds to minutes a font, while it looked for hints and bitmaps where the table has none.
+  Such a face is drawn without its own hints.
 - `kpui-core`: a Lottie file that asks for more than is ever seen gives its picture all the same.
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
