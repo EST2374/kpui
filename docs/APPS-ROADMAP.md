@@ -3338,6 +3338,18 @@ among what replaces Samsung's apps; this builds it.
   typed right none is changed. Simulated messages with 12 pixels: 474 of 5,064 words wrong where there were 577, of those
   with six letters and more 89 for 192; with 9 pixels 121 for 126. A thumb that lands 6 pixels right of and 8 below the keys'
   middles, before the keyboard knows it, got 32 of 2,000 words wrong where there were 66 (`SeveralSlipsTest`, `OwnSlipsTest`).
+- **The short words of names and titles** (2026-12-27). LatinIME's German list was counted in an encyclopedia: the "di",
+  "de" and "van" of foreign names, the "and", "for" and "one" of English titles and abbreviations ("dt", "hl") are among its
+  most usual words, and a common word is never changed. So "du" with the i beside it stayed "di", "so" stayed "do", "den"
+  stayed "sen", the most frequent mistakes left in simulated messages. 187 such words of two and three letters, picked by
+  hand (`SELDOM` in `keyboard_words.py`), now count as hardly usual: one typed with care stays, one whose letter was hit at
+  the edge to the key of one of the commonest words becomes that one. What is said, however seldom it is written ("na", "ne",
+  "och"), is not among them, nor what differs from a usual word in its dots or a doubled letter, which no finger's place
+  tells ("ha", "sol"). The English list has "Mr" and "St" so. Simulated messages, thumbs that scatter 9 logical pixels:
+  110 of 5,064 German words wrong where there were 121, of mixed ones 41 of 1,104 for 46, of English ones 62 of 2,202 for 64.
+  Of the 30,000 most usual German words typed in the middle of their keys 593 come out as another where there were 591:
+  "viersen" and "maassen", which the list lacks, had only been kept for reading as two words with "sen", and "vieleicht"
+  is put right now. "Gender" and "gendern" are words of today in `EverydayWords` (`WordListTest`).
 
 ### W11 · Log viewer and database client
 

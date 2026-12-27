@@ -2004,7 +2004,7 @@ object EverydayWords {
             "Streamer Streamerin Gamer Follower Abos Powerbank Handyhülle Displayschutz Bildschirmfoto Videocall Videoanruf Gruppenchat Memes Meme Reel Reels " +
             "Playlist Trailer Deadline Workflow Token Tokens Prompt Prompts Branch Branches Commit Commits Release Releases Bug Bugs Feature Features Thread Threads " +
             "Flugmodus Dunkelmodus Ladestation Smartwatch Laptoptasche Jetlag Proteinshake Workout Gym Hoodie Hoodies Leggings Smoothie Bubbletea " +
-            "Liegestütz Liegestütze Kniebeugen Bankdrücken Digga Dicka Sheesh Rizz Vibe Vibes Crush " +
+            "Liegestütz Liegestütze Kniebeugen Bankdrücken Digga Dicka Sheesh Rizz Vibe Vibes Crush Gender gendern gendert gegendert " +
             // School, and the way there.
             "Schulübung Hausübungen Hü Hüs Schularbeit Schularbeiten Matura Maturant Maturantin Maturanten HTL HAK Klassenvorstand Klassensprecher " +
             "Klassensprecherin Supplierstunde Supplierstunden Supplierung supplieren suppliert Freistunde Freistunden Pausenhof Turnsaal Turnstunde Religionsstunde " +
@@ -2061,7 +2061,7 @@ object EverydayWords {
     // LatinIME marks as offensive. Not here: what is a key beside a usual word and mostly its slip
     // (one letter from "Jacke"), which nobody wants to have sent.
     private val germanRude = (
-        "scheiss scheisse beschissen beschissene beschissenen geschissen scheißegal scheissegal schiss schiß gekackt verkackt " +
+        "scheiss scheisse scheissen beschissen beschissene beschissenen geschissen scheißegal scheissegal schiss schiß gekackt verkackt " +
             "gepisst verpiss verpisst angepisst fickt gefickt verfickt verfickte verfickten gebumst fotze fotzen arschlöcher wichsen " +
             "hurensohn hurensöhne pimmel muschi geilsten vollidioten bitch fuck fucking"
         ).split(' ')
