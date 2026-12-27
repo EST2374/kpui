@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.keyboard.KeyboardSettingsView
+import dev.kpui.examples.statusbar.StatusBarTeller
 
 /**
  * The keyboard's settings (W10): its language, the height of its keys and the words it learned.
@@ -15,6 +16,8 @@ import dev.kpui.examples.keyboard.KeyboardSettingsView
 class KeyboardSettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Only the colour of this page, for kpui's own status bar above it.
+        StatusBarTeller.start(application)
         val model = KeyboardService.keyboardModel(this)
         // An app of kpui's may have been installed since the keyboard started.
         KeyboardService.appsLook?.ask()

@@ -37,6 +37,7 @@ dependencies {
     api(project(":examples:gallery"))
     api(project(":examples:apps"))
     api(project(":examples:editor:shared"))
+    implementation(project(":examples:status-bar-teller"))
     implementation(libs.zxing.core)
     // The shell's rights for kpui Settings (SETTINGS-ROADMAP.md, SE5), where the user has Shizuku.
     implementation(libs.shizuku.api)

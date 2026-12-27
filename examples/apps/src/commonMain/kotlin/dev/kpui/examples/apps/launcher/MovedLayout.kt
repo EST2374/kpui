@@ -7,6 +7,9 @@ private val RELEASED = mapOf(
     "dev.kpui.examples.android.CalculatorActivity" to "dev.kpui.calculator",
     "dev.kpui.examples.android.ClockActivity" to "dev.kpui.clock",
     "dev.kpui.examples.android.GalleryActivity" to "dev.kpui.photos",
+    "dev.kpui.examples.android.CalendarActivity" to "dev.kpui.calendar",
+    "dev.kpui.examples.android.MapsActivity" to "dev.kpui.maps",
+    "dev.kpui.examples.android.NotesActivity" to "dev.kpui.notes",
 )
 
 /** A layout for the released launcher: its [text], and what of the old one is [left] to do by hand. */

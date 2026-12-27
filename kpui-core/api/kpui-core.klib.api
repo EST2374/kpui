@@ -4555,6 +4555,7 @@ final fun dev.kpui/popover(kotlin/Boolean, kotlin/Function0<kotlin/Unit>, dev.kp
 final fun dev.kpui/readOnlyText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/readOnlyText|readOnlyText(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun dev.kpui/reportContentBehindBars(kotlin/Boolean, dev.kpui/Color) // dev.kpui/reportContentBehindBars|reportContentBehindBars(kotlin.Boolean;dev.kpui.Color){}[0]
 final fun dev.kpui/reportContentBehindBars(kotlin/Boolean, kotlin/Boolean, dev.kpui/Color) // dev.kpui/reportContentBehindBars|reportContentBehindBars(kotlin.Boolean;kotlin.Boolean;dev.kpui.Color){}[0]
+final fun dev.kpui/reportPageBehindBars(kotlin/Boolean, dev.kpui/Color) // dev.kpui/reportPageBehindBars|reportPageBehindBars(kotlin.Boolean;dev.kpui.Color){}[0]
 final fun dev.kpui/rgb(kotlin/Int): dev.kpui/Color // dev.kpui/rgb|rgb(kotlin.Int){}[0]
 final fun dev.kpui/rgba(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Float = ...): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float){}[0]
 final fun dev.kpui/rgba(kotlin/Long): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Long){}[0]

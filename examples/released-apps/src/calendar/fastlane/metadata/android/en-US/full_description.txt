@@ -1,0 +1,12 @@
+A calendar for the events that are on your phone already, whichever account they come from.
+
+• Month, week, day and list, and a widget for the home screen
+• Write "Lunch with Ann tomorrow 12:30" and the time is set
+• Drag an event to another time, and undo it
+• An event can ring like an alarm until you stop it
+• Birthdays of your contacts, if you want them, and public holidays
+• Calendars from the web (webcal links) and calendar files (.ics)
+
+It asks for the contacts only when you turn on birthdays. The internet permission is for the web calendars you add, and for a kpui server of your own, if you sign in to one: then events and tasks are the same on your phone and your computer. Without either the app asks no server for anything.
+
+No ads, no tracking.

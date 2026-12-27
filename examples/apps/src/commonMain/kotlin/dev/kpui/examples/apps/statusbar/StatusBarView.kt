@@ -46,28 +46,34 @@ private const val BAR_SIDE = 18f
 
 /**
  * kpui's status bar: the time and the notifications' icons at the left, the network and the
- * battery at the right, on the window colour. It is opaque because the phone's own bar is
- * still there below it, but for the home screen, which hides that one: there the wallpaper
- * shows through, and the signs take the colour that can be read on it. A finger that pulls down on it pulls the panel ([ShadePanelView]) after
- * it, over whatever window the platform shows that in.
+ * battery at the right, on the colour of the app in front ([StatusBarModel.ground]), or on the
+ * window colour where that is not known. It is opaque because the phone's own bar is still
+ * there below it, but for the home screen, which hides that one: there the wallpaper shows
+ * through, and the signs take the colour that can be read on it. A finger that pulls down on it
+ * pulls the panel ([ShadePanelView]) after it, over whatever window the platform shows that in.
  */
 class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpuiThemes()) : View() {
     private var pulling = false
 
-    // On a wallpaper the signs follow it, not the phone's light or dark mode.
+    // On a wallpaper and on an app's colour the signs follow that, not the phone's light or dark mode.
     private val onLight = kpuiThemes(ThemeMode.Light)
     private val onDark = kpuiThemes(ThemeMode.Dark)
 
     // The colour it had when it was last opaque.
     private var solid: Color? = null
 
-    override fun render(): Element = themed(model.backdrop.let { if (it == null) themes else if (it.light) onLight else onDark }) {
+    private fun themesNow(): Themes {
+        val light = model.backdrop?.light ?: model.ground?.let { !it.dark } ?: return themes
+        return if (light) onLight else onDark
+    }
+
+    override fun render(): Element = themed(themesNow()) {
         id("status-bar")
         row(); w(100.percent); h(model.barHeight.px); flexNone()
         // At once when the phone's own bar comes back below, and out of the same colour when
         // that one has gone.
         val clear = model.backdrop != null
-        if (!clear) solid = theme.palette.window
+        if (!clear) solid = model.ground?.color ?: theme.palette.window
         val window = solid ?: Color.Transparent
         val shade = if (model.backdrop?.uneven == true) SHADE else 0f
         animate(if (clear) 0f else 1f, if (clear) FADE_MILLIS else 0) { t ->

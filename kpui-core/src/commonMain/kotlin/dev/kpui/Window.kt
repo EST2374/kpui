@@ -306,11 +306,14 @@ private const val BAR_NEIGHBOUR = 8f
 // Below the first luminance a bar's signs are light whatever the app said, above the second dark.
 // White and black signs are equally legible at 0.18; white ones look right on a strong colour
 // up to about the second, a blue sky for one, so there the app's word counts.
-private const val DARK_BELOW = 0.18f
-private const val LIGHT_ABOVE = 0.45f
+internal const val DARK_BELOW = 0.18f
+internal const val LIGHT_ABOVE = 0.45f
 
 /** The luminance of a ground from which on dark signs are the more legible ones, if nobody says. */
 internal const val DARK_OR_LIGHT = (DARK_BELOW + LIGHT_ABOVE) / 2f
+
+/** From which alpha on a colour behind a system bar decides about the bar's signs: 0.8. */
+private const val NEARLY_OPAQUE = 204
 
 /**
  * A target that changes again this soon after its last glide is taken at once: a value that
@@ -369,6 +372,13 @@ class Window(private val host: WindowHost, private val root: View) {
     /** The colour of the content behind this window's system bars, see [contentIsDark]. */
     var contentColor: Color? = null
         internal set
+
+    /** Whether that is only what the page's theme says, and not the last word ([reportPageBehindBars]). */
+    internal var contentIsPage = true
+
+    // What a host saw in the pixels behind each bar, where the scene does not tell.
+    private val seenBehindStatusBar = SeenGround()
+    private val seenBehindButtons = SeenGround()
 
     // The values this window gives the views it shows (see Inherited); replaced as a whole.
     @Volatile private var ownInherited: InheritedValues? = null
@@ -1831,35 +1841,100 @@ class Window(private val host: WindowHost, private val root: View) {
      * be light: from the colours in the scene, and where those do not say (a picture, a 3D
      * scene, the wallpaper) or lie in the middle, from [contentIsDark]. `null` if nobody said.
      */
-    internal fun isDarkBehindStatusBar(): Boolean? {
+    internal fun isDarkBehindStatusBar(drawn: Color = lookBehindStatusBar()): Boolean? =
+        saidBehindStatusBar().let { isDark(drawn, it, seenBehindStatusBar.on(it)) }
+
+    /**
+     * What the last frame drew behind the status bar's signs, one colour between those at its two
+     * ends; not opaque where the scene does not tell ([Scene.colorAt]) or no bar is there.
+     */
+    internal fun lookBehindStatusBar(): Color {
+        if (barTop <= 0f) return Color.Transparent
         val y = barTop / 2f
-        val said = contentIsDark ?: SystemAppearance.contentIsDark
-        return if (barTop <= 0f) said else isDarkAt(width * 0.12f, y, width * 0.88f, y, said)
+        return between(scene.colorAt(width * 0.12f, y), scene.colorAt(width * 0.88f, y))
+    }
+
+    /**
+     * The colour for a status bar that lies over this window and is to look like it: the one
+     * [drawn] there, else the one that was seen there or that the content reported. Not opaque
+     * where nobody knows, `null` for a window that does not reach behind the bar.
+     */
+    internal fun statusBarGround(drawn: Color = lookBehindStatusBar()): Color? = when {
+        barTop <= 0f -> null
+        drawn.alpha == 0xFF -> drawn
+        else -> seenBehindStatusBar.on(saidBehindStatusBar()).color?.takeIf { contentIsPage } ?: contentColor ?: SystemAppearance.windowColor ?: Color.Transparent
     }
 
     /** [isDarkBehindStatusBar] for the bar with the system's buttons, at the foot or at a side. */
-    internal fun isDarkBehindNavigationBar(): Boolean? {
-        val said = contentIsDarkBehindButtons ?: contentIsDark ?: SystemAppearance.contentIsDark
-        return when {
-            // The keyboard is part of the safe area; the bar is at the foot of it, or at a side
-            // and nothing but the keyboard is at the foot.
-            barBottom + SystemAppearance.keyboardHeight < height - 0.5f -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it, said) }
-            barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
-            barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f, said) }
-            else -> said
+    internal fun isDarkBehindNavigationBar(drawn: Color = lookBehindButtons()): Boolean? =
+        saidBehindButtons().let { isDark(drawn, it, seenBehindButtons.on(it)) }
+
+    private fun saidBehindStatusBar(): Boolean? = contentIsDark ?: SystemAppearance.contentIsDark
+
+    private fun saidBehindButtons(): Boolean? = contentIsDarkBehindButtons ?: saidBehindStatusBar()
+
+    /** [lookBehindStatusBar] for the bar with the system's buttons. */
+    internal fun lookBehindButtons(): Color {
+        val bar = buttonsPlace() ?: return Color.Transparent
+        if (bar.height > bar.width) {
+            val x = bar.x + bar.width / 2f
+            return between(scene.colorAt(x, height * 0.2f), scene.colorAt(x, height * 0.8f))
         }
+        val y = height - min(bar.height / 2f, 12f)
+        return between(scene.colorAt(width * 0.2f, y), scene.colorAt(width * 0.8f, y))
     }
 
-    private fun isDarkAt(x0: Float, y0: Float, x1: Float, y1: Float, said: Boolean?): Boolean? {
-        val first = scene.colorAt(x0, y0)
-        val second = scene.colorAt(x1, y1)
-        if (first.alpha < 0xFF || second.alpha < 0xFF) return said
-        val light = (first.luminance() + second.luminance()) / 2f
+    // The keyboard is part of the safe area; the bar is at the foot of it, or at a side and
+    // nothing but the keyboard is at the foot.
+    private fun buttonsPlace(): Rect? = when {
+        barBottom + SystemAppearance.keyboardHeight < height - 0.5f -> Rect(0f, barBottom, width, height - barBottom)
+        barRight < width -> Rect(barRight, 0f, width - barRight, height)
+        barLeft > 0f -> Rect(0f, 0f, barLeft, height)
+        else -> null
+    }
+
+    /**
+     * Where a host is to look at the pixels behind the status bar ([sawBehindStatusBar]), as the
+     * last frame [drawn] there does not tell its colour and the content has not said it either;
+     * `null` where that is known.
+     */
+    internal fun unknownBehindStatusBar(drawn: Color = lookBehindStatusBar()): Rect? =
+        if (barTop > 0f && seenBehindStatusBar.on(saidBehindStatusBar()).isWanted(drawn)) Rect(0f, 0f, width, barTop) else null
+
+    /** [unknownBehindStatusBar] for the bar with the system's buttons. */
+    internal fun unknownBehindButtons(drawn: Color = lookBehindButtons()): Rect? =
+        if (seenBehindButtons.on(saidBehindButtons()).isWanted(drawn)) buttonsPlace() else null
+
+    private fun SeenGround.isWanted(drawn: Color): Boolean {
+        if (contentIsPage && !tells(drawn)) return true
+        see(if (contentIsPage) drawn else null)
+        return false
+    }
+
+    /** The host saw [color] behind the status bar, or `null` where the window is not opaque; whether that is news. */
+    internal fun sawBehindStatusBar(color: Color?): Boolean = seenBehindStatusBar.see(color)
+
+    /** [sawBehindStatusBar] for the bar with the system's buttons. */
+    internal fun sawBehindButtons(color: Color?): Boolean = seenBehindButtons.see(color)
+
+    // Text and pictures that shine through a veil this thick change nothing about its signs.
+    private fun tells(ground: Color): Boolean = ground.alpha >= NEARLY_OPAQUE
+
+    private fun isDark(ground: Color, said: Boolean?, seen: SeenGround): Boolean? {
+        if (!tells(ground)) return if (contentIsPage) seen.isDark ?: said else said
+        val light = ground.luminance()
         return when {
             light < DARK_BELOW -> true
             light > LIGHT_ABOVE -> false
             else -> said ?: (light < DARK_OR_LIGHT)
         }
+    }
+
+    // Halfway between two colours of the scene, and not opaque where one of them is not known.
+    private fun between(first: Color, second: Color): Color = when {
+        first == second || !tells(first) -> first
+        !tells(second) -> second
+        else -> first.mix(second, 0.5f)
     }
 
     /**

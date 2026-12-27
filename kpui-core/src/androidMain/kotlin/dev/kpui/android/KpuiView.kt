@@ -41,6 +41,7 @@ import dev.kpui.DeadKeys
 import dev.kpui.Haptic
 import dev.kpui.luminance
 import dev.kpui.Edges
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
@@ -127,7 +128,11 @@ class KpuiView @JvmOverloads constructor(
     private var appliedDarkStatus: Boolean? = null
     private var appliedDarkButtons: Boolean? = null
     private var appliedWindowColor: Color? = null
+    private var told = false
+    private var toldGround: Color? = null
+    private var toldGroundDark: Boolean? = null
     private var scrimOff = false
+    private val barPixels = if (Build.VERSION.SDK_INT >= 26) BarPixels(this) { window?.let { applySystemBars(it, drawn = false) } } else null
 
     // Whether an input method's last layout is from before its safe area changed.
     private var contentIsStale = false
@@ -362,6 +367,7 @@ class KpuiView @JvmOverloads constructor(
         accessibility.onDetachedFromWindow()
         fingerIsDown = false
         wakeScreen()
+        barPixels?.stop()
         if (renderer.dropPictures()) invalidate()
         window?.touchCancel()
         updateBackCallback()
@@ -568,9 +574,10 @@ class KpuiView @JvmOverloads constructor(
 
     /**
      * Lets the UI show through the system bars, and gives their signs the shade that is legible
-     * on what it draws there.
+     * on what it draws there: after each frame that was [drawn], and when the pixels behind a bar
+     * were looked at.
      */
-    private fun applySystemBars(window: Window) {
+    private fun applySystemBars(window: Window, drawn: Boolean = true) {
         if (isInputMethod) return applyButtonsUnderKeys(window)
         val activity = context as? Activity ?: return
         // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
@@ -593,12 +600,26 @@ class KpuiView @JvmOverloads constructor(
             // What shows until a frame reaches the window's edges, as while it is resized.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
         }
-        val status = window.isDarkBehindStatusBar()
-        val buttons = window.isDarkBehindNavigationBar()
+        val behind = window.lookBehindStatusBar()
+        val status = window.isDarkBehindStatusBar(behind)
+        tellStatusBarGround(activity, window.statusBarGround(behind), status)
+        val atButtons = window.lookBehindButtons()
+        val buttons = window.isDarkBehindNavigationBar(atButtons)
+        if (drawn) barPixels?.frame(activity, window, window.unknownBehindStatusBar(behind), window.unknownBehindButtons(atButtons))
         if (status == appliedDarkStatus && buttons == appliedDarkButtons) return
         appliedDarkStatus = status
         appliedDarkButtons = buttons
         shadeSigns(activity.window, status, buttons)
+    }
+
+    private fun tellStatusBarGround(activity: Activity, color: Color?, dark: Boolean?) {
+        @OptIn(ExperimentalKpuiApi::class)
+        val listener = onStatusBarGround ?: return
+        if (told && color == toldGround && dark == toldGroundDark) return
+        told = true
+        toldGround = color
+        toldGroundDark = dark
+        listener(activity, color, dark)
     }
 
     /**
@@ -1215,6 +1236,20 @@ class KpuiView @JvmOverloads constructor(
         inputConnection?.active = false
         connection.active = true
         inputConnection = connection
+    }
+
+    companion object {
+        /**
+         * Hears what each activity of this process shows behind the status bar, whenever that
+         * changes, on the main thread: for a status bar of one's own that lies over the system's
+         * and is to look like the app below it, as the system's does. The colour is one for the
+         * whole strip, not opaque where the UI shows a picture there and reported none
+         * ([dev.kpui.reportContentBehindBars]), and `null` for a view that does not reach behind
+         * the bar. The last value says whether the signs there should be light, `null` where
+         * nobody knows.
+         */
+        @ExperimentalKpuiApi
+        var onStatusBarGround: ((activity: Activity, color: Color?, dark: Boolean?) -> Unit)? = null
     }
 }
 

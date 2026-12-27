@@ -96,7 +96,7 @@ class Phone:
             l, t, r, b = (int(v) for v in re.findall(r"\d+", node.get("bounds", "[0,0][0,0]")))
             result.append({"text": node.get("text", ""), "class": node.get("class", ""),
                            "hint": node.get("hint", ""), "bounds": (l, t, r, b),
-                           "selected": node.get("selected") == "true"})
+                           "selected": node.get("selected") == "true", "checked": node.get("checked") == "true"})
         return result
 
     def tap_node(self, node):

@@ -8,7 +8,7 @@ name: Apps release
 # plugins and the dependencies never run where it can be read.
 on:
   push:
-    tags: ["launcher-v*", "calculator-v*", "clock-v*", "photos-v*"]
+    tags: ["launcher-v*", "calculator-v*", "clock-v*", "photos-v*", "calendar-v*", "maps-v*", "notes-v*"]
   workflow_dispatch:
     inputs:
       tag:

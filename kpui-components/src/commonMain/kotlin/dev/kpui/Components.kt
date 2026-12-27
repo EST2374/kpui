@@ -40,7 +40,7 @@ private fun Div.applySurface() {
     val current = theme
     sizeFull()
     style.padding = SystemAppearance.safeArea
-    reportContentBehindBars(current.isDark, current.palette.window)
+    reportPageBehindBars(current.isDark, current.palette.window)
     bg(current.palette.window)
     textColor(current.palette.text)
     textSize(current.metrics.fontSize)

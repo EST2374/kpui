@@ -1,0 +1,14 @@
+Ein Kalender für die Termine, die schon auf deinem Telefon sind, egal aus welchem Konto.
+
+• Monat, Woche, Tag und Liste, dazu ein Widget für den Startbildschirm
+• Schreib „Mittagessen mit Ann morgen 12:30“, und die Zeit ist gesetzt
+• Termine auf eine andere Zeit ziehen, mit Rückgängig
+• Ein Termin kann wie ein Wecker klingeln, bis du ihn ausschaltest
+• Geburtstage deiner Kontakte, wenn du sie willst, und Feiertage
+• Kalender aus dem Web (webcal-Links) und Kalenderdateien (.ics)
+
+Nach den Kontakten fragt er erst, wenn du die Geburtstage einschaltest. Die Internet-Berechtigung ist für die Web-Kalender da, die du hinzufügst, und für einen eigenen kpui-Server, falls du dich bei einem anmeldest: Dann sind Termine und Aufgaben auf Telefon und Computer gleich. Ohne beides fragt die App keinen Server.
+
+Keine Werbung, kein Tracking.
+
+Die Oberfläche ist zurzeit auf Englisch.

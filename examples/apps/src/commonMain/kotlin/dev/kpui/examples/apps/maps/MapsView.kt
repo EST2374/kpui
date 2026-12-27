@@ -5,6 +5,10 @@ import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.Moving
+import dev.kpui.examples.apps.WhatsNew
+import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.whatsNew
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -583,10 +587,26 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         } else {
             model.cover(0f, 0f, 0f)
             placeCard(open, size)
+            if (!open && !model.searchOpen) notices(size)
             searchPanel(size)
             searchBar(size)
         }
         savePlaceDialog(model)
+    }
+
+    // What a new version brings, and the move from the test build, under the search field.
+    private fun Div.notices(map: Size) {
+        if (WhatsNew.news == null && Moving.note == null && !Moving.offered) return
+        div {
+            absolute(); left(12.px); top(MapsModel.SEARCH_BAR.px); col(); gap(8.px)
+            when {
+                splitSearch(map) -> w(DirectionsPanels.half(map.width).px)
+                DirectionsPanels.beside(map.width, map.height) -> w(SEARCH_WIDTH.px)
+                else -> right(12.px)
+            }
+            whatsNew { shadowMd() }
+            moving { shadowMd() }
+        }
     }
 
     private fun Div.searchBar(map: Size) = div {

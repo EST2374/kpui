@@ -11,6 +11,8 @@ import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.statusbar.Backdrop
+import dev.kpui.examples.apps.statusbar.BarGround
+import dev.kpui.examples.apps.statusbar.BarGrounds
 import dev.kpui.examples.apps.statusbar.BarMedia
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
@@ -278,6 +280,61 @@ class StatusBarTest {
         model.backdrop = null
         window.renderFrame()
         assertTrue(shot("bar-app").luminance(300, 6) < 40)
+    }
+
+    @Test
+    fun overAnAppTheBarHasTheAppsColourAndSignsThatCanBeReadOnIt() {
+        val (model, window) = open()
+        fun shot(name: String): java.awt.image.BufferedImage {
+            window.settle()
+            val file = File("build/statusbar/$name.png")
+            window.screenshot(file)
+            return javax.imageio.ImageIO.read(file)
+        }
+        fun java.awt.image.BufferedImage.bar(): Color = Color(getRGB(300, 6))
+        fun java.awt.image.BufferedImage.clock(): List<Int> =
+            (36 until 110).flatMap { x -> (0 until (model.barHeight * 2).toInt()).map { y -> getRGB(x, y) shr 8 and 0xFF } }
+
+        // The weather's sky at night, and a page as light as paper, whatever the phone's mode is.
+        val night = rgb(0x101733)
+        model.ground = BarGround(night, dark = true)
+        val dark = shot("bar-weather-night")
+        assertEquals(night, dark.bar())
+        assertTrue(dark.clock().max() > 200, "white signs on the night")
+        val paper = rgb(0xF4F1EA)
+        model.ground = BarGround(paper, dark = false)
+        val light = shot("bar-paper")
+        assertEquals(paper, light.bar())
+        assertTrue(light.clock().min() < 60, "dark signs on paper")
+
+        // The home screen's wallpaper goes before it, and without either the theme's colour is back.
+        model.backdrop = Backdrop(light = false, uneven = false)
+        assertTrue(shot("bar-app-left").bar() != paper)
+        model.backdrop = null
+        model.ground = null
+        assertTrue(shot("bar-app").bar().let { it != paper && it != night })
+    }
+
+    @Test
+    fun onlyTheAppInFrontSaysWhichColourTheBarHas() {
+        val said = ArrayList<BarGround?>()
+        val grounds = BarGrounds { said += it }
+        val weather = BarGround(rgb(0x101733), dark = true)
+        val notes = BarGround(rgb(0xFFFFFF), dark = false)
+        grounds.tell("weather", weather)
+        // The next app is there before the last one is gone.
+        grounds.tell("notes", notes)
+        grounds.left("weather")
+        assertEquals(listOf<BarGround?>(weather, notes), said)
+        grounds.left("notes")
+        assertEquals(null, said.last())
+        // A process that ends takes the word of its apps with it, and only theirs.
+        grounds.tell("camera", weather)
+        grounds.leftIf { it == "photos" }
+        assertEquals(weather, said.last())
+        grounds.leftIf { it == "camera" }
+        assertEquals(null, said.last())
+        assertEquals(5, said.size)
     }
 
     @Test

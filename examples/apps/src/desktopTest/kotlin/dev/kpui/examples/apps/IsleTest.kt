@@ -16,6 +16,7 @@ import dev.kpui.examples.apps.launcher.SampleCatalog
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -45,6 +46,7 @@ class IsleTest {
         Kpui.staleReadCheck = null
         SystemAppearance.motion = MotionPreference.Full
         SystemAppearance.keyboardHeight = 0f
+        SystemAppearance.safeArea = Edges.Zero
         assertEquals(emptyList(), stale.map { it.message })
     }
 
@@ -86,6 +88,25 @@ class IsleTest {
         window.click("dock-${model.dock.first().id}")
         assertEquals(listOf(model.dock.first().id), catalog.launched)
         window.picture("island-morning")
+    }
+
+    /** kpui's own status bar takes the colour that the page reports: that of its sky, by day and by night. */
+    @Test
+    fun theStatusBarHearsTheSkysColour() {
+        SystemAppearance.safeArea = Edges(24f, 0f, 48f, 0f)
+        val seen = listOf(10 * 60, 23 * 60).map { minute ->
+            now = minute
+            val (_, window) = open()
+            val picture = ImageIO.read(window.renderPng().inputStream())
+            val below = picture.getRGB(4, 48)
+            val told = window.window.contentColor!!.argb
+            for (shift in listOf(0, 8, 16)) {
+                val apart = abs((below shr shift and 0xFF) - (told shr shift and 0xFF))
+                assertTrue(apart <= 3, "${told.toUInt().toString(16)} over ${below.toUInt().toString(16)}")
+            }
+            told
+        }
+        assertNotEquals(seen[0], seen[1])
     }
 
     @Test

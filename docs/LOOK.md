@@ -71,7 +71,7 @@ For an app that means:
   look they take (a page over a picture or a wallpaper keeps its surfaces).
 - An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)
   for the choice and watches it, as the keyboard does (`KeyboardLook`).
-- The calculator, the clock and the photos, released as APKs of their own, do so by themselves
+- The apps that are released as APKs of their own do so by themselves
   (`LookFollower`): they ask the APK with all apps and the released launcher. Their page "Shape
   and colour" (`LookView`), where the user can also turn that off, is in the menu of the app's icon and
   behind "Additional settings in the app" on Android's page about the app. A new one needs
