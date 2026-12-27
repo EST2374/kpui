@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a column or a block that takes its width from its content, or from `minW`, lays its
+  children out as high as they are at that width. A `dialog` or a `popover` with a row whose text
+  is `flex1()` beside a button was as high as that text with a letter on each line, and had empty
+  room under its content; `maxLines(1)` on such a text or a width for the box, set to get round
+  it, can go.
 - `kpui-native`: `decodeImage` refuses a PNG whose header claims more pixels than its data can
   hold before it takes the memory for them; a file of a hundred bytes could ask for two gigabytes.
 - `kpui-native`: a text of emoji alone has a line's height. Where the machine's colour emoji are a

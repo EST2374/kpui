@@ -396,6 +396,16 @@ absolute positioning against the padding box. Sizes are border-box.
 the final layout and writes `x`, `y`, `width`, `height`. Available space is a float: finite to
 wrap at, `0` for min-content, infinity for max-content.
 
+A column or a block that takes its width from its content (a dialog, a popover, a box that its
+parent does not stretch) knows that width only once every child was asked for its own, and
+`minW` may widen it further. The children it then stretches are asked a second time, at the
+width they get, and the column's height is made of those answers: a row whose text is `flex1()`
+beside a button has no room for the text when asked alone, and would otherwise stay as high as
+the text with a letter on each line. Only children whose width changes are asked again, so a
+column whose children are all as wide as it costs nothing more. What is still not as in CSS: a
+row asked for its content's width gives a `flex1()` child none (CSS counts the child's own
+content), so a box that holds nothing wider than such a row needs a width or a `minW`.
+
 A box that runs from the right (`LayoutNode.rtl`, which a `Div` sets when its text direction
 is `Rtl`) is laid out from the left and its children are then mirrored inside it,
 `x = width - x - childWidth`: in-flow children, a grid's cells and absolute children alike.
