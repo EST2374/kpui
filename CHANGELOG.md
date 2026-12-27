@@ -6,6 +6,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: native programs keep their settings and secrets. `NativeStorage.install("my-app")`
+  at the start puts `Kpui.settings` into `~/.config/my-app/` (`%APPDATA%` on Windows) and, on
+  Linux, `Kpui.secrets` into the user's keyring through `secret-tool`. Folder, files and keyring
+  entries are those of `DesktopStorage.install` on the JVM, so a program built both ways under one
+  name shares them. Until now a native program forgot its settings when it ended and had no place
+  for secrets. New, experimental: `FileSettingsHost` and `SecretServiceSecrets` in
+  `dev.kpui.native`.
+
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On

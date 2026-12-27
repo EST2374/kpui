@@ -59,6 +59,13 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   due. Do not move waiting to `Dispatchers.Default` or `IO` in a program that should rest:
   on Kotlin/Native each of their threads wakes ten times a second once it exists, and a
   pending `delay` there as often.
+- `NativeStorage.install(app)` keeps `Kpui.settings` and `Kpui.secrets` where the JVM's
+  `DesktopStorage` keeps them, so both builds of a program share them: the file format is
+  kpui-core's `PropertiesText` (held against Java's `Properties` in `DesktopStorageTest`), the
+  keyring is reached by starting `secret-tool`, not by linking libsecret. Keep it so: a library
+  linked here must exist on every machine the program starts on and in the ARM64 sysroot.
+  `SecretServiceSecretsTest` starts a GNOME Keyring on a D-Bus of its own where
+  `gnome-keyring-daemon`, `dbus-daemon` and `secret-tool` are installed, and is skipped elsewhere.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
   and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without

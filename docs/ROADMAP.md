@@ -1980,7 +1980,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
-- [x] K7 Secrets and a key-value store for settings (the native desktop open, and the keyrings of Windows and macOS) ([#225](https://github.com/EST2374/kpui/issues/225))
+- [x] K7 Secrets and a key-value store for settings (the keyrings of Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
@@ -2280,7 +2280,15 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   `Kpui.secrets`, again after a force-stop.
 - The browser followed: `BrowserStorage.install(app)` keeps the settings in the page's
   `localStorage` (`LocalStorageSettingsHost`); it has no place for secrets.
-- Not done: the native desktop (files, and libsecret through cinterop), the Keychain and the Credential Manager with
+- The native desktop followed (2026-12-27): `NativeStorage.install(app)` in kpui-native keeps the
+  settings in the JVM's files (`FileSettingsHost`; the properties format in common code,
+  `PropertiesText`, held against Java's own class with 300 made-up files in each direction) and the
+  secrets in the JVM's keyring entries (`SecretServiceSecrets`). It starts `secret-tool` as the JVM
+  does instead of linking libsecret, which this item first named: a program then starts where
+  the library is missing, and the ARM64 sysroot needs no further packages. Six cases in
+  `NativeStorageTest`, four in `SecretServiceSecretsTest`, one of them against a GNOME Keyring on
+  a D-Bus of the test's own. Windows gets the files (`%APPDATA%`), compiled there only.
+- Not done: the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
   over SSH too, where no keyring is unlocked.
 

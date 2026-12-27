@@ -2200,6 +2200,12 @@ public final class dev/kpui/Position : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Position;
 }
 
+public final class dev/kpui/PropertiesText {
+	public static final field INSTANCE Ldev/kpui/PropertiesText;
+	public final fun decode (Ljava/lang/String;)Ljava/util/Map;
+	public final fun encode (Ljava/util/Map;)Ljava/lang/String;
+}
+
 public final class dev/kpui/Px : dev/kpui/Length {
 	public static final field Companion Ldev/kpui/Px$Companion;
 	public static final synthetic fun box-impl (F)Ldev/kpui/Px;
