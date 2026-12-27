@@ -116,7 +116,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                 // What shows where the platform has no camera: the desktop and the tests.
                 bg(linearGradient(90f, rgb(0x5E7C8A), rgb(0x2F3B2F)))
                 col(); center()
-                if (ready == null) text("Opening the camera...") { color(Dim) }
+                if (ready == null) text("Opening the camera…") { color(Dim) }
             }
             if (model.grid) {
                 gridLines(width)
