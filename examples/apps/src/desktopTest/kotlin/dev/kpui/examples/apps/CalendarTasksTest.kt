@@ -173,6 +173,8 @@ class CalendarTasksTest {
         val moved = task(text).save(draft.copy(start = draft.start + 90, end = draft.end + 90, notify = listOf(15, 60)), now)!!
         assertTrue("DTSTART;TZID=America/New_York:20261201T053000\r\n" in moved && "DUE;TZID=America/New_York:20261203T053000\r\n" in moved, moved)
         assertTrue("TRIGGER;RELATED=END:-PT1H\r\n" in moved && "TRIGGER:PT0S\r\n" !in moved, moved)
+        val red = task(text).save(draft.copy(color = 0xDC143C), now)!!
+        assertTrue("COLOR:crimson\r\n" in red && task(red).draft("t", "c")!!.color == 0xDC143C && task(red).event("t", "c").color == 0xDC143C, red)
         val never = task(text).save(draft.copy(task = TaskState(dated = false)), now)!!
         assertEquals("no day", words(never))
         assertTrue("DUE" !in never && "DTSTART;TZID" !in never && "RELATED=END" !in never && "TRIGGER;VALUE=DATE-TIME" in never, never)
@@ -249,7 +251,8 @@ class CalendarTasksTest {
         assertFalse(widget(calendars.events(today, today)).isEmpty())
         // The button on its notification; pressed again on an old one it does nothing.
         val note = CalendarNotes.of(calendars.tasks().single(), today, true)
-        assertEquals(listOf(CalendarNotes.DONE), note.actions.map { it.id })
+        assertEquals(listOf("Done", "Remind in an hour"), note.actions.map { it.label })
+        assertEquals(CalendarNotes.DONE, note.actions.first().id)
         val link = note.target!!.removePrefix(CalendarNotes.TARGET)
         assertFalse(CalendarNotes.done(calendars, CalendarRings.link(id, at(today - 1, 19))))
         assertTrue(CalendarNotes.done(calendars, link))

@@ -431,6 +431,11 @@ class DesktopWindow internal constructor(
         layer.enableInputMethods(true)
         layer.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
+                val sideways = sidewaysNotches(e.button, isX11)
+                if (sideways != 0) {
+                    window.scroll(x(e), y(e), (sideways * WHEEL_STEP).toFloat(), 0f, modifiers(e))
+                    return
+                }
                 layer.requestFocusInWindow()
                 val button = button(e) ?: return
                 window.mouseDown(x(e), y(e), button, modifiers(e), e.clickCount)
@@ -440,7 +445,7 @@ class DesktopWindow internal constructor(
                 val button = button(e)
                 if (button == null) {
                     // The side buttons: back goes back on the release, as in browsers.
-                    if (e.button == BACK_BUTTON) window.back()
+                    if (e.button == backButton(isX11)) window.back()
                     return
                 }
                 window.mouseUp(x(e), y(e), button, modifiers(e), e.clickCount)
@@ -558,13 +563,29 @@ class DesktopWindow internal constructor(
         /** Logical pixels scrolled per wheel notch. */
         const val WHEEL_STEP = 48.0
 
-        /**
-         * AWT's number for a mouse's back button, the first side button, on Windows, macOS and
-         * X11 alike (X11 numbers it 8; AWT leaves out the four wheel buttons).
-         */
-        const val BACK_BUTTON = 4
+        /** Whether AWT draws through X11 or XWayland, where the wheel is made of buttons. */
+        val isX11: Boolean by lazy { Toolkit.getDefaultToolkit().javaClass.name.startsWith("sun.awt.X11.") }
     }
 }
+
+/**
+ * How many notches to the right a press of AWT's [button] scrolls: on X11 a wheel that tilts, or
+ * two fingers moving sideways on a touchpad, press the buttons 6 (left) and 7 (right). AWT makes
+ * wheel events only of 4 and 5, which go up and down, and passes these two on as 4 and 5. Windows
+ * and macOS send wheel events with Shift for them.
+ */
+internal fun sidewaysNotches(button: Int, x11: Boolean): Int = when {
+    !x11 -> 0
+    button == 4 -> -1
+    button == 5 -> 1
+    else -> 0
+}
+
+/**
+ * AWT's number for a mouse's back button, the first side button. X11 numbers it 8, after the four
+ * buttons of the wheel, of which AWT leaves out two.
+ */
+internal fun backButton(x11: Boolean): Int = if (x11) 6 else 4
 
 /** The character [e] types, or null for a key that types none or is part of a shortcut. */
 internal fun typedBy(e: KeyEvent): String? {
