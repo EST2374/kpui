@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on the desktop: `ApplicationScope.keepRunning()` keeps a program running without a
+  window, until the subscription it returns is cancelled. A messenger can tell of new messages with
+  its window closed, and open one again.
 - `kpui-web`: `BrowserWindow.addPlatformView(key, element)` shows an element of the page, such as a
   `<video>`, where the UI has a `platformView(key)`. It lies behind the canvas, so kpui's own
   elements show over it. So far a page showed only what the view paints itself.
@@ -312,6 +315,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core`: a keyed `list` keeps its place when items come or go above it in the same frame as it
+  is scrolled. It used to land as many items off as there were new ones, so a chat that reads its
+  older messages while a finger or a fling moves it jumped.
 - `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
   done, with the question as a value (`Confirmation`: title, detail, the name of the action and
   what it does). The focus starts on the button that leaves things as they are.

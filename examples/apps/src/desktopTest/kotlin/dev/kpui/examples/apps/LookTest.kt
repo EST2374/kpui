@@ -171,17 +171,17 @@ class LookTest {
 
     @Test
     fun theMessengerKeepsItsLayoutInEveryShape() {
-        val open = HeadlessWindow(390, 844, clock = VirtualClock()) { ChatView(ChatModel().apply { select(1) }, chatThemes(ThemeMode.Light)) }
+        val open = HeadlessWindow(390, 844, clock = VirtualClock()) { ChatView(ChatModel().apply { select("1") }, chatThemes(ThemeMode.Light)) }
         window = open
         open.renderPng()
-        val bubble = open.boundsOf(6)
+        val bubble = open.boundsOf("6")
         val send = open.boundsOf("record")
         var before = open.renderPng()
         for (shape in AppShape.entries - AppShape.Drop) {
             AppLook.choose(shape)
             val now = open.renderPng()
             assertFalse(before.contentEquals(now), "$shape shows in the open chat")
-            assertEquals(bubble, open.boundsOf(6), "$shape")
+            assertEquals(bubble, open.boundsOf("6"), "$shape")
             assertEquals(send, open.boundsOf("record"), "$shape")
             before = now
         }

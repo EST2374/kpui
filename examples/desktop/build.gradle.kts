@@ -22,6 +22,8 @@ java {
 dependencies {
     implementation(project(":examples:gallery"))
     implementation(project(":examples:apps"))
+    // What stands behind the chat with `--matrix`; without, its chats are made up.
+    implementation(project(":examples:messenger-matrix"))
     // The toolbox (`--app=toolbox`) opens the code editor too (`--app=editor`). Not its program,
     // `:examples:editor:desktop`: a project of this one's name and group, which a dependency on
     // it would take for this one.

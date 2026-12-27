@@ -16,10 +16,11 @@ val appSources = listOf(
     "maps/**", "health/**", "steps/**",
 )
 
-// Of these apps, what keeps contacts, calendars and notes in step with a server, and contacts with a phone's,
+// Of these apps, what keeps contacts, calendars and notes in step with a server, contacts with a phone's, chats in a file,
 // and what starts programs.
 val jvmSources = listOf(
-    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
+    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "chat/ChatExport.kt",
+    "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
     "launcher/ShellRunner.kt",
 )
 
