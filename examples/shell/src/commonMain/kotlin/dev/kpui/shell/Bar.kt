@@ -77,6 +77,8 @@ fun barItemOf(panel: Panel, page: Page): BarItem = when (panel) {
     Panel.Clipboard -> BarItem.Clipboard
     Panel.Session -> BarItem.Session
     Panel.Tray -> BarItem.Tray
+    // It hangs from no button; in the middle it covers no corner with notifications.
+    Panel.Widget -> BarItem.Clock
     Panel.Settings -> BarItem.Control
     Panel.Control -> when (page) {
         Page.Media -> BarItem.Media

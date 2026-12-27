@@ -118,7 +118,7 @@ def sunset():
     layers = [
         shape_layer(1, "ring", [group(ellipse(440, p=(256, 256)), line("FFF7E8", 12))], ks(), op=op),
         inside(2, "front water", [wave(392, 9), gradient([(0, "2E4C8C", 0.95), (1, "101B3F", 1)], (0, 380), (0, 480))],
-               {"p": moving((0, [0, 0]), (op, [512, 0]), ease=LINEAR)}),
+               {"p": moving((0, [-512, 0]), (op, [0, 0]), ease=LINEAR)}),
         inside(3, "boat", boat, sway),
         inside(4, "glitter", [rect(120, 5, p=(256, 344), r=3), rect(84, 5, p=(262, 358), r=3), rect(150, 5, p=(250, 372), r=3), flat("FFD9A0", o=70)],
                {"o": moving((0, 80), (60, 30), (120, 90), (200, 40), (280, 85), (360, 80))}),
