@@ -84,7 +84,7 @@ internal class LauncherSettingsView(
                 LauncherSettingsPage.Look -> {
                     id("launcher-look")
                     topBar("Shape and colour", onBack = { model.closeLook() })
-                    div { lookPage("For the launcher and every kpui app installed with it. Open apps change right away.") }
+                    div { lookPage("For the launcher and every kpui app installed with it.") }
                 }
                 LauncherSettingsPage.Apps -> {
                     id("launcher-apps")

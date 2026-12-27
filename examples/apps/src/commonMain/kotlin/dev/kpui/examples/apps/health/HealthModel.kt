@@ -9,11 +9,12 @@ import kotlinx.coroutines.delay
 enum class HealthScreen { Today, Steps, ScreenTime, Settings }
 
 /** What the overview can show, one card each; the user turns off what they do not want to see. */
-enum class HealthCard(val title: String, val says: String) {
-    Steps("Steps", "From the phone's own step sensor"),
-    ScreenTime("Screen time", "How long the phone was used, and which apps"),
+enum class HealthCard(val title: String, val says: String? = null) {
+    Steps("Steps"),
+    ScreenTime("Screen time"),
+    // The one whose name does not say how it is measured.
     Night("Night", "How long the phone lay still, from the last use to the first"),
-    Water("Water", "What you drank, a tap for each glass"),
+    Water("Water"),
 }
 
 /** An app as the phone names it. */

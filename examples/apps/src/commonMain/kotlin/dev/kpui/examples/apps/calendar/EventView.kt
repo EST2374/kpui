@@ -224,7 +224,9 @@ internal fun ParentElement.group(content: Div.() -> Unit) = div {
 }
 
 private fun ParentElement.switchRow(key: String, words: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
-    row(); itemsCenter(); minH(52.px); gap(12.px)
+    // The whole row takes the tap, as a settings row does; the switch keeps its own for the keyboard.
+    id("$key-row"); row(); itemsCenter(); minH(52.px); gap(12.px); cursorPointer()
+    onClick { onChange(!on) }
     text(words) { flex1(); minW(0.px); size(16.px) }
     switch(on, style = { id(key); label(words) }) { onChange(it) }
 }
@@ -582,15 +584,14 @@ internal fun Div.calendarsPage(view: CalendarView) {
         if (model.platform.canNotify || model.platform.reminds) group {
             switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }
             val other = model.platform.otherReminder
-            text(
-                if (other != null) "$other is installed too and reminds of the same events. Switch this on once you turned its notifications off, or every event comes twice."
-                else "Shows a notification at the time set in each event" + when {
-                    // On a phone nobody expects anything else.
-                    model.platform.canNotify -> "."
-                    model.platform.remindsClosed -> ", also while the calendar is closed."
-                    else -> ", while the calendar is open."
-                },
-            ) { size(13.px); color(palette.textMuted); pb(12.px) }
+            // On a phone the switch's name says it all; a computer adds when it can remind.
+            val about = when {
+                other != null -> "$other is installed too and reminds of the same events. Switch this on once you turned its notifications off, or every event comes twice."
+                model.platform.canNotify -> null
+                model.platform.remindsClosed -> "Also while the calendar is closed."
+                else -> "Only while the calendar is open."
+            }
+            if (about != null) text(about) { size(13.px); color(palette.textMuted); pb(12.px) }
         }
         val sync = view.sync
         text(

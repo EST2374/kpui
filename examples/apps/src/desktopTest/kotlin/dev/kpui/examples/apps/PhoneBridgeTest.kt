@@ -289,7 +289,7 @@ class PhoneBridgeTest {
         window.click("copy-others")
         shows("1 contact copied.")
         assertEquals(listOf("Anna Berg Mobile:1", "Oma Mobile:0650 1"), phone.book.shows())
-        window.click("on-phone-switch")
+        window.click("on-phone-row")
         shows("Puts these contacts")
         assertEquals(emptyList(), phone.book.shows())
         assertEquals(2, phone.shows().size)

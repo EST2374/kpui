@@ -651,8 +651,20 @@ class WeatherTest {
         // The search waits for the typing to stop.
         window.advance(100)
         assertNull(model.results)
+        // Three rows stand in for the places until then, each as high as a place's row.
+        window.renderFrame()
+        val waiting = kotlin.test.assertNotNull(window.window.semantics().find("Searching"), "the placeholder").bounds
+        assertEquals(180f, waiting.height, 0.5f)
+        window.advance(LOADING_FADE_MILLIS.toLong())
+        java.io.File("build/weather").mkdirs()
+        window.screenshot(java.io.File("build/weather/search-loading.png"))
         window.advance(WeatherModel.SEARCH_DELAY_MILLIS)
         assertTrue(window.shows("Styria, Austria"))
+        window.screenshot(java.io.File("build/weather/search-found.png"))
+        assertNull(window.window.semantics().find("Searching"))
+        val first = window.find { (it.key as? String)?.startsWith("result-") == true }.first().bounds
+        assertEquals(waiting.y, first.y, 0.5f, "the first place comes where its placeholder was")
+        assertEquals(60f, first.height, 0.5f)
         window.clickText("Graz")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(WeatherScreen.Home, model.nav.top)

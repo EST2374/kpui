@@ -55,8 +55,6 @@ internal fun Div.warningsCard(
                 role(Role.Button); label("${warning.level.label} warning: ${warning.kind.label}")
                 active { bg(palette.surfacePressed) }
                 onClick { toggle(key) }
-                // The level's colour as a band beside the warning, as the services draw them.
-                div { w(4.px); flexNone(); roundedFull(); bg(color); selfStretch() }
                 div {
                     col(); flex1(); minW(0.px); gap(2.px)
                     div {

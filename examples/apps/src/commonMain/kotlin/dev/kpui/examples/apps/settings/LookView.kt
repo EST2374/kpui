@@ -25,7 +25,7 @@ class LookView(
         }
         followSwitch(followed, "Like the other kpui apps", "The shape and the colour picked in kpui Launcher or kpui Settings.")
         if (followed.picksItself) div {
-            lookPage("For this app. It changes right away.", unpicked = "As designed", unpickedAbout = "The app's own colour")
+            lookPage("For this app.", unpicked = "As designed", unpickedAbout = "The app's own colour")
         }
     }
 }

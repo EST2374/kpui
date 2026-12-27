@@ -475,6 +475,18 @@ class MessagesChatsTest {
     }
 
     @Test
+    fun thePageAboutBecomingTheDefaultLeadsToKeepingChat() {
+        val (window, model) = open(chats(), Access(on = false))
+        window.click("not-default")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(MessagesScreen.BecomeDefault, model.nav.top)
+        window.click("keep-chat")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(MessagesScreen.Chats, model.nav.top)
+        assertTrue(window.shows("Now: SMS and MMS only"))
+    }
+
+    @Test
     fun besideTheSystemAppAChatIsMarkedAndAnsweredAsChat() {
         val store = SampleMessages()
         val chats = chats(store)
