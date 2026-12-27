@@ -1999,7 +1999,9 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   window are drawn and so loaded, and none while a zoom still glides towards its step: a
   phone's page at a zoom of 3 is 35 tiles, of which fewer than half load. `PdfTest` double taps
   a page and counts them, screenshot `pdf-zoom`. Left: the check on the S24, above all how fast
-  tiles come while panning at six times (FEEDBACK 157).
+  tiles come while panning at six times (FEEDBACK 157). Since 2026-12-26 a zoom of two fingers
+  is tiled as well: it ends on a page painted large, and the tiles were cut for that size
+  instead of the page's own, so they lay nowhere and the page stayed blurred until a double tap.
 - **Back closes the search** (2026-12-23). The reader is the first screen of its `navHost`,
   which asks for back only while another lies below: with the search open, back closed the
   document. The search's bar takes back itself now, and `PdfTest` presses the window's back.
