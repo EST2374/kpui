@@ -135,7 +135,7 @@ internal val webApps: List<WebApp> = listOf(
         val radar = if (host.sample) {
             RadarModel(SampleRadar(::now), ::now)
         } else {
-            RadarModel(listOf(DwdRadar(::fetchText, ::now), GeoSphereRadar(::fetchText)), ::now, RadarModel.ground(BrowserHttp, null, ::drawTile))
+            RadarModel(listOf(DwdRadar(::fetchText, ::now), GeoSphereRadar(::fetchBytes)), ::now, RadarModel.ground(BrowserHttp, null, ::drawTile))
         }
         val model = WeatherModel(service, Kpui.settings("weather"), clock = ::now, warningService = warnings, radar = radar)
         RunningApp(WeatherView(model), resume = model::resume, pause = model::pause)

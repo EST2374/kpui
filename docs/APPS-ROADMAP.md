@@ -1827,13 +1827,28 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   which covers the world, has given no forecast since 2026 and is for personal and educational
   use. GeoSphere's points lie askew on the map, so `RadarMap` brings them onto a grid of its own
   and draws outlines of six strengths (marching squares), which stay sharp at every zoom. The
-  map is the maps app's (`VectorTiles`, the same tiles on the disk). An answer is two and a
-  half megabytes, which the service does not pack, so it is fetched when the page opens and
-  again after ten minutes, not with the forecasts, and asks for a box rounded to a twentieth of
-  a degree, not for where the phone is. `RadarTest`, screenshots `weather-radar` and
+  map is the maps app's (`VectorTiles`, the same tiles on the disk). The radar is fetched when
+  the page opens and again after ten minutes, not with the forecasts, and asks for a box
+  rounded to a twentieth of a degree, not for where the phone is. `RadarTest`, screenshots `weather-radar` and
   `weather-radar-dark`. Real answers for five towns (2026-12-26, each in under two seconds, and
   the service lets a web page ask) are read and drawn as the made-up ones are; drizzle looked
   like a lake on the light map, so the rain has a thin edge.
+  **Austria's radar, small and patient** (2026-12-27): on a phone with mobile data Graz's radar
+  took 19 seconds and Vienna's did not come in 30. The answer was GeoJSON, two and a half
+  megabytes that the service does not pack; it is asked for a NetCDF file now, the same numbers
+  in some 80 kilobytes. Such a file is an HDF5 file, of which `NetCdf` reads what the NetCDF
+  library of today writes (object headers of version 2, links and attributes in fractal heaps,
+  chunks packed with deflate and shuffled), in Kotlin, so in the browser too, where Java's
+  `Inflater` has a stand-in; a file it cannot read makes the app fetch the GeoJSON instead.
+  The long waits were the service's own: of 72 requests from a data centre on 2026-12-27 every
+  second one hung for seven to twelve seconds, and two of three of those were dropped then,
+  while a request sent in the meantime was answered in a second. So a request without an
+  answer after two seconds gets company, up to five of them, and the first answer counts
+  (`RadarService.firstAnswer`). Twelve Austrian towns, each asked twice both ways: the one
+  request for GeoJSON took 3.5 seconds in the middle and 21.6 at worst, ten of 24 more than
+  five; the new way 0.5 seconds in the middle and 9.1 at worst, two of 24 more than five.
+  `RadarTest` reads the same rain from both formats, as the service sent them. Left: a look
+  on the phone.
   **Germany's radar** (2026-12-26): for places in Germany and a strip around it the rain is the
   Deutscher Wetterdienst's radar composite "RV", two hours ahead in steps of five minutes
   (`DwdRadar`), through [Bright Sky](https://brightsky.dev), which serves the DWD's open data

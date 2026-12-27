@@ -3,6 +3,17 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.CalendarDate
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.Mercator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.atan2
@@ -208,11 +219,7 @@ class RadarMap(
     }
 }
 
-/**
- * Where the rain radar comes from, beside the forecast's [WeatherService]. [fetch] returns the
- * text as the service sends it, which [read] makes a map of; reading takes a moment, so the app
- * does it off the UI thread.
- */
+/** Where the rain radar comes from, beside the forecast's [WeatherService]. */
 interface RadarService {
     /** The source as the app credits it under the map. */
     val credit: String
@@ -226,11 +233,12 @@ interface RadarService {
      */
     fun atHome(place: Place): Boolean = false
 
-    /** The rain around [place], as text. */
-    suspend fun fetch(place: Place): String
-
-    /** The map that [text] holds; throws for text that is not an answer of the service. */
-    fun read(text: String): RadarMap
+    /**
+     * The rain around [place]: asks the service and makes a map of its answer. That takes a
+     * phone some tenths of a second, too long for the UI thread, so it is done on [worker].
+     * Throws when no answer comes, or one that is none of the service.
+     */
+    suspend fun rain(place: Place, worker: CoroutineDispatcher): RadarMap
 
     companion object {
         /**
@@ -245,6 +253,49 @@ interface RadarService {
             fun part(from: Int, to: Int) = text.substring(from, to).toInt()
             val day = CalendarDate(part(0, 4), part(5, 7), part(8, 10)).epochDay
             return ((day * 24 + part(11, 13)) * 60 + part(14, 16)) * 60_000L
+        }
+
+        /**
+         * [ask]s, and once more whenever no answer came for [patience] milliseconds or a try
+         * failed, [tries] times at most. Returns the first answer and lets go of the other
+         * tries; throws what the last one threw when none of them brought an answer.
+         *
+         * For a service that now and then lets a request wait for ten seconds and then drops
+         * it, while one sent in the meantime is answered at once.
+         */
+        internal suspend fun <T> firstAnswer(tries: Int, patience: Long, ask: suspend () -> T): T {
+            // No children of the caller, who would have to wait for each of them to end: a try
+            // that hangs in a read which nothing interrupts must not hold up another's answer.
+            val scope = CoroutineScope(currentCoroutineContext().minusKey(Job) + SupervisorJob())
+            val answers = Channel<Result<T>>(tries)
+            try {
+                var asked = 0
+                var open = 0
+                while (true) {
+                    if (asked < tries) {
+                        asked++
+                        open++
+                        scope.launch {
+                            answers.send(
+                                try {
+                                    Result.success(ask())
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Result.failure(e)
+                                },
+                            )
+                        }
+                    }
+                    // After the last try there is nothing left but to wait for those on their way.
+                    val answer = (if (asked < tries) withTimeoutOrNull(patience) { answers.receive() } else answers.receive()) ?: continue
+                    if (answer.isSuccess) return answer.getOrThrow()
+                    open--
+                    if (asked == tries && open == 0) throw answer.exceptionOrNull()!!
+                }
+            } finally {
+                scope.cancel()
+            }
         }
 
         /** [millis] as "2026-12-25T20:45", in UTC. */
@@ -263,21 +314,49 @@ interface RadarService {
  * [nowcast](https://data.hub.geosphere.at/dataset/nowcast-v1-15min-1km), which goes on from what
  * the radars and the stations measured. No account or key, CC BY 4.0 (which [credit] honours),
  * five requests a second and 240 an hour from one address. It covers Austria and what lies
- * around it, from Zürich to Bratislava and from Regensburg to Ljubljana. [get] fetches a URL
- * and returns its body.
+ * around it, from Zürich to Bratislava and from Regensburg to Ljubljana.
+ *
+ * It is asked for a NetCDF file: some 80 kilobytes, where the same rain as GeoJSON is two and
+ * a half megabytes, which the service does not pack. Should such a file ever not be read
+ * ([NetCdf] knows the format as far as today's files use it), the GeoJSON is fetched instead.
+ *
+ * The service lets every second or third request wait for some twelve seconds and then drops
+ * most of those, while a request sent meanwhile is answered within a second (measured on
+ * 2026-12-27, from a phone and from a data centre). So a request that has no answer after
+ * [patience] milliseconds gets company, up to [TRIES] in all, and the first answer counts.
+ *
+ * [get] fetches a URL and returns its body, and throws when there is none or the server
+ * answers with an error.
  */
-class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarService {
+class GeoSphereRadar(
+    private val get: suspend (url: String) -> ByteArray,
+    private val patience: Long = PATIENCE_MILLIS,
+) : RadarService {
     override val credit: String = "Rain: GeoSphere Austria (CC BY 4.0)"
 
     override fun covers(place: Place): Boolean = covered(place)
 
     override fun atHome(place: Place): Boolean = inAustria(place.latitude, place.longitude)
 
-    override suspend fun fetch(place: Place): String = get(url(place))
-
-    override fun read(text: String): RadarMap = parse(text)
+    override suspend fun rain(place: Place, worker: CoroutineDispatcher): RadarMap {
+        val packed = RadarService.firstAnswer(TRIES, patience) { get(url(place)) }
+        return try {
+            withContext(worker) { parsePacked(packed) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val plain = RadarService.firstAnswer(TRIES, patience) { get(url(place, packed = false)) }
+            withContext(worker) { parse(plain.decodeToString()) }
+        }
+    }
 
     companion object {
+        /** How long a request is waited for before another one is sent after it. */
+        const val PATIENCE_MILLIS = 2_000L
+
+        /** How many requests are sent for one map at most. */
+        const val TRIES = 5
+
         // Austria's outline where another service reaches (north of 47.2° and west of 15.1°,
         // the borders with Germany, Switzerland and the Czech Republic), as longitudes and
         // latitudes in turn, and wide to the east and the south. It is rough, some kilometres
@@ -316,8 +395,7 @@ class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarSe
 
         // How far the map reaches from the place, in degrees: some 60 km
         // to the north and the south and 40 to the sides, as a phone is taller than it is wide.
-        // The answer has a point for each square kilometre: two and a half megabytes, which
-        // the service does not pack.
+        // The answer has a point for each square kilometre.
         private const val REACH_LATITUDE = 0.55
         private const val REACH_LONGITUDE = 0.55
 
@@ -340,10 +418,13 @@ class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarSe
             )
         }
 
-        /** The address of the rain around [place], from now on: the service leaves out what is past. */
-        fun url(place: Place): String = box(place).let {
+        /**
+         * The address of the rain around [place], from now on: the service leaves out what is
+         * past. [packed] asks for a NetCDF file, else for GeoJSON.
+         */
+        fun url(place: Place, packed: Boolean = true): String = box(place).let {
             "https://dataset.api.hub.geosphere.at/v1/grid/forecast/nowcast-v1-15min-1km" +
-                "?parameters=rr&bbox=${it.south},${it.west},${it.north},${it.east}&output_format=geojson"
+                "?parameters=rr&bbox=${it.south},${it.west},${it.north},${it.east}&output_format=${if (packed) "netcdf" else "geojson"}"
         }
 
         private fun round(degrees: Double): Double = (degrees * 100).roundToInt() / 100.0
@@ -375,6 +456,53 @@ class GeoSphereRadar(private val get: suspend (url: String) -> String) : RadarSe
             return RadarMap.of(box, points, times, values)
         }
 
+        /**
+         * Reads the service's NetCDF file: the variable `rr` with what falls up to each of its
+         * times in each cell (a sum over the quarter of an hour, in the unit that its
+         * `scale_factor` says, a hundredth of a millimetre), `lat` and `lon` with where each
+         * cell lies, and `time`, counted from the moment its `units` name ("minutes since
+         * 2026-12-27 15:15:00", in UTC). A cell without a value counts as dry. Throws for
+         * anything else, also for a file of the kind that [NetCdf] does not read.
+         */
+        fun parsePacked(bytes: ByteArray): RadarMap {
+            val file = NetCdf.read(bytes)
+            val rain = file.variable("rr")
+            val latitudes = file.variable("lat").numbers
+            val longitudes = file.variable("lon").numbers
+            val time = file.variable("time")
+            require(rain.shape.size == 3 && rain.shape[0] > 0 && rain.shape[0] == time.numbers.size) { "no times" }
+            val cells = rain.shape[1] * rain.shape[2]
+            require(cells > 0 && latitudes.size == cells && longitudes.size == cells) { "no cells" }
+            val times = times(time.numbers, time.text("units") ?: error("no times"))
+            val scale = rain.number("scale_factor") ?: 1.0
+            val missing = rain.number("_FillValue")
+            val points = List(cells) { GeoPoint(latitudes[it], longitudes[it]) }
+            val values = List(times.size) { step ->
+                FloatArray(cells) {
+                    val value = rain.numbers[step * cells + it]
+                    if (value == missing || value.isNaN()) 0f else (value * scale).toFloat().coerceAtLeast(0f) * QUARTERS_AN_HOUR
+                }
+            }
+            val box = GeoBox(latitudes.min(), longitudes.min(), latitudes.max(), longitudes.max())
+            require(!box.south.isNaN() && !box.west.isNaN()) { "cells without a place" }
+            return RadarMap.of(box, points, times, values)
+        }
+
+        // "minutes since 2026-12-27 15:15:00": the moments that [counts] stand for.
+        private fun times(counts: DoubleArray, units: String): LongArray {
+            val unit = when (units.substringBefore(' ')) {
+                "seconds" -> 1_000L
+                "minutes" -> 60_000L
+                "hours" -> 3_600_000L
+                "days" -> 86_400_000L
+                else -> error("times in $units")
+            }
+            val since = units.substringAfter(" since ", "").trim()
+            require(since.length >= 16 && since[4] == '-' && since[7] == '-' && since[13] == ':') { "times in $units" }
+            val start = RadarService.utc(since)
+            return LongArray(counts.size) { start + (counts[it] * unit).toLong() }
+        }
+
         private const val QUARTERS_AN_HOUR = 4f
     }
 }
@@ -393,9 +521,10 @@ class DwdRadar(private val get: suspend (url: String) -> String, private val now
     override fun covers(place: Place): Boolean =
         place.latitude in SOUTH..NORTH && place.longitude in WEST..EAST
 
-    override suspend fun fetch(place: Place): String = get(url(place, now()))
-
-    override fun read(text: String): RadarMap = parse(text)
+    override suspend fun rain(place: Place, worker: CoroutineDispatcher): RadarMap {
+        val text = get(url(place, now()))
+        return withContext(worker) { parse(text) }
+    }
 
     companion object {
         // Where the DWD's radars see: Germany and a strip around it. The service's grid goes
@@ -525,17 +654,17 @@ class DwdRadar(private val get: suspend (url: String) -> String, private val now
 }
 
 /**
- * Made-up rain for the desktop, the pictures and the tests, in GeoSphere's format: a front that
+ * Made-up rain for the desktop, the pictures and the tests, in the format of GeoSphere's GeoJSON: a front that
  * comes in from the west with a shower ahead of it, over the place by the end of the next hour.
  * It depends only on [now] and the place, so pictures do not change. [covers] what the real one
  * does; [dry] leaves the rain out.
  */
 class SampleRadar(private val now: () -> Long) : RadarService {
-    /** How many times [fetch] was asked. */
+    /** How many times it was asked for the [rain]. */
     var fetches = 0
         private set
 
-    /** When set, [fetch] fails as without a connection. */
+    /** When set, asking for the [rain] fails as without a connection. */
     var offline = false
 
     /** When set, it rains nowhere. */
@@ -545,13 +674,12 @@ class SampleRadar(private val now: () -> Long) : RadarService {
 
     override fun covers(place: Place): Boolean = GeoSphereRadar.covered(place)
 
-    override suspend fun fetch(place: Place): String {
+    override suspend fun rain(place: Place, worker: CoroutineDispatcher): RadarMap {
         if (offline) throw java.io.IOException("offline")
         fetches++
-        return text(place, now(), dry)
+        val now = now()
+        return withContext(worker) { GeoSphereRadar.parse(text(place, now, dry)) }
     }
-
-    override fun read(text: String): RadarMap = GeoSphereRadar.parse(text)
 
     companion object {
         private const val STEPS = 12
