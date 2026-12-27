@@ -25,13 +25,40 @@ enum class HomeGrid(val columns: Int, val rows: Int) {
     }
 }
 
+/**
+ * How far a page stands from its cells' own places, in cells: half a column to the right where the
+ * usual grid has one column fewer and nothing is in the last, half a row down for the last row.
+ * A page that was full in 4×5 and has got a column or a row ([regrid]) thus stays in the middle
+ * instead of leaving all the new room on one side, until something takes that room.
+ */
+internal data class PageInset(val columns: Float, val rows: Float) {
+    companion object {
+        val None = PageInset(0f, 0f)
+
+        /** That of a page of [grid] whose cells show [cells], with its widgets at [spots]. */
+        fun of(grid: HomeGrid, cells: List<HomeCell>, spots: Collection<WidgetSpot>): PageInset {
+            fun free(index: Int) = cells.getOrNull(index).let { it == null || it == HomeCell.Free || it is HomeCell.Widget }
+            val column = grid.columns - 1
+            val row = grid.rows - 1
+            // A widget as wide as the page stays so and is in nobody's way.
+            val columnFree = (0 until grid.rows).all { free(it * grid.columns + column) } &&
+                spots.none { !it.spans(grid.columns) && it.col + it.cols > column }
+            val rowFree = (0 until grid.columns).all { free(row * grid.columns + it) } && spots.none { it.row + it.rows > row }
+            return PageInset(
+                if (grid.columns > HomeGrid.FourByFive.columns && columnFree) 0.5f else 0f,
+                if (grid.rows > HomeGrid.FourByFive.rows && rowFree) 0.5f else 0f,
+            )
+        }
+    }
+}
+
 /** The home screen's [pages] and [widgets] as another grid holds them ([regrid]). */
 internal class Regridded(val pages: List<List<String?>>, val widgets: Map<String, WidgetSpot>)
 
 /**
  * [pages] and [widgets], laid out in the grid [from], in the grid [to]. Everything keeps its row
  * and its column as far as they exist there, so that a larger grid gives room at the right and
- * the bottom, and going back finds everything where it was. What has lost its cell moves to the
+ * the bottom (shown half on either side, [PageInset]), and going back finds everything where it was. What has lost its cell moves to the
  * next free one of its page, a widget to the nearest place; what a page has no room for goes to
  * the pages after it, or to new ones at the end: nothing leaves the home screen. Widgets as wide
  * as the page stay so.

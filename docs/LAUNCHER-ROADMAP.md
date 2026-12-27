@@ -465,7 +465,9 @@ What the maintainer noticed with the launcher as their home app, and what change
   **Grid:** "Apps on a page" is 4×5, 4×6, 5×5 or 5×6 (`HomeGrid`), saved as `set grid` in a
   version 3 layout, which an older launcher copies before it writes over it. `regrid` takes the
   pages along: everything keeps its row and column, what lost its cell moves to the next free
-  one or to a later page, and a widget as wide as the page stays so. Icons shrink where five
+  one or to a later page, and a widget as wide as the page stays so. A page whose fifth column
+  or sixth row is empty stands in the middle, half a cell in (`PageInset`), until something is put
+  there; while it is arranged every cell is where it is. Icons shrink where five
   columns or six rows leave no room for them.
   **Shape:** "Icon shape" is as on the phone, round, soft, square or a drop (`IconShape`), saved
   as `set icon-shape`. On Android the launcher draws an adaptive icon's two layers itself and

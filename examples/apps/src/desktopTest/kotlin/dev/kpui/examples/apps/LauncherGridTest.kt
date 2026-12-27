@@ -150,6 +150,52 @@ class LauncherGridTest {
         }
     }
 
+    @Test
+    fun aPageStandsInTheMiddleOfALargerGridUntilSomethingTakesTheNewRoom() {
+        val names = catalog.apps().map { it.id }
+        val rows = names.drop(5).take(8)
+        // Two full rows at the foot of a 4×5 page, a clock on top, a narrow widget beside nothing.
+        val store = MemoryStore("kpui-launcher 3\ndock ${names.take(5).joinToString(" ")}\npage ${"- ".repeat(12)}${rows.joinToString(" ")}\nwidgets clock:0:0\n")
+        val model = model(store)
+        val window = open(model, 390, 800)
+        fun middle(ids: List<String>) = ids.map { window.boundsOf(it).center.x }.average().toFloat()
+        assertEquals(195f, middle(rows), 0.5f)
+        val before = window.boundsOf(rows[0]).center.x
+
+        model.changeSettings { it.copy(grid = HomeGrid.FiveBySix) }
+        host!!.renderPng()
+        picture("centred-5x6")
+        assertEquals(195f, middle(rows.take(4)), 0.5f, "half the new column on either side")
+        assertEquals(195f, middle(rows.drop(4)), 0.5f)
+        assertTrue(window.boundsOf(rows[0]).center.x > before, "the icons moved together")
+        assertEquals(390f, window.boundsOf("clock").width, 40f, "as wide as the page")
+        val cell = window.boundsOf("cell-0-10")
+        val last = window.boundsOf("cell-0-29")
+        assertEquals(cell.width / 2f, last.width, 0.5f, "the last column gives up half")
+        assertEquals(cell.height / 2f, last.height, 0.5f, "and so does the last row")
+
+        // The cells show where they are while the page is arranged, and the page is centred after.
+        model.startEditing()
+        host!!.renderPng()
+        picture("centred-editing")
+        assertEquals(window.boundsOf("cell-0-10").width, window.boundsOf("cell-0-14").width, 0.5f)
+        assertTrue(middle(rows.take(4)) < 190f)
+        model.stopEditing()
+        host!!.renderPng()
+        assertEquals(195f, middle(rows.take(4)), 0.5f)
+
+        // An app in the last column takes the room, and with it the page stands on its cells.
+        drag(window, rows[0], "cell-0-14")
+        model.stopEditing()
+        host!!.renderPng()
+        assertEquals(rows[0], model.pages[0][14])
+        assertEquals(window.boundsOf("cell-0-10").width, window.boundsOf("cell-0-14").width, 0.5f)
+
+        model.changeSettings { it.copy(grid = HomeGrid.FourByFive) }
+        host!!.renderPng()
+        assertEquals(before + 390f / 4, window.boundsOf(rows[1]).center.x, 0.5f, "back in its old place")
+    }
+
     /** A finger rests on [id], is lifted with it to the cell [to] and lets go there. */
     private fun drag(window: Window, id: String, to: String) {
         val now = { host!!.timeNanos / 1_000_000L }
