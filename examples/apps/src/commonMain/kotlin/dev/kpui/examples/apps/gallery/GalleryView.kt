@@ -32,6 +32,9 @@ private const val GAP = 2f
 /** The narrowest a cell gets before the grid takes another column; a phone has four. */
 private const val MIN_CELL = 110f
 
+// The key of the box the grids and albums are in.
+private const val LIBRARY = "library"
+
 /**
  * The gallery's screen (APPS-ROADMAP.md, G1): the photos and videos as a grid, newest first,
  * under a header for each day. Until it may read them it explains why it needs them.
@@ -79,11 +82,15 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val shown = model.viewing
         val editor = model.editor
         if (shown != null && editor != null) {
-            editorScreen(editor)
+            col()
+            // The editor takes the grids' place. Their box stays, empty and hidden, and keeps
+            // where each was scrolled to: a list that is in no frame begins at its top again.
+            div { id(LIBRARY); hidden() }
+            div { editorScreen(editor) }
             return@surface
         }
         col(); relative(); bg(theme.palette.window)
-        library()
+        div { id(LIBRARY); col(); flex1(); minH(0.px); library() }
         // The viewer lies over the grid, which stays as it was: the photo grows from its cell
         // and goes back into it, and the grid keeps where it was scrolled to.
         if (shown != null) child(viewerView)
