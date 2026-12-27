@@ -270,6 +270,15 @@ class PhoneSettingsTest {
         assertTrue(window.shows("Wi-Fi"))
         assertFalse(window.shows("Location"))
 
+        // In German too, which the people who use the apps now type, until the apps speak it.
+        model.query = "akku"
+        window.settle()
+        assertTrue(window.shows("Battery"))
+        assertFalse(window.shows("Storage"))
+        model.query = "lautstärke"
+        window.settle()
+        assertTrue(window.shows("Volume"))
+
         model.query = "zzz"
         window.settle()
         assertTrue(window.shows("Nothing here is called like that."))
