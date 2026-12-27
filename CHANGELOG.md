@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: an activity that is closed gives its memory back. Its window stayed in
+  kpui's list of open windows until the process ended, and the activity, its views, models and
+  pictures with it. `KpuiView` lets go of all of that when it leaves its window and takes it up
+  again if it comes back, and the view `setKpuiContent { }` made is released with its activity
+  (not when the activity is only made anew, for a rotation), which ends its coroutines and
+  subscriptions.
 - `kpui-core`: a frame allocates less, a fifth less where a list or a page of text scrolls
   (docs/PERFORMANCE.md). A text is laid out once instead of twice where it gets the room it
   asked for, which is most texts; `list` and `uniformList` keep the boxes that stand for the

@@ -418,6 +418,9 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Whether [dispose] was called: nothing is drawn in it any more. */
     internal val isDisposed: Boolean get() = disposed
 
+    // Whether the entities this window shows know it, see [detach].
+    private var attached = true
+
     // Tree-walk state, valid during layout and paint.
     internal var currentId: ElementId? = null
         private set
@@ -1184,6 +1187,30 @@ class Window(private val host: WindowHost, private val root: View) {
         return true
     }
 
+    /**
+     * The screen let go of what this window is drawn in, and it may never come back: nothing
+     * that outlives the window holds on to it any more. Hosts that are not told about the end
+     * of a window call this, so that the window, its views and all they keep can be collected.
+     * It keeps everything it has, and no change draws it until [attach].
+     */
+    internal fun detach() {
+        if (!attached) return
+        attached = false
+        if (disposed) return
+        Kpui.unregister(this)
+        for (cache in viewCaches.values) cache.letGo()
+    }
+
+    /** Takes back what [detach] let go of. All views render again: nobody told the window what changed. */
+    internal fun attach() {
+        if (attached) return
+        attached = true
+        if (disposed) return
+        for (cache in viewCaches.values) cache.takeHold()
+        Kpui.register(this)
+        refresh()
+    }
+
     fun dispose() {
         disposed = true
         Kpui.unregister(this)
@@ -1217,6 +1244,15 @@ class Window(private val host: WindowHost, private val root: View) {
      * only to get deterministic animations, e.g. in tests.
      */
     fun draw(width: Float, height: Float, scale: Float = 1f, timeNanos: Long = nowNanos()): Scene {
+        if (!attached && !disposed) {
+            // Drawn into a picture while it is on no screen: a frame claims entities as it goes.
+            attach()
+            try {
+                return draw(width, height, scale, timeNanos)
+            } finally {
+                detach()
+            }
+        }
         // Its handlers run like those of a key, before the frame.
         finishSequenceInTime()
         // So do a long press whose time has come and the next step of a fling.
