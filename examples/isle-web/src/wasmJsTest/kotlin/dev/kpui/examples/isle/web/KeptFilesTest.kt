@@ -116,7 +116,7 @@ class KeptFilesTest {
 
         val id = contacts.save(
             ContactDraft(
-                name = "Żaneta Öz", numbers = listOf(DraftNumber("+43 650 4201076", "Mobile"), DraftNumber("01 23", "Oma, Opa")),
+                name = "Żaneta Öz", numbers = listOf(DraftNumber("+43 650 1234567", "Mobile"), DraftNumber("01 23", "Oma, Opa")),
                 emails = listOf(DraftEmail("z@example.org", "Work")), birthday = "1990-02-28",
             ),
         )!!
@@ -127,7 +127,7 @@ class KeptFilesTest {
 
         val again = keptContacts()
         assertEquals(SampleContacts.defaults.size, again.contacts().size)
-        assertEquals("Żaneta Öz false +43 650 4201076 Mobile, 01 23 Oma, Opa, z@example.org Work 1990-02-28", said(again.contacts().first { it.id == id }))
+        assertEquals("Żaneta Öz false +43 650 1234567 Mobile, 01 23 Oma, Opa, z@example.org Work 1990-02-28", said(again.contacts().first { it.id == id }))
         assertEquals("Anna Berger", again.lookup("0151 23456789")?.name)
         assertEquals(null, again.contacts().firstOrNull { it.name == "Paul Neumann" })
 

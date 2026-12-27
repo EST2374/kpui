@@ -124,7 +124,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
 
     /**
      * [number] as the phone's own apps show it: a number of this country in national form
-     * (`0660 1072131`), any other in international form (`+49 151 23456789`).
+     * (`0660 1234567`), any other in international form (`+49 151 23456789`).
      */
     override fun format(number: String): String =
         PhoneNumberUtils.formatNumber(national(number) ?: number, country) ?: number

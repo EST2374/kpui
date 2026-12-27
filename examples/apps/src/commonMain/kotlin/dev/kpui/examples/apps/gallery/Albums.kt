@@ -66,7 +66,7 @@ fun albumsOf(media: List<MediaItem>, own: List<OwnAlbum> = emptyList()): List<Al
     return albums
 }
 
-/** What an album's count says: "1 photo", "1325 photos, 53 videos", "No items". */
+/** What an album's count says: "1 photo", "120 photos, 5 videos", "No items". */
 fun albumCount(album: Album): String {
     val photos = album.photos
     val videos = album.videos

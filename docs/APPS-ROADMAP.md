@@ -623,7 +623,7 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   opened again in the same process) ask only for rows past the last generation, the ids that
   are new, and the ids to find deleted ones. `ContentImage` asks the system's thumbnail again
   when it came smaller than the cell: `loadThumbnail` fits inside the size it is given.
-- Checked on the S24 against Samsung Gallery with the maintainer's 3371 photos and videos:
+- Checked on the S24 against Samsung Gallery with a library of a few thousand photos and videos:
   - The same items in the same order, the same days, and the same video lengths in the
     corner. Day headers are short ("4 Dec") as Samsung's are.
   - A fling over a year of photos shows every cell filled, also mid-fling.
@@ -720,9 +720,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   folder by its newest photo; two cards a row on a phone, the newest photo as the cover. The
   viewer steps through the open album only, and back goes viewer → album → albums.
   `AndroidMedia` reads `is_favorite` on Android 11+.
-- Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
-  for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
-  Download (50).
+- Checked on the S24 against Samsung Gallery with a real library: the same counts for all
+  media, Favourites, Camera (photos and videos apart), Screenshots and Download.
 - Left for later: dragging albums into an order.
 - Albums of one's own (2026-12-23): "+" over the albums asks for a name and opens the new
   album, whose "Add photos" shows all photos that are not in it yet, by day, to choose from.
@@ -870,8 +869,8 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   nothing about them leaves the phone. Turned off in the middle, the next place is not asked for
   any more. A phone without a geocoder does not show the switch. Four more cases in
   `GallerySearchTest`, a screenshot (`photos-search-town-names`).
-- Checked on the S24 (release build): 3014 photos read for their positions in about four
-  seconds, none of which had one; two made-up pictures with GPS in their EXIF showed at once
+- Checked on the S24 (release build): about 3000 photos read for their positions in about four
+  seconds; two made-up pictures with GPS in their EXIF showed at once
   as places, named by Google's geocoder in the town's own language ("Graz", "Lisboa"); the
   search by place, year ("2025"), album ("camera") and month ("dec"); and after the process
   was stopped, the places came back from the file without reading again.
