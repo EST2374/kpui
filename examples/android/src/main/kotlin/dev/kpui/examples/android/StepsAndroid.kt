@@ -46,7 +46,7 @@ object Steps {
 
     private var made: StepsModel? = null
     private var platform: AndroidStepsPlatform? = null
-    private var told = 0
+    private var refused = 0
 
     /** The model of the process, made for [context] the first time. */
     fun of(context: Context): StepsModel = made ?: make(context.applicationContext).also { made = it }
@@ -63,10 +63,12 @@ object Steps {
     }
 
     private fun watched(model: StepsModel) {
-        // The one trace of a drive that looked like a walk, for whoever wonders about the count.
-        val refused = model.log.refused
-        if (refused != told) Log.i("kpui-steps", "$refused steps so far that only the motion showed")
-        told = refused
+        // The one trace of who saw which steps, for whoever wonders about a drive that counted.
+        val log = model.log
+        if (log.counted > 0L || log.found > 0L || log.refused != refused) {
+            Log.i("kpui-steps", "Since the last look ${log.counted} by the counter, ${log.found} by the motion, ${log.refused - refused} refused")
+            refused = log.refused
+        }
         model.watch()
     }
 
@@ -134,13 +136,15 @@ private class AndroidStepsPlatform(
             // Being listened to anew the sensor only says where it stands.
             if (last in 0 until count) motion.stepped()
             last = count
+            recorder.counter(event.timestamp / 1_000_000L, count)
             read(StepReading(count, now - age, boot, now - sinceBoot))
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 
-    private val motion = MotionSteps(context, main, begin, found)
+    private val recorder = StepRecorder(context)
+    private val motion = MotionSteps(context, main, recorder, begin, found)
 
     override fun count(on: Boolean, allDay: Boolean, live: Boolean) {
         val may = on && sensor != null && Steps.mayRead(context)

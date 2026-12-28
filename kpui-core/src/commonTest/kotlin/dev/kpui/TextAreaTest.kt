@@ -3,6 +3,7 @@ package dev.kpui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -13,6 +14,9 @@ class TextAreaTest {
     private class LinesHost : WindowHost {
         override val textSystem = ShapedTextSystem(FakeFonts(), FakeShaper())
         override var clipboardText: String? = null
+        var picture: PickedFile? = null
+        override val clipboardHasPicture: Boolean get() = picture != null
+        override fun clipboardPicture(): PickedFile? = picture
         var imeActive = false
 
         override fun requestFrame() {}
@@ -82,6 +86,51 @@ class TextAreaTest {
         host.clipboardText = "c\rd"
         window.press("v", Modifiers(control = true))
         assertEquals("a\nbc\nd", view.text)
+    }
+
+    @Test
+    fun aPictureGoesToTheFieldThatTakesOneAndItsPlaceIsKnown() {
+        val taken = ArrayList<PictureEvent>()
+        val (window, view) = open("abcd") { onPastePicture { taken += it } }
+        window.clickAt(0, 2)
+        assertTrue(window.acceptsPictures)
+        val picture = PickedFile("shot.png", 3, "image/png") { byteArrayOf(1, 2, 3) }
+        host.picture = picture
+        // What Android gives as the text of a copied picture: its address, which nobody wants.
+        host.clipboardText = "content://shots/1"
+        window.press("v", Modifiers(control = true))
+        assertEquals(picture, taken.single().picture)
+        assertEquals("abcd" to (2 to 2), taken[0].let { it.text to (it.selectionStart to it.selectionEnd) })
+        assertEquals("abcd", view.text)
+
+        // From the soft keyboard's own clipboard.
+        assertTrue(window.pastePicture(picture))
+        assertEquals(2, taken.size)
+
+        // Without a picture the text is pasted as ever.
+        host.picture = null
+        host.clipboardText = "X"
+        window.press("v", Modifiers(control = true))
+        assertEquals("abXcd", view.text)
+    }
+
+    @Test
+    fun aFieldWithoutAHandlerOrOneThatPassesPastesTheText() {
+        val picture = PickedFile("cells.png", null, "image/png") { ByteArray(0) }
+        host.picture = picture
+        host.clipboardText = "text"
+        val (plain, plainView) = open("")
+        plain.clickAt(0, 0)
+        assertFalse(plain.acceptsPictures)
+        assertFalse(plain.pastePicture(picture))
+        plain.press("v", Modifiers(control = true))
+        assertEquals("text", plainView.text)
+
+        val (passing, passingView) = open("") { onPastePicture { it.propagate() } }
+        passing.clickAt(0, 0)
+        assertFalse(passing.pastePicture(picture))
+        passing.press("v", Modifiers(control = true))
+        assertEquals("text", passingView.text)
     }
 
     @Test

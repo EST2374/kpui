@@ -2153,19 +2153,27 @@ to press, and the `VirtualClock` let a test wait out the long press.
     warm grey page with the standard palette had bluish icon buttons and tabs under the pointer,
     and each component needed a rule of its own. *Would help:* hover and pressed states mixed
     from the text's colour by default, so they fit any page.
-256. **A drag around a `pager` never begins on its pages (calendar).** The month is pulled larger by a
+256. **A picture's box does not take its height from the picture (notes).** `img(request)` is as
+    large as it is told, and what it loads is only known to the loader, so a pasted screenshot
+    and a wide photo both get a box 220 px tall, with bare sides beside the tall one. *Would
+    help:* a mode in which the box keeps its width and takes the picture's aspect ratio once it
+    is loaded, or a request that can say its size before.
+257. **A field that takes the focus puts the caret at its end (notes).** A picture pasted into the
+    middle of a text cuts it in two, and the part below the picture is a new field: writing
+    should go on at its start, `autoFocus()` goes to its end. *Would help:* `autoFocus(caret = 0)`.
+258. **A drag around a `pager` never begins on its pages (calendar).** The month is pulled larger by a
     vertical `onDrag` of the page it is on, the day's list below hands over at its top as it should, but a
     finger on the month itself did nothing: the pager takes the press as it goes down, for the way
     to the side, and a press that is taken goes to nobody around it, whichever way it moves. Workaround: the same
     handler on every page of the pager as well. *Would help:* the pager built on
     `onDrag(DragAxis.Horizontal)`, so that it leaves the other way to what is around it.
-257. **A box that is wider than its content keeps the height of the narrower one (calendar).** A `dialog` is
+259. **A box that is wider than its content keeps the height of the narrower one (calendar).** A `dialog` is
     at least 280 wide. With a row in it whose text is `flex1()`, everything in it asked for less, and in
     that width the text had no room at all: the row was measured as high as "Before" with a letter on
     each line, and that height stayed when the box became 280 wide. The dialog had a hand's width of nothing under its
     buttons. Workaround: a width of its own for the dialog. *Would help:* a column without a width
     that measures its children again once `minW` or its widest child has given it one, as CSS does.
-258. **A canvas takes `opacity` and does nothing with it (weather).** The radar's bands lie over
+260. **A canvas takes `opacity` and does nothing with it (weather).** The radar's bands lie over
     each other and should cover the map as one, so its `canvas` got `opacity(0.7f)`: it compiles,
     since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
     `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer

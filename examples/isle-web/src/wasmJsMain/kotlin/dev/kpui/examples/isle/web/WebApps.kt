@@ -162,6 +162,9 @@ internal val webApps: List<WebApp> = listOf(
         val settings = Kpui.settings("notes")
         val platform = object : NotesPlatform {
             override fun openLink(url: String) = openAddress(url)
+
+            // The page has no file picker to offer.
+            override val picksPictures: Boolean get() = false
         }
         val model = NotesModel(keptNotes(settings), settings, BrowserDates, platform)
         // What another page of the site wrote meanwhile is read when this one is looked at again.

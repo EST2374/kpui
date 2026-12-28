@@ -1,8 +1,10 @@
 package dev.kpui.android
 
+import android.annotation.TargetApi
 import android.content.Context
 import android.graphics.Matrix
 import android.os.Build
+import android.os.Bundle
 import android.text.InputType
 import android.text.TextUtils
 import android.view.KeyEvent
@@ -12,12 +14,15 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
 import dev.kpui.ImeText
 import dev.kpui.Keys
 import dev.kpui.Modifiers
+import dev.kpui.PickedFile
 import dev.kpui.Rect
 import dev.kpui.TextKind
 import dev.kpui.Window
@@ -115,6 +120,8 @@ internal class KpuiInputConnection(
         }
         outAttrs.inputType = type
         outAttrs.imeOptions = options
+        // The keyboard's clipboard then offers its pictures, and commits them (commitContent).
+        if (Build.VERSION.SDK_INT >= 25 && window.acceptsPictures) outAttrs.contentMimeTypes = arrayOf("image/*")
         val current = state
         outAttrs.initialSelStart = current.offset + current.selectionStart
         outAttrs.initialSelEnd = current.offset + current.selectionEnd
@@ -231,6 +238,28 @@ internal class KpuiInputConnection(
             manager.hideSoftInputFromWindow(view.windowToken, 0)
         }
         true
+    }
+
+    /** A picture from the keyboard's clipboard, a sticker or a GIF: for a field that takes pictures. */
+    @TargetApi(25)
+    override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?): Boolean = edit {
+        if (!window.acceptsPictures || !inputContentInfo.description.hasMimeType("image/*")) return@edit false
+        try {
+            if (flags and INPUT_CONTENT_GRANT_READ_URI_PERMISSION != 0) inputContentInfo.requestPermission()
+        } catch (e: RuntimeException) {
+            // The keyboard's process has ended, and its grant with it.
+            return@edit false
+        }
+        val resolver = view.context.contentResolver
+        val file = pickedFile(resolver, inputContentInfo.contentUri)
+        window.finishComposition()
+        // The grant ends when nothing holds the content's info any more, so the file does as long
+        // as somebody may read it.
+        window.pastePicture(
+            PickedFile(file.name, file.size, file.type ?: inputContentInfo.description.getMimeType(0)) {
+                pickedFile(resolver, inputContentInfo.contentUri).read()
+            },
+        )
     }
 
     /** The keyboard's own buttons for these, as in its clipboard bar: the field's shortcuts do them. */

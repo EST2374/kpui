@@ -138,6 +138,8 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
             val request = look.image(block.source)
             if (request != null) {
                 img(request) {
+                    // Whole: a screenshot cut to the box would lose what it was taken for.
+                    fit(ObjectFit.Contain)
                     mt(gapAbove.px); wFull(); h((220f * look.scale).px); drop(12f * look.scale); bg(codeBackground(palette))
                     label(block.alt.ifEmpty { "Picture" })
                     play()

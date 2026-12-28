@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
+  the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
+  keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On
+  the desktop a copied picture file counts too. `Window.clipboardHasPicture` and
+  `clipboardPicture()` are for a paste button of the app's own. A host of your own can override
+  `WindowHost.clipboardHasPicture` and `clipboardPicture()`; without them it pastes text, as before.
 - `kpui-core` on the desktop with the JVM: a notch of the mouse wheel scrolls its way over the next
   frames, in about a seventh of a second, instead of jumping there. A touchpad on Linux, which AWT
   only tells in whole notches, moves the page smoothly this way. A handler (`onScrollWheel`) still gets
