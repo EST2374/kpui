@@ -190,6 +190,7 @@ internal class LinuxShell : ShellSystem {
         setIdle(model.idleLock, model.idleOff)
         watchAway(model.desktop.keys.any { it.moves })
         if (DesktopWidget.Animation in model.desktop) model.readAnimation()
+        model.followSound()
         if (backlight == null) aside { findMonitorLights() }
     }
 
@@ -669,12 +670,17 @@ internal class LinuxShell : ShellSystem {
         watchingAway?.let { idle_stop(it) }
         watchingAway = null
         model.away = false
+        model.gone = false
         if (!on) return
-        whenAway = { away -> scope.launch { if (watchingAway != null) model.away = away } }
-        val watch = idle_open(AWAY_MILLIS, 0, staticCFunction { _, idle -> whenAway(idle != 0) }) ?: return
+        whenAway = { which, away -> scope.launch { if (watchingAway != null) { if (which == GONE) model.gone = away else model.away = away } } }
+        val watch = idle_open(AWAY_MILLIS, GONE_MILLIS, staticCFunction { which, idle -> whenAway(which, idle != 0) }) ?: return
         watchingAway = watch
         aside { idle_run(watch) }
     }
+
+    private val hearing by lazy { Hearing(scope) { model.hear(it) } }
+
+    override fun listen(on: Boolean) = hearing.listen(on)
 
     override fun setDark(dark: Boolean?) {
         if (dark != null) aside { output("gsettings set org.gnome.desktop.interface color-scheme ${if (dark) "prefer-dark" else "prefer-light"}") }
@@ -1031,6 +1037,10 @@ internal class LinuxShell : ShellSystem {
         /** The second of the two times [idle_open] waits for. */
         const val SCREENS_OFF = 1
         const val AWAY_MILLIS = 30_000
+
+        /** The second of the two times [watchAway] waits for: who listens to music looks at nothing else for a while. */
+        const val GONE = 1
+        const val GONE_MILLIS = 300_000
         const val LOGIN = "org.freedesktop.login1"
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
@@ -1060,4 +1070,4 @@ internal class LinuxShell : ShellSystem {
 private var whenIdle: (which: Int, idle: Boolean) -> Unit = { _, _ -> }
 
 /** The same for [LinuxShell.watchAway]. */
-private var whenAway: (Boolean) -> Unit = {}
+private var whenAway: (which: Int, away: Boolean) -> Unit = { _, _ -> }
