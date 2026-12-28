@@ -64,13 +64,18 @@ class MadeUpCalls(
     // The screen shows these two itself, as a phone that sets them at once.
     override fun mute(on: Boolean) {}
 
-    override fun speaker(on: Boolean) {}
+    override fun route(route: AudioRoute) {}
 
     override fun hold(on: Boolean) {
         if (call.phase == CallPhase.Active || call.phase == CallPhase.Holding) report(if (on) CallPhase.Holding else CallPhase.Active)
     }
 
     override fun tone(key: Char) {}
+
+    // One made-up call at a time: the screen never offers these two.
+    override fun merge() {}
+
+    override fun addCall() {}
 
     private fun report(phase: CallPhase) = call.show(this, number, name, phase, connectedAt)
 

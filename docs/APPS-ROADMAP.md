@@ -56,7 +56,7 @@ Phone
 - [x] T2 Call log and favourites · Depends on: T1
 - [ ] T3 Becoming the default phone app: the call screen · Depends on: T1, K6, K13
 - [ ] T4 Incoming calls on a locked phone · Depends on: T3, K13
-- [ ] T5 During a call: audio routes, keypad, hold, conference · Depends on: T3
+- [ ] T5 During a call: audio routes, keypad, hold, conference · Depends on: T3 (built; to be tried on a phone)
 - [ ] T6 Voicemail, blocking and two SIMs · Depends on: T3, S6
 - [ ] T7 Contacts as an app · Depends on: U3, T2
 
@@ -1591,6 +1591,40 @@ Then:
 - The keypad sends DTMF (`Call.playDtmfTone`, `stopDtmfTone`) for menus of hotlines.
 - A second call: hold and swap, merge into a conference where the network allows it
   (`Call.conference`, `Call.Details.CAPABILITY_MERGE_CONFERENCE`).
+
+- Built ([#200](https://github.com/EST2374/kpui/issues/200)), in common code `phone/Call.kt`
+  and `CallView`, on Android `CallAudio.kt` and `CallService.kt`:
+  - **Where the call is heard.** `CallModel.showAudio` takes the places as `AudioRoute`s. With
+    the phone's own two (or a cable's headphones and the loudspeaker) the speaker button
+    switches between them as before; with a Bluetooth device it carries that device's name and
+    opens a sheet, "Hear the call on", with every place and a tick at the one in use. Android 14
+    and later tell them as `CallEndpoint`s (`requestCallEndpointChange`); before that they are
+    read from the `CallAudioState` (`setAudioRoute`, `requestBluetoothAudio`), where a Bluetooth
+    device has its name only if the app may see nearby devices and is "Bluetooth" otherwise.
+    A place the phone refuses is put right by its next report. The screen goes dark at the ear
+    only while the call is on the earpiece, no longer with headphones.
+  - **A second call.** The screen shows one call and lists the phone's other one in a row under
+    the name (`CallModel.others`, `CallParty`): a ringing second call says "Answering puts Anna
+    on hold" when the phone can hold the first; then "Hold" is "Swap", the held call's row takes
+    it up as well, and its red button ends that call alone. A call being placed is shown before
+    the one it put on hold, which `PhoneCalls.shown` got wrong while there was only one row of
+    buttons. "Add call" opens the phone app while the phone takes one more call
+    (`InCallService.canAddCall`); the phone app then has "Back to the call with …" above every
+    page (`PhoneView`'s `call`).
+  - **A conference.** "Merge" stands where "Add call" was while the two calls can be joined
+    (`getConferenceableCalls`, else `CAPABILITY_MERGE_CONFERENCE`). The joined call is one call,
+    "Conference call", with a row per person and a red button where the network lets one go
+    alone (`CAPABILITY_DISCONNECT_FROM_CONFERENCE`); the calls inside it (`Call.getParent`) are
+    not shown beside it.
+  - **Tones.** A key's tone lasts 180 ms or until the next key; before, it stopped in the moment
+    it started, too short for many a hotline's menu.
+  - The buttons are two rows now (mute, keypad, speaker; add call or merge, hold or swap), and
+    the page takes narrower edges and a smaller picture where its height would not hold them.
+    Nine cases more in `CallTest`, screenshots `phone-call-two`, `phone-call-two-sideways`,
+    `phone-call-routes`, `phone-call-second-ringing`, `phone-call-conference`.
+  - Left: on the S24 with a second phone and Bluetooth headphones (the list, a call taken from
+    the headphones to the phone and back, a second call answered, swapped, merged, a hotline's
+    menu); talking alone with one of a conference (`splitFromConference`); a third call.
 
 ### T6 · Voicemail, blocking and two SIMs
 
