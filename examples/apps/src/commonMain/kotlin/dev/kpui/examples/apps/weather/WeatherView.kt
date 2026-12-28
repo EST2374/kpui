@@ -332,7 +332,7 @@ class WeatherView(
                 // whatever its white. So the air behind the type is a little deeper, most
                 // behind the small lines at its foot, and thins out to all sides; the sky is still seen through it.
                 canvas({ absolute(); inset(0.px) }) {
-                    soft(Rect(-TYPE_SHADE, height - 150f, width + 2f * TYPE_SHADE, 210f), Deep.withAlpha(0.34f), TYPE_SHADE)
+                    soft(Rect(-TYPE_SHADE, height - 150f, width + 2f * TYPE_SHADE, 210f), Deep.withAlpha(0.42f), TYPE_SHADE)
                     soft(Rect(-TYPE_SHADE, -40f, width + 1.5f * TYPE_SHADE, height), Deep.withAlpha(0.14f), TYPE_SHADE)
                 }
                 div {
