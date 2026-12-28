@@ -186,7 +186,7 @@ fun ParentElement.title(name: String, block: Div.() -> Unit = {}): Div = div {
 
 /**
  * Size, rate, scale, place and rotation of each monitor. Changes are collected until Apply writes
- * them to Hyprland's configuration; then the new picture has to be confirmed, or the old one
+ * them to Hyprland's configuration, or elsewhere makes them while the compositor runs; then the new picture has to be confirmed, or the old one
  * comes back: a mode the screen cannot show must not lock anybody out.
  */
 class MonitorPanel(private val model: ShellModel) : View() {
@@ -238,6 +238,7 @@ class MonitorPanel(private val model: ShellModel) : View() {
             val vrr = rule.fields["vrr"] == "1"
             switchRow("vrr", "Variable refresh rate", vrr) { set(monitor, "vrr", if (vrr) null else "1") }
         }
+        if (model.monitorNote.isNotEmpty()) muted(model.monitorNote)
         if (model.monitorTrouble.isNotEmpty()) text(model.monitorTrouble) { size(12.px); color(palette.danger) }
         div {
             row(); itemsCenter(); gap(8.px); justifyEnd()

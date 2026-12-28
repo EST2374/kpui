@@ -15,6 +15,8 @@ data class Monitor(
     val transform: Int,
     val disabled: Boolean,
     val modes: List<String>,
+    /** [modes] with the rates as exactly as the compositor tells them, which is how it wants them back; Hyprland finds the nearest itself. */
+    val exactModes: List<String> = modes,
 ) {
     /** The sizes it can show, largest first, each with its rates, fastest first. */
     val sizes: List<Pair<String, List<String>>>

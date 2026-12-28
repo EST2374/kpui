@@ -17,6 +17,11 @@ enum class Page(val title: String) {
 class ShellModel(val system: ShellSystem) : Entity() {
     var clock by state(ClockTime(1970, 1, 1, 3, 0, 0))
     var workspaces by state(emptyList<Workspace>())
+    /**
+     * Whether workspaces 1 to [SHOWN] can be gone to before they exist, as in Hyprland and Sway;
+     * niri makes them as they are needed, and a desktop that tells none has none to show.
+     */
+    var fixedWorkspaces by state(true)
     var activeWorkspace by state(1)
     var windows by state(emptyList<OpenWindow>())
     /** The keyboard's layout, empty while there is only one. */
@@ -80,6 +85,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var monitors by state(emptyList<Monitor>())
     var monitorRules by state(emptyList<MonitorRule>())
     var monitorTrouble by state("")
+    /** What the monitor panel says about where its changes go, where that is not the compositor's configuration. */
+    var monitorNote by state("")
     /** Seconds left to say that the monitors are fine as they are now; 0 while nobody asks. */
     var confirmSeconds by state(0)
 
@@ -164,9 +171,10 @@ class ShellModel(val system: ShellSystem) : Entity() {
     // Workspaces and applications
     // -----------------------------------------------------------------------------------------
 
-    /** The workspaces to show: the first [SHOWN] always, further ones while they exist. */
+    /** The workspaces to show: the first [SHOWN] always, further ones while they exist; without [fixedWorkspaces] only those. */
     val shownWorkspaces: List<Workspace>
         get() {
+            if (!fixedWorkspaces) return workspaces.filter { it.id > 0 }.sortedBy { it.shown }
             val known = workspaces.filter { it.id > 0 }.associateBy { it.id }
             return ((1..SHOWN) + known.keys + activeWorkspace.coerceAtLeast(1)).distinct().sorted()
                 .map { known[it] ?: Workspace(it, 0) }
@@ -176,8 +184,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun workspacesOn(screen: String): List<Workspace> {
         val here = screens.find { it.name == screen }?.takeIf { screens.size > 1 } ?: return shownWorkspaces
         val known = workspaces.filter { it.id > 0 && it.screen == screen }
-        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.id }
-        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.id }
+        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.shown }
+        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.shown }
     }
 
     fun workspaceOn(screen: String): Int = screens.find { it.name == screen }?.workspace ?: activeWorkspace

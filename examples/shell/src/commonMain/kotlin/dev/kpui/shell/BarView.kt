@@ -86,6 +86,8 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
     /** Whether there is anything to show for [item] now: a machine without a battery has no gauge for it. */
     private fun present(item: BarItem): Boolean = when (item) {
         BarItem.Title -> model.titleOn(screen).isNotEmpty()
+        // A desktop that tells of no workspaces, KDE's for one, has none to show.
+        BarItem.Workspaces -> model.workspacesOn(screen).isNotEmpty()
         BarItem.Media -> model.media != null
         BarItem.Tray -> model.tray.isNotEmpty()
         BarItem.Layout -> model.keyboardLayout.isNotEmpty()
@@ -134,10 +136,10 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
                 div {
                     id("workspace-${workspace.id}")
                     h(22.px); center(); row(); drop(9f); cursorPointer()
-                    label("Workspace ${workspace.id}"); role(Role.Button)
+                    label("Workspace ${workspace.shown}"); role(Role.Button)
                     animate(if (active) 38f else 22f, 180) { w(it.px) }
                     if (active) bg(own ?: palette.accent) else if (workspace.urgent) bg(palette.danger) else hover { bg(palette.surfacePressed) }
-                    text("${workspace.id}") {
+                    text("${workspace.shown}") {
                         size(12.px); weight(FontWeight.Medium)
                         color(
                             when {

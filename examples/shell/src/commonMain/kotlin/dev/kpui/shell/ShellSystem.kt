@@ -2,8 +2,12 @@ package dev.kpui.shell
 
 import dev.kpui.*
 
-/** [screen] is the name of the monitor it is on, empty while nobody knows. */
-data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "")
+/**
+ * [screen] is the name of the monitor it is on, empty while nobody knows. [id] is what the
+ * compositor focuses it by, [shown] the number the bar shows, which differ where workspaces are
+ * numbered anew on each monitor (niri).
+ */
+data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "", val shown: Int = id)
 
 /** A monitor by its connector's name, with the workspace it shows and the title of the window last used there. */
 data class ScreenState(val name: String, val workspace: Int, val title: String = "")
