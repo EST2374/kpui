@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
+  windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the
   grey of `border` (1.1:1 between them), so a switch that is off, the rest of a slider and an empty
   progress bar looked like outlines. It now stands out from a surface at 1.8:1, a hairline at 1.4:1.

@@ -60,7 +60,9 @@ crash, `kpui-shell stop` ends it. A single thing that fails inside it (a notific
 read, a service that answers something else) does not end it: it is written into
 `~/.local/state/kpui-shell/faults.log`, which is what to send along with a report, and the rest
 goes on. `install/hyprland.lua` is what Hyprland's configuration needs
-for it: the start with the session and a key for each command.
+for it: the start with the session and a key for each command. Started with `KPUI_FRAME_LOG=<file>`
+it writes down when each of its surfaces was asked for a picture and drew one, for a widget that
+stands still when it should move.
 
 ## Locking
 
