@@ -5315,18 +5315,37 @@ class Window(private val host: WindowHost, private val root: View) {
         if (pressHeld) return false
         // An element that would take the press as a drag comes before the containers around it.
         var mayDrag = pressed.isNotEmpty() && !dragDecided
-        for (hitbox in chainAt(Point(x, y))) {
+        val chain = chainAt(Point(x, y))
+        for (index in chain.indices) {
+            val hitbox = chain[index]
             val element = hitbox.element
             if (mayDrag && element.enabled && element.dragHandler != null && dragFits(hitbox, deltaX, deltaY)) return false
             if (!element.enabled || hitbox.id == pressTaker) mayDrag = false
             if (element.scrollHandler != null && element.scrollFingers) return true
             val state = states[hitbox.id] ?: continue
-            if (element.style.overflowX == Overflow.Scroll && deltaX != 0f &&
-                (state.scrollX + deltaX).coerceIn(0f, state.maxScrollX) != state.scrollX
-            ) return true
-            if (element.style.overflowY == Overflow.Scroll && deltaY != 0f &&
-                (state.scrollY + deltaY).coerceIn(0f, state.maxScrollY) != state.scrollY
-            ) return true
+            val scrolls = (element.style.overflowX == Overflow.Scroll && deltaX != 0f &&
+                (state.scrollX + deltaX).coerceIn(0f, state.maxScrollX) != state.scrollX) ||
+                (element.style.overflowY == Overflow.Scroll && deltaY != 0f &&
+                    (state.scrollY + deltaY).coerceIn(0f, state.maxScrollY) != state.scrollY)
+            // A sheet around the list that can still rise takes the finger first.
+            if (scrolls) return !(mayDrag && dragsFirstAround(chain, index, deltaX, deltaY))
+        }
+        return false
+    }
+
+    /**
+     * Whether an element around the one at [index] of [chain] takes a press that would scroll
+     * by ([deltaX], [deltaY]) as its drag before that scrolls ([Div.dragsBeforeScroll]).
+     */
+    private fun dragsFirstAround(chain: List<Hitbox>, index: Int, deltaX: Float, deltaY: Float): Boolean {
+        for (k in index + 1 until chain.size) {
+            val hitbox = chain[k]
+            val element = hitbox.element
+            if (!element.enabled) return false
+            val first = element.dragsBeforeScroll
+            // A scroll counts the way the content goes, a drag the way the finger does.
+            if (first != null && element.dragHandler != null && dragFits(hitbox, deltaX, deltaY) && first(this, -deltaX, -deltaY)) return true
+            if (hitbox.id == pressTaker) return false
         }
         return false
     }

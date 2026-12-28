@@ -1065,7 +1065,7 @@ class RoutesTest {
         window.window.mouseMove(top.center.x, top.y + 300f)
         window.renderFrame()
         val pulled = window.boundsOf("routes-sheet-top").y
-        assertTrue(pulled > down && pulled <= down + DirectionsPanels.GIVE, "gives a little: $down -> $pulled")
+        assertTrue(pulled > down && pulled <= down + 20f, "gives a little: $down -> $pulled")
         window.window.mouseUp(top.center.x, top.y + 300f)
         window.settle()
         assertTrue(directions.open)

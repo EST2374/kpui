@@ -1,7 +1,8 @@
 package dev.kpui
 
-// No host yet on the native desktop (files and libsecret are left for later): settings stay in
-// memory, and there is no place for secrets.
+// Nothing kept without being told where: the program installs hosts (kpui-native's
+// dev.kpui.native.NativeStorage.install), and until then settings stay in memory and there is
+// no place for secrets.
 
 @ExperimentalKpuiApi
 internal actual fun platformSettingsHost(): SettingsHost? = null

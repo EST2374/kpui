@@ -2200,6 +2200,12 @@ public final class dev/kpui/Position : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Position;
 }
 
+public final class dev/kpui/PropertiesText {
+	public static final field INSTANCE Ldev/kpui/PropertiesText;
+	public final fun decode (Ljava/lang/String;)Ljava/util/Map;
+	public final fun encode (Ljava/util/Map;)Ljava/lang/String;
+}
+
 public final class dev/kpui/Px : dev/kpui/Length {
 	public static final field Companion Ldev/kpui/Px$Companion;
 	public static final synthetic fun box-impl (F)Ldev/kpui/Px;
@@ -2723,6 +2729,17 @@ public final class dev/kpui/StaleRead {
 	public final fun getPath ()Ljava/lang/String;
 	public final fun getView ()Ldev/kpui/View;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/StandingSheet : dev/kpui/Div {
+	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
+}
+
+public final class dev/kpui/StandingSheetKt {
+	public static final fun standingSheet (Ldev/kpui/ParentElement;Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/StandingSheet;
+	public static final fun standingSheet (Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/StandingSheet;
+	public static synthetic fun standingSheet$default (Ldev/kpui/ParentElement;Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/StandingSheet;
+	public static synthetic fun standingSheet$default (Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/StandingSheet;
 }
 
 public final class dev/kpui/StateProperty : kotlin/properties/ReadWriteProperty {

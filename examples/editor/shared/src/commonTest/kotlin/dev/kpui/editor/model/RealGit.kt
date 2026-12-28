@@ -418,7 +418,9 @@ private suspend fun checkStash(git: Git, fs: ProjectFs, root: String, run: (comm
     fs.write("$app/Edited.kt", "Edited\ntheirs\n3\n")
     run("git commit -q -a -m theirs")
     val mine = git.stashes(root).single()
-    assertEquals(true, git.unstash(root, mine)?.contains("Edited.kt"))
+    // A newer Git (2.56 does) names no file here, it says nothing at all; the marks in the file tell it then.
+    val against = assertNotNull(git.unstash(root, mine))
+    assertTrue("Edited.kt" in against || against == "Git failed and did not say why", against)
     assertEquals(mapOf("$app/Edited.kt" to GitChange.Conflicted), now().changes)
     assertEquals(false, now().merging)
     assertEquals("mine\n", Conflict.allIn(fs.read("$app/Edited.kt")).single().keep(ConflictSide.Theirs))
@@ -432,16 +434,17 @@ private suspend fun checkStash(git: Git, fs: ProjectFs, root: String, run: (comm
 // Deleting on the remote what is deleted for everybody.
 private suspend fun checkRemoteBranches(git: Git, root: String, run: (command: String) -> Unit) {
     suspend fun remote() = git.branches(root).filter { it.isRemote }.map { it.name }.toSet()
-    // A remote whose name starts as another one's.
-    run("git init -q --bare .git/far2 && git remote add origin/two .git/far2 && git checkout -q -b gone/one && git commit -q --allow-empty -m only")
-    run("git push -q origin gone/one gone/one:gone/two gone/one:gone/three && git push -q origin/two gone/one && git checkout -q base && git branch -q -D gone/one")
+    // A remote whose name starts as another one's. A newer Git (2.56 does) refuses the name of one and a slash more.
+    run("git init -q --bare .git/far2 && (git remote add origin/two .git/far2 2> /dev/null || git remote add origin-two .git/far2) && git checkout -q -b gone/one && git commit -q --allow-empty -m only")
+    run("git push -q origin gone/one gone/one:gone/two gone/one:gone/three && git push -q \"$(git remote | grep two)\" gone/one && git checkout -q base && git branch -q -D gone/one")
+    val second = if ("origin/two/gone/one" in remote()) "origin/two" else "origin-two"
     val one = GitBranch("origin/gone/one", isRemote = true)
     assertEquals(0, git.onlyOn(root, one), "the others have it as well")
     assertNull(git.deleteBranch(root, one))
     assertEquals(false, one.name in remote())
-    run("test -z \"$(git ls-remote origin refs/heads/gone/one)\" && test -n \"$(git ls-remote origin/two refs/heads/gone/one)\"")
-    assertNull(git.deleteBranch(root, GitBranch("origin/two/gone/one", isRemote = true)))
-    run("test -z \"$(git ls-remote origin/two refs/heads/gone/one)\"")
+    run("test -z \"$(git ls-remote origin refs/heads/gone/one)\" && test -n \"$(git ls-remote $second refs/heads/gone/one)\"")
+    assertNull(git.deleteBranch(root, GitBranch("$second/gone/one", isRemote = true)))
+    run("test -z \"$(git ls-remote $second refs/heads/gone/one)\"")
     // Deleted there by somebody else meanwhile: then it only goes here.
     val two = GitBranch("origin/gone/two", isRemote = true)
     run("git -C .git/far update-ref -d refs/heads/gone/two")

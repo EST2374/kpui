@@ -2529,7 +2529,8 @@ private fun appShots(shot: Shot) {
     maps("maps-save-place-dark", ThemeMode.Dark) { model, window ->
         savePlaces(model)
         window.advance(400)
-        window.renderFrame()
+        // The card rises from the foot: its star is clicked where it rests.
+        window.renderPng()
         window.click("place-star")
         window.advance(0)
         window.click("place-tag-home")
@@ -2824,7 +2825,8 @@ private fun appShots(shot: Shot) {
         model.directions.choose(0)
         model.directions.toggleNotice("3-0")
         model.directions.toggleNotice("3-stops")
-        window.renderFrame()
+        // The sheet has come up before the wheel turns over it.
+        window.renderPng()
         window.window.scroll(190f, 700f, 0f, 260f)
     }
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {

@@ -101,6 +101,12 @@ in parallel on branches of their own.
    the messenger loses none of their contacts. From there on the apps also aim at privacy
    (added 2026-12-14): as little data as possible to Samsung and Google, the rest to EU or
    self-hosted services, as far as a stock phone allows (X4 to X6).
+7. **Phones without Google, and Linux phones (added 2026-12-27).** The same apps on Android
+   without Google's services (X6) and on Linux phones (M11). In this order: the small repairs
+   named in both items and a check on a phone with GrapheneOS or /e/OS; then FuriOS as the
+   first Linux phone, since it is a Debian with Phosh; Ubuntu Touch and Sailfish OS last. The
+   repairs need no phone and can start at any time, the abort without Vulkan (M11, part 2)
+   first, because a Linux computer can meet it too.
 
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
@@ -1655,6 +1661,14 @@ ARM64 in every distribution named above.
   neither, such as the original PinePhone's Mali-400, uses the CPU reference
   (`KPUI_RENDERER=cpu` chosen automatically, as without an adapter today). Which devices get
   which path is measured and listed, not assumed.
+  Found on 2026-12-27: OpenGL ES through wgpu is no way out on Mali. kpui's shaders read their
+  instances from a storage buffer in the vertex stage, which
+  [Arm's OpenGL ES drivers do not offer](https://community.arm.com/support-forums/f/graphics-gaming-and-vr-forum/52064/do-you-have-a-plan-to-support-ssbo-at-vertex-shader-on-opengl-es),
+  while Vulkan does. And the CPU is for emergencies only: a gallery page takes it 390 to 710 ms
+  in the browser (PERFORMANCE.md). Hence part 4.
+- **Phones with Android's drivers.** FuriOS, Ubuntu Touch and Sailfish OS run on the vendor's
+  Android kernel and reach its GPU driver through libhybris, not through Mesa. What such a
+  driver offers a Wayland window has to be measured on each phone.
 - **Phones (part 3).** A phone's Linux is a Wayland session (Phosh, Plasma Mobile, Sxmo) and
   needs from the SDL host what Android's host already does: touch through I4's common
   `Window.touchDown/Move/Up` (SDL's `SDL_EVENT_FINGER_*`; SDL's synthesised mouse events give
@@ -1715,6 +1729,20 @@ on-screen keyboard work in the gallery's text field.
   tarball. The JVM gallery on the same board as a side check (Skiko ships a `linux-arm64`
   runtime, which `gradle/skiko-runtime.gradle.kts` already picks; `kpui-wgpu` needs the
   `aarch64` archive from part 1).
+  - First, without a phone (small): a Wayland window on a machine without Vulkan. `WgpuContext`
+    asks for its instance and adapter without naming the window, gets an OpenGL ES adapter that
+    cannot draw into it, and `WgpuWindowSurface` configures the surface although it lists no
+    format. A C program with the same calls and the same wgpu-native aborts there (2026-12-27,
+    Mesa's software drivers; kpui itself was not run). To do: create the surface first, give
+    the instance the Wayland display and the adapter request the surface, and take a surface
+    without formats or a refused device as "no GPU", so that the CPU draws. `kpui-wgpu`'s
+    `WgpuDesktopSurface` assumes a format in the same way and is checked with it.
+  - The measurement that decides the order of parts 4 and 5: does wgpu-native open a window on
+    a FuriLabs FLX1s (Mali-G68)? A project on its sister model reports
+    [Vulkan 1.1 without a render node](https://github.com/x-vlad-x/sorrel). If it does, part 5
+    comes first; if not, part 4.
+  - An easier first phone is one with an Adreno GPU, a mainline kernel and Mesa, such as a
+    Fairphone 5: touch, keyboard and window can be checked there before Mali is solved.
 - [ ] Part 3, phone input: touch, on-screen keyboard, insets and rotation in the SDL host, after
   I4 has moved touch handling into common code. Then a package (Flatpak or the distribution's),
   decided with the maintainer.
@@ -1736,6 +1764,42 @@ on-screen keyboard work in the gallery's text field.
     keyboard's exclusive zone as the compositor's resize; rotation and fractional scale drawing
     at the new size and scale, and whether the screen reader's tree needs its scale again after
     a change of the display's scale; the platform's touch slop and long-press time.
+  - Left in the host (added 2026-12-27): the kind of field (number, e-mail, password) for the
+    on-screen keyboard, through `SDL_StartTextInputWithProperties`; `SystemAppearance.safeArea`
+    and `keyboardHeight`, which `SdlWindow` does not set; settings that are kept (K7) and
+    notifications (K6) on the native desktop.
+  - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
+    looks for. FuriOS (Debian forky) is close to that; other systems need Flatpak or the
+    libraries packed along.
+- [ ] Part 4, a renderer for OpenGL ES 3.0 (added 2026-12-27; medium to large): for GPUs without
+  a usable Vulkan. The WebGL 2 renderer of `kpui-web` draws the same `GpuFrame` and reads its
+  instances from textures, without storage buffers. Its shaders (`GlslShaders.kt`) move to
+  `kpui-gpu`, beside the WGSL ones and held against the same pictures, and `kpui-native` gets a
+  `GlesRenderer` on SDL's OpenGL context. The order at start-up is then Vulkan, OpenGL ES, CPU.
+- [ ] Part 5, the example apps as native programs (added 2026-12-27; medium per group of apps):
+  `examples/apps` builds for the JVM and Android only, and over fifty files of its `commonMain` use
+  `java.*`. `examples/isle-web` and `examples/shell` therefore compile the same files again with
+  stand-ins for Java's classes, each with its own.
+  - A module `examples/platform` with small interfaces for what the apps need from a system
+    (files, time and time zones, HTTP, location, notifications, secrets) and one adapter per
+    system. Until an app has moved, the stand-ins live in one place.
+  - `examples/apps` and `examples/keyboard` get `linuxX64` and `linuxArm64`, later `wasmJs`, so
+    that the compiler keeps `java.*` out of common code.
+  - App by app: notes and weather first (one and two files), then the calculator and the clock;
+    the calendar and maps last (12 and 14 files).
+  - Code asks what a system can do (layer shell, Vulkan, ModemManager), not what it is called;
+    what belongs to one desktop, such as Hyprland's sockets, stays in `examples/shell`.
+- [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
+  Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
+  [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
+  Phone's Mali needs part 4 unless its Vulkan works; until then the APK can be tried in its
+  Android support. On Ubuntu Touch
+  [Wayland is still limited](https://forums.ubports.com/topic/12474/changes-in-ubuntu-touch-24.04-2.0-for-app-developers)
+  and Ubuntu 24.04 has no SDL3 package, so the package brings its libraries.
+- Later, each a project of its own (large) and started only when the maintainer decides: kpui's
+  keyboard as a Wayland input method (`input-method-v2`), phone calls and SMS through
+  ModemManager or oFono, and the launcher on Phosh. On these systems kpui offers single apps
+  first and does not replace the system's own shell.
 
 ### Layout track (independent)
 
@@ -1980,7 +2044,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
-- [x] K7 Secrets and a key-value store for settings (the native desktop open, and the keyrings of Windows and macOS) ([#225](https://github.com/EST2374/kpui/issues/225))
+- [x] K7 Secrets and a key-value store for settings (the keyrings of Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
@@ -1988,6 +2052,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
 - [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+- [x] K19 A sheet that stays open over what it lies on
 
 **K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
 27 and 56 to 58).
@@ -2016,6 +2081,35 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
   editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
   of a field, which a view's `onMouseDown` still replaces.
+
+**K19 · A sheet that stays open over what it lies on** (for the maps; `examples/apps/FEEDBACK.md` 196).
+- A popover's `sheet` is a dialog: a scrim, the focus inside, closed by a tap beside it. The
+  maps' sheets are not. The list of routes and the card of a place lie over the map and leave
+  it usable, rest at more than one height, and are thrown down or kept. The maps followed the
+  finger by hand for each of them (`SheetDrag`), four times.
+- **Done** (2026-12-27). `standingSheet(stops, stop, onStopChange) { … }` in `kpui-core`, beside
+  the pager, whose way of painting its content elsewhere it shares (`pushChildTransform`): a
+  drag costs no layout. It lies along the foot of the `relative()` box it is in, as tall as
+  what it holds unless it is given a height.
+- A stop is how much of the sheet shows where it rests: pixels (a header's height) or a part
+  of its own height. The stop is controlled state, as a pager's page is: a release reports the
+  one it decided on, the nearest, or after a flick the next one that way, and a caller that
+  refuses sees the sheet go back. A stop set from outside takes it there on a `Spring`.
+- Past its last stop it gives 20 px at the most. With `onDismiss` it goes on down instead and
+  asks to be closed; `open = false` lets it leave below the edge, where nothing of it is
+  painted and what it holds keeps its state, and `true` brings it up. It comes up that way
+  when it first shows, unless the system asks for less motion.
+- A list in it scrolls, but a finger moving up raises the sheet first while it can rise, and
+  one moving down lowers it once the list is at its top, as the sheets of map apps do. This
+  is the one place where an element around a list comes before it; without it a list in a
+  sheet at half its height took every finger (`Window.canScroll`).
+- The maps' four sheets are built on it and `SheetDrag` is gone. `StandingSheetTest` has 22
+  cases: the stops, coming up, the drag without a jump, the nearest stop and the flick, a
+  refused report, the ends that give, the throw and its refusal, closing from outside, a
+  button that is not pressed, the list and the sheet taking turns, and the mouse.
+- Not done: the keyboard (its caller gives the header an `onClick`), a wheel over the header,
+  and a stop named after the header's own height, which the maps do not need since they
+  know theirs.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from
@@ -2280,7 +2374,15 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   `Kpui.secrets`, again after a force-stop.
 - The browser followed: `BrowserStorage.install(app)` keeps the settings in the page's
   `localStorage` (`LocalStorageSettingsHost`); it has no place for secrets.
-- Not done: the native desktop (files, and libsecret through cinterop), the Keychain and the Credential Manager with
+- The native desktop followed (2026-12-27): `NativeStorage.install(app)` in kpui-native keeps the
+  settings in the JVM's files (`FileSettingsHost`; the properties format in common code,
+  `PropertiesText`, held against Java's own class with 300 made-up files in each direction) and the
+  secrets in the JVM's keyring entries (`SecretServiceSecrets`). It starts `secret-tool` as the JVM
+  does instead of linking libsecret, which this item first named: a program then starts where
+  the library is missing, and the ARM64 sysroot needs no further packages. Six cases in
+  `NativeStorageTest`, four in `SecretServiceSecretsTest`, one of them against a GNOME Keyring on
+  a D-Bus of the test's own. Windows gets the files (`%APPDATA%`), compiled there only.
+- Not done: the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
   over SSH too, where no keyring is unlocked.
 
@@ -3756,6 +3858,27 @@ the docs lists which phones can run such a system: Pixels and many older or mid-
 can; recent Samsung phones mostly cannot, since their bootloaders are locked in many regions
 and unlocking trips Knox for good, so on them X5 is as far as it goes. Checked on an emulator
 image without Google APIs and, when one is at hand, a real phone with /e/OS or GrapheneOS.
+
+What a reading of the code found (2026-12-27, no phone was tried): nothing stands in the way on
+GrapheneOS, /e/OS (Fairphone), ShiftOS-L or Volla OS. No app calls a Google library, `<queries>`
+is set without `QUERY_ALL_PACKAGES`, no code is loaded at run time, and the framework and the
+released apps carry no native code. Left, each small unless it says otherwise:
+
+- [ ] The check on a phone: GrapheneOS with memory tagging (MTE) on, and /e/OS. Launcher,
+  keyboard, clock, notes, weather, photos; navigation by gestures; an app ended in the
+  background.
+- [ ] Storage Scopes and Contact Scopes: an app believes it has the permission and sees only
+  what the user picked, so Files, the database viewer and Contacts look empty. They say so and
+  offer the system's picker.
+- [ ] Weather's location: `WeatherActivity` asks one source and waits; when the network's
+  location gives nothing, it goes on to GPS.
+- [ ] Notification access: after the system disconnects `BadgeListener` or
+  `ChatNotificationListener`, they ask for it again (`requestRebind`).
+- [ ] State after the process ended: find with "Don't keep activities" what is really lost in the
+  activities that register no `keepState`, and keep it (small to medium).
+- [ ] The messenger's native libraries (SQLCipher and vodozemac, with C4) under MTE and
+  hardened_malloc. The apps that are released one by one stay without native code.
+- [ ] Android's private space in the launcher, which people on these systems use (medium).
 
 ## Performance expectations
 

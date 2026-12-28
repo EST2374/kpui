@@ -517,6 +517,13 @@ open class Div : Element(), Styled, ParentElement {
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
     internal var dragHandler: ((DragEvent) -> Unit)? = null
     internal var dragAxis = DragAxis.Both
+
+    /**
+     * Whether this element's drag ([onDrag]) comes before a list inside it that could scroll, for
+     * a finger that moved by the given distance since its press: a sheet that rises before what
+     * is in it scrolls. Without it the list scrolls as long as it can.
+     */
+    internal var dragsBeforeScroll: ((Window, Float, Float) -> Boolean)? = null
     internal var heldDragHandler: ((DragEvent) -> Unit)? = null
     internal var hoverHandler: ((Boolean) -> Unit)? = null
     internal var filesOverHandler: ((Boolean) -> Unit)? = null
