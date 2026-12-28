@@ -26,11 +26,16 @@ whole job is such a conversation:
   user is told when none answers (`OtherAppsTest`).
 - **Alarms and jobs:** what is set, when, of which kind, and that it is taken back
   (`ClockAlarmsTest`).
-- **Providers:** contacts, the calendar, the call log, blocked numbers, files that are shared;
-  rows in, the app's own types out, and a refusal read as the app means it
-  (`SimsAndBlockedNumbersTest`, with a provider of its own where Robolectric brings none).
+- **Providers:** contacts, the calendar, the call log, blocked numbers; rows in, the app's own
+  types out, and a refusal read as the app means it (`CallLogAndContactsTest`, `CalendarsTest`,
+  `SimsAndBlockedNumbersTest`). Robolectric brings no contacts or calendar store: the test
+  makes one up with `Tables`, which answers each path with the rows it was given.
+- **Files between apps:** which files an intent brings, whose they are, and what the app's own
+  provider hands out and refuses (`SharedFilesTest`).
+- **Notifications:** the words, the channel, the number they are posted and taken back under
+  (`AppNotificationsTest`).
 - **Permissions and roles:** what the app does while one is missing.
-- **Settings, files, share targets, the texts of notifications, widgets' `RemoteViews`.**
+- **Settings, share targets, widgets' `RemoteViews`:** none yet.
 
 ## What stays with the emulator and the phone
 
@@ -78,5 +83,7 @@ class ClockAlarmsTest {
   activities with a `KpuiView`: what a view shows is checked without Android, in common code.
 - Say in the test's comment what is left for a device, so nobody takes a green simulation for
   a check on a phone.
-- Where Robolectric has no stand-in for a provider, write the few calls the app makes as a
-  `ContentProvider` in the test (`PhoneList`), with the refusals of the real one.
+- Where Robolectric has no stand-in for a provider, give its rows to `Tables.at(authority)`,
+  in the order the real one would return them (it neither filters nor sorts); where the app
+  also writes or calls, write those few calls as a `ContentProvider` in the test (`PhoneList`),
+  with the refusals of the real one.
