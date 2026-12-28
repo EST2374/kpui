@@ -256,7 +256,7 @@ internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Land
             val y = groundTop - 60f + i * 22f
             soft(Rect(-40f + sin(phase * 0.2f + i) * 30f, y, w + 80f, 30f), Color.White.withAlpha(0.16f), 24f)
         }
-        else -> if (kind.wet) fallingRain(kind, phase, sky)
+        else -> if (kind.wet) fallingRain(kind, phase, sky, h - under)
     }
     if (kind == WeatherKind.Thunder && (phase % 7f) < 0.12f) quad(Rect(0f, 0f, w, h), Color.White.withAlpha(0.3f))
 
@@ -270,17 +270,23 @@ internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Land
     quad(Rect(0f, fade, w, h - fade + 1f), linearGradient(90f, sky.base.withAlpha(0f), sky.base))
 
     // When it rains, drops land on the glass the scene is seen through, as on a window.
-    if (kind.wet && kind != WeatherKind.Snow && kind != WeatherKind.SnowShowers) dropsOnGlass(kind, phase, sky)
+    if (kind.wet && kind != WeatherKind.Snow && kind != WeatherKind.SnowShowers) dropsOnGlass(kind, phase, sky, h - under)
 }
+
+/** How far down and across the scene the page's large type stands, as parts of its height and width. */
+private const val TYPE_BELOW = 0.5f
+private const val TYPE_ACROSS = 0.62f
 
 /**
  * Rain falling through the scene: streaks at many depths, the near ones faster, longer,
  * brighter and wider than the far ones, each blurred by its own motion (a faint long tail and a
  * brighter head), all slanted by a wind that comes in gusts.
  */
-private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
+private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky, floor: Float = height) {
     val w = width
-    val h = height
+    // It falls to the ground and no further: what the page lays over the scene's foot, the
+    // card of the hours, is not rained through.
+    val h = floor
     val heavy = kind == WeatherKind.HeavyRain || kind == WeatherKind.Thunder
     val count = when (kind) {
         WeatherKind.Drizzle -> 50
@@ -295,10 +301,12 @@ private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
         val near = hash(i, 16)
         val speed = (if (kind == WeatherKind.Drizzle) 200f else 360f) + near * 520f + hash(i, 14) * 80f
         val length = (if (kind == WeatherKind.Drizzle) 5f else 9f) + near * (if (heavy) 30f else 22f) + hash(i, 17) * 6f
-        val alpha = 0.1f + near * 0.32f
         val width = 0.6f + near * 1.1f
         val y = (hash(i, 13) * span + phase * speed) % span - 30f
         val x = ((hash(i, 15) * (w + 120f) + y * wind) % (w + 120f)) - 60f
+        // Fainter where the place's name and the temperature stand, at the top left: the thin
+        // figures are to be read through the rain, not the rain through them.
+        val alpha = (0.1f + near * 0.32f) * (if (y < height * TYPE_BELOW && x < w * TYPE_ACROSS) 0.4f else 1f)
         val tailX = x - length * wind
         val tailY = y - length
         line(tailX, tailY, x, y, rain.withAlpha(alpha * 0.45f), width)
@@ -313,9 +321,10 @@ private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
  * darker rim below, a bright spot where the light comes in and a glint where it gathers. Every
  * drop lives through cycles of its own, each in another place, so the glass never empties.
  */
-internal fun PaintScope.dropsOnGlass(kind: WeatherKind, phase: Float, sky: Sky) {
+internal fun PaintScope.dropsOnGlass(kind: WeatherKind, phase: Float, sky: Sky, floor: Float = height) {
     val w = width
-    val h = height
+    // The glass ends where the page's own card begins.
+    val h = floor
     val count = when (kind) {
         WeatherKind.Drizzle -> 14
         WeatherKind.HeavyRain, WeatherKind.Thunder -> 34

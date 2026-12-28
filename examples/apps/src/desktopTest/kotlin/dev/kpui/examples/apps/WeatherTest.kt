@@ -866,4 +866,36 @@ class WeatherTest {
             SystemAppearance.safeArea = Edges.Zero
         }
     }
+
+    /** The weather's cards are glass over the sky; a form to write in must not be, or the page shows through its text. */
+    @Test
+    fun theFeedbackFormIsNotGlass() {
+        val (window, model) = open()
+        model.add(SampleWeather.PLACES[0])
+        window.advance(0)
+        window.click("feedback")
+        window.settle()
+        window.renderFrame()
+        val send = window.boundsOf("feedback-send")!!
+        val under = window.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter {
+            it.bounds.width < 390f && it.bounds.x <= send.x && it.bounds.right >= send.right &&
+                it.bounds.y <= send.y && it.bounds.bottom >= send.bottom && it.bounds.height > 200f
+        }
+        assertTrue(under.any { (it.fill as? Color)?.alpha == 0xFF }, "the form's ground is opaque: ${under.map { it.fill }}")
+    }
+
+    /** The parts of one unit are one control: each says whether it is the one picked. */
+    @Test
+    fun theUnitsAreOneControlEach() {
+        val (window, model) = open()
+        model.add(SampleWeather.PLACES[0])
+        window.advance(0)
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        val celsius = window.boundsOf("unit-Celsius")!!
+        val fahrenheit = window.boundsOf("unit-Fahrenheit")!!
+        assertEquals(celsius.y, fahrenheit.y, "side by side")
+        assertEquals(celsius.right, fahrenheit.x, 0.5f, "with nothing between them")
+    }
 }
