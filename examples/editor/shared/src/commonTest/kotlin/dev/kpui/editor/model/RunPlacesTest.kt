@@ -137,6 +137,9 @@ class RunPlacesTest {
         // Outside of them it is the file's program, from anywhere in it.
         assertEquals(RunKind.Program, around("A.kt", "$head    }\n}\n\nfun main() {}\n\nfun other() {\n    |\n}\n")?.kind)
         assertNull(around("A.kt", "val x = |1\n"))
+        // A script runs without a `main` too.
+        assertEquals(RunPlace(0, RunKind.Program, "a.py"), around("a.py", "x = 1\ny = |2\n"))
+        assertEquals(RunPlace(0, RunKind.Program, "a.ts"), around("a.ts", "|"))
     }
 
     private suspend fun command(disk: TestDisk, path: String, kind: RunKind = RunKind.Program): String? {

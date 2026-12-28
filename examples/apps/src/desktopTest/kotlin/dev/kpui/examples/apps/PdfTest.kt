@@ -235,7 +235,7 @@ class PdfTest {
         model.search("LIST")
         window.settle()
         assertEquals(emptyList<String>(), sample.searched, "the document is read a moment after the last key")
-        assertTrue(window.shows("..."))
+        assertTrue(window.shows("…"))
         window.advance(PdfModel.SEARCH_DELAY_MILLIS + 10)
         window.renderFrame()
         assertEquals(listOf("LIST"), sample.searched)
@@ -363,6 +363,60 @@ class PdfTest {
         assertTrue(second.closed)
     }
 
+    @Test
+    fun aDroppedFileOpensWhereThePlatformReadsFiles() {
+        val read = ArrayList<String>()
+        val model = PdfModel(null, SettingsStore.inMemory(), fromFile = { file ->
+            read += file.name
+            PdfSource { if (file.name.endsWith(".pdf", ignoreCase = true)) PdfOpening.Opened(SamplePdf(file.name, pageCount = 2)) else PdfOpening.Failed("It is not a PDF.") }
+        })
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { PdfView(model, pdfThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.settle()
+        fun file(name: String) = PickedFile(name, 3) { ByteArray(3) }
+        // Of several the document is meant, wherever it is among them.
+        assertTrue(window.window.dropFiles(195f, 400f, emptyList(), files = listOf(file("note.txt"), file("Ticket.PDF"), file("other.pdf"))))
+        window.settle()
+        assertEquals(listOf("Ticket.PDF"), read)
+        assertTrue(window.shows("Ticket.PDF"))
+        assertTrue(window.shows("1 / 2"))
+        // What is none says so itself, in place of a drop that does nothing.
+        assertTrue(window.window.dropFiles(195f, 400f, emptyList(), files = listOf(file("note.txt"))))
+        window.settle()
+        assertTrue(window.shows("It is not a PDF."))
+
+        // A reader that is not given files leaves them to whatever is around it.
+        val other = open()
+        assertFalse(other.model.takesFiles)
+        assertFalse(other.window.window.dropFiles(195f, 400f, emptyList(), files = listOf(file("Ticket.pdf"))))
+        window.dispose()
+    }
+
+    @Test
+    fun insideAnotherAppItsBarLeadsBackThere() {
+        var closed = 0
+        val model = PdfModel(PdfSource { PdfOpening.Opened(SamplePdf()) }, SettingsStore.inMemory())
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { PdfView(model, pdfThemes(ThemeMode.Light), onClose = { closed++ }) }
+        host = window
+        model.start()
+        window.settle()
+        assertTrue(window.shows("kpui handbook.pdf"))
+        window.click("close")
+        assertEquals(1, closed)
+        // Its own pages keep their own way back.
+        model.openPages()
+        window.slide()
+        window.click("pages-back")
+        window.slide()
+        assertEquals(PdfScreen.Reader, model.nav.top)
+        assertEquals(1, closed)
+
+        val alone = open()
+        assertTrue(runCatching { alone.window.boundsOf("close") }.isFailure, "by itself the reader has nowhere to go back to")
+        window.dispose()
+    }
+
     // Lets the pictures asked for load: the loader works off the UI thread.
     private fun HeadlessWindow.loaded() {
         awaitUntil {
@@ -459,6 +513,66 @@ class PdfTest {
         window.doubleTap(x, y)
         window.renderFrame()
         assertTrue(runCatching { window.boundsOf("tiles") }.isFailure, "no tiles at the page's size")
+    }
+
+    @Test
+    fun aPageZoomedWithTwoFingersIsTiledToo() {
+        val asked = ArrayList<Pair<Int, Rect>>()
+        Kpui.images.clear()
+        val sample = SamplePdf(name = "pinched.pdf", pictures = { document, page, region ->
+            object : ImageRequest() {
+                override val key: Any = Triple(document.id, page, region)
+                override suspend fun load(width: Int, height: Int): Image? {
+                    asked.add(page to region)
+                    return null
+                }
+            }
+        })
+        val window = open(PdfSource { PdfOpening.Opened(sample) }).window
+        window.loaded()
+        asked.clear()
+
+        // Two fingers move apart to four times their distance, frame by frame, and lift: the
+        // zoom ends where the page is painted large already, unlike a double tap's, which is
+        // known before the page has grown.
+        val page = window.boundsOf("pager")
+        val x = page.x + page.width * 0.25f
+        val y = page.y + page.height * 0.2f
+        fun now() = window.timeNanos / 1_000_000L
+        window.window.touchDown(0, x - 20f, y, now())
+        window.window.touchDown(1, x + 20f, y, now())
+        for (step in 1..10) {
+            window.advance(16)
+            window.window.touchMove(0, x - 20f - 6f * step, y, now())
+            window.window.touchMove(1, x + 20f + 6f * step, y, now())
+            window.renderFrame()
+        }
+        window.window.touchUp(0, x - 80f, y, now())
+        window.window.touchUp(1, x + 80f, y, now())
+        window.loaded()
+        val tiles = asked.filter { it.second != WHOLE_PAGE }
+        assertTrue(tiles.isNotEmpty(), "tiles in view: $asked")
+        // Tiles for a zoom of 4, which the steps' sum may miss by a hair: six columns of nine
+        // rows, of which those around the fingers load.
+        assertTrue(tiles.all { abs(it.second.width - 1f / 6) < 1e-4f && abs(it.second.height - 1f / 9) < 1e-4f }, "$tiles")
+        assertTrue(tiles.size < 54 / 2 && tiles.all { it.second.x < 0.6f && it.second.y < 0.6f }, "$tiles")
+
+        // Further in from there, the page painted at its zoom all the while.
+        asked.clear()
+        window.window.touchDown(0, x - 20f, y, now())
+        window.window.touchDown(1, x + 20f, y, now())
+        for (step in 1..10) {
+            window.advance(16)
+            window.window.touchMove(0, x - 20f - step, y, now())
+            window.window.touchMove(1, x + 20f + step, y, now())
+            window.renderFrame()
+        }
+        window.window.touchUp(0, x - 30f, y, now())
+        window.window.touchUp(1, x + 30f, y, now())
+        window.loaded()
+        // Half as much again: the reader's most, a zoom of 6.
+        val finer = asked.filter { it.second != WHOLE_PAGE }
+        assertTrue(finer.isNotEmpty() && finer.all { abs(it.second.width - 1f / 9) < 1e-4f }, "$finer")
     }
 
     @Test

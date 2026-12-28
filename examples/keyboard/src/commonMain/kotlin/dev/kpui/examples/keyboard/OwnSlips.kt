@@ -97,14 +97,18 @@ class ThumbPlaces(private val settings: SettingsStore = SettingsStore.inMemory()
             val parts = line.split('\t').map { it.toIntOrNull() ?: 0 }
             if (parts.size != 4) continue
             val (at, count, right, down) = parts
+            // What is kept may be anything, after a restored backup or a file that was cut: a count
+            // below nought made the means no numbers at all, and the keyboard then failed every time
+            // it wrote them down, which it does whenever it hides.
+            if (count <= 0) continue
             if (at == ALL) {
-                letters = count
-                allX = right / STEPS
-                allY = down / STEPS
+                letters = minOf(count, MOST_COUNTED)
+                allX = (right / STEPS).coerceIn(-FURTHEST, FURTHEST)
+                allY = (down / STEPS).coerceIn(-FURTHEST, FURTHEST)
             } else if (at in 0 until LETTERS) {
-                counts[at] = count
-                x[at] = right / STEPS
-                y[at] = down / STEPS
+                counts[at] = minOf(count, MOST_COUNTED)
+                x[at] = (right / STEPS).coerceIn(-FURTHEST, FURTHEST)
+                y[at] = (down / STEPS).coerceIn(-FURTHEST, FURTHEST)
             }
         }
     }
@@ -180,6 +184,10 @@ class ThumbPlaces(private val settings: SettingsStore = SettingsStore.inMemory()
         const val LAST_LETTERS = 1000
         // Nobody aims further off than this: beyond it something else was learned.
         const val MOST = 0.35f
+        // No landing is counted further from its key than the next key but one.
+        const val FURTHEST = 2f
+        // More than anybody types, and far from where counting on would start again below nought.
+        const val MOST_COUNTED = 1_000_000_000
         const val SAVE_AFTER = 200
     }
 }

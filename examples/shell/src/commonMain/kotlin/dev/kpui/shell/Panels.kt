@@ -2,12 +2,15 @@ package dev.kpui.shell
 
 import dev.kpui.*
 
-/** The pictures in the wallpaper folder; a click makes one the background, of one monitor or of all. */
+/** The pictures in the wallpaper folder; a click makes one the background, of one monitor or of all. Another folder is looked for in its place. */
 class WallpaperPanel(private val model: ShellModel) : View() {
     /** The monitor to choose for, null for all of them. */
     private var chosenScreen by state<String?>(null)
 
-    override fun render(): Element = div {
+    /** What is typed as a folder, null while it is the one that shows. */
+    private var typed by state<String?>(null)
+
+    override fun render(): Element = model.browsing?.let(::browser) ?: div {
         val screen = chosenScreen?.takeIf { name -> model.screens.size > 1 && model.screens.any { it.name == name } }
         val current = if (screen == null) model.wallpaper else model.wallpaperOn(screen)
         // Takes the keyboard itself, or the first button would look chosen.
@@ -18,7 +21,7 @@ class WallpaperPanel(private val model: ShellModel) : View() {
             }
         }
         if (model.screens.size > 1) segmentedButton(listOf(null) + model.screens.map { it.name }, screen, label = { it ?: "All monitors" }, style = { id("wallpaper screen"); wFull() }) { chosenScreen = it }
-        if (model.wallpapers.isEmpty()) nothing(ShellIcons.Picture, "No pictures in Pictures/Wallpapers")
+        if (model.wallpapers.isEmpty()) nothing(ShellIcons.Picture, if (model.wallpaperFolder.isEmpty()) "No folder with wallpapers" else "No pictures in this folder")
         div {
             // Room at the right for the scrollbar, which would lie on the last column.
             id("wallpapers"); grid(); gridCols(3); gap(8.px); maxH(420.px); pr(10.px); overflowYScroll()
@@ -27,7 +30,7 @@ class WallpaperPanel(private val model: ShellModel) : View() {
                 val shown = wallpaper == current
                 id(wallpaper.path); col(); gap(4.px); p(4.px); drop(14f); minW(0.px); cursorPointer(); role(Role.Button); label(wallpaper.name)
                 if (shown) bg(palette.accent.withAlpha(0.35f)) else hover { bg(palette.surface) }
-                val request = model.system.picture(wallpaper.path)
+                val request = model.system.wallpaper(wallpaper.path)
                 if (request != null) img(request) { wFull(); h(98.px); drop(11f); overflowHidden(); bg(palette.surface) }
                 else div { h(98.px); drop(11f); bg(palette.surfaceHover) }
                 muted(wallpaper.name) { size(11.px); ellipsis() }
@@ -38,6 +41,49 @@ class WallpaperPanel(private val model: ShellModel) : View() {
             row(); itemsCenter(); gap(10.px)
             text("Another one after minutes") { flex1() }
             segmentedButton(WALLPAPER_MINUTES, model.wallpaperMinutes, label = { if (it == 0) "Off" else "$it" }, style = { id("wallpaper minutes"); label("Another one after minutes"); w(260.px) }) { model.changeWallpaperEvery(it) }
+        }
+        div {
+            row(); itemsCenter(); gap(10.px)
+            icon(ShellIcons.Folder) { size(18.px); stroke(1.6f); color(theme.palette.textMuted) }
+            muted(model.wallpaperFolder.ifEmpty { "No folder" }) { flex1(); minW(0.px); ellipsis() }
+            if (model.ownFolder) button("The usual one", ButtonVariant.Ghost) { id("usual folder"); onClick { model.takeWallpapersFrom(null) } }
+            button("Another folder") { id("another folder"); onClick { typed = null; model.browse() } }
+        }
+    }
+
+    /** Looks for a folder: into those in it, up, or where the path that is typed leads. */
+    private fun browser(at: Folder): Div = div {
+        val palette = theme.palette
+        fun go(path: String) { typed = null; model.browse(path) }
+        id("browser"); col(); gap(12.px); p(14.px); w(560.px); autoFocus()
+        title("Folder for wallpapers")
+        div {
+            row(); itemsCenter(); gap(8.px)
+            iconButton(ShellIcons.Up, "Folder above", enabled = at.above != null) { id("folder above"); onClick { at.above?.let(::go) } }
+            // Enter leaves what was typed in the field: it may lead nowhere, and is there to be corrected.
+            textField(typed ?: at.path, placeholder = "~/Pictures", style = {
+                id("folder path"); flex1(); minW(0.px); label("Folder"); onSubmit { typed?.let(model::browse) }
+                if (model.noFolder && typed != null) border(1.px, palette.danger)
+            }) { typed = it }
+        }
+        if (model.noFolder && typed != null) text("There is no such folder") { size(12.px); color(palette.danger) }
+        if (at.folders.isEmpty()) nothing(ShellIcons.Folder, "No folders in it")
+        else div {
+            id("folders"); col(); gap(2.px); maxH(330.px); overflowYScroll()
+            for (name in at.folders) div {
+                id("folder-$name"); row(); itemsCenter(); gap(10.px); px(10.px); py(7.px); drop(10f); flexNone(); cursorPointer(); focusable(); role(Role.Button); label(name)
+                hover { bg(palette.surface) }
+                focusVisible { bg(palette.surface) }
+                icon(ShellIcons.Folder) { size(18.px); stroke(1.6f); color(palette.accent) }
+                text(name) { flex1(); minW(0.px); ellipsis() }
+                onClick { go(at.inside(name)) }
+            }
+        }
+        div {
+            row(); itemsCenter(); gap(8.px)
+            muted(when (at.pictures) { 0 -> "No pictures in this folder"; 1 -> "One picture in this folder"; else -> "${at.pictures} pictures in this folder" }) { flex1() }
+            button("Cancel") { id("folder cancel"); onClick { model.stopBrowsing() } }
+            button("Use this folder", ButtonVariant.Primary, enabled = at.pictures > 0) { id("folder use"); onClick { model.takeWallpapersFrom(at.path) } }
         }
     }
 }

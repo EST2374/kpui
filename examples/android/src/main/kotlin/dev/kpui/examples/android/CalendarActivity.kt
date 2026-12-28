@@ -62,6 +62,7 @@ class CalendarActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        ChosenApps.refresh(this)
         model.resume()
         own.sync.start()
         CalendarSyncJob.plan(this, own.fetches)

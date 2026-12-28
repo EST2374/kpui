@@ -151,6 +151,7 @@ class LauncherSearchTest {
         model.closeDrawer()
         model.openSettings()
         settle()
+        host.scrollSettingsTo("search-engine")
         assertTrue(window.shows("Startpage"))
         window.click("search-engine")
         settle()

@@ -1,7 +1,12 @@
 package dev.kpui.examples.apps
 
+import dev.kpui.AccessibilityAction
 import dev.kpui.CalendarDate
+import dev.kpui.Rect
+import dev.kpui.VirtualClock
+import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calendar.CalendarEvent
+import dev.kpui.examples.apps.calendar.CalendarWidget
 import dev.kpui.examples.apps.calendar.CalendarWidgetLine
 import dev.kpui.examples.apps.calendar.CalendarWidgetPlan
 import dev.kpui.examples.apps.calendar.WallTime
@@ -71,6 +76,28 @@ class CalendarWidgetTest {
         assertEquals("9:00 – 10:40", narrow(at(today, 8), true))
         assertEquals("9:00 AM", narrow(at(today, 8), false))
         assertEquals("Until 10:40 AM", narrow(at(today, 9), false))
+    }
+
+    @Test
+    fun eachEventAndThePlusTakeATap() {
+        val events = listOf(event("Lunch", at(today, 12), at(today, 13)), event("", at(today, 15), at(today, 16)))
+        for (width in listOf(165, 350)) {
+            val plan = plan(events, at(today, 9), width.toFloat(), 220f)
+            val window = HeadlessWindow(width, 220, clock = VirtualClock()) { CalendarWidget(plan, dark = false) }
+            val tree = window.semantics()
+            val taps = tree.nodes.filter { AccessibilityAction.Default in it.actions }
+            assertEquals(
+                setOf("New event", "Lunch, " + plan.time(events[0]), "Untitled, " + plan.time(events[1])), taps.map { tree.spokenText(it.id) }.toSet(),
+            )
+            for (tap in taps) assertTrue(tap.visibleBounds.height >= 36f && tap.visibleBounds.width >= 48f, "$width: ${tap.label} ${tap.visibleBounds}")
+            // What takes the plus's tap goes on to the widget's corner, but not over an event.
+            val plus = taps.single { it.label == "New event" }.visibleBounds
+            assertEquals(if (plan.wide) Rect(4f, 160f, 60f, 60f) else Rect(105f, 1f, 60f, 49f), plus, "$width")
+            for (row in taps) if (row.label != "New event") {
+                assertTrue(row.visibleBounds.x >= plus.right || row.visibleBounds.y >= plus.bottom, "$width: ${row.label} under the plus")
+            }
+            window.dispose()
+        }
     }
 
     @Test

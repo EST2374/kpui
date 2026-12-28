@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
@@ -32,6 +33,7 @@ import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import dev.kpui.BackEdge
+import dev.kpui.CalmScreen
 import dev.kpui.Color
 import dev.kpui.DARK_OR_LIGHT
 import dev.kpui.Cursor
@@ -39,9 +41,11 @@ import dev.kpui.DeadKeys
 import dev.kpui.Haptic
 import dev.kpui.luminance
 import dev.kpui.Edges
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
+import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
@@ -51,9 +55,11 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.calmRefreshRate
 import dev.kpui.steadyFrameRate
 import dev.kpui.steadyPixels
 import java.lang.ref.WeakReference
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
 import dev.kpui.View as KpuiRootView
@@ -63,6 +69,16 @@ import dev.kpui.View as KpuiRootView
  * process share the safe area (the launcher and the apps it starts, say), and each has a view.
  */
 private var safeAreaOwner: WeakReference<KpuiView>? = null
+
+/** The activity a view with this [context] is in; `null` in a service's window. */
+private fun activityOf(context: Context): Activity? {
+    var at: Context? = context
+    while (at is ContextWrapper) {
+        if (at is Activity) return at
+        at = at.baseContext
+    }
+    return null
+}
 
 /**
  * Shows a kpui [dev.kpui.View] inside the Android view system. Use it like any other view, in a
@@ -113,7 +129,11 @@ class KpuiView @JvmOverloads constructor(
     private var appliedDarkStatus: Boolean? = null
     private var appliedDarkButtons: Boolean? = null
     private var appliedWindowColor: Color? = null
+    private var told = false
+    private var toldGround: Color? = null
+    private var toldGroundDark: Boolean? = null
     private var scrimOff = false
+    private val barPixels = if (Build.VERSION.SDK_INT >= 26) BarPixels(this) { window?.let { applySystemBars(it, drawn = false) } } else null
 
     // Whether an input method's last layout is from before its safe area changed.
     private var contentIsStale = false
@@ -181,9 +201,10 @@ class KpuiView @JvmOverloads constructor(
      * light or dark mode come from the input method's window as for an activity, and the
      * system's buttons there lie on the colour drawn at the view's foot. The safe area
      * is one for the whole process, so a keyboard runs in a process of its own
-     * (`android:process` on its service): an activity of the same process would otherwise
-     * share it, and its own memory would count towards the keyboard's, which the system ends
-     * first when memory runs short.
+     * (`android:process` on its service, or an app that is only the keyboard): an activity of
+     * the same process would otherwise share it, and its own memory would count towards the
+     * keyboard's, which the system ends first when memory runs short. Where the keyboard's
+     * settings are in that process all the same, see [takeSafeArea].
      */
     var isInputMethod: Boolean = false
         set(value) {
@@ -214,6 +235,29 @@ class KpuiView @JvmOverloads constructor(
         outInsets.touchableRegion.set(left, top, right, bottom)
     }
 
+    /** The view [setKpuiContent] had made for its activity: it ends with the activity. */
+    internal var ownContent: KpuiRootView? = null
+
+    /**
+     * Gives an input method the safe area of its own window again, after an activity of its
+     * process (the keyboard's settings) left that of its own there: the room of the navigation
+     * bar would stand empty under the keys. Call it from `InputMethodService.onStartInputView`;
+     * Android does not always tell a view that its window shows again, nor of the insets where
+     * it keeps the keyboard clear of the bar by itself.
+     */
+    fun takeSafeArea() {
+        if (!isInputMethod) return
+        // It is as high as its content, which keeps clear of the bar at the foot.
+        if (ownEdges != SystemAppearance.safeArea) {
+            contentIsStale = true
+            requestLayout()
+        }
+        claimSafeArea(ownEdges, 0f)
+    }
+
+    // The edges an input method's own window has: none until the system tells of some.
+    private var ownEdges = Edges.Zero
+
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
@@ -237,6 +281,8 @@ class KpuiView @JvmOverloads constructor(
             created.restoreState(saved)
         }
         accessibility.attach(created)
+        // An activity can end before it ever shows its view, and nothing would tell the window.
+        if (!isAttachedToWindow) created.detach()
         invalidate()
     }
 
@@ -330,6 +376,7 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        window?.attach()
         // A view hears of no configuration while it is in no window.
         updateDensity()
         updateMotion()
@@ -340,10 +387,29 @@ class KpuiView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         accessibility.onDetachedFromWindow()
+        fingerIsDown = false
+        wakeScreen()
+        barPixels?.stop()
         if (renderer.dropPictures()) invalidate()
         window?.touchCancel()
         updateBackCallback()
         if (safeAreaOwner?.get() === this) safeAreaOwner = null
+        // Models, settings and the list of open windows would otherwise keep every activity that
+        // was ever closed, with all its pictures. A view can come back into a window, but not
+        // that of an activity that is gone.
+        val activity = activityOf(context)
+        if (activity?.isDestroyed != true) {
+            window?.detach()
+            return
+        }
+        window?.dispose()
+        // What the content still does, such as a loop that counts the minutes, would keep it too.
+        // When the activity is only made anew, the next one may be about to show the same view.
+        val content = ownContent ?: return
+        if (!activity.isChangingConfigurations && !content.shown) {
+            ownContent = null
+            content.release()
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -364,21 +430,20 @@ class KpuiView @JvmOverloads constructor(
             Build.VERSION.SDK_INT >= 29 -> @Suppress("DEPRECATION") (insets.tappableElementInsets.bottom > 0)
             else -> true
         }
-        // An input method's window never has focus; it is the only view of its process.
+        // An input method's window never has focus.
         if (isInputMethod) {
-            // It is as high as its content, which keeps clear of the bar at the foot.
-            if (area != SystemAppearance.safeArea) {
-                contentIsStale = true
-                requestLayout()
-            }
-            claimSafeArea(area, 0f)
+            ownEdges = area
+            takeSafeArea()
+        } else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) {
+            claimSafeArea(area, keyboardOf(insets))
         }
-        else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
         return insets
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
+        // The notification shade or a dialog over it moves too, and the window's wish still counts.
+        if (!hasWindowFocus) wakeScreen()
         // Back in front, after another activity of this process (or this one's own keyboard,
         // closed while it was hidden) left its own edges in the shared safe area.
         // Asked for from the top: rootWindowInsets still has what the window's own frame took for
@@ -437,15 +502,18 @@ class KpuiView @JvmOverloads constructor(
         val current = window ?: return
         // The safe area is the activity's; an overlay is a window elsewhere on the screen.
         current.hasSystemBars = !isOverlay
+        current.calmRefreshNanos = calmRefreshNanos()
         val scene = current.draw(width / density, height / density, density)
         askForFrameRate(steadyFrameRate(current.paceNanos))
+        // Not in the frame being drawn: the window's attributes lead to a layout.
+        if (calmScreen.frame(current.paceNanos, current.frameTimeNanos, fingerIsDown || !ownsScreen())) post(afterFrame)
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
         renderer.scale = density
         renderer.renderWindow(canvas, scene, width, height, current.frameTimeNanos)
         applySystemBars(current)
         // A keyboard whose content changed height (another layout, a taller row) is measured
         // again; its first frame at the new height is the next one.
-        if (isInputMethod && kotlin.math.abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
+        if (isInputMethod && abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
         // The frame may have replaced the field's text, or moved its caret.
         inputConnection?.sync(external = true)
     }
@@ -467,11 +535,68 @@ class KpuiView @JvmOverloads constructor(
         requestedFrameRate = if (rate == 0) REQUESTED_FRAME_RATE_CATEGORY_DEFAULT else rate.toFloat()
     }
 
+    private val calmScreen = CalmScreen()
+    private var fingerIsDown = false
+
+    // What this view asked the screen for, 0 for nothing.
+    private var calmRate = 0f
+    private val afterFrame = Runnable { tellScreen() }
+
+    /**
+     * Whether what moves on the screen is this view's alone: it fills the window in front, and
+     * no Android view in it (a film, another app's widget) could move without its knowing.
+     */
+    private fun ownsScreen(): Boolean = Build.VERSION.SDK_INT >= 31 && !isOverlay && !isInputMethod &&
+        childCount == 0 && hasWindowFocus() && width >= rootView.width && height >= rootView.height
+
+    /**
+     * Has the window ask for a slower screen while it is calm, and for nothing again after it.
+     * Phones that pass over a view's wish ([askForFrameRate]; One UI does) listen to a window's.
+     * The system takes that one literally, touch or not, so it is taken back as soon as a finger
+     * comes down or anything else moves.
+     */
+    private fun tellScreen() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val mode = display?.mode
+        val activity = activity() ?: return
+        // Only rates the screen changes to without going dark for a moment, and none beside
+        // another app, which may move.
+        val rate = if (calmScreen.paceNanos == 0L || mode == null || activity.isInMultiWindowMode) 0f
+        else calmRefreshRate(calmScreen.paceNanos, mode.alternativeRefreshRates + mode.refreshRate)
+        if (rate == calmRate) return
+        val window = activity.window ?: return
+        val attributes = window.attributes
+        // An app that asks for a rate itself knows better. And a dialog has a window of its own.
+        if (attributes.preferredRefreshRate != calmRate || rate != 0f && window.decorView !== rootView) return
+        calmRate = rate
+        attributes.preferredRefreshRate = rate
+        window.attributes = attributes
+    }
+
+    /** How long the screen shows a picture while it does as [tellScreen] asked, 0 otherwise: a wish is not always heard. */
+    private fun calmRefreshNanos(): Long {
+        if (calmRate == 0f) return 0L
+        val rate = display?.refreshRate ?: return 0L
+        return if (abs(rate - calmRate) < 1f) (1_000_000_000L / rate).toLong() else 0L
+    }
+
+    private fun activity(): Activity? {
+        var at: Context? = context
+        while (at is ContextWrapper && at !is Activity) at = at.baseContext
+        return at as? Activity
+    }
+
+    /** The fast screen back at once. */
+    private fun wakeScreen() {
+        if (calmScreen.stop()) tellScreen()
+    }
+
     /**
      * Lets the UI show through the system bars, and gives their signs the shade that is legible
-     * on what it draws there.
+     * on what it draws there: after each frame that was [drawn], and when the pixels behind a bar
+     * were looked at.
      */
-    private fun applySystemBars(window: Window) {
+    private fun applySystemBars(window: Window, drawn: Boolean = true) {
         if (isInputMethod) return applyButtonsUnderKeys(window)
         val activity = context as? Activity ?: return
         // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
@@ -494,12 +619,26 @@ class KpuiView @JvmOverloads constructor(
             // What shows until a frame reaches the window's edges, as while it is resized.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
         }
-        val status = window.isDarkBehindStatusBar()
-        val buttons = window.isDarkBehindNavigationBar()
+        val behind = window.lookBehindStatusBar()
+        val status = window.isDarkBehindStatusBar(behind)
+        tellStatusBarGround(activity, window.statusBarGround(behind), status)
+        val atButtons = window.lookBehindButtons()
+        val buttons = window.isDarkBehindNavigationBar(atButtons)
+        if (drawn) barPixels?.frame(activity, window, window.unknownBehindStatusBar(behind), window.unknownBehindButtons(atButtons))
         if (status == appliedDarkStatus && buttons == appliedDarkButtons) return
         appliedDarkStatus = status
         appliedDarkButtons = buttons
         shadeSigns(activity.window, status, buttons)
+    }
+
+    private fun tellStatusBarGround(activity: Activity, color: Color?, dark: Boolean?) {
+        @OptIn(ExperimentalKpuiApi::class)
+        val listener = onStatusBarGround ?: return
+        if (told && color == toldGround && dark == toldGroundDark) return
+        told = true
+        toldGround = color
+        toldGroundDark = dark
+        listener(activity, color, dark)
     }
 
     /**
@@ -735,6 +874,8 @@ class KpuiView @JvmOverloads constructor(
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val current = window ?: return super.dispatchTouchEvent(event)
         val action = event.actionMasked
+        fingerIsDown = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL
+        if (fingerIsDown) wakeScreen()
         if (action == MotionEvent.ACTION_DOWN) {
             cancelTouchTarget()
             touchKeptByTarget = false
@@ -950,6 +1091,21 @@ class KpuiView @JvmOverloads constructor(
             manager.setPrimaryClip(ClipData.newPlainText("text", value ?: ""))
         }
 
+    // From the clip's description alone: reading the clip itself has Android tell the user that
+    // the app pasted something.
+    override val clipboardHasPicture: Boolean
+        get() {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            return manager.primaryClipDescription?.hasMimeType("image/*") == true
+        }
+
+    override fun clipboardPicture(): PickedFile? {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = manager.primaryClip ?: return null
+        val uri = (0 until clip.itemCount).firstNotNullOfOrNull { clip.getItemAt(it).uri } ?: return null
+        return pickedFile(context.contentResolver, uri)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Touch
     // -----------------------------------------------------------------------------------------
@@ -1115,6 +1271,20 @@ class KpuiView @JvmOverloads constructor(
         connection.active = true
         inputConnection = connection
     }
+
+    companion object {
+        /**
+         * Hears what each activity of this process shows behind the status bar, whenever that
+         * changes, on the main thread: for a status bar of one's own that lies over the system's
+         * and is to look like the app below it, as the system's does. The colour is one for the
+         * whole strip, not opaque where the UI shows a picture there and reported none
+         * ([dev.kpui.reportContentBehindBars]), and `null` for a view that does not reach behind
+         * the bar. The last value says whether the signs there should be light, `null` where
+         * nobody knows.
+         */
+        @ExperimentalKpuiApi
+        var onStatusBarGround: ((activity: Activity, color: Color?, dark: Boolean?) -> Unit)? = null
+    }
 }
 
 /**
@@ -1143,11 +1313,18 @@ private const val CONTENT_VIEW_ID = 0x0b9c0001
 /**
  * Makes a kpui view the content of this activity and returns the hosting [KpuiView]. The view
  * gets an id, so that it saves its state with the activity ([KpuiView.keepState]).
+ *
+ * The view [root] makes is [released][dev.kpui.Entity.release] once the activity is destroyed and
+ * nothing else shows it: its coroutines and subscriptions end. It stays as it is when the
+ * activity is destroyed only to be made anew, for a rotation or another language. Models of
+ * your own live on until you release them.
  */
 fun Activity.setKpuiContent(root: () -> KpuiRootView): KpuiView {
     val view = KpuiView(this)
     view.id = CONTENT_VIEW_ID
-    view.setContent(root())
+    val content = root()
+    view.setContent(content)
+    view.ownContent = content
     setContentView(view)
     drawBehindSystemBars()
     return view

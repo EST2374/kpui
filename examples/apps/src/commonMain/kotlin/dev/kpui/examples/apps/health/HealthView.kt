@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.settings.formatUse
+import dev.kpui.examples.apps.steps.RING_NAME
 import dev.kpui.examples.apps.steps.StepsIcons
 import dev.kpui.examples.apps.steps.StepsScreen
 import dev.kpui.examples.apps.steps.StepsView
@@ -109,7 +110,7 @@ class HealthView(
                             else "of ${steps.number(steps.goal)}, ${steps.distance(today)}",
                         )
                     }
-                    progressCircle(today / steps.goal.toFloat(), 56.px, 6.px)
+                    progressCircle(today / steps.goal.toFloat(), 56.px, 6.px) { label(RING_NAME) }
                 }
             }
         }
@@ -144,7 +145,13 @@ class HealthView(
         if (night == null) {
             // The evening before has to be known for a night to be seen.
             val known = (model.screen.firstDay ?: model.today) < model.today
-            small(if (known) "No three hours in a row without the phone last night." else "The first night shows tomorrow.")
+            small(
+                when {
+                    !known -> "The first night shows tomorrow."
+                    hourOf(model.time.now(), model.time) < MORNING -> "This night shows here in the morning."
+                    else -> "No three hours in a row without the phone last night."
+                },
+            )
             return@topic
         }
         big(formatUse(night.millis))

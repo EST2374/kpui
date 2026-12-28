@@ -32,8 +32,6 @@ fun main(args: Array<String>) {
     val look = shellThemes()
     val system = LinuxShell()
     val model = ShellModel(system)
-    // A wallpaper as large as the screen has to fit beside the icons.
-    Kpui.images.maxBytes = 160L * 1024 * 1024
     // Its screens may all go for a while, as when the monitors are switched off.
     application(quitWithLastWindow = false) {
         system.restore(model, look)
@@ -48,7 +46,7 @@ fun main(args: Array<String>) {
 }
 
 private val PANELS: Map<String, (ShellModel) -> Unit> =
-    Panel.entries.filter { it != Panel.Control && it != Panel.Tray }.associate { panel -> panel.name.lowercase() to { model: ShellModel -> model.toggle(panel) } } +
+    (Panel.entries - setOf(Panel.Control, Panel.Tray, Panel.Widget)).associate { panel -> panel.name.lowercase() to { model: ShellModel -> model.toggle(panel) } } +
         Page.entries.associate { page -> page.name.lowercase() to { model: ShellModel -> model.toggle(page, if (page == Page.Calendar) "clock" else "status") } }
 
 private fun panelNamed(name: String) = PANELS[name.lowercase()]
@@ -69,6 +67,7 @@ private val COMMANDS: Map<String, (ShellModel) -> Unit> = mapOf(
     "windows" to { it.nextWindow(1) },
     "windows-back" to { it.nextWindow(-1) },
     "dock" to { it.toggleDock() },
+    "arrange-widgets" to { it.arrangeWidgets(!it.arranging) },
     "wallpaper-next" to { it.nextWallpaper() },
     "keyboard-layout" to { it.system.nextLayout() },
     "play-pause" to { it.media(MediaCommand.PlayPause) },
@@ -112,6 +111,7 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     private var toasts: SdlWindow? = null
     private var osd: SdlWindow? = null
     private var shown = emptyList<Notice>()
+    private var corner = model.toastCorner
 
     init {
         followScreens()
@@ -130,6 +130,8 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
             docks.remove(gone)?.close()
             if (model.panelScreen == gone) model.close()
         }
+        // Until the compositor says which one is in use, and where it never does: a panel opened with a key needs one to be on.
+        if (screens.none { it.name == model.focusedScreen }) model.focusedScreen = screens.first().name
         for (screen in screens) {
             // One that is only being set up has no size yet.
             if (screen.height <= 0) continue
@@ -181,18 +183,27 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     private val inUse: String? get() = model.focusedScreen.takeIf { it.isNotEmpty() && it in bars }
 
     private fun followToasts() {
-        if (model.shownToasts == shown) return
+        if (model.shownToasts == shown && model.toastCorner == corner) return
         shown = model.shownToasts
         // Not here: the press that closed the last one is still being handled by its window.
         launch { fitToasts() }
     }
 
     private suspend fun fitToasts() {
-        if (shown.isEmpty()) {
+        if (shown.isEmpty() && model.toasts.isNotEmpty()) {
+            // A panel is in their place now. The compositor may fade a surface out as it was last drawn, and that
+            // would be over the panel: so they are drawn away before it goes.
+            kotlinx.coroutines.delay(50)
+            if (shown.isNotEmpty()) return
+        }
+        if (shown.isEmpty() || model.toastCorner != corner) {
             toasts?.close()
             toasts = null
-            return
+            corner = model.toastCorner
+            // A window that is gone does not tell that the pointer left it.
+            model.holdToasts(false)
         }
+        if (shown.isEmpty()) return
         // A first guess, since the compositor would scale what it shows on the way from a small
         // window to the right size: most have one line of text and no buttons.
         val window = toasts ?: openToasts(8 + shown.sumOf { notice -> if (notice.actions.any { it.first != "default" }) 121 else 87 }) ?: return
@@ -204,7 +215,8 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     }
 
     private fun openToasts(height: Int): SdlWindow? {
-        val options = LayerOptions("kpui-notifications", LayerLevel.Overlay, setOf(LayerEdge.Top, LayerEdge.Right), TOAST_WIDTH, height, screen = inUse)
+        val edges = setOf(if (corner.bottom) LayerEdge.Bottom else LayerEdge.Top, if (corner.side == BarSide.Start) LayerEdge.Left else LayerEdge.Right)
+        val options = LayerOptions("kpui-notifications", LayerLevel.Overlay, edges, TOAST_WIDTH, height, screen = inUse)
         return layer(options) { ToastView(model, look) }?.also { window ->
             toasts = window
             window.onClosed = { if (toasts === window) toasts = null }

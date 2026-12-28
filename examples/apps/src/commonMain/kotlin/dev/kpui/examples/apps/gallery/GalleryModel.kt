@@ -8,10 +8,13 @@ import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
 import dev.kpui.SavedState
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.OpenPlace
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.counted
+import dev.kpui.examples.apps.reasonOf
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -197,7 +200,7 @@ class GalleryModel(
     fun shareSelected() {
         val items = selection
         if (items.isEmpty()) return
-        launch { source.share(items) }
+        change { source.share(items) }
     }
 
     /** Makes the selection favourites, or no longer when all of it were; selecting ends once it is done. */
@@ -205,7 +208,7 @@ class GalleryModel(
         val items = selection
         if (items.isEmpty()) return
         val on = !items.all { it.favorite }
-        launch {
+        change {
             if (source.favorite(items, on)) {
                 selected = emptySet()
                 read()
@@ -217,7 +220,7 @@ class GalleryModel(
     fun trashSelected() {
         val items = selection
         if (items.isEmpty()) return
-        launch {
+        change {
             if (source.trash(items)) {
                 selected = emptySet()
                 read()
@@ -257,7 +260,9 @@ class GalleryModel(
         private set
 
     // A video shown gets a player of its own; the same video again (now a favourite, say) keeps it.
+    // In the editor it has none: the library says "changed" as soon as a copy begins to be written.
     private fun followVideo(item: MediaItem?) {
+        if (editor?.film != null) return
         val current = video
         val same = current != null && item != null && current.item.id == item.id && (item.id >= 0 || current.item.uri == item.uri)
         if (same && item!!.video) return
@@ -275,6 +280,7 @@ class GalleryModel(
      * (back on Android 12+ only stops a task's first activity). [startVideo] brings it back.
      */
     fun stopVideo() {
+        editor?.film?.video?.pause()
         val v = video ?: return
         heldAt = if (v.ended) 0 else v.position
         v.release()
@@ -284,7 +290,7 @@ class GalleryModel(
     /** The app is in front again: the video in front, paused where it was. */
     fun startVideo() {
         val item = viewing ?: return
-        if (!item.video || video != null) return
+        if (!item.video || video != null || editor != null) return
         video = VideoModel(item, source, startAt = maxOf(0, heldAt), autoplay = false)
         heldAt = -1
     }
@@ -487,6 +493,22 @@ class GalleryModel(
             delay(NOTICE_MILLIS)
             notice = null
         }
+    }
+
+    // What the source does with the media, which says why where it cannot.
+    private fun change(work: suspend () -> Unit) = launch {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            tell(reasonOf(e))
+        }
+    }
+
+    /** Goes to other media than these. */
+    fun open(place: OpenPlace) {
+        change { place.open() }
     }
 
     /** Takes back what [notice] tells of. */
@@ -750,6 +772,23 @@ class GalleryModel(
         else -> dates.shortDate(day)
     }
 
+    /**
+     * What a screen reader says of [item]'s cell, which shows only the picture: what it is, the
+     * day it was taken, and what the cell's small signs tell: "Video, 2:07, 24 Dec, favourite".
+     * In the trash it says when the item goes for good.
+     */
+    fun spoken(item: MediaItem): String = buildString {
+        append(if (item.video) "Video" else "Photo")
+        if (item.video && item.durationMillis > 0) append(", ").append(durationOf(item.durationMillis))
+        append(", ").append(dayLabel(dates.day(item.taken)))
+        if (item.expires > 0) {
+            val left = daysLeft(item)
+            append(if (left == "Today") ", deleted today" else ", deleted in $left")
+        } else if (item.favorite) {
+            append(", favourite")
+        }
+    }
+
     /** A video's length as its cell shows it: "0:07", "12:40", "1:02:03". */
     fun durationOf(millis: Long): String {
         val seconds = (millis + 500) / 1000
@@ -819,8 +858,9 @@ class GalleryModel(
         shown.getOrNull(i + by)?.let { viewing = it }
     }
 
-    /** Whether the photo shown can be edited: a picture, on a source that can save copies. */
-    val canEdit: Boolean get() = source.canEdit && viewing?.let { !it.video && !it.outside } == true && !trashOpen
+    /** Whether the photo or video shown can be edited: on a source that can save copies of it. */
+    val canEdit: Boolean
+        get() = viewing?.let { (if (it.video) source.canEditVideos else source.canEdit) && !it.outside } == true && !trashOpen
 
     // ---------------------------------------------------------------------------------------
     // G5: share, favourites, trash.
@@ -831,14 +871,14 @@ class GalleryModel(
     /** Offers the photo shown to other apps. */
     fun share() {
         val item = viewing ?: return
-        launch { source.share(listOf(item)) }
+        change { source.share(listOf(item)) }
     }
 
     /** Makes the photo shown a favourite, or no longer one. */
     fun toggleFavorite() {
         val item = viewing ?: return
         if (trashOpen) return
-        launch { if (source.favorite(listOf(item), !item.favorite)) read() }
+        change { if (source.favorite(listOf(item), !item.favorite)) read() }
     }
 
     /**
@@ -848,7 +888,7 @@ class GalleryModel(
     fun trashShown() {
         val item = viewing ?: return
         if (trashOpen) return
-        launch { if (source.trash(listOf(item))) read() }
+        change { if (source.trash(listOf(item))) read() }
     }
 
     /**
@@ -940,7 +980,7 @@ class GalleryModel(
     fun restoreShown() {
         val item = viewing ?: return
         if (!trashOpen) return
-        launch {
+        change {
             if (source.restore(listOf(item))) {
                 afterTrashChange(item)
                 read()
@@ -952,14 +992,14 @@ class GalleryModel(
     fun deleteShown() {
         val item = viewing ?: return
         if (!trashOpen) return
-        launch { if (source.delete(listOf(item))) afterTrashChange(item) }
+        change { if (source.delete(listOf(item))) afterTrashChange(item) }
     }
 
     /** Empties the trash, everything in it deleted for good once the user confirms. */
     fun emptyTrash() {
         val all = trashed
         if (all.isEmpty()) return
-        launch { if (source.delete(all)) readTrash() }
+        change { if (source.delete(all)) readTrash() }
     }
 
     /** Offers the photo shown as the wallpaper. */
@@ -971,7 +1011,7 @@ class GalleryModel(
     /** Offers the photo shown to other apps that open such files. */
     fun openWith() {
         val item = viewing ?: return
-        launch { source.openWith(item) }
+        change { source.openWith(item) }
     }
 
     /** How many days [item] has left in the trash: "29 days", "1 day", "Today". */
@@ -1001,7 +1041,7 @@ class GalleryModel(
     }
 
     private fun readTrash() {
-        launch { trashed = source.trashed() }
+        change { trashed = source.trashed() }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -1226,6 +1266,8 @@ class GalleryModel(
     fun edit() {
         val item = viewing ?: return
         if (!canEdit || editor != null) return
+        // A phone has few decoders: the editor's player takes the viewer's place.
+        if (item.video) stopVideo()
         editor = PhotoEditor(item, source, work, onSaved = ::saved)
     }
 
@@ -1233,10 +1275,12 @@ class GalleryModel(
     fun closeEditor() {
         editor?.release()
         editor = null
+        startVideo()
     }
 
-    // A copy was saved: leave the editor and show the copy once the media have it.
+    // A copy was saved, or the photo itself: leave the editor and show it once the media have it.
     private fun saved(id: Long) {
+        if (id == editor?.item?.id && editor?.edit?.isNone == false) tell("Saved. \"Edit\" can bring the original back.")
         closeEditor()
         val found = media.firstOrNull { it.id == id }
         if (found != null) viewing = found else showWhenRead = id

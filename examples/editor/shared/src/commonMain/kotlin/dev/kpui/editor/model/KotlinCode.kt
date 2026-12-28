@@ -155,9 +155,12 @@ object KotlinCode {
         return out
     }
 
-    private val CLASS = Regex("""(?m)^[ \t]*((?:(?:public|internal|private|protected|data|sealed|abstract|open|inner|value|annotation|enum|expect|actual|interface)\s+)*)((?:class|object))\s+([A-Za-z_]\w*)""")
-    private val CONSTRUCTOR_HEAD = Regex("""\s*(?:(?:public|internal|private|protected|@\w+)\s+)*constructor\s*""")
-    private val PARAMETER = Regex("""^\s*(?:@\w+(?:\([^)]*\))?\s+)*((?:(?:private|public|internal|protected|override|open|final)\s+)*)(val|var)?\s*([A-Za-z_]\w*)\s*:\s*([^=]+?)\s*(=.*)?$""", RegexOption.DOT_MATCHES_ALL)
-    private val PROPERTY = Regex("""^\s*((?:(?:private|public|internal|protected|override|open|final|lateinit|const|abstract)\s+)*)(val|var)\s+([A-Za-z_]\w*)\s*(?::\s*([^=]+?))?\s*(=(?!=).*|by\s.*)?$""")
-    private val CONSTRUCTOR_LINE = Regex("""^\s*(?:(?:public|internal|private|protected)\s+)*(constructor\s*\(|init\s*\{|init\s*$)""")
+    // The words before a declaration are counted: a pattern goes one call deeper with every
+    // repeat of a group, and a file of five thousand times "public " ended the editor with the
+    // end of the stack. Nobody writes sixteen of them.
+    private val CLASS = Regex("""(?m)^[ \t]*((?:(?:public|internal|private|protected|data|sealed|abstract|open|inner|value|annotation|enum|expect|actual|interface)\s+){0,16})((?:class|object))\s+([A-Za-z_]\w*)""")
+    private val CONSTRUCTOR_HEAD = Regex("""\s*(?:(?:public|internal|private|protected|@\w+)\s+){0,16}constructor\s*""")
+    private val PARAMETER = Regex("""^\s*(?:@\w+(?:\([^)]*\))?\s+){0,16}((?:(?:private|public|internal|protected|override|open|final)\s+){0,16})(val|var)?\s*([A-Za-z_]\w*)\s*:\s*([^=]+?)\s*(=.*)?$""", RegexOption.DOT_MATCHES_ALL)
+    private val PROPERTY = Regex("""^\s*((?:(?:private|public|internal|protected|override|open|final|lateinit|const|abstract)\s+){0,16})(val|var)\s+([A-Za-z_]\w*)\s*(?::\s*([^=]+?))?\s*(=(?!=).*|by\s.*)?$""")
+    private val CONSTRUCTOR_LINE = Regex("""^\s*(?:(?:public|internal|private|protected)\s+){0,16}(constructor\s*\(|init\s*\{|init\s*$)""")
 }

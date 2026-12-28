@@ -155,9 +155,9 @@ private fun buildTimePicker(
         id("dial"); relative(); size(dialSize); selfCenter(); flexNone()
         roundedFull(); bg(palette.surface)
         enabled(enabled)
-        val choose = { event: MouseEvent, done: Boolean ->
-            val x = event.localPosition.x - middle
-            val y = event.localPosition.y - middle
+        val choose = { at: Point, done: Boolean ->
+            val x = at.x - middle
+            val y = at.y - middle
             val angle = (atan2(x, -y) + 2 * PI) % (2 * PI)
             if (minutes) {
                 val picked = (angle / (2 * PI) * 60).roundToInt() % 60
@@ -170,9 +170,12 @@ private fun buildTimePicker(
                 if (done) onPartChange(TimePart.Minutes)
             }
         }
-        onMouseDown { choose(it, false) }
-        onMouseMove { if (it.isDragging) choose(it, false) else it.propagate() }
-        onMouseUp { choose(it, true) }
+        onMouseDown { choose(it.localPosition, false) }
+        onMouseMove { if (it.isDragging) choose(it.localPosition, false) else it.propagate() }
+        // The hand goes every way, so the dial keeps a finger that a page around it would take to
+        // scroll. The end of the drag is the `onMouseUp` below.
+        onDrag { if (it.phase == GesturePhase.Move) choose(it.localPosition, false) }
+        onMouseUp { choose(it.localPosition, true) }
         // The hand, from the middle to what is chosen.
         val handAngle = if (minutes) minute / 60.0 * 2 * PI else (hour % 12) / 12.0 * 2 * PI
         val handRadius = if (minutes || hour in 1..12) outer else inner

@@ -14,6 +14,7 @@ import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Feedback
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
+import dev.kpui.examples.statusbar.StatusBarTeller
 
 /**
  * What every app shares is set once here, before any activity starts, in each of the two
@@ -33,6 +34,8 @@ class ExamplesApplication : Application() {
         AppLook.keepIn(Kpui.settings(AppLook.STORE))
         LookProvider.announceChanges(this)
         LookFollower.start(this)
+        // Over an app kpui's own status bar takes the app's colour.
+        StatusBarTeller.start(this)
         Feedback.platform = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.MODEL})"
         val named = runCatching { packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData }.getOrNull()
         // The development APK's versionName is kpui's version (examples/android/build.gradle.kts).

@@ -3,6 +3,7 @@ package dev.kpui.gpu
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Corners
 import dev.kpui.DrawOp
 import dev.kpui.Edges
@@ -289,8 +290,8 @@ class PipelinesTest {
 
     @Test
     fun blendedLayers() {
-        check("blended-layers", 320, 200) {
-            quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
+        check("blended-layers", 320, 250) {
+            quad(Rect(0f, 0f, 320f, 250f), Corners.Zero, rgb(0xF0F1F3))
             // Every mode over stripes and over nothing, a third of them faded, with soft corners.
             val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
             pushLayer(1f)
@@ -326,6 +327,17 @@ class PipelinesTest {
             quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
             popLayer()
             popLayer()
+            // The other ways to cut: what is covered goes, and both by how bright it is.
+            for ((i, cut) in listOf(BlendMode.Cut, BlendMode.MaskByBrightness, BlendMode.CutByBrightness).withIndex()) {
+                val x = 10f + 100f * i
+                pushLayer(1f)
+                quad(Rect(x, 205f, 90f, 40f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+                pushLayer(1f, cut)
+                quad(Rect(x + 5f, 210f, 50f, 30f), Corners.all(12f), rgb(0x4C9BE8))
+                quad(Rect(x + 40f, 215f, 45f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+                popLayer()
+                popLayer()
+            }
         }
     }
 
@@ -587,6 +599,21 @@ class PipelinesTest {
             popLayer()
         }
         assertEquals(0, tinted.skipped)
+        val filtered = check("filtered-images", 320, 200) {
+            // Its colours changed, over a ground that shows through where it is clear.
+            quad(Rect(0f, 0f, 160f, 200f), Corners.Zero, rgb(0xFFE08A))
+            picture(photo, Rect(10f, 10f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero, ColorMatrix.Grayscale)
+            picture(photo, Rect(90.5f, 10.25f, 150f, 110f), Rect(0f, 0f, 64f, 48f), Corners.all(16f), ColorMatrix.Sepia)
+            picture(photo, Rect(250f, 10f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero, ColorMatrix.hue(140f))
+            picture(photo, Rect(250f, 70f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.Zero, ColorMatrix.contrast(0.6f).then(ColorMatrix.warmth(1f)))
+            // The clear parts come out solid, and the solid ones clear.
+            val turned = ColorMatrix.Identity.toFloatArray().also { it[18] = -1f; it[19] = 1f; it[4] = 0.5f }
+            picture(photo, Rect(90f, 130f, 64f, 48f), Rect(0f, 0f, 64f, 48f), Corners.all(12f), ColorMatrix(turned))
+            pushLayer(0.5f)
+            picture(photo, Rect(10f, 130f, 64f, 48f), Rect(32f, 0f, 32f, 48f), Corners.all(6f), ColorMatrix.Invert)
+            popLayer()
+        }
+        assertEquals(0, filtered.skipped)
         // All of them one image: one draw call, but for the layer, whose opacity they take.
         val kinds = (0 until frame.commandCount).map { frame.kind(it) }
         assertEquals(listOf(GpuFrame.DRAW_IMAGES), kinds.distinct())
@@ -678,7 +705,7 @@ class PipelinesTest {
     }
 
     /**
-     * Balls and a box with a finish (K17), lit at each pixel by the sun and a lamp, in front of
+     * Balls and a box with a finish (K17), lit at each pixel by the sun, a lamp and a spot, in front of
      * one without: metal, lacquer, chalk and one that glows, in fog.
      */
     @Test
@@ -708,7 +735,11 @@ class PipelinesTest {
         override fun render(): dev.kpui.Element = dev.kpui.canvas({ size(320.px, 200.px) }) {
             quad(Rect(0f, 0f, width, height), rgb(0xE4E9EC))
             val lighting = dev.kpui.Lighting(
-                points = listOf(dev.kpui.PointLight(dev.kpui.Point3D(1f, 1.5f, 2f), rgb(0xFFC070), 4f)), fog = dev.kpui.Fog(rgb(0xE8F1FA), 5f, 16f),
+                points = listOf(
+                    dev.kpui.PointLight(dev.kpui.Point3D(1f, 1.5f, 2f), rgb(0xFFC070), 4f),
+                    dev.kpui.SpotLight(dev.kpui.Point3D(-3f, 2f, 3f), dev.kpui.Point3D(-0.5f, 0.6f, 0f), rgb(0x60A0FF), 9f, angle = 18f),
+                ),
+                fog = dev.kpui.Fog(rgb(0xE8F1FA), 5f, 16f),
             )
             scene3d(dev.kpui.Camera(dev.kpui.Point3D(1f, 1.5f, 7f), target = dev.kpui.Point3D.Origin, fieldOfView = 36f), lighting) {
                 ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))

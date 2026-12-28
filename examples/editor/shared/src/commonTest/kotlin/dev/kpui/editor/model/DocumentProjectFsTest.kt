@@ -2,6 +2,7 @@ package dev.kpui.editor.model
 
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -52,6 +53,8 @@ internal class StorageTree(vararg files: Pair<String, String>) : DocumentTree {
 
     override suspend fun read(id: String): String = documents[there(id)] ?: error("A folder")
 
+    override suspend fun readBytes(id: String, atMost: Int): ByteArray = read(id).encodeToByteArray().also { if (it.size > atMost) error(largerThan(atMost)) }
+
     override suspend fun write(id: String, text: String) {
         documents[there(id)] = text
     }
@@ -66,6 +69,14 @@ internal class StorageTree(vararg files: Pair<String, String>) : DocumentTree {
         val to = free(there(id).substringBeforeLast('/'), name)
         move(id, to)
         return entry(to)
+    }
+
+    override suspend fun move(id: String, parent: String, to: String): DocumentEntry {
+        check(there(id).substringBeforeLast('/') == parent) { "$id is not in $parent" }
+        val now = "${there(to)}/${id.substringAfterLast('/')}"
+        check(documents.keys.none { it.equals(now, ignoreCase = true) }) { "Already exists $now" }
+        move(id, now)
+        return entry(now)
     }
 
     override suspend fun delete(id: String) {
@@ -137,8 +148,33 @@ class DocumentProjectFsTest {
         assertEquals("fun main() {}", fs.read("/kpui/source/ui/Main.kt"))
         assertFailsWith<IllegalStateException> { fs.read("/kpui/src/ui/Main.kt") }
         assertFailsWith<IllegalStateException> { fs.rename("/kpui/source/Util.kt", "/kpui/source/ui") }
-        assertFailsWith<IllegalStateException> { fs.rename("/kpui/source/Util.kt", "/kpui/Util.kt") }
         assertFailsWith<IllegalStateException> { fs.rename("/kpui", "/other") }
+    }
+
+    @Test
+    fun aFileOrFolderMovesToAnotherFolder() = runTest {
+        fs.read("/kpui/src/ui/Main.kt")
+        fs.rename("/kpui/src/Util.kt", "/kpui/src/ui/Util.kt")
+        assertEquals("val x = 1", fs.read("/kpui/src/ui/Util.kt"))
+        assertEquals(listOf("ui"), names("/kpui/src"))
+        fs.rename("/kpui/src/ui", "/kpui/ui")
+        assertEquals("fun main() {}", fs.read("/kpui/ui/Main.kt"))
+        assertFailsWith<IllegalStateException> { fs.read("/kpui/src/ui/Main.kt") }
+        // What stands in the way stays as it is, in other letters too; and nothing goes into itself.
+        fs.createFile("/kpui/ui/readme.md")
+        val before = tree.documents.toMap()
+        assertFailsWith<IllegalStateException> { fs.rename("/kpui/README.md", "/kpui/ui/README.md") }
+        assertFailsWith<IllegalStateException> { fs.rename("/kpui/README.md", "/kpui/ui/Other.md") }
+        assertFailsWith<IllegalStateException> { fs.rename("/kpui/README.md", "/kpui/gone/README.md") }
+        assertFailsWith<IllegalStateException> { fs.rename("/kpui/README.md", "/kpui/ui/Main.kt/README.md") }
+        assertFailsWith<IllegalStateException> { fs.rename("/kpui/ui", "/kpui/ui/ui") }
+        assertEquals(before, tree.documents.toMap())
+    }
+
+    @Test
+    fun aFileIsReadAsItIs() = runTest {
+        assertContentEquals("# kpui".encodeToByteArray(), fs.readBytes("/kpui/README.md", 6))
+        assertFailsWith<IllegalStateException> { fs.readBytes("/kpui/README.md", 5) }
     }
 
     @Test

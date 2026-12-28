@@ -40,8 +40,10 @@ class WebGlContext private constructor(internal val gl: JsAny) {
 
 // Neither depth nor stencil nor multisampling: the shaders work out the coverage of every
 // pixel. No alpha: the canvas is opaque, as with WebGPU.
+// With an alpha channel, for the holes through which native views behind the canvas show: a context
+// has one for good or not at all.
 private const val ATTRIBUTES =
-    "{ alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false }"
+    "{ alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false }"
 
 private fun jsGlOf(canvas: JsAny): JsAny? = js("canvas.getContext('webgl2', $ATTRIBUTES)")
 
@@ -79,6 +81,9 @@ internal fun jsGlBegin(gl: JsAny) {
         }""",
     )
 }
+
+/** Has what is drawn take away what is there, as much as it is opaque ([on]), or blend over it again. */
+internal fun jsGlHoles(gl: JsAny, on: Boolean) { js("gl.blendFunc(on ? gl.ZERO : gl.ONE, gl.ONE_MINUS_SRC_ALPHA)") }
 
 /**
  * A program of the two shaders, with its uniforms: the instances are texture 0, the page

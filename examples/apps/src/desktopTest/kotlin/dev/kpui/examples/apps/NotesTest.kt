@@ -89,6 +89,15 @@ class NotesTest {
     }
 
     @Test
+    fun theListStaysAtItsTopWhenThePhoneIsTurned() {
+        val (window, _) = open(MemoryNoteStore(SampleNotes.notes.take(5)))
+        assertTrue(window.shows("Pinned"))
+        window.resize(800, 390)
+        window.advance(100)
+        assertTrue(window.shows("Pinned"))
+    }
+
+    @Test
     fun theListShowsPinnedNotesFirstAndTheSearchNarrowsIt() {
         val (window, model) = open()
         assertTrue(window.shows("Pinned"))
@@ -424,7 +433,8 @@ class NotesTest {
 
     @Test
     fun aWideWindowShowsTwoColumns() {
-        val (window, _) = open(width = 900)
+        // Wider still, the open note is beside the list (SideBySideTest).
+        val (window, _) = open(width = 680)
         val a = window.boundsOf("note-trip.md")
         val b = window.boundsOf("note-ideas.md")
         assertEquals(a.y, b.y)
@@ -1018,6 +1028,7 @@ class NotesTest {
             if (files.size == failAfter) throw IOException("No space left")
             files[name] = text
         }
+        override fun write(name: String, bytes: ByteArray) = write(name, bytes.decodeToString())
     }
 
     private fun HeadlessWindow.export() {
@@ -1044,6 +1055,7 @@ class NotesTest {
                 writesOnIo += onIo
                 folder.write(name, text)
             }
+            override fun write(name: String, bytes: ByteArray) = folder.write(name, bytes)
         }
         val (window, model) = open(platform = ExportPlatform { watched }, io = io)
         window.export()

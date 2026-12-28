@@ -516,9 +516,10 @@ class Transitous(
                 val at = stop(entry["place"]) ?: return@mapNotNull null
                 // A line that ends here only arrives.
                 val time = at.departure ?: return@mapNotNull null
+                val mode = LegMode.of(entry["mode"] as? String)
                 Departure(
-                    mode = LegMode.of(entry["mode"] as? String),
-                    line = text(entry["displayName"])?.withoutRun() ?: text(entry["routeShortName"]),
+                    mode = mode,
+                    line = lineOf(entry),
                     headsign = text(entry["headsign"]) ?: text((entry["tripTo"] as? Map<*, *>)?.get("name")) ?: "",
                     stop = at.name,
                     time = time,
@@ -528,12 +529,22 @@ class Transitous(
                     cancelled = at.cancelled || entry["cancelled"] == true || entry["tripCancelled"] == true,
                     alerts = at.alerts,
                     trip = text(entry["tripId"]),
+                    number = trainNumber(mode, text(entry["tripShortName"])),
                     lineColor = color(entry["routeColor"]),
                     lineText = color(entry["routeTextColor"]),
                 )
             }
-            return DepartureBoard(departures.sortedBy { it.time }, text(answer["nextPageCursor"]))
+            return DepartureBoard(eachTrainOnce(departures).sortedBy { it.time }, text(answer["nextPageCursor"]))
         }
+
+        // What the signs at the platform call a line. That is MOTIS's name for display: the short
+        // name of the route is "12" for the ICE 276 and "NJ" for every night train. A kept
+        // journey has the short name alone ([write]).
+        private fun lineOf(ride: Map<*, *>): String? =
+            text(ride["displayName"])?.withoutRun()?.takeUnless(CODE::matches) ?: text(ride["routeShortName"]) ?: text(ride["tripShortName"])?.takeUnless(CODE::matches)
+
+        // "GN004500": Britain's railways name some trains by nothing but the operator's own code.
+        private val CODE = Regex("[A-Z]{2}\\d{6}")
 
         // "RB14 (18623)", "S61 (Os 28251)": the run's number is for the railway, the stop's signs say RB14.
         private fun String.withoutRun(): String = replace(RUN, "").ifEmpty { this }
@@ -568,8 +579,10 @@ class Transitous(
             val mode = LegMode.of(leg["mode"] as? String)
             val geometry = leg["legGeometry"] as? Map<*, *>
             val points = geometry?.get("points") as? String
-            val precision = (geometry?.get("precision") as? Double)?.toInt() ?: 6
+            // A precision that is none (-300) makes every number of the path astronomical.
+            val precision = (geometry?.get("precision") as? Double)?.toInt()?.takeIf { it in 1..9 } ?: 6
             val path = points?.let { runCatching { Polyline.decode(it, precision) }.getOrNull() }.orEmpty()
+                .takeIf { line -> line.all { onEarth(it.latitude, it.longitude) } }.orEmpty()
             return RouteLeg(
                 mode = mode,
                 from = from,
@@ -579,7 +592,7 @@ class Transitous(
                 scheduledStart = time(leg["scheduledStartTime"]) ?: start,
                 scheduledEnd = time(leg["scheduledEndTime"]) ?: end,
                 realTime = leg["realTime"] == true,
-                line = text(leg["routeShortName"]) ?: text(leg["displayName"]) ?: text(leg["tripShortName"]),
+                line = lineOf(leg),
                 lineName = text(leg["routeLongName"]),
                 lineColor = color(leg["routeColor"]),
                 lineText = color(leg["routeTextColor"]),
@@ -598,6 +611,7 @@ class Transitous(
             val place = value as? Map<*, *> ?: return null
             val latitude = place["lat"] as? Double ?: return null
             val longitude = place["lon"] as? Double ?: return null
+            if (!onEarth(latitude, longitude)) return null
             val arrival = time(place["arrival"])
             val departure = time(place["departure"])
             return RouteStop(
@@ -614,6 +628,10 @@ class Transitous(
                 alerts = ServiceAlert.read(place["alerts"]),
             )
         }
+
+        // A server's answer and a kept route can name places that are none. The map draws a route
+        // from where its points are, so one a million degrees east is not taken.
+        private fun onEarth(latitude: Double, longitude: Double): Boolean = latitude in -90.0..90.0 && longitude in -180.0..180.0
 
         private fun text(value: Any?): String? = (value as? String)?.trim()?.takeIf { it.isNotEmpty() }
 

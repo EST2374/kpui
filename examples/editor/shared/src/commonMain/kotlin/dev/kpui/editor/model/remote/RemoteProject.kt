@@ -8,18 +8,28 @@ import dev.kpui.editor.model.lsp.JsonRpc
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
+import dev.kpui.editor.model.lsp.ServerOptions
 import dev.kpui.editor.model.lsp.asBoolean
 import dev.kpui.editor.model.lsp.asList
 import dev.kpui.editor.model.lsp.asObject
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.io.encoding.Base64
+import kotlin.time.TimeSource
 
 /**
  * A project on another machine, opened through [RemoteProtocol]: its [root] there, its files as
@@ -32,6 +42,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * itself when it was lost, as Android drops connections of apps in the background: the next
  * request opens a new one and watches again what was watched. A language server's says that it
  * was lost ([LspTransport.isLost]), and the `LanguageService` makes a new one.
+ *
+ * A network that goes away does not say so: a phone that left the wireless network waits for
+ * an answer until TCP gives up, a quarter of an hour later. So a request that hears nothing
+ * asks whether anyone is there, and takes the connections for lost where nobody answers.
  */
 class RemoteProject private constructor(
     private val open: () -> LspTransport,
@@ -40,65 +54,132 @@ class RemoteProject private constructor(
     private val randomBytes: (Int) -> ByteArray,
     /** The project's folder on the host. */
     val root: String,
-    servers: List<Pair<String, Map<String, String>>>,
+    servers: List<Served>,
     private val managesFiles: Boolean,
     private val deletesToTrash: Boolean,
     private val knowsGit: Boolean,
     private val commits: Boolean,
     private val splits: Boolean,
     saysEnd: Boolean,
-    first: JsonRpc,
+    first: LspTransport,
 ) : AutoCloseable {
+    // Milliseconds from any start.
+    private val started = TimeSource.Monotonic.markNow()
+    private fun now(): Long = started.elapsedNow().inWholeMilliseconds
+
+    /** How long silence is taken for a computer that thinks; tests are less patient. */
+    internal var patience = Patience()
+
+    private val home: CoroutineContext = scope.coroutineContext[ContinuationInterceptor] ?: EmptyCoroutineContext
+
+    // What this project calls itself to the host.
+    private val client = RemoteProtocol.nonce(randomBytes)
+
+    // The connections to language servers that are open: they go the way of the files'.
+    private val serverWays = ArrayList<ServerTransport>()
+
     /** The project's files, through the host. */
     val fs: ProjectFs = Files(first)
 
     /** The host's language servers, each reached through a connection of its own. */
-    val servers: List<LanguageServerSpec> = servers.map { (name, languages) ->
-        LanguageServerSpec(name, languages) { ServerTransport(name, saysEnd) }
+    val servers: List<LanguageServerSpec> = servers.map { server ->
+        LanguageServerSpec(server.name, server.languages, options = { server.options }, isExtra = server.isExtra) { ServerTransport(server.name, saysEnd) }
     }
+
+    /** A language server as the host describes it; what it is told is worked out there, where its files are. */
+    private class Served(val name: String, val languages: Map<String, String>, val isExtra: Boolean, val options: ServerOptions)
 
     /** Ends the files' connection; language servers end with their own. */
     override fun close() {
         (fs as Files).close()
     }
 
-    private inner class Files(private var rpc: JsonRpc) : ProjectFs {
+    private inner class Files(first: LspTransport) : ProjectFs {
+        private var way = Way(first)
         private val reconnecting = Mutex()
         private val watches = HashMap<String, Pair<String, (String) -> Unit>>()
         private var nextWatch = 0
         private var closed = false
 
-        init {
-            listen(rpc)
-        }
+        // One connection, and the watch over it while requests wait for their answers.
+        private inner class Way(private val transport: LspTransport) {
+            val rpc = JsonRpc(transport)
+            private var asking = 0
+            private var guard: Job? = null
+            private var heardAt = now()
 
-        private fun listen(connection: JsonRpc) {
-            connection.onNotification = { method, params ->
-                if (method == "changed") {
-                    val path = params["path"].asString()
-                    val watch = params["id"].asString()?.let { watches[it] }
-                    if (path != null && watch != null) watch.second(path)
+            init {
+                rpc.onNotification = { method, params ->
+                    if (method == "changed") {
+                        val path = params["path"].asString()
+                        val watch = params["id"].asString()?.let { watches[it] }
+                        if (path != null && watch != null) watch.second(path)
+                    }
+                }
+                rpc.start(scope)
+            }
+
+            suspend fun ask(method: String, params: Map<String, Any?>): Any? {
+                if (asking++ == 0) guard = scope.launch { watchOver() }
+                try {
+                    return rpc.request(method, params).also { heardAt = now() }
+                } finally {
+                    if (--asking == 0) guard?.cancel()
                 }
             }
+
+            /** Whether someone answers, asked only after a while without a word. */
+            suspend fun isAlive(): Boolean {
+                if (rpc.isClosed) return false
+                if (asking > 0 || now() - heardAt < patience.idleMillis) return true
+                val ping = scope.async { runCatching { rpc.request("ping") } }
+                val answered = withContext(Dispatchers.Default) { withTimeoutOrNull(patience.pingMillis) { ping.await() } }
+                if (answered == null) lose() else heardAt = now()
+                ping.cancel()
+                return !rpc.isClosed
+            }
+
+            // After a time in which nothing went either way it asks whether anyone is there; what
+            // takes long, a pull or a large file, is no silence, since the host answers beside it.
+            private suspend fun watchOver() {
+                var before = rpc.heard to transport.moved
+                var silent = 0
+                while (true) {
+                    // On the wall clock, as the handshake.
+                    withContext(Dispatchers.Default) { delay(patience.quietMillis) }
+                    val now = rpc.heard to transport.moved
+                    // The question itself is something that went, so silence has to last once more.
+                    if (now.first != before.first || silent != 1 && now.second != before.second) silent = 0 else silent++
+                    before = now
+                    if (silent == 1) scope.launch { runCatching { rpc.request("ping") } }
+                    if (silent == 3) return lose()
+                }
+            }
+
+            // Nobody is there: whoever waits hears it now, and the servers' connections went the same way.
+            private fun lose() {
+                rpc.close()
+                for (way in serverWays.toList()) way.lose()
+            }
         }
 
-        private suspend fun connection(): JsonRpc = reconnecting.withLock {
-            if (!rpc.isClosed || closed) return rpc
-            val fresh = handshake(open(), token, RemoteProtocol.FILES, null, randomBytes).let { (transport, _) ->
-                JsonRpc(transport).also { listen(it); it.start(scope) }
-            }
-            rpc = fresh
-            for ((id, watch) in watches) fresh.notify("watch", mapOf("id" to id, "path" to watch.first))
+        private suspend fun connection(): Way = reconnecting.withLock {
+            if (closed || way.isAlive()) return way
+            val fresh = Way(handshake(open(), token, RemoteProtocol.FILES, null, randomBytes).first)
+            way = fresh
+            for ((id, watch) in watches) fresh.rpc.notify("watch", mapOf("id" to id, "path" to watch.first))
             fresh
         }
 
-        private suspend fun request(method: String, params: Map<String, Any?>): Any? {
+        // A search or a picture asks from other threads than the window, and nothing here is
+        // guarded against several: all of it happens where the answers are read.
+        private suspend fun request(method: String, params: Map<String, Any?>): Any? = withContext(home) {
             try {
-                return connection().request(method, params)
+                connection().ask(method, params)
             } catch (lost: LspException) {
                 // Lost while the request was on its way: once more over a new connection.
                 if (lost.code != LspException.CONNECTION_CLOSED || closed) throw lost
-                return connection().request(method, params)
+                connection().ask(method, params)
             }
         }
 
@@ -111,6 +192,26 @@ class RemoteProject private constructor(
 
         override suspend fun read(path: String): String =
             request("read", mapOf("path" to path)).asString() ?: throw RemoteException("The host sent no text for $path")
+
+        // Whether the computer's editor knows the question; an older one sends every picture whole.
+        private var knowsTexts = true
+
+        override suspend fun readIfText(path: String): String? {
+            if (knowsTexts) try {
+                return request("readIfText", mapOf("path" to path)).asString()
+            } catch (failure: LspException) {
+                if (failure.code != LspException.METHOD_NOT_FOUND) throw failure
+                knowsTexts = false
+            }
+            return super.readIfText(path)
+        }
+
+        override suspend fun readBytes(path: String, atMost: Int): ByteArray = try {
+            val sent = request("readBytes", mapOf("path" to path, "atMost" to atMost)).asString() ?: throw RemoteException("The host sent nothing for $path")
+            Base64.decode(sent)
+        } catch (failure: LspException) {
+            throw if (failure.code == LspException.METHOD_NOT_FOUND) RemoteException(OLDER_HOST) else failure
+        }
 
         override suspend fun write(path: String, text: String) {
             request("write", mapOf("path" to path, "text" to text))
@@ -141,24 +242,24 @@ class RemoteProject private constructor(
         // Asked twice, these would fail the second time although the first one worked. So a
         // request that may be repeated finds out first whether the connection was lost in the
         // background, and this one is sent once.
-        private suspend fun once(method: String, params: Map<String, Any?>): Any? {
+        private suspend fun once(method: String, params: Map<String, Any?>): Any? = withContext(home) {
             request("ping", emptyMap())
-            return connection().request(method, params)
+            connection().ask(method, params)
         }
 
         override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
             val id = "w${nextWatch++}"
             watches[id] = folder to changed
-            rpc.notify("watch", mapOf("id" to id, "path" to folder))
+            way.rpc.notify("watch", mapOf("id" to id, "path" to folder))
             return AutoCloseable {
                 watches.remove(id)
-                rpc.notify("unwatch", mapOf("id" to id))
+                way.rpc.notify("unwatch", mapOf("id" to id))
             }
         }
 
         fun close() {
             closed = true
-            rpc.close()
+            way.rpc.close()
         }
     }
 
@@ -180,7 +281,10 @@ class RemoteProject private constructor(
             transport?.let { return it }
             if (problem != null || closed) return null
             return try {
-                handshake(open(), token, RemoteProtocol.SERVER, name, randomBytes).first.also { transport = it }
+                handshake(open(), token, RemoteProtocol.SERVER, name, randomBytes, client = client).first.also {
+                    transport = it
+                    serverWays += this
+                }
             } catch (failure: RemoteException) {
                 problem = failure.message ?: "$name is not reachable"
                 isLost = !failure.refused && !closed
@@ -210,6 +314,13 @@ class RemoteProject private constructor(
 
         private fun broke() {
             if (saysEnd && !ended && !closed) isLost = true
+            serverWays -= this
+        }
+
+        /** Nobody is at the other end any more, as the files' connection found out. */
+        fun lose() {
+            broke()
+            transport?.close()
         }
 
         // What the server itself wrote comes as a message, see [RemoteHost].
@@ -217,6 +328,7 @@ class RemoteProject private constructor(
 
         override fun close() {
             closed = true
+            serverWays -= this
             transport?.close()
         }
     }
@@ -226,7 +338,9 @@ class RemoteProject private constructor(
          * Connects to the host [open] reaches, shows it [token], and returns its project; throws
          * [RemoteException] with a message to show when the host cannot be reached or refuses.
          * The files' messages are read in [scope] (the UI's, in the editor: the editor's own
-         * calls come from there). [randomBytes] gives the client's nonces.
+         * calls come from there). [randomBytes] gives the client's nonces and the secret number of
+         * each connection, which go into the keys that seal it: a program gives its platform's
+         * secure source.
          */
         suspend fun connect(
             open: () -> LspTransport,
@@ -239,9 +353,10 @@ class RemoteProject private constructor(
             val servers = welcome["servers"].asList().orEmpty().mapNotNull { server ->
                 val name = server["name"].asString() ?: return@mapNotNull null
                 val languages = server["languages"].asObject()?.mapNotNull { (ext, id) -> id.asString()?.let { ext to it } }?.toMap()
-                if (languages.isNullOrEmpty()) null else name to languages
+                // A host from before says neither of the other two.
+                if (languages.isNullOrEmpty()) null
+                else Served(name, languages, server["extra"].asBoolean() == true, ServerOptions.from(server["options"]))
             }
-            val rpc = JsonRpc(transport).also { it.start(scope) }
             val managesFiles = welcome["managesFiles"].asBoolean() == true
             val deletesToTrash = welcome["deletesToTrash"].asBoolean() == true
             val knowsGit = welcome["git"].asBoolean() == true
@@ -250,7 +365,7 @@ class RemoteProject private constructor(
             // And one that does not know of parts would commit the whole file.
             val splits = welcome["splits"].asBoolean() == true
             val saysEnd = welcome["saysEnd"].asBoolean() == true
-            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, knowsGit, commits, splits, saysEnd, rpc)
+            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, knowsGit, commits, splits, saysEnd, transport)
         }
 
         /** How long a handshake may take, connecting included, before it counts as no answer. */
@@ -268,9 +383,10 @@ class RemoteProject private constructor(
             server: String?,
             randomBytes: (Int) -> ByteArray,
             timeoutMillis: Long = HANDSHAKE_TIMEOUT_MILLIS,
+            client: String? = null,
         ): Pair<LspTransport, Map<String, Any?>> {
             val done = withContext(Dispatchers.Default) {
-                withTimeoutOrNull(timeoutMillis) { exchange(transport, token, purpose, server, randomBytes) }
+                withTimeoutOrNull(timeoutMillis) { exchange(transport, token, purpose, server, randomBytes, client) }
             }
             if (done == null) {
                 transport.close()
@@ -285,30 +401,44 @@ class RemoteProject private constructor(
             purpose: String,
             server: String?,
             randomBytes: (Int) -> ByteArray,
+            client: String?,
         ): Pair<LspTransport, Map<String, Any?>> {
             try {
                 val hello = RemoteProtocol.receiveObject(transport)
                     ?: throw RemoteException((transport as? Unreachable)?.problem ?: "No editor answered there: is it running with --serve?")
                 if (hello["hello"].asString() != RemoteProtocol.NAME) throw RemoteException("That is no kpui editor", refused = true)
-                if (hello["version"] != RemoteProtocol.VERSION.toLong() && hello["version"] != RemoteProtocol.VERSION) {
+                val version = (hello["version"] as? Number)?.toLong()
+                if (version == RemoteProtocol.UNSEALED_VERSION.toLong()) throw RemoteException(RemoteProtocol.UNSEALED_HOST, refused = true)
+                if (version != RemoteProtocol.VERSION.toLong()) {
                     throw RemoteException("The host speaks another version (${hello["version"]})", refused = true)
                 }
-                val nonce = hello["nonce"].asString() ?: throw RemoteException("The host sent no nonce")
+                val nonce = hello["nonce"].asString()?.takeIf(RemoteProtocol::isNonce) ?: throw RemoteException("The host sent no nonce")
                 val mine = RemoteProtocol.nonce(randomBytes)
+                val secret = RemoteProtocol.secret(randomBytes)
+                val key = RemoteProtocol.publicKey(secret)
+                val hostKey = hello["key"].asString()
+                val exchange = RemoteProtocol.exchange(nonce, mine, hostKey, key, secret, hostKey) ?: throw RemoteException("The host sent no key")
                 val answer = mutableMapOf<String, Any?>(
-                    "proof" to RemoteProtocol.clientProof(token, nonce),
+                    "proof" to RemoteProtocol.clientProof(token, exchange, purpose, server, client),
                     "nonce" to mine,
+                    "key" to key,
                     "purpose" to purpose,
                 )
                 if (server != null) answer["server"] = server
+                if (client != null) answer["client"] = client
                 transport.send(Json.write(answer))
-                val welcome = RemoteProtocol.receiveObject(transport) ?: throw RemoteException("The host ended the connection")
+                val reply = transport.receive() ?: throw RemoteException("The host ended the connection")
+                val keys = RemoteProtocol.keys(token, exchange)
+                val opened = SealedTransport.open(keys.host, 0, reply) ?: throw RemoteException(refusal(reply), refused = true)
+                val welcome = try {
+                    Json.parse(opened).asObject()
+                } catch (malformed: Exception) {
+                    null
+                } ?: throw RemoteException("The host ended the connection")
+                // Sealed, so these are the host's own words.
                 RemoteProtocol.errorOf(welcome)?.let { throw RemoteException(it, refused = true) }
-                if (!RemoteProtocol.same(welcome["proof"].asString(), RemoteProtocol.hostProof(token, mine))) {
-                    throw RemoteException("The host does not know the token", refused = true)
-                }
                 transport.trust()
-                return transport to welcome
+                return SealedTransport(transport, sendKey = keys.client, receiveKey = keys.host, received = 1) to welcome
             } catch (failure: Exception) {
                 transport.close()
                 if (failure is RemoteException) throw failure
@@ -319,8 +449,32 @@ class RemoteProject private constructor(
     }
 }
 
+/** How long a [RemoteProject] waits in silence, in milliseconds. */
+internal class Patience(
+    /** While an answer is due: after this it asks whether anyone is there, and gives up after two more. */
+    val quietMillis: Long = 10_000,
+    /** Without a request: after this the next one makes sure first that someone is there. */
+    val idleMillis: Long = 30_000,
+    /** How long that may take. */
+    val pingMillis: Long = 3_000,
+)
+
+// What to say of an answer that is not sealed with the token's keys. A host that knows another
+// token says so in the open; whatever else comes there can be anyone's words, and is not shown.
+private fun refusal(reply: String): String {
+    val error = try {
+        Json.parse(reply).asObject()?.let(RemoteProtocol::errorOf)
+    } catch (malformed: Exception) {
+        null
+    }
+    return if (error == RemoteProtocol.WRONG_TOKEN) RemoteProtocol.WRONG_TOKEN else RemoteProtocol.NOT_THE_HOST
+}
+
 /** A transport that can say why it could not connect, for the message a failed handshake shows. */
 interface Unreachable {
     /** Why the connection could not be made, or `null` while nothing went wrong. */
     val problem: String?
 }
+
+/** What a phone says when the computer does not know a request that came with a newer editor. */
+internal const val OLDER_HOST = "The editor on the computer is an older one, which cannot do that"

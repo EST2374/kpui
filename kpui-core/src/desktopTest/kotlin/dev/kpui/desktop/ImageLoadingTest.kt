@@ -1,5 +1,6 @@
 package dev.kpui.desktop
 
+import dev.kpui.ColorMatrix
 import dev.kpui.DrawOp
 import dev.kpui.Element
 import dev.kpui.Image
@@ -155,6 +156,22 @@ class ImageLoadingTest {
     }
 
     @Test
+    fun aLoadedPictureIsDrawnThroughItsColourFilter() {
+        val window = HeadlessWindow(400, 400, clock = VirtualClock()) {
+            object : View() {
+                override fun render(): Element = div {
+                    img(Made("a")) { size(100.px); colorFilter(ColorMatrix.Grayscale) }
+                }
+            }
+        }
+        host = window
+        window.frame()
+        deliver("a", picture(100, 100))
+        window.advance(0)
+        assertEquals(listOf<ColorMatrix?>(ColorMatrix.Grayscale), window.frame().pictures().map { it.filter })
+    }
+
+    @Test
     fun theLastAskedLoadFirstAndOnlyAsManyAsAllowed() {
         Kpui.images.parallel = 2
         val window = open(Shown().apply { keys = listOf("a", "b", "c", "d", "e") }, side = 20)
@@ -251,6 +268,66 @@ class ImageLoadingTest {
         window.advance(0)
         assertEquals(2, Kpui.images.keptCount)
         assertTrue(Kpui.images.keptBytes <= Kpui.images.maxBytes)
+    }
+
+    @Test
+    fun picturesShownTogetherDoNotDriveEachOtherOut() {
+        // Seen on a phone: a zoomed photo and the two beside it took more than the limit. Each
+        // one that came drove out another, which was loaded again, and the photo flickered.
+        Kpui.images.maxBytes = 2L * 100 * 100 * 4
+        val shown = Shown().apply { keys = listOf("a", "b", "c") }
+        val window = open(shown)
+        window.frame()
+        for (key in listOf("a", "b", "c")) {
+            deliver(key, picture(100, 100))
+            window.advance(0)
+            window.frame()
+        }
+        for (k in 1..5) {
+            shown.notify()
+            assertEquals(3, window.frame().pictures().size, "frame $k")
+        }
+        assertEquals(3, loads.size, "each was loaded once")
+        // Out of sight they count as before: the next ones that come drive them out.
+        shown.keys = listOf("d", "e")
+        window.frame()
+        window.frame()
+        for (key in listOf("d", "e")) {
+            deliver(key, picture(100, 100))
+            window.advance(0)
+            window.frame()
+        }
+        assertEquals(2, Kpui.images.keptCount)
+        assertNotNull(Kpui.images.cached("d"))
+        assertNotNull(Kpui.images.cached("e"))
+    }
+
+    @Test
+    fun aPictureThatComesSmallerThanBeforeIsNotAskedForInEveryFrame() {
+        var side = 100
+        val shown = Shown()
+        val window = HeadlessWindow(400, 400, clock = VirtualClock()) {
+            object : View() {
+                override fun render(): Element = div {
+                    for (key in shown.keys) img(Made(key)) { size(side.px) }
+                }
+            }
+        }
+        host = window
+        window.frame()
+        deliver("a", picture(100, 100))
+        window.advance(0)
+        // Larger than its loader gives: it comes a little smaller than what is there.
+        side = 300
+        shown.notify()
+        window.frame()
+        deliver("a", picture(98, 98))
+        window.advance(0)
+        repeat(3) {
+            shown.notify()
+            assertEquals(100, window.frame().pictures().single().image.width)
+        }
+        assertEquals(listOf("a 100x100", "a 300x300"), loads)
     }
 
     @Test

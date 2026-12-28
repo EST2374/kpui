@@ -1,14 +1,12 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.CalendarContract
-import android.widget.Toast
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Image
 import dev.kpui.android.AndroidNotifications
@@ -73,10 +71,8 @@ class MessagesActivity : Activity() {
             is TextTarget.Event -> AppJob.Calendar
             else -> null
         }
-        try {
-            startActivity(job?.let { ChosenApps.made(intent, it, this) } ?: intent)
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, if (target is TextTarget.Web) "This device has no browser to open the link in" else NO_APP, Toast.LENGTH_LONG).show()
+        if (!ChosenApps.open(this, intent, job)) {
+            tell(this, if (target is TextTarget.Web) "This device has no browser to open the link in" else NO_APP)
         }
     }
 
@@ -117,6 +113,7 @@ class MessagesActivity : Activity() {
     // system's settings meanwhile.
     override fun onResume() {
         super.onResume()
+        ChosenApps.refresh(this)
         model.resume()
     }
 

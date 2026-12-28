@@ -1,8 +1,10 @@
 package dev.kpui.editor.model
 
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Asks a real `git` through [fs] about a repository in the empty folder [root], whose commands
@@ -36,6 +38,66 @@ internal suspend fun checkGit(fs: ProjectFs, root: String, shell: (String) -> Un
     assertEquals("a\nb\nc\nd\ne\nf\n", git.committed("$app/New.kt", status), "under the name it had")
     assertNull(git.committed("$app/more/Loose.kt", status))
     assertNull(git.committed("$app/Gone.kt", status))
+    // What is no text comes as it is: these are no letters in UTF-8.
+    run("printf '\\377\\000\\200\\n' > app/one.png && git add app/one.png && git commit -q -m picture -- app/one.png && git mv app/one.png app/two.png")
+    val later = assertNotNull(git.status(app))
+    val bytes = listOf<Byte>(-1, 0, -128, 10)
+    assertEquals(bytes, git.committedBytes("$app/two.png", later)?.toList(), "under the name it had")
+    assertEquals(bytes, git.bytesAt(app, "$app/one.png", later.commit!!)?.toList())
+    assertNull(git.bytesAt(app, "$app/two.png", later.commit!!))
+    assertNull(git.committedBytes("$app/more/Loose.kt", later))
+    // Too large for a picture, which is known before it is read.
+    run("dd if=/dev/zero of=app/huge.png bs=1048576 count=17 2> /dev/null && git add app/huge.png && git commit -q -m huge -- app/huge.png")
+    val refused = assertFailsWith<IllegalStateException> { git.committedBytes("$app/huge.png", later) }
+    assertTrue("larger than 16.8 MB" in refused.message.orEmpty(), refused.message)
+}
+
+/** Checks branches out in folders of their own, beside a repository in the new folder "shop" of the empty [folder]. */
+internal suspend fun checkWorktrees(fs: ProjectFs, folder: String, shell: (String) -> Unit) {
+    val git = assertNotNull(fs.git)
+    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
+    val root = "$folder/shop"
+    val app = "$root/app"
+    run("mkdir -p shop/app && cd shop && git init -q -b main && git config user.name T && git config user.email t@example.org && echo one > app/One.kt && git add . && git commit -q -m first && git branch feat/x")
+    assertTrue(git.hasWorktrees)
+    val alone = git.worktrees(app).single()
+    assertEquals(listOf(root, "main", app), listOf(alone.folder, alone.branch, alone.project))
+    assertTrue(alone.isMain && alone.isCurrent && alone.commit.length == 40)
+
+    fun branch(name: String, isRemote: Boolean = false) = GitBranch(name, isRemote = isRemote)
+    assertNull(git.addWorktree(app, "$folder/shop feat-x", branch("feat/x")))
+    assertNull(git.addWorktree(app, "$folder/shop-new", branch("main"), "new"))
+    // Each knows of all, and which one it is itself.
+    val trees = git.worktrees("$folder/shop feat-x/app")
+    assertEquals(listOf("main", "feat/x", "new"), trees.map { it.branch })
+    assertEquals(listOf(true, false, false), trees.map { it.isMain })
+    assertEquals("$folder/shop feat-x/app", trees.single { it.isCurrent }.project)
+    assertEquals("one", fs.read("$folder/shop feat-x/app/One.kt").trim())
+    assertEquals("feat/x", git.status("$folder/shop feat-x")?.branch)
+    // Git has the last word: a branch is in one folder only, and a folder with files stays as it is.
+    assertTrue("feat/x" in git.addWorktree(app, "$folder/shop-2", branch("feat/x")).orEmpty())
+    assertTrue("already exists" in git.addWorktree(app, app, branch("main"), "other").orEmpty())
+
+    // What is in no commit is not lost by the way.
+    fs.write("$folder/shop feat-x/app/One.kt", "two\n")
+    assertNotNull(git.removeWorktree(app, trees[1]))
+    assertEquals("two\n", fs.read("$folder/shop feat-x/app/One.kt"))
+    assertNull(git.removeWorktree(app, trees[1], changesToo = true))
+    assertNull(fs.isFolder("$folder/shop feat-x"))
+    // Deleted by somebody else, only the note about it is left.
+    run("rm -r shop-new")
+    val gone = git.worktrees(app).single { it.branch == "new" }
+    assertTrue(gone.isGone)
+    assertNull(git.removeWorktree(app, gone))
+    assertEquals(listOf("main"), git.worktrees(app).map { it.branch })
+
+    // One of a remote is followed by the branch it gets here.
+    run("git clone -q shop clone")
+    assertNull(git.addWorktree("$folder/clone", "$folder/clone-x", branch("origin/feat/x", isRemote = true)))
+    assertEquals("origin/feat/x", git.status("$folder/clone-x")?.upstream)
+    run("cd clone-x && git checkout -q --detach")
+    val detached = git.worktrees("$folder/clone").last()
+    assertEquals(null to "$folder/clone-x", detached.branch to detached.folder)
 }
 
 /** Commits and rolls back in a repository in the empty folder [root], as [checkGit] asks about one. */
@@ -150,6 +212,251 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     checkExchange(git, root, ::run)
     checkLog(git, root, ::run)
     checkMerges(git, root, ::run)
+    checkApplied(git, root, ::run)
+    checkRebase(git, fs, root, ::run)
+    checkRemoteBranches(git, root, ::run)
+    checkStash(git, fs, root, ::run)
+    checkRewrite(git, fs, root, ::run)
+}
+
+// The last commits in another order, with other messages, several in one, and without one.
+private suspend fun checkRewrite(git: Git, fs: ProjectFs, root: String, run: (command: String) -> Unit) {
+    run("git checkout -q -f --orphan anew && git rm -r -q -f --cached . && git clean -q -f -d && git config user.email 'me@example.org'")
+    for (name in listOf("a", "b", "c", "d")) run("echo $name > $name.txt && git add . && git commit -q -m '$name' -m 'Why $name'")
+    suspend fun plan(count: Int) = RewritePlan(git.log(root, count))
+    suspend fun RewritePlan.go() = git.rewrite(root, onto, steps)
+    suspend fun said() = git.log(root, 9).map { it.message }
+    val first = git.log(root, 9).last().id
+
+    // What is after a dollar sign, a quote or a hash is only text.
+    val odd = "Say \"b\" 'n' \$HOME `id` ü\n\n# no comment\n\\n"
+    assertNull(plan(3).say(2, odd).move(0, 1).go())
+    assertEquals(listOf("c\n\nWhy c", "d\n\nWhy d", odd, "a\n\nWhy a"), said())
+    assertEquals(first, git.log(root, 9).last().id, "what is older stays")
+    assertEquals(emptyMap(), git.files(root)!!.changes)
+
+    // Three in one, the last of them past one that goes away.
+    run("echo e > e.txt && git add . && git commit -q -m e && echo f > f.txt && git add . && git commit -q -m f")
+    assertNull(plan(5).decide(1, CommitFate.LeaveOut).decide(0, CommitFate.Join).decide(2, CommitFate.Join).go())
+    assertEquals(listOf("d\n\nWhy d\n\nc\n\nWhy c\n\nf", odd, "a\n\nWhy a"), said())
+    assertEquals(listOf("c.txt", "d.txt", "f.txt"), git.changes(root, git.log(root, 1).single()).map { PathText.name(it.path) }.sorted())
+    run("test ! -e e.txt")
+
+    // The very first one too, which has none before it.
+    assertNull(plan(3).decide(1, CommitFate.Join).say(2, "The first").go())
+    assertEquals(listOf("d\n\nWhy d\n\nc\n\nWhy c\n\nf", "The first"), said())
+
+    // Two that changed the same line do not change places by themselves, and the message is still there at the end.
+    run("printf '1\\n' > L.txt && git add . && git commit -q -m one && printf '2\\n' > L.txt && git commit -q -a -m two && printf '3\\n' > L.txt && git commit -q -a -m three")
+    val stopped = plan(2).move(0, 1).say(0, "Two, later").say(1, "Three, first")
+    assertEquals(true, stopped.go()?.contains("L.txt"))
+    assertEquals(listOf(1, 2), git.files(root)!!.rebasing.let { listOf(it?.step, it?.count) }, "the messages are no steps")
+    fs.write("$root/L.txt", "3\n")
+    assertEquals(true, git.continueRebase(root, emptyList(), git.files(root)!!)?.contains("L.txt"))
+    assertEquals(listOf(2, 2), git.files(root)!!.rebasing.let { listOf(it?.step, it?.count) })
+    fs.write("$root/L.txt", "2\n")
+    assertNull(git.continueRebase(root, emptyList(), git.files(root)!!))
+    assertEquals(listOf("Two, later", "Three, first", "one"), said().take(3))
+    // One that has nothing left once it is solved is gone, and its message with it.
+    assertEquals(true, plan(2).move(0, 1).say(0, "Three again").say(1, "Two again").go()?.contains("L.txt"))
+    fs.write("$root/L.txt", "1\n")
+    assertNull(git.continueRebase(root, emptyList(), git.files(root)!!))
+    assertEquals(listOf("Three again", "one"), said().take(2))
+
+    // What was looked at has to be what is there, and nothing is lost in a merge or in a changed file.
+    val old = plan(1).say(0, "Late")
+    run("git commit -q --allow-empty -m later")
+    assertEquals(true, old.go()?.contains("other commits"))
+    assertEquals(1, git.log(root, 1, search = "later").size)
+    run("echo mine >> a.txt")
+    assertEquals(true, plan(1).say(0, "Dirty").go()?.contains("unstaged"))
+    run("git checkout -q -- a.txt && git checkout -q -b aside HEAD~1 && git commit -q --allow-empty -m aside && git checkout -q anew && git merge -q --no-edit aside")
+    val merge = git.log(root, 1).single()
+    assertEquals(true, git.rewrite(root, merge.parents[0], git.log(root, 9).filter { it.id == merge.id || it.subject == "aside" }.map { RewriteStep(it.id) })?.contains("merge"))
+    assertNull(git.files(root)!!.rebasing)
+
+    // What a remote has is known by what was fetched.
+    run("git reset -q --hard HEAD~1 && rm -rf .git/away && git init -q --bare .git/away && git remote add away .git/away && git push -q away HEAD~1:refs/heads/x && git fetch -q away")
+    assertEquals(1, git.unpushed(root))
+}
+
+// A rebase that goes through, one that stops twice, one that is given up; and the push after it.
+private suspend fun checkRebase(git: Git, fs: ProjectFs, root: String, run: (command: String) -> Unit) {
+    suspend fun now() = git.files(root)!!
+    suspend fun subjects() = git.log(root, 10).map { it.subject }
+    val base = GitBranch("base")
+    run("git remote add origin .git/far && git checkout -q -f -B base && git clean -q -f -d && printf '1\n2\n3\n' > Lines.kt && git add . && git commit -q -m base")
+    run("git checkout -q -b fix/lines && echo a > A.kt && git add . && git commit -q -m a && echo b > B.kt && git add . && git commit -q -m b")
+    assertNull(git.rebase(root, base), "it is there already")
+    assertEquals(listOf("b", "a", "base"), subjects().take(3))
+    assertNull(git.exchange(root, GitExchange.Push))
+    assertEquals(0, git.replacedBy(root, base), "nothing would move")
+    run("git checkout -q base && echo c > C.kt && git add . && git commit -q -m c && git checkout -q fix/lines")
+    assertEquals(2, git.replacedBy(root, base))
+
+    // What is not committed keeps Git from it, and stays.
+    run("echo mine > A.kt")
+    assertEquals(true, git.rebase(root, base)?.contains("unstaged"))
+    assertNull(now().rebasing)
+    run("test \"$(cat A.kt)\" = mine && git checkout -q -- A.kt")
+    // A tag of the same name is not what is meant.
+    run("git tag base base~1")
+    assertNull(git.rebase(root, base))
+    assertEquals(listOf("b", "a", "c", "base"), subjects().take(4))
+    // What is pushed is this branch as it was: it is replaced, not pulled.
+    assertEquals(listOf(3, 2, true), now().let { listOf(it.ahead, it.behind, it.replaces) })
+    assertEquals(true, now().push?.isForced)
+    assertEquals(true, git.exchange(root, GitExchange.Push)?.contains("rejected"))
+    assertNull(git.exchange(root, GitExchange.ForcePush))
+    assertEquals(listOf(0, 0, false), now().let { listOf(it.ahead, it.behind, it.replaces) })
+    // Another message for the last commit is the same case; what somebody else pushed is not.
+    run("git commit -q --amend -m b2")
+    assertEquals(true, now().replaces)
+    val say = "git -C .git/third -c user.name=O -c user.email=o@example.org"
+    run("git clone -q -b fix/lines .git/far .git/third && $say commit -q --allow-empty -m theirs && $say push -q")
+    assertEquals(true, git.exchange(root, GitExchange.ForcePush)?.contains("rejected"), "not fetched")
+    assertNull(git.exchange(root, GitExchange.Fetch))
+    assertEquals(false, now().replaces)
+    assertEquals(true, git.exchange(root, GitExchange.ForcePush)?.contains("rejected"), "fetched, but never in this branch")
+
+    // Two of three commits meet other text; a project may be a folder of the repository.
+    run("git tag -d base && git checkout -q -b fix/three base && printf '1\nmine\n3\n' > Lines.kt && git commit -q -a -m one && mkdir -p sub && echo x > sub/X.kt && git add . && git commit -q -m two")
+    run("printf '1\nmine, better\n3\n' > Lines.kt && git commit -q -a -m three && git checkout -q base && printf '1\ntheirs\n3\n' > Lines.kt && git commit -q -a -m other && git checkout -q fix/three")
+    assertEquals(true, git.rebase(root, base)?.contains("Lines.kt"))
+    val first = now()
+    assertEquals(Triple("fix/three", GitRebase("base", 1, 3), false), Triple(first.branch, first.rebasing, first.merging))
+    assertEquals(GitRebase("base", 1, 3), git.status("$root/sub".takeIf { fs.isFolder(it) == true } ?: root)!!.rebasing, "the quick look knows it as well")
+    assertNull(first.push)
+    assertEquals(GitChange.Conflicted, first.of("$root/Lines.kt"))
+    val conflict = Conflict.allIn(fs.read("$root/Lines.kt"), isRebased = true).single()
+    assertEquals("mine\n" to "theirs\n", conflict.keep(ConflictSide.Mine) to conflict.keep(ConflictSide.Theirs))
+    fs.write("$root/Lines.kt", "1\nboth\n3\n")
+    fs.write("$root/New.kt", "new\n")
+    fs.write("$root/Loose.kt", "loose\n")
+    assertEquals(true, git.continueRebase(root, listOf("$root/Lines.kt", "$root/New.kt"), now())?.contains("Lines.kt"))
+    assertEquals(GitRebase("base", 3, 3), now().rebasing)
+    assertEquals(mapOf("$root/Lines.kt" to GitChange.Conflicted, "$root/Loose.kt" to GitChange.Untracked), now().changes)
+    // Nothing is left of this one, which then is no commit.
+    fs.write("$root/Lines.kt", "1\nboth\n3\n")
+    assertNull(git.continueRebase(root, listOf("$root/Lines.kt"), now()))
+    assertNull(now().rebasing)
+    assertEquals("fix/three" to listOf("two", "one", "other"), now().branch to subjects().take(3))
+    run("test -e New.kt && test -e sub/X.kt && rm Loose.kt")
+
+    run("git checkout -q base && printf '1\nagain\n3\n' > Lines.kt && git commit -q -a -m again && git checkout -q fix/three")
+    assertEquals(true, git.rebase(root, base)?.contains("Lines.kt"))
+    assertNull(git.abortRebase(root))
+    assertEquals(Triple("fix/three", null, emptyMap()), now().let { Triple(it.branch, it.rebasing, it.changes) })
+    assertEquals(listOf("two", "one", "other"), subjects().take(3))
+}
+
+// Every kind of change put away and brought back, what keeps Git from it, and a conflict.
+private suspend fun checkStash(git: Git, fs: ProjectFs, root: String, run: (command: String) -> Unit) {
+    suspend fun now() = git.files(root)!!
+    val app = "$root/Grüße app"
+    run("git checkout -q -f -B stashed && git clean -q -f -d && git rm -q -r . && mkdir 'Grüße app'")
+    for (name in listOf("Kept", "Edited", "Gone", "Removed", "Old")) {
+        fs.createFile("$app/$name.kt")
+        fs.write("$app/$name.kt", "$name\n2\n3\n")
+    }
+    run("git add . && git commit -q -m 'base: with a colon'")
+    assertEquals(emptyList(), git.stashes(root))
+    suspend fun change() {
+        fs.write("$app/Edited.kt", "Edited\nmine\n3\n")
+        run("rm 'Grüße app/Gone.kt' && git rm -q 'Grüße app/Removed.kt' && git mv 'Grüße app/Old.kt' 'Grüße app/Name*.kt'")
+        fs.write("$app/New.kt", "new\n")
+        fs.write("$app/Told.kt", "told\n")
+        run("git add 'Grüße app/Told.kt'")
+        fs.write("$app/Kept.kt", "Kept\nstays\n3\n")
+        fs.write("$app/Loose.kt", "stays\n")
+    }
+    change()
+    val before = now().changes
+    val chosen = before.keys.filter { !it.endsWith("Kept.kt") && !it.endsWith("Loose.kt") }
+    assertNull(git.stash(root, chosen, now(), "Half of it\n\nand why"))
+    assertEquals(mapOf("$app/Kept.kt" to GitChange.Modified, "$app/Loose.kt" to GitChange.Untracked), now().changes)
+    assertEquals("Edited\n2\n3\n", fs.read("$app/Edited.kt"))
+    val half = git.stashes(root).single()
+    assertEquals("stashed" to "Half of it\n\nand why", half.branch to half.message)
+    val files = half.files(git, root).associateBy { it.path.substringAfterLast('/') }
+    assertEquals(
+        mapOf("Edited.kt" to GitChange.Modified, "Gone.kt" to GitChange.Deleted, "Removed.kt" to GitChange.Deleted, "New.kt" to GitChange.Untracked, "Told.kt" to GitChange.Untracked),
+        files.filterKeys { "Old" !in it && "Name" !in it }.mapValues { it.value.change },
+    )
+    assertEquals("Edited\n2\n3\n" to "Edited\nmine\n3\n", files.getValue("Edited.kt").let { half.before(git, root, it) to half.after(git, root, it) })
+    assertEquals("" to "new\n", files.getValue("New.kt").let { half.before(git, root, it) to half.after(git, root, it) })
+    assertEquals("Gone\n2\n3\n" to "", files.getValue("Gone.kt").let { half.before(git, root, it) to half.after(git, root, it) })
+    assertEquals("Edited\n2\n3\n" to "Edited\nmine\n3\n", files.getValue("Edited.kt").let { half.bytesBefore(git, root, it)?.decodeToString() to half.bytesAfter(git, root, it)?.decodeToString() })
+    assertEquals(null to "new\n", files.getValue("New.kt").let { half.bytesBefore(git, root, it) to half.bytesAfter(git, root, it)?.decodeToString() })
+    assertNull(half.bytesAfter(git, root, files.getValue("Gone.kt")))
+    assertEquals(files.keys, half.files(git, app).map { it.path.substringAfterLast('/') }.toSet(), "the project is a folder of the repository")
+
+    // Another one without a message; the first is found although its number is another now.
+    assertNull(git.stash(root, listOf("$app/Kept.kt"), now(), " "))
+    assertEquals(listOf("", "Half of it\n\nand why"), git.stashes(root).map { it.message })
+    assertEquals("stashed", git.stashes(root).first().branch)
+    // What would be written over keeps it from coming back, and then nothing of it comes.
+    fs.write("$app/New.kt", "another\n")
+    assertEquals("Already there, rename or delete first: Grüße app/New.kt", git.unstash(root, half))
+    run("rm 'Grüße app/New.kt'")
+    fs.write("$app/Edited.kt", "Edited\nother\n3\n")
+    val dirty = now().changes
+    assertEquals("Changed since, commit or stash first: Grüße app/Edited.kt", git.unstash(root, half))
+    assertEquals(dirty, now().changes)
+    run("git checkout -q -- 'Grüße app/Edited.kt'")
+    assertNull(git.unstash(root, half))
+    assertEquals(listOf(""), git.stashes(root).map { it.message })
+    assertEquals("The stash is not there any more", git.dropStash(root, half))
+    assertEquals("Edited\nmine\n3\n" to "new\n", fs.read("$app/Edited.kt") to fs.read("$app/New.kt"))
+    run("test ! -e 'Grüße app/Gone.kt' && test ! -e 'Grüße app/Removed.kt' && test ! -e 'Grüße app/Old.kt' && test -e 'Grüße app/Name*.kt' && test -e 'Grüße app/Loose.kt'")
+    assertNull(git.dropStash(root, git.stashes(root).single()))
+
+    // The same lines in a commit since: marks as after a merge, and nothing is forgotten.
+    run("git reset -q --hard && git clean -q -f -d")
+    fs.write("$app/Edited.kt", "Edited\nmine\n3\n")
+    assertNull(git.stash(root, listOf("$app/Edited.kt"), now(), "Mine"))
+    fs.write("$app/Edited.kt", "Edited\ntheirs\n3\n")
+    run("git commit -q -a -m theirs")
+    val mine = git.stashes(root).single()
+    // A newer Git (2.56 does) names no file here, it says nothing at all; the marks in the file tell it then.
+    val against = assertNotNull(git.unstash(root, mine))
+    assertTrue("Edited.kt" in against || against == "Git failed and did not say why", against)
+    assertEquals(mapOf("$app/Edited.kt" to GitChange.Conflicted), now().changes)
+    assertEquals(false, now().merging)
+    assertEquals("mine\n", Conflict.allIn(fs.read("$app/Edited.kt")).single().keep(ConflictSide.Theirs))
+    fs.write("$app/Edited.kt", "Edited\nboth\n3\n")
+    assertNull(git.commit(root, listOf("$app/Edited.kt"), now(), "Both"))
+    assertEquals(emptyMap(), now().changes)
+    assertEquals(listOf(mine.id), git.stashes(root).map { it.id })
+    assertNull(git.dropStash(root, mine))
+}
+
+// Deleting on the remote what is deleted for everybody.
+private suspend fun checkRemoteBranches(git: Git, root: String, run: (command: String) -> Unit) {
+    suspend fun remote() = git.branches(root).filter { it.isRemote }.map { it.name }.toSet()
+    // A remote whose name starts as another one's. A newer Git (2.56 does) refuses the name of one and a slash more.
+    run("git init -q --bare .git/far2 && (git remote add origin/two .git/far2 2> /dev/null || git remote add origin-two .git/far2) && git checkout -q -b gone/one && git commit -q --allow-empty -m only")
+    run("git push -q origin gone/one gone/one:gone/two gone/one:gone/three && git push -q \"$(git remote | grep two)\" gone/one && git checkout -q base && git branch -q -D gone/one")
+    val second = if ("origin/two/gone/one" in remote()) "origin/two" else "origin-two"
+    val one = GitBranch("origin/gone/one", isRemote = true)
+    assertEquals(0, git.onlyOn(root, one), "the others have it as well")
+    assertNull(git.deleteBranch(root, one))
+    assertEquals(false, one.name in remote())
+    run("test -z \"$(git ls-remote origin refs/heads/gone/one)\" && test -n \"$(git ls-remote $second refs/heads/gone/one)\"")
+    assertNull(git.deleteBranch(root, GitBranch("$second/gone/one", isRemote = true)))
+    run("test -z \"$(git ls-remote $second refs/heads/gone/one)\"")
+    // Deleted there by somebody else meanwhile: then it only goes here.
+    val two = GitBranch("origin/gone/two", isRemote = true)
+    run("git -C .git/far update-ref -d refs/heads/gone/two")
+    assertNull(git.deleteBranch(root, two))
+    assertEquals(false, two.name in remote())
+    // Somebody pushed to it since: it stays.
+    val three = GitBranch("origin/gone/three", isRemote = true)
+    assertEquals(1, git.onlyOn(root, three))
+    run("git -C .git/far update-ref refs/heads/gone/three refs/heads/fix/lines")
+    assertEquals(true, git.deleteBranch(root, three)?.contains("gone/three"))
+    assertEquals(true, three.name in remote())
+    run("test -n \"$(git ls-remote origin refs/heads/gone/three)\"")
 }
 
 // Push, pull and fetch without a terminal, with a second clone whose user works on the same branch.
@@ -203,6 +510,13 @@ private suspend fun checkLog(git: Git, root: String, run: (command: String) -> U
     assertEquals(listOf(GitCommitFile("$app/old.kt", GitChange.Added)), git.changes(app, first))
     assertEquals(listOf(GitCommitFile("$app/twig.kt", GitChange.Added)), git.changes(app, merge))
     assertEquals(listOf(GitCommitFile("$root/beside", GitChange.Deleted)), git.changes(root, commits.single { it.subject.startsWith("Outside") }))
+    // Several as if they were one, also from the first of all on, and two that lie apart.
+    assertEquals(listOf(GitCommitFile("$app/new ä*.kt", GitChange.Added)), git.changes(app, listOf(renamed, first).asOne()!!))
+    assertEquals(null, listOf(renamed, first).asOne()!!.let { git.textAt(app, "$app/new ä*.kt", it.parents.single()) })
+    assertEquals(
+        listOf(GitCommitFile("$app/new ä*.kt", GitChange.Modified, "$app/old.kt"), GitCommitFile("$app/twig.kt", GitChange.Added)),
+        git.changes(app, listOf(merge, first).asOne()!!),
+    )
     val numbers = (1..20).joinToString("") { "$it\n" }
     assertEquals(numbers, git.textAt(app, "$app/old.kt", first.id))
     assertEquals(numbers + "21\n", git.textAt(app, "$app/new ä*.kt", renamed.id))
@@ -248,7 +562,12 @@ private suspend fun checkMerges(git: Git, root: String, run: (command: String) -
     run("git checkout -q feat/topic && echo theirs > Both.kt && git commit -q -a -m theirs && git checkout -q trunk && echo ours > Both.kt && git commit -q -a -m ours")
     assertEquals(true, git.merge(root, topic)?.contains("Both.kt"))
     assertEquals(true to GitChange.Conflicted, now().let { it.merging to it.of("$root/Both.kt") })
+    assertEquals("base\n", git.beforeConflict("$root/Both.kt"))
+    assertNull(git.beforeConflict("$root/Topic.kt"), "not in conflict")
+    assertEquals("ours\n" to "theirs\n", git.sidesOfConflict("$root/Both.kt"))
+    assertNull(git.sidesOfConflict("$root/Topic.kt"))
     assertNull(git.abortMerge(root))
+    assertNull(git.beforeConflict("$root/Both.kt"))
     assertEquals(false to emptyMap(), now().let { it.merging to it.changes })
     run("test \"$(cat Both.kt)\" = ours")
     assertEquals(true, git.abortMerge(root)?.contains("MERGE_HEAD"))
@@ -272,6 +591,67 @@ private suspend fun checkMerges(git: Git, root: String, run: (command: String) -
     assertEquals(0, git.onlyOn(root, GitBranch("feat/better")))
     assertNull(git.deleteBranch(root, GitBranch("feat/better")))
     assertEquals(false, "feat/better" in names())
+}
+
+// Takes commits back and brings them over from another branch, whose log can be read from here.
+private suspend fun checkApplied(git: Git, root: String, run: (command: String) -> Unit) {
+    suspend fun now() = git.files(root)!!
+    suspend fun last() = git.log(root, 1).single()
+    run("git checkout -q -f -B stem && git clean -q -f -d && echo base > Same.kt && git add . && git commit -q -m base")
+    run("git checkout -q -b feat/side && echo n > Side.kt && git add . && GIT_AUTHOR_NAME=Mina git commit -q -m 'Something new' -m 'With a reason'")
+    run("echo theirs > Same.kt && git commit -q -a -m 'Another line' && git checkout -q stem && echo ours > Same.kt && git commit -q -a -m 'Our line'")
+    val side = GitBranch("feat/side")
+    val there = git.log(root, 9, branch = side, onlyNew = true)
+    assertEquals(listOf("Another line", "Something new"), there.map { it.subject })
+    assertEquals(listOf("Another line", "Something new", "base"), git.log(root, 3, branch = side).map { it.subject })
+    assertEquals(listOf("Something new"), git.log(root, 9, path = "$root/Side.kt", branch = side).map { it.subject })
+    assertEquals(emptyList(), git.log(root, 9, branch = GitBranch("nowhere")))
+    // All of them, since commits of the same second come in any order.
+    assertEquals(setOf("Our line", "Another line", "Something new", "base"), git.log(root, 1_000, everywhere = true).map { it.subject }.toSet() intersect setOf("Our line", "Another line", "Something new", "base"))
+    val (line, new) = there
+    assertEquals(listOf(false, true), listOf(git.has(root, new), git.has(root, last())))
+
+    // With its message and who wrote it, and what is changed in other files stays.
+    run("echo mine > New.kt && git add New.kt && git commit -q -m new && echo more >> New.kt")
+    assertNull(git.apply(root, new, GitApply.CherryPick))
+    assertEquals(listOf("Something new", "With a reason", "Mina"), last().let { listOf(it.subject, it.body, it.author) })
+    assertEquals(mapOf("$root/New.kt" to GitChange.Modified), now().changes)
+    // It is another commit, but nothing new any more.
+    assertEquals(listOf(line.id), git.log(root, 9, branch = side, onlyNew = true).map { it.id })
+    assertEquals("All that ${new.shortId} changed is here already", git.apply(root, new, GitApply.CherryPick))
+    assertNull(now().waitsFor)
+    run("git checkout -q -- New.kt")
+
+    // Both changed the same line: the commit waits, and goes in as a whole with its author, or is given up.
+    assertEquals(true, git.apply(root, line, GitApply.CherryPick)?.contains("Same.kt"))
+    assertEquals(listOf(GitApply.CherryPick, false, "cherry-pick", GitChange.Conflicted), now().let { listOf(it.applying, it.merging, it.waitsFor, it.of("$root/Same.kt")) })
+    assertNull(git.abortApply(root, GitApply.CherryPick))
+    assertEquals(null to emptyMap(), now().let { it.applying to it.changes })
+    run("test \"$(cat Same.kt)\" = ours && git config user.name Jon")
+    git.apply(root, line, GitApply.CherryPick)
+    run("echo both > Same.kt && echo x > Untold.kt")
+    assertNull(git.commit(root, listOf("$root/Same.kt"), now(), "Both lines"))
+    assertEquals(listOf("Both lines", line.author), last().let { listOf(it.subject, it.author) })
+    assertEquals(null to mapOf("$root/Untold.kt" to GitChange.Untracked), now().let { it.waitsFor to it.changes })
+
+    // Taken back, and nothing is left of it then.
+    val both = last()
+    assertNull(git.apply(root, both, GitApply.Revert))
+    assertEquals("Revert \"Both lines\"", last().subject)
+    run("test \"$(cat Same.kt)\" = ours")
+    assertEquals("Nothing of ${both.shortId} is left to take back", git.apply(root, both, GitApply.Revert))
+    assertNull(now().waitsFor)
+    run("echo later > Same.kt")
+    assertEquals(true, git.apply(root, last(), GitApply.Revert)?.contains("Same.kt"), "what is not committed is not overwritten")
+    assertEquals(null to GitChange.Modified, now().let { it.waitsFor to it.of("$root/Same.kt") })
+    run("git commit -q -a -m later")
+    assertEquals(true, git.apply(root, both, GitApply.Revert)?.contains("Same.kt"))
+    assertEquals(GitApply.Revert, now().applying)
+    assertNull(git.abortApply(root, GitApply.Revert))
+    // Of a merge what it brought.
+    run("rm Untold.kt && git checkout -q -b sprig HEAD^ && echo t > Twig.kt && git add . && git commit -q -m twig && git checkout -q stem && git merge -q --no-ff -m merged sprig")
+    assertNull(git.apply(root, last(), GitApply.Revert))
+    run("test ! -e Twig.kt && test \"$(cat Same.kt)\" = later && git branch -q -D feat/side sprig")
 }
 
 // Commits a part of what changed in a file; leaves everything committed.
@@ -320,6 +700,21 @@ private suspend fun checkParts(git: Git, fs: ProjectFs, root: String, run: (Stri
     assertEquals(mapOf("$app/Part ü.sh" to GitChange.Modified, "$app/Is.kt" to GitChange.Modified, "$app/One.kt" to GitChange.Modified), after.changes - "$root/Extra.kt")
     assertEquals("in the index\n", said("cat-file blob :app/One.kt"))
     assertEquals(emptyList(), fs.list(after.folder).map { it.name }.filter { it.startsWith("kpui-commit") })
+
+    // Of a new file a part too, whether it was added already or not, and it can be run if the file can.
+    fs.write("$app/Fresh.sh", "one\ntwo\n")
+    fs.write("$app/Told.kt", "one\ntwo\n")
+    run("chmod +x app/Fresh.sh && git add app/Told.kt && ln -s One.kt app/Link.kt")
+    val fresh = listOf("$app/Fresh.sh", "$app/Told.kt")
+    assertEquals("Link.kt can only be committed as a whole", git.commit(app, listOf("$app/Link.kt"), status(), "Link", parts = mapOf("$app/Link.kt" to "x")))
+    assertNull(git.commit(app, fresh, status(), "Fresh", parts = mapOf(fresh[0] to "one\n", fresh[1] to "two\n")))
+    assertEquals("A\tapp/Fresh.sh\nA\tapp/Told.kt\n", said("show --format= --name-status"))
+    assertEquals("one\ntwo\n", said("cat-file blob HEAD:app/Fresh.sh") + said("cat-file blob HEAD:app/Told.kt"))
+    assertEquals("100755", said("ls-tree HEAD app/Fresh.sh").substringBefore(' '))
+    assertEquals(listOf(GitChange.Modified, GitChange.Modified), fresh.map { status().changes[it] }, "the rest waits")
+    assertEquals("one\ntwo\n", fs.read(fresh[0]))
+    assertEquals("in the index\n", said("cat-file blob :app/One.kt"))
+    run("git reset -q --soft HEAD^ && git reset -q -- app/Fresh.sh app/Told.kt && rm app/Fresh.sh app/Told.kt app/Link.kt")
 
     // Into the last commit; and not onto one that nobody has seen.
     assertNull(git.commit(root, listOf("$app/Is.kt"), after, "Parts, more", amend = true, parts = mapOf("$app/Is.kt" to "// Was.kt\n${lines.replace("8\n", "eight\n")}")))

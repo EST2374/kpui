@@ -1,0 +1,14 @@
+Notizen und Checklisten, auf deinem Telefon und sonst nirgends, solange du es nicht anders willst.
+
+• Überschriften, Listen, Checklisten, Tabellen und Bilder, in einfachen Markdown-Dateien
+• Wichtiges anheften, Notizen eine Farbe geben, alle durchsuchen
+• Übernimmt Text, den du aus anderen Apps teilst
+• Zeigt eine Notiz als Folien
+• Export in einen Ordner deiner Wahl: Die Dateien öffnet jeder Editor
+• Was du löschst, bleibt 30 Tage im Papierkorb
+
+Betreibst du selbst oder jemand, dem du vertraust, einen kpui-Server, kannst du dich dort anmelden und hast dieselben Notizen auf Telefon und Computer. Nur dafür ist die Internet-Berechtigung da. Ohne Konto fragt die App keinen Server.
+
+Keine Werbung, kein Tracking.
+
+Die Oberfläche ist zurzeit auf Englisch.

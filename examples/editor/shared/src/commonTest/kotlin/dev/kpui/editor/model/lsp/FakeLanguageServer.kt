@@ -2,6 +2,7 @@ package dev.kpui.editor.model.lsp
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.launch
 
 /** Two ends of a connection in memory: what one sends, the other receives. */
@@ -57,10 +58,16 @@ class FakeLanguageServer(
         "hoverProvider" to true,
         "definitionProvider" to true,
         "referencesProvider" to true,
+        "implementationProvider" to true,
+        "callHierarchyProvider" to true,
+        "typeHierarchyProvider" to true,
+        "inlayHintProvider" to true,
+        "typeDefinitionProvider" to mapOf<String, Any?>(),
         "completionProvider" to mapOf("triggerCharacters" to listOf(".")),
         "signatureHelpProvider" to mapOf("triggerCharacters" to listOf("(", ",")),
         "renameProvider" to mapOf("prepareProvider" to true),
         "documentFormattingProvider" to true,
+        "workspace" to mapOf("fileOperations" to mapOf("willRename" to mapOf("filters" to listOf(mapOf("scheme" to "file", "pattern" to mapOf("glob" to "**/*.{ts,rs}")))))),
         "codeActionProvider" to mapOf("resolveProvider" to true),
         "semanticTokensProvider" to mapOf(
             "legend" to mapOf("tokenTypes" to listOf("class", "property", "parameter", "function", "variable"), "tokenModifiers" to emptyList<String>()),
@@ -129,7 +136,12 @@ class FakeLanguageServer(
                 } catch (refused: Refused) {
                     mapOf("jsonrpc" to "2.0", "id" to id, "error" to mapOf("code" to refused.code, "message" to refused.message))
                 }
-                transport.send(Json.write(reply))
+                try {
+                    transport.send(Json.write(reply))
+                } catch (_: ClosedSendChannelException) {
+                    // The client went while its question was being answered.
+                    break
+                }
             }
         }
     }

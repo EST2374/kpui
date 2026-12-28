@@ -5,6 +5,7 @@ import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.Modifiers
+import dev.kpui.PickedFile
 import dev.kpui.Rect
 import dev.kpui.View
 import dev.kpui.bg
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.posix.memset
@@ -40,6 +42,7 @@ import kotlin.test.assertTrue
 class SdlWindowTest {
     private class Probe : View() {
         val log = ArrayList<String>()
+        var files = emptyList<PickedFile>()
 
         override fun render(): Element = div {
             size(200.px)
@@ -53,7 +56,7 @@ class SdlWindowTest {
                 onKeyDown { log.add("key ${it.key}" + (if (it.modifiers.control) " ctrl" else "") + it.text?.let { typed -> " types $typed" }.orEmpty()) }
                 onScrollWheel { log.add("scroll ${it.deltaX} ${it.deltaY}") }
                 onBack { log.add("back") }
-                onFileDrop { log.add("drop ${it.paths} ${it.localPosition.x} ${it.localPosition.y}") }
+                onFileDrop { log.add("drop ${it.paths} ${it.localPosition.x} ${it.localPosition.y}"); files = it.files }
                 onFilesOver { log.add("files $it") }
             }
         }
@@ -162,6 +165,26 @@ class SdlWindowTest {
             drop("/tmp/ä.kt", x = 60f)
         }
         assertEquals(listOf("drop [/tmp/a file.txt, /tmp/ordner] 40.0 50.0", "drop [/tmp/ä.kt] 60.0 50.0"), probe.log)
+        assertTrue(probe.files.isEmpty(), "what is not there is no file to read")
+    }
+
+    @Test
+    fun aFileLetGoOverTheWindowCanBeRead() = runBlocking {
+        val path = "/tmp/kpui-drop-ä.txt"
+        val bytes = "hello".encodeToByteArray()
+        assertTrue(bytes.usePinned { SDL_SaveFile(path, it.addressOf(0), bytes.size.convert()) })
+        try {
+            memScoped {
+                send(SDL_EVENT_DROP_BEGIN) { }
+                // A folder is only among the paths.
+                for (sent in listOf(path.cstr.ptr, "/tmp".cstr.ptr)) send(SDL_EVENT_DROP_FILE) { drop.x = 40f; drop.y = 50f; drop.data = sent }
+                send(SDL_EVENT_DROP_COMPLETE) { drop.x = 40f; drop.y = 50f }
+            }
+            assertEquals(listOf("kpui-drop-ä.txt"), probe.files.map { it.name })
+            assertEquals("hello", probe.files[0].read().decodeToString())
+        } finally {
+            SDL_RemovePath(path)
+        }
     }
 
     @Test

@@ -35,12 +35,18 @@ object CalendarReminders {
      * What became due since the round at the minute [last], and when to look again. The first
      * round (`null`) only looks ahead, and after a device was off for long, what was due more than
      * half a day ago is not worth a word. Without a [Round.next] it is enough to look again before
-     * [LOOKS_AHEAD] is over.
+     * [LOOKS_AHEAD] is over. What the user put off until now ([later]) is among them, looked up in
+     * [laterIn], which may hold more calendars than [source] where another program reminds of some.
      */
-    suspend fun round(source: CalendarSource, last: Long?, now: Long, hidden: Set<String> = emptySet()): Round {
+    suspend fun round(
+        source: CalendarSource, last: Long?, now: Long, hidden: Set<String> = emptySet(), later: RemindLater? = null, laterIn: CalendarSource = source,
+    ): Round {
         val since = maxOf(last?.takeIf { it <= now } ?: now, now - WallTime.DAY / 2)
         val (due, ahead) = between(source, since, now + LOOKS_AHEAD, hidden).partition { it.at <= now }
-        return Round(due.map { it.event }, ahead.firstOrNull()?.at)
+        val shown = due.mapTo(HashSet()) { CalendarNotes.id(it.event) }
+        // An event that reminds by itself at this minute does not come twice.
+        val again = later?.due(laterIn, now, hidden).orEmpty().filter { CalendarNotes.id(it) !in shown }
+        return Round(due.map { it.event } + again, listOfNotNull(ahead.firstOrNull()?.at, later?.next).minOrNull())
     }
 
     /** The calendars that the user switched off in the app whose settings these are: they do not remind either. */
@@ -50,5 +56,5 @@ object CalendarReminders {
     /** How far a [round] looks ahead, in minutes. */
     const val LOOKS_AHEAD = 7 * WallTime.DAY
 
-    private const val AHEAD_DAYS = 28L
+    private const val AHEAD_DAYS = CustomLead.MOST_DAYS + 1L
 }

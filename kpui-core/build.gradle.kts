@@ -20,6 +20,8 @@ kotlin {
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
         compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
+        // The layouts of a home-screen widget, which Android takes as resources only (renderWidget).
+        androidResources { enable = true }
     }
 
     // Kotlin/Native desktop (roadmap M6). What the native targets share lives in desktopNativeMain.

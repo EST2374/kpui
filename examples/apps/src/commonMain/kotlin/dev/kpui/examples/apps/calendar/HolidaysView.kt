@@ -54,7 +54,9 @@ private fun ParentElement.country(view: CalendarView, country: HolidayPlace) {
 }
 
 private fun ParentElement.place(model: CalendarModel, place: HolidayPlace, title: String, more: String? = null) = div {
-    row(); itemsCenter(); minH(52.px); gap(12.px)
+    // The whole row takes the tap; the switch keeps its own for the keyboard.
+    id("holidays-${place.id}-row"); row(); itemsCenter(); minH(52.px); gap(12.px); cursorPointer()
+    onClick { model.showHolidays(place, place.id !in model.holidayPlaces) }
     div {
         col(); flex1(); minW(0.px)
         text(title) { size(16.px); ellipsis() }

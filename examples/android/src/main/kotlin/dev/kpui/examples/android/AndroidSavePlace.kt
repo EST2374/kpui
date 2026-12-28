@@ -3,6 +3,7 @@ package dev.kpui.examples.android
 import android.content.Context
 import android.content.Intent
 import android.provider.DocumentsContract
+import android.webkit.MimeTypeMap
 import dev.kpui.Window
 import dev.kpui.android.ActivityResultRequest
 import dev.kpui.backend.SavePlace
@@ -20,7 +21,7 @@ class AndroidSavePlace(private val context: Context) : SavePlace {
     override suspend fun save(window: Window, name: String, write: suspend (OutputStream) -> Unit): Boolean {
         val pick = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/zip")
+            .setType(typeOf(name))
             .putExtra(Intent.EXTRA_TITLE, name)
         val result = window.ask(ActivityResultRequest(pick))
         val uri = result.data?.data?.takeIf { result.ok } ?: return false
@@ -41,4 +42,8 @@ class AndroidSavePlace(private val context: Context) : SavePlace {
         }
         return true
     }
+
+    // A name whose ending doesn't belong to the type gets a second one from the system: "plan.pdf.zip".
+    private fun typeOf(name: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 }

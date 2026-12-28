@@ -58,6 +58,84 @@ class EditingTest {
     private val ctrl = Modifiers(control = true)
     private val shift = Modifiers(shift = true)
 
+    @Test
+    fun blocksOfEveryLanguageFold() {
+        val editor = EditorView()
+        editor.show("a.py", "class A:\n    def f(self):\n        return 1\n\n    def g(self):\n        return 2\n\nprint(A())\n")
+        val window = open(editor)
+        val document = editor.code.document
+        window.window.mouseDown(300f, 200f)
+        window.window.mouseUp(300f, 200f)
+        document.setCaret(document.rope.toString().indexOf("return 1"))
+        editor.code.refresh()
+        window.key("-", ctrl)
+        assertEquals("    def f(self):...", document.rowText(document.rowOf(document.primary.head)))
+        window.key("-", ctrl)
+        assertEquals("class A:...", document.rowText(0), "again takes the block around")
+        window.key("+", ctrl)
+        assertEquals("class A:", document.rowText(0))
+        window.key("+", Modifiers(control = true, shift = true))
+        window.key("-", Modifiers(control = true, shift = true))
+        assertTrue(document.rowText(0).endsWith("..."))
+
+        editor.show("page.html", "<body>\n  <p>\n    a\n  </p>\n</body>\n")
+        window.renderFrame()
+        editor.code.document.setCaret(12)
+        editor.code.refresh()
+        window.key("-", ctrl)
+        window.renderFrame()
+        assertTrue(window.shows("..."))
+        assertEquals("  <p>...</p>", editor.code.document.rowText(1))
+        window.screenshot(File("build/editor/folded-tags.png").also { it.parentFile.mkdirs() })
+    }
+
+    @Test
+    fun tagsCloseThemselvesWhileTyping() {
+        val editor = EditorView()
+        editor.show("page.html", "")
+        val window = open(editor)
+        val document = editor.code.document
+        window.window.mouseDown(300f, 200f)
+        window.window.mouseUp(300f, 200f)
+        window.type("<ul>")
+        assertEquals("<ul></ul>", document.rope.toString())
+        assertEquals(4, document.primary.head)
+        window.type("\n<li>")
+        window.type("one</")
+        assertEquals("<ul>\n    <li>one</li>\n</ul>", document.rope.toString(), "typed all the same, it is there once")
+        window.type("\n<b>")
+        assertEquals("<ul>\n    <li>one</li>\n    <b></b>\n</ul>", document.rope.toString())
+        // Undo takes back what was added and leaves what was typed.
+        window.key("z", ctrl)
+        assertEquals("<ul>\n    <li>one</li>\n    <b>\n</ul>", document.rope.toString())
+        assertEquals("<ul>\n    <li>one</li>\n    <b>".length, document.primary.head)
+    }
+
+    @Test
+    fun theOtherTagOfAnElementFollowsItsName() {
+        val editor = EditorView()
+        editor.show("page.html", "<div>\n    text\n</div>\n")
+        val window = open(editor)
+        val document = editor.code.document
+        window.window.mouseDown(300f, 200f)
+        window.window.mouseUp(300f, 200f)
+        document.setCaret(4)
+        editor.code.refresh()
+        repeat(3) { window.key("backspace") }
+        assertEquals("<>\n    text\n</>\n", document.rope.toString())
+        for (letter in "main") window.type(letter.toString())
+        assertEquals("<main>\n    text\n</main>\n", document.rope.toString())
+        assertEquals(5, document.primary.head)
+        // From the end too, and one step takes both back.
+        document.setCaret("<main>\n    text\n</main".length)
+        editor.code.refresh()
+        window.type("s")
+        assertEquals("<mains>\n    text\n</mains>\n", document.rope.toString())
+        window.key("z", ctrl)
+        assertEquals("<main>\n    text\n</main>\n", document.rope.toString())
+        assertEquals("<main>\n    text\n</main".length, document.primary.head)
+    }
+
     // Where character [index] of the first [piece] of code is, from the advance of a monospace
     // font: the window reads a row's texts as one line.
     private fun HeadlessWindow.pointIn(piece: String, index: Int): Point {
@@ -181,6 +259,36 @@ class EditingTest {
         window.type("_")
         assertEquals("val _answer = 42\nval other_ = 1", editor.text())
         assertTrue(window.shows("2 carets"))
+    }
+
+    @Test
+    fun draggingWithAltSelectsColumns() {
+        val alt = Modifiers(alt = true)
+        val editor = EditorView()
+        editor.show("Main.kt", "val one = 1\nval two = 2\nx\nval six = 6\n")
+        val window = open(editor)
+        val doc = editor.code.document
+        val start = window.pointIn("val one", 4)
+        val end = window.pointIn("val six", 7)
+        window.window.mouseDown(start.x, start.y, modifiers = alt)
+        window.window.mouseMove((start.x + end.x) / 2, (start.y + end.y) / 2, modifiers = alt)
+        window.window.mouseMove(end.x, end.y, modifiers = alt)
+        window.window.mouseUp(end.x, end.y, modifiers = alt)
+        window.renderFrame()
+        // The line that ends before them is not in it.
+        assertEquals(listOf("one", "two", "six"), doc.selections.map { doc.textOf(it) })
+        assertEquals(doc.selections.size - 1, doc.primaryIndex)
+        File("build/editor").apply { mkdirs() }.resolve("columns-light.png").writeBytes(window.renderPng())
+        window.type("n")
+        assertEquals("val n = 1\nval n = 2\nx\nval n = 6\n", editor.text())
+        // Behind the ends of the lines columns go on; straight down there are carets alone.
+        val behind = window.pointIn("val n = 1", 9)
+        window.window.mouseDown(behind.x + 40f, behind.y, modifiers = alt)
+        window.window.mouseMove(behind.x, behind.y + editor.code.lineHeight, modifiers = alt)
+        window.window.mouseUp(behind.x, behind.y + editor.code.lineHeight, modifiers = alt)
+        window.renderFrame()
+        window.type(";")
+        assertEquals("val n = 1;\nval n = 2;\nx\nval n = 6\n", editor.text())
     }
 
     @Test
@@ -338,6 +446,42 @@ class EditingTest {
         assertEquals("val s = \"日本\"", editor.text())
         window.key("z", ctrl)
         assertEquals("val s = \"\"", editor.text())
+    }
+
+    @Test
+    fun theFindBarOpensWithTheSelectionToTypeOver() {
+        val editor = EditorView()
+        editor.show("a.txt", "one two\none two\n")
+        val window = open(editor)
+        val document = editor.code.document
+        editor.focus()
+        window.renderFrame()
+        document.select(0, 3)
+        editor.code.refresh()
+        window.key("f", ctrl)
+        window.renderFrame()
+        assertTrue(window.shows("1 of 2"))
+        window.type("two")
+        assertEquals("two", editor.code.search?.text, "typing takes the place of the selection")
+        assertEquals(4, document.primary.start)
+        // From the code, with the bar still open, the field has the focus again.
+        editor.focus()
+        document.select(0, 3)
+        editor.code.refresh()
+        window.key("f", ctrl)
+        window.renderFrame()
+        window.type("t")
+        assertEquals("t", editor.code.search?.text)
+        assertEquals("one two\none two\n", document.rope.toString())
+        // And from the field itself all of it is selected once more.
+        window.type("wo")
+        document.setCaret(0)
+        window.key("f", ctrl)
+        window.type("o")
+        assertEquals("o", editor.code.search?.text)
+        window.key(Keys.Escape)
+        window.renderFrame()
+        assertTrue(editor.isFocused, "closed, the code has the focus again")
     }
 
     @Test

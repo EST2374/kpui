@@ -69,14 +69,15 @@ private fun buildSearchField(
             current.styles.apply(this, "searchfield.input")
             field()
         }, onChange = onChange)
-        icon(Icons.Search) {
-            absolute(); left((height * 0.5f - 6f).px); top(((height - 18f) / 2f).px)
-            size(18.px); stroke(1.8f); color(palette.textMuted)
+        // In the middle of the field, however high a style rule or the caller makes it.
+        div {
+            absolute(); left((height * 0.5f - 6f).px); top(0.px); bottom(0.px); row(); itemsCenter()
+            icon(Icons.Search) { size(18.px); stroke(1.8f); color(palette.textMuted) }
         }
-        if (clearable) {
+        if (clearable) div {
+            absolute(); right(((height - 32f) / 2f).px); top(0.px); bottom(0.px); row(); itemsCenter()
             iconButton(Icons.Close, "Clear") {
                 id("clear")
-                absolute(); right(((height - 32f) / 2f).px); top(((height - 32f) / 2f).px)
                 size(32.px); p(8.px)
                 // A press leaves the focus in the field, which goes on taking the typing.
                 keepFocus()

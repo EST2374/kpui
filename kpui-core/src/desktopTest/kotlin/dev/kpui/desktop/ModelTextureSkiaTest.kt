@@ -78,23 +78,41 @@ class ModelTextureSkiaTest {
             """"bufferViews":[{"buffer":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":48},{"buffer":0,"byteOffset":96,"byteLength":32},{"buffer":0,"byteOffset":128,"byteLength":6}],""" +
             """"buffers":[{"byteLength":134,"uri":"data:application/octet-stream;base64,${base64.encodeToString(buffer.array())}"}]}"""
         val model = Model3D.gltf(file.encodeToByteArray())
+        showsTheBoard("model") { model(model.pose(), it) }
+    }
+
+    /** Draws a square from -1 to 1 with a board of 8 by 8 fields on it, straight on and at a slant, and looks at each field. */
+    private fun showsTheBoard(name: String, light: Lighting = Lighting(), draw: Scene3DScope.(Transform3D) -> Unit) {
         for (angle in listOf(0f, 50f)) {
             val turn = Transform3D().rotateY(angle)
             val camera = Camera(Point3D(0f, 0f, 4f), fieldOfView = 40f)
             var scope: Scene3DScope? = null
             val window = HeadlessWindow(400, 400) {
                 object : View() {
-                    override fun render(): Element = canvas({ sizeFull() }) { scene3d(camera) { scope = this; model(model.pose(), turn) } }
+                    override fun render(): Element = canvas({ sizeFull() }) { scene3d(camera, light) { scope = this; draw(turn) } }
                 }
             }
             val picture = ImageIO.read(window.renderPng().inputStream())
-            ImageIO.write(picture, "png", java.io.File("build/model-picture-${angle.toInt()}.png"))
+            ImageIO.write(picture, "png", java.io.File("build/$name-picture-${angle.toInt()}.png"))
             // The middle of each field.
             for (row in 0 until 8) for (column in 0 until 8) {
                 val at = scope!!.project(turn.apply(Point3D((column + 0.5f) / 4f - 1f, 1f - (row + 0.5f) / 4f, 0f)))!!
                 near(if ((row + column) % 2 == 0) 0xF0F0F0 else 0x203060, Color(picture.getRGB(at.x.toInt(), at.y.toInt())), 3)
             }
             window.dispose()
+        }
+    }
+
+    @Test
+    fun anImageLiesOnARectangleAndIsClearWhereItIs() {
+        val board = BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB)
+        // The light fields are clear: there the wall behind shows.
+        for (y in 0 until 64) for (x in 0 until 64) board.setRGB(x, y, if ((x / 8 + y / 8) % 2 == 0) 0 else 0xFF203060.toInt())
+        val sign = Mesh.picture(decodeImage(encoded(board, "png")), 2f, 2f)
+        val wall = Mesh.picture(decodeImage(encoded(BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).also { it.setRGB(0, 0, 0xF0F0F0) }, "png")), 2f, 2f)
+        showsTheBoard("sign", Lighting(color = Color.Black, ambient = Color.White)) {
+            mesh(wall, it)
+            mesh(sign, it, layer = 1)
         }
     }
 

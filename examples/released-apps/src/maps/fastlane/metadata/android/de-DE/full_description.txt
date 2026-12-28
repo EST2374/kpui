@@ -1,0 +1,16 @@
+Eine Karte aus OpenStreetMap, ohne Google-Dienste und ohne Konto.
+
+• Sucht Orte und Adressen
+• Routen zu Fuß, mit dem Rad, mit dem Auto und mit Bus und Bahn
+• Zeigt unterwegs den nächsten Schritt und sagt, wann du aussteigen musst
+• Abfahrten an einer Haltestelle
+• Routen aufheben und die Karte entlang einer Route vor dem Losgehen speichern
+• Öffnet Orte aus anderen Apps, etwa den Ort eines Termins
+
+Wen sie was fragt: Die Karte kommt von OpenFreeMap, die Suche von Nominatim, Routen, Abfahrten und die Vorschläge beim Tippen von Transitous. Sie erfahren, welchen Teil der Karte du ansiehst, wonach du suchst und wo eine Route beginnt und endet. Alle drei sind freie Dienste, die andere betreiben, und du kannst in den Einstellungen andere Server eintragen oder die Vorschläge ausschalten.
+
+Nach deinem Standort fragt sie erst, wenn du auf den Knopf dafür tippst.
+
+Keine Werbung, kein Tracking.
+
+Die Oberfläche ist zurzeit auf Englisch.

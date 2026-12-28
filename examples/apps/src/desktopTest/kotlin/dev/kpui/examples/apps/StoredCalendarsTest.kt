@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.calendar.CalendarText
 import dev.kpui.examples.apps.calendar.CalendarWords
 import dev.kpui.examples.apps.calendar.DescribedZone
 import dev.kpui.examples.apps.calendar.EditScope
+import dev.kpui.examples.apps.calendar.EventColors
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.ICalendar
 import dev.kpui.examples.apps.calendar.IcalItem
@@ -284,6 +285,62 @@ class StoredCalendarsTest {
         assertTrue(calendars.delete(one, at(tuesday + 8, 17)))
         assertEquals(listOf(at(tuesday, 17), at(tuesday + 14, 17)), calendars.events(tuesday, tuesday + 14).map { it.start }, "neither it nor the time it stood for")
         assertEquals(3, calendars.next(id, tuesday + 1, 3).size)
+    }
+
+    @Test
+    fun coloursGoByTheirNamesInOtherPrograms() {
+        for (color in EventColors.choices) {
+            assertEquals(color.rgb, EventColors.read(EventColors.write(color.rgb)), color.words)
+            assertEquals(color.words, EventColors.words(color.rgb))
+        }
+        assertEquals("royalblue", EventColors.write(0x4169E1))
+        assertEquals("royalblue", EventColors.write(0x416AE0), "the closest there is")
+        assertEquals("Green", EventColors.words(0x0B8043), "a green of Google's")
+        assertEquals(0xFF0000, EventColors.read(" Red"))
+        assertEquals(0x12AB34, EventColors.read("#12AB34"))
+        assertNull(EventColors.read("no colour"))
+        assertNull(EventColors.read(null))
+        assertEquals(3, EventColors.closest(0x000004, listOf(0xFFFFFF, 3, 0x800000)))
+        assertNull(EventColors.closest(1, emptyList()))
+    }
+
+    @Test
+    fun anEventsOwnColourIsKeptAndTakenAway() = runBlocking {
+        val calendars = stored()
+        val id = calendars.save(EventDraft(null, "personal", "Flight", at(tuesday, 9), at(tuesday, 10), color = 0xDC143C))!!
+        assertTrue("COLOR:crimson\r\n" in files().single().readText(), files().single().readText())
+        val again = stored()
+        assertEquals(0xDC143C, again.events(tuesday, tuesday).single().color)
+        val draft = again.draft(id, at(tuesday, 9))!!
+        assertEquals(0xDC143C, draft.color)
+        again.save(draft.copy(title = "Train"))
+        assertTrue("COLOR:crimson\r\n" in files().single().readText())
+        again.save(again.draft(id, at(tuesday, 9))!!.copy(color = null))
+        assertTrue("COLOR" !in files().single().readText())
+        assertNull(again.events(tuesday, tuesday).single().color)
+
+        // A shade that has no name stays as another program wrote it, until another colour is chosen.
+        val text = ical("BEGIN:VEVENT", "UID:x", "DTSTART:20261201T080000Z", "DTEND:20261201T090000Z", "SUMMARY:x", "COLOR:#123456", "END:VEVENT")
+        val foreign = item(text).draft("x", "c", null, at(tuesday, 9))!!
+        assertEquals(0x123456, foreign.color)
+        assertTrue("COLOR:#123456\r\n" in item(text).save(foreign.copy(title = "y"), null, EditScope.All, now, "n")!!.text!!)
+        assertTrue("COLOR:teal\r\n" in item(text).save(foreign.copy(color = 0x008080), null, EditScope.All, now, "n")!!.text!!)
+    }
+
+    @Test
+    fun aSeriesAndOneOfItsTimesHaveColoursOfTheirOwn() = runBlocking {
+        val calendars = stored()
+        val id = calendars.save(EventDraft(null, "personal", "Training", at(tuesday, 17), at(tuesday, 18), repeat = Repeat(RepeatUnit.Week)))!!
+        suspend fun colors() = calendars.events(tuesday, tuesday + 21).sortedBy { it.start }.map { it.color }
+        // One is only moved, one has a colour of its own.
+        val moved = calendars.draft(id, at(tuesday + 7, 17))!!
+        calendars.save(moved.copy(start = moved.start + 60, end = moved.end + 60), EditScope.One)
+        calendars.save(calendars.draft(id, at(tuesday + 14, 17))!!.copy(color = 0x008080), EditScope.One)
+        assertEquals(listOf(null, null, 0x008080, null), colors())
+        calendars.save(calendars.draft(id, at(tuesday, 17))!!.copy(color = 0xDC143C), EditScope.All)
+        assertEquals(listOf<Int?>(0xDC143C, 0xDC143C, 0x008080, 0xDC143C), colors(), "the moved one goes with the series")
+        calendars.save(calendars.draft(id, at(tuesday, 17))!!.copy(color = null), EditScope.All)
+        assertEquals(listOf(null, null, 0x008080, null), colors())
     }
 
     @Test

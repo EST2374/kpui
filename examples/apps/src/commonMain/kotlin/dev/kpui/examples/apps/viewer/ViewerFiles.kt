@@ -33,7 +33,7 @@ class ViewerFile(
 class ViewerException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** The names of the samples in `examples/desktop/viewer-samples`, which every host brings, in the order of the list. */
-val VIEWER_SAMPLES: List<String> = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
+val VIEWER_SAMPLES: List<String> = listOf("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "stage.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
 
 /** What the viewer opens, by the endings of the names. */
 internal val MODELS = setOf("glb", "gltf")
@@ -196,11 +196,16 @@ private fun fileBeside(file: File, uri: String): ByteArray? {
 internal fun companion(name: String, all: List<String>): Boolean =
     endingOf(name) != "gltf" && all.any { endingOf(it) == "gltf" } && (endingOf(name) == "bin" || endingOf(name) in PICTURES)
 
-/** The files the system's picker answered with, each with the others picked at hand. */
+/**
+ * The files the system's picker answered with, or a browser's page was given, each with the others
+ * at hand. What the viewer does not show is left out where there is something that it does: a
+ * folder of a model has its licence in it.
+ */
 internal suspend fun viewerFilesOf(picked: List<PickedFile>): List<ViewerFile> {
     val names = picked.map { it.name }
     val helpers = picked.filter { companion(it.name, names) }.associate { it.name to it.read() }
-    return picked.filter { !companion(it.name, names) }.map { file ->
+    val own = picked.filter { !companion(it.name, names) }
+    return own.filter { endingOf(it.name) in OPENS }.ifEmpty { own }.map { file ->
         ViewerFile(file.name, file.size, { uri -> helpers[uri.substringAfterLast('/')] }) { file.read() }
     }
 }

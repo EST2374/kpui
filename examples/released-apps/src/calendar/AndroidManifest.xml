@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The calendar (APPS-ROADMAP.md, W12). An event can ring like an alarm; the parts of the clock that
+     do that are in here, since the clock is an app of its own that nobody has to install. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The events every calendar app and account on the phone shares; asked for when the calendar
+         is first opened. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Birthdays, only once the user wants to see them. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Calendars from the web, and those on the user's own kpui server, once they sign in to one.
+         Nothing is asked of any server before that. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 keeps an app from the devices in the user's own network without this one, a
+         server there for one: asked for when signing in to it (HomeNetwork). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Both are fetched once in an hour while the phone is online: Android 14 lets an app wait
+         for that only if it may see whether it is. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Reminders and events that ring: at their minute in Doze, set again after a reboot, ringing
+         as a foreground service on the alarm stream and over the lock screen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Another calendar app on the phone reminds of the same events: this one stays quiet then. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_CALENDAR" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="@string/calendar_name"
+        android:icon="@mipmap/ic_calendar">
+
+        <!-- It answers what other apps ask of a calendar: add this event, show that one, show this day. -->
+        <activity
+            android:name="dev.kpui.examples.android.CalendarActivity"
+            android:icon="@mipmap/ic_calendar"
+            android:label="@string/calendar_name"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_CALENDAR" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.item/event" />
+                <data android:mimeType="time/epoch" />
+            </intent-filter>
+            <!-- Calendar files (.ics): from a mail, a chat, the browser's downloads. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <!-- Links to a calendar to subscribe to. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="webcal" />
+                <data android:scheme="webcals" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="com.android.calendar" />
+            </intent-filter>
+        </activity>
+
+        <!-- The store's "an event wants to be reminded of", which goes to every calendar app. -->
+        <receiver
+            android:name="dev.kpui.examples.android.CalendarReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.EVENT_REMINDER" />
+                <data android:scheme="content" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The calendars the app keeps itself, in step with kpui-backend: their reminders, and the
+             sync while the app is closed. -->
+        <receiver
+            android:name="dev.kpui.examples.android.OwnReminderReceiver"
+            android:exported="false" />
+
+        <service
+            android:name="dev.kpui.examples.android.CalendarSyncJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <!-- No data of its own: it listens for the "Done" button of a task's reminder from the process's start. -->
+        <provider
+            android:name="dev.kpui.examples.android.CalendarStart"
+            android:authorities="${applicationId}.calendar.start"
+            android:exported="false" />
+
+        <!-- Woken when the calendars change, by a sync for one, while an event rings. -->
+        <service
+            android:name="dev.kpui.examples.android.CalendarChangesJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
+        <!-- The home-screen widget. -->
+        <receiver
+            android:name="dev.kpui.examples.android.CalendarAgendaWidget"
+            android:label="@string/calendar_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/calendar_widget" />
+        </receiver>
+
+        <!-- What rings, over the lock screen: the clock's, under its name and with its look. -->
+        <activity
+            android:name="dev.kpui.examples.android.RingingActivity"
+            android:icon="@mipmap/ic_clock"
+            android:label="@string/clock_name"
+            android:taskAffinity="dev.kpui.calendar.ringing"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="false" />
+
+        <!-- Wakes the app for an event that rings, and plans what rings and reminds again after a
+             reboot, an update and a change of the time. -->
+        <receiver
+            android:name="dev.kpui.examples.android.ClockReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name="dev.kpui.examples.android.ClockRinger"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+
+        <!-- "Shape and colour" for an app that is released alone, from Android's page about it. -->
+        <activity
+            android:name="dev.kpui.examples.android.LookActivity"
+            android:label="@string/look_name"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

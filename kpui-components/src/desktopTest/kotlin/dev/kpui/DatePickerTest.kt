@@ -66,7 +66,9 @@ class DatePickerTest {
         val enabled: Boolean = true,
         val below: (Div.(CalendarDate) -> Unit)? = null,
         val look: Div.() -> Unit = {},
+        val parts: Boolean = false,
     ) : View() {
+        var part by state(DatePart.Days)
         var day by state(CalendarDate(2026, 12, 20))
         var shown by state(CalendarDate(2026, 12, 20))
         var changes by state(0)
@@ -75,7 +77,8 @@ class DatePickerTest {
             col(); p(16.px)
             datePicker(
                 day, shown, onMonthChange = { shown = it }, today = CalendarDate(2026, 12, 18),
-                min = min, max = max, firstDayOfWeek = firstDayOfWeek, enabled = enabled, below = below, style = look,
+                min = min, max = max, firstDayOfWeek = firstDayOfWeek, enabled = enabled, below = below,
+                part = part, onPartChange = if (parts) { { part = it } } else null, style = look,
             ) { day = it; changes++ }
         }
     }
@@ -110,6 +113,91 @@ class DatePickerTest {
         // Weeks from Sunday: the 1st moves one column to the right and the 20th starts a row.
         assertEquals(first.x + 40f, sunday.boundsOf("day-1").x)
         assertEquals(first.x - 40f, sunday.boundsOf("day-20").x)
+    }
+
+    /** Clicks and lets the part that comes in fade in. */
+    private fun HeadlessWindow.tap(key: String) {
+        click(key)
+        renderFrame()
+        advance(200)
+    }
+
+    @Test
+    fun aDayYearsAwayIsAFewTapsOff() {
+        val view = Booking(parts = true)
+        val window = open(view)
+        window.advance(200)
+        window.screenshot(java.io.File("build/date-picker-days.png"))
+        window.tap("title")
+        assertEquals(DatePart.Months, view.part)
+        assertTrue(window.shows("2026"))
+        window.screenshot(java.io.File("build/date-picker-months.png"))
+        window.tap("title")
+        assertTrue(window.shows("2016 – 2027"))
+        window.screenshot(java.io.File("build/date-picker-years.png"))
+        window.tap("earlier-years")
+        window.tap("year-2008")
+        assertEquals(DatePart.Months, view.part)
+        window.tap("next-year")
+        window.tap("month-3")
+        assertEquals(DatePart.Days, view.part)
+        assertTrue(window.shows("March 2009"))
+        assertEquals(0, view.changes, "a month that is shown is not a day that is chosen")
+        window.tap("day-14")
+        assertEquals(CalendarDate(2009, 3, 14), view.day)
+    }
+
+    @Test
+    fun monthsAndYearsOutOfReachCannotBeChosen() {
+        val view = Booking(parts = true, min = CalendarDate(2026, 11, 30), max = CalendarDate(2027, 2, 1))
+        val window = open(view)
+        window.tap("title")
+        window.tap("month-10")
+        assertEquals(DatePart.Months, view.part, "none of October's days can be chosen")
+        window.tap("previous-year")
+        assertEquals(2026, view.shown.year)
+        window.tap("next-year")
+        assertEquals(2027, view.shown.year)
+        window.tap("next-year")
+        assertEquals(2027, view.shown.year)
+        window.tap("month-2")
+        assertEquals(CalendarDate(2027, 2, 1), view.shown)
+        window.tap("title")
+        window.tap("title")
+        window.tap("year-2025")
+        assertEquals(DatePart.Years, view.part)
+        window.tap("later-years")
+        assertEquals(2027, view.shown.year)
+        window.tap("year-2026")
+        assertEquals(DatePart.Months, view.part)
+        assertEquals(2026, view.shown.year)
+    }
+
+    @Test
+    fun theArrowsMoveAmongTheMonthsAndEnterChooses() {
+        val view = Booking(parts = true)
+        val window = open(view)
+        window.tap("title")
+        window.window.keyDown(Keys.Tab)
+        window.window.keyDown(Keys.Tab)
+        window.window.keyDown(Keys.Tab)
+        window.window.keyDown(Keys.Right)
+        window.renderFrame()
+        assertEquals(CalendarDate(2027, 1, 1), view.shown)
+        window.window.keyDown(Keys.Down)
+        window.renderFrame()
+        assertEquals(CalendarDate(2027, 4, 1), view.shown)
+        assertEquals(DatePart.Months, view.part)
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        window.advance(200)
+        assertTrue(window.shows("April 2027"))
+    }
+
+    @Test
+    fun withoutPartsTheHeadIsNoButton() {
+        val window = open(Booking())
+        assertTrue(window.find { it.key == "title" }.isEmpty())
     }
 
     @Test

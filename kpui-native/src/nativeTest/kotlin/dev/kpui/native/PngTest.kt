@@ -63,4 +63,15 @@ class PngTest {
         installNativeImageDecoder()
         assertFailsWith<IllegalArgumentException> { decodeImage(byteArrayOf(1, 2, 3)) }
     }
+
+    // 20,000 by 20,000 pixels of one bit, says the header; the data has four rows of them.
+    @Test
+    fun aHeaderThatClaimsMoreThanTheDataHoldsIsRefusedBeforeItsMemoryIsTaken() {
+        val lying = "89504e470d0a1a0a0000000d4948445200004e2000004e200100000000cb0b7b940000002049444154789cedc1010d000000c2a0f74f6d0f07140000000000000000007c18271400016ee613b70000000049454e44ae426082".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val error = assertFailsWith<IllegalArgumentException> { decodePng(lying) }
+        assertEquals("A PNG image that claims 20000 by 20000 pixels in ${lying.size} bytes", error.message)
+        // A picture of one colour is small and no lie: 2,000 by 2,000 pixels in a few kilobytes.
+        val plain = decodePng(encodePng(Pixels(2000, 2000, IntArray(4_000_000) { 0xFF336699.toInt() })))
+        assertEquals(2000 to 2000, plain.width to plain.height)
+    }
 }

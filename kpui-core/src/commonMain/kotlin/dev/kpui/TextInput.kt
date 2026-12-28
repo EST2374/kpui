@@ -178,6 +178,8 @@ class TextInput internal constructor(
     var isPassword: Boolean = false
         private set
 
+    private var isLiteral = false
+
     private var placeholder = ""
     private var placeholderColor: Color? = null
     private var selectionColor: Color = rgba(59, 130, 246, 0.35f)
@@ -189,6 +191,7 @@ class TextInput internal constructor(
     private var callerKeyDown: ((KeyEvent) -> Unit)? = null
     private var callerFocusChange: ((Boolean) -> Unit)? = null
     private var enterHandler: ((EnterEvent) -> Unit)? = null
+    private var pictureHandler: ((PictureEvent) -> Unit)? = null
     private var handleStyle: (Div.() -> Unit)? = null
     private var toolbarStyle: (Div.(List<TextAction>) -> Unit)? = null
     private var magnifierStyle: (Div.() -> Unit)? = null
@@ -247,6 +250,7 @@ class TextInput internal constructor(
                 override val textKind: TextKind get() = when {
                     isPassword -> TextKind.Password
                     isMultiLine -> TextKind.Prose
+                    isLiteral -> TextKind.Literal
                     else -> TextKind.Line
                 }
                 override fun imeText(): ImeText = input.imeText()
@@ -389,6 +393,13 @@ class TextInput internal constructor(
      * read the dots. The value itself is the text typed, as always.
      */
     fun password(): TextInput = apply { isPassword = true }
+
+    /**
+     * Says that the text is meant to the letter: a command, an address, a user name. A phone's
+     * keyboard then neither corrects nor capitalises it, as it does with words
+     * ([TextKind.Literal]). For a field of one line; it may change while the field has the focus.
+     */
+    fun literal(literal: Boolean = true): TextInput = apply { isLiteral = literal }
 
     /**
      * [text] as shown: a dot for every character of a [password], the text itself otherwise.
@@ -561,6 +572,41 @@ class TextInput internal constructor(
     fun onEnter(handler: (EnterEvent) -> Unit): TextInput = apply { enterHandler = handler }
 
     /**
+     * Takes the pictures pasted into the field: from the clipboard, with Ctrl+V (Cmd+V on a Mac)
+     * or the "Paste" of a finger's toolbar, and those a soft keyboard sends, whose clipboard
+     * offers them only to a field with this handler. The field shows no picture itself, so the
+     * app keeps it and shows it beside the text:
+     *
+     * ```
+     * textArea(note, { note = it }) {
+     *     onPastePicture { event -> launch { attach(event.picture.type, event.picture.read()) } }
+     * }
+     * ```
+     *
+     * Android and the desktop paste pictures; elsewhere only text comes from the clipboard.
+     */
+    fun onPastePicture(handler: (PictureEvent) -> Unit): TextInput = apply { pictureHandler = handler }
+
+    /** Whether a picture pasted now has somewhere to go. */
+    internal val takesPictures: Boolean get() = pictureHandler != null && !isReadOnly && !isPassword
+
+    /** Gives [picture] to the [onPastePicture] handler; `false` when there is none or it passed. */
+    internal fun takePicture(picture: PickedFile, cx: Window): Boolean {
+        val handler = pictureHandler?.takeIf { takesPictures } ?: return false
+        val event = PictureEvent(picture, value, selectionStart, selectionEnd)
+        event.window = cx
+        event.bounds = cx.textTargetBounds()
+        handler(event)
+        return !event.propagating
+    }
+
+    /** Pastes what the clipboard holds: a picture where the field takes one, or its text. */
+    private fun paste(cx: Window) {
+        if (takesPictures) cx.clipboardPicture()?.let { if (takePicture(it, cx)) return }
+        cx.clipboardText?.let { insert(pastedText(it)) }
+    }
+
+    /**
      * A text area is at least [count] lines tall, and taller as its text grows, up to a height
      * or maximum height the box is given; beyond that it scrolls. No effect on a single line.
      */
@@ -598,6 +644,7 @@ class TextInput internal constructor(
         if (caretColor != null) into.add("caretColor=$caretColor")
         if (submitHandler != null) into.add("onSubmit")
         if (enterHandler != null) into.add("onEnter")
+        if (pictureHandler != null) into.add("onPastePicture")
         if (includesComposition) into.add("includeComposition")
         if (selectsAllOnFocus) into.add("selectAllOnFocus")
         super.describe(into)
@@ -684,7 +731,7 @@ class TextInput internal constructor(
         if (edit.dragging != NO_HANDLE) {
             list.add(magnifierPopover ?: magnifierPopover().also { magnifierPopover = it })
         } else if (edit.toolbar) {
-            val canPaste = !isReadOnly && !cx.clipboardText.isNullOrEmpty()
+            val canPaste = !isReadOnly && ((takesPictures && cx.clipboardHasPicture) || !cx.clipboardText.isNullOrEmpty())
             val all = selectionStart == 0 && selectionEnd == value.length
             val key = (if (hasSelection) 1 else 0) + (if (canPaste) 2 else 0) + (if (value.isEmpty()) 4 else 0) + (if (all) 8 else 0)
             var toolbar = toolbarPopover
@@ -724,7 +771,7 @@ class TextInput internal constructor(
         }
         if (canPaste) {
             actions.add(action("paste", "Paste") {
-                cx.clipboardText?.let { insert(pastedText(it)) }
+                paste(cx)
                 edit.toolbar = false
             })
         }
@@ -1398,7 +1445,7 @@ class TextInput internal constructor(
                 }
             } else event.propagate()
             "v" -> if (mods.shortcut) {
-                cx.clipboardText?.let { pasted -> insert(pastedText(pasted)) }
+                paste(cx)
             } else event.propagate()
             else -> event.propagate()
         }

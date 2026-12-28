@@ -10,8 +10,8 @@ import platform.posix.*
 /** A value sent in a D-Bus variant, with the signature that says what it is. */
 internal class Variant(val signature: String, val value: Any?)
 
-/** What came over the bus: a call to answer or a signal. */
-internal class BusMessage(val sender: String, val path: String, val iface: String, val member: String, val args: List<Any?>)
+/** What came over the bus: a call to answer or a signal. [ticket] is what [BusListener.answer] knows a call by. */
+internal class BusMessage(val sender: String, val path: String, val iface: String, val member: String, val args: List<Any?>, val ticket: Long = 0)
 
 private typealias Raw = CPointer<cnames.structs.sd_bus_message>
 private typealias RawBus = CPointer<cnames.structs.sd_bus>
@@ -61,25 +61,62 @@ internal class Bus(private val system: Boolean) {
 
 /**
  * A D-Bus connection that listens: to signals, and to calls under the names it owns. [run] keeps
- * its thread, and connects again should the bus end; [emit] may be called from any.
+ * its thread, and connects again should the bus end; [emit], [tell], [answer] and [refuse] may be
+ * called from any.
  */
 internal class BusListener(
     private val system: Boolean,
     private val names: List<String>,
     private val rules: List<String>,
-    /** Answers a call with a signature and values, or null for one that is none of ours. */
+    /** Answers a call with a signature and values, [LATER] to do so with [answer] or [refuse], or null for one that is none of ours. */
     private val onCall: (BusMessage) -> Pair<String, List<Any?>>? = { null },
     /** The bus is another than before: nobody on it knows what was said on the old one. */
     private val onReconnect: () -> Unit = {},
+    /** It is on the bus, for the first time or again. */
+    private val onConnect: () -> Unit = {},
     private val onSignal: (BusMessage) -> Unit,
 ) {
-    private class Signal(val path: String, val iface: String, val member: String, val signature: String, val args: Array<out Any?>)
-
-    private val outbox = Channel<Signal>(Channel.UNLIMITED)
+    /** What is to be sent, by the thread of [run]. */
+    private val outbox = Channel<(RawBus) -> Unit>(Channel.UNLIMITED)
+    /** The calls that wait for their answer; only that thread's. */
+    private val waiting = HashMap<Long, Raw>()
+    private var tickets = 0L
     private val wake = IntArray(2).also { ends -> ends.usePinned { pipe(it.addressOf(0)) } }
 
-    fun emit(path: String, iface: String, member: String, signature: String, vararg args: Any?) {
-        outbox.trySend(Signal(path, iface, member, signature, args))
+    fun emit(path: String, iface: String, member: String, signature: String, vararg args: Any?) = post { bus ->
+        send(signature, args.asList()) { sd_bus_message_new_signal(bus, it, path, iface, member) }
+    }
+
+    /** Calls a method whose answer nobody waits for. */
+    fun tell(name: String, path: String, iface: String, member: String, signature: String, vararg args: Any?) = post { bus ->
+        send(signature, args.asList(), bus) { sd_bus_message_new_method_call(bus, it, name, path, iface, member) }
+    }
+
+    /** Answers the call [ticket], unless its bus ended meanwhile. */
+    fun answer(ticket: Long, signature: String = "", vararg args: Any?) = post {
+        val call = waiting.remove(ticket) ?: return@post
+        send(signature, args.asList()) { sd_bus_message_new_method_return(call, it) }
+        sd_bus_message_unref(call)
+    }
+
+    /** Answers the call [ticket] with the error of the name [error]. */
+    fun refuse(ticket: Long, error: String, text: String) = post {
+        val call = waiting.remove(ticket) ?: return@post
+        memScoped {
+            val about = alloc<sd_bus_error>()
+            about.name = error.cstr.ptr
+            about.message = text.cstr.ptr
+            about._need_free = 0
+            send("", emptyList()) { sd_bus_message_new_method_error(call, it, about.ptr) }
+        }
+        sd_bus_message_unref(call)
+    }
+
+    /** Whoever made the call [ticket] does not wait any longer. */
+    fun drop(ticket: Long) = post { waiting.remove(ticket)?.let { sd_bus_message_unref(it) } }
+
+    private fun post(action: (RawBus) -> Unit) {
+        outbox.trySend(action)
         byteArrayOf(1).usePinned { write(wake[1], it.addressOf(0), 1.convert()) }
     }
 
@@ -104,8 +141,9 @@ internal class BusListener(
         // Queued behind whoever owns a name now, so it comes to us once that program ends.
         for (name in names) sd_bus_request_name(bus, name, QUEUE)
         for (rule in rules) busCall(bus, DBUS, "/org/freedesktop/DBus", DBUS, "AddMatch", "s", arrayOf(rule), 5) {}
+        onConnect()
         while (true) {
-            while (true) send(bus, outbox.tryReceive().getOrNull() ?: break)
+            while (true) (outbox.tryReceive().getOrNull() ?: break)(bus)
             var processed: Int
             do processed = sd_bus_process(bus, null) while (processed > 0)
             // Without a connection there is nothing to wait for below, and it would be waited for without end.
@@ -120,14 +158,17 @@ internal class BusListener(
                 if (fds[1].revents.toInt() != 0) ByteArray(64).usePinned { read(wake[0], it.addressOf(0), 64.convert()) }
             }
         }
+        for (call in waiting.values) sd_bus_message_unref(call)
+        waiting.clear()
         sd_bus_flush_close_unref(bus)
         self.dispose()
     }
 
-    private fun send(bus: RawBus, signal: Signal) = memScoped {
+    /** Sends the message [make] makes, on its own bus or on [bus], with [values] in it. */
+    private fun send(signature: String, values: List<Any?>, bus: RawBus? = null, make: (CPointer<CPointerVar<cnames.structs.sd_bus_message>>) -> Int) = memScoped {
         val message = allocPointerTo<cnames.structs.sd_bus_message>()
-        if (sd_bus_message_new_signal(bus, message.ptr, signal.path, signal.iface, signal.member) < 0) return@memScoped
-        write(message.value!!, signal.signature, signal.args.asList())
+        if (make(message.ptr) < 0) return@memScoped
+        write(message.value!!, signature, values)
         sd_bus_send(bus, message.value, null)
         sd_bus_message_unref(message.value)
     }
@@ -137,25 +178,26 @@ internal class BusListener(
         val type = alloc<UByteVar>()
         sd_bus_message_get_type(raw, type.ptr)
         if (type.value.toInt() != CALL && type.value.toInt() != SIGNAL) return 0
+        val ticket = ++tickets
         val message = BusMessage(
             sd_bus_message_get_sender(raw)?.toKString().orEmpty(), sd_bus_message_get_path(raw)?.toKString().orEmpty(),
-            sd_bus_message_get_interface(raw)?.toKString().orEmpty(), sd_bus_message_get_member(raw)?.toKString().orEmpty(), readAll(raw),
+            sd_bus_message_get_interface(raw)?.toKString().orEmpty(), sd_bus_message_get_member(raw)?.toKString().orEmpty(), readAll(raw), ticket,
         )
         if (type.value.toInt() == SIGNAL) { onSignal(message); return 0 }
-        val (signature, values) = onCall(message) ?: return 0
-        val reply = allocPointerTo<cnames.structs.sd_bus_message>()
-        if (sd_bus_message_new_method_return(raw, reply.ptr) < 0) return 0
-        write(reply.value!!, signature, values)
-        sd_bus_send(null, reply.value, null)
-        sd_bus_message_unref(reply.value)
+        val answer = onCall(message) ?: return 0
+        if (answer === LATER) waiting[ticket] = sd_bus_message_ref(raw)!!
+        else send(answer.first, answer.second) { sd_bus_message_new_method_return(raw, it) }
         1
     }
 
-    private companion object {
-        const val DBUS = "org.freedesktop.DBus"
-        const val QUEUE: ULong = 4u
-        const val CALL = 1
-        const val SIGNAL = 4
+    companion object {
+        /** Says that a call is answered once somebody decided. */
+        val LATER: Pair<String, List<Any?>> = "" to ArrayList()
+
+        private const val DBUS = "org.freedesktop.DBus"
+        private const val QUEUE: ULong = 4u
+        private const val CALL = 1
+        private const val SIGNAL = 4
     }
 }
 

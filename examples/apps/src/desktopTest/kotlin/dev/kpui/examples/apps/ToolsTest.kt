@@ -74,6 +74,25 @@ class ToolsTest {
     }
 
     @Test
+    fun aLogcatLineIsTakenApartInOnePass() {
+        val head = "12-18 21:26:01.123  1234  1250 I"
+        fun parts(rest: String) = LogParser.parse(head + rest, 1, null).let { it.source to it.message }
+        // The tag ends at the first ": "; blanks before that are no part of it, and it may be empty.
+        assertEquals("Tag" to "a: b", parts(" Tag  : a: b"))
+        assertEquals("a:b c" to "d", parts("\ta:b c: d"))
+        assertEquals("" to "nothing", parts(" : nothing"))
+        // Without ": ", or with a line break of another kind in it, it is a line like any other.
+        assertEquals("" to "$head Tag:message", parts(" Tag:message"))
+        assertEquals("" to "$head Ta\u2028g: message", parts(" Ta\u2028g: message"))
+        // As one pattern a run of blanks was tried in every way: 4,000 took half a minute.
+        val began = System.nanoTime()
+        assertEquals("", LogParser.parse(head + " ".repeat(250_000), 1, null).source)
+        assertEquals("Tag" to "late", parts(" Tag" + " ".repeat(250_000) + ": late"))
+        assertEquals("" to "x", parts(" ".repeat(250_000) + ": x"))
+        assertTrue(System.nanoTime() - began < 2_000_000_000L, "${(System.nanoTime() - began) / 1_000_000} ms")
+    }
+
+    @Test
     fun linesArriveInPiecesAndTheFilterKeepsUp() {
         val model = LogModel("server.log")
         model.append("2026-12-18 10:00:00 INFO a - one\n2026-12-18 10:00:01 ERR")
@@ -697,6 +716,12 @@ class ToolsTest {
         assertEquals("trips.db", model.database.name)
         assertEquals("broken.db could not be opened. It is not a database, or it is locked with a password.", model.error)
         assertFalse(model.opening)
+
+        // Dropped onto the window it opens as well.
+        window.dropFiles("tables", files = listOf(PickedFile("dropped.db", 3) { ByteArray(3) }))
+        window.advance(0)
+        window.renderFrame()
+        assertEquals("dropped.db", model.database.name)
     }
 
     @Test
@@ -997,5 +1022,14 @@ class ToolsTest {
         assertEquals("picked.log", model.title)
         assertEquals(1, model.total)
         assertTrue(window.window.shows("picked"))
+
+        // Dropped onto the window it opens too, whichever part of it is under the pointer.
+        val other = "2026-12-18 10:00:00 WARN a - one\n2026-12-18 10:00:01 INFO a - two\n"
+        window.dropFiles("open", files = listOf(PickedFile("dropped.log", null) { other.toByteArray() }))
+        window.advance(0)
+        window.renderFrame()
+        window.renderFrame()
+        assertEquals("dropped.log", model.title)
+        assertEquals(2, model.total)
     }
 }

@@ -152,7 +152,7 @@ object SmsSending {
         val app = context.applicationContext
         // Beside the phone's own messages app (S8) kpui may not write the messages: it hands
         // the text to the radio, and Android itself puts it into the sent box.
-        if (Telephony.Sms.getDefaultSmsPackage(app) != app.packageName) {
+        if (!isSmsApp(app)) {
             try {
                 val manager = MmsTransport.manager(app, subscription)
                 manager.sendMultipartTextMessage(address, null, manager.divideMessage(text), null, null)

@@ -121,14 +121,40 @@ float clip_coverage(vec2 p, vec4 rect, vec4 radii) {
     // -----------------------------------------------------------------------------------------
 
     const val QUAD_VERTEX = VERTEX + """
+flat out vec4 v_plain;
+
+// Whether each pixel of the quad has its one colour and nothing else: see Shaders.WGSL.
+bool quad_is_plain(int base) {
+    vec4 b = at(base);
+    vec4 clip = at(base + 4);
+    return at(base + 12).x <= 1.0
+        && all(lessThanEqual(at(base + 1), vec4(0.0)))
+        && all(lessThanEqual(at(base + 5), vec4(0.0)))
+        && (at(base + 3).a <= 0.0 || all(lessThanEqual(at(base + 2), vec4(0.0))))
+        && b == floor(b) && clip == floor(clip);
+}
+
 void main() {
     int i = gl_InstanceID + u_first;
-    vec4 b = at(i * 13);
-    place(b.xy - vec2(1.0), b.xy + b.zw + vec2(1.0), i);
+    int base = i * 13;
+    vec4 b = at(base);
+    vec2 lo = b.xy - vec2(1.0);
+    vec2 hi = b.xy + b.zw + vec2(1.0);
+    v_plain = vec4(-1.0);
+    if (quad_is_plain(base)) {
+        vec4 clip = at(base + 4);
+        lo = max(b.xy, clip.xy);
+        hi = max(lo, min(b.xy + b.zw, clip.zw));
+        vec4 fill = at(base + 8);
+        v_plain = vec4(fill.rgb * fill.a, fill.a);
+    }
+    place(lo, hi, i);
 }
 """
 
     const val QUAD_FRAGMENT = FRAGMENT + """
+flat in vec4 v_plain;
+
 vec4 fill_at(int base, vec2 p) {
     int count = int(at(base + 12).x);
     if (count <= 1) {
@@ -160,6 +186,10 @@ vec4 fill_at(int base, vec2 p) {
 }
 
 void main() {
+    if (v_plain.a >= 0.0) {
+        frag_color = v_plain;
+        return;
+    }
     int base = v_instance * 13;
     vec2 p = pixel();
     float clip = clip_coverage(p, at(base + 4), at(base + 5));
@@ -333,14 +363,15 @@ void main() {
 """
 
     // -----------------------------------------------------------------------------------------
-    // Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
-    // and the colour of a tinted image, whose red is negative for one in its own colours.
+    // Images: 11 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
+    // and the colour of a tinted image, whose red is -1 for one in its own colours and -2 for one
+    // that goes through the colour matrix in the last five: four rows, then what is added.
     // -----------------------------------------------------------------------------------------
 
     const val IMAGE_VERTEX = VERTEX + """
 void main() {
     int i = gl_InstanceID + u_first;
-    vec4 b = at(i * 6);
+    vec4 b = at(i * 11);
     place(b.xy - vec2(1.0), b.xy + b.zw + vec2(1.0), i);
 }
 """
@@ -351,7 +382,7 @@ vec4 image_texel(int x, int y, ivec2 size) {
 }
 
 void main() {
-    int base = v_instance * 6;
+    int base = v_instance * 11;
     vec2 p = pixel();
     vec4 b = at(base);
     vec4 source = at(base + 1);
@@ -371,8 +402,17 @@ void main() {
     ivec2 size = textureSize(u_page, 0);
     vec4 top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     vec4 low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
-    vec4 color = mix(top, low, w.y) * cover;
+    vec4 texel = mix(top, low, w.y);
     vec3 tint = at(base + 5).yzw;
+    if (tint.x < -1.5) {
+        // The matrix is for plain colours: the alpha is taken out before and put in again.
+        vec4 plain = vec4(texel.a > 0.0 ? texel.rgb / texel.a : vec3(0.0), texel.a);
+        vec4 rows = vec4(dot(at(base + 6), plain), dot(at(base + 7), plain), dot(at(base + 8), plain), dot(at(base + 9), plain));
+        vec4 changed = clamp(rows + at(base + 10), 0.0, 1.0);
+        frag_color = vec4(changed.rgb * changed.a, changed.a) * cover;
+        return;
+    }
+    vec4 color = texel * cover;
     frag_color = tint.x < 0.0 ? color : vec4(tint * color.a, color.a);
 }
 """
@@ -520,7 +560,7 @@ void main() {
 
     // -----------------------------------------------------------------------------------------
     // Triangles with a finish, lit at each pixel: 22 vec4s, FinishTriangleInstance has them, and
-    // behind the triangles the lights, 16 vec4s each.
+    // behind the triangles the lights, 20 vec4s each.
     // -----------------------------------------------------------------------------------------
 
     private const val FINISH_TRIANGLE_MAIN = """
@@ -645,7 +685,10 @@ void main() {
         if (far >= lamp.w || far == 0.0) continue;
         vec3 l = way / far;
         float left = 1.0 - far / lamp.w;
-        vec3 ray = at(light + 9 + 2 * i).rgb * (left * left);
+        vec4 beam = at(light + 9 + 2 * i);
+        vec4 aim = at(light + ${8 + 2 * FinishLight.LAMPS} + i);
+        float cone = clamp(1.0 + aim.w - dot(l, aim.xyz) * beam.w, 0.0, 1.0);
+        vec3 ray = beam.rgb * (left * left * cone);
         lit += ray * max(dot(n, l), 0.0);
         extra += shine(n, v, l, nv, a, f0) * ray * ray;
     }
@@ -798,8 +841,9 @@ void main() {
         frag_color = min(vec4(1.0), over + under);
         return;
     }
-    if (mode == 17) {
-        frag_color = under * over.w;
+    if (mode >= 17) {
+        float covers = mode >= 19 ? dot(over.xyz, vec3(0.2126, 0.7152, 0.0722)) : over.w;
+        frag_color = under * (mode == 18 || mode == 20 ? 1.0 - covers : covers);
         return;
     }
     vec4 color = over * (1.0 - under.w) + under * (1.0 - over.w);

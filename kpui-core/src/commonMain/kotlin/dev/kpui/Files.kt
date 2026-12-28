@@ -33,7 +33,8 @@ class PickFilesAnswer(val files: List<PickedFile>) {
 
 /**
  * Asks the user for files: Android's document picker (`ACTION_OPEN_DOCUMENT`), the desktop's
- * file dialog, the native host's SDL one. [types] are MIME types the files must match
+ * file dialog, the native host's SDL one, the browser's (which opens only shortly after a press or
+ * a key of the user's). [types] are MIME types the files must match
  * (`image/…` for a group such as the pictures', `application/pdf` for one kind; every kind
  * where it is empty), [multiple] whether more than one may be picked. The answer is empty when
  * the user cancelled, or where the platform has no picker. Asked with [Window.pickFiles],
@@ -66,7 +67,8 @@ class SharedFile(val name: String, val type: String? = null, private val readByt
 }
 
 /**
- * Offers [files] to other apps, with [subject] where they take one. Where the platform has no
+ * Offers [files] to other apps, with [subject] where they take one. A browser that shares no
+ * files of that kind downloads them. Where the platform has no
  * way to share (the desktop, the native hosts), nothing happens, as [fallback] answers. Asked
  * with [Window.shareFiles], which suspends until the share sheet was shown. [files] is not
  * empty.
@@ -97,7 +99,7 @@ suspend fun Window.pickFiles(types: List<String> = emptyList(), multiple: Boolea
 
 /**
  * Offers [files] to other apps ([ShareFilesRequest]); returns once the share sheet is shown
- * (Android answers when it opens, not when the user chose), and at once where the platform has
+ * (Android answers when it opens, not when the user chose; a browser once it is closed), and at once where the platform has
  * no share sheet (the desktop, the native hosts), where nothing is shown.
  */
 suspend fun Window.shareFiles(files: List<SharedFile>, subject: String? = null) {

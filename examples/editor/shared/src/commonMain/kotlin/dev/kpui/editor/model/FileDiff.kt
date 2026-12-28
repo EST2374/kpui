@@ -15,6 +15,21 @@ sealed class DiffRow {
     data class Gap(val new: Int, val count: Int) : DiffRow()
 }
 
+/** A line of a change: the change by its line in [FileDiff.changeStarts], and which of its lines, counted from its first one that is gone. */
+data class ChangedLine(val change: Int, val at: Int)
+
+/**
+ * What of a [FileDiff] stays out where only a part of it is wanted: whole [changes], by their
+ * lines in [FileDiff.changeStarts], and of other changes some of their [lines] ([ChangedLine.at]).
+ */
+data class LeftOut(val changes: Set<Int> = emptySet(), val lines: Map<Int, Set<Int>> = emptyMap()) {
+    /** Whether everything goes in. */
+    val isNothing: Boolean get() = changes.isEmpty() && lines.isEmpty()
+
+    /** Whether [line] stays out. */
+    operator fun contains(line: ChangedLine): Boolean = line.change in changes || line.at in lines[line.change].orEmpty()
+}
+
 /**
  * How [new] differs from [old], for reading from top to bottom: the lines that are gone, those
  * that took their place, and some around them. How lines end is not looked at.
@@ -100,8 +115,40 @@ class FileDiff(old: String, new: String) {
         return changeStarts[low]
     }
 
-    /** The old text with the changes in it, but for those that start at the lines [leftOut] ([changeStarts]). Its lines end as the old ones do. */
-    fun part(leftOut: Set<Int>): String {
+    /** The line [row] of the change it belongs to, or `null` for one that is the same in both. */
+    fun changedLine(row: DiffRow.Line): ChangedLine? {
+        val start = changeOf(row)
+        if (start < 0) return null
+        val change = changes[changeStarts.binarySearch(start)]
+        return ChangedLine(start, if (row.isRemoved) row.old - start else change.old.lineTotal() + row.new - change.fromLine)
+    }
+
+    /** How many lines the change that starts at [start] has, those that are gone and those that are new. */
+    fun lineCount(start: Int): Int = changes[changeStarts.binarySearch(start)].let { it.old.lineTotal() + it.toLine - it.fromLine }
+
+    /** What is gone and what is new in the change that starts at [start]: while both stay the same, so does what its [ChangedLine]s mean. */
+    fun texts(start: Int): Pair<String, String> = changes[changeStarts.binarySearch(start)].let { it.old to new.substring(it.start, it.end) }
+
+    /** [leftOut] with [lines] put in or, unless they [go], left out as well. */
+    fun choose(leftOut: LeftOut, lines: Collection<ChangedLine>, go: Boolean): LeftOut {
+        val whole = HashSet(leftOut.changes)
+        val some = HashMap(leftOut.lines)
+        for ((start, chosen) in lines.groupBy({ it.change }, { it.at })) {
+            val all = 0 until lineCount(start)
+            val out = HashSet(if (start in whole) all.toSet() else some[start].orEmpty())
+            if (go) out.removeAll(chosen.toSet()) else out.addAll(chosen)
+            whole -= start
+            some -= start
+            if (out.size == all.last + 1) whole += start else if (out.isNotEmpty()) some[start] = out
+        }
+        return LeftOut(whole, some)
+    }
+
+    /**
+     * The old text with the changes in it, but for what is [leftOut]: a line that is gone stays,
+     * one that is new is not there. Its lines end as the old ones do.
+     */
+    fun part(leftOut: LeftOut): String {
         val before = old.toString()
         val after = new.toString()
         val out = StringBuilder(after.length)
@@ -111,7 +158,10 @@ class FileDiff(old: String, new: String) {
         for ((index, change) in changes.withIndex()) {
             val start = change.start - ahead
             out.append(before, taken, start)
-            if (changeStarts[index] in leftOut) out.append(change.old) else out.append(after, change.start, change.end)
+            val some = leftOut.lines[changeStarts[index]]
+            if (changeStarts[index] in leftOut.changes) out.append(change.old)
+            else if (some == null) out.append(after, change.start, change.end)
+            else appendSome(out, change.old.brokenLines(), after.substring(change.start, change.end).brokenLines(), some)
             taken = start + change.old.length
             ahead += change.end - change.start - change.old.length
         }
@@ -119,6 +169,24 @@ class FileDiff(old: String, new: String) {
         return if (windowsBreaks) out.toString().replace("\n", "\r\n") else out.toString()
     }
 
-    // The lines of a text; what follows its last line break is one only when there is something.
-    private fun String.lineTotal(): Int = count { it == '\n' } + if (isEmpty() || endsWith('\n')) 0 else 1
+    // A change with some of its lines left out. Where as many are new as are gone, each took the
+    // place of one; else those that stay come first, as Git has it where a patch is cut.
+    private fun appendSome(out: StringBuilder, gone: List<String>, added: List<String>, leftOut: Set<Int>) {
+        val from = out.length
+        fun put(line: String) {
+            // Only the last line of a file has no break, and here it may not be the last any more.
+            if (out.length > from && !out.endsWith('\n')) out.append('\n')
+            out.append(line)
+        }
+        val paired = gone.size == added.size
+        for ((at, line) in gone.withIndex()) {
+            if (at in leftOut) put(line)
+            if (paired && gone.size + at !in leftOut) put(added[at])
+        }
+        if (!paired) for ((at, line) in added.withIndex()) if (gone.size + at !in leftOut) put(line)
+    }
+
+    private fun String.brokenLines(): List<String> = split('\n').let { lines ->
+        lines.mapIndexedNotNull { at, line -> if (at < lines.size - 1) line + '\n' else line.ifEmpty { null } }
+    }
 }

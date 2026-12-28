@@ -3,6 +3,7 @@ package dev.kpui.editor.model
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.test.runTest
 
 class GitStatusTest {
     private val hashes = "100644 100644 100644 78981922613b2afb6025042ff6bd878ac1994e85 78981922613b2afb6025042ff6bd878ac1994e85"
@@ -61,5 +62,17 @@ class GitStatusTest {
         // The branch it was pushed to is not there any more: no counts.
         val gone = GitStatus.parse("# branch.oid 0b2e\u0000# branch.head x\u0000# branch.upstream origin/x\u0000", "/a", "", "/a/.git")!!
         assertEquals(Triple("origin/x", 0, 0), Triple(gone.upstream, gone.ahead, gone.behind))
+    }
+
+    @Test
+    fun anAnswerThatWasCutOffGivesTheFilesBeforeThat() = runTest {
+        for ((printed, files) in listOf(
+            "M\u0000a.kt\u0000A" to listOf(GitCommitFile("/a/a.kt", GitChange.Modified)),
+            "M\u0000a.kt\u0000R100\u0000b.kt" to listOf(GitCommitFile("/a/a.kt", GitChange.Modified)),
+            "D" to emptyList(),
+        )) {
+            val git = GitProgram(remove = {}) { GitAnswer(true, printed) }
+            assertEquals(files, git.changes("/a", GitCommit("0b2e")), printed)
+        }
     }
 }

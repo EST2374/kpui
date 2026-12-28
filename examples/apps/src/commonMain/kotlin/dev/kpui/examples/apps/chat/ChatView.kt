@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.chat
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
 
 /**
@@ -29,14 +28,24 @@ class ChatView(
     private val pages = PageView(model)
     private val start = StartView(model)
 
+    init {
+        model.follow()
+    }
+
     private var menuOpen by state(false)
+
+    // For the server that wants to know that it is the user.
+    private var password by state("")
 
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
     override fun render(): Element = surface(themes) {
-        if (!model.signedIn || model.keepingKey) {
+        // Asking the system for the session takes a moment at the start, too short for a sign.
+        if (!model.ready) return@surface
+        if (!model.signedIn || model.keepingKey || model.unlocking) {
             col(); child(start)
+            compareDialog(model)
             return@surface
         }
         // A wide window always has a conversation open beside the list.
@@ -69,6 +78,9 @@ class ChatView(
         } else if (!compact) {
             div { flex1() }
         }
+        // Whoever asks to compare does so whatever is open.
+        compareDialog(model)
+        proofDialog(model, password) { password = it }
         model.said?.let { said ->
             snackbar(said, style = {
                 val bar = SystemAppearance.safeArea.bottom
@@ -96,16 +108,16 @@ class ChatView(
         ChatTab.You -> AppIcons.Contacts
     }
 
-    private fun Div.chatsPage(selected: Int?) {
-        val forwarding = model.forwarding
-        if (forwarding != null) onBack { model.cancelForwarding() }
+    private fun Div.chatsPage(selected: String?) {
+        val forwarding = model.asksForChat
+        if (forwarding) onBack { model.cancelForwarding() }
         topBar("Chats") {
             child(feedback)
             tool(AppIcons.Edit, "New chat", "new-chat") { model.show(ChatTab.People) }
             val more = tool(AppIcons.MoreVertical, "More", "list-menu", filled = true) { menuOpen = !menuOpen }
             more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                 item("Mark all as read", enabled = model.chats.any { it.unread > 0 }) { model.markAllRead() }
-                item("Bring old chats along") { model.open(ChatPage.Import) }
+                if (model.bringsChats) item("Bring old chats along") { model.open(ChatPage.Import) }
             }
         }
         div {
@@ -115,15 +127,15 @@ class ChatView(
                 field = { includeComposition() }, style = { flex1(); minW(0.px) },
             ) { model.search = it }
         }
-        if (forwarding != null) {
+        if (forwarding) {
             div {
                 id("forwarding")
                 row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); pl(18.px); pr(6.px); py(8.px); flexNone(); drop(18f)
                 bg(ChatColors.of(theme).mine)
                 div {
                     col(); flex1(); minW(0.px); gap(2.px)
-                    text("Forward to…") { size(15.px); weight(FontWeight.Medium) }
-                    text(forwarding.summary) { size(13.px); color(ChatColors.of(theme).mineMeta); ellipsis() }
+                    text(if (model.forwarding != null) "Forward to…" else "Send to…") { size(15.px); weight(FontWeight.Medium) }
+                    text(model.goesOn) { size(13.px); color(ChatColors.of(theme).mineMeta); ellipsis() }
                 }
                 button("Cancel", ButtonVariant.Ghost) { id("cancel-forwarding"); onClick { model.cancelForwarding() } }
             }
@@ -137,31 +149,77 @@ class ChatView(
         }
         div {
             id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); pb(8.px)
+            if (model.offline && model.chatsKnown) {
+                div {
+                    id("offline"); row(); justifyCenter(); px(20.px); pb(8.px); flexNone()
+                    text("Your server can't be reached. What you write is sent once it can.") { size(13.px); color(theme.palette.textMuted); textCenter() }
+                }
+            }
+            if (model.locked != null && !forwarding && model.search.isBlank()) locked()
+            if (model.asksForAlerts && !forwarding && model.search.isBlank()) alerts()
             // Somebody who wants to write stands first, and only where the user looks for chats.
-            if (forwarding == null && model.search.isBlank() && model.filter == ChatFilter.All) for (person in model.invites) invite(person)
+            if (!forwarding && model.search.isBlank() && model.filter == ChatFilter.All) {
+                for (invite in model.invites) invite(invite)
+                for (request in model.requests) request(request)
+            }
             val chats = model.visibleChats
             if (chats.isEmpty()) {
                 div {
                     p(24.px); row(); justifyCenter(); flexNone()
                     val query = model.search.trim()
-                    text(if (query.isNotEmpty()) "No chats match “$query”." else "No chats here.") { size(14.px); color(theme.palette.textMuted); textCenter() }
+                    val none = if (model.chatsKnown) "No chats here." else model.waitsFor ?: if (model.offline) "Your chats come once your server can be reached." else "Getting your chats…"
+                    text(if (query.isNotEmpty()) "No chats match “$query”." else none) { size(14.px); color(theme.palette.textMuted); textCenter() }
                 }
             }
             for (chat in chats) chatRow(chat, chat.id == selected)
         }
     }
 
-    private fun ParentElement.invite(person: Person) = div {
-        id("invite-${person.address}")
+    /** This device can't open the messages, and the user has put off letting it. */
+    private fun ParentElement.locked() = div {
+        id("locked")
+        row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        icon(AppIcons.Lock) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        text("Your messages can't be read on this device yet") { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
+        button("Unlock", ButtonVariant.Primary) { id("unlock"); h(44.px); px(14.px); flexNone(); onClick { model.showUnlocking() } }
+    }
+
+    /** The user has never said whether, and how, messages should reach them while the app is closed. */
+    private fun ParentElement.alerts() = div {
+        id("ask-alerts")
+        row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        icon(ChatIcons.Bell) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        text(WAITING) { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
+        button("Change") { id("change-alerts"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Alerts) } }
+    }
+
+    private fun ParentElement.invite(invite: Invite) = div {
+        val person = invite.from
+        val title = invite.group ?: person.name
+        id("invite-${invite.id}")
         row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
-        avatar(person.name, person.hue, 40.px)
+        face(model, title, person.hue, invite.picture, 40f)
         div {
             col(); flex1(); minW(0.px); gap(1.px)
-            text(person.name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
-            text("wants to write to you") { size(13.px); color(theme.palette.textMuted); ellipsis() }
+            text(title) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            text(if (invite.group == null) "wants to write to you" else "${person.firstName} asks you to join") { size(13.px); color(theme.palette.textMuted); ellipsis() }
         }
-        tool(AppIcons.Close, "Decline ${person.name}", "decline") { model.decline(person) }
-        button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(person) } }
+        tool(AppIcons.Close, "Decline $title", "decline") { model.decline(invite) }
+        button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(invite) } }
+    }
+
+    /** A group that has not said yet whether the user may come in. */
+    private fun ParentElement.request(request: JoinRequest) = div {
+        val title = request.group ?: "A group"
+        id("request-${request.id}")
+        row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        face(model, title, request.hue, request.picture, 40f)
+        div {
+            col(); flex1(); minW(0.px); gap(1.px)
+            text(title) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            text("You asked to join") { size(13.px); color(theme.palette.textMuted); ellipsis() }
+        }
+        tool(AppIcons.Close, "Take back that you asked to join $title", "take-back") { model.takeBack(request) }
     }
 
     private fun ParentElement.chatRow(chat: Chat, selected: Boolean) = div {
@@ -171,9 +229,9 @@ class ChatView(
         cursorPointer()
         if (selected) bg(palette.surface) else hover { bg(palette.text.withAlpha(0.04f)) }
         active { bg(palette.text.withAlpha(0.07f)) }
-        onClick { if (model.forwarding != null) model.forwardTo(chat.id) else model.select(chat.id) }
+        onClick { if (model.asksForChat) model.forwardTo(chat.id) else model.select(chat.id) }
         val unread = chat.unread > 0
-        avatar(chat.name, chat.hue, 48.px)
+        face(model, chat, 48f)
         div {
             col(); flex1(); minW(0.px); gap(3.px)
             div {
@@ -181,8 +239,8 @@ class ChatView(
                 text(chat.name) { size(16.px); weight(FontWeight.Medium); ellipsis() }
                 if (chat.muted) icon(ChatIcons.BellOff) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                 spacer()
-                chat.last?.let { last ->
-                    text(last.time) { size(12.px); flexNone(); color(if (unread && !chat.muted) palette.accent else palette.textMuted) }
+                (chat.last?.at ?: chat.notes.lastOrNull()?.at)?.let { at ->
+                    text(model.dates.listTime(at)) { size(12.px); flexNone(); color(if (unread && !chat.muted) palette.accent else palette.textMuted) }
                 }
             }
             div {
@@ -214,12 +272,17 @@ class ChatView(
             }
             last != null -> {
                 if (last.mine && !last.deleted) ticks(last, palette.textMuted)
-                if (last.voice != null) icon(AppIcons.Mic) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
-                if (last.picture != null) icon(AppIcons.Photo) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+                val carries = when {
+                    last.voice != null -> AppIcons.Mic
+                    last.picture != null || last.file?.kind == ChatFile.Kind.Picture -> AppIcons.Photo
+                    last.file != null -> ChatIcons.File
+                    else -> null
+                }
+                if (carries != null) icon(carries) { size(15.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                 val from = if (chat.group && !last.mine) last.sender?.firstName?.let { "$it: " }.orEmpty() else ""
                 text(from + last.summary) { flex1(); size(14.px); ellipsis(); color(if (unread && !chat.muted) palette.text else palette.textMuted) }
             }
-            else -> text("Nothing written yet") { flex1(); size(14.px); color(palette.textMuted) }
+            else -> text(chat.notes.lastOrNull()?.text ?: if (chat.older) "Getting messages…" else "Nothing written yet") { flex1(); size(14.px); color(palette.textMuted); ellipsis() }
         }
     }
 
@@ -228,10 +291,16 @@ class ChatView(
     }
 }
 
-/** One tick when sent, two once read, in green. */
+/** A clock while it is on its way, one tick when sent, two once read, in green, and a red mark if it did not get through. */
 internal fun ParentElement.ticks(message: Message, sent: Color, read: Color = theme.palette.accent) {
-    icon(if (message.read) AppIcons.DoubleCheck else AppIcons.Check) {
-        size(16.px); stroke(1.8f); flexNone()
-        color(if (message.read) read else sent)
+    val sign = when (message.state) {
+        MessageState.Sending -> AppIcons.Clock
+        MessageState.Sent -> AppIcons.Check
+        MessageState.Read -> AppIcons.DoubleCheck
+        MessageState.Failed -> ChatIcons.NotSent
+    }
+    icon(sign) {
+        size(if (message.state == MessageState.Sending) 13.px else 16.px); stroke(1.8f); flexNone()
+        color(if (message.read) read else if (message.state == MessageState.Failed) theme.palette.danger else sent)
     }
 }

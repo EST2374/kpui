@@ -70,7 +70,7 @@ class ViewerTest {
 
     @Test
     fun everySampleIsShown() {
-        val model = model("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
+        val model = model("planet.glb", "jelly.glb", "walker.glb", "camp.glb", "stage.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
         val window = window(model)
         for (item in model.samples) {
             model.select(item)
@@ -92,6 +92,26 @@ class ViewerTest {
         assertTrue(window.shows("Open files"))
         window.clickText("Squares")
         assertEquals(Backdrop.Squares, model.backdrop)
+    }
+
+    /** A phone on its side: the player beside the stage, which would have no height above it. */
+    @Test
+    fun aLowWindowHasThePlayerBesideTheStage() {
+        val model = model("planet.glb", "sunset.json")
+        for (width in listOf(780, 568)) {
+            host?.dispose()
+            val window = window(model, width, 300)
+            window.play(300)
+            File(scratch, "low-$width.png").writeBytes(window.renderPng(maxFrames = 1))
+            val stage = window.boundsOf("stage")
+            val player = window.boundsOf("player")
+            assertTrue(stage.height > 200f && stage.width > 200f, "$stage")
+            assertTrue(player.x >= stage.right && player.right <= width && player.bottom <= 300f, "$player")
+            assertTrue(window.shows("Open files"))
+            window.clickText("sunset.json")
+            assertEquals("sunset.json", model.selected?.name)
+            model.select(model.samples.first())
+        }
     }
 
     @Test
@@ -164,14 +184,24 @@ class ViewerTest {
             model.turning = false
             model.ground = false
             window.play(300)
-            fun order(): List<Float> = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().last().let { it.xy.take(it.count * 6) }
+            // The model's own triangles in the order they are drawn, and how many more fade out around its outline.
+            fun drawn(): Pair<List<Float>, Int> = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().last().let { op ->
+                val own = ArrayList<Float>()
+                var faded = 0
+                for (t in 0 until op.count) {
+                    if ((0..2).any { op.colors[t * 3 + it] ushr 24 == 0 }) faded++ else for (k in t * 6 until t * 6 + 6) own += op.xy[k]
+                }
+                own to faded
+            }
             model.orbit(30f, 0f)
             window.renderFrame()
-            val moving = order()
+            val (moving, smoothMoving) = drawn()
             window.play(300)
-            val standing = order()
+            val (standing, smoothStanding) = drawn()
             assertEquals(moving.size, standing.size)
             assertEquals(large, moving != standing, if (large) "it moves as it is sorted, and is put right after" else "a small one is right all along")
+            assertTrue(smoothStanding > 0, "its outline is smooth once it stands")
+            assertEquals(large, smoothMoving == 0, if (large) "it moves with its edges as they are" else "a small one has smooth edges all along")
         }
     }
 
@@ -202,6 +232,46 @@ class ViewerTest {
         window.clickText("Reset")
         assertEquals(1f, model.zoom)
         assertEquals(0f, model.panX)
+    }
+
+    @Test
+    fun aModelIsSeenThroughItsCamerasInItsLight() {
+        val model = model("camp.glb", "jelly.glb")
+        val window = window(model)
+        model.play(false)
+        assertTrue("own light" in model.facts)
+        assertEquals(listOf("By the fire", "Flight"), model.cameras.map { it.name })
+        // Each triangle by itself: of two that are equally far away either may come first.
+        fun picture(): Set<List<Any>> {
+            window.renderFrame()
+            return window.window.scene.ops.filterIsInstance<DrawOp.Triangles>()
+                .flatMap { op -> (0 until op.count).map { op.xy.slice(it * 6 until it * 6 + 6) + op.colors.slice(it * 3 until it * 3 + 3) } }.toSet()
+        }
+        val around = picture()
+        window.clickText("By the fire")
+        assertEquals(0, model.seenThrough)
+        val byTheFire = picture()
+        assertNotEquals(around, byTheFire)
+        window.clickText("Its light")
+        assertNotEquals(byTheFire, picture())
+        window.clickText("Its light")
+        assertEquals(byTheFire, picture())
+        // A drag takes the model in hand again, a mere click does not.
+        val stage = window.window.boundsOf("stage")!!
+        val x = stage.x + stage.width / 2f
+        val y = stage.y + stage.height / 2f
+        window.window.mouseDown(x, y, MouseButton.Left)
+        window.window.mouseMove(x, y)
+        assertEquals(0, model.seenThrough)
+        window.window.mouseMove(x + 40f, y)
+        window.window.mouseUp(x + 40f, y, MouseButton.Left)
+        assertEquals(ViewerModel.AROUND, model.seenThrough)
+        window.clickText("Flight")
+        // The next file has neither.
+        model.step(1)
+        window.renderFrame()
+        assertEquals(ViewerModel.AROUND, model.seenThrough)
+        assertFalse(window.shows("Around it") || window.shows("Its light"))
     }
 
     @Test
@@ -364,6 +434,23 @@ class ViewerTest {
         window.renderFrame()
         assertEquals("sunset.json", model.selected?.name)
         assertIs<ViewerContent.Vector>(model.content)
+    }
+
+    @Test
+    fun aFolderDroppedOntoAPageOpensWithoutWhatIsNotShown() {
+        val model = model("heart.json")
+        val window = window(model)
+        fun file(name: String, bytes: ByteArray) = PickedFile(name, bytes.size.toLong()) { bytes }
+        // A browser hands over what is in the folder, and no paths.
+        window.dropFiles("stage", files = listOf(file("license.txt", ByteArray(5)), file("dots.gif", File(samples, "dots.gif").readBytes())))
+        window.renderFrame()
+        assertEquals(listOf("dots.gif"), model.opened.map { it.name })
+        assertIs<ViewerContent.Frames>(model.content)
+        // Alone it is opened, for the viewer to say why it does not show it.
+        window.dropFiles("stage", files = listOf(file("model.blend", ByteArray(5) { 1 })))
+        window.renderFrame()
+        assertEquals("model.blend", model.selected?.name)
+        assertTrue(model.failure.orEmpty().contains("Blender"))
     }
 
     @Test

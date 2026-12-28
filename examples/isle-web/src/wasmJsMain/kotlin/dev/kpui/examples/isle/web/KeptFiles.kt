@@ -1,6 +1,7 @@
 package dev.kpui.examples.isle.web
 
 import dev.kpui.Subscription
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.await
 import java.io.File
 import java.io.FileKeeper
@@ -32,6 +33,7 @@ internal object KeptFiles : FileKeeper {
     private val changed = LinkedHashMap<String, Changed?>()
     private var asked = false
     private var told = false
+    private val waiting = ArrayList<CompletableDeferred<String?>>()
 
     // Who wants to hear of what other pages write, and the paths they wrote and nobody was told of yet.
     private val watched = ArrayList<Pair<String, () -> Unit>>()
@@ -43,7 +45,7 @@ internal object KeptFiles : FileKeeper {
     suspend fun load() {
         try {
             val kept = kpuiFilesOpen(DATABASE) { path, bytes, modified -> heard(path, bytes, modified) }.await<JsAny>()
-            for (i in 0 until count(kept)) File.restore(pathAt(kept, i), bytes(textAt(kept, i)), modifiedAt(kept, i).toLong())
+            for (i in 0 until count(kept)) File.restore(pathAt(kept, i), bytesOf(textAt(kept, i)), modifiedAt(kept, i).toLong())
             isOpen = true
         } catch (e: Throwable) {
             // The apps run without it, on the page's memory; said when there is something to lose.
@@ -65,6 +67,18 @@ internal object KeptFiles : FileKeeper {
     private fun change(path: String, to: Changed?) {
         if (!path.startsWith("$FOLDER/")) return
         changed[path] = to
+        ask()
+    }
+
+    /** Waits until what was written up to now is put away; answers with the reason if it was not. */
+    suspend fun putAway(): String? {
+        val done = CompletableDeferred<String?>()
+        waiting += done
+        ask()
+        return done.await()
+    }
+
+    private fun ask() {
         if (asked) return
         asked = true
         // After the code that is running, which writes a file beside its place and renames it.
@@ -75,11 +89,21 @@ internal object KeptFiles : FileKeeper {
     }
 
     private fun flush() {
-        if (!isOpen) return problem("This browser gives the page no place to keep them.")
+        val waited = waiting.toList()
+        waiting.clear()
+        if (!isOpen) {
+            val reason = "This browser gives the page no place to keep it."
+            if (changed.isNotEmpty()) problem(reason)
+            waited.forEach { it.complete(reason) }
+            return
+        }
         val list = newList()
-        for ((path, file) in changed) add(list, path, file?.let { text(it.bytes) }, file?.modified?.toDouble() ?: 0.0)
+        for ((path, file) in changed) add(list, path, file?.let { latinOf(it.bytes) }, file?.modified?.toDouble() ?: 0.0)
         changed.clear()
-        kpuiFilesPut(list) { reason -> problem(reason) }
+        kpuiFilesPut(list) { reason ->
+            if (reason != null) problem(reason)
+            waited.forEach { it.complete(reason) }
+        }
     }
 
     private fun problem(reason: String) {
@@ -91,7 +115,7 @@ internal object KeptFiles : FileKeeper {
     private fun heard(path: String, bytes: String?, modified: Double) {
         // What this page is about to write is newer.
         if (path in changed) return
-        if (bytes == null) File.forget(path) else File.restore(path, bytes(bytes), modified.toLong())
+        if (bytes == null) File.forget(path) else File.restore(path, bytesOf(bytes), modified.toLong())
         // The message holds more files perhaps: they are all here once the code that is running is done.
         if (heard.isEmpty()) soon {
             val paths = heard.toList()
@@ -100,12 +124,13 @@ internal object KeptFiles : FileKeeper {
         }
         heard += path
     }
-
-    // Bytes cross as a string with a character for each, which takes one step.
-    private fun text(bytes: ByteArray): String = CharArray(bytes.size) { (bytes[it].toInt() and 0xFF).toChar() }.concatToString()
-
-    private fun bytes(text: String): ByteArray = ByteArray(text.length) { text[it].code.toByte() }
 }
+
+/** [bytes] as a string with a character for each: that crosses into JavaScript in one step. */
+internal fun latinOf(bytes: ByteArray): String = CharArray(bytes.size) { (bytes[it].toInt() and 0xFF).toChar() }.concatToString()
+
+/** The bytes [latinOf] made a string of. */
+internal fun bytesOf(latin: String): ByteArray = ByteArray(latin.length) { latin[it].code.toByte() }
 
 /** Opens the database [name] and hands over all files in it; [heard] is called for each that another page changes. */
 private fun kpuiFilesOpen(name: String, heard: (String, String?, Double) -> Unit): Promise<JsAny> = js(
@@ -135,8 +160,8 @@ private fun kpuiFilesOpen(name: String, heard: (String, String?, Double) -> Unit
     })""",
 )
 
-/** Writes the files of [list] in one step, or takes them away where they have no text; [failed] says why when none was. */
-private fun kpuiFilesPut(list: JsAny, failed: (String) -> Unit) {
+/** Writes the files of [list] in one step, or takes them away where they have no text; then calls [done], with the reason when none was written. */
+private fun kpuiFilesPut(list: JsAny, done: (String?) -> Unit) {
     js(
         """{
             const files = globalThis.kpuiFiles;
@@ -147,12 +172,13 @@ private fun kpuiFilesPut(list: JsAny, failed: (String) -> Unit) {
                     if (f.text === null) store.delete(f.path);
                     else store.put({ path: f.path, bytes: Uint8Array.from(f.text, c => c.charCodeAt(0)), modified: f.modified });
                 }
-                step.onabort = () => failed(String(step.error && step.error.message || step.error));
+                step.oncomplete = () => done(null);
+                step.onabort = () => done(String(step.error && step.error.message || step.error));
                 // Not waiting for more, so that it is done though the page is being left.
                 if (step.commit) step.commit();
                 if (files.others) files.others.postMessage(list);
             } catch (e) {
-                failed(String(e.message || e));
+                done(String(e.message || e));
             }
         }""",
     )

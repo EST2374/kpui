@@ -2,11 +2,17 @@ package dev.kpui.editor.native
 
 import dev.kpui.*
 import dev.kpui.editor.model.EditorStore
+import dev.kpui.editor.model.FolderHistoryStore
+import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.PosixBrowser
 import dev.kpui.editor.model.PosixProjectFs
 import dev.kpui.editor.model.PosixShells
+import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
+import dev.kpui.editor.model.debug.PosixLinks
+import dev.kpui.editor.pdf.PopplerPdfs
+import dev.kpui.editor.pdf.PosixConverters
 import dev.kpui.editor.model.lsp.PosixLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
 import dev.kpui.editor.ui.IdeView
@@ -67,8 +73,12 @@ fun main(args: Array<String>) {
     }
     val plan = StartPlan.of(paths, { if (isDirectory(it)) true else if (access(it, F_OK) == 0) false else null }) { access(it, F_OK) == 0 }
     val home = getenv("HOME")?.toKString()?.takeIf { it.startsWith('/') } ?: "/"
-    val bench = Workbench(PosixProjectFs, servers, home, PosixStore("$home/.config/kpui-editor")) { access(it, F_OK) == 0 }
+    // The same folder as the JVM's program has.
+    val files = RecordedFs(PosixProjectFs, LocalHistory(FolderHistoryStore("$home/.local/state/kpui-editor/history")))
+    val bench = Workbench(files, servers, home, PosixStore("$home/.config/kpui-editor")) { access(it, F_OK) == 0 }
     bench.shells = PosixShells
+    bench.links = PosixLinks
+    bench.pdfs = PopplerPdfs(PosixConverters)
     bench.onOpenUrl = PosixBrowser::open
     application {
         // The title stays as it is: an SDL window of kpui cannot be given another one (FEEDBACK.md 63).

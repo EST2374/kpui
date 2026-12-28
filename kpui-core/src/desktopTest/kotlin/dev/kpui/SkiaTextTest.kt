@@ -515,6 +515,16 @@ class SkiaTextTest {
     }
 
     @Test
+    fun aHeartFollowedByTheSelectorIsRed() {
+        val base = SkiaFonts.font(null, FontWeight.Normal, false)
+        val picture = SkiaFonts.emoji(base, 0x2764) ?: return // no emoji font on this machine
+        assertEquals(SkiaFonts.fallback(base, 0x1F600), picture, "from the font of the other emoji")
+        val runs = shaped("I \u2764\uFE0F kpui", TextStyle(), 500f).lines[0].runs
+        assertEquals(listOf(base, picture, base), runs.map { it.font })
+        assertEquals(null, SkiaFonts.emoji(base, 'k'.code))
+    }
+
+    @Test
     fun aParagraphFromTheRightTakesTheRoomAndLeavesThePixelsOfASkiaParagraph() {
         // A machine without Hebrew and Arabic fonts draws boxes; there is nothing to check on it.
         val base = SkiaFonts.font(null, FontWeight.Normal, false)

@@ -5,346 +5,327 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>kpui · GPUI's architecture for Kotlin</title>
   <meta name="description" content="kpui is a Kotlin Multiplatform UI framework modelled on GPUI, the framework behind the Zed editor, with the ergonomics of Jetpack Compose. Desktop, Kotlin/Native, Android and the browser; version 0.1.0 on Maven Central.">
+  <meta name="theme-color" content="#060914">
   <meta property="og:title" content="kpui">
   <meta property="og:description" content="GPUI's architecture with Compose's ergonomics, for Kotlin Multiplatform.">
-  <meta property="og:image" content="images/gallery-dark.png">
+  <meta property="og:image" content="images/island/wide.jpg">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="landing.css">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap top-row">
-      <a class="brand" href="#"><span class="logo" aria-hidden="true">k</span>kpui</a>
-      <nav aria-label="Sections">
-        <a href="#code">Code</a>
-        <a href="#platforms">Platforms</a>
-        <a href="#apps">Apps</a>
-        <a href="#numbers">Numbers</a>
-        <a href="#status">Status</a>
-        <a href="guide/">Using the apps</a>
-        <a class="keep" href="docs/">Docs</a>
-        <a class="keep" href="components/">Components</a>
-        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
-      </nav>
-    </div>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="bar">
+    <a class="brand" href="#"><img src="favicon.svg" width="30" height="30" alt="">kpui</a>
+    <nav aria-label="Pages">
+      <a class="far" href="#apps">Apps</a>
+      <a class="far" href="#numbers">Numbers</a>
+      <a class="far" href="guide/">Using the apps</a>
+      <a href="docs/">Docs</a>
+      <a href="components/">Components</a>
+      <a href="https://github.com/EST2374/kpui">GitHub</a>
+      <a class="go" href="docs/getting-started.html">Get started</a>
+    </nav>
   </header>
 
-  <main>
+  <main id="main">
     <section class="hero">
-      <div class="wrap">
-        <p class="eyebrow">Kotlin Multiplatform UI · 0.1.0 on Maven Central</p>
-        <h1>GPUI's architecture,<br>Compose's ergonomics.</h1>
+      <div class="island">
+        <video id="island" tabindex="-1" muted loop playsinline preload="auto" width="2560" height="1440" data-light="images/island/wide-light.mp4"
+               aria-label="A small island in 3D, with a lighthouse, a windmill and a ring of app icons about it, from dusk through the night to the next evening.">
+          <source src="images/island/tall.mp4" type="video/mp4" media="(max-width: 600px) and (orientation: portrait)">
+          <source src="images/island/wide-light.mp4" type="video/mp4" media="(max-width: 1600px) and (max-resolution: 1dppx)">
+          <source src="images/island/wide.mp4" type="video/mp4">
+        </video>
+      </div>
+      <div class="hero-text">
+        <h1><span>GPUI’s architecture,</span> <span class="warm">Compose’s ergonomics.</span></h1>
         <p class="lead">
-          kpui brings the model of <a href="https://www.gpui.rs/">GPUI</a>, the framework behind
-          the Zed editor, to Kotlin: state in entities, views that are reused when nothing
-          changed, a flat display list and a GPU renderer of its own. One code base runs on the
-          desktop, as a native program, on Android, including plain Android projects, and in the
-          browser. A code editor and more than twenty example apps are built on it, and they are what decides
-          what comes next.
+          Kotlin Multiplatform UI, modelled on <a href="https://www.gpui.rs/">GPUI</a>, the
+          framework behind the Zed editor. One code base for the desktop, native programs,
+          Android and the browser.
         </p>
-        <p class="more">Here for the apps, not for the code? <a href="guide/">Using the kpui apps</a>
-          says in plain words what there is and how to try it.</p>
         <div class="actions">
-          <a class="btn primary" href="docs/getting-started.html">Get started</a>
-          <a class="btn" href="try/">Try the apps</a>
-          <a class="btn" href="gallery/">Try the gallery</a>
-          <a class="btn" href="docs/">Documentation</a>
-          <a class="btn" href="https://github.com/EST2374/kpui">View on GitHub</a>
+          <a class="btn lamp" href="docs/getting-started.html">Get started</a>
+          <a class="btn" href="try/">Try the apps in your browser</a>
         </div>
-        <figure class="shot hero-shot">
-          <picture>
-            <source srcset="images/gallery-dark.png" media="(prefers-color-scheme: dark)">
-            <img src="images/gallery-light.png" width="1100" height="760"
-                 alt="The kpui gallery: a counter, theme switches, inputs, a to-do list, a virtual list with 100,000 rows and a canvas.">
-          </picture>
-          <figcaption>The gallery from <code>examples/gallery</code>, rendered headless by the test suite.</figcaption>
-        </figure>
+      </div>
+      <div class="hours" hidden>
+        <button type="button" id="play" aria-label="Pause"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 3h3.5v12H4zM10.5 3H14v12h-3.5z"/></svg></button>
+        <output id="hour" for="day">19:50</output>
+        <span class="word">on Isle</span>
+        <input id="day" type="range" min="0" max="20" step="0.05" value="0" aria-label="Time of day on the island">
       </div>
     </section>
 
-    <section id="code" class="band">
-      <div class="wrap split">
-        <div>
+    <section id="code" class="room lit" style="--at: 70%">
+      <div class="wrap">
+        <div class="head mid show">
           <h2>A view is a class with state</h2>
-          <p>
-            Assigning a <code>state</code> property redraws the views that read it, and no
-            others. There is no compiler plugin, slot table or <code>remember</code>: unchanged
-            views keep their elements, layout and draw operations from the last frame.
-          </p>
-          <p>
-            Write the tree as a block with Tailwind-like calls, or chain it the way GPUI does.
-            Both make the same elements and can be mixed.
-          </p>
+          <p class="sub">Assigning a <code>state</code> property redraws the views that read it, and
+            no others. There is no compiler plugin, slot table or <code>remember</code>.</p>
         </div>
-        <div class="code-card">
-          <div class="tabs" role="tablist" aria-label="Code style">
-            <button role="tab" id="tab-block" aria-selected="true" aria-controls="code-block">Block</button>
-            <button role="tab" id="tab-chain" aria-selected="false" aria-controls="code-chain" tabindex="-1">Chain</button>
-          </div>
+        <div class="pair">
+          <div class="frame code show">
+            <div class="tabs" role="tablist" aria-label="Code style">
+              <button role="tab" id="tab-block" aria-selected="true" aria-controls="code-block">Block</button>
+              <button role="tab" id="tab-chain" aria-selected="false" aria-controls="code-chain" tabindex="-1">Chain</button>
+            </div>
 <pre id="code-block" role="tabpanel" aria-labelledby="tab-block"><code><span class="k">class</span> <span class="t">Counter</span> : <span class="t">View</span>() {
-    <span class="k">private var</span> count <span class="k">by</span> state(<span class="n">0</span>)   <span class="c">// assigning it redraws</span>
+	<span class="c">// assigning it redraws</span>
+	<span class="k">private var</span> count <span class="k">by</span> state(<span class="n">0</span>)
 
-    <span class="k">override fun</span> <span class="f">render</span>() = surface {
-        col(); center(); gap(<span class="n">12</span>.px)
+	<span class="k">override fun</span> <span class="f">render</span>() = surface {
+		col(); center(); gap(<span class="n">12</span>.px)
 
-        text(<span class="s">"Count: </span>$count<span class="s">"</span>) { size(<span class="n">20</span>.px) }
+		text(<span class="s">"Count: </span>$count<span class="s">"</span>) { size(<span class="n">20</span>.px) }
 
-        button(<span class="s">"+1"</span>, <span class="t">ButtonVariant</span>.Primary) {
-            onClick { count++ }
-        }
-    }
+		button(<span class="s">"+1"</span>, <span class="t">ButtonVariant</span>.Primary) {
+			onClick { count++ }
+		}
+	}
 }</code></pre>
 <pre id="code-chain" role="tabpanel" aria-labelledby="tab-chain" hidden><code><span class="k">class</span> <span class="t">Counter</span> : <span class="t">View</span>() {
-    <span class="k">private var</span> count <span class="k">by</span> state(<span class="n">0</span>)
+	<span class="k">private var</span> count <span class="k">by</span> state(<span class="n">0</span>)
 
-    <span class="c">// a whole number is that many steps of the</span>
-    <span class="c">// theme's spacing unit (4 px)</span>
-    <span class="k">override fun</span> <span class="f">render</span>() = surface()
-        .col().center().gap(<span class="n">3</span>)
-        .child(text(<span class="s">"Count: </span>$count<span class="s">"</span>).size(<span class="n">20</span>.px))
-        .child(
-            button(<span class="s">"+1"</span>, <span class="t">ButtonVariant</span>.Primary)
-                .onClick { count++ }
-        )
+	<span class="c">// gap(3): 3 steps of the theme's 4 px</span>
+	<span class="k">override fun</span> <span class="f">render</span>() = surface()
+		.col().center().gap(<span class="n">3</span>)
+		.child(
+			text(<span class="s">"Count: </span>$count<span class="s">"</span>).size(<span class="n">20</span>.px)
+		)
+		.child(
+			button(<span class="s">"+1"</span>, <span class="t">ButtonVariant</span>.Primary)
+				.onClick { count++ }
+		)
 }</code></pre>
+          </div>
+          <div class="live show" id="live" style="--late: 0.12s">
+            <figure class="demo frame">
+              <picture>
+                <source srcset="components/images/hero-dark.png" media="(prefers-color-scheme: dark)">
+                <img src="components/images/hero-light.png" width="640" height="320" alt="A counter with the buttons −1 and +1, drawn by kpui.">
+              </picture>
+              <canvas data-kpui-demo="hero" aria-label="Interactive demo"></canvas>
+            </figure>
+            <p class="sub">The same counter, live: kpui draws it in this page, compiled to WebAssembly.
+              Click it, or press Tab and Space. The <a href="components/">components</a> have a live
+              demo each, and the <a href="gallery/">gallery</a> has all of them in one window.</p>
+          </div>
         </div>
       </div>
     </section>
 
-
-    <section id="live" class="wrap split">
-      <div>
-        <h2>The same counter, live</h2>
-        <p>
-          This is not a picture: kpui draws the counter from the code above in this page,
-          compiled to WebAssembly and drawn with WebGPU, or WebGL 2 where there is none. Click it, or Tab to it and press Space.
-          The <a href="components/">components</a> have a live demo each, and the
-          <a href="gallery/">gallery</a> shows all of them in one window.
-        </p>
-      </div>
-      <figure class="demo hero-demo">
-        <picture>
-          <source srcset="components/images/hero-dark.png" media="(prefers-color-scheme: dark)">
-          <img src="components/images/hero-light.png" width="640" height="320" alt="A counter with the buttons −1 and +1, drawn by kpui.">
-        </picture>
-        <canvas data-kpui-demo="hero" aria-label="Interactive demo"></canvas>
-        <figcaption>Where it cannot run, a picture of it.</figcaption>
-      </figure>
-    </section>
-
-    <section class="wrap features" aria-label="Features">
-      <article>
-        <h3>Explicit state</h3>
-        <p><code>Entity</code> for models, <code>View</code> for entities that render,
-          <code>observe</code>, <code>subscribe</code> and <code>emit</code> between them, and
-          coroutines tied to an entity's life.</p>
-      </article>
-      <article>
-        <h3>Flexbox, grid and styles</h3>
-        <p>Rows, columns, wrapping, CSS grids with <code>fr</code> tracks and spans,
-          <code>margin: auto</code>, baselines, absolute positioning, gradients, shadows,
-          scrolling, and <code>hover { }</code>, <code>active { }</code>, <code>focus { }</code>
-          as plain blocks.</p>
-      </article>
-      <article>
-        <h3>Theming the Qt way</h3>
-        <p>A palette, style rules per component like a Qt style sheet, then the single
-          instance: three layers, each overriding the one before. Light and dark follow the system.</p>
-      </article>
-      <article>
-        <h3>Input</h3>
-        <p>Mouse, touch gestures, a pager and pinch-to-zoom, Tab traversal, typed actions with
-          keymaps like <code>"ctrl-k ctrl-s"</code>, text fields and areas with selection
-          handles, password fields, and input methods that compose in place on the desktop and
-          on Android.</p>
-      </article>
-      <article>
-        <h3><a href="components/">Components</a></h3>
-        <p>Buttons, switches, sliders, text fields, date and time pickers, menus, dialogs, sheets,
-          snackbars, a drawer, a command palette, tabs, a tree and split panes, plus lists tested with 100,000 rows and a canvas
-          for custom drawing.</p>
-      </article>
-      <article>
-        <h3>Its own GPU renderer</h3>
-        <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into a few kinds
-          of instances with a glyph atlas, and shaders draw them with WebGPU or WebGL 2.</p>
-      </article>
-      <article>
-        <h3>The platform, from common code</h3>
-        <p>System notifications with replies, settings and encrypted secrets, picking and
-          sharing files, asking for permissions, and native views such as a camera preview drawn
-          in place among kpui's elements.</p>
-      </article>
-      <article>
-        <h3>Screen readers</h3>
-        <p>Roles, labels, values and actions on elements; TalkBack on Android, AT-SPI on Linux
-          through AccessKit, the JVM's accessibility API down to the lines of an editor, and
-          ARIA in the browser.</p>
-      </article>
-      <article>
-        <h3>Tests that look</h3>
-        <p>A headless window clicks by what is shown (<code>clickText("Send")</code>), a virtual
-          clock runs animations, and the gallery is compared with its screenshots on the JVM, natively and in the browser.</p>
-      </article>
-    </section>
-
-    <section id="platforms" class="band">
+    <section class="room" id="features">
       <div class="wrap">
-        <h2>Where it runs</h2>
-        <div class="platforms">
-          <article>
-            <h3>Desktop, JVM</h3>
-            <p>An AWT window drawn with Skia, or with WebGPU through <code>kpui-wgpu</code>
-              (Linux and Windows).</p>
-            <span class="tag ok">Linux · Windows · macOS</span>
+        <div class="head mid show"><h2>Draws little, looks like more</h2></div>
+        <div class="bento">
+          <article class="card tall show">
+            <div class="art" aria-hidden="true"><div class="views">
+            <i style="left:0px;top:0px;width:540px;height:46px"></i>
+            <i style="left:0px;top:58px;width:128px;height:342px"></i>
+            <i style="left:140px;top:58px;width:190px;height:150px"></i>
+            <i style="left:342px;top:58px;width:198px;height:150px"></i>
+            <i style="left:140px;top:220px;width:120px;height:180px"></i>
+            <i style="left:272px;top:220px;width:268px;height:84px"></i>
+            <i style="left:272px;top:316px;width:128px;height:84px"></i>
+            <i style="left:412px;top:316px;width:128px;height:84px"></i>
+            </div></div>
+            <h3>Only what changed draws again</h3>
+            <p>An unchanged view keeps its elements, its layout and its draw operations from the
+              last frame. Models are entities that views observe, and coroutines end with the
+              entity that started them.</p>
           </article>
-          <article>
-            <h3>Kotlin/Native</h3>
-            <p>No JVM: an SDL3 window drawn with WebGPU, text by HarfBuzz and FreeType. The
-              gallery is a 3 MB program, the editor 5 MB.</p>
-            <span class="tag ok">Linux x86-64 · ARM64</span>
+          <article class="card show" style="--late: 0.1s">
+            <div class="art" aria-hidden="true"><svg class="quads" viewBox="0 0 640 290" preserveAspectRatio="xMidYMin slice"><path fill="#6a9cff" opacity="0.55" d="M16,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.52" d="M120,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.31" d="M224,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.32" d="M276,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.96" d="M328,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.68" d="M380,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.28" d="M432,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.56" d="M484,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.67" d="M536,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.33" d="M588,6 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.53" d="M16,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.67" d="M68,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.76" d="M120,52 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.60" d="M172,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#ffdfa0" opacity="0.47" d="M224,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.31" d="M276,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.91" d="M328,52 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.71" d="M380,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.82" d="M484,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.28" d="M588,52 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.51" d="M16,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.68" d="M68,98 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.96" d="M120,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.30" d="M172,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.46" d="M224,98 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.27" d="M276,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.71" d="M328,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.83" d="M380,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.94" d="M484,98 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.59" d="M536,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.91" d="M588,98 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.78" d="M16,144 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#ff9a6b" opacity="0.97" d="M68,144 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.26" d="M224,144 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.45" d="M276,144 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.71" d="M380,144 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.77" d="M432,144 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.59" d="M484,144 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.55" d="M536,144 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.61" d="M588,144 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.30" d="M16,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.33" d="M172,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.96" d="M224,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.91" d="M276,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.73" d="M328,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#ff9a6b" opacity="0.61" d="M380,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.61" d="M484,190 h78 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-70 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.33" d="M536,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.45" d="M588,190 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.64" d="M16,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#ff9a6b" opacity="0.36" d="M120,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.82" d="M172,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.77" d="M224,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.93" d="M276,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.65" d="M328,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.73" d="M380,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#2456d8" opacity="0.85" d="M432,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.40" d="M484,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#6a9cff" opacity="0.99" d="M536,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/><path fill="#8a6cff" opacity="0.60" d="M588,236 h26 a2,2 0 0 1 2,2 v20 a10,10 0 0 1 -10,10 h-18 a10,10 0 0 1 -10,-10 v-12 a10,10 0 0 1 10,-10z"/></svg></div>
+            <h3>Its own GPU renderer</h3>
+            <p>A frame is a flat display list. <code>kpui-gpu</code> batches it into a few kinds of
+              instances with a glyph atlas, and shaders draw them with WebGPU or WebGL 2.</p>
           </article>
-          <article>
-            <h3>Android</h3>
-            <p><code>setKpuiContent { Counter() }</code> in any Activity, drawn with
-              <code>android.graphics</code>. Works in projects without KMP. Keyboards with
-              suggestions, gesture typing and TalkBack work.</p>
-            <span class="tag ok">Android 7+ (API 24)</span>
-          </article>
-          <article>
-            <h3>Browser</h3>
-            <p>Kotlin/Wasm on a <code>&lt;canvas&gt;</code>, drawn with the browser's WebGPU
-              (with WebGL 2 where there is none), text by HarfBuzz.
-              <a href="gallery/">The gallery runs live here.</a></p>
-            <span class="tag ok">Chrome · Firefox, others with WebGL 2</span>
+          <article class="card show" style="--late: 0.2s">
+            <div class="art" aria-hidden="true"><div class="layers"><i></i><i></i><i></i></div></div>
+            <h3>Themes in three layers</h3>
+            <p>A palette, style rules per component like a Qt style sheet, then the single instance.
+              Each overrides the one before. Light and dark follow the system.</p>
           </article>
         </div>
-        <figure class="shot phone">
-          <img src="images/android-dark.png" width="360" height="800" loading="lazy"
-               alt="The same gallery on an Android phone in the dark theme.">
-          <figcaption>The same <code>GalleryView</code> on Android.</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section id="apps" class="wrap">
-      <h2>Built with kpui</h2>
-      <p class="sub">The example apps are written the way an app developer would use kpui, and
-        every rough edge they hit becomes an item on the roadmap. On Android they take over the
-        system's roles: home screen, phone, SMS, camera. In the browser each one runs on its own,
-        with made-up calls, photos and files, and notes, contacts and a calendar that stay in your browser. Once opened, they
-        start without a network, and they can be installed: <a href="try/">see them all</a> or open one below.
-        <a href="guide/">Using the kpui apps</a> says what each one does and what it may see, without
-        any code.</p>
-      <div class="apps">
-        <figure>
-          <a href="try/?app=launcher" tabindex="-1">
-            <img src="images/apps/launcher.png" width="390" height="800" loading="lazy"
-                 alt="The launcher's home screen: a large clock, two rows of apps and a dock.">
-          </a>
-          <figcaption><strong><a href="try/?app=launcher">Launcher</a></strong> Pages, folders, widgets, search, a kids' mode</figcaption>
-        </figure>
-        <figure>
-          <a href="try/?app=notes" tabindex="-1">
-            <picture>
-              <source srcset="images/apps/notes-dark.png" media="(prefers-color-scheme: dark)">
-              <img src="images/apps/notes-light.png" width="390" height="800" loading="lazy"
-                   alt="The notes app: pinned notes with checklists, and other notes below.">
-            </picture>
-          </a>
-          <figcaption><strong><a href="try/?app=notes">Notes</a></strong> Markdown, tables, callouts, slides</figcaption>
-        </figure>
-        <figure>
-          <a href="try/?app=weather" tabindex="-1">
-            <img src="images/apps/weather.png" width="390" height="800" loading="lazy"
-                 alt="The weather app: Vienna, 11 degrees and partly cloudy, a drawn scene and the next hours.">
-          </a>
-          <figcaption><strong><a href="try/?app=weather">Weather</a></strong> A drawn scene, 24 hours, ten days, widgets</figcaption>
-        </figure>
-        <figure>
-          <a href="try/?app=files" tabindex="-1">
-            <picture>
-              <source srcset="images/apps/files-dark.png" media="(prefers-color-scheme: dark)">
-              <img src="images/apps/files-light.png" width="390" height="800" loading="lazy"
-                   alt="The files app: recent files, categories such as images and documents, and the storage.">
-            </picture>
-          </a>
-          <figcaption><strong><a href="try/?app=files">Files</a></strong> Folders, previews, sharing, a trash with undo</figcaption>
-        </figure>
-        <figure>
-          <a href="try/?app=calculator" tabindex="-1">
-            <picture>
-              <source srcset="images/apps/calculator-dark.png" media="(prefers-color-scheme: dark)">
-              <img src="images/apps/calculator-light.png" width="390" height="800" loading="lazy"
-                   alt="The calculator: 12 × 37 with the result 444 above the keys.">
-            </picture>
-          </a>
-          <figcaption><strong><a href="try/?app=calculator">Calculator</a></strong> Scientific, programmer's mode, units</figcaption>
-        </figure>
-      </div>
-      <ul class="try-row" aria-label="More apps to try in the browser">
-        <li><a href="try/?app=isle">Isle</a></li>
-        <li><a href="try/?app=phone">Phone</a></li>
-        <li><a href="try/?app=contacts">Contacts</a></li>
-        <li><a href="try/?app=messages">Messages</a></li>
-        <li><a href="try/?app=chat">Chat</a></li>
-        <li><a href="try/?app=calendar">Calendar</a></li>
-        <li><a href="try/?app=clock">Clock</a></li>
-        <li><a href="try/?app=maps">Maps</a></li>
-        <li><a href="try/?app=health">Health</a></li>
-        <li><a href="try/?app=photos">Photos</a></li>
-        <li><a href="try/?app=camera">Camera</a></li>
-        <li><a href="try/?app=music">Music</a></li>
-        <li><a href="try/?app=pdf">PDF reader</a></li>
-        <li><a href="try/?app=settings">Settings</a></li>
-        <li><a href="try/?app=viewer">Animation viewer</a></li>
-        <li><a href="try/?app=logs">Log viewer</a></li>
-        <li><a href="try/?app=database">Database</a></li>
-      </ul>
-      <p class="more">Isle is a second launcher, on an island in 3D. On Android the apps are the real ones:
-        calls, SMS and MMS, videos, widgets. Pictures rendered headless by
-        <code>./gradlew :examples:desktop:appImages</code>.</p>
-
-      <div class="editor-card">
-        <div>
-          <h3>The kpui editor</h3>
-          <p>The project's capstone, to kpui what Zed is to GPUI: an IDE-like code editor with
-            a file tree, tabs, split panes, go to file, a command palette and language servers
-            for diagnostics and completion. On a phone it edits with touch, completes offline
-            and opens projects served from a desktop.</p>
-          <p class="more"><a href="editor/">Try it in the browser</a> with a small sample project
-            or a folder of your own, which stays on your computer.</p>
-        </div>
-        <dl class="stats compact">
-          <div><dt>Native, 100,000-line file on screen</dt><dd>243<span> ms</span></dd><p>JVM: 1.65 s</p></div>
-          <div><dt>Native, typing a character</dt><dd>2.7<span> ms</span></dd><p>JVM with Skia: 6.4 ms</p></div>
+        <dl class="more">
+          <div class="show"><dt>Flexbox, grid and styles</dt><dd>Rows, wrapping, CSS grids with <code>fr</code> tracks and spans, gradients, shadows, and <code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> as plain blocks.</dd></div>
+          <div class="show"><dt><a href="components/">Components</a></dt><dd>Buttons, text fields, date and time pickers, menus, dialogs, sheets, a command palette, a tree, split panes, and lists tested with 100,000 rows.</dd></div>
+          <div class="show"><dt>Input</dt><dd>Mouse and touch gestures, pinch-to-zoom, keymaps like <code>"ctrl-k ctrl-s"</code>, selection handles, and input methods that compose in place on the desktop and on Android.</dd></div>
+          <div class="show"><dt>The platform, from common code</dt><dd>Notifications with replies, settings and encrypted secrets, files, permissions, and native views such as a camera preview among kpui's elements.</dd></div>
+          <div class="show"><dt>Screen readers</dt><dd>TalkBack on Android, AT-SPI on Linux through AccessKit, the JVM's accessibility API down to the lines of an editor, and ARIA in the browser.</dd></div>
+          <div class="show"><dt>Tests that look</dt><dd>A headless window clicks what is shown, <code>clickText("Send")</code>, a virtual clock runs animations, and the gallery is compared with its screenshots on the JVM, natively and in the browser.</dd></div>
         </dl>
       </div>
     </section>
 
-    <section id="numbers" class="wrap">
-      <h2>Measured, not promised</h2>
-      <p class="sub">On a Linux laptop with integrated graphics, from the repository's benchmarks
-        (<a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>).
-        Against Compose Desktop, both draw the same views with the same Skia on the CPU.</p>
-      <dl class="stats">
-        <div><dt>Scrolling a tree of 10,000 rows</dt><dd>5.1<span> ms</span></dd><p>Compose: 188 ms</p></div>
-        <div><dt>First frame of a window with a lazy list</dt><dd>3.2<span> ms</span></dd><p>Compose: 48 ms</p></div>
-        <div><dt>Scroll latency, lazy list</dt><dd>1.2<span> ms</span></dd><p>Compose: 3.6 ms</p></div>
-        <div><dt>Text-heavy frame, WebGPU</dt><dd>7.0<span> ms</span></dd><p>Skia on the CPU: 40.2 ms</p></div>
-        <div><dt>Native start-up, first frame</dt><dd>198<span> ms</span></dd><p>JVM: 1.1 s</p></div>
-        <div><dt>Native memory at start</dt><dd>97<span> MB</span></dd><p>JVM: 211 MB</p></div>
-        <div><dt>Gallery frame in Chrome, WebGPU</dt><dd>0.84<span> ms</span></dd><p>Native: 0.85 ms</p></div>
-        <div><dt>Web gallery's code, compressed</dt><dd>422<span> KB</span></dd><p>With fonts: 1.8 MB</p></div>
-      </dl>
-      <p class="sub small">Where Compose does better: it allocates less per frame in the text-heavy
-        editor scenario (13 kB against 44 kB), and the two take the same time there.</p>
+    <section id="platforms" class="room lit" style="--at: 30%">
+      <div class="wrap">
+        <div class="head mid show">
+          <h2>The same view, wherever it runs</h2>
+        </div>
+        <div class="stage">
+          <div class="frame desk"><img src="images/gallery-dark.png" width="2200" height="1520" loading="lazy"
+            alt="The kpui gallery on the desktop: a counter, theme switches, inputs, a to-do list, a virtual list with 100,000 rows and a canvas."></div>
+          <div class="frame hand"><img src="images/android-dark.png" width="1080" height="2400" loading="lazy"
+            alt="The same gallery on an Android phone."></div>
+        </div>
+        <div class="where">
+          <article class="show"><h3>Desktop, JVM</h3><p class="on">Linux, Windows, macOS</p>
+            <p>An AWT window drawn with Skia, or with WebGPU through <code>kpui-wgpu</code> on Linux and Windows.</p></article>
+          <article class="show"><h3>Kotlin/Native</h3><p class="on">Linux on x86-64 and ARM64</p>
+            <p>No JVM: an SDL3 window drawn with WebGPU, text by HarfBuzz and FreeType. The gallery is a 3 MB program, the editor 5 MB.</p></article>
+          <article class="show"><h3>Android</h3><p class="on">Android 7 and later</p>
+            <p><code>setKpuiContent { Counter() }</code> in any Activity, also in projects without KMP. Keyboards with suggestions, gesture typing and TalkBack work.</p></article>
+          <article class="show"><h3>Browser</h3><p class="on">Chrome, Firefox, others with WebGL 2</p>
+            <p>Kotlin/Wasm on a <code>&lt;canvas&gt;</code>, drawn with the browser's WebGPU, text by HarfBuzz. <a href="gallery/">The gallery runs here.</a></p></article>
+        </div>
+      </div>
     </section>
 
-    <section class="band">
+    <section id="apps" class="room lit">
       <div class="wrap">
-        <h2>If you know GPUI</h2>
-        <div class="table-scroll">
+        <div class="head mid show">
+          <h2>Pick one up and try it</h2>
+          <p class="sub">More than twenty apps are written the way an app developer would use kpui. In the
+            browser each one runs with made-up calls, photos and files, and with notes, contacts and a
+            calendar that stay there. Once opened, they start without a network, and they can be
+            installed. On Android they take over the system's roles: home screen, phone, SMS, camera.</p>
+        </div>
+        <div class="fan show">
+          <figure style="--n:-2">
+            <div class="phone">
+              <img src="images/apps/launcher.png" width="780" height="1600" loading="lazy" alt="The launcher's home screen: a large clock, two rows of apps and a dock.">
+              <figcaption><strong>Launcher</strong>Pages, folders, widgets, search, a kids’ mode</figcaption>
+            </div>
+            <a href="try/?app=launcher" aria-label="Try the launcher"></a>
+          </figure>
+          <figure style="--n:-1">
+            <div class="phone">
+              <img src="images/apps/notes-dark.png" width="780" height="1600" loading="lazy" alt="The notes app: pinned notes with checklists, and other notes below.">
+              <figcaption><strong>Notes</strong>Markdown, tables, callouts, slides</figcaption>
+            </div>
+            <a href="try/?app=notes" aria-label="Try Notes"></a>
+          </figure>
+          <figure style="--n:0">
+            <div class="phone">
+              <img src="images/apps/weather.png" width="780" height="1600" loading="lazy" alt="The weather app: Vienna, 11 degrees and partly cloudy, a drawn scene and the next hours.">
+              <figcaption><strong>Weather</strong>A drawn scene, 24 hours, ten days, widgets</figcaption>
+            </div>
+            <a href="try/?app=weather" aria-label="Try Weather"></a>
+          </figure>
+          <figure style="--n:1">
+            <div class="phone">
+              <img src="images/apps/files-dark.png" width="780" height="1600" loading="lazy" alt="The files app: recent files, categories such as images and documents, and the storage.">
+              <figcaption><strong>Files</strong>Folders, previews, sharing, a trash with undo</figcaption>
+            </div>
+            <a href="try/?app=files" aria-label="Try Files"></a>
+          </figure>
+          <figure style="--n:2">
+            <div class="phone">
+              <img src="images/apps/calculator-dark.png" width="780" height="1600" loading="lazy" alt="The calculator: 12 × 37 with the result 444 above the keys.">
+              <figcaption><strong>Calculator</strong>Scientific, programmer’s mode, units</figcaption>
+            </div>
+            <a href="try/?app=calculator" aria-label="Try the calculator"></a>
+          </figure>
+        </div>
+        <ul class="open" aria-label="More apps to try in the browser">
+          <li><a href="try/?app=isle">Isle</a></li>
+          <li><a href="try/?app=phone">Phone</a></li>
+          <li><a href="try/?app=contacts">Contacts</a></li>
+          <li><a href="try/?app=messages">Messages</a></li>
+          <li><a href="try/?app=chat">Chat</a></li>
+          <li><a href="try/?app=calendar">Calendar</a></li>
+          <li><a href="try/?app=clock">Clock</a></li>
+          <li><a href="try/?app=maps">Maps</a></li>
+          <li><a href="try/?app=health">Health</a></li>
+          <li><a href="try/?app=photos">Photos</a></li>
+          <li><a href="try/?app=camera">Camera</a></li>
+          <li><a href="try/?app=music">Music</a></li>
+          <li><a href="try/?app=pdf">PDF reader</a></li>
+          <li><a href="try/?app=settings">Settings</a></li>
+          <li><a href="try/?app=viewer">Animation viewer</a></li>
+          <li><a href="try/?app=logs">Log viewer</a></li>
+          <li><a href="try/?app=database">Database</a></li>
+        </ul>
+        <p class="note">Here for the apps, not for the code? <a href="guide/">Using the kpui apps</a> says in
+          plain words what each one does and what it may see.</p>
+      </div>
+    </section>
+
+    <section class="room editor lit" style="--at: 78%">
+      <div class="wrap">
+        <div class="say show">
+          <h2>To kpui what Zed is to GPUI</h2>
+          <p class="sub">The kpui editor is the project's capstone: a file tree, tabs, split panes, a
+            command palette, and language servers for diagnostics and completion. On a phone it edits
+            with touch, completes offline and opens projects served from a desktop.</p>
+          <p class="sub"><a href="editor/">Try it in the browser</a> with a small sample project or a
+            folder of your own, which stays on your computer. Once opened, it starts without a network too.</p>
+          <dl class="two">
+            <div><dd class="big">243 <span>ms</span></dd><dt>until a file of 100,000 lines is on screen, native. JVM: 1.65 s</dt></div>
+            <div><dd class="big">2.7 <span>ms</span></dd><dt>for typing a character, native. JVM with Skia: 6.4 ms</dt></div>
+          </dl>
+        </div>
+        <div class="frame show" style="--late: 0.12s"><img src="images/apps/editor-dark.png" width="2200" height="1400" loading="lazy"
+          alt="The kpui editor: a project's files, a view's source, and below it where a word was found."></div>
+      </div>
+    </section>
+
+    <section id="numbers" class="room">
+      <div class="wrap">
+        <div class="head show">
+          <h2>Measured, not promised</h2>
+          <p class="sub">On a Linux laptop with integrated graphics, from the repository's benchmarks
+            (<a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>).
+            Against Compose Desktop, both draw the same views with the same Skia on the CPU. Shorter is better.</p>
+        </div>
+        <dl class="race">
+          <div class="show">
+            <dt>Scrolling a tree of 10,000 rows</dt>
+            <dd class="kp">kpui<span class="track" style="--share:0.027">5.1 ms</span></dd>
+            <dd>Compose<span class="track" style="--share:1.000">188 ms</span></dd>
+          </div>
+          <div class="show">
+            <dt>First frame of a window with a lazy list</dt>
+            <dd class="kp">kpui<span class="track" style="--share:0.067">3.2 ms</span></dd>
+            <dd>Compose<span class="track" style="--share:1.000">48 ms</span></dd>
+          </div>
+          <div class="show">
+            <dt>Scroll latency, lazy list</dt>
+            <dd class="kp">kpui<span class="track" style="--share:0.333">1.2 ms</span></dd>
+            <dd>Compose<span class="track" style="--share:1.000">3.6 ms</span></dd>
+          </div>
+          <div class="show">
+            <dt>Text-heavy frame</dt>
+            <dd class="kp">WebGPU<span class="track" style="--share:0.174">7.0 ms</span></dd>
+            <dd>Skia, CPU<span class="track" style="--share:1.000">40.2 ms</span></dd>
+          </div>
+          <div class="show">
+            <dt>From start to the first frame</dt>
+            <dd class="kp">Native<span class="track" style="--share:0.180">198 ms</span></dd>
+            <dd>JVM<span class="track" style="--share:1.000">1.1 s</span></dd>
+          </div>
+          <div class="show">
+            <dt>Memory at start</dt>
+            <dd class="kp">Native<span class="track" style="--share:0.460">97 MB</span></dd>
+            <dd>JVM<span class="track" style="--share:1.000">211 MB</span></dd>
+          </div>
+        </dl>
+        <dl class="extra show">
+          <div><dd class="big">0.84 <span>ms</span></dd><dt>for a gallery frame in Chrome with WebGPU. Native: 0.85 ms</dt></div>
+          <div><dd class="big">422 <span>KB</span></dd><dt>of compressed code for the web gallery. With fonts: 1.8 MB</dt></div>
+        </dl>
+        <p class="note" style="text-align: left; margin-inline: 0">Where Compose does better: it allocates less per frame in the text-heavy
+          editor scenario (13 kB against 44 kB), and the two take the same time there.</p>
+      </div>
+    </section>
+
+    <section class="room" id="gpui">
+      <div class="wrap">
+        <div class="head show"><h2>If you know GPUI</h2></div>
+        <div class="scroll show" tabindex="0" role="region" aria-label="GPUI and kpui side by side">
           <table>
             <thead><tr><th>GPUI</th><th>kpui</th></tr></thead>
             <tbody>
@@ -361,69 +342,46 @@
       </div>
     </section>
 
-    <section id="status" class="wrap status">
-      <div>
-        <h2>Early, and honest about it</h2>
-        <p>
-          kpui 0.1.0 is on Maven Central as <code>io.github.est2374:kpui-*</code>, and its API
-          can still change. About 1,400 tests of the libraries run on the JVM, on Kotlin/Native, in a
-          headless Chrome and under qemu for ARM64, and 1,900 more cover the example apps.
-        </p>
-        <p>
-          Still open: GPU and native windows on macOS, screen readers on macOS and Windows, Linux
-          phones on real hardware, iOS, and Safari, which is unchecked. The phone apps are
-          not released yet; until then you can <a href="try/">try them in the browser</a>.
-        </p>
-        <div class="actions">
-          <a class="btn primary" href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">Read the roadmap</a>
-          <a class="btn" href="https://github.com/EST2374/kpui/blob/main/CONTRIBUTING.md">Contribute</a>
+    <section id="status" class="room lit">
+      <div class="wrap">
+        <div class="head mid show"><h2>Start with one line</h2></div>
+        <div class="lines show">
+          <div><p>In your <code>build.gradle.kts</code></p><div class="line"><code>implementation(<wbr>"io.github.est2374:<wbr>kpui-components:<wbr>0.1.0")</code></div></div>
+          <div><p>The gallery in a window, from a clone</p><div class="line"><code>./gradlew :examples:desktop:<wbr>run</code></div></div>
+          <div><p>The same as a native program</p><div class="line"><code>./gradlew :examples:native:<wbr>runReleaseExecutable<wbr>LinuxX64</code></div></div>
+          <div><p>An example app: <code>runNotes</code>, <code>runWeather</code>, <code>runLauncher</code>, …</p><div class="line"><code>./gradlew :examples:desktop:<wbr>runNotes</code></div></div>
+        </div>
+        <div class="honest show">
+          <h3>Early, and honest about it</h3>
+          <p>kpui 0.1.0 is on Maven Central as <code>io.github.est2374:kpui-*</code>, and its API can
+            still change. About 1,400 tests of the libraries run on the JVM, on Kotlin/Native, in a
+            headless Chrome and under qemu for ARM64, and 1,900 more cover the example apps.</p>
+          <p>Still open: GPU and native windows on macOS, screen readers on macOS and Windows, Linux
+            phones on real hardware, iOS, and Safari, which is unchecked. The phone apps are not
+            released yet; until then you can <a href="try/">try them in the browser</a>.</p>
+          <div class="actions">
+            <a class="btn" href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">Read the roadmap</a>
+            <a class="btn" href="https://github.com/EST2374/kpui/blob/main/CONTRIBUTING.md">Contribute</a>
+          </div>
         </div>
       </div>
-<pre class="term"><code><span class="c"># build.gradle.kts</span>
-implementation(<span class="s">"io.github.est2374:kpui-components:0.1.0"</span>)
-
-<span class="c"># the gallery in a window</span>
-./gradlew :examples:desktop:run
-
-<span class="c"># the same as a native program</span>
-./gradlew :examples:native:runReleaseExecutableLinuxX64
-
-<span class="c"># an example app: runNotes, runWeather, runLauncher, ...</span>
-./gradlew :examples:desktop:runNotes
-
-<span class="c"># tests, screenshots, Android build</span>
-./gradlew verify</code></pre>
     </section>
   </main>
 
-  <footer class="wrap foot">
-    <span>kpui · Apache License 2.0</span>
-    <a href="https://github.com/EST2374/kpui">github.com/EST2374/kpui</a>
+  <footer class="foot">
+    <div class="wrap">
+      <span>kpui · Apache License 2.0</span>
+      <nav aria-label="More pages">
+        <a href="docs/">Docs</a>
+        <a href="components/">Components</a>
+        <a href="api/">API reference</a>
+        <a href="guide/">Using the apps</a>
+        <a href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
   </footer>
 
-  <script>
-    // Two tabs for the code sample; arrow keys move between them as in a tab list.
-    (function () {
-      var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
-      function select(tab) {
-        tabs.forEach(function (t) {
-          var on = t === tab;
-          t.setAttribute('aria-selected', on);
-          t.tabIndex = on ? 0 : -1;
-          document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
-        });
-      }
-      tabs.forEach(function (tab, i) {
-        tab.addEventListener('click', function () { select(tab); });
-        tab.addEventListener('keydown', function (e) {
-          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-          var next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-          select(next);
-          next.focus();
-        });
-      });
-    })();
-  </script>
+  <script src="landing.js"></script>
   <script src="gallery/kpui-gallery.js" defer></script>
 </body>
 </html>

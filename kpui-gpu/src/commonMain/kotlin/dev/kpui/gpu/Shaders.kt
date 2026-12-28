@@ -132,10 +132,47 @@ fn clip_coverage(p: vec2<f32>, rect: vec4<f32>, radii: vec4<f32>) -> f32 {
 // clip, clip radii, gradient line, stop positions, four stop colours, stop count.
 // ---------------------------------------------------------------------------------------------
 
+struct QuadVaryings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) instance: u32,
+    // The colour of a plain quad, premultiplied; its alpha is negative for any other.
+    @location(1) @interpolate(flat) plain: vec4<f32>,
+}
+
+// Most of a window's pixels belong to plain quads, the grounds of its panes and rows: one
+// colour, no border, no round corner, edges and clip between pixels. Such a quad covers each
+// of its pixels whole. It is cut to its clip here, so that a pixel of it costs no more than its
+// colour, instead of eight reads and the distance to two boxes.
+fn quad_is_plain(base: u32) -> bool {
+    let b = instances[base];
+    let clip = instances[base + 4u];
+    return instances[base + 12u].x <= 1.0
+        && all(instances[base + 1u] <= vec4<f32>(0.0))
+        && all(instances[base + 5u] <= vec4<f32>(0.0))
+        && (instances[base + 3u].a <= 0.0 || all(instances[base + 2u] <= vec4<f32>(0.0)))
+        && all(b == floor(b)) && all(clip == floor(clip));
+}
+
 @vertex
-fn quad_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
-    let b = instances[i * 13u];
-    return place(b.xy - vec2<f32>(1.0), b.xy + b.zw + vec2<f32>(1.0), v, i);
+fn quad_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> QuadVaryings {
+    let base = i * 13u;
+    let b = instances[base];
+    var lo = b.xy - vec2<f32>(1.0);
+    var hi = b.xy + b.zw + vec2<f32>(1.0);
+    var plain = vec4<f32>(-1.0);
+    if (quad_is_plain(base)) {
+        let clip = instances[base + 4u];
+        lo = max(b.xy, clip.xy);
+        hi = max(lo, min(b.xy + b.zw, clip.zw));
+        let fill = instances[base + 8u];
+        plain = vec4<f32>(fill.rgb * fill.a, fill.a);
+    }
+    let placed = place(lo, hi, v, i);
+    var out: QuadVaryings;
+    out.position = placed.position;
+    out.instance = i;
+    out.plain = plain;
+    return out;
 }
 
 fn fill_at(base: u32, p: vec2<f32>) -> vec4<f32> {
@@ -169,7 +206,10 @@ fn fill_at(base: u32, p: vec2<f32>) -> vec4<f32> {
 }
 
 @fragment
-fn quad_fragment(input: Varyings) -> @location(0) vec4<f32> {
+fn quad_fragment(input: QuadVaryings) -> @location(0) vec4<f32> {
+    if (input.plain.a >= 0.0) {
+        return input.plain;
+    }
     let base = input.instance * 13u;
     let p = input.position.xy;
     let clip = clip_coverage(p, instances[base + 4u], instances[base + 5u]);
@@ -329,13 +369,14 @@ fn color_glyph_fragment(input: Varyings) -> @location(0) vec4<f32> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
-// and the colour of a tinted image, whose red is negative for one in its own colours.
+// Images: 11 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
+// and the colour of a tinted image, whose red is -1 for one in its own colours and -2 for one
+// that goes through the colour matrix in the last five: four rows, then what is added.
 // ---------------------------------------------------------------------------------------------
 
 @vertex
 fn image_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Varyings {
-    let b = instances[i * 6u];
+    let b = instances[i * 11u];
     return place(b.xy - vec2<f32>(1.0), b.xy + b.zw + vec2<f32>(1.0), v, i);
 }
 
@@ -345,7 +386,7 @@ fn image_texel(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
 
 @fragment
 fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
-    let base = input.instance * 6u;
+    let base = input.instance * 11u;
     let p = input.position.xy;
     let b = instances[base];
     let source = instances[base + 1u];
@@ -365,8 +406,19 @@ fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(page));
     let top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     let low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
-    let color = mix(top, low, w.y) * cover;
+    let texel = mix(top, low, w.y);
     let tint = instances[base + 5u].yzw;
+    if (tint.x < -1.5) {
+        // The matrix is for plain colours: the alpha is taken out before and put in again.
+        let plain = vec4<f32>(select(vec3<f32>(0.0), texel.rgb / texel.a, texel.a > 0.0), texel.a);
+        let rows = vec4<f32>(
+            dot(instances[base + 6u], plain), dot(instances[base + 7u], plain),
+            dot(instances[base + 8u], plain), dot(instances[base + 9u], plain),
+        );
+        let changed = clamp(rows + instances[base + 10u], vec4<f32>(0.0), vec4<f32>(1.0));
+        return vec4<f32>(changed.rgb * changed.a, changed.a) * cover;
+    }
+    let color = texel * cover;
     return select(vec4<f32>(tint * color.a, color.a), color, tint.x < 0.0);
 }
 
@@ -508,7 +560,7 @@ fn picture_triangle_fragment(input: PictureTriangleVaryings) -> @location(0) vec
 
 // ---------------------------------------------------------------------------------------------
 // Triangles with a finish, lit at each pixel: 22 vec4s, FinishTriangleInstance has them. The
-// lights are among the instances as well, 16 vec4s each (kpui-core's FinishLight), behind the
+// lights are among the instances as well, 20 vec4s each (kpui-core's FinishLight), behind the
 // triangles. What is blended across a triangle is divided by how far each corner is and
 // multiplied by it again at the pixel, so that it lies as the camera sees it. What the light
 // is made of is explained in kpui-core's FinishShader.
@@ -640,7 +692,10 @@ fn finish_triangle_fragment(input: FinishTriangleVaryings) -> @location(0) vec4<
         }
         let l = way / far;
         let left = 1.0 - far / lamp.w;
-        let ray = instances[light + 9u + 2u * i].rgb * (left * left);
+        let beam = instances[light + 9u + 2u * i];
+        let aim = instances[light + ${8 + 2 * FinishLight.LAMPS}u + i];
+        let cone = clamp(1.0 + aim.w - dot(l, aim.xyz) * beam.w, 0.0, 1.0);
+        let ray = beam.rgb * (left * left * cone);
         lit += ray * max(dot(n, l), 0.0);
         extra += shine(n, v, l, nv, a, f0) * ray * ray;
     }
@@ -795,8 +850,9 @@ fn blend_fragment(input: Varyings) -> @location(0) vec4<f32> {
     if (mode == 16) {
         return min(vec4<f32>(1.0), over + under);
     }
-    if (mode == 17) {
-        return under * over.w;
+    if (mode >= 17) {
+        let covers = select(over.w, dot(over.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), mode >= 19);
+        return under * select(covers, 1.0 - covers, mode == 18 || mode == 20);
     }
     var color = over * (1.0 - under.w) + under * (1.0 - over.w);
     color.w = over.w + under.w * (1.0 - over.w);

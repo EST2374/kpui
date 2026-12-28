@@ -68,6 +68,15 @@ fun decodePng(bytes: ByteArray): Image = memScoped {
         val opened = png_image_begin_read_from_memory(image.ptr, source.addressOf(0), bytes.size.convert())
         require(opened != 0) { "Not a PNG image (only PNG and JPEG are decoded on the native desktop so far)" }
         image.format = PNG_FORMAT_RGBA
+        // The header can claim any size, and the memory for it is taken before libpng finds
+        // that the data ends early: a file of a hundred bytes asked for two gigabytes. A pixel
+        // has a bit at least and deflate makes at most 1032 bytes of one, which says how many
+        // pixels the file can really have.
+        val claimed = image.width.toLong() * image.height.toLong()
+        if (claimed * 4 > Int.MAX_VALUE || claimed > 8 * 1032L * bytes.size + 1024) {
+            png_image_free(image.ptr)
+            throw IllegalArgumentException("A PNG image that claims ${image.width} by ${image.height} pixels in ${bytes.size} bytes")
+        }
         val out = ByteArray(image.width.toInt() * image.height.toInt() * 4)
         val ok = out.usePinned { png_image_finish_read(image.ptr, null, it.addressOf(0), 0, null) }
         png_image_free(image.ptr)

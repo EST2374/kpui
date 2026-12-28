@@ -44,6 +44,7 @@ object FreeTypeFonts : FontSystem {
     private val requested = HashMap<Request, FontId>()
     private val byFile = HashMap<String, FontId>()
     private val fallbacks = HashMap<Long, FontId?>()
+    private val emoji = HashMap<Long, FontId?>()
     private val emojiFonts = HashMap<Int, FontId>()
     private val coverage = HashMap<Long, Boolean>()
     private val metrics = HashMap<Long, FontMetrics>()
@@ -215,24 +216,34 @@ object FreeTypeFonts : FontSystem {
         // Sorting every installed font takes milliseconds, and a page of emoji is hundreds of
         // characters: the colour font that had one is asked first for the next.
         val emoji = if (isEmoji(codePoint)) emojiFonts[font.value] else null
-        val found = if (emoji != null && covers(emoji, codePoint)) emoji else findFallback(wanted, codePoint)
+        val found = if (emoji != null && covers(emoji, codePoint)) emoji else findFallback(wanted, codePoint, isEmoji(codePoint))
         if (found != null && emoji == null && isEmoji(codePoint) && faces[found.value].color) emojiFonts[font.value] = found
         fallbacks[key] = found
         return found
     }
 
+    override fun emoji(font: FontId, codePoint: Int): FontId? {
+        emojiFonts[font.value]?.let { if (covers(it, codePoint)) return it }
+        val key = key(font, codePoint)
+        if (key in emoji) return emoji[key]
+        val found = findFallback(faces[font.value], codePoint, inColor = true)?.takeIf { faces[it.value].color }
+        if (found != null) emojiFonts[font.value] = found
+        emoji[key] = found
+        return found
+    }
+
     /**
      * The first of the fonts fontconfig sorts by closeness to the wanted face that has the
-     * character, as Skia's font manager looks for one. An emoji is asked for in colour.
+     * character, as Skia's font manager looks for one. An emoji is asked for [inColor].
      */
-    private fun findFallback(wanted: Face, codePoint: Int): FontId? {
+    private fun findFallback(wanted: Face, codePoint: Int, inColor: Boolean): FontId? {
         val pattern = FcPatternCreate() ?: return null
         val charset = FcCharSetCreate() ?: return null
         try {
             FcCharSetAddChar(charset, codePoint.convert())
             FcPatternAddCharSet(pattern, FC_CHARSET, charset)
             addStyle(pattern, wanted.weight, wanted.italic)
-            if (isEmoji(codePoint)) {
+            if (inColor) {
                 FcPatternAddBool(pattern, FC_COLOR, 1)
                 FcPatternAddString(pattern, FC_LANG, "und-zsye".utf8Bytes())
             }
@@ -284,9 +295,16 @@ object FreeTypeFonts : FontSystem {
         // Skia's FreeType backend reads the same fields, in font units, and scales them.
         val upem = face.units_per_EM.toFloat().takeIf { it > 0f } ?: 1000f
         val scale = size / upem
-        val ascent = face.ascender * scale
-        val descent = -face.descender * scale
-        val leading = (face.height + face.descender - face.ascender) * scale
+        var ascent = face.ascender * scale
+        var descent = -face.descender * scale
+        var leading = (face.height + face.descender - face.ascender) * scale
+        // FreeType fills those for outlines. A face of bitmaps alone, as the colour emoji of
+        // most Linux desktops are, has none of them, and a line of emoji alone had no height:
+        // a text field that held one could not be clicked any more. Its lines are those of
+        // its bitmaps, which Skia reads too.
+        if (face.ascender.toInt() == 0 && face.descender.toInt() == 0) {
+            strikeLines(faces[font.value].face, size)?.let { ascent = it[0]; descent = it[1]; leading = it[2] }
+        }
         val skiaThickness = face.underline_thickness * scale
         val skiaUnderline = -(face.underline_position + face.underline_thickness / 2) * scale
         val os2 = FT_Get_Sfnt_Table(faces[font.value].face, FT_Sfnt_Tag.FT_SFNT_OS2)?.reinterpret<TT_OS2>()?.pointed
@@ -304,6 +322,25 @@ object FreeTypeFonts : FontSystem {
             lineThickness = thickness,
             strikeoutThickness = strikeoutSize.takeIf { it > 0f } ?: thickness,
         )
+    }
+
+    /** Ascent, descent and leading at [size] of a face of bitmaps, from its largest; null if it has none. */
+    private fun strikeLines(face: FT_Face, size: Float): FloatArray? {
+        val sizes = face.pointed.available_sizes ?: return null
+        val count = face.pointed.num_fixed_sizes
+        if (count <= 0) return null
+        var best = 0
+        for (i in 1 until count) if (sizes[i].y_ppem > sizes[best].y_ppem) best = i
+        if (FT_Select_Size(face, best) != 0) return null
+        val lines = face.pointed.size?.pointed?.metrics ?: return null
+        val ppem = lines.y_ppem.toFloat()
+        if (ppem <= 0f) return null
+        // In 64ths of a pixel at the bitmaps' size.
+        val scale = size / (ppem * 64f)
+        val ascent = lines.ascender.toFloat() * scale
+        val descent = -lines.descender.toFloat() * scale
+        if (ascent + descent <= 0f) return null
+        return floatArrayOf(ascent, descent, (lines.height.toFloat() * scale - ascent - descent).coerceAtLeast(0f))
     }
 
     private fun key(font: FontId, number: Int): Long = (font.value.toLong() shl 32) or (number.toLong() and 0xFFFFFFFFL)

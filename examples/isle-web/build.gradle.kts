@@ -16,9 +16,12 @@ val appSources = listOf(
     "maps/**", "health/**", "steps/**",
 )
 
-// Of these apps, what keeps contacts, calendars and notes in step with a server, and contacts with a phone's.
+// Of these apps, what keeps contacts, calendars and notes in step with a server, contacts with a phone's, chats in a file,
+// and what starts programs.
 val jvmSources = listOf(
-    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
+    "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "chat/ChatExport.kt",
+    "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
+    "launcher/ShellRunner.kt",
 )
 
 kotlin {
@@ -72,6 +75,16 @@ apply(from = rootProject.file("gradle/web-fonts.gradle.kts"))
 
 kotlin.sourceSets.named("wasmJsMain") { resources.srcDir(tasks.named("collectFonts")) }
 
+// What reads and draws the PDF reader's documents (gradle/pdfjs.gradle.kts), in `pdfjs/` beside the page's script.
+apply(from = rootProject.file("gradle/pdfjs.gradle.kts"))
+kotlin.sourceSets.named("wasmJsMain") { resources.srcDir(tasks.named("pdfJsFiles")) }
+
+// The page's service worker and how the page speaks to it, which it shares with the editor (examples/editor/web).
+kotlin.sourceSets.named("wasmJsMain") {
+    kotlin.srcDir(rootProject.file("examples/web-offline/kotlin"))
+    resources.srcDir(rootProject.file("examples/web-offline/resources"))
+}
+
 // What the animation viewer shows without a file, as in the desktop's; the scripts that made them lie beside them.
 tasks.named<ProcessResources>("wasmJsProcessResources") {
     from(rootProject.file("examples/desktop/viewer-samples")) {
@@ -83,12 +96,12 @@ tasks.named<ProcessResources>("wasmJsProcessResources") {
 // `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that FIREFOX_BIN names (karma.config.d/firefox.js).
 val webBrowser = providers.gradleProperty("kpui.webBrowser").orElse("chrome")
 val firefoxBin = providers.environmentVariable("FIREFOX_BIN")
-val pageResources = layout.projectDirectory.dir("src/wasmJsMain/resources")
+val offline = rootProject.layout.projectDirectory.file("examples/web-offline/resources/offline.js")
 tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
     environment("KPUI_WEB_BROWSER", webBrowser.get())
     // For OfflineTest, whose small site hands out the page's real service worker (karma.config.d/offline.js).
-    environment("KPUI_ISLE_RESOURCES", pageResources.asFile.path)
-    inputs.dir(pageResources)
+    environment("KPUI_OFFLINE_WORKER", offline.asFile.path)
+    inputs.file(offline)
     firefoxBin.orNull?.let { environment("FIREFOX_BIN", it) }
     inputs.property("kpui.webBrowser", webBrowser)
 }

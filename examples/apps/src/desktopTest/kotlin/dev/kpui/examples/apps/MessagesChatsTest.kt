@@ -117,6 +117,42 @@ class MessagesChatsTest {
         assertTrue(capture.messages("a").none { it.id == next.id } && next.id != gone.id)
     }
 
+    @Test
+    fun aMarkAndADeleteReachOnlyWhatCameBeforeThem() {
+        val file = MemoryChatFile()
+        file.lines += listOf(
+            "kpui-chats\t1",
+            "c\t-1\ta\t0\t\tAnna",
+            "m\t1\ta\t10\t0\t\t\tread, it came before the mark",
+            "m\t2\ta\t30\t0\t\t\tunread, it is later than the mark says",
+            "r\ta\t20",
+            "m\t3\ta\t15\t0\t\t\tunread, it came after the mark",
+            "m\t4\ta\t16\t0\t\t\tdeleted",
+            "x\t4",
+            "m\t4\ta\t17\t0\t\t\tkept, the delete was for the one before",
+            "r\ta\t16",
+            "x\t9",
+        )
+        val messages = ChatCapture(file).messages("a")
+        assertEquals(listOf("chat:1", "chat:3", "chat:4", "chat:2"), messages.map { it.id }, "by their time")
+        assertEquals(listOf(true, true, false, false), messages.map { it.read })
+        assertEquals("kept, the delete was for the one before", messages[2].text)
+    }
+
+    @Test
+    fun aLongFileOfMarksAndDeletesIsReadAtOnce() {
+        // A year of a busy group, and what a process that lived for weeks added: each mark and each
+        // delete went through every message, nine seconds for this file.
+        val file = MemoryChatFile()
+        file.lines += listOf("kpui-chats\t1") + List(100_000) { "m\t$it\tk${it % 20}\t$it\t0\t\t\thi there" } +
+            List(5_000) { "r\tk${it % 20}\t${90_000 + it}" } + List(5_000) { "x\t${it * 7}" }
+        val began = System.nanoTime()
+        val capture = ChatCapture(file)
+        assertEquals(95_000, capture.count())
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 3_000, "${(System.nanoTime() - began) / 1_000_000} ms")
+        assertEquals(listOf(true, false), capture.messages("k0").filter { it.id == "chat:94980" || it.id == "chat:95000" }.map { it.read })
+    }
+
     // -----------------------------------------------------------------------------------------
     // Where a chat belongs
     // -----------------------------------------------------------------------------------------
@@ -436,6 +472,18 @@ class MessagesChatsTest {
         model.nav.pop()
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertFalse(window.shows("New messages go to another app."), "nothing is missing beside the system's app")
+    }
+
+    @Test
+    fun thePageAboutBecomingTheDefaultLeadsToKeepingChat() {
+        val (window, model) = open(chats(), Access(on = false))
+        window.click("not-default")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(MessagesScreen.BecomeDefault, model.nav.top)
+        window.click("keep-chat")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(MessagesScreen.Chats, model.nav.top)
+        assertTrue(window.shows("Now: SMS and MMS only"))
     }
 
     @Test

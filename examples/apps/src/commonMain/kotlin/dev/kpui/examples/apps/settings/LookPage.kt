@@ -14,7 +14,7 @@ import dev.kpui.examples.apps.drop
  * without a colour picked.
  */
 internal fun Div.lookPage(
-    reaches: String = "For all kpui apps and the launcher. Open apps change right away.",
+    reaches: String = "For all kpui apps and the launcher.",
     unpicked: String = "Each app its own",
     unpickedAbout: String = "As designed, mostly kpui's green",
 ) {

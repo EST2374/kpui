@@ -84,12 +84,10 @@ class ProcessLspTransport(
     }
 
     companion object {
-        // Where tools are often installed without being on the PATH: .NET's global tools, and
-        // the user's own programs.
-        private val USUAL_FOLDERS = listOf(".dotnet/tools", ".local/bin").map { File(System.getProperty("user.home"), it).path }
+        private val USUAL_FOLDERS = ServerCommand.usualFolders.map { File(System.getProperty("user.home"), it).path }
 
         /**
-         * The full path of [program] on the `PATH`, or in `~/.dotnet/tools` or `~/.local/bin`;
+         * The full path of [program] on the `PATH`, or in one of [ServerCommand.usualFolders];
          * `null` when it is not installed.
          */
         fun find(program: String): File? {
@@ -115,15 +113,18 @@ class ProcessLspTransport(
             log: (String) -> Unit = {},
             environment: Map<String, String> = emptyMap(),
             help: String? = null,
-        ): LanguageServerSpec =
-            LanguageServerSpec(name, languages, help) { root ->
-                val program = find(command.first()) ?: File(command.first()).takeIf { it.isFile && it.canExecute() }
-                program?.let { ProcessLspTransport(listOf(it.path) + command.drop(1), File(root), environment, log) }
-            }
+        ): LanguageServerSpec = spec(ServerCommand(name, languages, command, environment, help), log)
 
-        /** [server] as a [LanguageServerSpec] that starts it as a process, when it is installed. */
+        /** [server] as a [LanguageServerSpec] that starts it as a process, when it or one of its others is installed. */
         fun spec(server: ServerCommand, log: (String) -> Unit = {}): LanguageServerSpec =
-            spec(server.name, server.languages, server.command, log, server.environment, server.help)
+            LanguageServerSpec(server.name, server.languages, server.help, { root -> server.options(root) { File(it).list().orEmpty().toList() } }, server.isExtra) { root ->
+                val command = server.installed(
+                    find = { name -> (find(name) ?: File(name).takeIf { it.isFile && it.canExecute() })?.path },
+                    exists = { File(it).exists() },
+                    resolve = { File(it).canonicalPath.replace('\\', '/') },
+                )
+                command?.let { ProcessLspTransport(it, File(root), server.environment, log) }
+            }
 
         /** The servers the editor looks for ([ServerCommand.defaults]), each used only when installed. */
         fun defaults(log: (String) -> Unit = {}): List<LanguageServerSpec> = ServerCommand.defaults.map { spec(it, log) }

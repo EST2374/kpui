@@ -78,7 +78,8 @@ the pointer went, and an end with the finger's speed. No click follows a drag, a
 scrolls under it. With <code>DragAxis.Horizontal</code> or <code>DragAxis.Vertical</code> only
 a drag that way is taken, so a row that is pushed aside leaves its list scrolling.
 <code>onDragAfterLongPress { }</code> waits until a finger has rested on the element, for what is
-picked up out of a list.</p>
+picked up out of a list. Call <code>drag.scrollAtEdges()</code> on the start and the list scrolls
+along near its edges; <code>drag.scrolledY</code> says how far.</p>
 <pre class="code"><code class="language-kotlin">class Swipe : View() {
     private var pull by state(0f)
     private var gone by state(false)
@@ -99,12 +100,18 @@ picked up out of a list.</p>
 }</code></pre>
 <p><code>onLongPress</code>, <code>onDoubleTap</code> and <code>onPinch</code> are a finger's
 gestures, and <code>onContextMenu</code> is the right mouse button and Shift+F10.
-<code>pager</code> shows pages side by side that a drag turns, and <code>zoomPan</code> a
+<code>pager</code> shows pages side by side that a drag turns, and <code>zoomPan</code>
+(with a mouse: Ctrl and the wheel, or a double click) a
 picture that a pinch enlarges.</p>
-<p>On the desktop <code>onFileDrop { it.paths }</code> hears of files and folders that are
-dragged out of a file manager and let go over the element. It bubbles like a click, so a
+<p>On the desktop and in the browser <code>onFileDrop { it.files }</code> hears of files that are
+dragged out of a file manager and let go over the element, each with its name and
+<code>read()</code>. On the desktop <code>it.paths</code> has the paths too, those of folders with
+them; a browser tells no paths. It bubbles like a click, so a
 handler on a window's root takes whatever no pane inside it asks for. While they hover, the
 element that would take them has its <code>filesOver { }</code> style.</p>
+<p>A finger needs more room than an icon has. <code>touchOutset(12.px)</code> lets an element take
+input that far around its box, without moving or drawing anything larger. A gap between two such
+elements goes to the nearer one, and a neighbour's own box stays the neighbour's.</p>
 
 <h2 id="focus">Focus and keys</h2>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show
@@ -264,6 +271,12 @@ or a path, not content: a model whose screens need loading passes its own
 <code>handle.reveal("warnings")</code> shows what was given <code>id("warnings")</code>.
 <code>revealOnShow()</code> on a row opens a long list there. <code>stickToBottom()</code> keeps a chat or a log at its newest
 line as content arrives.</p>
+<p><code>list</code> and <code>uniformList</code> build only the rows in view and take a
+<code>ListHandle</code> instead: <code>scrollToItem(index)</code>, <code>revealItem(index)</code>
+and <code>scrollToEnd()</code> go to rows that are not built yet, and
+<code>firstVisibleIndex</code>, <code>lastVisibleIndex</code> and <code>isAtEnd</code> say where
+it is. A view that reads them renders again as they change: a page number beside the pages, a
+button back to the newest message.</p>
 
 <h2 id="text">Text entry</h2>
 <p><code>textField</code> (and the bare <code>textInput</code>) has selection, the clipboard

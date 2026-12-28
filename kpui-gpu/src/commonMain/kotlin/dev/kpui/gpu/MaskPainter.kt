@@ -1,5 +1,6 @@
 package dev.kpui.gpu
 
+import dev.kpui.LinearGradient
 import dev.kpui.Path
 import dev.kpui.PathClip
 import dev.kpui.PathGradient
@@ -15,6 +16,16 @@ import kotlin.math.sqrt
  */
 internal class MaskPainter(private val blur: MaskBlur) {
     private val ramp = IntArray(RAMP)
+
+    // The colours [ramp] was made of: a shape that moves has the same ones frame after frame, also where
+    // its gradient is a new object each time.
+    private var ramped: List<LinearGradient.Stop>? = null
+
+    // The colours along a row of a gradient that runs straight across.
+    private var across = IntArray(0)
+
+    // What a path covers, kept while its bitmap becomes a picture in colour.
+    private var coverage = ByteArray(0)
 
     // How much of each pixel of the mask a clip does not let through, 255 for nothing.
     private var kept = ByteArray(0)
@@ -53,6 +64,9 @@ internal class MaskPainter(private val blur: MaskBlur) {
         rasterizer: PathRasterizer, bitmap: GlyphBitmap, clip: PathClip,
         scaleX: Float, scaleY: Float, subpixelX: Float, subpixelY: Float,
     ): Boolean {
+        // Shapes let nothing through outside themselves: what lies beyond them is not worked on, and
+        // takes no room in the atlas. A layer wider than its stage is the usual case (Lottie).
+        if (clip.holes.isEmpty() && !crop(rasterizer, bitmap, clip, scaleX, scaleY, subpixelX, subpixelY)) return false
         val size = bitmap.width * bitmap.height
         if (kept.size < size) kept = ByteArray(max(size, kept.size * 2))
         kept.fill(-1, 0, size)
@@ -68,6 +82,41 @@ internal class MaskPainter(private val blur: MaskBlur) {
             if (left != 0) any = true
         }
         return any
+    }
+
+    /** Cuts [bitmap] down to the box around the shapes of [clip]. Returns false if nothing of it is in there. */
+    private fun crop(
+        rasterizer: PathRasterizer, bitmap: GlyphBitmap, clip: PathClip,
+        scaleX: Float, scaleY: Float, subpixelX: Float, subpixelY: Float,
+    ): Boolean {
+        var left = Int.MAX_VALUE
+        var top = Int.MAX_VALUE
+        var right = Int.MIN_VALUE
+        var bottom = Int.MIN_VALUE
+        for (shape in clip.shapes) {
+            val mask = mask(rasterizer, shape, scaleX, scaleY, subpixelX, subpixelY) ?: continue
+            left = min(left, mask.left)
+            top = min(top, mask.top)
+            right = max(right, mask.left + mask.width)
+            bottom = max(bottom, mask.top + mask.height)
+        }
+        left = max(left, bitmap.left)
+        top = max(top, bitmap.top)
+        right = min(right, bitmap.left + bitmap.width)
+        bottom = min(bottom, bitmap.top + bitmap.height)
+        if (right <= left || bottom <= top) return false
+        val width = right - left
+        val height = bottom - top
+        if (width == bitmap.width && height == bitmap.height) return true
+        // Towards the start of the array, so no row is written over before it is read.
+        val pixels = bitmap.pixels
+        val from = (top - bitmap.top) * bitmap.width + left - bitmap.left
+        for (y in 0 until height) pixels.copyInto(pixels, y * width, from + y * bitmap.width, from + y * bitmap.width + width)
+        bitmap.left = left
+        bitmap.top = top
+        bitmap.width = width
+        bitmap.height = height
+        return true
     }
 
     /**
@@ -119,42 +168,77 @@ internal class MaskPainter(private val blur: MaskBlur) {
 
     /** Makes the mask in [bitmap] a picture of [gradient]'s colours, premultiplied. */
     private fun fill(bitmap: GlyphBitmap, gradient: PathGradient, scaleX: Float, scaleY: Float, subpixelX: Float, subpixelY: Float) {
-        for (i in 0 until RAMP) ramp[i] = premultiplied(gradient.colorAt(i / (RAMP - 1f)).argb)
+        val ramp = ramp
+        if (gradient.stops != ramped) {
+            for (i in 0 until RAMP) ramp[i] = premultiplied(gradient.colorAt(i / (RAMP - 1f)).argb)
+            // Its own list, as the gradient's may change.
+            ramped = gradient.stops.toList()
+        }
         val width = bitmap.width
         val height = bitmap.height
         val size = width * height
-        val coverage = bitmap.pixels.copyOf(size)
+        if (coverage.size < size) coverage = ByteArray(max(size, coverage.size * 2))
+        val coverage = coverage
+        bitmap.pixels.copyInto(coverage, 0, 0, size)
         bitmap.reset(width, height, color = true)
         val out = bitmap.pixels
         val extent = gradient.hasExtent
+        val radial = gradient.isRadial
         val last = premultiplied(gradient.stops.last().color.argb)
         // From a pixel's middle back to the path's coordinates, and from there to the gradient's.
         val det = if (extent) 1f / (gradient.a * gradient.d - gradient.b * gradient.c) else 0f
         val stepX = 1f / scaleX
+        // Colours that run straight down a shape, as most skies and waters do, are one colour along a row.
+        val rows = !extent || !radial && gradient.d == 0f
+        // And those that run straight across are the same in every row.
+        val columns = !rows && !radial && gradient.c == 0f
+        if (columns) {
+            if (across.size < width) across = IntArray(max(width, across.size * 2))
+            for (x in 0 until width) across[x] = ramp[step(gradient.d * ((bitmap.left + x + 0.5f - subpixelX) * stepX - gradient.tx) * det)]
+        }
+        val across = across
+        var i = 0
         for (y in 0 until height) {
             val py = (bitmap.top + y + 0.5f - subpixelY) / scaleY - gradient.ty
+            var color = if (!extent) last else if (rows) ramp[step((0f - gradient.c * py) * det)] else 0
             for (x in 0 until width) {
-                val i = y * width + x
                 val alpha = coverage[i].toInt() and 0xFF
-                if (alpha == 0) continue
-                var color = last
-                if (extent) {
-                    val px = (bitmap.left + x + 0.5f - subpixelX) * stepX - gradient.tx
-                    val u = (gradient.d * px - gradient.c * py) * det
-                    val t = if (gradient.isRadial) {
-                        val v = (gradient.a * py - gradient.b * px) * det
-                        sqrt(u * u + v * v)
-                    } else {
-                        u
+                if (alpha != 0) {
+                    if (columns) {
+                        color = across[x]
+                    } else if (!rows) {
+                        val px = (bitmap.left + x + 0.5f - subpixelX) * stepX - gradient.tx
+                        val u = (gradient.d * px - gradient.c * py) * det
+                        val t = if (radial) {
+                            val v = (gradient.a * py - gradient.b * px) * det
+                            sqrt(u * u + v * v)
+                        } else {
+                            u
+                        }
+                        color = ramp[step(t)]
                     }
-                    color = ramp[(t * (RAMP - 1) + 0.5f).toInt().coerceIn(0, RAMP - 1)]
+                    val at = 4 * i
+                    if (alpha == 255) {
+                        out[at] = (color ushr 16).toByte()
+                        out[at + 1] = (color ushr 8).toByte()
+                        out[at + 2] = color.toByte()
+                        out[at + 3] = (color ushr 24).toByte()
+                    } else {
+                        out[at] = times((color ushr 16) and 0xFF, alpha).toByte()
+                        out[at + 1] = times((color ushr 8) and 0xFF, alpha).toByte()
+                        out[at + 2] = times(color and 0xFF, alpha).toByte()
+                        out[at + 3] = times(color ushr 24, alpha).toByte()
+                    }
                 }
-                out[4 * i] = times((color ushr 16) and 0xFF, alpha).toByte()
-                out[4 * i + 1] = times((color ushr 8) and 0xFF, alpha).toByte()
-                out[4 * i + 2] = times(color and 0xFF, alpha).toByte()
-                out[4 * i + 3] = times(color ushr 24, alpha).toByte()
+                i++
             }
         }
+    }
+
+    // Which of the ramp's colours is at [t] of the gradient's way.
+    private fun step(t: Float): Int {
+        val step = (t * (RAMP - 1) + 0.5f).toInt()
+        return if (step < 0) 0 else if (step > RAMP - 1) RAMP - 1 else step
     }
 
     private fun premultiplied(argb: Int): Int {

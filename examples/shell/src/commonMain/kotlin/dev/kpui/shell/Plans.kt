@@ -32,7 +32,14 @@ fun warmth(kelvin: Int): Triple<Double, Double, Double> {
 /** A widget on the desktop's background, and where its middle is until somebody moves it, in shares of the screen. */
 enum class DesktopWidget(val label: String, val x: Float, val y: Float) {
     Clock("Clock", 0.5f, 0.22f), Weather("Weather", 0.5f, 0.40f), Media("What plays", 0.5f, 0.86f),
+    Scene("Weather in 3D", 0.27f, 0.62f), Animation("An animation", 0.8f, 0.62f);
+
+    /** Whether it moves by itself, which has to end when nobody is there. */
+    val moves: Boolean get() = this == Scene || this == Animation
 }
+
+/** How much of the wallpaper is seen through the widgets that have a background. */
+enum class WidgetGround(val title: String, val alpha: Float) { None("None", 0f), Faint("Faint", 0.4f), Full("Full", 0.85f) }
 
 /** Where a widget dragged by ([dx], [dy]) pixels on a screen of [width] by [height] ends up; it stays on it. */
 fun moved(from: Pair<Float, Float>, dx: Float, dy: Float, width: Float, height: Float): Pair<Float, Float> =

@@ -121,7 +121,7 @@ class StepsView(
         dayArrows(day, model.today, model.hasBefore(day)) { model.show(it) }
         div {
             relative(); size(RING.px); row(); center(); selfCenter(); mt(8.px)
-            progressCircle(steps / goal.toFloat(), RING.px, 14.px) { absolute(); left(0.px); top(0.px) }
+            progressCircle(steps / goal.toFloat(), RING.px, 14.px) { absolute(); left(0.px); top(0.px); label(RING_NAME) }
             div {
                 col(); itemsCenter()
                 digits(model.number(steps), 46f, "steps")

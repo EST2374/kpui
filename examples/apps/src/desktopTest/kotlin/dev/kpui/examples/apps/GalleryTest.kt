@@ -9,13 +9,18 @@ import dev.kpui.examples.apps.gallery.GalleryTab
 import dev.kpui.examples.apps.gallery.albumCount
 import dev.kpui.examples.apps.gallery.albumsOf
 import dev.kpui.examples.apps.gallery.Aspect
+import dev.kpui.examples.apps.gallery.ColourShift
 import dev.kpui.examples.apps.gallery.Corner
 import dev.kpui.examples.apps.gallery.CropBox
 import dev.kpui.examples.apps.gallery.EditTool
 import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.MAX_TILT
+import dev.kpui.examples.apps.gallery.PhotoColour
 import dev.kpui.examples.apps.gallery.PhotoEdit
+import dev.kpui.examples.apps.gallery.PhotoFilter
 import dev.kpui.examples.apps.gallery.Pixels
+import dev.kpui.examples.apps.gallery.balancedLight
+import dev.kpui.examples.apps.gallery.shrunk
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.GridRow
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
@@ -24,10 +29,14 @@ import dev.kpui.examples.apps.gallery.PhotoZoom
 import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
+import dev.kpui.examples.apps.gallery.MediaSnapshot
 import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -97,6 +106,52 @@ class GalleryTest {
         model.resume()
         window.advance(0)
         return window to model
+    }
+
+    @Test
+    fun theViewersSignsAndWordsReadOnAWhitePhoto() {
+        val source = SampleMedia(picture = { _, w, h ->
+            val surface = Surface.makeRasterN32Premul(w, h)
+            surface.canvas.clear(0xFFFFFFFF.toInt())
+            Image(w, h, surface.makeImageSnapshot())
+        })
+        val (window, model) = open(source)
+        // As upright as the window, so that they lie under the bars too.
+        source.add(MediaItem(id = 9001, taken = 1, width = 390, height = 800))
+        source.add(MediaItem(id = 9002, taken = 2, width = 390, height = 800, video = true, durationMillis = 42_000))
+        window.advance(0)
+        for (id in listOf(9001L, 9002L)) {
+            model.open(model.media.first { it.id == id })
+            repeat(3) {
+                window.renderFrame()
+                window.advance(400)
+            }
+            model.video?.pause()
+            val shot = org.jetbrains.skia.Image.makeFromEncoded(window.renderPng())
+            val pixels = org.jetbrains.skia.Bitmap.makeFromImage(shot)
+            val scale = shot.width / 390f
+            // How white stands out from what is painted at a place of the window (WCAG).
+            fun whiteOn(x: Float, y: Float): Double {
+                val c = pixels.getColor((x * scale).toInt(), (y * scale).toInt())
+                fun part(shift: Int) = ((c shr shift and 0xFF) / 255.0).let { if (it <= 0.04045) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
+                return 1.05 / (0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0) + 0.05)
+            }
+            assertTrue(whiteOn(195f, 400f) < 1.1, "the photo itself is white")
+            val signs = listOf("viewer-back", "viewer-more", "viewer-favourite", "viewer-share", "viewer-trash") +
+                if (id == 9002L) listOf("video-toggle", "video-mute") else emptyList()
+            for (key in signs) {
+                val b = window.boundsOf(key)
+                val contrast = whiteOn(b.x + 6f, b.y + b.height / 2)
+                assertTrue(contrast >= 4.5, "$key on $id: $contrast")
+            }
+            // Beside the day and the time in the top bar, and beside the video's times.
+            val back = window.boundsOf("viewer-back")
+            assertTrue(whiteOn(back.right + 6f, back.y + 6f) >= 4.5, "the top bar")
+            if (id == 9002L) {
+                val sound = window.boundsOf("video-mute")
+                assertTrue(whiteOn(sound.x - 4f, sound.y + sound.height / 2) >= 4.5, "the video's length")
+            }
+        }
     }
 
     @Test
@@ -839,6 +894,25 @@ class GalleryTest {
         assertFalse(window.shows(month), "gone when the finger lifts")
     }
 
+    @Test
+    fun theGridShowsWhereItIsWhileItScrolls() {
+        val (window, _) = open(editable())
+        fun place() = window.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.bounds.width == 6f && it.bounds.height == 44f }
+        window.renderPng()
+        assertEquals(0, place().size, "a grid that lies still has nothing at its edge")
+        val strip = window.boundsOf("fast-scroller")
+        window.window.scroll(100f, strip.center.y, 0f, 600f)
+        repeat(10) { window.advance(20); window.renderFrame() }
+        val shown = place().single().bounds
+        assertTrue(shown.top > strip.top && shown.bottom < strip.bottom, "$shown in $strip")
+        window.window.scroll(100f, strip.center.y, 0f, 100_000f)
+        repeat(10) { window.advance(20); window.renderFrame() }
+        assertEquals(strip.bottom, place().single().bounds.bottom, 1f)
+        repeat(80) { window.advance(20); window.renderFrame() }
+        window.renderPng()
+        assertEquals(0, place().size, "gone a moment after")
+    }
+
     // G6: the default viewer.
 
     @Test
@@ -967,8 +1041,10 @@ class GalleryTest {
     }
 
     @Test
-    fun aVideoIsShownButNotEdited() {
-        val (window, model) = open(editable())
+    fun aVideoIsOnlyShownWhereItsLibraryCannotSaveOne() {
+        val (window, model) = open(object : MediaSource by editable() {
+            override val canEditVideos get() = false
+        })
         model.open(model.media.first { it.video })
         window.advance(0)
         assertFalse(model.canEdit)
@@ -1120,6 +1196,51 @@ class GalleryTest {
         window.tap(195f, 400f)
         window.settle()
         assertEquals(390f, window.photo().width, 1f, "a double tap zoomed in goes back")
+    }
+
+    @Test
+    fun aZoomedPhotoKeepsItsPictureWhileItsNeighboursAreThereToo() {
+        // Seen on a phone (3 pixels to one, 12 MP photos): the zoomed photo and the two beside it
+        // take more than the 64 MB that pictures may, and each one that came drove out another,
+        // so that the photo flickered between sharp and nothing for as long as it was zoomed.
+        val loads = ArrayList<String>()
+        val pixels = square(4, 3).platformImage
+        val source = SampleMedia(picture = { item, w, h ->
+            // As a phone decodes: whole, half or a quarter of the photo, whichever covers the box.
+            var sample = 1
+            while (item.width / (sample * 2) >= w && item.height / (sample * 2) >= h) sample *= 2
+            if (w > 400) loads += "${item.id} ${item.width / sample}"
+            Image(item.width / sample, item.height / sample, pixels)
+        })
+        lateinit var window: HeadlessWindow
+        val model = GalleryModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
+            override suspend fun openSettings() {}
+        }, source, dates, EmptyCoroutineContext)
+        window = HeadlessWindow(360, 780, scale = 3f, clock = VirtualClock()) { GalleryView(model) }
+        window.answerRequests = { r ->
+            if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Granted }) else r.fallback
+        }
+        host = window
+        model.resume()
+        window.advance(0)
+        val item = openLandscape(window, model)
+        window.tap(180f, 390f)
+        window.tap(180f, 390f)
+        window.settle()
+        window.pictures()
+        loads.clear()
+        // A finger moves the photo a little: every frame paints it again.
+        val touched = touchAt
+        window.window.touchDown(0, 180f, 390f, touched)
+        for (k in 1..30) {
+            window.window.touchMove(0, 180f + 2f * k, 390f, touched + 16L * k)
+            val shown = window.renderFrame().ops.filterIsInstance<DrawOp.Picture>().maxBy { it.bounds.width }
+            assertEquals(item.width, shown.image.width, "the sharp picture in frame $k")
+            window.advance(16)
+        }
+        window.window.touchUp(0, 240f, 390f, touched + 500)
+        assertEquals(emptyList<String>(), loads, "nothing is loaded again")
     }
 
     @Test
@@ -1323,14 +1444,337 @@ class GalleryTest {
 
     @Test
     fun theSlidersChangeTheColours() {
-        val brighter = PhotoEdit(brightness = 0.5f).apply(sample)
+        val brighter = PhotoEdit().with(Adjustment.Brightness, 0.5f).apply(sample)
         assertTrue((brighter[2, 1] and 0xFF) > (grey and 0xFF))
-        val flat = PhotoEdit(contrast = -1f).apply(sample)
-        assertEquals(0xFF808080.toInt(), flat[0, 1], "no contrast leaves middle grey")
-        val bw = PhotoEdit(saturation = -1f).apply(sample)
+        val flat = PhotoEdit().with(Adjustment.Contrast, -1f).apply(sample)
+        assertEquals(255 * 3 / 4f, (flat[0, 1] and 0xFF).toFloat(), 1f, "white half way to the middle grey")
+        val bw = PhotoEdit().with(Adjustment.Saturation, -1f).apply(sample)
         val r = bw[0, 0]
         assertEquals(r shr 16 and 0xFF, r and 0xFF, "no saturation makes red grey")
         assertEquals(sample.argb.toList(), PhotoEdit().apply(sample).argb.toList())
+    }
+
+    // A picture from black at the left to white at the right, all of it grey.
+    private fun ramp(w: Int, h: Int, from: Float = 0f, to: Float = 1f) = Pixels(w, h, IntArray(w * h) { i ->
+        val v = ((from + (to - from) * (i % w) / (w - 1f)) * 255f).toInt()
+        0xFF000000.toInt() or (v shl 16) or (v shl 8) or v
+    })
+
+    private fun Pixels.light(x: Int, y: Int): Int = this[x, y] and 0xFF
+
+    @Test
+    fun highlightsAndShadowsMoveTheirPartOfTheLightAndKeepItsOrder() {
+        val scale = ramp(256, 1)
+        for (adjustment in listOf(Adjustment.Shadows, Adjustment.Highlights, Adjustment.Exposure)) for (value in listOf(-1f, 1f)) {
+            val out = PhotoEdit().with(adjustment, value).apply(scale)
+            for (x in 1 until 256) assertTrue(out.light(x, 0) >= out.light(x - 1, 0), "$adjustment $value turns the light around at $x")
+        }
+        val lifted = PhotoEdit().with(Adjustment.Shadows, 1f).apply(scale)
+        assertTrue(lifted.light(40, 0) > 70, "the dark parts: ${lifted.light(40, 0)}")
+        assertTrue(lifted.light(230, 0) - 230 < 5, "not the bright ones: ${lifted.light(230, 0)}")
+        val calmed = PhotoEdit().with(Adjustment.Highlights, -1f).apply(scale)
+        assertTrue(calmed.light(215, 0) < 175, "the bright parts: ${calmed.light(215, 0)}")
+        assertTrue(25 - calmed.light(25, 0) < 5, "not the dark ones: ${calmed.light(25, 0)}")
+        // Lifted, a dark red is a lighter red and no pink.
+        val dark = Pixels(1, 1, intArrayOf(0xFF401008.toInt()))
+        val red = PhotoEdit().with(Adjustment.Shadows, 1f).apply(dark)[0, 0]
+        assertEquals(4f, (red shr 16 and 0xFF) / (red shr 8 and 0xFF).toFloat(), 0.2f)
+    }
+
+    @Test
+    fun warmthAndTintMoveGreyTheirWay() {
+        fun grey(adjustment: Adjustment, value: Float): List<Int> {
+            val c = PhotoEdit().with(adjustment, value).apply(Pixels(1, 1, intArrayOf(grey)))[0, 0]
+            return listOf(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF)
+        }
+        grey(Adjustment.Warmth, 1f).let { (r, _, b) -> assertTrue(r > 128 && b < 128, "yellow") }
+        grey(Adjustment.Warmth, -1f).let { (r, _, b) -> assertTrue(r < 128 && b > 128, "blue") }
+        grey(Adjustment.Tint, 1f).let { (r, g, b) -> assertTrue(g < r && g < b, "pink") }
+        grey(Adjustment.Tint, -1f).let { (r, g, b) -> assertTrue(g > r && g > b, "green") }
+    }
+
+    /** An edge gets steeper or softer, and a flat part stays as it is. */
+    @Test
+    fun sharpnessAndDefinitionWorkOnEdges() {
+        val w = 200
+        val edge = Pixels(w, 40, IntArray(w * 40) { if (it % w < w / 2) 0xFF505050.toInt() else 0xFFA0A0A0.toInt() })
+        for (adjustment in listOf(Adjustment.Sharpness, Adjustment.Definition)) {
+            val more = PhotoEdit().with(adjustment, 1f).apply(edge)
+            assertTrue(more.light(w / 2, 20) > 0xA0 && more.light(w / 2 - 1, 20) < 0x50, "$adjustment steeper")
+            assertEquals(0x50, more.light(5, 20), "$adjustment, far from the edge")
+            val less = PhotoEdit().with(adjustment, -1f).apply(edge)
+            assertTrue(less.light(w / 2, 20) < 0xA0 && less.light(w / 2 - 1, 20) > 0x50, "$adjustment softer")
+        }
+        assertEquals(0x50, edge.light(w / 2 - 1, 20), "the picture itself is left alone")
+    }
+
+    /** What the preview shows is what the full picture gets: the same edit at three sizes. */
+    @Test
+    fun aLargePictureLooksLikeItsPreview() {
+        fun picture(w: Int) = Pixels(w, w / 2, IntArray(w * (w / 2)) { i ->
+            val x = (i % w) * 40 / w
+            val y = (i / w) * 40 / w
+            if ((x + y) % 2 == 0) 0xFF406080.toInt() else 0xFFC0A060.toInt()
+        })
+        var edit = PhotoEdit(crop = CropBox(0.25f, 0f, 1f, 1f), filter = PhotoFilter.Film, filterStrength = 0.7f)
+        for (adjustment in Adjustment.entries) if (adjustment != Adjustment.Grain) edit = edit.with(adjustment, 0.4f)
+        val small = edit.apply(picture(1440))
+        val large = shrunk(edit.apply(picture(4320)), small.width)
+        assertEquals(small.width to small.height, large.width to large.height)
+        var worst = 0
+        for (y in 15 until small.height step 36) for (x in 15 until small.width step 36) {
+            for (shift in listOf(0, 8, 16)) worst = maxOf(worst, abs((small[x, y] shr shift and 0xFF) - (large[x, y] shr shift and 0xFF)))
+        }
+        assertTrue(worst <= 3, "$worst apart")
+    }
+
+    /** On the crop panel the picture is whole, and the vignette still belongs to what will be kept. */
+    @Test
+    fun theVignetteSitsAroundTheCrop() {
+        val flat = Pixels(100, 100, IntArray(10_000) { grey })
+        val edit = PhotoEdit(crop = CropBox(0.5f, 0.5f, 1f, 1f)).with(Adjustment.Vignette, 1f)
+        val whole = edit.apply(flat, cropped = false)
+        val cut = edit.apply(flat)
+        for ((x, y) in listOf(0 to 0, 25 to 25, 49 to 10)) assertEquals(cut.light(x, y).toFloat(), whole.light(50 + x, 50 + y).toFloat(), 1f)
+        assertEquals(128f, cut.light(25, 25).toFloat(), 1f, "the middle stays")
+        assertTrue(cut.light(0, 0) < 60, "the corner darkens")
+        assertTrue(PhotoEdit().with(Adjustment.Vignette, -1f).apply(flat).light(0, 0) > 200, "or lightens")
+    }
+
+    @Test
+    fun aFilterIsAsStrongAsItsSlider() {
+        val mono = PhotoEdit(filter = PhotoFilter.Mono)
+        val c = mono.apply(sample)[0, 0]
+        assertEquals(c shr 16 and 0xFF, c and 0xFF, "red is grey")
+        assertEquals(sample.argb.toList(), mono.copy(filterStrength = 0f).apply(sample).argb.toList())
+        assertTrue(mono.copy(filterStrength = 0f).isNone, "nothing to save")
+        val half = mono.copy(filterStrength = 0.5f).apply(sample)[0, 0]
+        assertTrue((half shr 16 and 0xFF) in (c shr 16 and 0xFF) + 1..254)
+        // Everyday colours: the pure ones of the sample have no room to become more vivid.
+        val everyday = Pixels(3, 1, intArrayOf(0xFFB08060.toInt(), 0xFF6080A0.toInt(), 0xFF508050.toInt()))
+        for (filter in PhotoFilter.entries) {
+            val out = PhotoEdit(filter = filter).apply(everyday)
+            assertTrue(out.argb.toList() != everyday.argb.toList(), "$filter does something")
+            assertTrue(out.argb.all { it ushr 24 == 0xFF }, "$filter keeps it opaque")
+        }
+    }
+
+    @Test
+    fun autoStretchesAFlatPictureAndLeavesAGoodOne() {
+        val flat = ramp(200, 20, from = 0.15f, to = 0.5f)
+        val light = balancedLight(flat)
+        var edit = PhotoEdit()
+        for ((adjustment, value) in light) edit = edit.with(adjustment, value)
+        val out = edit.apply(flat)
+        assertTrue(out.light(199, 0) > 150, "brighter: ${out.light(199, 0)}")
+        assertTrue(out.light(199, 0) - out.light(0, 0) > flat.light(199, 0) - flat.light(0, 0), "and wider")
+        assertTrue(balancedLight(Pixels(4, 4, IntArray(16) { grey })).isEmpty(), "one colour has nothing to balance")
+        assertTrue(balancedLight(ramp(200, 20)).values.all { abs(it) < 0.12f }, "a whole scale of light is left about as it is")
+    }
+
+    @Test
+    fun theFiltersPanelLaysOneOverThePhoto() {
+        val (window, model, _) = openEditor()
+        val editor = model.editor!!
+        window.click("edit-tab-filters")
+        window.advance(0)
+        assertTrue(window.shows("Vivid"))
+        assertFalse(window.shows("Vivid  100"), "no strength without a filter")
+        window.click("filter-Vivid")
+        window.advance(0)
+        assertEquals(PhotoFilter.Vivid, editor.edit.filter)
+        assertTrue(window.shows("Vivid  100"))
+        editor.filterStrength(0.6f)
+        editor.filterStrength(0.4f)
+        window.advance(0)
+        assertTrue(window.shows("Vivid  40"))
+        window.click("slider-title")
+        window.advance(0)
+        assertEquals(1f, editor.edit.filterStrength, "a tap on the name brings it back")
+        editor.undo()
+        editor.undo()
+        editor.undo()
+        assertEquals(PhotoEdit(), editor.edit)
+        window.click("filter-Warm")
+        window.advance(0)
+        window.click("filter-None")
+        window.advance(0)
+        assertTrue(editor.edit.isNone)
+    }
+
+    @Test
+    fun aPhotoHeldInTheEditorShowsHowItWas() {
+        val (window, model, _) = openEditor()
+        val editor = model.editor!!
+        editor.show(EditTool.Adjust)
+        window.advance(0)
+        val at = window.boundsOf("edit-picture").center
+        window.window.mouseDown(at.x, at.y)
+        window.advance(0)
+        assertFalse(editor.comparing, "nothing to compare yet")
+        window.window.mouseUp(at.x, at.y)
+        editor.adjust(Adjustment.Exposure, 0.5f)
+        window.advance(0)
+        window.window.mouseDown(at.x, at.y)
+        window.advance(0)
+        assertTrue(editor.comparing)
+        assertTrue(window.shows("Before"))
+        window.window.mouseUp(at.x, at.y)
+        window.advance(0)
+        assertFalse(editor.comparing)
+        assertEquals(0.5f, editor.edit.value(Adjustment.Exposure), "only looked at")
+    }
+
+    @Test
+    fun autoIsOneStepAndASecondTapTakesItBack() {
+        val (window, model, _) = openEditor()
+        val editor = model.editor!!
+        editor.adjust(Adjustment.Grain, 0.5f)
+        val before = editor.edit
+        window.click("edit-tab-adjust")
+        window.advance(0)
+        window.click("adjust-auto")
+        window.advance(0)
+        assertTrue(editor.balanced)
+        assertEquals(0f, editor.edit.value(Adjustment.Grain), "it starts from the picture")
+        editor.undo()
+        assertEquals(before, editor.edit)
+        assertFalse(editor.balanced)
+        editor.redo()
+        window.advance(0)
+        window.click("adjust-auto")
+        window.advance(0)
+        assertTrue(editor.edit.light.isEmpty())
+    }
+
+    // Pixels of these colours in a row.
+    private fun row(vararg colours: Long) = Pixels(colours.size, 1, IntArray(colours.size) { colours[it].toInt() })
+
+    private fun Int.parts() = listOf(this shr 16 and 0xFF, this shr 8 and 0xFF, this and 0xFF)
+
+    @Test
+    fun oneColourChangesAndTheOthersStay() {
+        // A blue sky, a leaf, skin, a grey wall with a camera's noise in it, white.
+        val photo = row(0xFF5A8FD0, 0xFF4F8A45, 0xFFD9A07A, 0xFF82807F, 0xFFFFFFFF)
+        val sky = PhotoEdit().with(PhotoColour.Blue, ColourShift(saturation = 1f, brightness = -0.6f)).apply(photo)
+        assertEquals(photo.argb.drop(1), sky.argb.drop(1), "only the sky")
+        val (r, g, b) = sky[0, 0].parts()
+        val (r0, g0, b0) = photo[0, 0].parts()
+        assertTrue(b - r > b0 - r0, "stronger: $r $g $b")
+        assertTrue(r + g + b < r0 + g0 + b0 - 60, "and darker: $r $g $b")
+
+        val grey = PhotoColour.entries.fold(PhotoEdit()) { edit, colour -> edit.with(colour, ColourShift(saturation = -1f)) }.apply(photo)
+        for (pixel in grey.argb) assertTrue(pixel.parts().let { it.max() - it.min() <= 3 }, "all of them away is grey: ${pixel.parts()}")
+        val all = PhotoColour.entries.fold(PhotoEdit()) { edit, colour -> edit.with(colour, ColourShift(1f, 1f, 1f)) }.apply(photo)
+        for (part in 0..2) assertTrue(abs(all[3, 0].parts()[part] - photo[3, 0].parts()[part]) <= 3, "grey has no colour to change")
+        assertEquals(photo[4, 0], all[4, 0])
+    }
+
+    @Test
+    fun aHueTurnsAsBrightAsItWas() {
+        val leaf = row(0xFF6FA040)
+        val before = PhotoColour.of(leaf[0, 0])
+        assertEquals(PhotoColour.Green, before)
+        fun light(c: Int) = c.parts().let { (r, g, b) -> 0.2126f * r + 0.7152f * g + 0.0722f * b }
+        for (hue in listOf(-1f, -0.5f, 0.5f, 1f)) {
+            val out = PhotoEdit().with(PhotoColour.Yellow, ColourShift(hue)).with(PhotoColour.Green, ColourShift(hue)).apply(leaf)[0, 0]
+            assertEquals(light(leaf[0, 0]), light(out), 2f, "$hue")
+        }
+        val autumn = PhotoEdit().with(PhotoColour.Yellow, ColourShift(-1f)).with(PhotoColour.Green, ColourShift(-1f)).apply(leaf)[0, 0]
+        val (r, g, _) = autumn.parts()
+        assertTrue(r > g, "a green leaf becomes an autumn one: ${autumn.parts()}")
+    }
+
+    /** All the way around the wheel no two neighbours come apart: a sunset must not get an edge. */
+    @Test
+    fun aSunsetGetsNoEdges() {
+        val wheel = Pixels(1536, 1, IntArray(1536) { i ->
+            val on = i % 256 * 100 / 256
+            val (r, g, b) = when (i / 256) {
+                0 -> Triple(100, on, 0)
+                1 -> Triple(100 - on, 100, 0)
+                2 -> Triple(0, 100, on)
+                3 -> Triple(0, 100 - on, 100)
+                4 -> Triple(on, 0, 100)
+                else -> Triple(100, 0, 100 - on)
+            }
+            0xFF000000.toInt() or ((r + 80) shl 16) or ((g + 80) shl 8) or (b + 80)
+        })
+        var edit = PhotoEdit()
+        for ((i, colour) in PhotoColour.entries.withIndex()) {
+            val to = if (i % 2 == 0) 1f else -1f
+            edit = edit.with(colour, ColourShift(to, to, -to))
+        }
+        val out = edit.apply(wheel)
+        for (i in 0 until 1536) {
+            val a = out[i, 0].parts()
+            val b = out[(i + 1) % 1536, 0].parts()
+            // One step of the sunset is a handful here, where every slider is at an end and its
+            // neighbours' at the other.
+            for (part in 0..2) assertTrue(abs(a[part] - b[part]) <= 24, "$a and $b at $i")
+        }
+    }
+
+    @Test
+    fun theColoursPanelChangesOneAtATime() {
+        val (window, model, _) = openEditor()
+        val editor = model.editor!!
+        window.click("edit-tab-adjust")
+        window.advance(0)
+        window.click("adjust-colours")
+        window.advance(0)
+        assertTrue(window.shows("Saturation"))
+        window.click("colour-Blue")
+        window.advance(0)
+        for (value in listOf(0.2f, 0.4f)) editor.shift(editor.edit.shift(PhotoColour.Blue).copy(saturation = value))
+        editor.shift(editor.edit.shift(PhotoColour.Blue).copy(brightness = -0.3f))
+        window.advance(0)
+        assertTrue(window.shows("+40") && window.shows("-30"))
+        assertEquals(setOf(PhotoColour.Blue), editor.edit.colours.keys)
+        editor.undo()
+        assertEquals(ColourShift(saturation = 0.4f), editor.edit.shift(PhotoColour.Blue), "a slider's drag is one step")
+        window.advance(0)
+        window.click("colour-saturation-name")
+        window.advance(0)
+        assertTrue(editor.edit.isNone, "a tap on the name brings it back")
+
+        window.click("colour-only")
+        window.advance(0)
+        assertTrue(editor.edit.keepsOnly(PhotoColour.Blue))
+        assertEquals(7, editor.edit.colours.size)
+        window.click("colour-only")
+        window.advance(0)
+        assertTrue(editor.edit.isNone)
+
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertFalse(editor.mixing, "back goes to the sliders")
+        assertNotNull(model.editor, "and not out of the editor")
+    }
+
+    @Test
+    fun aTapOnThePhotoChoosesItsColour() {
+        val (window, model, _) = openEditor()
+        val editor = model.editor!!
+        window.click("edit-tab-adjust")
+        window.advance(0)
+        window.click("adjust-colours")
+        window.advance(0)
+        // The sample is red above and blue below, beside a white strip.
+        fun tap(x: Float, y: Float): PhotoColour {
+            val at = window.boundsOf("edit-picture")
+            window.window.mouseDown(at.x + at.width * x, at.y + at.height * y)
+            window.window.mouseUp(at.x + at.width * x, at.y + at.height * y)
+            window.advance(0)
+            return editor.colour
+        }
+        assertEquals(PhotoColour.Blue, tap(0.5f, 0.9f))
+        assertEquals(PhotoColour.Red, tap(0.2f, 0.2f))
+        assertEquals(PhotoColour.Red, tap(0.03f, 0.9f), "white is no colour")
+        editor.turn()
+        editor.flip()
+        window.advance(0)
+        assertEquals(PhotoColour.Blue, tap(0.9f, 0.5f), "where it is seen")
     }
 
     private fun openEditor(): Triple<HeadlessWindow, GalleryModel, SampleMedia> {
@@ -1358,8 +1802,8 @@ class GalleryTest {
                         window.advance(0)
                         window.renderFrame()
                     }
-                    // Between the bar of 64 and the panel of 190.
-                    val stage = Rect(0f, bars.top + 64f, 390f, 800f - bars.vertical - 64f - 190f)
+                    // Between the bar of 64 and the panel of 214.
+                    val stage = Rect(0f, bars.top + 64f, 390f, 800f - bars.vertical - 64f - 214f)
                     val first = window.boundsOf("crop-TopLeft")
                     val last = window.boundsOf("crop-BottomRight")
                     assertTrue(first.left >= stage.left && first.top >= stage.top, "$first in $stage")
@@ -1498,8 +1942,8 @@ class GalleryTest {
         window.click("adjust-Contrast")
         editor.adjust(Adjustment.Contrast, -0.4f)
         editor.undo()
-        assertEquals(0f, editor.edit.contrast)
-        assertEquals(0.3f, editor.edit.brightness)
+        assertEquals(0f, editor.edit.value(Adjustment.Contrast))
+        assertEquals(0.3f, editor.edit.value(Adjustment.Brightness))
         editor.undo()
         assertEquals(PhotoEdit(), editor.edit)
         editor.show(EditTool.Crop)
@@ -1535,6 +1979,66 @@ class GalleryTest {
         assertEquals(p shr 16 and 0xFF, p and 0xFF, "grey after the saturation")
         assertTrue(model.media.any { it.id == original.id }, "the original stays")
         assertFalse(source.saved.containsKey(original.id))
+    }
+
+    @Test
+    fun aPhotoIsSavedOverAndItsOriginalBroughtBack() {
+        val source = editable().apply { replaces = true }
+        val (window, model) = open(source)
+        val photo = model.media.first { !it.video && it.width > it.height }
+        fun edit() {
+            window.click("viewer-edit")
+            repeat(3) { window.advance(300) }
+        }
+        fun saveOver() {
+            window.click("edit-save")
+            window.advance(300)
+            window.clickText("Save to this photo")
+            repeat(3) { window.advance(300) }
+        }
+        window.click("media-${photo.id}")
+        window.advance(300)
+        edit()
+        assertFalse(model.editor!!.hasOriginal, "never saved over")
+        val count = model.media.size
+        val key = source.picture(photo).key
+
+        // Whoever says no to the phone's question is back in the editor, with everything there.
+        model.editor!!.turn()
+        window.advance(0)
+        source.confirms = false
+        saveOver()
+        assertEquals(1, assertNotNull(model.editor).edit.quarterTurns)
+        assertFalse(window.shows("could not be saved"))
+        source.confirms = true
+
+        saveOver()
+        assertNull(model.editor)
+        assertEquals(count, model.media.size, "no copy")
+        val edited = assertNotNull(model.viewing)
+        assertEquals(photo.id, edited.id)
+        assertEquals(photo.taken, edited.taken)
+        assertEquals(48 to 64, edited.width to edited.height)
+        assertTrue(source.picture(edited).key != key, "the picture it was is not shown for the one it is")
+        assertTrue(window.shows("can bring the original back"))
+
+        // Saved over a second time, the original is still the first one.
+        edit()
+        assertTrue(model.editor!!.hasOriginal)
+        model.editor!!.flip()
+        window.advance(0)
+        assertTrue(window.shows("Reset"))
+        saveOver()
+        edit()
+        window.click("edit-original")
+        window.advance(300)
+        window.clickText("Bring back")
+        repeat(3) { window.advance(300) }
+        assertNull(model.editor)
+        assertEquals(photo.width to photo.height, model.viewing!!.width to model.viewing!!.height)
+        assertTrue(source.saved.isEmpty(), "the made-up pixels again")
+        edit()
+        assertFalse(model.editor!!.hasOriginal)
     }
 
     @Test
@@ -1576,6 +2080,8 @@ class GalleryTest {
                 if (full) throw java.io.IOException("write failed: ENOSPC (No space left on device)")
                 return sample.saveCopy(item, pixels)
             }
+
+            override suspend fun lacksRoom(item: MediaItem) = full
         })
         window.click("media-${model.media.first { !it.video }.id}")
         window.advance(0)
@@ -1589,6 +2095,7 @@ class GalleryTest {
         window.advance(0)
         window.advance(0)
         assertTrue(window.shows("The copy could not be saved."))
+        assertTrue(window.shows("too little"))
         assertEquals(editor, model.editor, "the changes stay open")
         full = false
         window.click("edit-save")
@@ -1596,6 +2103,26 @@ class GalleryTest {
         window.advance(0)
         assertNull(model.editor)
         assertEquals(1, sample.saved.size)
+    }
+
+    @Test
+    fun aCopyThatFailsForAnotherReasonDoesNotBlameTheStorage() {
+        val sample = editable()
+        val (window, model) = open(object : MediaSource by sample {
+            override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? = error("the codec gave up")
+        })
+        window.click("media-${model.media.first { !it.video }.id}")
+        window.advance(0)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        assertNotNull(model.editor).turn()
+        window.advance(0)
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertTrue(window.shows("The copy could not be saved."))
+        assertFalse(window.shows("too little"))
     }
 
     @Test
@@ -1607,6 +2134,97 @@ class GalleryTest {
         assertTrue(model.back())
         assertNull(model.editor)
         assertNotNull(model.viewing)
+    }
+
+    /** What a browser gives a page: a folder's pictures, in Firefox to be read only. */
+    @Test
+    fun aFolderToBeReadOffersNoTrashAndOtherPlaces() {
+        val sample = SampleMedia(picture = { _, w, h -> square(w, h) })
+        var opened = 0
+        val (window, model) = open(object : MediaSource by sample {
+            override val folderName get() = "Trip"
+            override val others = listOf(OpenPlace("Another folder", "") { opened++ }, OpenPlace("Locked", "") { throw SaidException("It is locked") })
+            override val canTrash get() = false
+            override val canSetAsWallpaper get() = false
+        })
+        assertTrue(window.shows("Trip"))
+        window.click("photos-more")
+        window.advance(0)
+        window.clickText("Another folder")
+        window.advance(0)
+        assertEquals(1, opened)
+        window.click("photos-more")
+        window.advance(0)
+        window.clickText("Locked")
+        window.advance(0)
+        assertTrue(window.shows("It is locked."))
+
+        model.show(GalleryTab.Albums)
+        window.renderFrame()
+        assertTrue(window.find { it.key == "open-trash" }.isEmpty())
+        model.show(GalleryTab.Photos)
+        model.select(model.media.first())
+        window.renderFrame()
+        assertTrue(window.find { it.key == "selection-share" }.isNotEmpty())
+        assertTrue(window.find { it.key == "selection-trash" }.isEmpty())
+        model.clearSelection()
+
+        val video = model.media.first { it.video }
+        model.open(video)
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(window.find { it.key == "viewer-share" }.isNotEmpty())
+        assertTrue(window.find { it.key == "viewer-trash" }.isEmpty())
+        assertTrue(model.video!!.playing)
+        window.window.keyDown(Keys.Space)
+        assertFalse(model.video!!.playing, "a key works without a click into the viewer")
+        window.click("viewer-more")
+        window.advance(0)
+        assertTrue(window.shows("Open with"))
+        assertFalse(window.shows("Set as wallpaper"))
+        window.window.keyDown(Keys.Escape)
+        window.advance(0)
+        assertFalse(window.shows("Open with"))
+        assertEquals(video, model.viewing, "only the menu closes")
+        window.window.keyDown(Keys.Escape)
+        assertNull(model.viewing)
+    }
+
+    /** The library of a folder says nothing of a video's size: the player does, and the box closes around the picture. */
+    @Test
+    fun aVideoOfUnknownSizeIsFittedOnceItsPlayerKnows() {
+        val sample = SampleMedia(picture = { _, w, h -> square(w, h) })
+        val (window, model) = open(object : MediaSource by sample {
+            override suspend fun media(previous: MediaSnapshot?) =
+                sample.media(null).let { all -> MediaSnapshot(all.items.map { if (it.video) it.copy(width = 0, height = 0) else it }) }
+        })
+        val video = model.media.first { it.video }
+        model.open(video)
+        window.settle()
+        fun box() = window.find { it.key == "video-${video.id}" }.single().bounds
+        val stage = box()
+        assertTrue(stage.height > stage.width, "$stage")
+        model.video!!.sized(400, 200)
+        window.renderFrame()
+        val box = box()
+        assertEquals(stage.width, box.width)
+        assertEquals(stage.width / 2, box.height, 1f)
+        assertEquals(stage.top + stage.height / 2, box.top + box.height / 2, 1f)
+    }
+
+    @Test
+    fun aLongReadSaysHowFarItIs() {
+        val sample = SampleMedia(picture = { _, w, h -> square(w, h) })
+        val ready = CompletableDeferred<Unit>()
+        val (window) = open(object : MediaSource by sample {
+            override val progress get() = 1152 to 6000
+            override suspend fun media(previous: MediaSnapshot?) = sample.media(previous).also { ready.await() }
+        })
+        assertTrue(window.shows("1152 of 6000 photos read."))
+        ready.complete(Unit)
+        window.advance(0)
+        assertFalse(window.shows("1152 of 6000 photos read."))
+        assertTrue(window.shows("Yesterday"))
     }
 
     @Test

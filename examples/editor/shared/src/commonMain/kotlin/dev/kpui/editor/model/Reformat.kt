@@ -31,8 +31,8 @@ object Reformat {
         val last = minOf(toLine, rope.lineCount - 1)
         for (line in 0..last) {
             val content = highlighter.tokens(line, tokens)
-            val inside = highlighter.stateAt(line) != 0
-            val endsInside = line + 1 < rope.lineCount && highlighter.stateAt(line + 1) != 0
+            val inside = highlighter.startsInside(line)
+            val endsInside = line + 1 < rope.lineCount && highlighter.startsInside(line + 1)
             val lead = content.indexOfFirst { it != ' ' && it != '\t' }.let { if (it < 0) content.length else it }
             val top = if (depth == 0) 0 else levels[depth - 1]
             var level = top
@@ -46,7 +46,7 @@ object Reformat {
             }
             val wanted: String? = when {
                 // In a block comment: its `*` lines one space in from the opener's level.
-                inside && lead < content.length && content[lead] == '*' -> indent(openedAt, indentUnit) + " " + content.substring(lead).trimEndUnless(endsInside)
+                inside && lead < content.length && content[lead] == '*' && tokens.kind(0) == TokenKind.Comment -> indent(openedAt, indentUnit) + " " + content.substring(lead).trimEndUnless(endsInside)
                 // In a string over several lines, or a comment line without a star: as it is.
                 inside -> null
                 lead == content.length -> ""
@@ -75,7 +75,12 @@ object Reformat {
         return ranges to texts
     }
 
-    private fun indent(level: Int, unit: String): String = if (level <= 0) "" else unit.repeat(level)
+    private fun indent(level: Int, unit: String): String = if (level <= 0) "" else unit.repeat(minOf(level, DEEPEST))
+
+    // No code is in more brackets than this. A file of brackets that only open, one a line, has
+    // every line one level deeper than the one before: twenty thousand such lines were as many
+    // million blanks, more than the editor has memory for.
+    private const val DEEPEST = 100
 
     private fun String.trimEndUnless(keep: Boolean): String = if (keep) this else trimEnd(' ', '\t')
 

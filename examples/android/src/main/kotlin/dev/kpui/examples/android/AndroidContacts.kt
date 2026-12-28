@@ -124,7 +124,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
 
     /**
      * [number] as the phone's own apps show it: a number of this country in national form
-     * (`0660 1072131`), any other in international form (`+49 151 23456789`).
+     * (`0660 1234567`), any other in international form (`+49 151 23456789`).
      */
     override fun format(number: String): String =
         PhoneNumberUtils.formatNumber(national(number) ?: number, country) ?: number
@@ -552,7 +552,8 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     private fun photo(uri: String): Image? = photos[uri] ?: try {
         resolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }
             ?.let { Image(it.width, it.height, it) }
-            ?.also { photos[uri] = it }
+            // The colour behind the photo on the contact's page: read here, off the screen's thread.
+            ?.also { it.mainColor; photos[uri] = it }
     } catch (e: Exception) {
         // A photo that went away between the query and here: the contact shows its initials.
         null

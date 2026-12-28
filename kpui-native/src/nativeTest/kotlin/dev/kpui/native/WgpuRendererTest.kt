@@ -2,6 +2,7 @@ package dev.kpui.native
 
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
+import dev.kpui.ColorMatrix
 import dev.kpui.Corners
 import dev.kpui.Edges
 import dev.kpui.Icons
@@ -171,7 +172,7 @@ class WgpuRendererTest {
     fun blendedLayers() {
         // Layers that mix with the one around them, which the shader reads back.
         val scene = Scene().apply {
-            quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
+            quad(Rect(0f, 0f, 320f, 250f), Corners.Zero, rgb(0xF0F1F3))
             // Every mode over stripes and over nothing, a third of them faded, with soft corners.
             val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
             pushLayer(1f)
@@ -207,9 +208,20 @@ class WgpuRendererTest {
             quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
             popLayer()
             popLayer()
+            // The other ways to cut: what is covered goes, and both by how bright it is.
+            for ((i, cut) in listOf(BlendMode.Cut, BlendMode.MaskByBrightness, BlendMode.CutByBrightness).withIndex()) {
+                val x = 10f + 100f * i
+                pushLayer(1f)
+                quad(Rect(x, 205f, 90f, 40f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
+                pushLayer(1f, cut)
+                quad(Rect(x + 5f, 210f, 50f, 30f), Corners.all(12f), rgb(0x4C9BE8))
+                quad(Rect(x + 40f, 215f, 45f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+                popLayer()
+                popLayer()
+            }
         }
         for (scale in listOf(1f, 1.5f)) {
-            check("blended-layers-$scale", scene, (320 * scale).toInt(), (200 * scale).toInt(), scale)
+            check("blended-layers-$scale", scene, (320 * scale).toInt(), (250 * scale).toInt(), scale)
         }
     }
 
@@ -257,6 +269,9 @@ class WgpuRendererTest {
             // Its shape alone, in one colour and in a faint one.
             picture(photo, Rect(15f, 125f, 30f, 20f), Rect(0f, 0f, 48f, 32f), Corners.all(6f), rgb(0x0F9D6E))
             picture(photo, Rect(250.5f, 110.25f, 60f, 36f), Rect(0f, 0f, 48f, 32f), Corners.Zero, rgba(0xD63B3080))
+            // Through a colour matrix, solid and see-through.
+            picture(photo, Rect(50f, 125f, 30f, 20f), Rect(0f, 0f, 48f, 32f), Corners.all(6f), ColorMatrix.Sepia)
+            picture(photo, Rect(100.5f, 132.25f, 24f, 16f), Rect(0f, 0f, 48f, 32f), Corners.Zero, ColorMatrix.hue(140f).then(ColorMatrix.contrast(0.4f)))
             pushLayer(0.5f)
             picture(photo, Rect(190f, 100f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.all(4f))
             popLayer()
@@ -291,6 +306,10 @@ class WgpuRendererTest {
                 0.36f, 0.48f, 0.8f, 1f, 0.8f, 0.78f, 0.7f, if (fog) 1f else 0f, 0.3f, 0.32f, 0.36f, 3f, 0.6f, 0.7f, 0.8f, 6f, 0.1f, 0.98f, 0.17f, 0f,
                 0.5f, 0.6f, 0.9f, 0f, 0.8f, 0.8f, 0.8f, 0f, 0.3f, 0.25f, 0.2f, 0f, 0.6f, -0.3f, -2.6f, 3f, 1f, 0.5f, 0.2f, 0f,
             ).copyInto(light)
+            // A spot on the middle of the sheet, 14 degrees to its rim and half of that bright.
+            light[3] = 2f
+            floatArrayOf(-0.1f, 0.2f, -1f, 6f, 0.3f, 0.5f, 0.6f, 44.94f).copyInto(light, 4 * 10)
+            floatArrayOf(0.0995f, -0.0995f, -0.99f, -44.61f).copyInto(light, 4 * 17)
             for (t in 0 until 2) {
                 it.finishes[t] = finish
                 it.pictures[t] = picture

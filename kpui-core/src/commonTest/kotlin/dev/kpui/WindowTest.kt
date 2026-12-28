@@ -1536,6 +1536,7 @@ class WindowTest {
         assertEquals(Rect(75f, 8f, 50f, 184f), place(Placement.Top, Rect.Zero, 50f, 300f))
         // A drawer along the left edge, as tall as the window.
         assertEquals(Rect(0f, 0f, 80f, 200f), place(Placement.Start, Rect.Zero, 80f, 50f))
+        assertEquals(Rect(0f, 0f, 200f, 200f), place(Placement.Fill, Rect.Zero, 80f, 50f))
     }
 
     @Test
@@ -1610,6 +1611,86 @@ class WindowTest {
         assertFalse(window.scroll(10f, 10f, 0f, 10f))
     }
 
+    // Ten rows of 40 px in a box of 100 px, and what tells where the first row is in the frame at [millis].
+    private fun rowsToGlide(handle: ScrollHandle = ScrollHandle()): Pair<Window, (Long) -> Float> {
+        val (window, _, _) = window {
+            div {
+                div {
+                    id("rows"); size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        window.testNanos = 0L
+        return window to { millis: Long ->
+            window.testNanos = millis * 1_000_000L
+            window.redraw().quads().first { it.fill == rgb(0) }.bounds.y
+        }
+    }
+
+    @Test
+    fun aNotchOfTheWheelGoesItsWayOverSomeFrames() {
+        val (window, rowAt) = rowsToGlide()
+        assertEquals(0f, rowAt(0))
+        assertTrue(window.scrollInFrames(10f, 10f, 0f, 48f))
+        // The first frame moves already, each one less than the one before, and the way ends where one step would.
+        val ways = listOf(1L, 17L, 33L, 49L, 65L).map { rowAt(it) }
+        assertTrue(ways[0] < -10f && ways[0] > -48f, "$ways")
+        for (i in 1 until ways.size) assertTrue(ways[i] < ways[i - 1], "$ways")
+        for (i in 2 until ways.size) assertTrue(ways[i - 1] - ways[i] <= ways[i - 2] - ways[i - 1], "$ways")
+        rowAt(150)
+        assertEquals(-48f, rowAt(166))
+        assertEquals(-48f, rowAt(500))
+        // Notches that come on the way add up, and the end of the content is the end.
+        repeat(3) { window.scrollInFrames(10f, 10f, 0f, 48f) }
+        rowAt(510)
+        window.scrollInFrames(10f, 10f, 0f, -48f)
+        rowAt(700)
+        assertEquals(-144f, rowAt(716))
+        assertTrue(window.scrollInFrames(10f, 10f, 0f, 1000f))
+        assertFalse(window.scrollInFrames(10f, 10f, 0f, 48f), "on its way to the end already")
+        rowAt(1000)
+        assertEquals(-300f, rowAt(1300))
+        window.dispose()
+    }
+
+    @Test
+    fun whatElseScrollsEndsTheWayOfANotch() {
+        val handle = ScrollHandle()
+        val (window, rowAt) = rowsToGlide(handle)
+        rowAt(0)
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        rowAt(1)
+        // A precise step takes what is left with it.
+        window.scroll(10f, 10f, 0f, 2f)
+        assertEquals(-50f, rowAt(2))
+        assertEquals(-50f, rowAt(100))
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        rowAt(101)
+        handle.scrollToY(200f)
+        assertEquals(-200f, rowAt(102))
+        assertEquals(-200f, rowAt(300))
+        // A press holds on to what is under the pointer.
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        val pressed = rowAt(301)
+        window.mouseDown(10f, 10f)
+        assertEquals(pressed, rowAt(400))
+        window.mouseUp(10f, 10f)
+        assertEquals(pressed, rowAt(500))
+        window.dispose()
+    }
+
+    @Test
+    fun aHandlerGetsANotchOfTheWheelAtOnce() {
+        val steps = ArrayList<Float>()
+        val (window, _, _) = window { div { size(100.px); onScrollWheel { steps += it.deltaY } } }
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        window.redraw()
+        window.redraw()
+        assertEquals(listOf(48f), steps)
+        window.dispose()
+    }
+
     @Test
     fun aTouchMovesFocusWhenTheFingerLiftsAndNotWhenItBecomesAScroll() {
         val (window, _, host) = window {
@@ -1678,6 +1759,62 @@ class WindowTest {
         window.holdPress()
         window.cancelPress()
         assertTrue(window.canScroll(10f, 10f, 0f, 20f), "nor after the host cancelled it")
+    }
+
+    @Test
+    fun aFrameShowsThatSomethingInsideItHasFocus() {
+        val black = Color.Black
+        // The field is in a view of its own, so that what focus changes is painted by another.
+        val field = CountingView { div { id("field"); size(20.px); focusable() } }
+        val frame = CountingView {
+            div {
+                div {
+                    id("frame"); size(100.px); bg(Color.White)
+                    focusWithin { bg(black) }
+                    child(field)
+                    div { id("other"); size(20.px); focusable() }
+                }
+                div { id("outside"); size(20.px); focusable() }
+            }
+        }
+        val (window, _) = open(frame)
+        fun shown(): Boolean = window.draw(400f, 300f).ops.any { it is DrawOp.Quad && it.fill == black }
+        assertFalse(shown())
+        window.click("field")
+        assertTrue(shown())
+        window.click("other")
+        assertTrue(shown(), "from one thing inside to another")
+        window.click("outside")
+        assertFalse(shown())
+        window.click("field")
+        assertTrue(shown())
+        window.blur()
+        assertFalse(shown())
+        window.dispose()
+    }
+
+    @Test
+    fun aCopySaysSoForAMoment() {
+        val word = CountingView { div { text(if (justCopied("link")) "Copied" else "Copy") } }
+        val other = CountingView { div { text(if (justCopied(7)) "Seven" else "None") } }
+        val (window, host) = open(CountingView { div { child(word); child(other) } })
+        fun texts(millis: Long): List<String> =
+            window.draw(400f, 300f, timeNanos = millis * 1_000_000L).ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
+        assertEquals(listOf("Copy", "None"), texts(1_000))
+        window.copy("link")
+        assertEquals("link", host.clipboardText)
+        assertEquals(listOf("Copied", "None"), texts(1_100))
+        assertEquals(listOf("Copied", "None"), texts(2_600))
+        assertEquals(listOf("Copy", "None"), texts(2_700))
+        // The same text by a name of its own, and another copy before that is over.
+        window.copy("link", key = 7)
+        assertEquals(listOf("Copy", "Seven"), texts(3_000))
+        window.copy("link")
+        assertEquals(listOf("Copied", "None"), texts(4_000))
+        assertEquals(listOf("Copied", "None"), texts(5_500))
+        assertEquals(listOf("Copy", "None"), texts(5_600))
+        assertFalse(justCopied("link"), "outside a window's frame")
+        window.dispose()
     }
 
     @Test
@@ -1807,6 +1944,19 @@ class WindowTest {
         assertFalse(window.keyDown("v", altGr), "not paste")
         assertEquals("abcą", view.text)
         assertEquals("pasted", host.clipboardText)
+    }
+
+    @Test
+    fun aLiteralFieldTellsKeyboardsToLeaveItAlone() {
+        val (window, view) = window {
+            div { textInput(text, { text = it }) { w(150.px); literal(text.startsWith(">")) } }
+        }
+        window.click(5f, 5f)
+        assertEquals(TextKind.Line, window.focusedTextKind)
+        window.textInput(">df")
+        window.redraw()
+        assertEquals(TextKind.Literal, window.focusedTextKind, "it changes while the field has the focus")
+        assertEquals(">df", view.text)
     }
 
     @Test
@@ -2550,6 +2700,62 @@ class WindowTest {
     }
 
     @Test
+    fun aUniformListScrolledAwayAndBackHasItsRowsWhereTheyBelong() {
+        // The boxes that stand for the rows out of sight are kept and resized, taken out at
+        // either end of the list and put back: the rows follow every time.
+        val (window, _, _) = window {
+            div {
+                uniformList(count = 1_000, itemHeight = 20.px, block = { h(100.px) }) { index -> text("Row $index") }
+            }
+        }
+        fun tops() = window.redraw().ops.filterIsInstance<DrawOp.Text>().associate { it.layout.text to it.y }
+        assertEquals(0f, tops()["Row 0"])
+        window.scroll(10f, 10f, 0f, 2_000f)
+        assertEquals(0f, tops()["Row 100"])
+        window.scroll(10f, 10f, 0f, 30f)
+        assertEquals(-10f, tops()["Row 101"])
+        // To the end, where no row is left below: the last one ends at the foot of the list.
+        window.scroll(10f, 10f, 0f, 1_000_000f)
+        assertEquals(80f, tops()["Row 999"])
+        // To the top, where none is left above, and down again to where it was first.
+        window.scroll(10f, 10f, 0f, -1_000_000f)
+        assertEquals(0f, tops()["Row 0"])
+        window.scroll(10f, 10f, 0f, 2_000f)
+        val again = tops()
+        assertEquals(0f, again["Row 100"])
+        assertEquals(80f, again["Row 104"])
+    }
+
+    @Test
+    fun hoverFollowsWhatIsScrolledUnderAPointerThatRests() {
+        val (window, view, host) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll()
+                    div { h(100.px); flexNone(); onHover { log.add("a $it") } }
+                    div { h(100.px); flexNone(); cursorPointer(); onHover { log.add("b $it") } }
+                }
+            }
+        }
+        window.mouseMove(10f, 10f)
+        window.redraw()
+        assertEquals(listOf("a true"), view.log)
+        // Frames in which nothing moved say nothing again.
+        window.redraw()
+        window.redraw()
+        assertEquals(listOf("a true"), view.log)
+        assertEquals(Cursor.Default, host.lastCursor)
+        window.scroll(10f, 10f, 0f, 100f)
+        window.redraw()
+        assertEquals(listOf("a true", "a false", "b true"), view.log)
+        assertEquals(Cursor.Pointer, host.lastCursor)
+        window.scroll(10f, 10f, 0f, -100f)
+        window.redraw()
+        assertEquals(listOf("a true", "a false", "b true", "b false", "a true"), view.log)
+        assertEquals(Cursor.Default, host.lastCursor)
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {
@@ -2708,10 +2914,12 @@ class WindowTest {
         var calls = 0
         var ops = -1
         var views = -1
+        var rendered = emptyList<View>()
         window.onFrameStats = { stats ->
             calls++
             ops = stats.drawOps
             views = stats.viewsRendered
+            rendered = stats.rendered.toList()
             assertTrue(stats.renderNanos >= 0 && stats.layoutNanos >= 0 && stats.paintNanos >= 0)
             assertTrue(stats.renderNanos + stats.layoutNanos + stats.paintNanos <= stats.totalNanos)
         }
@@ -2720,9 +2928,11 @@ class WindowTest {
         assertEquals(1, calls)
         assertEquals(scene.ops.size, ops)
         assertEquals(2, views, "the root view and the one it embeds")
+        assertTrue(inner in rendered && rendered.size == 2, "and which they were")
 
         window.redraw()
         assertEquals(2, calls)
+        assertEquals(emptyList(), rendered)
         assertEquals(0, views, "counters start again with every frame, and unchanged views do not render")
         assertEquals(scene.ops.size, ops)
 
@@ -3028,6 +3238,18 @@ class WindowTest {
         window.draw(300f, 200f)
         assertEquals(2, reader.renders)
         assertEquals(Size(300f, 200f), window.info.size)
+        window.dispose()
+    }
+
+    @Test
+    fun aViewCanReadHowDenseTheScreenIs() {
+        val densities = ArrayList<Float>()
+        val (window, _) = open(CountingView { div { densities.add(windowDensity()) } })
+        window.draw(300f, 200f, scale = 2f)
+        window.draw(300f, 200f, scale = 2f)
+        assertEquals(listOf(1f, 2f), densities)
+        assertEquals(2f, window.info.density)
+        assertEquals(1f, windowDensity(), "outside a window's frame")
         window.dispose()
     }
 
@@ -4016,6 +4238,45 @@ class WindowTest {
     }
 
     @Test
+    fun onACalmScreenTheTimerLeavesRoomForTheRefreshItAimsAt() {
+        var paints = 0
+        var every = 33L
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(every)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        fun frame(millis: Long) {
+            window.testNanos = millis * 1_000_000L
+            window.draw(200f, 200f, timeNanos = millis * 1_000_000L)
+        }
+        // 30 pictures a second at 30 Hz: 4 ms before a refresh, a busy phone's timer missed it.
+        window.calmRefreshNanos = 33_333_333L
+        frame(1_000)
+        frame(1_033)
+        assertEquals(listOf(17L, 17L), host.laterFrames)
+        assertEquals(2, paints)
+        // 24 at 48 Hz: between the refresh meant and the one before it, which paints nothing.
+        window.calmRefreshNanos = 20_833_333L
+        every = 41L
+        frame(1_066)
+        assertEquals(31L, host.laterFrames.last())
+        frame(1_087)
+        assertEquals(3, paints)
+        frame(1_108)
+        assertEquals(4, paints)
+        // A screen that is fast again has its next refresh soon.
+        window.calmRefreshNanos = 0L
+        frame(1_150)
+        assertEquals(37L, host.laterFrames.last())
+        window.dispose()
+    }
+
+    @Test
     fun aCanvasOutOfSightAsksForNoFrameAndMovesOnOnceItIsSeen() {
         var paints = 0
         var seen = false
@@ -4121,6 +4382,45 @@ class WindowTest {
         assertEquals(listOf(30, 30, 20, 15, 12, 10), listOf(33L, 34L, 50L, 66L, 83L, 100L).map(::rate))
         // None at all, every frame of a screen, 24 a second, once a second.
         for (millis in listOf(0L, 8L, 16L, 40L, 41L, 42L, 500L, 1000L)) assertEquals(0, rate(millis), "$millis ms")
+    }
+
+    @Test
+    fun aCalmScreenRefreshesAsSeldomAsThePictureAllows() {
+        val phone = floatArrayOf(120f, 96f, 60f, 48f, 30f, 24f, 10f)
+        fun rate(millis: Long, rates: FloatArray = phone) = calmRefreshRate(millis * 1_000_000L, rates)
+        assertEquals(listOf(30f, 60f, 48f, 48f, 48f), listOf(33L, 50L, 41L, 42L, 83L).map(::rate))
+        assertEquals(60f, rate(33, floatArrayOf(60f, 90f, 120f)))
+        assertEquals(59.94f, rate(33, floatArrayOf(119.88f, 59.94f)), "a screen that is a little off")
+        assertEquals(0f, rate(41, floatArrayOf(60f, 120f)), "24 a second need the fast one")
+        assertEquals(0f, rate(33, floatArrayOf(60f)), "nothing slower to ask for")
+        assertEquals(0f, rate(0))
+    }
+
+    @Test
+    fun aScreenIsCalmOnceOnlyASlowCanvasMovedForAWhile() {
+        val calm = CalmScreen()
+        var now = 0L
+        fun frames(count: Int, pace: Long = 33L, touched: Boolean = false): Long {
+            repeat(count) {
+                now += if (pace == 0L) 8L else pace
+                val before = calm.paceNanos
+                assertEquals(calm.frame(pace * 1_000_000L, now * 1_000_000L, touched), calm.paceNanos != before)
+            }
+            return calm.paceNanos / 1_000_000L
+        }
+        assertEquals(0L, frames(20), "not at once")
+        assertEquals(33L, frames(20))
+        assertEquals(33L, frames(1, pace = 0L), "a clock shows its next minute")
+        assertEquals(33L, frames(1))
+        assertEquals(0L, frames(2, pace = 0L), "something moves")
+        assertEquals(0L, frames(20))
+        assertEquals(33L, frames(20))
+        assertEquals(0L, frames(1, touched = true))
+        assertEquals(0L, frames(60, touched = true), "a finger that rests")
+        assertEquals(33L, frames(40))
+        assertTrue(calm.stop())
+        assertFalse(calm.stop())
+        assertEquals(0L, frames(20))
     }
 
     @Test
@@ -5270,6 +5570,40 @@ class WindowTest {
     }
 
     @Test
+    fun aListScrolledAwayAndBackHasItsRowsWhereTheyBelong() {
+        // As for the uniform list: the boxes for the rows out of sight are kept and resized.
+        val (window, _, _) = window {
+            div {
+                list(count = 300, block = { h(100.px) }) { index ->
+                    h(mixedHeight(index).px)
+                    text("Row $index")
+                }
+            }
+        }
+        assertEquals(0f, window.redraw().textTops()["Row 0"])
+        // Rows 0 to 29 are 600 tall together.
+        repeat(20) {
+            window.scroll(10f, 10f, 0f, 30f)
+            window.redraw()
+        }
+        assertEquals(0f, window.redraw().textTops()["Row 30"])
+        // Twice: the rows down there are measured only when they are built, which moves the
+        // end by what their heights differ from the guess.
+        repeat(2) {
+            window.scroll(10f, 10f, 0f, 1_000_000f)
+            window.redraw()
+        }
+        // The last row is 30 tall and ends at the foot.
+        assertEquals(70f, window.redraw().textTops()["Row 299"])
+        window.scroll(10f, 10f, 0f, -1_000_000f)
+        window.redraw()
+        val top = window.redraw().textTops()
+        assertEquals(0f, top["Row 0"])
+        assertEquals(10f, top["Row 1"])
+        assertEquals(30f, top["Row 2"])
+    }
+
+    @Test
     fun aListShorterThanTheWindowButTallerThanItsBoxStartsAtItsFirstRow() {
         // The first layout guesses the viewport as the window's 200 px; eight rows of 20 fit in
         // that, but not in the list's own 100 px, so they must not be taken for a list that ends
@@ -5337,6 +5671,35 @@ class WindowTest {
     }
 
     @Test
+    fun aKeyedListScrolledWhileItemsComeOrGoAboveStaysAmongItsItems() {
+        val items = ArrayList((100 until 200).map { "Item $it" })
+        val handle = ListHandle()
+        val (window, view, _) = window {
+            div {
+                count
+                val source = items.toList()
+                list(count = source.size, key = { source[it] }, handle = handle, block = { h(100.px) }) { index ->
+                    h(20.px)
+                    text(source[index])
+                }
+            }
+        }
+        handle.scrollToItem(50)
+        assertEquals(0f, window.redraw().textTops()["Item 150"])
+        // Both before the next frame, as while a finger moves and older items are read.
+        window.scroll(50f, 50f, 0f, -40f)
+        items.addAll(0, (0 until 100).map { "Item $it" })
+        view.count++
+        assertEquals(0f, window.redraw().textTops()["Item 148"])
+        assertEquals(148, handle.firstVisibleIndex)
+        window.scroll(50f, 50f, 0f, 30f)
+        repeat(100) { items.removeAt(0) }
+        view.count++
+        assertEquals(-10f, window.redraw().textTops()["Item 149"])
+        assertEquals(49, handle.firstVisibleIndex)
+    }
+
+    @Test
     fun aKeyedListAtItsTopShowsItemsInsertedAbove() {
         // An inbox: a conversation that gets a message moves to the top.
         val items = ArrayList((0 until 100).map { "Item $it" })
@@ -5357,6 +5720,46 @@ class WindowTest {
         val tops = window.redraw().textTops()
         assertEquals(0f, tops["Item 40"], "what moved up is in view")
         assertTrue(tops.getValue("Item 0") > 0f)
+    }
+
+    @Test
+    fun aListKeepsItsPlaceInAWindowThatGetsLower() {
+        val handle = ListHandle()
+        val window = Window(FakeHost(), object : View() {
+            // Reads the size, as a page does that is laid out in another way on its side: then
+            // the list is made again for the new one.
+            override fun render() = div {
+                val wide = windowSize().width >= 300f
+                col()
+                list(count = if (wide) 5 else 9, handle = handle, block = { flex1() }) { index ->
+                    h(20.px); text("$index")
+                }
+            }
+        })
+        fun shown(height: Float, width: Float = 200f) = repeat(3) { window.draw(width, height) }
+        // All of them fit, as on a phone held upright; turned, they do not any more.
+        shown(200f)
+        shown(60f)
+        assertEquals(0 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+
+        // Scrolled down: the first one in view stays that.
+        shown(120f)
+        handle.scrollToItem(2, 5f)
+        shown(120f)
+        assertEquals(2 to 5f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+        shown(60f)
+        assertEquals(2 to 5f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+
+        // Higher again: no gap below the last one.
+        shown(160f)
+        assertEquals(1 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+
+        // Fewer rows in a wide window: they would fit in the height it had, not in the new one.
+        shown(60f, width = 400f)
+        assertEquals(1 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
+        shown(200f)
+        shown(60f, width = 400f)
+        assertEquals(0 to 0f, handle.firstVisibleIndex to handle.firstVisibleOffset)
     }
 
     @Test

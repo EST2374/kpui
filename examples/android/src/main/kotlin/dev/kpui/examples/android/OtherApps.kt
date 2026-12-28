@@ -4,9 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import dev.kpui.examples.apps.launcher.AppJob
 
-/** The released clock (UPDATES-ROADMAP.md, R1), for a launcher whose own APK has none. */
-internal const val CLOCK_APP = "dev.kpui.clock"
+/** The released apps (UPDATES-ROADMAP.md, R1) that others open, for an APK that has none of its own for the job. */
+internal val RELEASED_APPS = mapOf(
+    AppJob.Clock to "dev.kpui.clock", AppJob.Calendar to "dev.kpui.calendar", AppJob.Maps to "dev.kpui.maps", AppJob.Photos to "dev.kpui.photos",
+)
 
 /**
  * Starts the first of [intents] that something answers, each in a task of its own, and says

@@ -71,7 +71,7 @@ For an app that means:
   look they take (a page over a picture or a wallpaper keeps its surfaces).
 - An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)
   for the choice and watches it, as the keyboard does (`KeyboardLook`).
-- The calculator, the clock and the photos, released as APKs of their own, do so by themselves
+- The apps that are released as APKs of their own do so by themselves
   (`LookFollower`): they ask the APK with all apps and the released launcher. Their page "Shape
   and colour" (`LookView`), where the user can also turn that off, is in the menu of the app's icon and
   behind "Additional settings in the app" on Android's page about the app. A new one needs
@@ -83,9 +83,7 @@ For an app that means:
 - Every shade passes 4.5:1 on both windows (`AppColor.of`, `LookTest`). So a yellow is ochre on
   a light page and a red is a light one on a dark page.
 
-### Later: a glow in the colour of what heads a screen
-
-Issue #174.
+### A glow in the colour of what heads a screen
 
 Where one strongly coloured thing heads a screen, the background behind it takes a faint wash
 of that thing's own colour: strongest right behind it, fading into the window colour within
@@ -93,16 +91,18 @@ about twice its size. The thing itself stays flat. Samsung's contact editor show
 avatar without it (the "M" sits on plain black); a profile header with the avatar's blue
 fading into the dark window is the look wanted.
 
-- Where it fits, not only behind circles: a contact's or profile's avatar, the call screen,
-  the cover art in the music player, a photo opened in the gallery, an app's icon in a detail
-  page. Wherever a screen has one picture or colour that says what it is about.
+- `headGlow` (`Common.kt` in examples/apps) draws it: on a contact's page, the call screen, the
+  page about a chat, and an app's page in the settings. A list's page in the music player has a
+  background of its cover's hue instead. Other places it fits, not only behind circles: wherever
+  a screen has one picture or colour that says what it is about.
 - The colour comes from that thing: the hue of an initial, the dominant colour of a picture
-  (computed once when the image is decoded, not per frame).
+  (`Image.mainColor`, worked out once for each image, not per frame). A grey picture gives none,
+  and then there is no glow.
 - Low opacity (roughly 15–25 % in dark, less in light), so it reads as light, not as a
   gradient fill; this stays clear of the purple-blue gradients avoided below.
 - Only once per screen, for the one large thing at its head; never for items in lists.
-- Needs a radial (or soft-edged) gradient the renderers can draw (Skia, Android, the GPU path);
-  check whether `Scene` has one before adding it.
+- It scrolls away with the thing it belongs to, and lies under the top bar, which has no
+  background of its own.
 
 ## Motion: nothing just pops up
 
@@ -124,6 +124,7 @@ What "natural" means here:
   | Tooltip | 100 ms | 75 ms | fades only |
   | Menu, context menu, completion popup, text toolbar | 150 ms | 100 ms | fades, and unfolds from 95 % out of the side it hangs from |
   | Dialog, command palette | 200 ms | 150 ms | fades and grows from 96 % around its middle; the scrim fades with it |
+  | Page over the whole window | 200 ms | 150 ms | fades only |
   | Sheet, drawer | 250 ms | 200 ms | slides from its edge; the scrim fades with the distance |
   | Snackbar | 200 ms | 150 ms | slides up from the bottom edge and fades |
 
@@ -167,7 +168,7 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   like part of the same family.
 - Every popover comes in and goes out (roadmap I3b, done 2026-12-19): `PopoverMotion` in
   `kpui-core` is the motion of one popover (`fade`, `shift`, `grow`, `slide`, `None`), `Theme.motion`
-  in `kpui-components` holds the table above for tooltips, menus, dialogs and sheets, and a
+  in `kpui-components` holds the table above for tooltips, menus, dialogs, sheets and pages, and a
   popover that was told nothing fades out of its anchor's side. A popup's hitboxes are in
   place from its first frame; on its way out it is a picture that takes no input.
 - What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):
@@ -180,8 +181,9 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
 - The system's wish for less motion is read on Android (an animator duration scale of 0), in
   the browser (`prefers-reduced-motion`) and on the JVM desktop (GNOME's and macOS's
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
-- An app's own overlays that are not popovers (the launcher's folder, for one) still have to
-  bring their own motion. A `snackbar` fades in within 150 ms by itself; it has no line in
+- An app's own overlays that are not popovers have to bring their own motion, as the launcher's
+  folder does (a finger lifts an app out of it and goes on over the pages, and a press in a
+  popover ends there). A `snackbar` fades in within 150 ms by itself; it has no line in
   `Theme.motion` and no motion on its way out yet.
 - Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
   picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);
@@ -219,5 +221,5 @@ which is done, and the rules for new screens are in [DESIGN-STANDARDS.md](DESIGN
 2. Done: buttons, fields, cards, menus and dialogs take it from there.
 3. Done: one shared theme for the default apps, `kpuiThemes()`; each app keeps only its accent.
 4. Done: every app is over, the launcher and the keyboard too.
-5. Open: a glow in the colour of what heads a screen (above).
+5. Done: a glow in the colour of what heads a screen (above).
 6. Open: an app icon or logo from the same shape: a drop with the "k" in it.

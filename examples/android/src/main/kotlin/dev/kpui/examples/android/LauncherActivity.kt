@@ -8,21 +8,32 @@ import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect as Pixels
+import android.graphics.Shader
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.InsetDrawable
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +42,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
+import android.os.UserManager
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.ContactsContract
@@ -49,26 +61,39 @@ import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.BarGround
+import dev.kpui.examples.apps.launcher.DeviceValue
+import dev.kpui.examples.apps.launcher.IconPack
+import dev.kpui.examples.apps.launcher.IconShape
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.OwnIcon
+import dev.kpui.examples.apps.launcher.PackPictures
 import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
+import dev.kpui.examples.apps.launcher.ShellRunner
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The launcher example as a home screen: Android offers it when the home button is pressed, and
  * it shows the installed apps over the user's wallpaper.
  */
 class LauncherActivity : Activity() {
+    private lateinit var catalog: AndroidAppCatalog
     private lateinit var model: LauncherModel
     private lateinit var widgets: AndroidWidgets
     private var wallpaper: WallpaperWatcher? = null
@@ -78,11 +103,11 @@ class LauncherActivity : Activity() {
     // it comes back, once; reading the list on every return would delay the home screen's first
     // frame (the wallpaper alone showed for a moment).
     private val packages = object : LauncherApps.Callback() {
-        override fun onPackageAdded(packageName: String, user: UserHandle) = changed()
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = changed()
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = changed(packageName)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = changed(*packageNames)
 
         // Any app's shortcuts, often its dynamic ones: the pins are read again only when they
         // may show, since most such changes are not about them.
@@ -90,9 +115,21 @@ class LauncherActivity : Activity() {
             if (hasWindowFocus()) model.refreshPins() else pinsChanged = true
         }
 
-        private fun changed() {
-            if (hasWindowFocus()) model.refresh() else packagesChanged = true
+        private fun changed(vararg names: String) {
+            names.forEach(catalog::forget)
+            readAgain()
         }
+    }
+
+    // Not the activity's own: the system holds on to who asked for a while after the callback is
+    // gone, and with it the activity and every icon.
+    private val installed by lazy { applicationContext.getSystemService(LauncherApps::class.java) }
+
+    private fun readAgain() = if (hasWindowFocus()) model.refresh() else packagesChanged = true
+
+    // A work profile made, taken away, paused or turned on.
+    private val profiles = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = readAgain()
     }
 
     // What kpui's own status bar needs to know: whether this is in front, and what it is over.
@@ -102,13 +139,16 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val catalog = AndroidAppCatalog(this)
-        widgets = AndroidWidgets(this)
+        catalog = AndroidAppCatalog(this)
+        widgets = AndroidWidgets(this, savedInstanceState)
         lateinit var view: KpuiView
         model = LauncherModel(
             catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
             contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view }, guideNewUsers = true,
+            commandRunner = ShellRunner("/system/bin/sh", File(filesDir, "home"), cacheDir),
         )
+        widgets.onKeptMade = model::addMadeWidget
+        widgets.onGone = model::dropGoneWidgets
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
         // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
@@ -132,9 +172,17 @@ class LauncherActivity : Activity() {
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
         val main = Handler(Looper.getMainLooper())
-        getSystemService(LauncherApps::class.java).registerCallback(packages, main)
+        installed.registerCallback(packages, main)
         // Not in the way of the first frame.
         main.postDelayed({ if (!isDestroyed) Steps.goOn(this) }, STEPS_AFTER_MILLIS)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_MANAGED_PROFILE_ADDED)
+            addAction(Intent.ACTION_MANAGED_PROFILE_REMOVED)
+            addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE)
+            addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+        }
+        // Only the system may send these, so nobody else needs to be kept out.
+        registerReceiver(profiles, filter)
     }
 
     /**
@@ -233,7 +281,11 @@ class LauncherActivity : Activity() {
         if (BadgeListener.onChange == ::showBadges) BadgeListener.onChange = null
         signs.forEach { it.cancel() }
         wallpaper?.stop()
-        getSystemService(LauncherApps::class.java).unregisterCallback(packages)
+        installed.unregisterCallback(packages)
+        unregisterReceiver(profiles)
+        // A new language or wallpaper makes the launcher anew: the clock and the contacts of this
+        // one would go on, and keep it and every app's icon in memory.
+        model.release()
         super.onDestroy()
     }
 
@@ -241,7 +293,7 @@ class LauncherActivity : Activity() {
         super.onResume()
         inFront = true
         placeStatusBar()
-        if (packagesChanged) {
+        if (packagesChanged || catalog.isDated()) {
             packagesChanged = false
             pinsChanged = false
             model.refresh()
@@ -286,9 +338,15 @@ class LauncherActivity : Activity() {
     /** The badges by app id, from the notifications counted per package. */
     private fun showBadges(byPackage: Map<String, Int>) {
         model.badges = model.apps.mapNotNull { app ->
-            val pkg = ComponentName.unflattenFromString(app.id)?.packageName ?: return@mapNotNull null
-            byPackage[pkg]?.let { app.id to it }
+            val pkg = componentOf(app.id)?.packageName ?: return@mapNotNull null
+            val profile = app.id.substringAfter(PROFILE, "")
+            byPackage[if (profile.isEmpty()) pkg else "$pkg$PROFILE$profile"]?.let { app.id to it }
         }.toMap()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        widgets.save(outState, model.page)
     }
 
     @Deprecated("Activity results")
@@ -352,10 +410,32 @@ private class WallpaperWatcher(context: Context, private val onTone: (WallpaperT
 /** The request code of the question which app is the home app; its answer is looked up, not read. */
 private const val REQUEST_HOME = 0x6B74
 
+/** How large a picture of the user's own is kept for an icon: enough for the largest icon on the sharpest screen. */
+private const val PICTURE_SIDE = 288
+
+/** The part of an adaptive icon's layer that lies outside the icon, at each edge. */
+private const val LAYER_EDGE = 1f / 6f
+
+/**
+ * An app's id is its component, and for an app of another profile that and the profile's serial
+ * number after an `@`, which no component has: the same app can be there twice.
+ */
+internal const val PROFILE = '@'
+
+private fun componentOf(id: String): ComponentName? = ComponentName.unflattenFromString(id.substringBefore(PROFILE))
+
+/** Whose app [id] is; `null` when that profile is gone. */
+private fun userOf(context: Context, id: String): UserHandle? {
+    if (PROFILE !in id) return Process.myUserHandle()
+    val serial = id.substringAfter(PROFILE).toLongOrNull() ?: return null
+    return context.getSystemService(UserManager::class.java).getUserForSerialNumber(serial)
+}
+
 /** The installed apps, from [LauncherApps], with their icons drawn into bitmaps once. */
 private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val user = Process.myUserHandle()
+    private val users = context.getSystemService(UserManager::class.java)
     private val iconSide = (56 * context.resources.displayMetrics.density).toInt()
 
     // As large as the menu of an app draws them.
@@ -367,22 +447,227 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     private val jobs = JobApps(context, { listed }) { info -> info.loadIcon(context.packageManager).toImage(iconSide) }
 
-    override fun apps(): List<LauncherApp> = readApps().also { listed = it }
+    // Not the launcher itself: starting it from itself would do nothing. The one in another
+    // APK (the development build's beside the released app) is an app like any other.
+    private fun activities(of: UserHandle = user): List<LauncherActivityInfo> =
+        launcherApps.getActivityList(null, of).filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
 
-    private fun readApps(): List<LauncherApp> =
-        launcherApps.getActivityList(null, user)
-            // Not the launcher itself: starting it from itself would do nothing. The one in another
-            // APK (the development build's beside the released app) is an app like any other.
-            .filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
-            .map { info ->
-                val id = info.componentName.flattenToString()
+    /** The profiles beside the user's own whose apps are shown, and whether each is one for work. */
+    private fun profiles(): List<Pair<UserHandle, Boolean>> {
+        if (Build.VERSION.SDK_INT < 26) return emptyList()
+        val others = try {
+            launcherApps.profiles.filter { it != user }
+        } catch (e: SecurityException) {
+            return emptyList()
+        }
+        if (Build.VERSION.SDK_INT < 35) return others.map { it to true }
+        // The second copies of chat apps that some phones make are apps like any other. What is
+        // meant to be hidden, such as Android's private space, stays so.
+        return others.mapNotNull { profile ->
+            when (launcherApps.getLauncherUserInfo(profile)?.userType) {
+                UserManager.USER_TYPE_PROFILE_MANAGED -> profile to true
+                UserManager.USER_TYPE_PROFILE_CLONE -> profile to false
+                else -> null
+            }
+        }
+    }
+
+    // The first one: a phone has one work profile.
+    private fun workProfile(): UserHandle? = profiles().firstOrNull { it.second }?.first
+
+    override fun workPaused(): Boolean? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        // Only the home app may change it.
+        return workProfile()?.takeIf { isHomeApp() }?.let(users::isQuietModeEnabled)
+    }
+
+    override fun pauseWork(paused: Boolean) {
+        if (Build.VERSION.SDK_INT < 28) return
+        try {
+            users.requestQuietModeEnabled(paused, workProfile() ?: return)
+        } catch (e: SecurityException) {
+            // Another home app was chosen since the button showed.
+        }
+    }
+
+    override fun apps(): List<LauncherApp> {
+        val activities = activities()
+        val others = profiles().map { (profile, isWork) -> Triple(profile, isWork, activities(profile)) }
+        val today = dayOfMonth()
+        if (today != day) {
+            day = today
+            pack?.let { pack -> icons.keys.removeAll { it.substringBefore(PROFILE) in pack.dated } }
+        }
+        openPack(activities + others.flatMap { it.third })
+        val own = activities.map { info ->
+            val id = info.componentName.flattenToString()
+            LauncherApp(
+                id = id,
+                label = info.label.toString(),
+                hue = (id.hashCode() and 0xFFFF) % 360f,
+                icon = icons.getOrPut(id) { info.picture(id).kept(id) },
+            )
+        }.also { listed = it }
+        return own + others.flatMap { (profile, isWork, infos) ->
+            val serial = users.getSerialNumberForUser(profile)
+            infos.map { info ->
+                val component = info.componentName.flattenToString()
+                val id = "$component$PROFILE$serial"
                 LauncherApp(
                     id = id,
                     label = info.label.toString(),
-                    hue = (id.hashCode() and 0xFFFF) % 360f,
-                    icon = icons.getOrPut(id) { info.getBadgedIcon(0).toImage(iconSide) },
+                    hue = (component.hashCode() and 0xFFFF) % 360f,
+                    icon = icons.getOrPut(id) { info.picture(id).with { badged(it, profile) }.kept(id) },
+                    isWork = isWork,
                 )
             }
+        }
+    }
+
+    override fun isAbsent(id: String): Boolean {
+        val name = componentOf(id)?.packageName ?: return false
+        val user = userOf(context, id) ?: return false
+        fun info(flags: Int): ApplicationInfo? = try {
+            if (Build.VERSION.SDK_INT >= 26) launcherApps.getApplicationInfo(name, flags, user) else context.packageManager.getApplicationInfo(name, flags)
+        } catch (e: PackageManager.NameNotFoundException) {
+            null
+        }
+        // Its files are gone, or it would be found without the flag, but nobody uninstalled it.
+        val known = info(PackageManager.MATCH_UNINSTALLED_PACKAGES) ?: return false
+        return known.enabled && known.flags and ApplicationInfo.FLAG_INSTALLED != 0 && info(0) == null
+    }
+
+    /** [icon] with the system's sign for [profile], a small briefcase for one for work. */
+    private fun badged(icon: Image, profile: UserHandle): Image {
+        val plain = BitmapDrawable(context.resources, icon.platformImage as Bitmap)
+        return context.packageManager.getUserBadgedIcon(plain, profile).toImage(iconSide)
+    }
+
+    // The icon pack the settings name, and what was read of it: only what it has for the apps
+    // that are installed, so a new app has it read again.
+    private var packId: String? = null
+    private var pack: AndroidIconPack? = null
+    private var day = dayOfMonth()
+
+    private fun dayOfMonth() = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
+
+    /** Whether some icon shows another day than today's. */
+    fun isDated(): Boolean = pack?.dated.orEmpty().isNotEmpty() && dayOfMonth() != day
+
+    private fun openPack(activities: List<LauncherActivityInfo>) {
+        val id = packId ?: return
+        val ids = activities.mapTo(HashSet()) { it.componentName.flattenToString() }
+        if (pack?.wanted?.containsAll(ids) != true) pack = AndroidIconPack.open(context, id, ids)
+    }
+
+    override fun iconPacks(): List<IconPack> = installedIconPacks(context, iconSide)
+
+    override fun useIconPack(id: String?) {
+        if (id == packId) return
+        packId = id
+        pack = null
+        icons.clear()
+    }
+
+    /** Has the icons of the package [name] drawn again: it was installed, updated or removed. */
+    fun forget(name: String) {
+        clockApps = null
+        if (name == packId) {
+            pack = null
+            icons.clear()
+        }
+        icons.keys.removeAll { componentOf(it)?.packageName == name || ownIcons[it]?.pack == name }
+    }
+
+    private var shape = IconShape.System
+
+    override fun shapeIcons(shape: IconShape) {
+        if (shape == this.shape) return
+        this.shape = shape
+        icons.clear()
+    }
+
+    // The icons the user picked for single apps, and where pictures of their own are kept.
+    private var ownIcons: Map<String, OwnIcon> = emptyMap()
+    private val ownPictures = File(context.filesDir, "launcher-icons")
+
+    override fun useOwnIcons(icons: Map<String, OwnIcon>) {
+        val before = ownIcons
+        ownIcons = icons
+        for (id in before.keys + icons.keys) if (before[id] != icons[id]) this.icons.remove(id)
+    }
+
+    override suspend fun picturesOf(pack: String, app: String): PackPictures =
+        withContext(Dispatchers.IO) { picturesOfPack(context, pack, app.substringBefore(PROFILE)) }
+
+    override suspend fun picture(icon: OwnIcon): Image? = withContext(Dispatchers.IO) { drawnOwn(icon) }
+
+    private fun drawnOwn(icon: OwnIcon): Image? = ownPicture(icon)?.image
+
+    private fun ownPicture(icon: OwnIcon): Picture? {
+        val pack = icon.pack
+        if (pack != null) {
+            val drawable = pictureOfPack(context, pack, icon.picture) ?: return null
+            // Read again only for a picture that can turn: a pack's file is long.
+            val hands = if (!drawable.hasHands) null else (this.pack?.takeIf { it.id == pack }?.clocks ?: clocksOfPack(context, pack))[icon.picture]
+            return drawable.picture(hands) { it.shaped() }
+        }
+        val bitmap = BitmapFactory.decodeFile(File(ownPictures, icon.picture).path) ?: return null
+        val drawable = BitmapDrawable(context.resources, bitmap)
+        // A photo fills the icon's shape; what brings a form of its own, as a logo, keeps it.
+        if (bitmap.hasOwnForm || Build.VERSION.SDK_INT < 26) return Picture(drawable.toImage(iconSide))
+        return Picture(AdaptiveIconDrawable(InsetDrawable(drawable, LAYER_EDGE), null).shaped())
+    }
+
+    override val takesPictures: Boolean get() = true
+
+    override suspend fun keepPicture(bytes: ByteArray): OwnIcon? = withContext(Dispatchers.IO) {
+        val square = squareOf(bytes, PICTURE_SIDE) ?: return@withContext null
+        ownPictures.mkdirs()
+        // A new name each time: an icon that changed is told from the one before by it.
+        val file = File.createTempFile("icon", ".png", ownPictures)
+        file.outputStream().use { square.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        OwnIcon(null, file.name)
+    }
+
+    override fun forgetPicture(icon: OwnIcon) {
+        File(ownPictures, icon.picture).delete()
+    }
+
+    private fun LauncherActivityInfo.picture(id: String): Picture {
+        ownIcons[id]?.let(::ownPicture)?.let { return it }
+        // The sign of another profile comes on top of the finished icon ([badged]).
+        val component = id.substringBefore(PROFILE)
+        pack?.iconOf(component, day)?.let { (icon, hands) -> return icon.picture(hands) { it.shaped() } }
+        val framed = { own: Drawable -> pack?.framed(component, own, iconSide) ?: own.shaped() }
+        val clock = clockApps()[component]
+        clock?.icon()?.let { return it.picture(clock.hands, framed) }
+        return Picture(framed(getIcon(0)))
+    }
+
+    // The clocks among the icons, by the app's id, with what draws them for the time it then is.
+    private val clocks = HashMap<String, () -> Image>()
+
+    private fun Picture.kept(id: String): Image {
+        if (again == null) clocks.remove(id) else clocks[id] = again
+        return image
+    }
+
+    override fun clockIcons(): Map<String, Image> {
+        // An icon that was let go is drawn anew with the apps, and may be no clock any more.
+        clocks.keys.retainAll(icons.keys)
+        return clocks.mapValues { (_, draw) -> draw() }.also { icons.putAll(it) }
+    }
+
+    // The apps whose own icon is a clock, asked for when an icon is needed.
+    private var clockApps: Map<String, ClockApp>? = null
+
+    private fun clockApps() = clockApps ?: clockAppsOn(context).also { clockApps = it }
+
+    private fun Drawable.shaped(): Image {
+        if (shape == IconShape.System || Build.VERSION.SDK_INT < 26) return toImage(iconSide)
+        return (this as? AdaptiveIconDrawable)?.cutTo(shape, iconSide) ?: toImage(iconSide)
+    }
 
     /**
      * Starts [app] out of its icon at [from]: the app's window grows from there, as it does from
@@ -390,7 +675,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
      */
     override fun launch(app: LauncherApp, from: Rect?) {
         val pin = PinnedShortcuts.parse(app.id)
-        val component = if (pin == null) ComponentName.unflattenFromString(app.id) ?: return else null
+        val component = if (pin == null) componentOf(app.id) ?: return else null
         val density = context.resources.displayMetrics.density
         val bounds = from?.let {
             android.graphics.Rect(
@@ -408,12 +693,16 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             if (pin != null) {
                 launcherApps.startShortcut(pin.first, pin.second, bounds, options, user)
             } else {
-                launcherApps.startMainActivity(component ?: return, user, bounds, options)
+                launcherApps.startMainActivity(component ?: return, userOf(context, app.id) ?: return, bounds, options)
             }
         } catch (e: RuntimeException) {
             // Removed or disabled since the list was read (ActivityNotFoundException,
             // SecurityException, IllegalStateException for a shortcut): the home screen stays.
-            tell(context, "${app.label} cannot be opened. It may have been removed or turned off")
+            tell(
+                context,
+                if (isAbsent(app.id)) "This app is on an SD card that is not in the phone, or not ready yet"
+                else "${app.label} cannot be opened. It may have been removed or turned off",
+            )
         }
     }
 
@@ -487,8 +776,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         val component = PinnedShortcuts.parse(app.id)?.let { (pkg, _) ->
             // A shortcut's app: its page needs a component, and any of the app's will do.
             launcherApps.getActivityList(pkg, user).firstOrNull()?.componentName
-        } ?: ComponentName.unflattenFromString(app.id) ?: return
-        launcherApps.startAppDetailsActivity(component, user, null, null)
+        } ?: componentOf(app.id) ?: return
+        launcherApps.startAppDetailsActivity(component, if (PinnedShortcuts.parse(app.id) != null) user else userOf(context, app.id) ?: return, null, null)
     }
 
     override fun pinnedShortcuts(): List<LauncherApp>? = PinnedShortcuts.read(context, user)?.map { info ->
@@ -508,7 +797,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun shortcuts(app: LauncherApp): List<AppShortcut> {
         if (Build.VERSION.SDK_INT < 25 || !launcherApps.hasShortcutHostPermission()) return emptyList()
         if (PinnedShortcuts.parse(app.id) != null) return emptyList()
-        val component = ComponentName.unflattenFromString(app.id) ?: return emptyList()
+        val component = componentOf(app.id) ?: return emptyList()
+        val user = userOf(context, app.id) ?: return emptyList()
         val query = LauncherApps.ShortcutQuery()
             .setPackage(component.packageName)
             .setActivity(component)
@@ -521,6 +811,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             launcherApps.getShortcuts(query, user).orEmpty()
         } catch (e: SecurityException) {
             // The user chose another home app since the check.
+            return emptyList()
+        } catch (e: IllegalStateException) {
+            // The app's profile is paused or locked.
             return emptyList()
         }
         return found
@@ -536,9 +829,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
         if (Build.VERSION.SDK_INT < 25) return
-        val component = ComponentName.unflattenFromString(app.id) ?: return
+        val component = componentOf(app.id) ?: return
         try {
-            launcherApps.startShortcut(component.packageName, shortcut.id, null, null, user)
+            launcherApps.startShortcut(component.packageName, shortcut.id, null, null, userOf(context, app.id) ?: return)
         } catch (e: RuntimeException) {
             // Removed or disabled since the menu opened (ActivityNotFoundException,
             // IllegalStateException), or no longer the home app (SecurityException).
@@ -548,9 +841,10 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun canUninstall(app: LauncherApp): Boolean {
         if (PinnedShortcuts.parse(app.id) != null) return false
-        val component = ComponentName.unflattenFromString(app.id) ?: return false
+        val component = componentOf(app.id) ?: return false
         val info = try {
-            context.packageManager.getApplicationInfo(component.packageName, 0)
+            if (PROFILE !in app.id || Build.VERSION.SDK_INT < 26) context.packageManager.getApplicationInfo(component.packageName, 0)
+            else launcherApps.getApplicationInfo(component.packageName, 0, userOf(context, app.id) ?: return false)
         } catch (e: PackageManager.NameNotFoundException) {
             return false
         }
@@ -570,16 +864,17 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showClock(app: LauncherApp?) {
         val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
         if (app != null && jobs.open(app, alarms)) return
-        val opened = startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
+        val opened = startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(RELEASED_APPS[AppJob.Clock]), alarms)
         if (!opened) tell(context, "This device has no clock app")
     }
 
-    // The calendar the user chose; without one kpui's own (W12), and without that, as in the
-    // released launcher, the phone's.
+    // The calendar the user chose; without one kpui's own (W12), in this APK or installed as an
+    // app of its own, and without that the phone's.
     override fun showCalendar(app: LauncherApp?) {
         if (app != null && jobs.open(app)) return
         val opened = startFirst(
             context, Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java),
+            Intent(Intent.ACTION_MAIN).setClassName(RELEASED_APPS.getValue(AppJob.Calendar), CalendarActivity::class.java.name),
             Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
         )
         if (!opened) tell(context, "This device has no calendar app")
@@ -616,6 +911,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page \"${page.label}\" in its settings")
 
+    override suspend fun deviceValues(): List<DeviceValue> = withContext(Dispatchers.IO) { readDeviceValues(context) }
+
     override fun searchWeb(query: String, engine: SearchEngine) {
         engine.address(query)?.let { return start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
         val search = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)
@@ -639,9 +936,10 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     }
 
     override fun uninstall(app: LauncherApp) {
-        val component = ComponentName.unflattenFromString(app.id) ?: return
+        val component = componentOf(app.id) ?: return
         // The system asks the user; the launcher hears of the result when it is resumed.
         val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", component.packageName, null))
+            .putExtra(Intent.EXTRA_USER, userOf(context, app.id) ?: return)
         startOrTell(context, "${app.label} cannot be uninstalled from here. Try it in the phone's settings, under Apps", intent)
     }
 
@@ -654,12 +952,49 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             Intent(MediaStore.ACTION_IMAGE_CAPTURE),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY),
         )
-        val all = apps()
+        // Without the icons, which are not drawn before the launcher knows their shape.
+        val all = activities()
         return intents.mapNotNull { intent ->
             val pkg = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName ?: return@mapNotNull null
-            all.firstOrNull { ComponentName.unflattenFromString(it.id)?.packageName == pkg }?.id
+            all.firstOrNull { it.componentName.packageName == pkg }?.componentName?.flattenToString()
         }.distinct()
     }
+}
+
+/** Whether a picture has a form of its own, as a logo does: it does not reach its corners. */
+private val Bitmap.hasOwnForm: Boolean
+    get() = hasAlpha() && listOf(0 to 0, width - 1 to 0, 0 to height - 1, width - 1 to height - 1).any { (x, y) -> Color.alpha(getPixel(x, y)) < 255 }
+
+/**
+ * The picture in the file [bytes] as a square [side] wide: a photo's middle, upright, and a logo
+ * whole. `null` when it is no picture.
+ */
+private fun squareOf(bytes: ByteArray, side: Int): Bitmap? {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    val shorter = minOf(options.outWidth, options.outHeight)
+    if (shorter <= 0) return null
+    options.inJustDecodeBounds = false
+    options.inSampleSize = maxOf(1, Integer.highestOneBit(shorter / side))
+    val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    val turned = try {
+        ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } catch (e: IOException) {
+        ExifInterface.ORIENTATION_NORMAL
+    }
+    val edge = if (picture.hasOwnForm) maxOf(picture.width, picture.height) else minOf(picture.width, picture.height)
+    val square = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    Canvas(square).apply {
+        translate(side / 2f, side / 2f)
+        when (turned) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> rotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> rotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> rotate(270f)
+        }
+        scale(side / edge.toFloat(), side / edge.toFloat())
+        drawBitmap(picture, -picture.width / 2f, -picture.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+    return square
 }
 
 /** Draws a drawable into a square bitmap, the picture kpui's Android renderer draws. */
@@ -668,6 +1003,33 @@ internal fun Drawable.toImage(side: Int): Image {
     setBounds(0, 0, side, side)
     draw(Canvas(bitmap))
     return Image(side, side, bitmap)
+}
+
+/**
+ * The icon's two layers without the system's mask, cut to [shape]. The layers are half as wide
+ * again as what shows of them.
+ */
+@TargetApi(26)
+private fun AdaptiveIconDrawable.cutTo(shape: IconShape, side: Int): Image {
+    val whole = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(whole)
+    val outside = (side * AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
+    for (layer in listOfNotNull(background, foreground)) {
+        layer.setBounds(-outside, -outside, side + outside, side + outside)
+        layer.draw(canvas)
+    }
+    // Filled with the picture and not clipped to the path: a clip leaves the edge jagged.
+    val cut = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val corners = shape.corners(side.toFloat())
+    val path = Path().apply {
+        val (topLeft, topRight, bottomRight, bottomLeft) = corners
+        val radii = floatArrayOf(topLeft, topLeft, topRight, topRight, bottomRight, bottomRight, bottomLeft, bottomLeft)
+        addRoundRect(0f, 0f, side.toFloat(), side.toFloat(), radii, Path.Direction.CW)
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.shader = BitmapShader(whole, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    Canvas(cut).drawPath(path, paint)
+    return Image(side, side, cut)
 }
 
 /** The launcher's layout in the app's `SharedPreferences`, which outlive the process. */

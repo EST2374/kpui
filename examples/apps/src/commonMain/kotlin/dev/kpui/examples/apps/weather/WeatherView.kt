@@ -4,11 +4,14 @@ import dev.kpui.*
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.pageColumn
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -176,6 +179,8 @@ class WeatherView(
         }
     }
 
+    private val radar = model.radar?.let { RadarView(it) { model.place?.let { place -> model.forecasts[place.id] } } }
+
     private var downX = 0f
     private var downY = 0f
 
@@ -185,6 +190,7 @@ class WeatherView(
             when (screen) {
                 WeatherScreen.Home -> home()
                 WeatherScreen.Places -> placesScreen()
+                WeatherScreen.Radar -> radarScreen()
             }
         }
         confirmDialog(asking, onClose = { asking = null })
@@ -222,6 +228,7 @@ class WeatherView(
                         openWarnings = if (key in openWarnings) openWarnings - key else openWarnings + key
                     }
                     rain(forecast, at)
+                    if (model.hasRadar) radarRow { model.openRadar() }
                     days(forecast)
                     details(forecast)
                     text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
@@ -239,7 +246,7 @@ class WeatherView(
             col(); flex1(); center(); gap(8.px); px(32.px)
             text(place.name) { size(24.px); weight(FontWeight.Light) }
             val what = when {
-                place.id in model.loading -> "Fetching the weather..."
+                place.id in model.loading -> "Fetching the weather…"
                 model.offline -> "No connection. The weather comes once the phone is online."
                 else -> "No weather yet."
             }
@@ -258,7 +265,7 @@ class WeatherView(
             text("Weather") { size(28.px); weight(FontWeight.Light) }
             text("Where would you like the weather for?") { color(palette.textMuted); textCenter() }
             if (model.canLocate) {
-                pill("use-location", if (model.locating) "Finding you..." else "Use my location", filled = true) { model.useLocation() }
+                pill("use-location", if (model.locating) "Finding you…" else "Use my location", filled = true) { model.useLocation() }
                 whyNotHere()?.let { why -> text(why) { size(14.px); color(palette.textMuted); textCenter() } }
             }
             pill("find-place", "Find a place", filled = !model.canLocate) { model.openPlaces() }
@@ -311,7 +318,7 @@ class WeatherView(
             text(listOfNotNull(day, forecast.clock(at)).joinToString(", ")) { size(16.px); color(soft); mt(2.px); textShadow(shade) }
             val age = model.age(forecast)
             val status = when {
-                place.id in model.loading -> "Updating..."
+                place.id in model.loading -> "Updating…"
                 model.offline -> "Offline · $age".replace("Updated ", "updated ")
                 else -> age
             }
@@ -503,10 +510,25 @@ class WeatherView(
         }
     }
 
-    private fun Div.placesScreen() {
-        val palette = theme.palette
+    private fun Div.radarScreen() {
+        val radar = radar ?: return
         div {
             row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
+            button("radar-back", AppIcons.Back, "Back") { model.back() }
+            div {
+                col(); flex1(); minW(0.px)
+                text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
+                radar.model.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+            }
+        }
+        child(radar)
+    }
+
+    private fun Div.placesScreen() {
+        pageColumn()
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone(); awayWhileTyping()
             button("places-back", AppIcons.Back, "Back") { model.back() }
             text("Places") { size(20.px); weight(FontWeight.Medium) }
         }
@@ -515,13 +537,16 @@ class WeatherView(
             textField(model.query, placeholder = "Find a place", style = {
                 includeComposition(); id("place-search"); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
                 border(0.px, Color.Transparent)
+                // Without a place yet, looking for one is all there is to do here.
+                if (model.places.isEmpty()) autoFocus()
             }) { model.search(it) }
         }
         val results = model.results
         div {
             col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
             when {
-                model.query.isNotBlank() && results == null -> text("Searching...") { color(palette.textMuted); px(24.px); py(12.px) }
+                // The rows' own height and sides, so that the list is where the places will be.
+                model.query.isNotBlank() && results == null -> loadingRows("Searching") { mx(8.px); px(16.px); h(60.px) }
                 model.searchFailed -> text("No connection. Searching needs the internet.") { color(palette.textMuted); px(24.px); py(12.px) }
                 results != null && results.isEmpty() -> text("No place of that name.") { color(palette.textMuted); px(24.px); py(12.px) }
                 results != null -> for (found in results) {
@@ -549,7 +574,7 @@ class WeatherView(
                 icon(WeatherIcons.Pin) { size(22.px); stroke(1.8f); color(palette.accent) }
                 div {
                     col(); flex1()
-                    text(if (model.locating) "Finding you..." else "Use my location") { size(16.px) }
+                    text(if (model.locating) "Finding you…" else "Use my location") { size(16.px) }
                     val why = when {
                         model.location == PermissionState.DeniedForGood -> "Allow the location in the settings"
                         model.locateFailed && !model.locating -> LOCATION_NOT_FOUND

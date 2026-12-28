@@ -51,6 +51,15 @@ abstract class Element {
     protected val keptNode: LayoutNode? get() = if (::node.isInitialized) node else null
 
     /**
+     * For an element whose style was changed after it was laid out, by the element that made
+     * it and keeps it (a list's box for the rows out of sight): its node is laid out again,
+     * and with it the boxes around.
+     */
+    internal fun restyled() {
+        if (::node.isInitialized) node.invalidateLayout()
+    }
+
+    /**
      * Called when the view that made this element renders again: the element and everything
      * below it are about to be replaced. Hands the text layouts they kept back to [cache], see
      * [TextLayoutCache.remember]. Views embedded below keep their own elements and are left out.
@@ -92,7 +101,36 @@ abstract class Element {
             node.height,
         )
     }
+
+    /**
+     * Begins what the `opacity` and `rotate` of an element without children ask for, around
+     * what it paints: a layer as a `div` makes one, turned around the middle of the element's
+     * box. Returns what [endLook] ends it by. Nearly every element is opaque and upright, and
+     * for those this is two comparisons.
+     */
+    internal fun beginLook(s: Style, origin: Point, cx: Window): Int {
+        if (s.rotation != 0f) {
+            val bounds = boundsAt(origin, cx)
+            cx.pushTurn(s.opacity, bounds.x + bounds.width / 2f, bounds.y + bounds.height / 2f, s.rotation)
+            return LOOK_TURNED
+        }
+        if (s.opacity < 1f) {
+            cx.scene.pushLayer(s.opacity)
+            return LOOK_LAYERED
+        }
+        return LOOK_PLAIN
+    }
+
+    /** Ends what [beginLook] began and returned as [look]. */
+    internal fun endLook(look: Int, cx: Window) {
+        if (look == LOOK_TURNED) cx.popTurn() else if (look == LOOK_LAYERED) cx.scene.popLayer()
+    }
 }
+
+// What [Element.beginLook] began.
+private const val LOOK_PLAIN = 0
+private const val LOOK_LAYERED = 1
+private const val LOOK_TURNED = 2
 
 /** An element that can have children. The builder functions (`div`, `text`, ...) extend this. */
 @KpuiDsl
@@ -268,6 +306,7 @@ class ViewElement(val view: View) : Element() {
                     view.render().also {
                         stats.renderNanos += cx.statsNanos() - started
                         stats.viewsRendered++
+                        stats.renderedViews.add(view)
                     }
                 }
                 val stray = rendered.parent
@@ -448,6 +487,13 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Set by [modal]: the siblings before this element are out of reach. */
     private var coversSiblings = false
+
+    /** Set by [touchOutset], in logical pixels. */
+    internal var touchOutsetX = 0f
+        private set
+    internal var touchOutsetY = 0f
+        private set
+    internal val hasTouchOutset: Boolean get() = touchOutsetX > 0f || touchOutsetY > 0f
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
@@ -462,6 +508,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var activeStyle: (StyleScope.() -> Unit)? = null
     internal var focusStyle: (StyleScope.() -> Unit)? = null
     internal var focusVisibleStyle: (StyleScope.() -> Unit)? = null
+    internal var focusWithinStyle: (StyleScope.() -> Unit)? = null
     internal var disabledStyle: (StyleScope.() -> Unit)? = null
     internal var clickHandler: ((ClickEvent) -> Unit)? = null
     internal var mouseDownHandler: ((MouseEvent) -> Unit)? = null
@@ -585,6 +632,7 @@ open class Div : Element(), Styled, ParentElement {
         if (occluding) into.add("occlude")
         if (isInert) into.add("inert")
         if (coversSiblings) into.add("modal")
+        if (hasTouchOutset) into.add("touchOutset=$touchOutsetX, $touchOutsetY")
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
@@ -597,6 +645,7 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("filesOver", filesOverStyle, into)
         describeRefinement("focus", focusStyle, into)
         describeRefinement("focusVisible", focusVisibleStyle, into)
+        describeRefinement("focusWithin", focusWithinStyle, into)
         describeRefinement("disabled", disabledStyle, into)
         animations?.forEach { into.add("animate(target=${it.target}, ${it.spring ?: "${it.durationMillis} ms"})") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
@@ -724,6 +773,32 @@ open class Div : Element(), Styled, ParentElement {
         return 0
     }
 
+    /**
+     * Lets the element take input [around] its box as well: a small icon is easier to hit, and
+     * the gaps in a row of keys belong to the nearest key. Nothing moves and nothing is drawn
+     * larger, and [MouseEvent.bounds] stays the box.
+     *
+     * ```
+     * div {
+     *     touchOutset(14.px)          // 20 pixels to see, 48 to hit
+     *     onClick { close() }
+     *     icon(CLOSE) { size(20.px) }
+     * }
+     * ```
+     *
+     * A point in the outsets of several elements goes to the one whose box is nearest. A box
+     * beside the element keeps its own points; one behind it, such as the photo under a button,
+     * gives them up. What clips the element (a scroll container) clips its outset. A mouse
+     * finds the outset as a finger does, so `hover` styles show there too.
+     */
+    fun touchOutset(around: Px): Div = touchOutset(around, around)
+
+    /** [touchOutset] with [horizontal] to the left and right, and [vertical] above and below. */
+    fun touchOutset(horizontal: Px, vertical: Px): Div = apply {
+        touchOutsetX = max(0f, horizontal.value)
+        touchOutsetY = max(0f, vertical.value)
+    }
+
     fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
 
     /**
@@ -780,6 +855,13 @@ open class Div : Element(), Styled, ParentElement {
      * tap. The place for focus rings on elements that are not text fields.
      */
     fun focusVisible(block: StyleScope.() -> Unit): Div = apply { focusVisibleStyle = chain(focusVisibleStyle, block) }
+
+    /**
+     * Style overrides while the element or anything inside it has focus, like CSS's
+     * `:focus-within`: a frame around a text field and its buttons shows with it that one types
+     * there. [focus] and [focusVisible] of the element itself come after it.
+     */
+    fun focusWithin(block: StyleScope.() -> Unit): Div = apply { focusWithinStyle = chain(focusWithinStyle, block) }
 
     /** Style overrides while the element is disabled with `enabled(false)`. */
     fun whenDisabled(block: StyleScope.() -> Unit): Div = apply { disabledStyle = chain(disabledStyle, block) }
@@ -900,7 +982,8 @@ open class Div : Element(), Styled, ParentElement {
      * counts as one of them: a dial in a list turns, a list in a panel that can be dragged
      * scrolls as long as it can. With an [axis] the other direction is left to them, so a row
      * pushed aside with [DragAxis.Horizontal] still scrolls its list up and down. A press that
-     * an element inside takes with its own [onMouseDown] is that element's, as a slider's is.
+     * an element inside takes with its own [onMouseDown] is that element's, as a slider's is
+     * with the mouse.
      * [DragEvent.propagate] on the start leaves the drag to the elements around.
      */
     fun onDrag(axis: DragAxis = DragAxis.Both, handler: (DragEvent) -> Unit): Div = apply { dragHandler = handler; dragAxis = axis }
@@ -909,7 +992,8 @@ open class Div : Element(), Styled, ParentElement {
      * Like [onDrag], but a finger has to rest on the element first ([TouchSettings.longPressMillis]):
      * for what is picked up out of something that scrolls, a row to move, an icon, a selection to
      * draw. [GesturePhase.Start] comes when the time is up, before the finger has moved, with
-     * the tick of a long press. A finger that moves earlier scrolls the list or drags something
+     * the tick of a long press; [DragEvent.scrollAtEdges] there lets the list scroll along near
+     * its edges. A finger that moves earlier scrolls the list or drags something
      * else, and one that lifts earlier clicks.
      *
      * A mouse has no long press: with it the drag begins as an [onDrag] in any direction does.
@@ -1112,11 +1196,12 @@ open class Div : Element(), Styled, ParentElement {
 
     /**
      * Hears of files and folders that are dragged out of another program and let go over the
-     * element: [FileDropEvent.paths] are their absolute paths. As with every event, the
+     * element: [FileDropEvent.files] are the files to read, [FileDropEvent.paths] the absolute
+     * paths, which a browser does not tell. As with every event, the
      * innermost element under the pointer that has a handler takes it, so a handler on a
      * window's root takes whatever no pane inside it wants. While something is dragged over
      * the window, the host shows that it would be taken only where such an element is
-     * ([Window.acceptsFiles]). The desktop hosts send it; Android and the browser do not.
+     * ([Window.acceptsFiles]). The desktop hosts and the browser's send it; Android does not.
      */
     fun onFileDrop(handler: (FileDropEvent) -> Unit): Div = apply { fileDropHandler = handler }
 
@@ -1327,6 +1412,7 @@ open class Div : Element(), Styled, ParentElement {
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
+            focusWithinStyle != null ||
             style.cursor != null ||
             style.overflowX == Overflow.Scroll || style.overflowY == Overflow.Scroll ||
             semantics != null || this is PlatformView
@@ -1367,6 +1453,7 @@ open class Div : Element(), Styled, ParentElement {
                     (filesOverStyle != null && cx.isFilesOver(elementId)) ||
                     (focusStyle != null && cx.isFocused(elementId)) ||
                     (focusVisibleStyle != null && cx.isFocusVisible(elementId)) ||
+                    (focusWithinStyle != null && cx.isFocusWithin(elementId)) ||
                     (activeStyle != null && cx.isActive(elementId))
             } else {
                 disabledStyle != null
@@ -1376,6 +1463,7 @@ open class Div : Element(), Styled, ParentElement {
                 val scope = StyleScope(resolved)
                 if (enabled) {
                     if (cx.isHovered(elementId)) hoverStyle?.invoke(scope)
+                    if (focusWithinStyle != null && cx.isFocusWithin(elementId)) focusWithinStyle?.invoke(scope)
                     if (cx.isFocused(elementId)) focusStyle?.invoke(scope)
                     if (cx.isFocusVisible(elementId)) focusVisibleStyle?.invoke(scope)
                     if (cx.isActive(elementId)) activeStyle?.invoke(scope)
@@ -1558,15 +1646,22 @@ open class Div : Element(), Styled, ParentElement {
             val inner = bounds.inset(sides.borderWidths)
             cx.pushScrolledClip(Rect(inner.x, inner.y, inner.width, foot - inner.y))
         } else if (clips) {
-            cx.pushClip((if (scrollsX || scrollsY) bounds else filled).inset(sides.borderWidths), radii.shrink(sides.borderWidths))
+            val open = when {
+                scrollsX || scrollsY -> bounds
+                // The pages beside the one shown lie where the bars at the sides are.
+                movesSideways -> Rect(bounds.x, filled.y, bounds.width, filled.height)
+                else -> filled
+            }
+            cx.pushClip(open.inset(sides.borderWidths), radii.shrink(sides.borderWidths))
         }
 
         // The children start where the layout put them, untransformed: each of them makes its
         // own box painted from this, so a chain of containers applies a transform once.
-        val childOrigin = Point(
-            origin.x + node.x + s.translateX - scrollX,
-            origin.y + node.y + s.translateY - scrollY,
-        )
+        val childX = origin.x + node.x + s.translateX - scrollX
+        val childY = origin.y + node.y + s.translateY - scrollY
+        // A box in the corner of the one around it (a view's own box, the first of a column)
+        // starts its children where it was told to start: the same point, not another one.
+        val childOrigin = if (childX == origin.x && childY == origin.y) origin else Point(childX, childY)
         // What is painted may read the values, as a `Canvas` that asks for the theme.
         val outerValues = cx.inherited
         val values = provided
@@ -1608,6 +1703,9 @@ open class Div : Element(), Styled, ParentElement {
      * keeps its position on an item does; [stickToBottom] is then its business too.
      */
     internal open val placesOwnScroll: Boolean get() = false
+
+    /** Whether its content moves sideways behind its box, without scrolling, as a pager's pages do. */
+    internal open val movesSideways: Boolean get() = false
 
     /**
      * Moves and scales what the children paint from where they are laid out, as a scroll

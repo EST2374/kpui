@@ -17,6 +17,13 @@ internal object Threads {
     /** Reads the machine's state, one thing after another; each takes milliseconds. */
     val reads: CoroutineDispatcher = Sleeper("kpui-shell-reads")
 
+    /**
+     * Reads what somebody needs first, the windows and the applications, from the compositor and
+     * from files. Apart from [reads], where a service that is only starting, as after the
+     * machine did, can keep everything behind it waiting for seconds.
+     */
+    val desk: CoroutineDispatcher = Sleeper("kpui-shell-desk")
+
     /** Sets what was asked for, in that order. */
     val sets: CoroutineDispatcher = Sleeper("kpui-shell-sets")
 

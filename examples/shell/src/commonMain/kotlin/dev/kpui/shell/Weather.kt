@@ -23,6 +23,12 @@ data class WeatherDay(val weekday: Int, val code: Int, val low: Int, val high: I
 
 data class WeatherHour(val time: String, val code: Int, val temperature: Int)
 
+/** The place the settings keep as name, latitude and longitude between tabs; null for a line that is none, as a file written by hand may hold. */
+fun savedPlace(text: String?): Triple<String, Float, Float>? {
+    val parts = text?.split('\t')?.takeIf { it.size == 3 } ?: return null
+    return Triple(parts[0], parts[1].toFloatOrNull()?.takeIf { it.isFinite() } ?: return null, parts[2].toFloatOrNull()?.takeIf { it.isFinite() } ?: return null)
+}
+
 /** Open-Meteo's answer (open-meteo.com) for [place], or null if it is none. [hour] is "2026-12-21T23". */
 fun parseWeather(json: String, place: String, hour: String): Weather? {
     val all = parseJson(json) ?: return null

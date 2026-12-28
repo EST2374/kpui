@@ -112,7 +112,8 @@ class WorkbenchTest {
         assertTrue(window.shows("kpui Editor"))
         assertTrue(window.shows("Open Folder…") && window.shows("Open File…"))
         assertTrue(window.shows("No project was opened yet."))
-        assertTrue(window.shows("Ctrl+Shift+O opens a folder, Ctrl+O a file"), "the keys are said")
+        assertTrue(window.shows("Ctrl+Shift+O opens a folder, Ctrl+O a file, and so does dragging one here."), "the keys are said, in one line")
+        assertFalse(window.shows("Open a folder as a project, or a single file."), "the buttons say that")
         // Ctrl+Shift+O asks for a folder, starting at home.
         window.key("o", ctrlShift)
         val picker = assertNotNull(bench.picker)
@@ -469,6 +470,26 @@ class WorkbenchTest {
         val ide = assertNotNull(bench.ide)
         assertEquals(kpui, ide.root, "the folder with the build file above the first one")
         assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), ide.files.paths, "what is not there is left out")
+    }
+
+    @Test
+    fun aDropWithoutPathsIsForTheProgramToFindThem() {
+        val fs = disk()
+        val bench = bench(fs)
+        bench.opensFiles = false
+        // As in a browser, which hands over files and says no paths.
+        bench.takeDropped = { bench.openDropped(listOf("$kpui/src/Util.kt")) }
+        val window = open(bench)
+        assertTrue(window.window.shows("A folder or a file dragged here opens too."))
+        val file = PickedFile("Util.kt", null) { ByteArray(0) }
+        window.dropFiles("startScreen", files = listOf(file))
+        settle(window)
+        assertEquals(listOf("$kpui/src/Util.kt"), bench.ide?.files?.paths)
+
+        bench.takeDropped = { bench.openDropped(listOf("$kpui/src/App.kt")) }
+        assertTrue(window.window.dropFiles(700f, 300f, emptyList(), files = listOf(file)))
+        settle(window)
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), bench.ide?.files?.paths)
     }
 
     @Test
@@ -1074,6 +1095,32 @@ class WorkbenchTest {
     }
 
     @Test
+    fun bookmarksOfAClosedFileGoWithItsNameAndWithTheFile() {
+        val bench = bench(disk())
+        val window = openTree(bench, src)
+        val ide = bench.ide!!
+        for (name in listOf("Util.kt", "App.kt")) {
+            ide.open("$src/$name")
+            settle(window)
+            ide.activeEditor!!.code.edit(EditCommand.ToggleBookmark)
+        }
+        ide.close(ide.files.paths.indexOf("$src/Util.kt"))
+        assertEquals(listOf("$src/App.kt", "$src/Util.kt"), ide.bookmarks().map { it.path })
+        ide.select(src)
+        ide.openRenameFile()
+        settle(window)
+        window.type("source")
+        window.key(Keys.Enter)
+        assertEquals(listOf("$kpui/source/App.kt", "$kpui/source/Util.kt"), ide.bookmarks().map { it.path })
+        ide.select("$kpui/source")
+        ide.openDeleteFile()
+        settle(window)
+        ide.confirmDelete()
+        settle(window)
+        assertEquals(emptyList(), ide.bookmarks())
+    }
+
+    @Test
     fun deleteAsksAndClosesTheTabWithoutWritingTheFileAgain() {
         val fs = disk()
         val bench = bench(fs)
@@ -1082,11 +1129,11 @@ class WorkbenchTest {
         val path = changeUtil(bench, window)
         window.press(path)
         window.key(Keys.Delete)
-        assertEquals(path, ide.deleting)
+        assertEquals(listOf(path), ide.deleting)
         assertTrue(window.shows("Delete Util.kt?") && window.shows("It has changes that were not saved."))
         assertTrue(window.shows("The file will be deleted for good. This cannot be undone."))
         window.key(Keys.Escape)
-        assertNull(ide.deleting)
+        assertEquals(emptyList(), ide.deleting)
         assertTrue(path in fs.contents)
         // The disk refuses: the question stays and says why, and so does the tab.
         window.key(Keys.Delete)
@@ -1097,7 +1144,7 @@ class WorkbenchTest {
         fs.failWrites = false
         window.press("deleteConfirm")
         settle(window)
-        assertNull(ide.deleting)
+        assertEquals(emptyList(), ide.deleting)
         assertEquals(listOf(path), fs.deleted)
         assertFalse(path in fs.contents)
         assertEquals(emptyList(), ide.files.paths)
@@ -1116,7 +1163,7 @@ class WorkbenchTest {
         val path = changeUtil(bench, window)
         window.key(Keys.Home)
         window.key(Keys.Delete)
-        assertNull(ide.deleting)
+        assertEquals(emptyList(), ide.deleting)
         assertTrue(ide.editorOf(path)!!.code.document.rope.toString().startsWith("un"))
         window.key("f6", shift)
         assertNull(ide.filePrompt, "Shift+F6 in the code renames the symbol")
@@ -1133,10 +1180,56 @@ class WorkbenchTest {
         window.key(Keys.Delete)
         window.key("insert", alt)
         window.key("f6", shift)
-        assertNull(bench.ide!!.deleting)
+        assertEquals(emptyList(), bench.ide!!.deleting)
         assertNull(bench.ide!!.filePrompt)
         window.press("File")
         assertFalse(window.shows("New file…"))
+    }
+
+    @Test
+    fun aProjectThatIsOnlyToBeReadIsNotChanged() {
+        val disk = disk()
+        val fs = object : dev.kpui.editor.model.ProjectFs by disk {
+            override fun isReadOnly(path: String) = path.startsWith(kpui)
+
+            // A request to a server each, but for the one that was read already.
+            override fun isNear(path: String) = path == "$src/Util.kt"
+
+            override suspend fun read(path: String): String {
+                assertEquals("$src/Util.kt", path, "Nobody opened it")
+                return disk.read(path)
+            }
+        }
+        val bench = Workbench(fs, emptyList(), "/home/me", MemoryStore(), disk::exists)
+        val window = openTree(bench, "$src/Util.kt")
+        val ide = bench.ide!!
+        window.doubleClick("$src/Util.kt")
+        repeat(3) { settle(window) }
+        window.press("$src/Util.kt")
+        val before = ide.editorOf("$src/Util.kt")!!.code.document.rope.toString()
+        window.key(Keys.Delete)
+        window.key("insert", alt)
+        window.key("f6", shift)
+        assertEquals(emptyList(), ide.deleting)
+        assertNull(ide.filePrompt)
+
+        ide.focusCode()
+        settle(window)
+        window.type("x")
+        window.key("r", ctrl)
+        window.key(Keys.Enter)
+        window.key("r", ctrlShift)
+        ide.replaceAllInFiles()
+        settle(window)
+        assertEquals(before, ide.editorOf("$src/Util.kt")!!.code.document.rope.toString())
+        assertFalse(ide.editorOf("$src/Util.kt")!!.isModified)
+        assertTrue(window.shows("Read only"))
+
+        ide.openFindInFiles()
+        ide.findInFiles(dev.kpui.editor.model.SearchQuery("fun"))
+        repeat(5) { settle(window) }
+        assertEquals(listOf("src/Util.kt"), ide.findResult!!.files.map { it.file.relative })
+        assertTrue(window.shows("Only the 1 file opened so far of 3 can be searched"))
     }
 
     @Test
