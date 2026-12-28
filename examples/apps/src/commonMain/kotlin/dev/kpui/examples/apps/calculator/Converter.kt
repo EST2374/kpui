@@ -94,6 +94,16 @@ class ConverterModel : Entity() {
     val result: Double? get() = value?.let { convert(it, from, to) }
 
     /**
+     * What stands beside [to]: the [result], and with nothing typed what the pale "0" in the
+     * input's place comes to (0 °C are 32 °F), so that the row is never empty. `null` only for
+     * a lone minus.
+     */
+    val shownResult: Double? get() = result ?: if (input.isEmpty()) convert(0.0, from, to) else null
+
+    /** Whether [press] does anything with the key [label]; the pad dims the keys it ignores. */
+    fun accepts(label: String): Boolean = label in MEANT || label.length == 1 && label[0].isDigit()
+
+    /**
      * A key of the calculator's pad: digits and the point write [input], `⌫` takes the last
      * character back, `C` empties it, `±` turns its minus on and off. Every other key
      * (`+`, `sin`, `=` …) has no meaning here and is ignored.
@@ -152,5 +162,8 @@ class ConverterModel : Entity() {
     companion object {
         /** The most characters the digit keys write into [input]. */
         const val MAX_INPUT = 15
+
+        /** The keys beside the digits that [press] acts on. */
+        private val MEANT = setOf("C", "⌫", "±", ".")
     }
 }
