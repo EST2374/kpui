@@ -2203,3 +2203,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `SystemAppearance.fontScale` itself and multiplies its column widths.
     *Would help:* a length that follows the text's scale (`52.sp` beside `52.px`), and one
     picture of each app with large text among the screenshots, so that somebody looks at it.
+264. **A text can be cut at its end only (files).** A camera's `20261206_101512.jpg` beside
+    `20261206_101530.jpg` in a card 150 wide: `ellipsis()` shows the same `20261206_10…` twice, and
+    without it the name broke in the middle of the number. A view cannot ask how wide a text is
+    while it renders, so it cannot cut by itself where the name stops fitting. Workaround:
+    `shortName` cuts the middle by a count of letters that fits the card's width in most fonts,
+    and keeps `ellipsis()` for the rest. *Would help:* `ellipsis(keepEnd = n)` or
+    `ellipsisMiddle()` on a single-line text, which the layout cuts by measured width.
+265. **A search field's glass stands by the theme's control height (files, notes).**
+    `searchField(...)` places its glass and its clear button for a field as high as
+    `metrics.controlHeight`; the apps' search pills are 44 high, so a plain `h(44.px)` in `field`
+    left both too high up. Workaround: `searchPill` in `Common.kt` wraps the field in a theme
+    with that height. *Would help:* a `height` parameter, or the glass centred in whatever
+    height the field's block gives.

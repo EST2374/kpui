@@ -360,6 +360,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
         if (desktop.isEmpty()) arranging = false
         if (which.moves) system.watchAway(desktop.keys.any { it.moves })
         if (which == DesktopWidget.Animation && which in desktop) readAnimation()
+        if (which == DesktopWidget.Sound) followSound()
         saveDesktop()
     }
 
@@ -381,6 +382,50 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun sceneMoves(screen: String): Boolean {
         val here = workspaceOn(screen)
         return !away && profile != "power-saver" && (workspaces.find { it.id == here }?.windows ?: 0) == 0
+    }
+
+    /** Nobody touched anything for minutes: whoever listened without looking is gone, too. Known as [away] is. */
+    var gone by state(false)
+
+    /**
+     * The heights of the bars for what the speakers play, each from 0 to 1 and the low sounds first;
+     * null while nobody listens or nothing is heard. Read it only in a view that draws nothing
+     * else: it changes thirty times a second.
+     */
+    var heard by state<FloatArray?>(null)
+        private set
+
+    /** What [ShellSystem.listen] heard; null once that is silence. */
+    fun hear(heights: FloatArray?) { if (listening) heard = heights }
+
+    /**
+     * Whether the widget with the bars follows the sound: while something plays and a screen
+     * shows the desktop without a window over it, as for [sceneMoves]. Whoever listens to music
+     * does not touch anything for a while, so it goes on until nobody did for minutes ([gone]).
+     * Listening keeps the speakers awake and the bars cost a picture of the background each
+     * time, so nothing is listened to that would not be seen.
+     */
+    val soundMoves: Boolean
+        get() = DesktopWidget.Sound in desktop && media?.playing == true && !gone && profile != "power-saver" &&
+            (if (screens.size < 2) listOf(activeWorkspace) else screens.map { it.workspace }).any { shown -> (workspaces.find { it.id == shown }?.windows ?: 0) == 0 }
+
+    private var listening = false
+    private var soundWatch: Subscription? = null
+
+    /** Starts and stops listening as [soundMoves] says from now on, or no longer once the widget is gone. To call once the desktop was read, too. */
+    fun followSound() {
+        // Whatever of the many things that decide it changes.
+        if (DesktopWidget.Sound in desktop) { if (soundWatch == null) soundWatch = observe { tuneSound() } }
+        else { soundWatch?.cancel(); soundWatch = null }
+        tuneSound()
+    }
+
+    private fun tuneSound() {
+        val wanted = soundMoves
+        if (wanted == listening) return
+        listening = wanted
+        if (!wanted) heard = null
+        system.listen(wanted)
     }
 
     /** The names of the Lottie files somebody put into [animationFolder], and the one that plays; empty for the one that is built in. */

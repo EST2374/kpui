@@ -694,8 +694,13 @@ class ComponentsTest {
             assertTrue(contrast(palette.onAccent, palette.accent) >= 4.5, "onAccent on accent")
             assertTrue(contrast(palette.onDanger, palette.danger) >= 4.5, "onDanger on danger")
         }
-        // The track of a slider or a switch is a colour of its own, not the border's.
-        assertTrue(Theme.dark().palette.track != Theme.dark().palette.border)
+        // The track of a slider or a switch is a colour of its own, not the border's: it stands
+        // out from a surface more than a hairline does, and can be told from one beside it.
+        for (palette in listOf(Theme.light().palette, Theme.dark().palette)) assertTrue(palette.track != palette.border)
+        val dark = Theme.dark().palette
+        assertTrue(contrast(dark.track, dark.surface) >= 1.7, "an empty track on a surface: ${contrast(dark.track, dark.surface)}")
+        assertTrue(contrast(dark.track, dark.surface) > contrast(dark.border, dark.surface), "a track is more than a hairline")
+        assertTrue(contrast(dark.track, dark.border) >= 1.25, "a track beside a border: ${contrast(dark.track, dark.border)}")
     }
 
     private fun quiet(test: (Quiet, HeadlessWindow) -> Unit) {

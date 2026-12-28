@@ -270,6 +270,8 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 .editor .frame { width: max(100%, calc(50vw + 60px)); }
 .editor .frame img { width: 100%; }
 .editor .say { display: grid; gap: 22px; }
+/* The shell: one picture as wide as the page. */
+.shell .frame img { display: block; width: 100%; height: auto; }
 .two { display: flex; flex-wrap: wrap; gap: 18px 44px; margin: 10px 0 0; }
 .two dt { color: var(--muted); font-size: 0.93rem; max-width: 15em; }
 .two dd { margin: 0; }

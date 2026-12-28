@@ -102,7 +102,10 @@ class LauncherIconShapeTest {
                 return (0..16 step 8).sumOf { kotlin.math.abs((corner shr it and 0xFF) - (outside shr it and 0xFF)) } < 40
             }
             assertEquals(shape != IconShape.Square, differsFromMiddle(left + 4f, cell.y + 4f), "$shape: the wallpaper shows at the top left")
-            assertEquals(shape != IconShape.Square && shape != IconShape.Drop, differsFromMiddle(left + 52f, cell.y + 4f), "$shape: and at the top right")
+            // A made-up app's tile has a sign, and takes a little of the drop where the phone
+            // would cut it: its top right corner is half as round there.
+            val sharper = shape == IconShape.Square || shape == IconShape.Drop || shape == IconShape.System
+            assertEquals(!sharper, differsFromMiddle(left + 52f, cell.y + 4f), "$shape: and at the top right")
         }
     }
 }

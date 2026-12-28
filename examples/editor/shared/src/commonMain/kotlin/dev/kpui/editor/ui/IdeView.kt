@@ -3076,40 +3076,40 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             id("stripe")
             col(); itemsCenter(); gap(4.px); w(36.px); py(6.px); shrink0()
             bg(palette.window); borderR(1.px); borderColor(palette.border)
-            stripeButton(this, "P", "Project (Alt+1)", projectOpen) { toggleProjectTool() }
+            stripeButton(this, PROJECT_ICON, "Project (Alt+1)", projectOpen) { toggleProjectTool() }
             if (gitStatus != null && fs.git?.commits == true) {
-                stripeButton(this, "C", "Commit (${keysOf(OpenCommit)})", commitOpen) { if (commitOpen) closeCommit() else openCommit() }
+                stripeButton(this, COMMIT_ICON, "Commit (${keysOf(OpenCommit)})", commitOpen) { if (commitOpen) closeCommit() else openCommit() }
             }
             // The project's name is over the tree; without the tree its menu hangs here.
             if (!projectOpen && opensProjects()) {
-                val button = stripeButton(this, "O", "Open (${keysOf(OpenFolder)})", projectMenu == STRIPE_MENU) { projectMenu = STRIPE_MENU }
+                val button = stripeButton(this, OPEN_ICON, "Open (${keysOf(OpenFolder)})", projectMenu == STRIPE_MENU) { projectMenu = STRIPE_MENU }
                 projectMenu(button, STRIPE_MENU, Placement.RightStart)
             }
             spacer()
-            stripeButton(this, "!", "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
+            stripeButton(this, PROBLEMS_ICON, "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
                 bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems
             }
             if (gitStatus != null && fs.git?.commits == true) {
-                stripeButton(this, "L", "Git log (${keysOf(ToggleLog)})", bottomTool == BottomTool.Log) {
+                stripeButton(this, LOG_ICON, "Git log (${keysOf(ToggleLog)})", bottomTool == BottomTool.Log) {
                     if (bottomTool == BottomTool.Log) hideLog() else openLog()
                 }
             }
             if (shells != null) {
-                stripeButton(this, ">_", "Terminal (Alt+F12)", bottomTool == BottomTool.Terminal) {
+                stripeButton(this, TERMINAL_ICON, "Terminal (Alt+F12)", bottomTool == BottomTool.Terminal) {
                     if (bottomTool == BottomTool.Terminal) hideTerminal() else showTerminal()
                 }
             }
             if (usages != null) {
-                stripeButton(this, "U", if (usages?.what == "usage") "Usages (Alt+F7)" else "Implementations (Ctrl+Alt+B)", bottomTool == BottomTool.Usages) {
+                stripeButton(this, USAGES_ICON, if (usages?.what == "usage") "Usages (Alt+F7)" else "Implementations (Ctrl+Alt+B)", bottomTool == BottomTool.Usages) {
                     bottomTool = if (bottomTool == BottomTool.Usages) null else BottomTool.Usages
                 }
             }
             hierarchy?.let { tree ->
-                stripeButton(this, "H", if (tree.side.isOfTypes) "Types (${keysOf(ShowTypeHierarchy)})" else "Calls (${keysOf(ShowCallHierarchy)})", bottomTool == BottomTool.Hierarchy) {
+                stripeButton(this, HIERARCHY_ICON, if (tree.side.isOfTypes) "Types (${keysOf(ShowTypeHierarchy)})" else "Calls (${keysOf(ShowCallHierarchy)})", bottomTool == BottomTool.Hierarchy) {
                     bottomTool = if (bottomTool == BottomTool.Hierarchy) null else BottomTool.Hierarchy
                 }
             }
-            stripeButton(this, "S", "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
+            stripeButton(this, SETTINGS_ICON, "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
         }
     }
 
@@ -3123,7 +3123,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    private fun stripeButton(box: Div, glyph: String, name: String, on: Boolean, press: () -> Unit): Div {
+    // A sign instead of a letter: "C" and "L" said nothing to whoever had not read the tooltip,
+    // and the name stays what a screen reader and a test know the button by.
+    private fun stripeButton(box: Div, path: String, name: String, on: Boolean, press: () -> Unit): Div {
         val palette = theme.palette
         return box.div {
             id(name)
@@ -3131,8 +3133,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             role(Role.Button); label(name)
             if (on) bg(palette.surfacePressed)
             hover { bg(palette.surfaceHover) }
-            textColor(if (on) palette.text else palette.textMuted)
-            text(glyph) { medium() }
+            icon(path) { size(STRIPE_ICON.px); stroke(1.75f); color(if (on) palette.text else palette.textMuted) }
             tooltip(name, placement = Placement.RightStart)
             onClick { press() }
         }
@@ -5606,6 +5607,20 @@ private const val STOP_ICON = "M7 7h10v10H7z"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
 private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 8c0 5-6 4-12 7"
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
+
+// The tool stripe's signs: outlines on a grid of 24 like the bar's above, drawn a little smaller
+// than the phone's, since a mouse aims at them.
+private const val STRIPE_ICON = 20f
+private const val PROJECT_ICON = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+private const val COMMIT_ICON = "M12 3v5M12 16v5M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8"
+private const val OPEN_ICON = "M4 19V6a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v3M4 19l2.5-8h15L19 19z"
+private const val PROBLEMS_ICON = "M12 4.5L2.8 19.5h18.4zM12 10.5v4M12 17v.1"
+private const val LOG_ICON = "M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8M11 6h9M11 12h6M11 18h9"
+private const val TERMINAL_ICON = "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM7 10l3 2.5l-3 2.5M12.5 15H17"
+private const val USAGES_ICON = "M12 6a6 6 0 1 1 0 12a6 6 0 1 1 0-12M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"
+private const val HIERARCHY_ICON = "M9 3.5h6v4.5H9zM3.5 16h6v4.5h-6zM14.5 16h6v4.5h-6zM12 8v4M6.5 16v-4h11v4"
+private const val SETTINGS_ICON =
+    "M10.3 3.5h3.4l.5 2.4l1.9 1.1l2.3-.8l1.7 2.9l-1.8 1.6v2.2l1.8 1.6l-1.7 2.9l-2.3-.8l-1.9 1.1l-.5 2.4h-3.4l-.5-2.4l-1.9-1.1l-2.3.8l-1.7-2.9l1.8-1.6v-2.2L3.9 9.1l1.7-2.9l2.3.8l1.9-1.1zM12 9.3a2.7 2.7 0 1 1 0 5.4a2.7 2.7 0 1 1 0-5.4"
 
 /** A tool window under the editors of the [IdeView]. */
 enum class BottomTool { Problems, Usages, Hierarchy, Find, Todos, Log, History, Terminal, Debug }

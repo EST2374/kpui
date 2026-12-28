@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the
+  grey of `border` (1.1:1 between them), so a switch that is off, the rest of a slider and an empty
+  progress bar looked like outlines. It now stands out from a surface at 1.8:1, a hairline at 1.4:1.
+  The light theme is unchanged.
 - `kpui-core`: `standingSheet(stops, stop, onStopChange) { }` is a sheet that stays open at the foot
   of the box it is in and leaves the rest of it usable, as a map's list of routes or a player's
   "now playing": no scrim, no focus of its own. It rests at one of its stops (`72.px` of it,
@@ -28,6 +32,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   for an adapter that gives no device instead of throwing.
 - `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
   the window appears; the window is drawn with Skia and a line says why.
+- `kpui-core`: a hidden element no longer keeps the views that were inside it. A view in a `hidden()`
+  element that is built again under another `id` left its element state behind, and that state held
+  the view's old elements for as long as the hidden element lived. A launcher with a closed drawer
+  grew by a copy of the drawer's pages with every return to the home screen, until Android ended it
+  for lack of memory after two days.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On
