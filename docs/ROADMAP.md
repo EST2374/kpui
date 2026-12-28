@@ -3687,8 +3687,30 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`DescribedTokenizer`) and one outline (`DescribedOutline`) read; PHP in its pages, Makefiles, patches and LaTeX have
     a tokenizer each. They are coloured between a Markdown text's fences too, where Rust and Go were left out before, and a
     script without an ending is known by its first line (`#!/usr/bin/env ruby`). Ruby, PHP and Perl were compared with
-    their own parsers. Not done: their language servers by themselves (`--lsp=` takes one), running their files, descriptions
-    in files of the user's. Pictures `language-*`.
+    their own parsers. Not done: their language servers by themselves (`--lsp=` takes one), running their files. Pictures
+    `language-*`.
+  - [x] Languages of the user's own, described in files (what Zed needs an extension for): a JSON file with the keys of a
+    `LanguageDescription` gives a language its colours, comments, folding, indentation, outline and Go to Symbol
+    (`LanguageFile`, `OwnLanguages`). One file per language in the project's `.kpui-editor/languages`, which goes along with
+    the project to every platform, and `~/.config/kpui-editor/languages.json` for every project on the desktop. They come
+    before the editor's own, so that one of those can be described anew; `"like": "Lua"` starts from one. "Describe a
+    language…" in the File menu asks for the files' ending and opens the description, made from an example or from what the
+    editor knows of that language. Saving it colours the open files at once, also between a Markdown text's fences, and the
+    status bar says what is wrong in a file, whose other keys still count. Sixty thousand descriptions thrown together at
+    random were read without a failure; they found that a Ruby `%` quote with a sign beyond ASCII left a state too large
+    for a text's fences. The keys are explained in `examples/editor/LANGUAGES.md`, whose examples a test reads. Not done:
+    marking what is wrong in the file itself, completion of the keys, tokenizers of the user's own (a description cannot
+    say what a word means from where it stands). Pictures `own-language-*`.
+  - [x] CSV and TSV files as tables: beside the text, as the page of a Markdown file is, with the same three buttons
+    (Text, Both, Table). `TableText` finds what parts the values (comma,
+    semicolon, tab or bar, from the first rows), reads values in quotes with line breaks in them, and keeps only where
+    each value is in the text, so that half a million rows cost two numbers a value. The row that names the columns
+    stays at the top; a click on a name sorts by it, numbers as numbers (also `1.234,5` and `1,5` where semicolons
+    part the values), a second one the other way round, a third one puts the rows back. A value that is clicked or
+    gone to with the arrow keys is selected in the text, Ctrl+C copies it, Enter goes to it in the text, and the table
+    follows the text while it is scrolled or typed in. In the text each column has a colour of its own
+    (`ValuesTokenizer`). Not done: changing a value in the table itself, a filter, hiding columns, more than 60
+    columns (the rest are counted), a header that the file does not have is not asked for. Pictures `table-*`.
   - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
     folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
     one that starts there. Deleting such a folder asks first where something in it is in no commit.

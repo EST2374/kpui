@@ -395,6 +395,85 @@ class WordList private constructor(
     }
 
     /**
+     * The word [typed] was meant as where several of its letters are those of keys beside the
+     * ones meant: more of them than [corrections] reaches, in a word long enough that hardly
+     * another is as near ("schilsrneut" for "Schularbeit", "dxhile" for "Schule"). Thumbs in a
+     * hurry miss every fifth key, so a long word has three slips often enough, and none of them
+     * is far from its key.
+     *
+     * Where the fingers landed tells ([landings]; `null` where that is not known): each letter
+     * that is another was hit, taken together, nearer the key meant than its own key's middle.
+     * A word the list lacks that was typed right has its letters hit where they are, and stays.
+     * `null` too where another word is nearly as likely, where only the ending differs
+     * ([onlyEnding]: the list lacks many forms of a word), and for what reads as words put
+     * together ([isJoined], [isDerived]).
+     */
+    fun slipped(typed: String, keys: KeyNeighbours, landings: List<Landing?>): Correction? {
+        val word = typed.lowercase()
+        val n = word.length
+        if (n < SEVERAL_FROM || landings.size != n || word.length != typed.length || word.any { !it.isLetter() } || frequency(word) >= 0) return null
+        val slips = n / 2
+        // Others are looked at a little further off than the word may be: whether it is the only one.
+        val most = slips * PER_SLIP + SEVERAL_AHEAD / COST
+        var best = -1
+        var bestCost = 0f
+        var bestSlips = 0
+        var bestScore = Float.MAX_VALUE
+        var nextScore = Float.MAX_VALUE
+        val path = CharArray(n)
+        val costs = FloatArray(n + 1)
+        val counts = IntArray(n + 1)
+        for (first in (keys.near(word[0]) + word[0] + listOfNotNull(KeyNeighbours.dotted(word[0]))).distinct()) {
+            // As in [eachNear]: a word shares its first letters, and what they cost, with the one before.
+            var known = 0
+            var index = firstAt(first.toString())
+            while (index < size && letters[starts[index]] == first) {
+                val start = starts[index]
+                val length = lengthAt(index)
+                var at = 0
+                while (at < known && at < length && path[at] == letters[start + at]) at++
+                var near = true
+                while (near && at < length && at < n) {
+                    val letter = letters[start + at]
+                    path[at] = letter
+                    val landing = landings[at]
+                    val cost = if (letter == word[at]) 0f else if (landing == null) KeyNeighbours.OTHER else keys.substitution(word[at], letter, landing)
+                    costs[at + 1] = costs[at] + cost
+                    // Dots left out are no slip of a finger.
+                    counts[at + 1] = counts[at] + if (cost > KeyNeighbours.MARK_ONLY) 1 else 0
+                    near = cost < KeyNeighbours.OTHER && costs[at + 1] <= most && counts[at + 1] <= slips + 1
+                    at++
+                }
+                known = at
+                if (!near) {
+                    index = afterPrefix(index, at)
+                    continue
+                }
+                if (length > n) {
+                    index = afterPrefix(index, n)
+                    continue
+                }
+                val frequency = frequencyAt(index)
+                if (length == n && counts[n] > 0 && frequency > 0) {
+                    val score = costs[n] * COST - frequency
+                    if (score < bestScore) {
+                        nextScore = bestScore
+                        best = index
+                        bestCost = costs[n]
+                        bestSlips = counts[n]
+                        bestScore = score
+                    } else if (score < nextScore) nextScore = score
+                }
+                index++
+            }
+        }
+        if (best < 0 || bestSlips < 2 || bestSlips > slips || bestCost > bestSlips * PER_SLIP || nextScore < bestScore + SEVERAL_AHEAD) return null
+        val meant = Correction(wordAt(best), bestCost, frequencyAt(best))
+        if (meant.frequency < leastCorrected(n) || meant.word.none { it.isLowerCase() } || onlyEnding(typed, meant.word) || isJoined(word) || isDerived(word)) return null
+        return meant
+    }
+
+    /**
      * The words used most and those used often, which are gone through first for a stroke
      * ([swiped]): what the best of them cost leaves out nearly all of the rest at their first letters.
      */
@@ -509,8 +588,8 @@ class WordList private constructor(
         val compound = own < 0 && isJoined(typed.lowercase())
         // A name the list has with two letters for the umlaut is somebody's ("Krueger").
         val name = own >= 0 && typed != typed.lowercase() && written(typed) >= 0
-        val meant = candidates.firstOrNull {
-            if (name && it.word.length < typed.length && it.word.any { c -> c in "äöüÄÖÜ" }) return@firstOrNull false
+        fun fits(it: Correction): Boolean {
+            if (name && it.word.length < typed.length && it.word.any { c -> c in "äöüÄÖÜ" }) return false
             val most = when {
                 own >= USUAL -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - FAR_MORE_USUAL) * PER_FREQUENCY, USUAL_MOST)
                 own >= 0 -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - MORE_USUAL) * PER_FREQUENCY, SLIPPED_MOST)
@@ -519,10 +598,27 @@ class WordList private constructor(
             }
             // An abbreviation in capitals ("NSU") is offered, never put in by a space.
             // And no finger tells whether the dots of a usual word were left out ("schon").
-            it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
-        } ?: return null
+            return it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
+        }
+        val first = candidates.firstOrNull(::fits) ?: return null
+        // Dots or an apostrophe left out stand before every other word, until the finger says more: all but
+        // on the key that makes a word far more usual, it meant that one ("sas" is "das", not "saß").
+        val meant = if (first.cost > KeyNeighbours.MARK_ONLY) first
+        else corrections.firstOrNull { it.cost > KeyNeighbours.MARK_ONLY && it.cost <= BESIDE_MOST && it.frequency >= first.frequency + FAR_LIKELIER && fits(it) } ?: first
         // The list has some words as the Swiss write them too: "groessere" is "größere", not "grössere".
         return withSharpS(meant.word)?.let { meant.copy(word = it) } ?: meant
+    }
+
+    /**
+     * What a space puts in place of [typed], a word the list knows that would only get its capital
+     * or its dots: the more usual word it is with one letter of the key beside, where the finger was
+     * all but on that key. A noun typed small is far more often such a slip than itself ("fass"
+     * for "dass", "warze" for "warte", "gabe" for "habe", which is no "gäbe"). `null` where it is
+     * not known where the fingers landed, and where [correction] would keep the word.
+     */
+    fun beside(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?>, elsewhere: Int = -1): Correction? {
+        if (landings.size != typed.length || landings.any { it == null }) return null
+        return correction(typed, corrections(typed, keys, limit, landings).filter { it.cost > KeyNeighbours.MARK_ONLY && it.cost <= BESIDE_MOST }, elsewhere)
     }
 
     /**
@@ -894,6 +990,15 @@ class WordList private constructor(
         private const val COMMON = 110
         private const val FAR_COMMONER = 165
         private const val FAR_MORE_USUAL = 40
+
+        // How much more usual a word a key beside must be than the one that only lacks its dots.
+        private const val FAR_LIKELIER = 60
+
+        // The most a word is apart from a noun typed small that is taken for its slip: the finger
+        // within 3 px of the edge to the other key. Simulated thumbs: up to USUAL_MOST a third more
+        // slips were put right, and nine times as many nouns typed right were changed. A right word
+        // made wrong costs more than a slip that is left.
+        private const val BESIDE_MOST = 0.32f
         private const val USUAL_MOST = 0.44f
 
         // How frequent the few hundred words are that make up half of all that is written.
@@ -952,6 +1057,14 @@ class WordList private constructor(
             val at = typed.indices.firstOrNull { typed[it] != meant[it] } ?: return false
             return at + 1 < typed.length && typed[at] == meant[at + 1] && typed[at + 1] == meant[at] && typed.regionMatches(at + 2, meant, at + 2, typed.length - at - 2)
         }
+
+        // A word with several letters of the keys beside ([slipped]): how long it is at least,
+        // what a slip costs at most, all taken together (a little less than a key hit in its
+        // middle comes to for the one beside it, 0.55), and how far behind the next word must be
+        // in [Correction.score]: "angrnommrm" is as near "angekommen" as "angenommen".
+        private const val SEVERAL_FROM = 6
+        private const val PER_SLIP = 0.45f
+        private const val SEVERAL_AHEAD = 80f
 
         // What two words cost that lack the space between them, how likely the bar must have
         // been meant for a letter above it to be taken for one, and how usual the other word
@@ -1917,7 +2030,7 @@ object EverydayWords {
             "Streamer Streamerin Gamer Follower Abos Powerbank Handyhülle Displayschutz Bildschirmfoto Videocall Videoanruf Gruppenchat Memes Meme Reel Reels " +
             "Playlist Trailer Deadline Workflow Token Tokens Prompt Prompts Branch Branches Commit Commits Release Releases Bug Bugs Feature Features Thread Threads " +
             "Flugmodus Dunkelmodus Ladestation Smartwatch Laptoptasche Jetlag Proteinshake Workout Gym Hoodie Hoodies Leggings Smoothie Bubbletea " +
-            "Liegestütz Liegestütze Kniebeugen Bankdrücken Digga Dicka Sheesh Rizz Vibe Vibes Crush " +
+            "Liegestütz Liegestütze Kniebeugen Bankdrücken Digga Dicka Sheesh Rizz Vibe Vibes Crush Gender gendern gendert gegendert " +
             // School, and the way there.
             "Schulübung Hausübungen Hü Hüs Schularbeit Schularbeiten Matura Maturant Maturantin Maturanten HTL HAK Klassenvorstand Klassensprecher " +
             "Klassensprecherin Supplierstunde Supplierstunden Supplierung supplieren suppliert Freistunde Freistunden Pausenhof Turnsaal Turnstunde Religionsstunde " +
@@ -1974,7 +2087,7 @@ object EverydayWords {
     // LatinIME marks as offensive. Not here: what is a key beside a usual word and mostly its slip
     // (one letter from "Jacke"), which nobody wants to have sent.
     private val germanRude = (
-        "scheiss scheisse beschissen beschissene beschissenen geschissen scheißegal scheissegal schiss schiß gekackt verkackt " +
+        "scheiss scheisse scheissen beschissen beschissene beschissenen geschissen scheißegal scheissegal schiss schiß gekackt verkackt " +
             "gepisst verpiss verpisst angepisst fickt gefickt verfickt verfickte verfickten gebumst fotze fotzen arschlöcher wichsen " +
             "hurensohn hurensöhne pimmel muschi geilsten vollidioten bitch fuck fucking"
         ).split(' ')

@@ -271,6 +271,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   says when it rains at the place itself. In Austria the rain is GeoSphere Austria's, three
   hours in quarters of an hour; in Germany the Deutscher Wetterdienst's, two hours in steps of
   five minutes, through Bright Sky.
+- The weather's rain radar for Austria loads in half a second where it took three and a half, and no
+  longer waits out a request that its service leaves hanging: it fetches 80 kilobytes instead
+  of two and a half megabytes, and asks again after two seconds without an answer.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a

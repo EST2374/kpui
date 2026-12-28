@@ -196,6 +196,34 @@ class WordListTest {
         }
     }
 
+    /**
+     * LatinIME's German list is an encyclopedia's: the "di" of Italian names and the "do" of English titles
+     * were among its commonest words, so "du" and "so" with one key missed stayed as they stood.
+     */
+    @Test
+    fun theShortWordsOfNamesAndTitlesAreSlipsWhereTheFingerWasBesideTheKey() {
+        val list = real() ?: return
+        // The u is to the left of the i, the s of the d.
+        assertEquals("du", list.space("di", landings(2, 1, -14f)))
+        assertEquals("so", list.space("do", landings(2, 0, -14f)))
+        assertEquals("den", list.space("sen", landings(3, 0, 14f)))
+        for (word in listOf("di", "do", "de", "la", "and", "for", "one", "sen", "van", "Dr", "St", "new")) {
+            assertEquals(word, list.space(word), "typed with care")
+            assertEquals(word, list.correction(word, list.corrections(word, keys, 4))?.word ?: word, "not known where")
+        }
+        assertEquals("di", list.space("di", landings(2, 1, 14f)), "towards the o")
+        // What is said is as usual as it was.
+        for (word in listOf("na", "ne", "ha")) assertEquals(word, list.space(word, landings(2, 0, -14f)), word)
+        assertEquals("och", list.space("och"))
+        assertEquals("gender", list.space("gender"), "a word of today, which only read as \"gen\" and \"der\"")
+        val english = english() ?: return
+        val keys = KeyNeighbours.of(KeyboardLanguage.English)
+        fun space(typed: String, x: Float) = english.correction(typed, english.corrections(typed, keys, 4, landings(typed.length, 1, x)))?.word ?: typed
+        assertEquals("me", space("mr", -14f), "the e is to the left of the r")
+        assertEquals("Mr", space("Mr", 0f))
+        assertEquals("mr", space("mr", 0f))
+    }
+
     @Test
     fun aWordThatMayBeAnothersSlipIsOfferedThatOne() {
         val list = WordList(listOf("schon" to 160, "schön" to 100, "det" to 95, "der" to 216, "den" to 90))

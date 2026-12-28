@@ -169,6 +169,8 @@ private class FileStore(private val folder: File) : EditorStore {
             // Not remembered this time; the editor works without.
         }
     }
+
+    override fun pathOf(name: String): String = File(folder, name).path
 }
 
 /** Serves [folder] to editors elsewhere until the program is ended. */

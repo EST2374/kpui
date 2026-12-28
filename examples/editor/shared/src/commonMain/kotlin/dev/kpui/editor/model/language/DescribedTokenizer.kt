@@ -38,7 +38,7 @@ class DescribedTokenizer(val description: LanguageDescription) : Tokenizer {
         require(description.strings.size < QUOTED && description.blockComments.size <= COMMENTS) { "${description.name} has too many kinds of strings or comments" }
         for ((first, starting) in all.groupBy { it.open[0] }) {
             // A batch file's comment may be written in capitals.
-            for (c in if (description.ignoresCase) setOf(first.lowercaseChar(), first.uppercaseChar()) else setOf(first)) rules[c.code] = starting.sortedByDescending { it.open.length }
+            for (c in if (description.ignoresCase) setOf(first.lowercaseChar(), first.uppercaseChar()) else setOf(first)) if (c.code < ASCII) rules[c.code] = starting.sortedByDescending { it.open.length }
         }
     }
 
@@ -270,7 +270,8 @@ class DescribedTokenizer(val description: LanguageDescription) : Tokenizer {
                 COMMENT -> !description.blockComments[rule.index].isOwnLines || at == 0
                 STRING -> !description.strings[rule.index].isCharacter || isCharacter(line, end, description.strings[rule.index])
                 // `%w[` begins a list wherever it stands behind a space, and never between a value and what divides it, as in `a%(b)`.
-                QUOTE -> end < line.length && (line[end] in DELIMITERS || c == '%' && !Scan.isWord(line[end]) && line[end] !in " \t=" || rule.index == 1 && !Scan.isWord(line[end]) && isMatched(line, at)) &&
+                // What ends the text is kept in the line's state, which has room for a character of ASCII.
+                QUOTE -> end < line.length && line[end].code <= CHARACTER && (line[end] in DELIMITERS || c == '%' && !Scan.isWord(line[end]) && line[end] !in " \t=" || rule.index == 1 && !Scan.isWord(line[end]) && isMatched(line, at)) &&
                     (Scan.isWordStart(c) || c == '~' || !isBehindValue || at > 0 && Scan.isBlank(line[at - 1]))
                 else -> true
             }

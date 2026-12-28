@@ -49,7 +49,10 @@ import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.PhoneNumber
 import dev.kpui.examples.apps.contacts.SampleContacts
+import dev.kpui.examples.apps.phone.AudioRoute
+import dev.kpui.examples.apps.phone.AudioRouteKind
 import dev.kpui.examples.apps.phone.CallModel
+import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
 import dev.kpui.examples.apps.phone.SampleCallControl
@@ -1016,6 +1019,42 @@ private fun appShots(shot: Shot) {
     }
     call("phone-call-ringing", CallPhase.Ringing)
     call("phone-call-active", CallPhase.Active)
+
+    // During a call (T5): a second call beside one on hold with headphones on, the list of
+    // where to hear it, a second call ringing, a conference, and two calls on a phone held sideways.
+    fun calls(name: String, width: Int = 390, height: Int = 800, arrange: (CallModel) -> Unit) {
+        val model = CallModel(SampleDates())
+        shot(name, width, height, ThemeMode.Dark, { CallView(model) }) { window ->
+            arrange(model)
+            window.settle()
+        }
+    }
+    val since = SampleDates.DEC_6_2026_NOON - 83_000
+    val anna = CallParty(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Holding)
+    val buds = AudioRoute("bt:1", AudioRouteKind.Bluetooth, "Galaxy Buds2 Pro")
+    fun two(model: CallModel) {
+        model.show(SampleCallControl(), "0660 7654321", "Ben Huber", CallPhase.Active, connectedAt = since, others = listOf(anna), canMerge = true)
+        model.showAudio(listOf(AudioRoute.Earpiece, buds, AudioRoute.Speaker), buds)
+    }
+    calls("phone-call-two") { two(it) }
+    calls("phone-call-two-sideways", 780, 360) { two(it) }
+    calls("phone-call-routes") { model ->
+        model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since, canAdd = true)
+        model.showAudio(listOf(AudioRoute.Earpiece, buds, AudioRoute.Speaker), buds)
+        model.toggleSpeaker()
+    }
+    calls("phone-call-second-ringing") { model ->
+        model.show(
+            SampleCallControl(), "0660 7654321", "Ben Huber", CallPhase.Ringing,
+            others = listOf(CallParty(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active)),
+        )
+    }
+    calls("phone-call-conference") { model ->
+        model.show(
+            SampleCallControl(), "", null, CallPhase.Active, connectedAt = since,
+            people = listOf(CallParty(SampleCallControl(), "0650 1234567", "Anna Berg"), CallParty(SampleCallControl(), "0660 7654321", "Ben Huber")),
+        )
+    }
 
     // The phone app before it may read contacts and calls (APPS-ROADMAP.md, U1): refused once,
     // and refused for good, when it sends the user to the settings.
