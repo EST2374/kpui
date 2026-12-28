@@ -227,6 +227,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   snows, snow lies on the roofs, the trees and the ground.
 - The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- The weather has room for larger text: with the phone's font size set up, the hours no longer
+  run into each other, a day of the ten stays on one line, and the scene keeps its ground above
+  the hours' card however high that gets.
 - The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
   smooth lines instead of teeth, and nobody sinks into a seat.
 - The weather's people have hands with a thumb and four fingers, and fists where they run,
