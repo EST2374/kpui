@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` (desktop), `kpui-native`: a drawing that moves by itself (`nextFrame` with a time,
+  a `scene3d`, a Lottie file) no longer stands still now and then until something else brings a
+  frame. A frame that came for something else just before the time the window had asked for made
+  the host drop the time asked for next.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from

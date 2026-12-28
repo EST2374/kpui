@@ -284,6 +284,10 @@ class DesktopWindow internal constructor(
     private var timer: Timer? = null
     private var timerDeadline = Long.MAX_VALUE
 
+    // The time asked for last while the timer waited for an earlier one, for a timer of its own
+    // once that fired.
+    private var laterDeadline = Long.MAX_VALUE
+
     // Once the frame is closed, nothing draws any more: what still runs for a view of this
     // window, in a program that goes on with other windows, asks for frames in vain.
     private var closed = false
@@ -359,13 +363,24 @@ class DesktopWindow internal constructor(
     override fun requestFrameAfter(delayMillis: Long) {
         if (closed) return
         val deadline = System.currentTimeMillis() + delayMillis
-        // Keep the earliest pending wake-up; later requests are renewed by the frame they cause.
-        if (timer != null && timerDeadline <= deadline) return
+        // The window asks once for a time, and takes a frame that comes within two milliseconds
+        // of it for the one it asked for. So a frame that came for something else just before
+        // the timer asks for the next time while the timer still waits: that time is kept for
+        // when the timer has fired. Dropped, nobody asked for it again, and a drawing that moves
+        // by itself stood still until something else brought a frame.
+        if (timer != null && timerDeadline <= deadline) {
+            if (deadline > timerDeadline) laterDeadline = deadline
+            return
+        }
+        if (timer != null) laterDeadline = timerDeadline
         timer?.stop()
         timerDeadline = deadline
         timer = Timer(delayMillis.coerceAtLeast(1L).toInt()) {
             timer = null
             timerDeadline = Long.MAX_VALUE
+            val later = laterDeadline
+            laterDeadline = Long.MAX_VALUE
+            if (later != Long.MAX_VALUE) requestFrameAfter(later - System.currentTimeMillis())
             requestFrame()
         }.apply {
             isRepeats = false
