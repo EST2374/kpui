@@ -3374,6 +3374,19 @@ among what replaces Samsung's apps; this builds it.
   everyone who looks on sees. Not in a search, a name or a field that asks not to learn, and forgotten with the rest. What
   it does for slips is small: with thumbs that scatter 12 logical pixels 148 of 1,920 first words came out wrong where there
   were 177, with 9 pixels 49 for 59, and no run had more wrong words than before (`FirstWordsTest`).
+- **Several slips in a long word** (2026-12-27). A correction reached one letter that is wrong, or two of the keys beside
+  hit near their edges. Thumbs in a hurry miss every fifth key, so a long word has three such letters often enough, and it was
+  left as it stood: "schilsrneut", "eogemzlich", "dxhile". Such a word is now looked for by itself (`WordList.slipped`): one as
+  long, from six letters on, in which up to half the letters are those of keys beside, where the fingers landed, taken
+  together, nearer the keys meant than their own keys' middles (0.45 a slip, where a key hit in its middle comes to 0.55).
+  That is what tells it from a word the list lacks, a name or another language's, whose letters are hit where they are:
+  without the places nothing is guessed. Nor where a second word is nearly as likely ("angrnommrm" is "angekommen" or
+  "angenommen"), where only the ending differs, and in what reads as words put together. The 6,600 most usual words of five
+  letters and more, typed twelve times each by thumbs that scatter 9 logical pixels: of 1,532 that were left as typed 529 come
+  out right now, with 12 pixels 6,517 of 11,628, and 15 as another word of the list; of 2,214 words the list lacks that were
+  typed right none is changed. Simulated messages with 12 pixels: 474 of 5,064 words wrong where there were 577, of those
+  with six letters and more 89 for 192; with 9 pixels 121 for 126. A thumb that lands 6 pixels right of and 8 below the keys'
+  middles, before the keyboard knows it, got 32 of 2,000 words wrong where there were 66 (`SeveralSlipsTest`, `OwnSlipsTest`).
 
 ### W11 · Log viewer and database client
 
