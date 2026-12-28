@@ -342,6 +342,20 @@ object CallNotifier {
     /** Set by [CallKeeper] once it runs in the foreground: only then may a CallStyle be posted. */
     internal var foreground = false
 
+    /**
+     * Whether the call screen is in front. A call that rings then, the second one during a
+     * call, is on that screen with its own answer and decline: a banner over it would only
+     * cover the name and say the same twice.
+     */
+    private var screenInFront = false
+
+    /** [CallActivity] says when it comes to the front and when it leaves. */
+    fun screenInFront(context: Context, inFront: Boolean) {
+        if (screenInFront == inFront) return
+        screenInFront = inFront
+        if (keeping) update(context)
+    }
+
     /** Hands the notification's buttons to the call; [KpuiInCallService] calls it when it starts. */
     fun listen(context: Context) {
         val app = context.applicationContext
@@ -380,8 +394,7 @@ object CallNotifier {
         // is answered, was lost and the banner kept offering answer and decline. So only a
         // change of what the notification shows posts it, a short moment after the burst.
         val model = PhoneCalls.model
-        val shows = "${model.phase}|${model.who}|${model.phase == CallPhase.Active}"
-        if (shows == posted) return
+        if (shows(model) == posted) return
         main.removeCallbacks(post)
         main.postDelayed(post, SETTLE_MILLIS)
     }
@@ -392,10 +405,14 @@ object CallNotifier {
     private val post = Runnable {
         if (!keeping || !foreground) return@Runnable
         val model = PhoneCalls.model
-        posted = "${model.phase}|${model.who}|${model.phase == CallPhase.Active}"
+        posted = shows(model)
         // The host catches what Android refuses; the call screen still controls the call.
         hostFor(PhoneCalls.appContext).post(notification())
     }
+
+    /** What the notification depends on; it is posted again only when this changes. */
+    private fun shows(model: CallModel): String =
+        "${model.phase}|${model.who}|${model.phase == CallPhase.Active}|$screenInFront"
 
     fun stop(context: Context) {
         if (!keeping) return
@@ -418,11 +435,13 @@ object CallNotifier {
     private fun notification(): KpuiNotification {
         val model = PhoneCalls.model
         val isRinging = model.phase == CallPhase.Ringing
+        // The quiet channel while the call screen shows the ringing call itself.
+        val banner = isRinging && !screenInFront
         val who = model.who
         val connected = if (model.phase == CallPhase.Active && model.seconds >= 0) System.currentTimeMillis() - model.seconds * 1000L else null
         return KpuiNotification(
             id = KEY,
-            channel = if (isRinging) ringing else ongoing,
+            channel = if (banner) ringing else ongoing,
             title = who,
             text = model.status,
             actions = if (isRinging) {
@@ -436,7 +455,7 @@ object CallNotifier {
                 NotificationStyle.Call(who, hangUp = HANG_UP, since = connected)
             },
             ongoing = true,
-            fullScreen = isRinging,
+            fullScreen = banner,
         )
     }
 }

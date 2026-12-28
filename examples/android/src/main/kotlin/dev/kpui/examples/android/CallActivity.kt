@@ -63,6 +63,16 @@ class CallActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        CallNotifier.screenInFront(this, true)
+    }
+
+    override fun onPause() {
+        CallNotifier.screenInFront(this, false)
+        super.onPause()
+    }
+
     override fun onDestroy() {
         watching?.cancel()
         main.removeCallbacks(close)
