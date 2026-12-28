@@ -49,6 +49,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
+- `kpui-core` (desktop), `kpui-native`: a drawing that moves by itself (`nextFrame` with a time,
+  a `scene3d`, a Lottie file) no longer stands still now and then until something else brings a
+  frame. A frame that came for something else just before the time the window had asked for made
+  the host drop the time asked for next.
 - `kpui-native`: a program goes on working while its window cannot be seen. On Wayland an animated
   window on another workspace, below another one or on a screen that is off stopped the whole UI
   thread until it was seen again, timers and network answers included. Its frames now wait for the
