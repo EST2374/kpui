@@ -588,8 +588,8 @@ class WordList private constructor(
         val compound = own < 0 && isJoined(typed.lowercase())
         // A name the list has with two letters for the umlaut is somebody's ("Krueger").
         val name = own >= 0 && typed != typed.lowercase() && written(typed) >= 0
-        val meant = candidates.firstOrNull {
-            if (name && it.word.length < typed.length && it.word.any { c -> c in "äöüÄÖÜ" }) return@firstOrNull false
+        fun fits(it: Correction): Boolean {
+            if (name && it.word.length < typed.length && it.word.any { c -> c in "äöüÄÖÜ" }) return false
             val most = when {
                 own >= USUAL -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - FAR_MORE_USUAL) * PER_FREQUENCY, USUAL_MOST)
                 own >= 0 -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - MORE_USUAL) * PER_FREQUENCY, SLIPPED_MOST)
@@ -598,10 +598,27 @@ class WordList private constructor(
             }
             // An abbreviation in capitals ("NSU") is offered, never put in by a space.
             // And no finger tells whether the dots of a usual word were left out ("schon").
-            it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
-        } ?: return null
+            return it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
+        }
+        val first = candidates.firstOrNull(::fits) ?: return null
+        // Dots or an apostrophe left out stand before every other word, until the finger says more: all but
+        // on the key that makes a word far more usual, it meant that one ("sas" is "das", not "saß").
+        val meant = if (first.cost > KeyNeighbours.MARK_ONLY) first
+        else corrections.firstOrNull { it.cost > KeyNeighbours.MARK_ONLY && it.cost <= BESIDE_MOST && it.frequency >= first.frequency + FAR_LIKELIER && fits(it) } ?: first
         // The list has some words as the Swiss write them too: "groessere" is "größere", not "grössere".
         return withSharpS(meant.word)?.let { meant.copy(word = it) } ?: meant
+    }
+
+    /**
+     * What a space puts in place of [typed], a word the list knows that would only get its capital
+     * or its dots: the more usual word it is with one letter of the key beside, where the finger was
+     * all but on that key. A noun typed small is far more often such a slip than itself ("fass"
+     * for "dass", "warze" for "warte", "gabe" for "habe", which is no "gäbe"). `null` where it is
+     * not known where the fingers landed, and where [correction] would keep the word.
+     */
+    fun beside(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?>, elsewhere: Int = -1): Correction? {
+        if (landings.size != typed.length || landings.any { it == null }) return null
+        return correction(typed, corrections(typed, keys, limit, landings).filter { it.cost > KeyNeighbours.MARK_ONLY && it.cost <= BESIDE_MOST }, elsewhere)
     }
 
     /**
@@ -973,6 +990,15 @@ class WordList private constructor(
         private const val COMMON = 110
         private const val FAR_COMMONER = 165
         private const val FAR_MORE_USUAL = 40
+
+        // How much more usual a word a key beside must be than the one that only lacks its dots.
+        private const val FAR_LIKELIER = 60
+
+        // The most a word is apart from a noun typed small that is taken for its slip: the finger
+        // within 3 px of the edge to the other key. Simulated thumbs: up to USUAL_MOST a third more
+        // slips were put right, and nine times as many nouns typed right were changed. A right word
+        // made wrong costs more than a slip that is left.
+        private const val BESIDE_MOST = 0.32f
         private const val USUAL_MOST = 0.44f
 
         // How frequent the few hundred words are that make up half of all that is written.

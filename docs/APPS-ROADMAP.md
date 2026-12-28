@@ -3399,6 +3399,17 @@ among what replaces Samsung's apps; this builds it.
   Of the 30,000 most usual German words typed in the middle of their keys 593 come out as another where there were 591:
   "viersen" and "maassen", which the list lacks, had only been kept for reading as two words with "sen", and "vieleicht"
   is put right now. "Gender" and "gendern" are words of today in `EverydayWords` (`WordListTest`).
+- **A noun or a slip** (2026-12-27). A word the list knows was only asked whether it lacks a capital or its dots: "fass"
+  became "Fass", "gabe" became "gäbe", "warze" "Warze". Each is far more often a usual word with one key missed ("dass",
+  "habe", "warte"), and such nouns were a fifth of what simulated messages still got wrong. Where the finger landed within
+  3 logical pixels of the edge to the key that makes the more usual word, a space writes that one (`WordList.beside`); for
+  a noun that is usual itself only one of the commonest words ("mut" for "mit"), and never for a common one ("Ost",
+  "Licht"). In the middle of its keys, and where the place is not known, the noun stays. The same holds for a word that
+  is none and may lack its dots or have an s for its ß: "sas" at the edge to the d is "das", not "saß". Simulated
+  messages, thumbs that scatter 9 logical pixels: 101 of 5,064 German words wrong where there were 110, of English ones 59
+  of 2,202 for 62. Each of the 30,000 most usual German words typed ten times so: 35 typings with a slip come out right
+  that did not, and 3 typed right become another word ("gast", "sir", "abteil"). A wider edge (10 pixels) put right a
+  third more slips and changed nine times as many nouns typed right, and was dropped (`NounOrSlipTest`).
 
 ### W11 · Log viewer and database client
 
