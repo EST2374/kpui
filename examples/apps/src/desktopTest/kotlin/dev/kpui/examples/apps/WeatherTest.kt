@@ -968,4 +968,23 @@ class WeatherTest {
         assertNotNull(model.forecasts[vienna.id])
         assertFalse(window.shows("Try again"))
     }
+
+    @Test
+    fun theSkyReachesBehindTheStatusBarAndTheButtonsFloatOverIt() {
+        SystemAppearance.safeArea = Edges(24f, 0f, 48f, 0f)
+        try {
+            val (window, model) = open()
+            model.add(SampleWeather.PLACES[0])
+            window.advance(0)
+            window.renderFrame()
+            val now = window.boundsOf("now")!!
+            assertEquals(0f, now.y, "the scene starts at the window's top, under the status bar")
+            val refresh = window.boundsOf("refresh")!!
+            assertTrue(refresh.y >= 24f, "the buttons are below the status bar: ${refresh.y}")
+            val name = window.find { it.text == SampleWeather.PLACES[0].name }.first()
+            assertTrue(name.bounds.y >= refresh.y + refresh.height, "the place's name is below the buttons")
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+    }
 }
