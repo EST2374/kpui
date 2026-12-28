@@ -229,7 +229,7 @@ class VideoEditTest {
         window.click("edit-save")
         assertTrue(editor.saving)
         window.renderFrame()
-        assertTrue(window.shows("Saving the video  0 %"))
+        assertTrue(window.shows("Saving the video  0%"))
         assertTrue(window.shows("Keep the app open until it is done."))
         runBlocking { source.favorite(listOf(item), on = true) }
         window.settle()

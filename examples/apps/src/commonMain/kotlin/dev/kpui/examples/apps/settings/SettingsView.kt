@@ -360,7 +360,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 div {
                     row(); itemsCenter()
                     text(knob.title) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
-                    if (value != null) text("$value %") { size(13.px); color(palette.textMuted) }
+                    if (value != null) text("$value%") { size(13.px); color(palette.textMuted) }
                 }
                 slider((value ?: 0).toFloat(), 0f..100f, step = 1f, enabled = here, style = { id("slider-${knob.name}") }) {
                     model.change(knob, it.toInt())
@@ -1098,11 +1098,11 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             for (role in model.roles) roleRow(role)
             settingRow(PhoneSetting.DefaultApps)
         }
+        // The look is every app's, the switches are one app's each: a card of its own says so.
+        heading("Appearance")
+        card { lookRow() }
         heading("kpui apps")
-        card {
-            lookRow()
-            for (switch in model.switches) switchRow(switch)
-        }
+        card { for (switch in model.switches) switchRow(switch) }
         heading(SettingsGroup.Apps.title)
         card {
             for (setting in PhoneSetting.entries) {
@@ -1183,7 +1183,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun ParentElement.lookRow() = entry(
         key = "look",
         icon = SettingsIcons.Look,
-        tint = violet,
+        // The sign wears the colour it sets.
+        tint = theme.palette.accent,
         on = null,
         title = "Shape and colour",
         detail = lookSummary(),

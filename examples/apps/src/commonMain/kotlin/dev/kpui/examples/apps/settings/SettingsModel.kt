@@ -35,7 +35,7 @@ data class AppSwitch(
             AppSwitch("Camera", "camera", "sound", "Shutter sound", "unless the law wants it", true),
             AppSwitch("Camera", "camera", "scan", "Read QR codes", "in what it sees", true),
             AppSwitch("Files", "files", "hidden", "Show hidden files", "names that start with a dot", false),
-            AppSwitch("Notes", "notes", "reading", "Open notes to read", "formatted; the pencil edits", false),
+            AppSwitch("Notes", "notes", "reading", "Open notes to read", "formatted; Edit switches to writing", false),
         )
     }
 }
