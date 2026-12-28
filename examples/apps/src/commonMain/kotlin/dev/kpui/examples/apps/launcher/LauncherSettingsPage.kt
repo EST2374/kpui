@@ -215,7 +215,7 @@ internal class LauncherSettingsView(
     private fun ParentElement.appIcon(app: LauncherApp, side: Float) {
         val icon = app.icon
         if (icon != null) img(icon) { size(side.px); flexNone() }
-        else cover(app.label, app.hue, app.hue + 40f, side.px).rounded((side * 0.28f).px)
+        else cover(app.label, app.hue, app.hue + 40f, side.px, sign = app.sign).rounded((side * 0.28f).px)
     }
 
     /** One app's name and where its icon comes from. */
