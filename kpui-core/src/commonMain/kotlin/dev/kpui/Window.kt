@@ -2917,11 +2917,26 @@ class Window(private val host: WindowHost, private val root: View) {
             val entry = entries.next()
             val state = entry.value
             if (isInUse(state)) continue
-            if (statesHolders > 0 && heldInside(entry.key)) continue
+            if (statesHolders > 0 && heldInside(entry.key)) {
+                // Only the state waits there, not the view whose elements used it last: that
+                // one was dropped with all its elements, and a state that named it would keep
+                // them for as long as the hidden element lives (a launcher's closed drawer kept
+                // a copy of its pages for every return to the home screen).
+                val owner = state.owner as ViewCache?
+                if (owner != null && !owner.registered) state.owner = null
+                continue
+            }
             entries.remove()
             if (state.holdsInside) statesHolders--
             state.drop()
         }
+    }
+
+    /** How many element states still name a view the window dropped; none after a frame, for tests. */
+    internal fun statesOfDroppedViews(): Int {
+        var count = 0
+        for (state in states.values) if ((state.owner as ViewCache?)?.registered == false) count++
+        return count
     }
 
     private fun isInUse(state: ElementState): Boolean {
