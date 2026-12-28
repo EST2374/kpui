@@ -211,6 +211,7 @@ class WeatherView(
             // The page takes the colours of the place's sky, as Samsung's weather does: white
             // type, cards of frosted glass over the sky's deep tone.
             minute
+            val statusBar = SystemAppearance.safeArea.top
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
             // The sky is behind the phone's bars too: white signs, as the type on it.
@@ -219,6 +220,9 @@ class WeatherView(
             reportContentBehindBars(dark = true, color = sky.top.mix(Color.Black, 0.16f))
             themed(sceneTheme(sky)) {
                 col(); flex1(); minH(0.px); bg(sky.base); relative()
+                // Up behind the phone's status bar: the scene is the sky there too, and goes
+                // with the page, instead of a strip of one colour that ends in an edge.
+                mt((-statusBar).px)
                 div {
                     id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(page); pb(24.px)
                     now(place, forecast, at)
@@ -234,7 +238,7 @@ class WeatherView(
                 // The buttons float over the sky and the scene: a bar of its own colour cut the
                 // scene off under the phone's status bar and covered what was scrolled below it.
                 div {
-                    id("weather-bar"); absolute(); left(0.px); right(0.px); top(0.px)
+                    id("weather-bar"); absolute(); left(0.px); right(0.px); top(statusBar.px)
                     row(); itemsCenter(); h(BAR.px); px(8.px)
                     // A round ground of the sky's deep tone under each: what scrolls below
                     // them stays apart from the signs.
@@ -301,7 +305,7 @@ class WeatherView(
         // White type over a sky that can be bright: a soft dark shadow behind every line.
         val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
-            id("now"); col(); px(24.px); pt((BAR + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
+            id("now"); col(); px(24.px); pt((SystemAppearance.safeArea.top + BAR + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
             // idea, in the manner of Samsung's weather); it reaches down behind the hours.
             child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = (HOURS_AREA + CARD_GAP).toFloat()) }) { it.at = at }
