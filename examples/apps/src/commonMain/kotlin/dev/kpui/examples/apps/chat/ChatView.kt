@@ -82,10 +82,9 @@ class ChatView(
         compareDialog(model)
         proofDialog(model, password) { password = it }
         model.said?.let { said ->
+            // Above the tabs and the composer, which keep clear of what floats.
             snackbar(said, style = {
-                val bar = SystemAppearance.safeArea.bottom
-                bottom((bar + if (compact) 84f else 24f).px)
-                if (!compact) { left(24.px); right(24.px); mxAuto(); maxW(420.px) }
+                if (!compact) { left(24.px); right(24.px); bottom(24.px); mxAuto(); maxW(420.px) }
             })
         }
     }

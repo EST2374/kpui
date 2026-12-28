@@ -309,14 +309,14 @@ class IsleView(
         val notice = model.notice ?: return
         // Above what the page has at its foot.
         val above = when (model.page) { IslePage.Island -> 108f; IslePage.Apps -> 168f; IslePage.Sky, IslePage.Studio -> 14f }
-        div {
-            id("notice"); absolute(); left(16.px); right(16.px); bottom((BAR + SystemAppearance.safeArea.bottom + above).px); row(); justifyCenter()
-            animate(1f, 180, Easing.EaseOut, from = 0f) { t -> opacity(t); translate(0.px, (10f * (1f - t)).px) }
+        // Over the tabs, which keep clear of what floats; it comes and goes with the theme's motion.
+        floating {
+            id("notice"); left(16.px); right(16.px); bottom(above.px); row(); justifyCenter()
             snackbar(
                 notice.text, action = if (notice.undo != null) "Undo" else null, onAction = model::undoNotice, floating = false,
                 style = { id("notice-bar"); maxW(440.px); wFull() },
             )
-        }
+        }.motion(theme.motion.floating)
     }
 
     private fun Div.menus() {

@@ -172,7 +172,9 @@ class CalendarDragTest {
         window.mouse(Point(block.x + 20f, block.y + block.height - 3f), 0f, 56f)
         assertEquals(14 * 60 to 17 * 60, hours("Study group", today))
         assertTrue(window.shows("Ends at 17:00 now."))
-        // A finger has a wider strip to hold; the end never comes before the start.
+        // A finger has a wider strip to hold; the end never comes before the start. The message
+        // goes first: it floats above the tabs, over the evening's hours.
+        model.problem = null
         val now = window.block("Study group", today)
         window.carry(Point(now.x + 20f, now.y + now.height - 15f), 0f, -168f)
         assertEquals(14 * 60 to 14 * 60 + 15, hours("Study group", today))

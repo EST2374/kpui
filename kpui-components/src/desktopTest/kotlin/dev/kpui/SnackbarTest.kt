@@ -1,6 +1,7 @@
 package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,6 +77,25 @@ class SnackbarTest {
         assertEquals(800f - 320f - 16f, window.boundsOf("snackbar").let { it.y + it.height })
         window.clickText("Undo")
         assertEquals(1, model.undone)
+    }
+
+    @Test
+    fun picturesOnAPhoneWithItsBarsAndTheKeyboard() {
+        // For the eye: build/snackbar/, light and dark, over the tabs and over the keyboard.
+        val folder = File("build/snackbar").apply { mkdirs() }
+        for ((name, dark, keyboard) in listOf(Triple("tabs-light", false, false), Triple("tabs-dark", true, false), Triple("keyboard", false, true))) {
+            SystemAppearance.safeArea = Edges(36f, 0f, if (keyboard) 320f else 24f, 0f)
+            SystemAppearance.keyboardHeight = if (keyboard) 296f else 0f
+            ThemeManager.mode = if (dark) ThemeMode.Dark else ThemeMode.Light
+            val model = Model()
+            model.message = "Shopping list moved to trash"
+            val window = HeadlessWindow(390, 800, clock = VirtualClock()) { TabsScreen(model) }
+            host?.dispose()
+            host = window
+            window.settle()
+            window.screenshot(File(folder, "$name.png"))
+        }
+        ThemeManager.mode = ThemeMode.Light
     }
 
     @Test

@@ -3166,7 +3166,7 @@ class Window(private val host: WindowHost, private val root: View) {
     // Popovers that a press outside closed: focus stays where the press put it.
     private val closedByPress = HashSet<ElementId>()
 
-    /** Whether a popover is open in the frame painted last. */
+    /** Whether a popover is open in the frame painted last; what [floating] adds does not count. */
     val hasOpenPopover: Boolean get() = openPopovers.any { it.popover.placement != Placement.Floating }
 
     /** Called by a [Popover] while it is painted: it goes into the overlay pass of this frame. */

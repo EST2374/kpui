@@ -107,8 +107,11 @@ items marked "maybe" aside), new app features pause for a checkpoint:
   kpui-components, and the keyboard and the apps ask with it.
   First part of [#573](https://github.com/EST2374/kpui/issues/573) (2026-12-23): `onSizeChange`
   tells an element's size ([ARCHITECTURE.md](ARCHITECTURE.md), "An element's size"); the photo
-  editor's stage and Maps' directions card use it. Left there: the room that bars and the
-  keyboard leave for floating things, and the other apps that still take `windowSize()`.
+  editor's stage and Maps' directions card use it. Second part (2026-12-28, K20 in
+  [ROADMAP.md](ROADMAP.md)): `floating { }` and `keepClear()`, the room that bars and the
+  keyboard leave for floating things; the snackbar floats there, and the calendar, chat, files,
+  gallery, Isle and notes dropped their numbers for it. Left there: the other apps that still
+  take `windowSize()`.
 
 Until then, friction is still written into FEEDBACK.md as it comes up, but fixed in the
 framework only where an app cannot go on without it.
