@@ -32,6 +32,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   for an adapter that gives no device instead of throwing.
 - `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
   the window appears; the window is drawn with Skia and a line says why.
+- `kpui-core`: a hidden element no longer keeps the views that were inside it. A view in a `hidden()`
+  element that is built again under another `id` left its element state behind, and that state held
+  the view's old elements for as long as the hidden element lived. A launcher with a closed drawer
+  grew by a copy of the drawer's pages with every return to the home screen, until Android ended it
+  for lack of memory after two days.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On
