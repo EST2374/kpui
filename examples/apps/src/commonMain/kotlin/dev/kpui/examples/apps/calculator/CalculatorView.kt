@@ -537,7 +537,8 @@ class CalculatorView(
             KeyKind.Equals -> palette.onAccent
             KeyKind.Operator -> palette.accent
             KeyKind.Clear -> palette.danger
-            KeyKind.Function -> palette.textMuted
+            // Small signs such as the cube root: paler than the digits, yet read at a glance.
+            KeyKind.Function -> palette.textMuted.mix(palette.text, 0.4f)
             KeyKind.Digit -> palette.text
         }
         val size = when (key.kind) {
