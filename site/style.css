@@ -1,6 +1,10 @@
 /*
  * The look of the gallery: neutral greys, one blue accent, light and dark from the system. For
  * every page but the start page, which has a look of its own in landing.css.
+ *
+ * Quiet on purpose, as docs/LOOK.md asks of the apps: hairlines, no shadows, no frosted glass.
+ * The accent is a colour of words here (links, the line over a title), so it keeps 4.5 to 1
+ * against the page, a card, a code block and a note, in both themes; so do the colours of code.
  */
 :root {
   --bg: #f7f7f8;
@@ -9,20 +13,20 @@
   --line: #e2e3e7;
   --text: #1c1d21;
   --muted: #5d6170;
-  --accent: #2f6fe4;
+  --accent: #2456d8;
+  /* What is written on a filled accent. */
   --accent-text: #ffffff;
   --code-bg: #f1f2f5;
   --ok-bg: #e3f4ea;
   --ok-text: #17663a;
   --plan-bg: #e8effd;
   --plan-text: #2456b8;
-  --syn-k: #8a3ffc;
+  --syn-k: #7f35f2;
   --syn-t: #0a7a8a;
   --syn-f: #2456b8;
   --syn-s: #1f7a32;
   --syn-n: #b2540b;
-  --syn-c: #7a7f8e;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 32px -12px rgb(0 0 0 / 0.18);
+  --syn-c: #666b7a;
   color-scheme: light dark;
 }
 
@@ -34,7 +38,9 @@
     --line: #34363d;
     --text: #ececef;
     --muted: #a4a7b3;
-    --accent: #3b82f6;
+    --accent: #5b9bff;
+    /* Dark, as kpui's dark theme writes on its accent: white stays under 3 to 1 on it. */
+    --accent-text: #0f1218;
     --code-bg: #1d1e23;
     --ok-bg: #173323;
     --ok-text: #7fd8a1;
@@ -45,8 +51,7 @@
     --syn-f: #8fb6ff;
     --syn-s: #93d79b;
     --syn-n: #f2ae72;
-    --syn-c: #7d8191;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -16px rgb(0 0 0 / 0.6);
+    --syn-c: #8c90a1;
   }
 }
 
@@ -78,8 +83,7 @@ p { margin: 0 0 1em; }
 /* Header */
 .top {
   position: sticky; top: 0; z-index: 10;
-  background: color-mix(in srgb, var(--bg) 85%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .top-row { display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 16px; }

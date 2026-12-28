@@ -207,6 +207,16 @@ The four directions were drawn as phone screens first (design canvas, not in the
 Avoided on purpose in all of them: purple-blue gradients, frosted glass, soft drop shadows,
 rounded cards with a coloured left border, emoji as icons.
 
+### The site is two looks, on purpose
+
+The project's site keeps to that list everywhere but on its start page. The guides, the
+components' pages and the guide to the apps (`site/style.css`) are flat as the apps are:
+hairlines, no shadow, no blur behind the header, the accent only as a colour of words, and every
+colour of words at 4.5:1 or more against each ground it stands on. The start page
+(`site/landing.css`) is an advertisement, a night on Isle's island: its bar is frosted over the
+film and what can be pressed glows in the hour's colours. That is the web's way of lifting
+things and stays there; it is no model for an app's screen.
+
 ## Where it stands
 
 Every default app has the look. The shape is `Metrics.cornerStyle` in `kpui-components`, the
