@@ -550,6 +550,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var showsPopoverOnHover = false
     internal var excludesSystemGestures = false
     internal var keepsScreenOn = false
+    internal var keepsClear = false
 
     /** Set by `provide`: the values this element's subtree sees, linked to those around it. */
     internal var provided: InheritedValues? = null
@@ -678,6 +679,7 @@ open class Div : Element(), Styled, ParentElement {
         for ((name, handler) in handlers) if (handler != null) into.add(name)
         if (excludesSystemGestures) into.add("systemGestureExclusion")
         if (keepsScreenOn) into.add("keepScreenOn")
+        if (keepsClear) into.add("keepClear")
         if (isInputMethodArea) into.add("inputMethodArea")
     }
 
@@ -1173,6 +1175,24 @@ open class Div : Element(), Styled, ParentElement {
     fun keepScreenOn(): Div = apply { keepsScreenOn = true }
 
     /**
+     * Says that what floats ([floating], the components' snackbar) is to stay clear of this
+     * element: a bar along an edge of the window, such as a screen's bottom bar, its tab bar, a
+     * composer at the foot or a rail at a side. The window's room for floating things is what the
+     * system's bars, a camera cutout and the on-screen keyboard leave ([SystemAppearance.safeArea]),
+     * less every such element that lies along one of its edges, as Android's
+     * `View.setPreferKeepClear` keeps its own floating windows off a part of the screen.
+     *
+     * An element wider than tall counts for the top or the bottom edge, a taller one for the left
+     * or the right; it counts when it reaches that edge of the room, and elements that lie one on
+     * another count together, so a row of tabs under a top bar does too. One that lies elsewhere,
+     * in the middle of a screen, changes nothing. What counts is what the clips leave visible of
+     * it, as painted in this frame: a bar that is hidden, on a screen below the top of a
+     * `navHost` or scrolled away, keeps nothing clear. The components' `navigationBar` and
+     * `topBar` say it themselves.
+     */
+    fun keepClear(): Div = apply { keepsClear = true }
+
+    /**
      * Follows the system's back gesture while the user performs it (Android 14's predictive
      * back), so that the screen can move with the finger and show what is below before back
      * happens: [BackGesturePhase.Started], then [BackGesturePhase.Moved] as the finger goes,
@@ -1415,7 +1435,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
-            keepsScreenOn || revealsOnShow || isInert ||
+            keepsScreenOn || keepsClear || revealsOnShow || isInert ||
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
