@@ -461,6 +461,6 @@ private class HeroDemo : View() {
             button("−1") { onClick { count-- } }
             button("+1", ButtonVariant.Primary) { onClick { count++ } }
         }
-        caption("Drawn by kpui with WebGPU, in this canvas")
+        caption("Drawn by kpui, in this canvas")
     }
 }

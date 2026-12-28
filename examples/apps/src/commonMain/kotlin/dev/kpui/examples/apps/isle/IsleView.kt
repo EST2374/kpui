@@ -445,7 +445,7 @@ internal class IsleWorldView(
         val motion = SystemAppearance.motion
         val world = IsleWorld(
             page = model.page, front = model.front, apps = model.apps, pixels = model.pixels,
-            minute = model.minute, playing = model.playing, weather = model.weather, season = model.season,
+            minute = model.minute.toFloat(), playing = model.playing, weather = model.weather, season = model.season,
             wind = model.wind, haze = model.haze, shadow = model.shadow, softness = model.softness,
             lighthouse = model.lighthouse, campfire = model.campfire, ringTurns = model.ringTurns,
             moves = model.moves && motion == MotionPreference.Full, glides = motion == MotionPreference.Full,

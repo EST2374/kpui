@@ -227,13 +227,11 @@ def reader(who):
     face = Vector((0, math.cos(tilt), -math.sin(tilt)))     # out of the page, to her
     body = Body("Reader", BONES + [("Book", None, tuple(spine), tuple(spine + face * 0.1)), ("Page", None, tuple(spine - far * 0.1), tuple(spine + far * 0.1))])
     model = Model("ReaderBody")
-    jumper(model, who, body, cloth(*who.home), loose=0.012)
-    collar(model, who.home[0])
-    trousers(model, who, body, cloth(*who.home_legs), loose=0.01)
     for s, n in ((1, "L"), (-1, "R")):
         x = s * 0.085
         model.add(melt([ball((x, 0.066, 0.0), (0.045, 0.055, 0.055), 3), ball((x, 0.046, 0.085), (0.047, 0.036, 0.075), 3), ball((x, 0.045, 0.03), (0.042, 0.04, 0.09), 3), tube([(x, 0.07, -0.005), (x, 0.16, -0.004)], 0.046, 10)],
                        0.012, 170, smooth=2), lambda p, n: rgb(0xF2B84B) if p[2] > 0.11 or p[1] > 0.135 else rgb(0xFFF3DD), weights=only("Foot." + n), cuts=(("z", 0.11), ("y", 0.135)))
+    dressed(model, who, body, cloth(*who.home), cloth(*who.home_legs), who.home[0], loose=0.012, wide=0.01)
     hands(model, who)
     head(model, who)
     if who.style == "long":
@@ -286,7 +284,7 @@ def reader(who):
         breath = math.sin(2 * math.pi * t * 2)
         turning = ease((seconds - 6.3) / 1.0)
         reaching = ease((seconds - 5.6) / 0.6) * (1 - ease((seconds - 7.35) / 0.6))
-        body.move("Hips", 0, -0.35, -0.08)
+        body.move("Hips", 0, -0.338, -0.08)
         body.turn("Hips", ("x", 17))
         body.turn("Spine", ("x", 3 + 0.6 * breath))
         body.turn("Chest", ("x", -9 + 1.2 * breath))

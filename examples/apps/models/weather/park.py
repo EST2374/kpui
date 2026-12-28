@@ -216,12 +216,16 @@ def bench(name):
         model.add(box((0, y, z), (1.42, 0.04, 0.098), 0.014, 2, Matrix.Rotation(math.radians(tilt), 4, "X")), plank)
     for y, z, tilt in ((0.6, -0.125, 14), (0.725, -0.16, 17), (0.85, -0.205, 22)):
         model.add(box((0, y, z), (1.42, 0.098, 0.035), 0.013, 2, Matrix.Rotation(math.radians(tilt), 4, "X")), plank)
+    # The iron keeps a finger's width from the wood all along: behind the back's slats, under the
+    # seat's, and the armrest comes down before the seat and not through it.
     for x in (-0.56, 0.56):
-        model.add(tube([(x, 0, 0.27), (x, 0.03, 0.235), (x, 0.24, 0.2), (x, 0.4, 0.21), (x, 0.415, 0.08), (x, 0.4, -0.06), (x, 0.55, -0.14), (x, 0.92, -0.25)],
+        model.add(tube([(x, 0, 0.27), (x, 0.03, 0.235), (x, 0.24, 0.2), (x, 0.38, 0.21), (x, 0.395, 0.08), (x, 0.38, -0.085), (x, 0.55, -0.165),
+                        # In short pieces behind the slats: a long triangle there is sorted before them by its middle.
+                        (x, 0.64, -0.192), (x, 0.73, -0.219), (x, 0.82, -0.245), (x, 0.92, -0.275)],
                        0.02, segments=6), IRON)
-        model.add(tube([(x, 0, -0.28), (x, 0.2, -0.2), (x, 0.42, -0.08)], 0.02, segments=6), IRON)
-        # The armrest, rolled up at its end.
-        model.add(tube([(x, 0.62, -0.15), (x, 0.66, 0.02), (x, 0.65, 0.17), (x, 0.6, 0.235), (x, 0.55, 0.21), (x, 0.42, 0.2)], 0.018, segments=6), IRON)
+        model.add(tube([(x, 0, -0.28), (x, 0.2, -0.2), (x, 0.385, -0.09)], 0.02, segments=6), IRON)
+        # The armrest, rolled up at its end; it begins before the back's lowest slat.
+        model.add(tube([(x, 0.635, -0.095), (x, 0.66, 0.02), (x, 0.65, 0.2), (x, 0.6, 0.285), (x, 0.54, 0.285), (x, 0.4, 0.275), (x, 0.375, 0.22)], 0.018, segments=6), IRON)
     return model.shade(strength=0.65, reach=0.3)
 
 
@@ -250,12 +254,17 @@ def path(name):
     model = Model(name)
     bend = lambda x: 0.9 + 0.12 * math.sin(x * 0.5)
     rows = [[(x * 0.5, 0.012, bend(x * 0.5) + z) for x in range(-32, 33)] for z in (0.42, -0.42)]
-    model.add(sheet(rows), lambda p, n: mix(rgb(0xE6D3B8), rgb(0xD5BFA6), 0.5 + 0.5 * noise.noise(Vector(p) * 1.7)))
+    # Sand between grey stone: lighter, the evening sun makes one white band of way and kerb.
+    model.add(sheet(rows), lambda p, n: mix(rgb(0xDCC8A8), rgb(0xCFBA98), 0.5 + 0.5 * noise.noise(Vector(p) * 1.7)))
     for side in (-0.45, 0.45):
         for k in range(-40, 41):
             x = k * 0.4
-            tone = mix(rgb(0xEFE8DD), rgb(0xCFC8C4), pick.random())
-            model.add(seen(box((x, 0.02, bend(x) + side), (0.375, 0.05, 0.08))), tone, smooth=False)
+            tone = mix(rgb(0xD6D2CC), rgb(0xC8C4BE), pick.random())
+            stone = box((x, 0.02, side), (0.375, 0.05, 0.08))
+            for v in stone.verts:
+                # Each stone turns with the way, so the row is one line and not a stair.
+                v.co.y -= bend(v.co.x)
+            model.add(seen(stone), tone, smooth=False)
     return model
 
 
@@ -274,10 +283,6 @@ def runner(who):
     ] if swings else []))
     model = Model("RunnerBody")
     shirt, plain = cloth(*who.run), cloth(*who.run_legs)
-    jumper(model, who, body, shirt, hem=0.955)
-    collar(model, STRIPE)
-    # A stripe down the side of each leg, from the hip to the ankle.
-    trousers(model, who, body, lambda p, n: STRIPE if abs(p[0]) > 0.085 and abs(p[2]) < 0.016 and p[1] < 0.9 else plain(p, n), cuts=(("z", -0.016, lambda p: abs(p[0]) > 0.07), ("z", 0.016, lambda p: abs(p[0]) > 0.07)))
     for s, n in ((1, "L"), (-1, "R")):
         x = s * 0.085
         foot = only("Foot." + n)
@@ -285,20 +290,20 @@ def runner(who):
                        0.011, 120, smooth=2), lambda p, n: mix(rgb(0xF9F7F2), who.accent, 0.8 * math.exp(-((p[2] - 0.035) / 0.022) ** 2)), weights=foot)
         model.add(melt([ball((x, 0.02, -0.018), (0.045, 0.021, 0.05), 3), ball((x, 0.02, 0.09), (0.05, 0.02, 0.083), 3), box((x, 0.02, 0.03), (0.08, 0.036, 0.12), 0.012)],
                        0.011, 90, smooth=1), who.accent, weights=foot)
-    hands(model, who)
-    head(model, who)
+    # A stripe down the side of each leg, from the hip to the ankle.
+    dressed(model, who, body, shirt, lambda p, n: STRIPE if abs(p[0]) > 0.085 and abs(p[2]) < 0.016 and p[1] < 0.9 else plain(p, n), STRIPE, hem=0.955,
+            leg_cuts=(("z", -0.016, lambda p: abs(p[0]) > 0.07), ("z", 0.016, lambda p: abs(p[0]) > 0.07)))
+    hands(model, who, curl=0.85)
+    head(model, who, band=None if who.style == "ring" else who.accent)
     if who.glasses == "always":
         glasses(model, who)
-    if who.style != "ring":
-        # A band, further out over curls than over hair that lies close.
-        wide, low = {"long": (0.14, 0.0), "short": (0.13, 0.0), "curls": (0.163, 0.022)}[who.style]
-        model.add(tube([(math.cos(a) * wide, 1.665 + low + 0.03 * math.sin(a), -0.002 + math.sin(a) * wide) for a in (k * 2 * math.pi / 16 for k in range(17))], 0.0125, 5, capped=False),
-                  who.accent, weights=only("Head"))
     if swings:
-        # And the tail that swings.
-        model.add(ball((0, 1.7, -0.14), (0.026, 0.026, 0.024), 1), who.accent, weights=only("Head"))
-        model.add(tube([(0, 1.7, -0.13), (0, 1.7, -0.2), (0, 1.64, -0.28), (0, 1.55, -0.345), (0, 1.46, -0.39), (0, 1.41, -0.4)], [0.02, 0.045, 0.056, 0.05, 0.033, 0.006], 8),
-                  strands(who), weights=body.near(["Tail", "Tail2"], 0.1))
+        # And the tail that swings, with a band where it leaves the head.
+        def band(surface):
+            ring = [surface((math.cos(a) * 0.031, 1.7 + math.sin(a) * 0.031, -1), (0, 0, 1)) for a in (2 * math.pi * k / 10 for k in range(10))]
+            return tube([(x, y, z - 0.004) for x, y, z in ring], 0.01, 5, closed=True)
+        tied(model, tube([(0, 1.7, -0.1), (0, 1.7, -0.2), (0, 1.64, -0.28), (0, 1.55, -0.345), (0, 1.46, -0.39), (0, 1.41, -0.4)], [0.02, 0.045, 0.056, 0.05, 0.033, 0.006], 8),
+             band, who.accent, strands(who), only("Head"), body.near(["Tail", "Tail2"], 0.1))
     model.shade(strength=0.6, reach=0.16, ground=False)
     body.wear(model)
 

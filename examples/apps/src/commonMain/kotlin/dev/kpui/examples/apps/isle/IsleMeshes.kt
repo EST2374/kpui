@@ -31,8 +31,8 @@ private fun model(text: () -> Array<String>): Lazy<Model3D> = lazy { Model3D.glt
 /**
  * The models of the island, each made once. One unit is about a storey. The buildings, what
  * lies about, what grows, the boat and the clouds are modelled in Blender
- * (`examples/apps/models/isle`); what changes from frame to frame, the land, the sea, the gulls,
- * the flame and the apps, is built here. A shape "Shadow" is the outline of a model: a shadow
+ * (`examples/apps/models/isle`), the gulls too, in pieces that are turned here; what changes from
+ * frame to frame, the land, the sea, the flame and the apps, is built here. A shape "Shadow" is the outline of a model: a shadow
  * needs no more, and costs as much as its mesh.
  */
 internal object IsleMeshes {
@@ -47,9 +47,18 @@ internal object IsleMeshes {
 
     /** How far before the mill's middle its sails turn. */
     const val SAILS = 0.47f
-    val Chimney = Point3D(0.28f, 1.22f, -0.12f)
+    val Chimney = Point3D(0.306f, 1.22f, -0.185f)
 
     private val Stone = rgb(0x8B8F98)
+    private val Snow = rgb(0xF4F8FC)
+
+    /**
+     * [model] in winter: snow on what of it looks up, where [lies] holds for the place. The
+     * same triangles in other colours, so nothing has to be modelled twice for it.
+     */
+    private fun snowy(model: Model3D, lies: (Point3D) -> Boolean = { true }): Model3D = model.recolored { place, normal, color ->
+        if (lies(place)) color.mix(Snow, 0.94f * ((normal.y - 0.4f) / 0.3f).coerceIn(0f, 1f)) else color
+    }
     private val Bark = rgb(0x7A5438)
     private val Plank = rgb(0x9C7148)
 
@@ -69,8 +78,9 @@ internal object IsleMeshes {
     )
 
     /**
-     * Builds the land into [mesh]: grass that lies flat, so that shadows fall on it, a beach that
-     * slopes into the water, its colours [t] of the way from season [from] to [to].
+     * Builds the land into [mesh]: a meadow that lies flat, so that shadows fall on it, in soft
+     * patches of two greens, and a beach that curves down into the water, darker where it is
+     * wet. Its colours are [t] of the way from season [from] to [to].
      */
     fun land(mesh: Mesh, from: IsleSeason, to: IsleSeason, t: Float) {
         val a = grounds.getValue(from)
@@ -79,30 +89,90 @@ internal object IsleMeshes {
         val grassToo = a.grassToo.mix(b.grassToo, t)
         val sand = a.sand.mix(b.sand, t)
         mesh.clear()
-        fun point(ring: Int, step: Int): Point3D {
-            val angle = 2f * PI.toFloat() * (step % STEPS) / STEPS
-            // The rings of the grass zigzag a little, so that its triangles are not a dartboard's.
-            val r = shore(angle) * RINGS[ring] * (if (ring in 1..3) 1f + 0.07f * (scatter(ring * 97 + step % STEPS) - 0.5f) else 1f)
-            return Point3D(r * sin(angle), LEVELS[ring], r * cos(angle))
+        // Corners share their colour with the triangles about them, so a patch has no edges: the
+        // meadow in a colour for each triangle was a dartboard of facets.
+        val light = grass.lighten(0.05f)
+        val dark = grassToo.darken(0.07f)
+        fun patch(x: Float, z: Float) =
+            light.mix(dark, 0.5f + 0.27f * sin(1.3f * x + 0.8f * z + 0.6f) + 0.23f * sin(1.9f * z - 1.1f * x + 2.1f))
+        mesh.vertex(0f, 0f, 0f, 0f, 1f, 0f, patch(0f, 0f))
+        var before = 0
+        for (ring in 1 until MEADOW.size) {
+            val row = mesh.vertexCount
+            val stride = STEPS / MEADOW_STEPS[ring]
+            for (step in 0 until STEPS step stride) {
+                val r = meadowEnds[step] * MEADOW[ring]
+                val x = r * sines[step]
+                val z = r * cosines[step]
+                mesh.vertex(x, 0f, z, 0f, 1f, 0f, patch(x, z))
+            }
+            if (ring == 1) for (step in 0 until MEADOW_STEPS[1]) mesh.triangle(0, row + step, row + (step + 1) % MEADOW_STEPS[1])
+            else band(mesh, before, MEADOW_STEPS[ring - 1], row, MEADOW_STEPS[ring])
+            before = row
         }
-        for (ring in 0 until RINGS.size - 1) {
+        // The beach begins where the meadow ends, in corners of its own: the line between them.
+        for (ring in BEACH.indices) {
+            val row = mesh.vertexCount
+            val color = sand.darken(BEACH_WET[ring])
+            val slope = BEACH_SLOPES[ring]
             for (step in 0 until STEPS) {
-                val p = point(ring, step)
-                val q = point(ring, step + 1)
-                val r = point(ring + 1, step + 1)
-                val s = point(ring + 1, step)
-                val shade = scatter(ring * 131 + step)
-                val color = if (ring < 4) grass.mix(grassToo, shade) else sand.darken(0.05f * shade)
-                if (ring > 0) mesh.face(p, r, q, color)
-                // The innermost triangles all meet in the middle: in two colours they would be a star.
-                mesh.face(p, s, r, if (ring == 0) grass.mix(grassToo, 0.5f) else if (ring < 4) grass.mix(grassToo, 1f - shade) else color)
+                val r = meadowEnds[step] + (shores[step] - meadowEnds[step]) * BEACH[ring]
+                mesh.vertex(r * sines[step], BEACH_LEVELS[ring], r * cosines[step], slope * sines[step], 1f, slope * cosines[step], color)
+            }
+            if (ring > 0) band(mesh, before, STEPS, row, STEPS)
+            before = row
+        }
+    }
+
+    /**
+     * Triangles between two rows of corners that go round the middle, [inner] the first of the
+     * [innerSteps] of the row further in, [outer] of the [outerSteps] of the row further out.
+     * One row has as many corners as the other, or a whole number of times as many: where little
+     * changes a row needs fewer.
+     */
+    private fun band(mesh: Mesh, inner: Int, innerSteps: Int, outer: Int, outerSteps: Int) {
+        if (outerSteps >= innerSteps) {
+            val k = outerSteps / innerSteps
+            val half = (k + 1) / 2
+            for (i in 0 until innerSteps) {
+                val p = inner + i
+                val q = inner + (i + 1) % innerSteps
+                for (j in 0 until k) {
+                    mesh.triangle(if (j < half) p else q, outer + i * k + j, outer + (i * k + j + 1) % outerSteps)
+                }
+                mesh.triangle(p, outer + (i * k + half) % outerSteps, q)
+            }
+        } else {
+            val k = innerSteps / outerSteps
+            val half = (k + 1) / 2
+            for (i in 0 until outerSteps) {
+                val p = outer + i
+                val q = outer + (i + 1) % outerSteps
+                for (j in 0 until k) {
+                    mesh.triangle(inner + i * k + j, if (j < half) p else q, inner + (i * k + j + 1) % innerSteps)
+                }
+                mesh.triangle(inner + (i * k + half) % innerSteps, p, q)
             }
         }
     }
 
-    private const val STEPS = 26
-    private val RINGS = floatArrayOf(0f, 0.28f, 0.52f, 0.72f, 0.84f, 0.92f, 1f)
-    private val LEVELS = floatArrayOf(0f, 0f, 0f, 0f, 0f, -0.05f, SEA)
+    /** In how many steps the shore goes round: enough that it is a curve from as near as one gets. */
+    private const val STEPS = 96
+    private val sines = FloatArray(STEPS) { sin(2f * PI.toFloat() * it / STEPS) }
+    private val cosines = FloatArray(STEPS) { cos(2f * PI.toFloat() * it / STEPS) }
+    private val shores = FloatArray(STEPS) { shore(2f * PI.toFloat() * it / STEPS) }
+
+    // Where the meadow ends: the beach is wider in some places than in others.
+    private val meadowEnds = FloatArray(STEPS) { shores[it] * (0.85f + 0.018f * sin(2f * PI.toFloat() * it / STEPS * 5f + 1f)) }
+
+    // The meadow's rows, as parts of the way to its end, and in how many steps each goes round;
+    // the beach's rows, as parts of the way from there to the shore.
+    private val MEADOW = floatArrayOf(0f, 0.3f, 0.56f, 0.8f, 1f)
+    private val MEADOW_STEPS = intArrayOf(1, 16, 32, 32, STEPS)
+    private val BEACH = floatArrayOf(0f, 0.5f, 1f)
+    private val BEACH_LEVELS = floatArrayOf(0f, -0.055f, SEA)
+    private val BEACH_SLOPES = floatArrayOf(0f, 0.45f, 0.62f)
+    private val BEACH_WET = floatArrayOf(0f, 0.02f, 0.13f)
 
     /** How high the sea stands: the grass is at 0. */
     const val SEA = -0.2f
@@ -112,6 +182,9 @@ internal object IsleMeshes {
     val lighthouse by model { IsleModels.lighthouse }
 
     /** The lamp's glass, lit: a hair outside the dark glass of [lighthouse]. */
+    /** In winter: snow on its rock, its gallery and its roof. */
+    val lighthouseSnowy by lazy { snowy(lighthouse) { it.y < 0.55f || it.y > 2.3f } }
+
     val lampLit by model { IsleModels.lampLit }
 
     val lighthouseShadow = Mesh().apply {
@@ -158,6 +231,9 @@ internal object IsleMeshes {
 
     val windmill by model { IsleModels.windmill }
 
+    /** In winter: snow on its cap. */
+    val windmillSnowy by lazy { snowy(windmill) { it.y > 1.44f } }
+
     /** Four sails about the z axis. */
     val blades by model { IsleModels.blades }
 
@@ -177,6 +253,9 @@ internal object IsleMeshes {
 
     val house by model { IsleModels.house }
 
+    /** The house in winter: snow on its roof and on the chimney's rim. */
+    val houseSnowy by model { IsleModels.houseSnowy }
+
     /** The house's windows alone, lit: a hair before the dark ones of [house]. */
     val houseLights by model { IsleModels.houseLights }
 
@@ -184,11 +263,16 @@ internal object IsleMeshes {
         add(Mesh.box(0.98f, 0.56f, 0.74f, rgb(0xF3E7D3)))
         val gable = Path().moveTo(-0.6f, 0f).lineTo(0.6f, 0f).lineTo(0f, -0.5f).close()
         add(Mesh.extrude(gable, 0.9f, rgb(0xC2603F)), Transform3D().translate(0f, 0.56f, 0f))
-        add(Mesh.box(0.14f, 0.48f, 0.14f, rgb(0x9B5A44)), Transform3D().translate(Chimney.x, 0.72f, Chimney.z))
+        add(Mesh.box(0.12f, 0.48f, 0.12f, rgb(0x9B5A44)), Transform3D().translate(Chimney.x, 0.72f, Chimney.z))
     }
 
     /** What always lies about: rocks, the logs of the fire with stones round them, a bench. */
     val things by model { IsleModels.things }
+
+    /** In winter: snow on the rocks and the bench, none on the fire's logs and the stones round it. */
+    val thingsSnowy by lazy {
+        snowy(things) { it.y > 0.15f || (it.x - FireAt.x) * (it.x - FireAt.x) + (it.z - FireAt.z) * (it.z - FireAt.z) > 0.33f * 0.33f }
+    }
 
     val thingsShadow = Mesh().apply {
         fun rock(x: Float, z: Float, r: Float, seed: Int) = add(
@@ -424,68 +508,103 @@ internal object IsleMeshes {
 
     // --- What is built again in every frame ---------------------------------------------------
 
-    private val seaRadii = floatArrayOf(2.3f, 3f, 3.7f, 4.5f, 5.5f, 6.8f, 8.5f, 11f, 15f, 21f, 30f, 46f, 80f)
-    private const val SEA_STEPS = 40
-    private val seaSines = FloatArray(SEA_STEPS + 1) { sin(2f * PI.toFloat() * it / SEA_STEPS) }
-    private val seaCosines = FloatArray(SEA_STEPS + 1) { cos(2f * PI.toFloat() * it / SEA_STEPS) }
+    // How far out from the shore the rings of the sea that moves are, and of the sea beyond it,
+    // with the steps in which each of those goes round: few where nothing is seen but the haze.
+    private val SEA_OUT = floatArrayOf(0f, 0.14f, 0.5f, 1f, 1.65f, 2.45f, 3.5f, 5f, STILL)
+    private val FAR_OUT = floatArrayOf(STILL - 0.3f, 12f, 18f, 27f, 43f, 77f)
+    private val FAR_STEPS = intArrayOf(48, 48, 24, 24, 24, 24)
+    private const val SEA_STEPS = 48
+
+    /** From how far out the sea lies still: waves the long triangles there cannot show came out as blotches. */
+    private const val STILL = 7.5f
+
+    /** The shore's distance from the middle, were the island round. */
+    private const val SHORE = 3.05f
+
+    // Near the island the sea's rings have the shore's shape, so that the bright water lies about
+    // the beach evenly; far out they are circles.
+    private fun seaRadius(out: Float, step: Int) = SHORE + out + (shores[step] - SHORE) * (1f - out / 6f).coerceIn(0f, 1f)
+
+    private fun seaColor(out: Float, cold: Float): Color {
+        val shallow = rgb(0x62D0C8).mix(rgb(0xB7DDE6), cold)
+        // A line of foam where the water meets the sand.
+        return if (out <= 0.03f) shallow.mix(Color.White, 0.8f) else shallow.mix(rgb(0x1F6FA8).mix(rgb(0x3F7393), cold), min(1f, out / 3.3f))
+    }
 
     /**
      * The sea about the island, its waves where they are [phase] seconds in, [height] high:
-     * bright over the sand and deep further out, icy the more [cold] it is.
+     * foam at the shore, bright over the sand and deep further out, icy the more [cold] it is.
+     * It is built for every frame, so it is no more than what moves: [farSea] is the rest. After [round]
+     * seconds, if that is not 0, the waves are where they were.
      */
-    fun sea(mesh: Mesh, phase: Float, height: Float, cold: Float) {
+    fun sea(mesh: Mesh, phase: Float, round: Float, height: Float, cold: Float) {
         mesh.clear()
-        val shallow = rgb(0x62D0C8).mix(rgb(0xB7DDE6), cold)
-        val deep = rgb(0x1F6FA8).mix(rgb(0x3F7393), cold)
-        for (ring in seaRadii.indices) {
-            val r = seaRadii[ring]
-            // Waves the far, long triangles could not show would only flicker there.
-            val h = height * min(1f, 14f / r)
-            val color = shallow.mix(deep, min(1f, (r - 2.9f) / 3.4f))
-            for (step in 0..SEA_STEPS) {
-                val x = r * seaSines[step]
-                val z = r * seaCosines[step]
-                val a = x * 1.3f + phase * 1.1f
-                val b = z * 1.7f - phase * 0.9f + x * 0.6f
-                val y = SEA + h * (sin(a) + sin(b)) * 0.5f
+        val east = phase * inRounds(1.1f, round)
+        val south = phase * inRounds(0.9f, round)
+        val stride = STEPS / SEA_STEPS
+        for (ring in SEA_OUT.indices) {
+            val out = SEA_OUT[ring]
+            // The water is calm at the beach, and where the still sea begins.
+            val h = height * min(min(1f, out), ((STILL - out) / 5f).coerceIn(0f, 1f))
+            val color = seaColor(out, cold)
+            for (step in 0 until STEPS step stride) {
+                // The foam's edge goes in and out along the shore.
+                val wash = if (ring == 1) 0.05f * sin(south + step * (2f * PI.toFloat() * 5f / STEPS)) else 0f
+                val r = seaRadius(out + wash, step)
+                val x = r * sines[step]
+                val z = r * cosines[step]
+                val a = x * 1.3f + east
+                val b = z * 1.7f - south + x * 0.6f
                 // The slope of the waves, drawn steeper than it is: it is what catches the light.
                 val sx = h * 4f * (1.3f * cos(a) + 0.6f * cos(b))
                 val sz = h * 4f * 1.7f * cos(b)
-                mesh.vertex(x, y, z, -sx, 1f, -sz, color)
+                mesh.vertex(x, SEA + h * (sin(a) + sin(b)) * 0.5f, z, -sx, 1f, -sz, color)
             }
-        }
-        val across = SEA_STEPS + 1
-        for (ring in 0 until seaRadii.size - 1) {
-            for (step in 0 until SEA_STEPS) {
-                val a = ring * across + step
-                val b = a + across
-                mesh.triangle(a, b, b + 1).triangle(a, b + 1, a + 1)
-            }
+            if (ring > 0) band(mesh, (ring - 1) * SEA_STEPS, SEA_STEPS, ring * SEA_STEPS, SEA_STEPS)
         }
     }
 
-    /** Gulls: two wings each, that beat; both sides of a wing are drawn. */
-    fun gulls(mesh: Mesh, phase: Float) {
+    /**
+     * The sea that lies still, which is built once: far out, to where the haze hides it, and
+     * under the land's edge, so that nothing shows between the beach and the water. It reaches
+     * a little under the sea that moves, and is drawn before it.
+     */
+    fun farSea(mesh: Mesh, cold: Float) {
         mesh.clear()
-        val color = rgb(0xF7F8FA)
-        for (k in 0 until 4) {
-            val turn = phase * (0.16f + 0.03f * k) + k * 1.7f
-            val r = 2.6f + 0.55f * k
-            val x = r * sin(turn)
-            val z = r * cos(turn)
-            val y = 2.5f + 0.35f * k + 0.2f * sin(phase * 0.7f + k)
-            // They fly along the circle and glide between a few beats.
-            val fx = cos(turn); val fz = -sin(turn)
-            val beat = sin(phase * 7f + k * 2f) * (0.5f + 0.5f * sin(phase * 0.6f + k))
-            val nose = Point3D(x + fx * 0.09f, y, z + fz * 0.09f)
-            val tail = Point3D(x - fx * 0.09f, y, z - fz * 0.09f)
-            for (side in intArrayOf(1, -1)) {
-                val tip = Point3D(x + fz * side * 0.3f - fx * 0.07f, y + 0.04f + 0.13f * beat, z - fx * side * 0.3f - fz * 0.07f)
-                mesh.face(nose, tail, tip, color)
-                mesh.face(tail, nose, tip, color)
+        val foam = seaColor(0f, cold)
+        mesh.vertex(0f, SEA, 0f, 0f, 1f, 0f, foam)
+        for (step in 0 until STEPS) {
+            val r = seaRadius(0.03f, step)
+            mesh.vertex(r * sines[step], SEA, r * cosines[step], 0f, 1f, 0f, foam)
+        }
+        for (step in 0 until STEPS) mesh.triangle(0, 1 + step, 1 + (step + 1) % STEPS)
+        var before = 0
+        for (ring in FAR_OUT.indices) {
+            val row = mesh.vertexCount
+            val color = seaColor(FAR_OUT[ring], cold)
+            for (step in 0 until STEPS step STEPS / FAR_STEPS[ring]) {
+                val r = seaRadius(FAR_OUT[ring], step)
+                mesh.vertex(r * sines[step], SEA, r * cosines[step], 0f, 1f, 0f, color)
             }
+            if (ring > 0) band(mesh, before, FAR_STEPS[ring - 1], row, FAR_STEPS[ring])
+            before = row
         }
     }
+
+    // --- The gulls --------------------------------------------------------------------------
+
+    const val GULLS = 4
+
+    /** A gull's body, looking along x, and where its wings begin: the right one at +z, the left one at -z. */
+    val gullBody by model { IsleModels.gullBody }
+    val GullShoulder = Point3D(0f, 0.012f, 0.027f)
+
+    /** How far it is from a shoulder to the wrist, where a wing bends. */
+    const val GULL_ARM = 0.14f
+
+    /** A wing from the shoulder to the wrist, and from the wrist to the tip: the right ones, then the left ones. */
+    val gullArms: List<Model3D> by lazy { listOf(model { IsleModels.gullArmRight }.value, model { IsleModels.gullArmLeft }.value) }
+    val gullHands: List<Model3D> by lazy { listOf(model { IsleModels.gullHandRight }.value, model { IsleModels.gullHandLeft }.value) }
 
     /**
      * Rain or snow about the island: [count] drops, or flakes with [snow], [fallen] metres into

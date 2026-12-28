@@ -3062,8 +3062,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     list where they come first, and Tab visits their stops: `prop`, `propg`, `ctor`, `efctor`,
     `class`, `record`, `fact`, `throws`, `foreach`, `try` and the like, and EF Core's `unique`,
     `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
-    Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
-    with warnings as errors and its grading tests pass. Picture `ide-generate`.
+    Checked on an EF Core exercise with grading tests: the generated code compiles
+    with warnings as errors and the tests pass. Picture `ide-generate`.
   - [x] The right mouse button in the code opens a menu, as in IntelliJ: context actions, cut,
     copy, paste, declaration, usages, rename, Generate, reformat, comment and run. What
     Generate makes is now asked in a dialog that ticks the members and shows the code they
