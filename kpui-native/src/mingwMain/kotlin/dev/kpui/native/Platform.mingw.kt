@@ -24,6 +24,8 @@ internal actual fun sessionLockState(): LockState = LockState.None
 internal actual fun sessionLockSurface(window: CPointer<cnames.structs.SDL_Window>, screen: String): LayerSurface? = null
 internal actual fun endSessionLock() {}
 
+internal actual fun windowDisplay(window: CPointer<cnames.structs.SDL_Window>): WindowDisplay? = null
+
 internal actual fun hasSurfaceSource(): Boolean =SDL_GetCurrentVideoDriver()?.toKString() == "windows"
 
 internal actual fun MemScope.chainSurfaceSource(

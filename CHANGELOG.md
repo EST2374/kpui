@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: a window under Wayland or X11 on a machine without Vulkan no longer ends the
+  program. wgpu found an OpenGL adapter there that could not draw into the window, and setting up
+  the surface aborted. The first window now opens the device for its own display and with its
+  surface, so such a machine draws with OpenGL. Where no adapter can show anything in the window,
+  or its driver has no storage buffers for vertex shaders (OpenGL ES before 3.1, Arm's driver for
+  Mali), the window is drawn on the CPU and a line says why. `WgpuContext.open()` returns `null`
+  for an adapter that gives no device instead of throwing.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
+  the window appears; the window is drawn with Skia and a line says why.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On
