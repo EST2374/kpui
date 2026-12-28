@@ -210,8 +210,13 @@ interface ShellSystem {
     fun setNightLight(on: Boolean, kelvin: Int) {}
     /** Locks, and switches the screens off, after so many minutes without a key or the pointer; 0 is never. */
     fun setIdle(lock: Int, off: Int) {}
-    /** Says in [ShellModel.away] whether somebody is there, or stops looking. */
+    /** Says in [ShellModel.away] and [ShellModel.gone] whether somebody is there, or stops looking. */
     fun watchAway(on: Boolean) {}
+    /**
+     * Listens to what the speakers play and gives it to [ShellModel.hear] as the heights of
+     * [Spectrum.BARS] bars, some thirty times a second while there is something to hear; or stops that.
+     */
+    fun listen(on: Boolean) {}
     /** Tells the applications too whether the desktop is dark; null leaves that as it is. */
     fun setDark(dark: Boolean?) {}
     fun nextLayout() {}

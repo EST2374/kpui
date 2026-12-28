@@ -43,7 +43,7 @@ class ToolboxView(
             }
             searchField(
                 model.query, placeholder = "Search apps", onSubmit = { model.openFirst() },
-                field = { id("search"); autoFocus() }, style = { if (narrow) wFull() else w(260.px).flexNone() },
+                field = { id("search"); includeComposition(); autoFocus() }, style = { if (narrow) wFull() else w(260.px).flexNone() },
             ) { model.query = it }
         }
         div {

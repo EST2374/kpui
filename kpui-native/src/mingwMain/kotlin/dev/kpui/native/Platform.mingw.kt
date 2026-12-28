@@ -24,6 +24,8 @@ internal actual fun sessionLockState(): LockState = LockState.None
 internal actual fun sessionLockSurface(window: CPointer<cnames.structs.SDL_Window>, screen: String): LayerSurface? = null
 internal actual fun endSessionLock() {}
 
+internal actual fun windowDisplay(window: CPointer<cnames.structs.SDL_Window>): WindowDisplay? = null
+
 internal actual fun hasSurfaceSource(): Boolean =SDL_GetCurrentVideoDriver()?.toKString() == "windows"
 
 internal actual fun MemScope.chainSurfaceSource(
@@ -39,3 +41,16 @@ internal actual fun MemScope.chainSurfaceSource(
     descriptor.nextInChain = source.chain.ptr
     return true
 }
+
+// As the JVM's DesktopStorage.configFolder has it on Windows.
+internal actual fun configHome(): String =
+    platform.posix.getenv("APPDATA")?.toKString()?.takeIf { it.isNotEmpty() }
+        ?: "${platform.posix.getenv("USERPROFILE")?.toKString().orEmpty()}/AppData/Roaming"
+
+internal actual fun makeFolder(path: String) {
+    platform.posix.mkdir(path)
+}
+
+// The Credential Manager is not bound yet: a program on Windows has no place for secrets.
+@dev.kpui.ExperimentalKpuiApi
+internal actual fun keyringSecrets(app: String): dev.kpui.SecretsHost? = null

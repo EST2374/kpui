@@ -274,7 +274,9 @@ class OwnSlipsTest {
         // 6 px to the right and 8 low, on keys 35 px wide.
         val before = after(0, 6f, 8f)
         val learned = after(50, 6f, 8f)
-        assertTrue(learned < before * 0.65f, "wrong words of 2000: $before, and $learned once the thumb is known")
+        // 32 and 21. They were 66 and 34 before long words with several slips were put right, which
+        // such a thumb makes most of ([WordList.slipped]): less is left for knowing it.
+        assertTrue(learned < before * 0.75f, "wrong words of 2000: $before, and $learned once the thumb is known")
         val straight = after(0, 0f, 0f)
         val known = after(200, 0f, 0f)
         assertTrue(known <= straight + 3, "a thumb that hits the middle loses nothing: $straight, $known")

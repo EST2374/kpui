@@ -8,10 +8,13 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
 import android.telecom.InCallService
 import android.telecom.PhoneAccountHandle
 import android.telecom.VideoProfile
@@ -25,8 +28,10 @@ import dev.kpui.NotificationResponse
 import dev.kpui.NotificationStyle
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.examples.android.shared.R
+import dev.kpui.examples.apps.phone.AudioRoute
 import dev.kpui.examples.apps.phone.CallControl
 import dev.kpui.examples.apps.phone.CallModel
+import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 import java.util.Locale
@@ -47,14 +52,30 @@ object PhoneCalls {
     internal val calls = ArrayList<Call>()
     private val names = HashMap<String, String?>()
 
-    /** The call the screen shows: one that rings first, then the one that talks, then any. */
-    val shown: Call?
-        get() = calls.firstOrNull { it.state == Call.STATE_RINGING }
-            ?: calls.firstOrNull { it.state == Call.STATE_ACTIVE }
-            ?: calls.firstOrNull { it.state != Call.STATE_DISCONNECTED }
-            ?: calls.firstOrNull()
+    /** The calls that stand for themselves: a conference stands for the calls joined into it. */
+    private val whole: List<Call> get() = calls.filter { it.parent == null }
 
-    /** Writes the shown call into [model] and the notification. */
+    /**
+     * The call the screen shows: one that rings first, then the one that talks, then one being
+     * placed (the call before it waits on hold by then), then one on hold, then any.
+     */
+    val shown: Call?
+        get() {
+            val whole = whole
+            return whole.firstOrNull { it.state == Call.STATE_RINGING }
+                ?: whole.firstOrNull { it.state == Call.STATE_ACTIVE }
+                ?: whole.firstOrNull { it.state != Call.STATE_HOLDING && !isOver(it) }
+                ?: whole.firstOrNull { !isOver(it) }
+                ?: whole.firstOrNull()
+                ?: calls.firstOrNull()
+        }
+
+    private fun isOver(call: Call): Boolean = call.state == Call.STATE_DISCONNECTED || call.state == Call.STATE_DISCONNECTING
+
+    private fun isConference(call: Call): Boolean =
+        call.details.hasProperty(Call.Details.PROPERTY_CONFERENCE) || call.children.isNotEmpty()
+
+    /** Writes the shown call, the other ones and where they are heard into [model] and the notification. */
     internal fun refresh() {
         val call = shown
         if (call == null) {
@@ -62,19 +83,45 @@ object PhoneCalls {
             CallNotifier.stop(appContext)
             return
         }
-        val number = numberOf(call)
-        val audio = service?.callAudioState
+        val conference = isConference(call)
+        val number = if (conference) "" else numberOf(call)
+        val phase = phaseOf(call)
         model.show(
             control = Control(call),
             number = format(number),
             name = nameOf(number),
-            phase = phaseOf(call),
+            phase = phase,
             connectedAt = call.details.connectTimeMillis,
-            muted = audio?.isMuted ?: model.muted,
-            speaker = audio?.route == CallAudioState.ROUTE_SPEAKER,
-            others = calls.count { it !== call && it.state != Call.STATE_DISCONNECTED },
+            muted = service?.callAudioState?.isMuted ?: model.muted,
+            others = whole.filter { it !== call && !isOver(it) }.map { partyOf(it) },
+            people = if (conference) call.children.map { personOf(it) } else emptyList(),
+            conference = conference,
+            canMerge = phase == CallPhase.Active &&
+                (call.conferenceableCalls.isNotEmpty() || call.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)),
+            canAdd = service?.canAddCall() == true,
         )
+        CallAudio.report(service, model)
         CallNotifier.update(appContext)
+    }
+
+    /** The phone's other call beside the one shown. */
+    private fun partyOf(call: Call): CallParty {
+        val number = if (isConference(call)) "" else numberOf(call)
+        return CallParty(
+            control = Control(call),
+            number = format(number),
+            name = if (isConference(call)) "Conference call" else nameOf(number),
+            phase = phaseOf(call),
+            // While another call rings, a call only says that it can be held at all; answering holds it.
+            holds = call.details.can(Call.Details.CAPABILITY_HOLD) || call.details.can(Call.Details.CAPABILITY_SUPPORT_HOLD),
+        )
+    }
+
+    /** One of a conference's people; the network says whether their call can be ended alone. */
+    private fun personOf(call: Call): CallParty {
+        val number = numberOf(call)
+        val alone = call.details.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE)
+        return CallParty(if (alone) Control(call) else null, format(number), nameOf(number))
     }
 
     internal fun phaseOf(call: Call): CallPhase = when (call.state) {
@@ -117,20 +164,61 @@ object PhoneCalls {
         override fun hangUp() = call.disconnect()
         override fun mute(on: Boolean) { service?.setMuted(on) }
 
-        @Suppress("DEPRECATION") // setAudioRoute works on every version; endpoints are T5.
-        override fun speaker(on: Boolean) {
-            service?.setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
-        }
+        // What the phone refuses is put right on the screen by the report that follows.
+        override fun route(route: AudioRoute) = CallAudio.choose(service, route) { refresh() }
 
+        // Taking up a call on hold, Telecom holds the one that went on by itself.
         override fun hold(on: Boolean) = if (on) call.hold() else call.unhold()
 
-        override fun tone(key: Char) {
-            call.playDtmfTone(key)
-            call.stopDtmfTone()
+        override fun tone(key: Char) = Tones.play(call, key)
+
+        override fun merge() {
+            // Two calls of a GSM line are joined with each other; a line that joins them itself
+            // (CDMA's kind) says so with the capability.
+            val other = call.conferenceableCalls.firstOrNull()
+            if (other != null) {
+                call.conference(other)
+            } else if (call.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)) {
+                call.mergeConference()
+            }
+        }
+
+        // The phone app with its keypad and contacts; a call placed there holds this one, and
+        // the app's "Back to the call" leads here again.
+        override fun addCall() {
+            try {
+                appContext.startActivity(Intent(appContext, PhoneActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: RuntimeException) {
+                // Refused from the background: the call screen stays.
+            }
         }
 
         override fun equals(other: Any?): Boolean = other is Control && other.call === call
         override fun hashCode(): Int = System.identityHashCode(call)
+    }
+
+    /**
+     * The tones of the call screen's keys. A tone that stops in the moment it starts is too
+     * short for many a hotline's menu to hear, so each lasts a moment, or until the next key.
+     */
+    private object Tones {
+        private const val MILLIS = 180L
+        private val main = Handler(Looper.getMainLooper())
+        private var sounding: Call? = null
+        private val stop = Runnable { end() }
+
+        fun play(call: Call, key: Char) {
+            end()
+            call.playDtmfTone(key)
+            sounding = call
+            main.postDelayed(stop, MILLIS)
+        }
+
+        private fun end() {
+            main.removeCallbacks(stop)
+            sounding?.stopDtmfTone()
+            sounding = null
+        }
     }
 }
 
@@ -149,6 +237,13 @@ class KpuiInCallService : InCallService() {
         }
 
         override fun onDetailsChanged(call: Call, details: Call.Details) = PhoneCalls.refresh()
+
+        // Two calls joined, one of them gone again, or what can be joined now.
+        override fun onChildrenChanged(call: Call, children: List<Call>) = PhoneCalls.refresh()
+
+        override fun onParentChanged(call: Call, parent: Call?) = PhoneCalls.refresh()
+
+        override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = PhoneCalls.refresh()
     }
 
     override fun onCreate() {
@@ -177,8 +272,26 @@ class KpuiInCallService : InCallService() {
 
     override fun onCallAudioStateChanged(audioState: CallAudioState) = PhoneCalls.refresh()
 
+    // Android 14 and later tell where calls can be heard by name, each Bluetooth device its own.
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
+        CallAudio.available(availableEndpoints)
+        PhoneCalls.refresh()
+    }
+
+    override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
+        CallAudio.current(callEndpoint)
+        PhoneCalls.refresh()
+    }
+
+    override fun onMuteStateChanged(isMuted: Boolean) = PhoneCalls.refresh()
+
+    override fun onCanAddCallChanged(canAddCall: Boolean) = PhoneCalls.refresh()
+
     override fun onDestroy() {
-        if (PhoneCalls.service === this) PhoneCalls.service = null
+        if (PhoneCalls.service === this) {
+            PhoneCalls.service = null
+            CallAudio.forget()
+        }
         PhoneCalls.calls.clear()
         PhoneCalls.refresh()
         super.onDestroy()
@@ -229,6 +342,20 @@ object CallNotifier {
     /** Set by [CallKeeper] once it runs in the foreground: only then may a CallStyle be posted. */
     internal var foreground = false
 
+    /**
+     * Whether the call screen is in front. A call that rings then, the second one during a
+     * call, is on that screen with its own answer and decline: a banner over it would only
+     * cover the name and say the same twice.
+     */
+    private var screenInFront = false
+
+    /** [CallActivity] says when it comes to the front and when it leaves. */
+    fun screenInFront(context: Context, inFront: Boolean) {
+        if (screenInFront == inFront) return
+        screenInFront = inFront
+        if (keeping) update(context)
+    }
+
     /** Hands the notification's buttons to the call; [KpuiInCallService] calls it when it starts. */
     fun listen(context: Context) {
         val app = context.applicationContext
@@ -267,22 +394,25 @@ object CallNotifier {
         // is answered, was lost and the banner kept offering answer and decline. So only a
         // change of what the notification shows posts it, a short moment after the burst.
         val model = PhoneCalls.model
-        val shows = "${model.phase}|${model.name}|${model.number}|${model.phase == CallPhase.Active}"
-        if (shows == posted) return
+        if (shows(model) == posted) return
         main.removeCallbacks(post)
         main.postDelayed(post, SETTLE_MILLIS)
     }
 
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val main = Handler(Looper.getMainLooper())
     private var posted: String? = null
     private const val SETTLE_MILLIS = 150L
     private val post = Runnable {
         if (!keeping || !foreground) return@Runnable
         val model = PhoneCalls.model
-        posted = "${model.phase}|${model.name}|${model.number}|${model.phase == CallPhase.Active}"
+        posted = shows(model)
         // The host catches what Android refuses; the call screen still controls the call.
         hostFor(PhoneCalls.appContext).post(notification())
     }
+
+    /** What the notification depends on; it is posted again only when this changes. */
+    private fun shows(model: CallModel): String =
+        "${model.phase}|${model.who}|${model.phase == CallPhase.Active}|$screenInFront"
 
     fun stop(context: Context) {
         if (!keeping) return
@@ -305,11 +435,13 @@ object CallNotifier {
     private fun notification(): KpuiNotification {
         val model = PhoneCalls.model
         val isRinging = model.phase == CallPhase.Ringing
-        val who = model.name ?: model.number.ifEmpty { "Unknown number" }
+        // The quiet channel while the call screen shows the ringing call itself.
+        val banner = isRinging && !screenInFront
+        val who = model.who
         val connected = if (model.phase == CallPhase.Active && model.seconds >= 0) System.currentTimeMillis() - model.seconds * 1000L else null
         return KpuiNotification(
             id = KEY,
-            channel = if (isRinging) ringing else ongoing,
+            channel = if (banner) ringing else ongoing,
             title = who,
             text = model.status,
             actions = if (isRinging) {
@@ -323,7 +455,7 @@ object CallNotifier {
                 NotificationStyle.Call(who, hangUp = HANG_UP, since = connected)
             },
             ongoing = true,
-            fullScreen = isRinging,
+            fullScreen = banner,
         )
     }
 }

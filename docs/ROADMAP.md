@@ -2044,7 +2044,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
-- [x] K7 Secrets and a key-value store for settings (the native desktop open, and the keyrings of Windows and macOS) ([#225](https://github.com/EST2374/kpui/issues/225))
+- [x] K7 Secrets and a key-value store for settings (the keyrings of Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
@@ -2052,6 +2052,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
 - [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+- [x] K19 A sheet that stays open over what it lies on
 
 **K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
 27 and 56 to 58).
@@ -2080,6 +2081,35 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
   editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
   of a field, which a view's `onMouseDown` still replaces.
+
+**K19 · A sheet that stays open over what it lies on** (for the maps; `examples/apps/FEEDBACK.md` 196).
+- A popover's `sheet` is a dialog: a scrim, the focus inside, closed by a tap beside it. The
+  maps' sheets are not. The list of routes and the card of a place lie over the map and leave
+  it usable, rest at more than one height, and are thrown down or kept. The maps followed the
+  finger by hand for each of them (`SheetDrag`), four times.
+- **Done** (2026-12-27). `standingSheet(stops, stop, onStopChange) { … }` in `kpui-core`, beside
+  the pager, whose way of painting its content elsewhere it shares (`pushChildTransform`): a
+  drag costs no layout. It lies along the foot of the `relative()` box it is in, as tall as
+  what it holds unless it is given a height.
+- A stop is how much of the sheet shows where it rests: pixels (a header's height) or a part
+  of its own height. The stop is controlled state, as a pager's page is: a release reports the
+  one it decided on, the nearest, or after a flick the next one that way, and a caller that
+  refuses sees the sheet go back. A stop set from outside takes it there on a `Spring`.
+- Past its last stop it gives 20 px at the most. With `onDismiss` it goes on down instead and
+  asks to be closed; `open = false` lets it leave below the edge, where nothing of it is
+  painted and what it holds keeps its state, and `true` brings it up. It comes up that way
+  when it first shows, unless the system asks for less motion.
+- A list in it scrolls, but a finger moving up raises the sheet first while it can rise, and
+  one moving down lowers it once the list is at its top, as the sheets of map apps do. This
+  is the one place where an element around a list comes before it; without it a list in a
+  sheet at half its height took every finger (`Window.canScroll`).
+- The maps' four sheets are built on it and `SheetDrag` is gone. `StandingSheetTest` has 22
+  cases: the stops, coming up, the drag without a jump, the nearest stop and the flick, a
+  refused report, the ends that give, the throw and its refusal, closing from outside, a
+  button that is not pressed, the list and the sheet taking turns, and the mouse.
+- Not done: the keyboard (its caller gives the header an `onClick`), a wheel over the header,
+  and a stop named after the header's own height, which the maps do not need since they
+  know theirs.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from
@@ -2344,7 +2374,15 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   `Kpui.secrets`, again after a force-stop.
 - The browser followed: `BrowserStorage.install(app)` keeps the settings in the page's
   `localStorage` (`LocalStorageSettingsHost`); it has no place for secrets.
-- Not done: the native desktop (files, and libsecret through cinterop), the Keychain and the Credential Manager with
+- The native desktop followed (2026-12-27): `NativeStorage.install(app)` in kpui-native keeps the
+  settings in the JVM's files (`FileSettingsHost`; the properties format in common code,
+  `PropertiesText`, held against Java's own class with 300 made-up files in each direction) and the
+  secrets in the JVM's keyring entries (`SecretServiceSecrets`). It starts `secret-tool` as the JVM
+  does instead of linking libsecret, which this item first named: a program then starts where
+  the library is missing, and the ARM64 sysroot needs no further packages. Six cases in
+  `NativeStorageTest`, four in `SecretServiceSecretsTest`, one of them against a GNOME Keyring on
+  a D-Bus of the test's own. Windows gets the files (`%APPDATA%`), compiled there only.
+- Not done: the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
   over SSH too, where no keyring is unlocked.
 
@@ -3649,8 +3687,30 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`DescribedTokenizer`) and one outline (`DescribedOutline`) read; PHP in its pages, Makefiles, patches and LaTeX have
     a tokenizer each. They are coloured between a Markdown text's fences too, where Rust and Go were left out before, and a
     script without an ending is known by its first line (`#!/usr/bin/env ruby`). Ruby, PHP and Perl were compared with
-    their own parsers. Not done: their language servers by themselves (`--lsp=` takes one), running their files, descriptions
-    in files of the user's. Pictures `language-*`.
+    their own parsers. Not done: their language servers by themselves (`--lsp=` takes one), running their files. Pictures
+    `language-*`.
+  - [x] Languages of the user's own, described in files (what Zed needs an extension for): a JSON file with the keys of a
+    `LanguageDescription` gives a language its colours, comments, folding, indentation, outline and Go to Symbol
+    (`LanguageFile`, `OwnLanguages`). One file per language in the project's `.kpui-editor/languages`, which goes along with
+    the project to every platform, and `~/.config/kpui-editor/languages.json` for every project on the desktop. They come
+    before the editor's own, so that one of those can be described anew; `"like": "Lua"` starts from one. "Describe a
+    language…" in the File menu asks for the files' ending and opens the description, made from an example or from what the
+    editor knows of that language. Saving it colours the open files at once, also between a Markdown text's fences, and the
+    status bar says what is wrong in a file, whose other keys still count. Sixty thousand descriptions thrown together at
+    random were read without a failure; they found that a Ruby `%` quote with a sign beyond ASCII left a state too large
+    for a text's fences. The keys are explained in `examples/editor/LANGUAGES.md`, whose examples a test reads. Not done:
+    marking what is wrong in the file itself, completion of the keys, tokenizers of the user's own (a description cannot
+    say what a word means from where it stands). Pictures `own-language-*`.
+  - [x] CSV and TSV files as tables: beside the text, as the page of a Markdown file is, with the same three buttons
+    (Text, Both, Table). `TableText` finds what parts the values (comma,
+    semicolon, tab or bar, from the first rows), reads values in quotes with line breaks in them, and keeps only where
+    each value is in the text, so that half a million rows cost two numbers a value. The row that names the columns
+    stays at the top; a click on a name sorts by it, numbers as numbers (also `1.234,5` and `1,5` where semicolons
+    part the values), a second one the other way round, a third one puts the rows back. A value that is clicked or
+    gone to with the arrow keys is selected in the text, Ctrl+C copies it, Enter goes to it in the text, and the table
+    follows the text while it is scrolled or typed in. In the text each column has a colour of its own
+    (`ValuesTokenizer`). Not done: changing a value in the table itself, a filter, hiding columns, more than 60
+    columns (the rest are counted), a header that the file does not have is not asked for. Pictures `table-*`.
   - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
     folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
     one that starts there. Deleting such a folder asks first where something in it is in no commit.

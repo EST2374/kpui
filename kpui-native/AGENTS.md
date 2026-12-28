@@ -28,7 +28,15 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   JPEG and WebP in common code (`Jpeg.kt`, `Webp.kt`) and everything else through `NativeImageDecoder`, which
   `kpui-native` fills (PNG only so far).
 - Native windows draw with WebGPU (wgpu-native through cinterop, `wgpu.def`); `KPUI_RENDERER=cpu`
-  forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
+  forces the slow CPU reference. The first window opens the shared device (`WgpuContext.shared`):
+  the instance gets the window's display and the adapter is asked for with its surface, since
+  without Vulkan wgpu draws with OpenGL, which shows something only in windows of the display its
+  instance was opened for. A surface that lists no format must not be configured (wgpu aborts);
+  such a window and one without a fitting adapter are drawn on the CPU. CI has no Wayland, so try
+  this by hand: the gallery in a headless sway (`WLR_BACKENDS=headless WLR_RENDERER=pixman`, an SDL
+  built with Wayland), once as it is, once with `VK_DRIVER_FILES=/nonexistent` (OpenGL) and once
+  more with `MESA_GL_VERSION_OVERRIDE=3.3 MESA_EXTENSION_OVERRIDE=-GL_ARB_shader_storage_buffer_object`
+  added (CPU); `grim` takes the pictures. wgpu's callbacks pass structs by value, which Kotlin/Native
   callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
 - A picture that stands still although it should move: start the program with
@@ -63,6 +71,13 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   due. Do not move waiting to `Dispatchers.Default` or `IO` in a program that should rest:
   on Kotlin/Native each of their threads wakes ten times a second once it exists, and a
   pending `delay` there as often.
+- `NativeStorage.install(app)` keeps `Kpui.settings` and `Kpui.secrets` where the JVM's
+  `DesktopStorage` keeps them, so both builds of a program share them: the file format is
+  kpui-core's `PropertiesText` (held against Java's `Properties` in `DesktopStorageTest`), the
+  keyring is reached by starting `secret-tool`, not by linking libsecret. Keep it so: a library
+  linked here must exist on every machine the program starts on and in the ARM64 sysroot.
+  `SecretServiceSecretsTest` starts a GNOME Keyring on a D-Bus of its own where
+  `gnome-keyring-daemon`, `dbus-daemon` and `secret-tool` are installed, and is skipped elsewhere.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
   and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without

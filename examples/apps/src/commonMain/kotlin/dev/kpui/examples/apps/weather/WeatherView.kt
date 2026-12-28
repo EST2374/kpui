@@ -38,11 +38,17 @@ private const val HOURS_AREA = 180
 // From the card of the hours to the card under it, as between the cards further down.
 private const val CARD_GAP = 12
 
+// How high the row of buttons is that floats over the top of the page.
+private const val BAR = 56
+
 // One hour's column on the card.
 /** How high the bar of the heaviest rain is. */
 private const val RAIN_BAR = 44
 
 private const val HOUR_W = 60
+
+// How far the deeper air behind the type over the sky reaches past it, and over how much it thins out.
+private const val TYPE_SHADE = 56f
 
 /**
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
@@ -56,7 +62,8 @@ internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(Kp
             surfaceHover = Color.White.withAlpha(0.14f),
             surfacePressed = Color.White.withAlpha(0.18f),
             text = Color.White,
-            textMuted = Color.White.withAlpha(0.72f),
+            // Strong enough for 13 px on a card of glass (4.5:1, [glass]).
+            textMuted = Color.White.withAlpha(GLASS_MUTED),
             border = Color.White.withAlpha(0.14f),
             borderStrong = Color.White.withAlpha(0.3f),
             track = Color.White.withAlpha(0.18f),
@@ -64,14 +71,22 @@ internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(Kp
     )
 }, Follows.ShapeAndColour)
 
+/** How strong the quieter white type is on a card of glass and on the page: its titles, the hours, the chance of rain. */
+internal const val GLASS_MUTED = 0.86f
+
 /**
- * A card of the page over the sky: the apps' drop shape as a pane of glass. kpui has no backdrop
- * blur (FEEDBACK.md), so a faint white that is a little brighter at the top, and a fine bright
- * edge. Every card of the page is one, over the scene and under it, so that they read as a set.
+ * A card of the page over the sky: the apps' drop shape as a pane of smoked glass. kpui has no
+ * backdrop blur (FEEDBACK.md), so the pane is tinted with the sky's own deep tone, a little
+ * brighter at the top, with a fine bright edge. What is behind it still shows through, and the
+ * white type on it keeps 4.5:1 even where the pane lies on the scene's light meadow: a faint
+ * white alone left the labels there at 1.5:1 to 3:1. Every card of the page is one, over the
+ * scene and under it, so that they read as a set.
  */
 internal fun Div.glass(radius: Float = 20f) {
     drop(radius)
-    bg(linearGradient(90f, Color.White.withAlpha(0.2f), Color.White.withAlpha(0.08f)))
+    // The page's own colour is the sky's deep tone ([sceneTheme]).
+    val tint = theme.palette.window.mix(Deep, 0.4f)
+    bg(linearGradient(90f, tint.mix(Color.White, 0.08f).withAlpha(0.82f), tint.mix(Color.White, 0.03f).withAlpha(0.72f)))
     border(1.px, Color.White.withAlpha(0.22f))
 }
 
@@ -95,7 +110,8 @@ object WeatherIcons {
     const val Drizzle = "M9 17.5v1.5M13 17.5v1.5M17 17.5v1.5M11 21v.8M15 21v.8"
     const val Snow = "M8.5 16.5v3M7 18h3M15.5 16.5v3M14 18h3M12 19.5v3M10.5 21h3"
     const val Bolt = "M13 15l-2.5 3.5h3.5L11.5 22"
-    const val Fog = "M4 8.5h16M6 12.5h12M4 16.5h16"
+    /** Lines of mist under a [HighCloud]: fog. Three bare lines alone read as a menu. */
+    const val Mist = "M5 17.5h14M8 20.5h8"
     const val Pin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 7.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
     const val List = "M4 6.5h16M4 12h16M4 17.5h16"
     const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
@@ -116,7 +132,10 @@ fun ParentElement.weatherIcon(kind: WeatherKind, day: Boolean, side: Px, cloud: 
             part(WeatherIcons.Cloud, cloud)
         }
         WeatherKind.Overcast -> part(WeatherIcons.Cloud, cloud)
-        WeatherKind.Fog -> part(WeatherIcons.Fog, cloud)
+        WeatherKind.Fog -> {
+            part(WeatherIcons.HighCloud, cloud)
+            part(WeatherIcons.Mist, cloud)
+        }
         WeatherKind.Drizzle -> {
             part(WeatherIcons.HighCloud, cloud)
             part(WeatherIcons.Drizzle, rainColor)
@@ -168,6 +187,10 @@ class WeatherView(
     // The minute the day's scene shows, moved on by a ticker while the view is shown.
     private var minute by state(0L)
 
+    // How high the hours' card came out: the scene keeps its ground above it, however much a
+    // long title or larger text adds to the card.
+    private var hoursHeight by state(HOURS_AREA.toFloat())
+
     init {
         if (animate) {
             launch {
@@ -208,19 +231,18 @@ class WeatherView(
             // The page takes the colours of the place's sky, as Samsung's weather does: white
             // type, cards of frosted glass over the sky's deep tone.
             minute
+            val statusBar = SystemAppearance.safeArea.top
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
             // The sky is behind the phone's bars too: white signs, as the type on it.
-            reportContentBehindBars(dark = true, color = sky.base)
+            // The colour the scene has at its top edge (DayScene shades the sky's top by 0.16),
+            // so that the status bar's strip and the sky below it are one.
+            reportContentBehindBars(dark = true, color = sky.top.mix(Color.Black, 0.16f))
             themed(sceneTheme(sky)) {
-                col(); flex1(); minH(0.px); bg(sky.base)
-                div {
-                    row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
-                    button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
-                    div { flex1() }
-                    child(feedback)
-                    button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
-                }
+                col(); flex1(); minH(0.px); bg(sky.base); relative()
+                // Up behind the phone's status bar: the scene is the sky there too, and goes
+                // with the page, instead of a strip of one colour that ends in an edge.
+                mt((-statusBar).px)
                 div {
                     id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(page); pb(24.px)
                     now(place, forecast, at)
@@ -232,6 +254,33 @@ class WeatherView(
                     days(forecast)
                     details(forecast)
                     text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
+                }
+                // Behind the status bar the sky's own top colour, fading out below it: at the
+                // page's top it is the sky that is there anyway, and what is scrolled up under
+                // the clock and the signs does not run through them.
+                if (statusBar > 0f) {
+                    val shade = sky.top.mix(Color.Black, 0.16f)
+                    div {
+                        id("weather-status-shade"); absolute(); left(0.px); right(0.px); top(0.px)
+                        h((statusBar + 20f).px)
+                        bg(linearGradient(90f, 0f to shade, statusBar / (statusBar + 20f) to shade.withAlpha(0.9f), 1f to shade.withAlpha(0f)))
+                    }
+                }
+                // The buttons float over the sky and the scene: a bar of its own colour cut the
+                // scene off under the phone's status bar and covered what was scrolled below it.
+                div {
+                    id("weather-bar"); absolute(); left(0.px); right(0.px); top(statusBar.px)
+                    row(); itemsCenter(); h(BAR.px); px(8.px)
+                    // A round ground of the sky's deep tone under each: what scrolls below
+                    // them stays apart from the signs.
+                    val ground = sky.base.withAlpha(0.6f)
+                    div { rounded(24.px); bg(ground); button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() } }
+                    div { flex1() }
+                    div {
+                        row(); rounded(24.px); bg(ground)
+                        child(feedback)
+                        button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
+                    }
                 }
             }
             return
@@ -283,14 +332,17 @@ class WeatherView(
     private fun Div.now(place: Place, forecast: Forecast, at: Long) {
         val today = forecast.today
         val shown = model.shown
-        val soft = Color.White.withAlpha(0.86f)
+        val soft = Color.White.withAlpha(GLASS_MUTED)
         // White type over a sky that can be bright: a soft dark shadow behind every line.
         val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
-            id("now"); col(); px(24.px); pt(4.px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
+            id("now"); col(); px(24.px); pt((SystemAppearance.safeArea.top + BAR + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
             // idea, in the manner of Samsung's weather); it reaches down behind the hours.
-            child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = (HOURS_AREA + CARD_GAP).toFloat()) }) { it.at = at }
+            child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = hoursHeight + CARD_GAP) }) {
+                it.at = at
+                it.under = hoursHeight + CARD_GAP
+            }
             textColor(Color.White)
             onMouseDown {
                 downX = it.position.x
@@ -304,25 +356,35 @@ class WeatherView(
                 it.propagate()
             }
             div {
-                row(); itemsCenter(); gap(6.px)
-                if (place.here) icon(WeatherIcons.Pin) { size(20.px); stroke(2f); color(Color.White) }
-                text(place.name) { size(24.px); weight(FontWeight.Normal); textShadow(shade) }
+                id("now-type"); col(); selfStart(); relative()
+                // The sky by day is too light for white type: small type on it stays near 3:1
+                // whatever its white. So the air behind the type is a little deeper, most
+                // behind the small lines at its foot, and thins out to all sides; the sky is still seen through it.
+                canvas({ absolute(); inset(0.px) }) {
+                    soft(Rect(-TYPE_SHADE, height - 150f, width + 2f * TYPE_SHADE, 210f), Deep.withAlpha(0.42f), TYPE_SHADE)
+                    soft(Rect(-TYPE_SHADE, -40f, width + 1.5f * TYPE_SHADE, height), Deep.withAlpha(0.14f), TYPE_SHADE)
+                }
+                div {
+                    row(); itemsCenter(); gap(6.px)
+                    if (place.here) icon(WeatherIcons.Pin) { size(20.px); stroke(2f); color(Color.White) }
+                    text(place.name) { size(24.px); weight(FontWeight.Normal); textShadow(shade) }
+                }
+                text(units.degrees(forecast.now.temperature)) { size(112.px); weight(FontWeight.Thin); mt(-4.px); textShadow(shade) }
+                text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Light); mt(-6.px); textShadow(shade) }
+                if (today != null) {
+                    text("↑ ${units.degrees(today.high)} / ↓ ${units.degrees(today.low)}") { size(16.px); color(soft); mt(12.px); textShadow(shade) }
+                }
+                text("Feels like ${units.degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px); textShadow(shade) }
+                val day = today?.let { forecast.weekday(it) }
+                text(listOfNotNull(day, forecast.clock(at)).joinToString(", ")) { size(16.px); color(soft); mt(2.px); textShadow(shade) }
+                val age = model.age(forecast)
+                val status = when {
+                    place.id in model.loading -> "Updating…"
+                    model.offline -> "Offline · $age".replace("Updated ", "updated ")
+                    else -> age
+                }
+                text(status) { size(12.px); color(soft); mt(6.px); textShadow(shade) }
             }
-            text(units.degrees(forecast.now.temperature)) { size(112.px); weight(FontWeight.Thin); mt(-4.px); textShadow(shade) }
-            text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Light); mt(-6.px); textShadow(shade) }
-            if (today != null) {
-                text("↑ ${units.degrees(today.high)} / ↓ ${units.degrees(today.low)}") { size(16.px); color(soft); mt(12.px); textShadow(shade) }
-            }
-            text("Feels like ${units.degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px); textShadow(shade) }
-            val day = today?.let { forecast.weekday(it) }
-            text(listOfNotNull(day, forecast.clock(at)).joinToString(", ")) { size(16.px); color(soft); mt(2.px); textShadow(shade) }
-            val age = model.age(forecast)
-            val status = when {
-                place.id in model.loading -> "Updating…"
-                model.offline -> "Offline · $age".replace("Updated ", "updated ")
-                else -> age
-            }
-            text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px); textShadow(shade) }
             // The most severe warning up here, where it is seen; the card below has them all.
             warningLine(model.warningsFor(place)) {
                 openWarnings = openWarnings + warningKey(it)
@@ -342,7 +404,9 @@ class WeatherView(
             // The stage of the scene, then the hours over its lower part.
             div { h(SCENE_STAGE.px); flexNone() }
             div {
-                col(); h(HOURS_AREA.px); flexNone(); mx(-12.px)
+                // At least so high, and as high as it takes: its title is two lines on a narrow
+                // phone or in a large type, and the chance of rain under the hours was cut off.
+                col(); minH(HOURS_AREA.px); flexNone(); mx(-12.px)
                 hours(forecast)
             }
         }
@@ -364,6 +428,10 @@ class WeatherView(
         return "$lead. Low ${units.degrees(low)}.$rain"
     }
 
+    // How much larger than designed the phone's user wants text: columns that hold a word or a
+    // number are as much wider, or "Today" breaks in two and the hours run into each other.
+    private val larger: Float get() = (SystemAppearance.fontScale.scale(100f) / 100f).coerceAtLeast(1f)
+
     /**
      * The next hours on a card of glass over the scene: a line of what is coming as its title, then
      * per hour its time, icon and temperature, a soft line through the temperatures with a dot
@@ -371,21 +439,23 @@ class WeatherView(
      */
     private fun Div.hours(forecast: Forecast) {
         val next = forecast.nextHours()
+        val column = HOUR_W * larger
         div {
-            id("hours"); col(); flex1(); minH(0.px); py(12.px); glass()
+            id("hours"); col(); grow(); shrink0(); py(12.px); glass()
+            onSizeChange { hoursHeight = it.height }
             // Its title, where the cards under it have theirs.
             text(summary(forecast)) { size(13.px); color(theme.palette.textMuted); px(16.px); pb(8.px) }
             div {
-                row(); overflowXScroll(); px(4.px); flex1()
+                id("hours-row"); row(); overflowXScroll(); px(4.px); grow(); shrink0()
                 div {
                     col(); flexNone()
                     div {
                         row(); flexNone()
                         next.forEachIndexed { index, hour ->
                             div {
-                                col(); itemsCenter(); gap(6.px); w(HOUR_W.px); flexNone()
+                                col(); itemsCenter(); gap(6.px); w(column.px); flexNone()
                                 val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0') + ":00"
-                                text(label) { size(13.px); color(Color.White.withAlpha(if (index == 0) 1f else 0.8f)) }
+                                text(label) { size(13.px); color(Color.White.withAlpha(if (index == 0) 1f else GLASS_MUTED)) }
                                 weatherIcon(hour.kind, hour.day, 26.px, Color.White, 1.5f)
                                 text(units.degrees(hour.temperature)) { size(16.px); color(Color.White) }
                             }
@@ -393,14 +463,14 @@ class WeatherView(
                     }
                     // The temperatures as a soft curve, each hour a dot under its own column.
                     val temps = FloatArray(next.size) { next[it].temperature.toFloat() }
-                    canvas({ w((HOUR_W * next.size).px); h(34.px); flexNone() }) { sparkline(temps) }
+                    canvas({ w((column * next.size).px); h(34.px); flexNone() }) { sparkline(temps, column) }
                     div {
                         row(); flexNone()
                         for (hour in next) {
                             div {
-                                row(); center(); gap(2.px); w(HOUR_W.px); flexNone()
-                                icon(WeatherIcons.Droplet) { size(11.px); stroke(1.8f); color(Color.White.withAlpha(0.75f)) }
-                                text("${hour.rain ?: 0}%") { size(12.px); color(Color.White.withAlpha(0.75f)) }
+                                row(); center(); gap(2.px); w(column.px); flexNone()
+                                icon(WeatherIcons.Droplet) { size(11.px); stroke(1.8f); color(Color.White.withAlpha(GLASS_MUTED)) }
+                                text("${hour.rain ?: 0}%") { size(12.px); color(Color.White.withAlpha(GLASS_MUTED)) }
                             }
                         }
                     }
@@ -459,15 +529,19 @@ class WeatherView(
         val highest = days.maxOf { it.high }
         val span = (highest - lowest).coerceAtLeast(1.0)
         val today = forecast.today
+        // Wider columns for larger text, as far as a phone's width has room for them beside the
+        // bar: the day's name and its chance of rain more than the two temperatures.
+        val named = larger.coerceAtMost(1.7f)
+        val wider = larger.coerceAtMost(1.4f)
         card("days", "${days.size} days") {
             for (day in days) {
                 div {
                     row(); itemsCenter(); gap(10.px); h(44.px); px(16.px)
-                    text(if (day == today) "Today" else forecast.weekday(day)) { w(52.px); flexNone() }
+                    text(if (day == today) "Today" else forecast.weekday(day)) { w((52 * named).px); flexNone() }
                     val rain = day.rain
-                    text(if (rain != null && rain >= 20) "$rain%" else "") { w(34.px); flexNone(); size(12.px); color(rainColor) }
+                    text(if (rain != null && rain >= 20) "$rain%" else "") { w((34 * named).px); flexNone(); size(12.px); color(rainColor) }
                     weatherIcon(day.kind, true, 24.px, palette.textMuted)
-                    text(units.degrees(day.low)) { w(38.px); flexNone(); textEnd(); color(palette.textMuted) }
+                    text(units.degrees(day.low)) { w((38 * wider).px); flexNone(); textEnd(); color(palette.textMuted) }
                     // The day's span on the scale of all ten days, as a bar in a track.
                     div {
                         row(); flex1(); h(6.px); roundedFull(); bg(palette.textMuted.withAlpha(0.15f)); overflowHidden()
@@ -478,7 +552,7 @@ class WeatherView(
                         }
                         div { flexWeight(((highest - day.high) / span).toFloat()) }
                     }
-                    text(units.degrees(day.high)) { w(38.px); flexNone() }
+                    text(units.degrees(day.high)) { w((38 * wider).px); flexNone() }
                 }
             }
         }
@@ -715,17 +789,17 @@ class WeatherView(
 }
 
 /**
- * A soft line through [values], one at the middle of each [HOUR_W] column, with a dot on each:
- * the temperatures of the hours, highest at the top.
+ * A soft line through [values], one at the middle of each column, [column] wide, with a dot on
+ * each: the temperatures of the hours, highest at the top.
  */
-private fun PaintScope.sparkline(values: FloatArray) {
+private fun PaintScope.sparkline(values: FloatArray, column: Float) {
     if (values.isEmpty()) return
     val lo = values.min()
     val hi = values.max()
     val span = (hi - lo).coerceAtLeast(1f)
     val top = 6f
     val bottom = height - 6f
-    fun x(i: Int) = HOUR_W * (i + 0.5f)
+    fun x(i: Int) = column * (i + 0.5f)
     fun y(i: Int) = bottom - (values[i] - lo) / span * (bottom - top)
     val line = Path().moveTo(x(0), y(0))
     // A curve through every point (Catmull-Rom as cubic Béziers), so it bends without corners.

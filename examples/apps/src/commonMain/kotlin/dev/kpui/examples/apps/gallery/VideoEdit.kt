@@ -177,3 +177,36 @@ class Film internal constructor(private val source: MediaSource, private val edi
         const val STRIP_SIDE = 160
     }
 }
+
+/**
+ * Reads the pictures of a video at [times] (milliseconds from its start) and hands each to
+ * [onFrame] with its index, as [MediaSource.frames] does. [read] gives the picture at a time:
+ * the key frame near it, which comes at once, or with `exact` the very picture, for which a
+ * decoder goes through every frame since the key frame before it.
+ *
+ * One picture is the one that is seen, and is read exactly. For a strip of them the key frames
+ * come first, and will do where a video has enough. One with few of them (a recording of the
+ * screen has one every few seconds, some videos only their first) gives the same picture for
+ * places beside each other: those are read again, exactly, and take the place of what was shown.
+ */
+suspend fun readStills(times: List<Long>, read: suspend (millis: Long, exact: Boolean) -> Pixels?, onFrame: (Int, Pixels) -> Unit) {
+    if (times.size == 1) {
+        read(times[0], true)?.let { onFrame(0, it) }
+        return
+    }
+    val again = BooleanArray(times.size)
+    var before: Pixels? = null
+    for (i in times.indices) {
+        val pixels = read(times[i], false)
+        if (pixels != null) {
+            onFrame(i, pixels)
+            val last = before
+            if (last != null && last.width == pixels.width && last.argb.contentEquals(pixels.argb)) {
+                again[i - 1] = true
+                again[i] = true
+            }
+        }
+        before = pixels
+    }
+    for (i in times.indices) if (again[i]) read(times[i], true)?.let { onFrame(i, it) }
+}

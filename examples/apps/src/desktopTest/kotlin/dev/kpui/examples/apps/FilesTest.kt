@@ -277,6 +277,46 @@ class FilesTest {
     }
 
     @Test
+    fun theStartIsTidy() {
+        val (window, _) = open()
+        File("build/files").mkdirs()
+        window.screenshot(File("build/files/start.png"))
+        // A name is one line, and where it is cut, in its middle, its end and its ending stay.
+        val name = window.find { it.text == "20261206…512.jpg" }.single().bounds
+        val word = window.find { it.text == "10:00" }.first().bounds
+        assertTrue(name.height < 1.6f * word.height * 13f / 11f, "one line: $name")
+        val card = window.boundsOf("recent-DCIM/Camera/20261206_101512.jpg")
+        assertTrue(name.right <= card.right - 12f + 0.5f, "the name ($name) stays on its card ($card)")
+        assertEquals("Rechnung…-11.pdf", dev.kpui.examples.apps.files.shortName("Rechnung_2026-11.pdf", 16))
+        assertEquals("Lake.jpg", dev.kpui.examples.apps.files.shortName("Lake.jpg", 16))
+        assertEquals("A folder wit…ame", dev.kpui.examples.apps.files.shortName("A folder with a long name", 16))
+        assertEquals("archive.…ion", dev.kpui.examples.apps.files.shortName("archive.verylongextension", 12))
+        // A screen reader hears the whole name once.
+        kotlin.test.assertNotNull(window.window.semantics().find("20261206_101512.jpg, 10:00"), window.window.semantics().dump())
+        // Seven categories: the last one fills its row instead of leaving a hole beside it.
+        val images = window.boundsOf("category-Image")
+        val videos = window.boundsOf("category-Video")
+        val archives = window.boundsOf("category-Archive")
+        assertEquals(images.x, archives.x, 0.5f)
+        assertEquals(videos.right, archives.right, 0.5f, "the last of an odd number is as wide as two")
+        // The search says what it is with a glass, and what is typed can be cleared.
+        window.click("file-search")
+        window.window.textInput("rechnung")
+        window.settle()
+        window.click("clear")
+        window.settle()
+        assertTrue(window.shows("Categories"), "the start is back")
+        // The storage's bar is the last thing on its card and keeps away from its edge.
+        window.window.scroll(195f, 400f, 0f, 400f)
+        val scene = window.renderFrame()
+        val storage = window.boundsOf("storage")
+        // The bar: 6 px high, from one padding of the card to the other.
+        val bar = scene.ops.filterIsInstance<DrawOp.Quad>().map { it.bounds }
+            .single { it.height == 6f && it.y > storage.y && it.bottom < storage.bottom && it.width == storage.width - 32f }
+        assertTrue(storage.bottom - bar.bottom >= 20f, "the bar ($bar) in its card ($storage)")
+    }
+
+    @Test
     fun foldersOpenAndSort() {
         val (window, model) = open()
         window.click("storage")

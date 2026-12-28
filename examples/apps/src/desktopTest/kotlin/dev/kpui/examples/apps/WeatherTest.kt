@@ -482,6 +482,77 @@ class WeatherTest {
     }
 
     @Test
+    fun theChanceOfRainIsOnTheHoursCardHoweverLongItsTitle() {
+        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 01:00 tomorrow."
+        // takes two lines: the card was as high as with one, and cut off its last line.
+        var twoLines = 0
+        for (place in SampleWeather.PLACES) {
+            val model = WeatherModel(SampleWeather { now }, clock = { now })
+            val window = HeadlessWindow(320, 800, clock = VirtualClock()) { WeatherView(model, animate = false) }
+            try {
+                model.add(place)
+                window.advance(Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                // What is found is the title's first line: one that ends within the sentence has a second.
+                if (window.find { it.text?.contains(". Low ") == true }.single().text?.trimEnd()?.endsWith(".") == false) twoLines++
+                val row = window.boundsOf("hours-row")
+                val chances = window.find { it.text?.endsWith("%") == true && it.bounds.y < row.bottom + 40f && it.bounds.x in 0f..320f }
+                assertTrue(chances.isNotEmpty(), "${place.name}'s hours have their chance of rain")
+                for (chance in chances) assertTrue(chance.bounds.bottom <= row.bottom + 0.5f, "in ${place.name} the chance of rain is on the card: ${chance.bounds} in $row")
+            } finally {
+                window.dispose()
+                model.release()
+            }
+        }
+        assertTrue(twoLines > 0, "a place's title takes two lines")
+    }
+
+    @Test
+    fun theHoursAndTheDaysHaveRoomForLargerText() {
+        // On a phone set to larger text the hours keep their last line, the chance of rain, do
+        // not run into each other, and a day of the ten stays on one line. Tall enough for the
+        // cards under the hours to be seen too.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        // From the hours' last line to the title of the card under them: the room under the
+        // line, the space between the cards, and the next card's own.
+        fun check(what: String): Float {
+            window.advance(0)
+            window.renderFrame()
+            val chances = window.find { it.text?.endsWith("%") == true && it.text!!.length <= 4 }.take(6)
+            val next = window.find { it.text == "10 days" }.single()
+            assertEquals(6, chances.size, what)
+            for (chance in chances) {
+                assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
+                assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
+            }
+            return next.bounds.top
+        }
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            val designed = check("as designed")
+            for (larger in listOf(1.15f, 1.3f, 1.5f, 2f)) {
+                SystemAppearance.fontScale = FontScale { it * larger }
+                window.window.refresh()
+                assertTrue(check("text $larger times as large") > designed, "the page makes room")
+                // The hours stay apart, and "Today" on one line as the days after it.
+                val now = window.find { it.text == "Now" }.single().bounds
+                val next = window.find { it.text == "14:00" }.first().bounds
+                assertTrue(now.right < next.left, "text $larger times as large: Now ends at ${now.right}, 14:00 begins at ${next.left}")
+                assertEquals(window.find { it.text == "Mon" }.first().bounds.height, window.find { it.text == "Today" }.single().bounds.height)
+                assertTrue(window.shows("72%"), "a day's chance of rain on one line")
+            }
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.window.refresh()
+            assertEquals(designed, check("as designed again"))
+        } finally {
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.dispose()
+        }
+    }
+
+    @Test
     fun theCardsOfThePageAreOneSet() {
         // Tall enough for the whole page: the hours over the scene, the days and the details
         // under it.
@@ -497,11 +568,11 @@ class WeatherTest {
             }
             // Every card is the same pane of glass, so each has the same fine bright edge, 12 px
             // from the page's: down the page, the stretches where that column is brighter than
-            // the page beside it are the cards' straight left edges, between their round corners.
+            // the pane beside it are the cards' straight left edges, between their round corners.
             val edges = ArrayList<IntRange>()
             var from = -1
             for (y in 0 until picture.height) {
-                val edge = light(12, y) - light(9, y) > 12
+                val edge = light(12, y) - light(15, y) > 12
                 if (edge && from < 0) from = y
                 if (!edge && from >= 0) {
                     if (y - from >= 16) edges.add(from until y)
@@ -511,7 +582,8 @@ class WeatherTest {
             assertEquals(5, edges.size, "the hours, the days and three rows of details: $edges")
             // Corners of the same size and the same space between the cards.
             val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
-            assertTrue(between.all { it == between[0] }, "the same space between all of them: $between of $edges")
+            // To a pixel: where a corner's arc leaves the column is rounded to one.
+            assertTrue(between.all { kotlin.math.abs(it - between[0]) <= 1 }, "the same space between all of them: $between of $edges")
             // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
             assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
             java.io.File("build/weather").mkdirs()
@@ -543,6 +615,55 @@ class WeatherTest {
             } finally {
                 window.dispose()
             }
+        }
+    }
+
+    @Test
+    fun theQuietTypeOverTheSkyAndOnTheGlassCanBeRead() {
+        // Small white type over a sky by day and on a pane over the light meadow: 4.5:1 (WCAG
+        // AA), measured in the picture, under every sky the scene can be given.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        fun channel(value: Double): Double = (value / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+        fun luminance(rgb: DoubleArray) = 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            java.io.File("build/weather").mkdirs()
+            for (effect in listOf(SceneEffect.Auto, SceneEffect.Clear, SceneEffect.Cloudy, SceneEffect.Rain, SceneEffect.Snow)) {
+                model.sceneEffect = effect
+                val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+                window.screenshot(java.io.File("build/weather/type-${effect.name.lowercase()}.png"))
+                // What the type lies on: the picture just beside its box, left and right of it.
+                fun contrast(box: Rect): Double {
+                    val ground = DoubleArray(3)
+                    var count = 0
+                    for (y in box.top.toInt() until box.bottom.toInt()) {
+                        for (x in (box.left.toInt() - 6 until box.left.toInt() - 2) + (box.right.toInt() + 2 until box.right.toInt() + 6)) {
+                            val color = java.awt.Color(picture.getRGB(x, y))
+                            ground[0] += color.red.toDouble(); ground[1] += color.green.toDouble(); ground[2] += color.blue.toDouble()
+                            count++
+                        }
+                    }
+                    for (i in 0 until 3) ground[i] /= count
+                    val alpha = dev.kpui.examples.apps.weather.GLASS_MUTED.toDouble()
+                    val type = DoubleArray(3) { ground[it] + (255.0 - ground[it]) * alpha }
+                    return (luminance(type) + 0.05) / (luminance(ground) + 0.05)
+                }
+                val quiet = mapOf(
+                    "when it was updated" to window.find { it.text?.startsWith("Updated") == true }.single(),
+                    "what the hours bring" to window.find { it.text?.contains(". Low ") == true }.single(),
+                    "an hour" to window.find { it.text?.matches(Regex("\\d\\d:00")) == true }.first(),
+                    "a chance of rain" to window.find { it.text?.endsWith("%") == true }.first(),
+                    "the days' title" to window.find { it.text == "10 days" }.single(),
+                )
+                for ((what, found) in quiet) {
+                    val ratio = contrast(found.bounds)
+                    assertTrue(ratio >= 4.5, "$what (${found.text}) under ${effect.label}: ${"%.2f".format(ratio)}:1")
+                }
+            }
+        } finally {
+            window.dispose()
         }
     }
 
@@ -846,5 +967,24 @@ class WeatherTest {
         window.advance(0)
         assertNotNull(model.forecasts[vienna.id])
         assertFalse(window.shows("Try again"))
+    }
+
+    @Test
+    fun theSkyReachesBehindTheStatusBarAndTheButtonsFloatOverIt() {
+        SystemAppearance.safeArea = Edges(24f, 0f, 48f, 0f)
+        try {
+            val (window, model) = open()
+            model.add(SampleWeather.PLACES[0])
+            window.advance(0)
+            window.renderFrame()
+            val now = window.boundsOf("now")!!
+            assertEquals(0f, now.y, "the scene starts at the window's top, under the status bar")
+            val refresh = window.boundsOf("refresh")!!
+            assertTrue(refresh.y >= 24f, "the buttons are below the status bar: ${refresh.y}")
+            val name = window.find { it.text == SampleWeather.PLACES[0].name }.first()
+            assertTrue(name.bounds.y >= refresh.y + refresh.height, "the place's name is below the buttons")
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
     }
 }

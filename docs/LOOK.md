@@ -173,7 +173,7 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   place from its first frame; on its way out it is a picture that takes no input.
 - What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):
   `animate(target, Spring(), held = dragging, velocity = speed)` for an app's own panels, and
-  kpui's sheets, drawers and pagers by themselves. It never swings past its target, turns
+  kpui's sheets, drawers, pagers and standing sheets by themselves. It never swings past its target, turns
   round without a jerk when the target changes, and is on its way in the first frame after the
   finger lifted. A spring's time runs until it is a thousandth from its target, so one of
   320 ms looks as quick as an ease-out of 240 ms: take about four thirds of the times above.
@@ -206,6 +206,16 @@ The four directions were drawn as phone screens first (design canvas, not in the
 
 Avoided on purpose in all of them: purple-blue gradients, frosted glass, soft drop shadows,
 rounded cards with a coloured left border, emoji as icons.
+
+### The site is two looks, on purpose
+
+The project's site keeps to that list everywhere but on its start page. The guides, the
+components' pages and the guide to the apps (`site/style.css`) are flat as the apps are:
+hairlines, no shadow, no blur behind the header, the accent only as a colour of words, and every
+colour of words at 4.5:1 or more against each ground it stands on. The start page
+(`site/landing.css`) is an advertisement, a night on Isle's island: its bar is frosted over the
+film and what can be pressed glows in the hour's colours. That is the web's way of lifting
+things and stays there; it is no model for an app's screen.
 
 ## Where it stands
 

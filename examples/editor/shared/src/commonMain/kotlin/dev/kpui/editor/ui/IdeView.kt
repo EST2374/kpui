@@ -72,6 +72,7 @@ import dev.kpui.editor.model.TestState
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.CodeFile
 import dev.kpui.editor.model.MovedCode
+import dev.kpui.editor.model.PlainTokenizer
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.Search
@@ -82,6 +83,11 @@ import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.lineEdits
 import dev.kpui.editor.model.readAtOnce
+import dev.kpui.editor.model.language.DescribedTokenizer
+import dev.kpui.editor.model.language.LanguageDescription
+import dev.kpui.editor.model.language.LanguageFile
+import dev.kpui.editor.model.language.Languages
+import dev.kpui.editor.model.language.OwnLanguages
 import dev.kpui.editor.model.lsp.Call
 import dev.kpui.editor.model.lsp.HierarchyItem
 import dev.kpui.editor.model.lsp.HierarchySide
@@ -508,6 +514,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             launch {
                 followGit()
                 reloadFolder(folder)
+                // Another branch may bring other descriptions, or none.
+                if (PathText.name(folder) == OwnLanguages.LANGUAGES) readLanguages()
             }
         }
         languages.onChange = { serversChanged++ }
@@ -523,6 +531,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         loadStarted = true
         listing(root) { tree.load() }
         followGit()
+        readLanguages()
         launch {
             try {
                 rootName = fs.displayName(root).ifEmpty { rootName }
@@ -1098,6 +1107,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     override fun release() {
+        // They are this project's, and the next one may have none.
+        readingLanguages?.cancel()
+        if (ownLanguages.isNotEmpty()) Languages.use(emptyList())
         tree.close()
         for (watch in watched.values) watch?.close()
         watched.clear()
@@ -1175,6 +1187,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.onOpenLink = { target, anchor -> openLink(target, anchor) }
         editor.browser = { onOpenUrl }
         editor.onStyleSaved = { for (each in editors.values) each.readStyle() }
+        editor.onSaved = { saved -> if (describesLanguages(saved)) readLanguages(tell = true) }
         editor.onPageSide = { side -> changeSettings(settings.copy(pageSide = side)) }
         editor.code.onUsages = { name, found -> showUsages(name, found) }
         editor.code.onImplementations = { name, found -> showUsages(name, found, "implementation") }
@@ -1481,10 +1494,102 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         selected = path
     }
 
+    // ---------------------------------------------------------------- languages of the user's own
+
+    /**
+     * The languages that files describe ([OwnLanguages]): those in the project's folder
+     * `.kpui-editor/languages`, then the user's for every project. They colour their files, fold
+     * and list them as the editor's own languages do, and come first where both read a file.
+     */
+    var ownLanguages: List<LanguageDescription> by state(emptyList())
+        private set
+
+    /** What the files of [ownLanguages] say wrongly, each with its file's name; empty when all is well. */
+    var languageProblems: List<OwnLanguages.Problem> by state(emptyList())
+        private set
+
+    /**
+     * Gives the text of the user's languages for every project ([OwnLanguages.STORE]), or `null`
+     * without any. Set before the view is shown.
+     */
+    var userLanguages: () -> String? = { null }
+
+    /**
+     * Where the user's languages for every project are as a file that can be opened here, or
+     * `null` where they are none: "Languages for every project" is offered only with it. Set
+     * before the view is shown.
+     */
+    var userLanguagesFile: String? = null
+
+    private var foundLanguages = OwnLanguages.Found(emptyList(), emptyList())
+    private var readingLanguages: Job? = null
+
+    // Whether saving the file at [path] changes the languages: one of the project's folder, also a new one, or the user's.
+    private fun describesLanguages(path: String): Boolean = path == userLanguagesFile || path in foundLanguages.files || OwnLanguages.isOne(root, path)
+
+    /**
+     * Reads the languages' files again and has every open file find its language anew. With
+     * [tell] a note says how many there are; what is wrong in a file is always said.
+     */
+    fun readLanguages(tell: Boolean = false) {
+        readingLanguages?.cancel()
+        readingLanguages = launch {
+            val user = userLanguages()
+            val found = withContext(Dispatchers.Default) { OwnLanguages.read(fs, root, user) }
+            foundLanguages = found
+            languageProblems = found.problems
+            // Nothing to do for the many projects without any.
+            if (found.languages.isNotEmpty() || ownLanguages.isNotEmpty()) {
+                Languages.use(found.languages)
+                ownLanguages = found.languages
+                for (editor in editors.values) editor.languagesChanged()
+                // Their declarations are found by Go to Symbol.
+                symbolsStale = true
+            }
+            val wrong = found.told()
+            if (wrong != null) note(wrong, stays = true) else if (tell) note(if (found.languages.isEmpty()) "No languages of your own" else count(found.languages.size, "language") + " of your own: " + found.languages.joinToString { it.name })
+        }
+    }
+
+    /**
+     * Asks which files a new language is for, by the end of their names; the one of the file in
+     * front is proposed. Its description is then made in the project's `.kpui-editor/languages`
+     * and opened, or the one that is there already.
+     */
+    fun openDescribeLanguage() {
+        if (!managesFiles) return
+        paletteOpen = false
+        val front = activeEditor?.fileName.orEmpty()
+        // Not that of a language which the editor reads in a way of its own: one key more, and Kotlin's colours would be an example's.
+        val reads = activeEditor?.code?.tokenizer
+        val proposed = '.' in front && (reads === PlainTokenizer || reads is DescribedTokenizer)
+        ask(FilePrompt.Language, root, if (proposed) front.substringAfterLast('.').lowercase() else "")
+    }
+
+    /** Opens the file with the user's languages for every project, made with an example in it where there is none yet. */
+    fun openUserLanguages() {
+        val file = userLanguagesFile ?: return
+        paletteOpen = false
+        changeFiles({ note(it, stays = true) }) {
+            if (fs.isFolder(file) == null) {
+                fs.createFile(file)
+                fs.write(file, "[\n" + LanguageFile.sample("Oak", "oak").trimEnd().prependIndent("  ") + "\n]\n")
+            }
+            open(file)
+            editors[file]?.focus()
+        }
+    }
+
+    // What a new description starts with: the editor's own language of these files where it is described, to be changed, or an example.
+    private fun descriptionFor(ending: String): String {
+        val known = (Tokenizer.forFile("a.$ending") as? DescribedTokenizer)?.description
+        return if (known != null) LanguageFile.write(known) else LanguageFile.sample(ending.replaceFirstChar { it.uppercase() }, ending)
+    }
+
     // ---------------------------------------------------------------- files made, renamed, deleted
 
     /** What the prompt over the project's tree asks a name for. */
-    enum class FilePrompt { NewFile, NewFolder, Rename }
+    enum class FilePrompt { NewFile, NewFolder, Rename, Language }
 
     // The prompt while it shows: at is the folder something is made in, or what gets a new name.
     private class Naming(val kind: FilePrompt, val at: String)
@@ -1610,11 +1715,34 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Carries out what the prompt asks a name for; what is wrong with the name, or why the disk refused, stays in it. */
     fun confirmName() {
         val asked = naming ?: return
-        val typed = nameText
-        nameProblem = FileNames.problem(typed, nested = asked.kind != FilePrompt.Rename)
+        // An ending is written with or without its dot.
+        val typed = if (asked.kind == FilePrompt.Language) nameText.trim().removePrefix("*").removePrefix(".").lowercase() else nameText
+        nameProblem = when {
+            asked.kind != FilePrompt.Language -> FileNames.problem(typed, nested = asked.kind != FilePrompt.Rename)
+            typed.isEmpty() -> "The end of the files' names, as oak for tree.oak"
+            else -> FileNames.problem(typed, nested = false) ?: "An ending has no dot or space in it".takeIf { typed.any { it == '.' || it.isWhitespace() } }
+        }
         if (nameProblem != null) return
         changeFiles({ nameProblem = it }) {
             when (asked.kind) {
+                FilePrompt.Language -> {
+                    // What was written since the files were read counts too.
+                    val found = OwnLanguages.read(fs, root)
+                    var path = found.fileFor(typed)
+                    if (path == null) {
+                        path = FileNames.path(root, OwnLanguages.SHOWN + "/" + typed + LanguageFile.ENDING)
+                        if (fs.isFolder(path) == null) {
+                            fs.createFile(path)
+                            fs.write(path, descriptionFor(typed))
+                        }
+                        filesChanged { tree.reveal(path) }
+                    }
+                    naming = null
+                    drawerOpen = false
+                    open(path)
+                    editors[path]?.focus()
+                    readLanguages()
+                }
                 FilePrompt.NewFile -> {
                     val path = FileNames.path(asked.at, typed)
                     fs.createFile(path)
@@ -1905,6 +2033,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         } catch (failure: Exception) {
             problem = failure.message ?: "Could not list $root"
         }
+        // One of the files made, renamed or deleted may have described a language.
+        if (foundLanguages.files.isNotEmpty()) readLanguages()
         rows = tree.rows
     }
 
@@ -2449,7 +2579,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val from = window.focusBehindPopovers
             val candidates = LinkedHashSet<Action>()
             for (binding in Kpui.keymap.bindings) binding.action?.let { candidates.add(it) }
-            candidates.addAll(listOf(Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
+            candidates.addAll(listOf(Unsplit, ReloadProject, RestartLanguageServer, CloseProject, DescribeLanguage, UserLanguages))
             candidates.remove(SearchEverywhere)
             val letters = query.filterNot { it.isWhitespace() }
             val scored = ArrayList<EverywhereHit.Command>()
@@ -2544,7 +2674,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             mover?.let { child(it) }
             child(pull)
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(SearchEverywhere, Unsplit, ReloadProject, RestartLanguageServer, CloseProject))
+                commands = listOf(SearchEverywhere, Unsplit, ReloadProject, RestartLanguageServer, CloseProject, DescribeLanguage, UserLanguages))
             searchEverywhere(this)
             goToFile(this)
             goToSymbol(this)
@@ -2598,6 +2728,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 symbolsStale = true
                 listing(this@IdeView.root) { tree.reload() }
                 followGit()
+                readLanguages()
             }
             val served = files.activePath?.takeIf { languages.stateFor(it) != null }
             if (served != null) onAction<RestartLanguageServer> { languages.restart(served) }
@@ -2605,6 +2736,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Where files are only shown and written (a host from before, over the network) these commands are not there, so no menu offers them.
             if (managesFiles) {
                 onAction<NewFile> { openNewFile() }
+                onAction<DescribeLanguage> { openDescribeLanguage() }
+                if (userLanguagesFile != null) onAction<UserLanguages> { openUserLanguages() }
                 onAction<NewFolder> { openNewFolder() }
                 if (changeables().isNotEmpty()) {
                     onAction<RenameFile> { openRenameFile() }
@@ -2732,7 +2865,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             mover?.let { child(it) }
             child(pull)
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(SearchEverywhere, ReloadProject, RestartLanguageServer, CloseProject))
+                commands = listOf(SearchEverywhere, ReloadProject, RestartLanguageServer, CloseProject, DescribeLanguage, UserLanguages))
             searchEverywhere(this)
             goToFile(this)
             goToSymbol(this)
@@ -2943,40 +3076,40 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             id("stripe")
             col(); itemsCenter(); gap(4.px); w(36.px); py(6.px); shrink0()
             bg(palette.window); borderR(1.px); borderColor(palette.border)
-            stripeButton(this, "P", "Project (Alt+1)", projectOpen) { toggleProjectTool() }
+            stripeButton(this, PROJECT_ICON, "Project (Alt+1)", projectOpen) { toggleProjectTool() }
             if (gitStatus != null && fs.git?.commits == true) {
-                stripeButton(this, "C", "Commit (${keysOf(OpenCommit)})", commitOpen) { if (commitOpen) closeCommit() else openCommit() }
+                stripeButton(this, COMMIT_ICON, "Commit (${keysOf(OpenCommit)})", commitOpen) { if (commitOpen) closeCommit() else openCommit() }
             }
             // The project's name is over the tree; without the tree its menu hangs here.
             if (!projectOpen && opensProjects()) {
-                val button = stripeButton(this, "O", "Open (${keysOf(OpenFolder)})", projectMenu == STRIPE_MENU) { projectMenu = STRIPE_MENU }
+                val button = stripeButton(this, OPEN_ICON, "Open (${keysOf(OpenFolder)})", projectMenu == STRIPE_MENU) { projectMenu = STRIPE_MENU }
                 projectMenu(button, STRIPE_MENU, Placement.RightStart)
             }
             spacer()
-            stripeButton(this, "!", "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
+            stripeButton(this, PROBLEMS_ICON, "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
                 bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems
             }
             if (gitStatus != null && fs.git?.commits == true) {
-                stripeButton(this, "L", "Git log (${keysOf(ToggleLog)})", bottomTool == BottomTool.Log) {
+                stripeButton(this, LOG_ICON, "Git log (${keysOf(ToggleLog)})", bottomTool == BottomTool.Log) {
                     if (bottomTool == BottomTool.Log) hideLog() else openLog()
                 }
             }
             if (shells != null) {
-                stripeButton(this, ">_", "Terminal (Alt+F12)", bottomTool == BottomTool.Terminal) {
+                stripeButton(this, TERMINAL_ICON, "Terminal (Alt+F12)", bottomTool == BottomTool.Terminal) {
                     if (bottomTool == BottomTool.Terminal) hideTerminal() else showTerminal()
                 }
             }
             if (usages != null) {
-                stripeButton(this, "U", if (usages?.what == "usage") "Usages (Alt+F7)" else "Implementations (Ctrl+Alt+B)", bottomTool == BottomTool.Usages) {
+                stripeButton(this, USAGES_ICON, if (usages?.what == "usage") "Usages (Alt+F7)" else "Implementations (Ctrl+Alt+B)", bottomTool == BottomTool.Usages) {
                     bottomTool = if (bottomTool == BottomTool.Usages) null else BottomTool.Usages
                 }
             }
             hierarchy?.let { tree ->
-                stripeButton(this, "H", if (tree.side.isOfTypes) "Types (${keysOf(ShowTypeHierarchy)})" else "Calls (${keysOf(ShowCallHierarchy)})", bottomTool == BottomTool.Hierarchy) {
+                stripeButton(this, HIERARCHY_ICON, if (tree.side.isOfTypes) "Types (${keysOf(ShowTypeHierarchy)})" else "Calls (${keysOf(ShowCallHierarchy)})", bottomTool == BottomTool.Hierarchy) {
                     bottomTool = if (bottomTool == BottomTool.Hierarchy) null else BottomTool.Hierarchy
                 }
             }
-            stripeButton(this, "S", "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
+            stripeButton(this, SETTINGS_ICON, "Settings (Ctrl+Alt+S)", settingsShown) { settingsOpen = true }
         }
     }
 
@@ -2990,7 +3123,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    private fun stripeButton(box: Div, glyph: String, name: String, on: Boolean, press: () -> Unit): Div {
+    // A sign instead of a letter: "C" and "L" said nothing to whoever had not read the tooltip,
+    // and the name stays what a screen reader and a test know the button by.
+    private fun stripeButton(box: Div, path: String, name: String, on: Boolean, press: () -> Unit): Div {
         val palette = theme.palette
         return box.div {
             id(name)
@@ -2998,8 +3133,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             role(Role.Button); label(name)
             if (on) bg(palette.surfacePressed)
             hover { bg(palette.surfaceHover) }
-            textColor(if (on) palette.text else palette.textMuted)
-            text(glyph) { medium() }
+            icon(path) { size(STRIPE_ICON.px); stroke(1.75f); color(if (on) palette.text else palette.textMuted) }
             tooltip(name, placement = Placement.RightStart)
             onClick { press() }
         }
@@ -3066,6 +3200,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (managesFiles) {
                     action(NewFile, mnemonic = 'n')
                     action(NewFolder)
+                    action(DescribeLanguage, mnemonic = 'g')
+                    if (userLanguagesFile != null) action(UserLanguages)
                     separator()
                 }
                 if (canOpen) {
@@ -5143,14 +5279,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 FilePrompt.NewFile -> "New file"
                 FilePrompt.NewFolder -> "New folder"
                 FilePrompt.Rename -> "Rename ${PathText.name(asked.at)}"
+                FilePrompt.Language -> "Describe a language for files that end in"
             }
             id("namePrompt")
             col(); gap(6.px); p(10.px); w(minOf(420f, windowSize().width - 16f).coerceAtLeast(0f).px)
             bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
             role(Role.Dialog); label(title)
             text(title) { textSize(12.px); medium(); textColor(palette.textMuted) }
-            textField(typed, if (asked.kind == FilePrompt.NewFolder) "Name" else "Name.kt", style = {
-                id("nameField"); label("Name"); selectAllOnFocus()
+            textField(typed, when (asked.kind) {
+                FilePrompt.NewFolder -> "Name"
+                FilePrompt.Language -> "oak"
+                else -> "Name.kt"
+            }, style = {
+                id("nameField"); label(if (asked.kind == FilePrompt.Language) "Ending" else "Name"); selectAllOnFocus()
                 onSubmit { confirmName() }
             }) {
                 nameText = it
@@ -5163,7 +5304,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (asked.kind == FilePrompt.Rename && (hasCode(asked.at) && !isPackaged(asked.at) || serverKnows(asked.at))) {
                 checkbox(nameFollows, "Change packages and imports to match", style = { id("nameFollows"); keepFocus(); py(2.px) }) { nameFollows = it }
             }
-            text(wrong ?: "In $inside") { textSize(11.px); textColor(if (wrong != null) palette.danger else palette.textMuted) }
+            // Where its description goes, and that colours, folding and outline come from it.
+            val place = if (asked.kind == FilePrompt.Language) "Its colours, comments and outline are described in $inside/${OwnLanguages.SHOWN}" else "In $inside"
+            text(wrong ?: place) { textSize(11.px); textColor(if (wrong != null) palette.danger else palette.textMuted) }
         }.motion(theme.motion.dialog)
     }
 
@@ -5464,6 +5607,20 @@ private const val STOP_ICON = "M7 7h10v10H7z"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
 private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 8c0 5-6 4-12 7"
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
+
+// The tool stripe's signs: outlines on a grid of 24 like the bar's above, drawn a little smaller
+// than the phone's, since a mouse aims at them.
+private const val STRIPE_ICON = 20f
+private const val PROJECT_ICON = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+private const val COMMIT_ICON = "M12 3v5M12 16v5M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8"
+private const val OPEN_ICON = "M4 19V6a1 1 0 0 1 1-1h4l2 2h7a1 1 0 0 1 1 1v3M4 19l2.5-8h15L19 19z"
+private const val PROBLEMS_ICON = "M12 4.5L2.8 19.5h18.4zM12 10.5v4M12 17v.1"
+private const val LOG_ICON = "M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8M11 6h9M11 12h6M11 18h9"
+private const val TERMINAL_ICON = "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM7 10l3 2.5l-3 2.5M12.5 15H17"
+private const val USAGES_ICON = "M12 6a6 6 0 1 1 0 12a6 6 0 1 1 0-12M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"
+private const val HIERARCHY_ICON = "M9 3.5h6v4.5H9zM3.5 16h6v4.5h-6zM14.5 16h6v4.5h-6zM12 8v4M6.5 16v-4h11v4"
+private const val SETTINGS_ICON =
+    "M10.3 3.5h3.4l.5 2.4l1.9 1.1l2.3-.8l1.7 2.9l-1.8 1.6v2.2l1.8 1.6l-1.7 2.9l-2.3-.8l-1.9 1.1l-.5 2.4h-3.4l-.5-2.4l-1.9-1.1l-2.3.8l-1.7-2.9l1.8-1.6v-2.2L3.9 9.1l1.7-2.9l2.3.8l1.9-1.1zM12 9.3a2.7 2.7 0 1 1 0 5.4a2.7 2.7 0 1 1 0-5.4"
 
 /** A tool window under the editors of the [IdeView]. */
 enum class BottomTool { Problems, Usages, Hierarchy, Find, Todos, Log, History, Terminal, Debug }

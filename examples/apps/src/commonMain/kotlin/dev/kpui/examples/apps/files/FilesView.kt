@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.openRow
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 
 /** The files app's light and dark theme, starting in [mode]: the default apps' look and green. */
@@ -61,9 +62,17 @@ private const val GRID_TILE = 88f
 /** The folder that the phone keeps downloads in. */
 private const val DOWNLOADS = "Download"
 
-// How high a card of the recent files is: a picture, a name of two lines and the day. Every card has this
+// How high a card of the recent files is: a picture, a name in one line and the day. Every card has this
 // height, and so has what stands in for them while the storage is read, so that nothing below moves.
-private const val RECENT_CARD = 166f
+private const val RECENT_CARD = 150f
+
+// How wide one is: two and the start of a third on a phone, which says that there are more to the side.
+private const val RECENT_WIDTH = 152f
+
+// How many letters of a name fit a card of that width in one line, digits being the widest, and
+// how many of the name's end stay before its ending when it is longer ([shortName]).
+private const val NAME_FITS = 16
+private const val NAME_TAIL = 3
 
 /** A square with the kind's icon on its colour, as rows and cards show a file. */
 private fun ParentElement.kindTile(kind: FileKind, side: Float) = div {
@@ -183,7 +192,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 div {
                     id("recent-loading"); row(); gap(10.px); px(16.px); py(4.px); overflowHidden()
                     role(Role.Image); label("Looking through the storage")
-                    repeat(3) { loadingBlock { w(132.px); h(RECENT_CARD.px); drop(16f) } }
+                    repeat(3) { loadingBlock { w(RECENT_WIDTH.px); h(RECENT_CARD.px); drop(16f) } }
                 }
             } else if (recent.isEmpty()) {
                 text("No files yet. Photos, downloads and documents show up here.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
@@ -203,7 +212,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             .filter { it != null || model.downloads != null }
         div {
             row(); wrap(); px(12.px); gap(0.px)
-            for (kind in tiles) categoryTile(kind)
+            // Two beside each other; the last of an odd number takes its whole row instead of
+            // leaving a hole beside it.
+            tiles.forEachIndexed { index, kind -> categoryTile(kind, wide = index == tiles.lastIndex && tiles.size % 2 == 1) }
         }
         sectionTitle("Storage", null) {}
         storageRow()
@@ -268,7 +279,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.recentCard(item: FileItem) = div {
         val palette = theme.palette
-        id("recent-${item.path}"); col(); gap(8.px); w(132.px); h(RECENT_CARD.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
+        id("recent-${item.path}"); col(); gap(8.px); w(RECENT_WIDTH.px); h(RECENT_CARD.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
         active { opacity(0.7f) }
         onClick { model.tap(item) }
         val preview = model.preview(item)
@@ -294,15 +305,20 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         // whatever stands above it.
         div {
             col(); flex1(); minH(0.px)
-            text(item.name) { size(13.px); maxLines(2) }
+            fileName(item.name)
         }
         text(whenText(item.modified)) { size(11.px); color(palette.textMuted) }
+        // Read as one name, not as the two halves it is shown in.
+        label("${item.name}, ${whenText(item.modified)}")
     }
 
+    // The name in one line. Wrapped into two, it broke wherever the card ended, in the middle of a number.
+    private fun ParentElement.fileName(name: String) = text(shortName(name, NAME_FITS)) { size(13.px); ellipsis() }
+
     // A category, or the downloads (null), which is a folder rather than a kind.
-    private fun ParentElement.categoryTile(kind: FileKind?) = div {
+    private fun ParentElement.categoryTile(kind: FileKind?, wide: Boolean = false) = div {
         val palette = theme.palette
-        w(50.percent); p(4.px)
+        w((if (wide) 100 else 50).percent); p(4.px)
         val open = placeOpen() == if (kind == null) FilesScreen.Folder(model.downloads.orEmpty()) else FilesScreen.Category(kind)
         div {
             id(if (kind == null) "downloads" else "category-${kind.name}")
@@ -334,7 +350,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.storageRow() = div {
         val palette = theme.palette
-        id("storage"); col(); gap(8.px); mx(16.px); p(16.px); cursorPointer(); drop(16f)
+        val space = model.space
+        val bar = space != null && space.total > 0
+        // More room under the bar than over the row: the bar is the card's last thing and lay close to its edge.
+        id("storage"); col(); gap(12.px); mx(16.px); px(16.px); pt(16.px); pb(if (bar) 20.px else 16.px); cursorPointer(); drop(16f)
         bg(if (placeOpen() == FilesScreen.Folder("")) openRow() else palette.surface)
         active { opacity(0.7f) }
         onClick { model.goTo("") }
@@ -347,7 +366,6 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             div {
                 col(); flex1()
                 text(model.storageName) { size(15.px) }
-                val space = model.space
                 val files = model.index
                 text(when {
                     space != null -> "${formatSize(space.used)} of ${formatSize(space.total)} used"
@@ -357,10 +375,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             }
             icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
         }
-        val space = model.space
-        if (space != null && space.total > 0) {
+        if (space != null && bar) {
             div {
-                h(6.px); roundedFull(); bg(palette.text.withAlpha(0.08f)); overflowHidden()
+                h(6.px); roundedFull(); bg(palette.track); overflowHidden()
                 div { h(6.px); roundedFull(); bg(palette.accent); w((space.used * 100f / space.total).percent) }
             }
         }
@@ -505,10 +522,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun Div.searchField(placeholder: String) = div {
         px(16.px); pb(8.px); flexNone()
-        textField(model.query, placeholder = placeholder, style = {
-            includeComposition(); id("file-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-            border(0.px, Color.Transparent)
-        }) { model.query = it }
+        searchPill(model.query, placeholder, "file-search") { model.query = it }
     }
 
     private fun Div.fileList(screen: FilesScreen, empty: String) {
@@ -803,6 +817,20 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 }
 
 /** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
+/**
+ * [name] in at most [fits] letters, cut in its middle where it is longer: what tells files of one
+ * kind apart is at a name's start and at its end, and the ending says what it is
+ * (`20261206…512.jpg`). A view cannot measure a text, so the letters are counted.
+ */
+internal fun shortName(name: String, fits: Int): String {
+    if (name.length <= fits) return name
+    val dot = name.lastIndexOf('.').takeIf { it > 0 && name.length - it <= 6 } ?: name.length
+    val tail = name.substring(maxOf(0, dot - NAME_TAIL))
+    val head = fits - 1 - tail.length
+    // An ending too long to keep: the start says more than a cut on both sides.
+    return if (head < NAME_TAIL) name.take(fits - 1) + "…" else name.take(head) + "…" + tail
+}
+
 private fun ParentElement.iconButton(key: String, path: String, label: String, filled: Boolean = false, onTap: (() -> Unit)? = null): Div =
     add(dev.kpui.iconButton(path, label, filled = filled) {
         id(key); size(48.px); p(12.px); keepFocus()

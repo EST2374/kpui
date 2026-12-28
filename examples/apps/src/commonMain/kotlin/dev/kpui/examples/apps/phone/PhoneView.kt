@@ -78,6 +78,10 @@ class PhoneView(
     val themes: Themes = phoneThemes(),
     /** The account the contacts are kept with, where the app keeps them itself; its screen opens from their page. */
     private val account: ContactsAccount? = null,
+    /** The call that can go on while this app is in front, where the call screen is a screen of its own. */
+    private val call: CallModel? = null,
+    /** Brings that call's screen to the front. */
+    private val onShowCall: () -> Unit = {},
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Phone")
@@ -98,6 +102,23 @@ class PhoneView(
     /** "Delete this contact?" or "Discard your changes?" while it is asked, over the contact editor. */
     private var confirming: Confirmation? by state(null)
 
+    /**
+     * While a call goes on behind this app (after "Add call", or when the app was opened
+     * beside it), the way back to it, above every page: the call is never lost from sight.
+     */
+    private fun ParentElement.backToCall() {
+        val call = call ?: return
+        if (call.control == null || call.phase == CallPhase.Ended) return
+        div {
+            id("back-to-call"); row(); itemsCenter(); gap(10.px); h(44.px); mx(12.px); mt(8.px); px(16.px); flexNone()
+            roundedFull(); bg(KpuiGreen.Light); cursorPointer()
+            active { opacity(0.85f) }
+            onClick { onShowCall() }
+            icon(AppIcons.Call) { size(18.px); color(Color.White); flexNone() }
+            text("Back to the call with ${call.who}") { flex1(); minW(0.px); size(15.px); weight(FontWeight.SemiBold); color(Color.White); ellipsis() }
+        }
+    }
+
     /** Opens the screen of the contacts' account. */
     fun showAccount() {
         syncing = account != null
@@ -109,6 +130,7 @@ class PhoneView(
         // On a tablet the contacts stay beside the page of the one that is open.
         val beside = listBeside()
         if (!beside || model.editor != null || syncing) pageColumn()
+        backToCall()
         // kpui's own contact editor lies over every page, since a call's row opens it too.
         val editing = model.editor
         if (editing != null) {
