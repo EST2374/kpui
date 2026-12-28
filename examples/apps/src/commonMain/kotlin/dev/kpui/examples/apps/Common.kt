@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.*
+import kotlin.math.pow
 
 /**
  * The glyphs both apps use, as SVG path data on a 24×24 grid. Drawn for these examples; the
@@ -189,12 +190,17 @@ fun ParentElement.headGlow(color: Color?, size: Float, middle: Float, scrolled: 
 
 /**
  * A stand-in for album art: a diagonal blend of two hues with the title's initials. The apps
- * ship no images, so every cover is drawn.
+ * ship no images, so every cover is drawn. With a [sign], an SVG path on a grid of 24, that is
+ * drawn in the initials' place.
  */
-fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div = div {
+fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px, sign: String? = null): Div = div {
     size(side); flexNone(); rounded(radius); row(); center()
-    bg(linearGradient(45f, hsla(hueA, 0.62f, 0.46f), hsla(hueB, 0.70f, 0.30f)))
-    if (side.value >= 100f) {
+    bg(linearGradient(45f, if (sign != null) signGround(hueA) else hsla(hueA, 0.62f, COVER_LIGHT), hsla(hueB, 0.70f, 0.30f)))
+    if (sign != null) {
+        // Half the tile, and a line that grows with it: the same sign on a dock's icon and on a
+        // child's large tile.
+        if (side.value >= 20f) icon(sign) { size(Px(side.value * 0.5f)); stroke(maxOf(1.5f, side.value * 0.034f)); color(Color.White.withAlpha(0.95f)) }
+    } else if (side.value >= 100f) {
         // Large covers get some art instead of giant letters: two soft discs, placed by the
         // title so each list looks its own, and small initials in the corner.
         relative(); overflowHidden(); itemsEnd(); justifyStart(); p(Px(side.value * 0.08f))
@@ -217,9 +223,32 @@ fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px):
     }
 }
 
+/** How light a cover's brighter end is. */
+private const val COVER_LIGHT = 0.46f
+
+/** What a white sign needs against the brightest of its tile: WCAG's 3:1 for a drawing, and a little more. */
+private const val SIGN_CONTRAST = 3.1f
+
+/**
+ * The brighter end of a cover under a white [sign][cover]: as light as any cover's where a white
+ * line stands against it, and darker for the yellows and greens, which the eye takes for
+ * brighter than their numbers say (a white line on a yellow of that lightness is at 2.1:1).
+ */
+private fun signGround(hue: Float): Color {
+    var light = COVER_LIGHT
+    while (light > 0.2f && 1.05f / (brightness(hsla(hue, 0.62f, light)) + 0.05f) < SIGN_CONTRAST) light -= 0.02f
+    return hsla(hue, 0.62f, light)
+}
+
+/** WCAG's relative luminance, 0 for black to 1 for white. */
+private fun brightness(color: Color): Float {
+    fun linear(channel: Int): Float = (channel / 255f).let { if (it <= 0.04045f) it / 12.92f else ((it + 0.055f) / 1.055f).pow(2.4f) }
+    return 0.2126f * linear(color.red) + 0.7152f * linear(color.green) + 0.0722f * linear(color.blue)
+}
+
 /** Adds a [cover] to this element. */
-fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div =
-    add(dev.kpui.examples.apps.cover(title, hueA, hueB, side, radius))
+fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px, sign: String? = null): Div =
+    add(dev.kpui.examples.apps.cover(title, hueA, hueB, side, radius, sign))
 
 /**
  * How wide a page is between what the phone has at its sides: held sideways, the system's
