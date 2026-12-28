@@ -64,17 +64,48 @@ internal class Pictures {
         override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) { read(path, width, height) }
     }
 
+    /** The wallpaper at [path]: small for the panel, or as large as the screen. */
+    fun wallpaper(path: String): ImageRequest? = path.takeIf(::exists)?.let(::Ground)
+
+    private inner class Ground(private val path: String) : ImageRequest() {
+        override val key: Any get() = "wallpaper:$path"
+        override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) {
+            (if (width <= SMALL_WIDTH && height <= SMALL_HEIGHT) small(path) else fitted(path, width, height, largest = 1))?.let(::decode)
+        }
+    }
+
+    /** The file with the wallpaper at [path] as the panel shows it, which its colour is found in as well. */
+    private fun small(path: String, runner: String = "") = fitted(path, SMALL_WIDTH, SMALL_HEIGHT, largest = 1, runner)
+
+    /**
+     * Makes the files with the wallpaper at [path] that are not there yet: the small one, and one for
+     * each of [sizes]. It takes a second for a large photo, and nobody waits for it.
+     */
+    fun prepare(path: String, sizes: Collection<Pair<Int, Int>>) {
+        // On one processor, and only while nothing else wants it.
+        val runner = "MAGICK_THREAD_LIMIT=1 nice -n 19 "
+        small(path, runner)
+        for ((width, height) in sizes) fitted(path, width, height, largest = 1, runner)
+    }
+
     private inner class Web(private val url: String) : ImageRequest() {
         override val key: Any get() = url
         override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) {
             val file = "$cache/web-${hash(url)}"
-            if (!exists(file)) output("curl -fsSL --proto =https --max-time 15 --max-filesize 8000000 -o ${quote("$file.part")} --url ${quote(url)}") ?: return@withContext null
+            if (!exists(file)) output(downloadCommand(url, "$file.part")) ?: return@withContext null
             if (!exists(file)) rename("$file.part", file)
             read(file, width, height)
         }
     }
 
-    private fun read(path: String, width: Int, height: Int): Image? {
+    private fun read(path: String, width: Int, height: Int): Image? = fitted(path, width, height)?.let(::decode)
+
+    /**
+     * The file to read the picture at [path] from so that it covers [width] by [height] pixels:
+     * itself where it is a PNG of up to [largest] times that, or else one that is made of it now or
+     * was before, by a command that begins with [runner].
+     */
+    private fun fitted(path: String, width: Int, height: Int, largest: Int = 2, runner: String = ""): String? {
         val head = head(path) ?: return null
         // The format is told by the first bytes, never by the name, and named to ImageMagick, which
         // would otherwise follow whatever the file claims to be.
@@ -89,21 +120,27 @@ internal class Pictures {
         if (format == "png" && head.size >= 24) {
             fun number(at: Int) = (0..3).fold(0) { all, i -> all shl 8 or (head[at + i].toInt() and 0xFF) }
             // Small enough to be read as it is.
-            if (number(16) <= width * 2 && number(20) <= height * 2) decode(path)?.let { return it }
+            if (number(16) <= width * largest && number(20) <= height * largest) return path
         }
         val made = "$cache/${hash("$path ${modified(path)} $width $height")}.png"
         if (!exists(made)) {
-            val part = "$made.part"
+            // The same one may be made ahead just now.
+            val part = "$made.${pthread_self().toString(16)}.part"
             val done = if (format == "svg") output("rsvg-convert -w $width -h $height --keep-aspect-ratio -o ${quote(part)} -- ${quote(path)}")
-            else output("magick $format:${quote("$path[0]")} -resize '${width}x$height^' -strip png32:${quote(part)}")
+            else output(
+                // A JPEG can be read at a part of its size, which is all that a small picture needs. Packing the
+                // result as tightly as it goes took most of the time, for a file that is a fifth smaller.
+                "${runner}magick -define jpeg:size=${width * 2}x${height * 2} $format:${quote("$path[0]")} -resize '${width}x$height^' " +
+                    "-strip -quality 10 png32:${quote(part)}",
+            )
             if (done == null || rename(part, made) != 0) return null
         }
-        return decode(made)
+        return made
     }
 
     /** The [mainColor] of the picture at [path], null where it cannot be read. */
     fun color(path: String): Color? {
-        val image = read(path, 96, 54) ?: return null
+        val image = small(path)?.let(::decode) ?: return null
         val bytes = image.platformImage as? ByteArray ?: return null
         return mainColor(IntArray(bytes.size / 4) { at ->
             (bytes[at * 4].toInt() and 0xFF shl 16) or (bytes[at * 4 + 1].toInt() and 0xFF shl 8) or (bytes[at * 4 + 2].toInt() and 0xFF)
@@ -133,11 +170,16 @@ internal class Pictures {
 
     companion object {
         private const val PIXELS = "pixels:"
+
+        /** A wallpaper in the panel, on a screen with up to two and a half pixels to one. */
+        private const val SMALL_WIDTH = 480
+        private const val SMALL_HEIGHT = 270
         private val SIZES = listOf("scalable", "256x256", "128x128", "96x96", "64x64", "48x48", "512x512", "32x32", "24x24", "22x22", "16x16")
 
         /** A picture from [bytes] as D-Bus sends them, [order] naming where red, green, blue and alpha are in a pixel (-1: opaque). */
         fun fromPixels(width: Int, height: Int, stride: Int, step: Int, bytes: ByteArray, order: IntArray): Image? {
-            if (width !in 1..1024 || height !in 1..1024 || stride < width * step || bytes.size < stride * (height - 1) + width * step) return null
+            // As a Long: a row length near the largest number wrapped around to a small one, and the rows were read past the bytes' end.
+            if (width !in 1..1024 || height !in 1..1024 || stride < width * step || bytes.size < stride.toLong() * (height - 1) + width * step) return null
             val out = ByteArray(width * height * 4)
             for (y in 0 until height) for (x in 0 until width) {
                 val from = y * stride + x * step
@@ -150,6 +192,14 @@ internal class Pictures {
         }
     }
 }
+
+/**
+ * The command that fetches the picture at [url] into the file [to]. A player names the address, and a web
+ * page or a podcast's feed may have given it to the player, so it is taken as it is: curl would read
+ * `[1-900000]` in it as that many addresses to ask one after another.
+ */
+internal fun downloadCommand(url: String, to: String): String =
+    "curl -fsSL --globoff --proto =https --max-time 15 --max-filesize 8000000 -o ${quote(to)} --url ${quote(url)}"
 
 /** A path as a URL writes it, "%20" for a space. */
 internal fun decoded(url: String): String {

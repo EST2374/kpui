@@ -54,6 +54,7 @@ internal class LinuxShell : ShellSystem {
     private var readAudio: () -> Unit = {}
     private var readMedia: () -> Unit = {}
     private var readBluetooth: () -> Unit = {}
+    private lateinit var agent: BluetoothAgent
     private var readPower: () -> Unit = {}
 
     private val saved = HashMap<String, String>()
@@ -83,6 +84,11 @@ internal class LinuxShell : ShellSystem {
         }
         saved["nightKelvin"]?.toIntOrNull()?.let { model.nightKelvin = it.coerceIn(2_500, 6_000) }
         saved["idle"]?.split(' ')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { (lock, off) -> model.idleLock = lock; model.idleOff = off }
+        saved["toasts"]?.split(' ')?.takeIf { it.size == 3 }?.let { (corner, seconds, alike) ->
+            ToastCorner.entries.find { it.name == corner }?.let { model.toastCorner = it }
+            seconds.toIntOrNull()?.takeIf { it in TOAST_SECONDS }?.let { model.toastSeconds = it }
+            model.toastsAlike = alike == "true"
+        }
         saved["bar"]?.takeIf { it.isNotEmpty() }?.let { model.bar = barOf(it) }
         model.dock = saved["dock"] == "true"
         model.kept = saved["kept"].orEmpty().split('\t').filter { it.isNotEmpty() }
@@ -91,6 +97,9 @@ internal class LinuxShell : ShellSystem {
             val widget = DesktopWidget.entries.find { it.name == name } ?: return@mapNotNull null
             widget to ((x.toFloatOrNull() ?: widget.x) to (y.toFloatOrNull() ?: widget.y))
         }.toMap()
+        WidgetGround.entries.find { it.name == saved["widgetGround"] }?.let { model.widgetGround = it }
+        saved["animation"]?.let { model.animation = it }
+        model.animationFolder = animationFolder.replaceFirst(home, "~")
         useLocalNames()
         model.clock = now()
     }
@@ -105,12 +114,12 @@ internal class LinuxShell : ShellSystem {
     }
 
     fun start(onCommand: (String) -> Unit) {
-        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
+        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher + faults.handler)
         devices = Devices(model, machine, ::onUi)
         connections = Connections(model, machine, ::onUi)
         followClock { model.followMinute() }
-        scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
-        scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
+        scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
+        readWallpapers()
         // Who and where: there before the control center opens for the first time.
         scope.launch { withContext(Threads.reads) { readFacts() } }
 
@@ -118,6 +127,8 @@ internal class LinuxShell : ShellSystem {
         readMedia = watcher { readPlayer() }
         readBluetooth = watcher { devices.readBluetooth() }
         readPower = watcher { devices.readPower() }
+        // Its service may only start with the first question, and at the machine's start late: that has a thread of its own to wait on.
+        val readProfiles = watcher(on = Kpui.uiDispatcher) { Threads.aside { devices.readProfiles() } }
         // One try to connect is a dozen changes within a tenth of a second.
         val readNetwork = watcher(settle = 400) { connections.read() }
         val readLight = watcher { readLights() }
@@ -130,12 +141,21 @@ internal class LinuxShell : ShellSystem {
 
         notifier = Notifier(model, scope, session, pictures, { readMedia() }, onCommand)
         notifier.start { read -> watcher(read = read) }
-        val changes = BusListener(
+        val questions = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+        scope.launch { for (question in questions) faults.tried(question) }
+        agent = BluetoothAgent(model, { path -> withContext(Threads.reads) { devices.nameOf(path) } }) { questions.trySend(it) }
+        lateinit var changes: BusListener
+        changes = BusListener(
             system = true, names = emptyList(),
             rules = listOf(Devices.BLUEZ, Devices.UPOWER, Devices.PROFILES).map { "type='signal',sender='$it'" } +
-                "type='signal',sender='${Connections.MANAGER}',path='${Connections.MANAGER_PATH}'",
+                "type='signal',sender='${Connections.MANAGER}',path='${Connections.MANAGER_PATH}'" +
+                listOf(Devices.BLUEZ, Devices.PROFILES).map { "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='$it'" },
+            onCall = { agent.call(it) },
+            onConnect = { agent.register(changes) },
         ) {
             when {
+                it.member == "NameOwnerChanged" && it.args.firstOrNull() == Devices.PROFILES || it.path == Devices.PROFILES_PATH -> readProfiles()
+                it.member == "NameOwnerChanged" -> if (it.args.getOrNull(2) == "") agent.lost() else { agent.register(changes); readBluetooth() }
                 it.path == "/" || it.path.startsWith("/org/bluez") -> readBluetooth()
                 it.path.startsWith("/org/freedesktop/UPower") -> readPower()
                 it.path.startsWith(Connections.MANAGER_PATH) -> readNetwork()
@@ -151,14 +171,16 @@ internal class LinuxShell : ShellSystem {
 
         if (hyprland != null) {
             // A change of workspace is several events at once, and one look shows them all.
-            val readWindows = watcher(millis = NEVER, settle = 0) { readWindows(hyprland) }
-            val readLayout = watcher(millis = NEVER) { readLayout(hyprland) }
+            val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows(hyprland) }
+            val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout(hyprland) }
             Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() else if (name == "activelayout" || name == "configreloaded") readLayout() } }
         }
         scope.launch {
             while (true) {
                 // Again soon after a failure, such as a network that is not up yet.
-                delay(if (Threads.aside { readWeather() }) 30 * 60_000L else 60_000L)
+                var read = false
+                faults.tried { read = Threads.aside { readWeather() } }
+                delay(if (read) 30 * 60_000L else 60_000L)
             }
         }
         if (saved["nightLight"] == "true") model.toggleNightLight()
@@ -166,6 +188,8 @@ internal class LinuxShell : ShellSystem {
         if (locker == null) scope.launch { guardSession() }
         model.followNight()
         setIdle(model.idleLock, model.idleOff)
+        watchAway(model.desktop.keys.any { it.moves })
+        if (DesktopWidget.Animation in model.desktop) model.readAnimation()
         if (backlight == null) aside { findMonitorLights() }
     }
 
@@ -174,11 +198,11 @@ internal class LinuxShell : ShellSystem {
      * every [millis] in case nobody called. Changes come in bunches: it waits [settle]
      * milliseconds for the rest of one.
      */
-    private fun watcher(millis: Long = FALLBACK, settle: Long = 60, read: suspend () -> Unit): () -> Unit {
+    private fun watcher(millis: Long = FALLBACK, settle: Long = 60, on: CoroutineDispatcher = Threads.reads, read: suspend () -> Unit): () -> Unit {
         val asked = Channel<Unit>(Channel.CONFLATED)
         scope.launch {
             while (true) {
-                withContext(Threads.reads) { read() }
+                faults.tried { withContext(on) { read() } }
                 if (millis == NEVER) asked.receive() else withTimeoutOrNull(millis) { asked.receive() }
                 if (settle > 0) delay(settle)
             }
@@ -196,7 +220,7 @@ internal class LinuxShell : ShellSystem {
         scope.launch {
             while (true) {
                 if (looking !in pages) { turned.receive(); continue }
-                withContext(Threads.reads) { read() }
+                faults.tried { withContext(Threads.reads) { read() } }
                 withTimeoutOrNull(millis) { turned.receive() }
             }
         }
@@ -251,7 +275,7 @@ internal class LinuxShell : ShellSystem {
     private fun set(what: String, command: String) {
         touched = millis()
         setters.getOrPut(what) {
-            Channel<String>(Channel.CONFLATED).also { channel -> scope.launch { for (next in channel) withContext(Threads.sets) { output(next) } } }
+            Channel<String>(Channel.CONFLATED).also { channel -> scope.launch { for (next in channel) faults.tried { withContext(Threads.sets) { output(next) } } } }
         }.trySend(command)
     }
 
@@ -305,7 +329,7 @@ internal class LinuxShell : ShellSystem {
             for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { hyprland?.run(locker) ?: output("$locker &"); return }
             if (output("loginctl lock-session") != null) return
         }
-        onUi { model.notify(Notice(-1, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
+        onUi { model.notify(Notice(-4, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
     }
 
     /** Whether the lock screen is up; only the UI thread touches it. */
@@ -366,7 +390,7 @@ internal class LinuxShell : ShellSystem {
 
     /** What the lock screen's own process follows: the time, what plays and the battery. */
     fun startLock() {
-        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
+        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher + faults.handler)
         devices = Devices(model, machine, ::onUi)
         followClock()
         readMedia = watcher { readPlayer() }
@@ -382,7 +406,7 @@ internal class LinuxShell : ShellSystem {
             while (true) {
                 delay(millisToNextMinute())
                 model.clock = now()
-                onMinute()
+                faults.tried { onMinute() }
             }
         }
     }
@@ -391,13 +415,14 @@ internal class LinuxShell : ShellSystem {
         val workspaces = parseJson(hyprland.request("j/workspaces") ?: return) as? List<*> ?: return
         val monitors = parseJson(hyprland.request("j/monitors") ?: return) as? List<*> ?: return
         val active = parseJson(hyprland.request("j/activewindow") ?: return)
-        val title = active.at("title") as? String ?: ""
+        // A web page names its window, and may do so anew many times a second.
+        val title = (active.at("title") as? String ?: "").shortened()
         // Only the dock shows them all the time.
         if (model.dock) readOpenWindows(hyprland, active.at("address") as? String)
         val known = workspaces.map { Workspace(number(it.at("id")), number(it.at("windows")), screen = it.at("monitor") as? String ?: "") }
         val screens = monitors.map { monitor ->
             val shown = number(monitor.at("activeWorkspace", "id"))
-            ScreenState(monitor.at("name") as? String ?: "", shown, workspaces.find { number(it.at("id")) == shown }.at("lastwindowtitle") as? String ?: "")
+            ScreenState(monitor.at("name") as? String ?: "", shown, (workspaces.find { number(it.at("id")) == shown }.at("lastwindowtitle") as? String ?: "").shortened())
         }
         val focused = monitors.find { it.at("focused") == true }.at("name") as? String ?: screens.firstOrNull()?.name ?: return
         onUi {
@@ -415,7 +440,7 @@ internal class LinuxShell : ShellSystem {
             val id = it.at("address") as? String ?: return@mapNotNull null
             val app = it.at("class") as? String ?: ""
             if (it.at("mapped") != true || app.isEmpty()) return@mapNotNull null
-            OpenWindow(id, app, it.at("title") as? String ?: "", number(it.at("workspace", "id")), number(it.at("focusHistoryID")), id == active)
+            OpenWindow(id, app, (it.at("title") as? String ?: "").shortened(), number(it.at("workspace", "id")), number(it.at("focusHistoryID")), id == active)
         }
         onUi { model.windows = windows }
     }
@@ -447,6 +472,32 @@ internal class LinuxShell : ShellSystem {
     }
 
     override fun picture(source: String): ImageRequest? = pictures.request(source)
+
+    override fun wallpaper(path: String): ImageRequest? = pictures.wallpaper(path)
+
+    /** The monitors' sizes, which the wallpapers are made ready for. */
+    private val screenSizes = LinkedHashSet<Pair<Int, Int>>()
+    private var preparing: Job? = null
+
+    override fun prepareWallpapers(width: Int, height: Int) {
+        // The lock screen shows one too, but is no place to make others.
+        if (::scope.isInitialized && screenSizes.add(width to height)) prepareWallpapers(after = BEFORE_PREPARING)
+    }
+
+    /** Makes the files for choosing among the wallpapers and for the screens, one after the other: what is there already is only looked for. */
+    private fun prepareWallpapers(after: Long) {
+        preparing?.cancel()
+        preparing = scope.launch {
+            delay(after)
+            val all = model.wallpapers
+            val sizes = screenSizes.toList()
+            Threads.aside {
+                // First those the panel shows, then those for a screen, of which each takes some megabytes.
+                for (wallpaper in all) { ensureActive(); pictures.prepare(wallpaper.path, emptyList()) }
+                for (wallpaper in all.take(MOST_PREPARED)) { ensureActive(); pictures.prepare(wallpaper.path, sizes) }
+            }
+        }
+    }
 
     override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) {
         scope.launch { withContext(Threads.picture()) { pictures.color(wallpaper.path) }?.let(then) }
@@ -538,8 +589,8 @@ internal class LinuxShell : ShellSystem {
             val position = session.call(player, MPRIS_PATH, Bus.PROPERTIES, "Get", "ss", MPRIS_PLAYER, "Position", seconds = 1)?.firstOrNull()
             val art = data["mpris:artUrl"] as? String ?: ""
             data["mpris:trackid"] as? String to Media(
-                player, title, (data["xesam:artist"] as? List<*>).orEmpty().filterIsInstance<String>().joinToString(", "),
-                all["PlaybackStatus"] == "Playing", data["xesam:album"] as? String ?: "", art, seconds(data["mpris:length"]), seconds(position),
+                player, title.shortened(), (data["xesam:artist"] as? List<*>).orEmpty().filterIsInstance<String>().take(8).joinToString(", ").shortened(),
+                all["PlaybackStatus"] == "Playing", (data["xesam:album"] as? String ?: "").shortened(), art, seconds(data["mpris:length"]), seconds(position),
                 all["Shuffle"] == true, Media.Loop.entries.find { it.name == all["LoopStatus"] } ?: Media.Loop.None,
             )
         }
@@ -611,6 +662,20 @@ internal class LinuxShell : ShellSystem {
         aside { idle_run(watch) }
     }
 
+    private var watchingAway: CPointer<idle_watch>? = null
+
+    override fun watchAway(on: Boolean) {
+        if (on == (watchingAway != null)) return
+        watchingAway?.let { idle_stop(it) }
+        watchingAway = null
+        model.away = false
+        if (!on) return
+        whenAway = { away -> scope.launch { if (watchingAway != null) model.away = away } }
+        val watch = idle_open(AWAY_MILLIS, 0, staticCFunction { _, idle -> whenAway(idle != 0) }) ?: return
+        watchingAway = watch
+        aside { idle_run(watch) }
+    }
+
     override fun setDark(dark: Boolean?) {
         if (dark != null) aside { output("gsettings set org.gnome.desktop.interface color-scheme ${if (dark) "prefer-dark" else "prefer-light"}") }
     }
@@ -641,6 +706,13 @@ internal class LinuxShell : ShellSystem {
     override fun searchBluetooth(on: Boolean) = later { devices.search(on) }
     override fun connect(device: BluetoothDevice, on: Boolean) = aside { devices.ask(device, if (on) "Connect" else "Disconnect") }
     override fun pair(device: BluetoothDevice) = aside { devices.ask(device, "Pair") }
+    override fun answer(pairing: Pairing, code: String?) {
+        if (code == null) devices.refused = pairing.path
+        later {
+            if (code != null && pairing.kind == Pairing.Kind.Connect) devices.trust(pairing.path)
+            onUi { if (!agent.answer(pairing, code) && code == null) later { devices.cancelPairing(pairing.path) } }
+        }
+    }
     override fun forget(device: BluetoothDevice) = later { devices.forget(device) }
 
     // -----------------------------------------------------------------------------------------
@@ -693,9 +765,31 @@ internal class LinuxShell : ShellSystem {
     // Wallpapers and monitors
     // -----------------------------------------------------------------------------------------
 
-    private fun readWallpapers(): List<Wallpaper> {
-        val folder = listOfNotNull(environment("KPUI_SHELL_WALLPAPERS"), "$pictureFolder/Wallpapers", "$pictureFolder/wallpapers", "/usr/share/backgrounds").firstOrNull(::exists) ?: return emptyList()
-        return listFiles(folder).filter { it.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp") }.sortedBy { it.lowercase() }.map { Wallpaper("$folder/$it") }
+    private val animationFolder = (environment("XDG_DATA_HOME") ?: "$home/.local/share") + "/kpui-shell/animations"
+
+    override fun readAnimation(name: String, then: (Lottie?) -> Unit) = aside {
+        val found = if ('/' in name) null else try { readText("$animationFolder/$name")?.let(Lottie::parse) } catch (_: IllegalArgumentException) { null }
+        onUi { then(found) }
+    }
+
+    // On a picture's thread: the folder may be on a disk that sleeps, or in the network.
+    override fun readWallpapers() {
+        val chosen = saved["wallpaperFolder"].orEmpty().ifEmpty { null }
+        scope.launch {
+            val (folder, all) = withContext(Threads.picture()) {
+                // One that is not there now, such as on a stick, is used again once it is.
+                val folder = listOfNotNull(chosen, environment("KPUI_SHELL_WALLPAPERS"), "$pictureFolder/Wallpapers", "$pictureFolder/wallpapers", "/usr/share/backgrounds").firstOrNull(::exists)
+                folder to folder?.let(::picturesIn).orEmpty().map { Wallpaper("$folder/$it") }
+            }
+            model.wallpaperFolder = folder.orEmpty()
+            model.ownFolder = chosen != null
+            model.wallpapers = all
+            if (screenSizes.isNotEmpty()) prepareWallpapers(after = if (model.panel == Panel.Wallpapers) 0L else BEFORE_PREPARING)
+        }
+    }
+
+    override fun readFolder(path: String, then: (Folder?) -> Unit) {
+        scope.launch { then(withContext(Threads.picture()) { folderAt(path, home) }) }
     }
 
     private val monitorFile = environment("KPUI_SHELL_MONITORS") ?: "$home/.config/hypr/config/monitors.lua"
@@ -784,8 +878,13 @@ internal class LinuxShell : ShellSystem {
                 onUi { model.emojis = list }
             }
             panel == Panel.Monitors -> readMonitors()
-            panel == Panel.Wallpapers -> scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
-            panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
+            panel == Panel.Wallpapers -> readWallpapers()
+            panel == Panel.Settings -> later {
+                makeDirectories(animationFolder)
+                val found = listFiles(animationFolder).filter { it.endsWith(".json", ignoreCase = true) && !it.startsWith('.') }.sortedBy { it.lowercase() }
+                onUi { model.animations = found }
+            }
+            panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
             panel == Panel.Control && page == Page.Network -> aside { connections.readWifis(search = false); connections.readWifis(search = true) }
             panel == Panel.Control && page == Page.Bluetooth -> readBluetooth()
             panel == Panel.Control && page == Page.Audio -> readAudio()
@@ -800,7 +899,7 @@ internal class LinuxShell : ShellSystem {
 
     private suspend fun readWeather(): Boolean {
         // The place somebody asked for, or else the time zone's city: no service is asked where this machine is.
-        val place = saved["place"]?.split('\t')?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1].toFloat(), it[2].toFloat()) }
+        val place = savedPlace(saved["place"])
             ?: placeOfZone(readText("/usr/share/zoneinfo/zone1970.tab").orEmpty(), zone()) ?: return false
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.second}&longitude=${place.third}&timezone=auto&forecast_days=7" +
             "&current=temperature_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m" +
@@ -818,8 +917,10 @@ internal class LinuxShell : ShellSystem {
         val answer = output("curl -fsS --max-time 20 --url ${quote("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encoded(name)}")}")
         val found = parseJson(answer ?: return@aside onUi { model.weatherTrouble = "The place could not be looked up" }).at("results", 0)
         val latitude = found.at("latitude") as? Double ?: return@aside onUi { model.weatherTrouble = "No place called $name" }
-        val label = listOfNotNull(found.at("name") as? String, found.at("country") as? String).joinToString(", ")
-        onUi { save("place", "$label\t$latitude\t${found.at("longitude")}") }
+        val longitude = found.at("longitude") as? Double ?: return@aside onUi { model.weatherTrouble = "No place called $name" }
+        // Between tabs in the settings, so none in the name.
+        val label = listOfNotNull(found.at("name") as? String, found.at("country") as? String).joinToString(", ").replace('\t', ' ').shortened(120)
+        onUi { save("place", "$label\t$latitude\t$longitude") }
         readWeather()
     }
 
@@ -929,12 +1030,19 @@ internal class LinuxShell : ShellSystem {
         val EMOJI_FILES = listOfNotNull(environment("KPUI_SHELL_EMOJI"), "/usr/share/noctalia/assets/emoji.json")
         /** The second of the two times [idle_open] waits for. */
         const val SCREENS_OFF = 1
+        const val AWAY_MILLIS = 30_000
         const val LOGIN = "org.freedesktop.login1"
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 
         /** How often what is told anyway is looked at all the same, in milliseconds. */
         const val FALLBACK = 300_000L
+
+        /** The machine has better things to do while it starts. */
+        const val BEFORE_PREPARING = 20_000L
+
+        /** A file for a large screen takes some megabytes; those after so many wallpapers are made when they are chosen. */
+        const val MOST_PREPARED = 40
         const val NEVER = Long.MAX_VALUE
 
         /** What a shell and setpriv end with when there is no such program. */
@@ -950,3 +1058,6 @@ internal class LinuxShell : ShellSystem {
 
 /** What to do when nobody is there any more, or somebody again. C calls it back through a function that can hold nothing itself. */
 private var whenIdle: (which: Int, idle: Boolean) -> Unit = { _, _ -> }
+
+/** The same for [LinuxShell.watchAway]. */
+private var whenAway: (Boolean) -> Unit = {}

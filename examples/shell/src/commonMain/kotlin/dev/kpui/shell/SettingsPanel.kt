@@ -35,6 +35,7 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         }
         bar()
         night()
+        notifications()
         box("When nobody is there") {
             minutes("lock after", "Lock after minutes", model.idleLock) { model.changeIdle(lock = it) }
             minutes("screens off after", "Screens off after minutes", model.idleOff) { model.changeIdle(off = it) }
@@ -43,8 +44,33 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         box("Desktop") {
             switchRow("dock switch", "Dock", model.dock) { model.toggleDock() }
             for (widget in DesktopWidget.entries) switchRow("widget ${widget.name}", widget.label, widget in model.desktop) { model.toggleWidget(widget) }
-            muted("Widgets lie on the wallpaper; drag them where they should be.")
+            if (DesktopWidget.Animation in model.desktop) animations()
+            // The clock has none, and an animation brings its own.
+            if (model.desktop.keys.any { it != DesktopWidget.Clock && it != DesktopWidget.Animation }) div {
+                row(); itemsCenter(); gap(10.px)
+                text("Background of the widgets") { flex1() }
+                segmentedButton(WidgetGround.entries, model.widgetGround, label = { it.title }, style = { id("widget ground"); label("Background of the widgets"); w(210.px) }) { model.chooseWidgetGround(it) }
+            }
+            if (model.desktop.isNotEmpty()) div {
+                row(); itemsCenter(); gap(10.px)
+                muted(if (model.arranging) "Drag them on a workspace without windows." else "They stay where they are until you arrange them.") { flex1(); minW(0.px) }
+                button(if (model.arranging) "Done" else "Arrange widgets") { id("arrange"); flexNone(); onClick { model.arrangeWidgets(!model.arranging) } }
+            }
         }
+    }
+
+    /** Which Lottie plays on the desktop. */
+    private fun Div.animations() = div {
+        col(); gap(8.px)
+        div {
+            row(); wrap(); gap(6.px)
+            for (name in listOf("") + model.animations) chip(if (name.isEmpty()) "Sunset" else name.substringBeforeLast('.'), selected = name == model.animation) {
+                id("animation-$name")
+                onClick { model.chooseAnimation(name) }
+            }
+        }
+        if (model.animationFailed) text("${model.animation} is not a Lottie that can be read") { size(12.px); color(theme.palette.danger) }
+        muted("Lottie files (.json) for it go into ${model.animationFolder}")
     }
 
     private fun Div.scheme(scheme: String) = chip(scheme, selected = scheme == model.scheme) {
@@ -159,6 +185,41 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
             muted("Temperature") { flexNone() }
             slider(model.nightKelvin.toFloat(), 2_500f..6_000f, style = { id("temperature"); flex1(); label("Temperature") }) { model.changeWarmth(it.toInt()) }
             muted("${model.nightKelvin} K") { w(52.px); textEnd() }
+        }
+    }
+
+    private fun Div.notifications() = box("Notifications") {
+        div {
+            row(); itemsCenter(); gap(14.px)
+            screen()
+            div {
+                col(); gap(8.px); flex1(); minW(0.px)
+                text("Gone after seconds")
+                segmentedButton(TOAST_SECONDS, model.toastSeconds, label = { if (it == 0) "Off" else "$it" }, style = { id("toast seconds"); label("Gone after seconds"); wFull() }) { model.changeToasts(seconds = it) }
+            }
+        }
+        switchRow("toasts alike", "Also where an application wants another time", model.toastsAlike) { model.changeToasts(alike = !model.toastsAlike) }
+        muted("Urgent ones stay until they are closed, and none goes while the pointer is on it.")
+    }
+
+    /** A small screen with its four corners to choose from. */
+    private fun Div.screen() = div {
+        val palette = theme.palette
+        id("toast corner"); size(128.px, 76.px); flexNone(); col(); corners(10.px, CornerStyle.Round); border(1.5f.px, palette.border); overflowHidden()
+        label("Corner")
+        for (bottom in listOf(false, true)) div {
+            row(); flex1(); minH(0.px)
+            for (corner in ToastCorner.entries) if (corner.bottom == bottom) div {
+                val chosen = corner == model.toastCorner
+                id("corner-$corner"); flex1(); row(); p(7.px); cursorPointer(); focusable(); role(Role.RadioButton); label(corner.title); checked(chosen)
+                if (bottom) itemsEnd() else itemsStart()
+                if (corner.side == BarSide.End) justifyEnd()
+                hover { bg(palette.surfaceHover) }
+                focusVisible { bg(palette.surfaceHover) }
+                div { size(34.px, 12.px); corners(4.px, CornerStyle.Round); bg(if (chosen) palette.accent else palette.border) }
+                onClick { model.changeToasts(corner = corner) }
+                tooltip(corner.title)
+            }
         }
     }
 

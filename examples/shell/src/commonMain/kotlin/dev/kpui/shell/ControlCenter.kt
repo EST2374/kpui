@@ -7,6 +7,8 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
     /** The Wi-Fi a password is being typed for. */
     private var asking by state<String?>(null)
     private var password by state("")
+    /** What is typed as the code of a Bluetooth device. */
+    private var pin by state("")
 
     /** The network (its name) or the device (its path) whose row asks whether to forget it. */
     private var forgetting by state<String?>(null)
@@ -20,6 +22,7 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
                 if (asking != null) { asking = null; password = "" }
                 if (forgetting != null) forgetting = null
                 if (openField != null) openField = null
+                if (pin.isNotEmpty()) pin = ""
             } else if (it.page == Page.Notifications) it.looked()
         }
     }
@@ -34,25 +37,31 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
                 if (page == Page.Bluetooth && model.bluetooth == null || page == Page.Power && model.battery == null && model.profiles.isEmpty()) continue
                 iconButton(pageIcon(page), page.title, selected = page == model.page) {
                     id("page-${page.name}"); size(38.px); p(10.px); drop(12f)
-                    if (page == model.page) { bg(palette.accent); textColor(palette.onAccent) }
+                    // Also under the pointer, which is on it right after the click that opened the page.
+                    if (page == model.page) { bg(palette.accent); textColor(palette.onAccent); hover { bg(palette.accent) }; active { bg(palette.accent) } }
                     onClick { model.turnTo(page) }
                 }
             }
         }
         div {
-            id("page-of-${model.page.name}"); col(); gap(10.px); p(14.px); flex1(); minW(0.px); overflowYScroll()
-            when (model.page) {
-                Page.Home -> home()
-                Page.Media -> media()
-                Page.Audio -> audio()
-                Page.Display -> display()
-                Page.System -> system()
-                Page.Power -> power()
-                Page.Network -> network()
-                Page.Bluetooth -> bluetooth()
-                Page.Weather -> weather()
-                Page.Calendar -> calendar()
-                Page.Notifications -> notifications()
+            col(); flex1(); minW(0.px)
+            // Above the page and not on it: that may be scrolled down to the device.
+            model.pairing?.let { question -> div { col(); p(14.px); pb(0.px); flexNone(); pairing(question) } }
+            div {
+                id("page-of-${model.page.name}"); col(); gap(10.px); p(14.px); flex1(); minH(0.px); overflowYScroll()
+                when (model.page) {
+                    Page.Home -> home()
+                    Page.Media -> media()
+                    Page.Audio -> audio()
+                    Page.Display -> display()
+                    Page.System -> system()
+                    Page.Power -> power()
+                    Page.Network -> network()
+                    Page.Bluetooth -> bluetooth()
+                    Page.Weather -> weather()
+                    Page.Calendar -> calendar()
+                    Page.Notifications -> notifications()
+                }
             }
         }
     }
@@ -205,7 +214,6 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         }
         box {
             switchRow("night", "Night light", model.nightLight) { model.toggleNightLight() }
-            muted("Takes blue out of the picture, so it is warmer in the evening.")
             switchRow("awake", "Caffeine", model.caffeine) { model.toggleCaffeine() }
             muted("The machine does not go to sleep by itself.")
         }
@@ -268,7 +276,7 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         model.battery?.limited?.let { limited ->
             box {
                 switchRow("charge limit", "Spare the battery", limited) { model.toggleChargeLimit() }
-                muted("Stops charging before it is full, which makes the battery last longer.")
+                muted("Stops charging before it is full.")
             }
         }
     }
@@ -377,6 +385,48 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
             val others = bluetooth.devices.filter { !it.paired }
             if (others.isEmpty()) muted(if (bluetooth.searching) "Searching…" else "Search to find new devices")
             for (device in others) device(device)
+        }
+    }
+
+    private fun Div.pairing(question: Pairing) = box {
+        val palette = theme.palette
+        id("pairing"); flexNone(); border(1.px, palette.accent); p(14.px); gap(10.px)
+        val kind = question.kind
+        div {
+            row(); gap(10.px)
+            icon(ShellIcons.Bluetooth) { size(17.px); stroke(1.8f); color(palette.accent); mt(1.px) }
+            text(
+                when (kind) {
+                    Pairing.Kind.Compare -> "Does “${question.name}” show this code?"
+                    Pairing.Kind.Show -> "Type this code on “${question.name}”, then press Enter there"
+                    Pairing.Kind.Pin -> "“${question.name}” asks for its code"
+                    Pairing.Kind.Number -> "Type the code that “${question.name}” shows"
+                    Pairing.Kind.Allow -> "“${question.name}” wants to pair with this computer"
+                    Pairing.Kind.Connect -> "“${question.name}” wants to connect to this computer"
+                },
+            ) { weight(FontWeight.Medium); flex1(); minW(0.px) }
+        }
+        if (question.code.isNotEmpty()) div {
+            row(); justifyCenter(); gap(4.px); label(question.spoken)
+            // One by one, so that those typed already can be told from the rest.
+            for ((index, char) in question.code.withIndex()) text("$char") {
+                size(34.px); weight(FontWeight.Light); lineHeight(1.1f); tabularNums()
+                if (question.code.length == 6 && index == 3) ml(12.px)
+                if (kind == Pairing.Kind.Show && index < question.typed) color(palette.accent)
+            }
+        }
+        val typed = kind == Pairing.Kind.Pin || kind == Pairing.Kind.Number
+        val send = { if (question.takes(pin)) { val code = pin; pin = ""; model.answerPairing(code) } }
+        if (typed) textField(pin, placeholder = if (kind == Pairing.Kind.Pin) "Code" else "Six digits", style = { id("pin"); autoFocus(); onSubmit { send() } }) { pin = it }
+        if (kind == Pairing.Kind.Pin) muted("It is in the device's manual, often 0000 or 1234")
+        if (kind == Pairing.Kind.Connect) muted("If you allow it, it connects without asking from now on")
+        div {
+            row(); justifyEnd(); gap(8.px)
+            button(if (kind == Pairing.Kind.Show) "Cancel" else if (kind == Pairing.Kind.Compare) "No" else if (typed) "Cancel" else "Refuse") { id("pairing no"); onClick { pin = ""; model.answerPairing(null) } }
+            if (typed) button("Pair", ButtonVariant.Primary, enabled = question.takes(pin)) { id("pairing yes"); onClick { send() } }
+            else if (kind != Pairing.Kind.Show) button(
+                when (kind) { Pairing.Kind.Compare -> "Yes, pair"; Pairing.Kind.Allow -> "Pair"; else -> "Allow" }, ButtonVariant.Primary,
+            ) { id("pairing yes"); onClick { model.answerPairing("") } }
         }
     }
 
