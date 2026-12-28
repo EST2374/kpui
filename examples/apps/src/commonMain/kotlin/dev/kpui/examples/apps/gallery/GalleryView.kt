@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
+import dev.kpui.examples.apps.accessRoom
+import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.discardChanges
@@ -27,6 +29,11 @@ fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
 )
 
 /** The space between cells, as thin as the phone's gallery has it. */
+// The title row of the library and the bar that takes its place while photos are selected.
+private const val TITLE_BAR = 60f
+private const val SELECTION_BAR = 56f
+private const val ALBUM_BAR = 64f
+
 private const val GAP = 2f
 
 /** The narrowest a cell gets before the grid takes another column; a phone has four. */
@@ -121,6 +128,13 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     /** The tabs: the photos by day, or the albums. */
     private fun Div.tabsScreen() {
+        // The title stays at the top, the photos and albums run on under it and the status bar
+        // (docs/LOOK.md, "The top is the page's").
+        underTop(height = (if (model.selecting) SELECTION_BAR else TITLE_BAR).px, bar = { tabsBar() }) { room -> tabsBody(room) }
+        if (model.selecting) selectionActions() else tabBar()
+    }
+
+    private fun Div.tabsBar() {
         if (model.selecting) selectionBar() else {
             div {
                 // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
@@ -162,30 +176,36 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
-        if (!model.selecting) {
-            whatsNew { mx(12.px); mb(8.px) }
-            moving { mx(12.px); mb(8.px) }
+    }
+
+    private fun Div.tabsBody(room: Px) {
+        val notices = topNotices(room) {
+            if (!model.selecting) {
+                whatsNew { mx(12.px); mb(8.px) }
+                moving { mx(12.px); mb(8.px) }
+            }
         }
         accessGate(
             model.access,
             title = "Your photos and videos",
             why = "The app shows the photos and videos on this phone. Nothing leaves the phone.",
             icon = AppIcons.Photo,
+            top = notices,
         ) {
+            val top = accessRoom(model.access, notices)
             // Each tab's page keeps its place while the other one shows, as Samsung's Gallery
             // does: the page not shown is an empty hidden box under its id, which holds the
             // element state of what was in it (the lists' scroll positions).
             val albums = model.tab == GalleryTab.Albums
             div {
                 id("page-photos")
-                if (albums) hidden() else { col(); flex1(); minH(0.px); grid() }
+                if (albums) hidden() else { col(); flex1(); minH(0.px); grid(top) }
             }
             div {
                 id("page-albums")
-                if (!albums) hidden() else { col(); flex1(); minH(0.px); albumList() }
+                if (!albums) hidden() else { col(); flex1(); minH(0.px); albumList(top) }
             }
         }
-        if (model.selecting) selectionActions() else tabBar()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -193,7 +213,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun ParentElement.selectionBar() = div {
         id("selection-bar")
-        row(); itemsCenter(); gap(8.px); h(56.px); px(8.px); flexNone()
+        row(); itemsCenter(); gap(8.px); h(SELECTION_BAR.px); px(8.px); flexNone()
         onBack { model.clearSelection() }
         div {
             id("selection-close")
@@ -256,7 +276,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // -----------------------------------------------------------------------------------------
     // The albums (G4): a card for each, its newest photo as the cover, two a row on a phone.
 
-    private fun Div.albumList() {
+    private fun Div.albumList(top: Px) {
         val albums = model.shownAlbums
         val hidden = model.hiddenAlbums
         val width = pageWidth()
@@ -267,7 +287,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val line = if (hidden.isEmpty()) 0 else 1
         val hiddenRows = if (model.showsHidden) (hidden.size + columns - 1) / columns else 0
         list(count = rows + line + hiddenRows, key = { if (it < rows) "albums$it" else "hidden${it - rows}" },
-            estimatedHeight = (side + 56f).px, block = { id("albums"); flex1() }) { index ->
+            estimatedHeight = (side + 56f).px, block = { id("albums"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
             if (line == 1 && index == rows) {
                 hiddenLine(hidden.size)
                 return@list
@@ -419,8 +439,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // An album open: its name and counts over its media, without day headers.
     private fun Div.albumScreen(album: Album) {
         id("album")
+        // The album's photos run on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = (if (model.selecting) SELECTION_BAR else ALBUM_BAR).px, bar = { albumBar(album) }) { room -> albumBody(album, room) }
+        if (model.selecting) selectionActions()
+    }
+
+    private fun Div.albumBar(album: Album) {
         if (model.selecting) selectionBar() else div {
-            row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
+            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(8.px); flexNone()
             div {
                 id("album-back")
                 size(44.px); center(); flexNone(); cursorPointer()
@@ -442,17 +468,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
+    }
+
+    private fun Div.albumBody(album: Album, room: Px) {
         if (album.items.isEmpty()) {
             div {
-                col(); flex1(); center(); gap(14.px); px(32.px)
+                col(); flex1(); center(); gap(14.px); px(32.px); pt(room)
                 icon(GalleryIcons.Albums) { size(40.px); stroke(1.4f); color(theme.palette.textMuted) }
                 text("Nothing in this album yet.") { color(theme.palette.textMuted); textCenter() }
                 button("Add photos", ButtonVariant.Primary) { id("album-fill"); onClick { model.pickFor(album) } }
             }
             return
         }
-        mediaGrid("album-grid", albumGridList) { model.albumRows(it) }
-        if (model.selecting) selectionActions()
+        mediaGrid("album-grid", albumGridList, room) { model.albumRows(it) }
     }
 
     // Whether the menu with the other places for photos is open.
@@ -681,9 +709,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         switch(model.townNames, style = { id("town-names"); label("Show town names") }) { model.showTownNames(it) }
     }
 
-    private fun Div.grid() {
+    private fun Div.grid(top: Px) {
         if (model.loaded && model.media.isEmpty()) {
             div {
+                pt(top)
                 if (model.source.folderName == null) emptyPage("No photos yet.", "Photos and videos you take with the camera, or save from other apps, show up here.")
                 else emptyPage("No photos here.", "Neither this folder nor those in it have pictures or videos.")
             }
@@ -693,12 +722,12 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (!model.loaded && progress != null) {
             val palette = theme.palette
             div {
-                flex1(); center()
+                flex1(); center(); pt(top)
                 text("${progress.first} of ${progress.second} photos read.") { size(14.px); color(palette.textMuted) }
             }
             return
         }
-        mediaGrid("grid", gridList) { model.rows(it) }
+        mediaGrid("grid", gridList, top) { model.rows(it) }
     }
 
     // The grids' lists, kept across renders: the fast scroller and a pinch move them.
@@ -711,7 +740,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
      * A grid of media rows ([rowsFor] builds them for a column count): selecting by long press
      * and drag, a fast scroller along the right edge, and a pinch that changes the columns.
      */
-    private fun Div.mediaGrid(key: String, handle: ListHandle, rowsFor: (Int) -> List<GridRow>) {
+    private fun Div.mediaGrid(key: String, handle: ListHandle, top: Px = 0.px, rowsFor: (Int) -> List<GridRow>) {
         val width = pageWidth()
         val columns = model.columnsFor(width, MIN_CELL)
         val side = cellSide(width, columns)
@@ -721,20 +750,20 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             onPinch { event -> pinch(event, handle, rowsFor) }
             // Here and not on the cells: the one pressed scrolls out of the list, and is gone
             // then, while the finger still selects.
-            onMouseMove { event -> if (event.isDragging && drag != null) dragTo(event, rows, side, handle) else event.propagate() }
+            onMouseMove { event -> if (event.isDragging && drag != null) dragTo(event, rows, side, handle, top.value) else event.propagate() }
             onMouseUp { event ->
                 endDrag()
                 event.propagate()
             }
             onPressCancel { endDrag() }
             list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px, handle = handle,
-                block = { id(key); flex1() }) { index ->
+                block = { id(key); flex1(); pt(top); scrollPadding(top = top) }) { index ->
                 when (val row = rows[index]) {
                     is GridRow.Header -> header(row)
                     is GridRow.Cells -> cells(row, side, selects = true)
                 }
             }
-            if (rows.size > FAST_SCROLL_ROWS) fastScroller(rows, side, handle)
+            if (rows.size > FAST_SCROLL_ROWS) fastScroller(rows, side, handle, top)
         }
     }
 
@@ -784,13 +813,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         drag = null
     }
 
-    private fun dragTo(event: MouseEvent, rows: List<GridRow>, side: Float, handle: ListHandle) {
+    // [top] is the room of the bar over the grid's top, which its rows begin below.
+    private fun dragTo(event: MouseEvent, rows: List<GridRow>, side: Float, handle: ListHandle, top: Float) {
         val drag = drag ?: return
         if (drag.anchor < 0) return
-        val height = event.bounds.height
+        val height = event.bounds.height - top
         drag.x = event.position.x - event.bounds.left
         // Past an edge counts as at it: what lies beyond is selected as it comes into view.
-        drag.y = (event.position.y - event.bounds.top).coerceIn(0f, height)
+        drag.y = (event.position.y - event.bounds.top - top).coerceIn(0f, height)
         selectTo(drag, rows, side, handle)
         // A long press near an edge is no wish to scroll; only a finger that went somewhere is.
         if (abs(event.position.y - drag.startY) > EDGE_SLOP) drag.moved = true
@@ -840,11 +870,12 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private var scrubAt: Float? by state(null)
     private var scrubHeight by state(0f)
 
-    private fun Div.fastScroller(rows: List<GridRow>, side: Float, handle: ListHandle) {
+    private fun Div.fastScroller(rows: List<GridRow>, side: Float, handle: ListHandle, top: Px) {
         val palette = theme.palette
         div {
             id("fast-scroller")
-            absolute(); right(0.px); top(0.px); bottom(0.px); w(SCROLLER_W.px)
+            // Below the bar that floats over the grid, which takes the taps there.
+            absolute(); right(0.px); top(top); bottom(0.px); w(SCROLLER_W.px)
             // For a finger only: a screen reader scrolls the list itself, and the cells under
             // the strip are its buttons.
             role(Role.None)

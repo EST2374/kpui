@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.awayWhileTyping
@@ -17,6 +19,9 @@ import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.sideBySide
+
+// The search field's row under the list's title: the 44 px field and 8 px under it.
+private const val SEARCH_ROW = 52f
 
 /** The settings' accent: a slate blue. */
 private val settingsAccent = rgb(0x4A6FA5)
@@ -203,33 +208,39 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.App -> appPage(screen.id)
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
                 is SettingsScreen.Schedule -> schedulePage()
-                SettingsScreen.Look -> {
-                    header("Shape and colour", first = true)
-                    shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") }
-                    if (shell == null || shell.picksItself) div { lookPage() }
+                SettingsScreen.Look -> screen(bar = { header("Shape and colour", first = true) }) { room ->
+                    val top = topNotices(room) { shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") } }
+                    if (shell == null || shell.picksItself) div { col(); flex1(); minH(0.px); lookPage(top = top) }
                 }
             }
         }
     }
 
     private fun Div.list() {
-        val palette = theme.palette
+        // The title and the search stay at the top, the settings run on under them and the
+        // status bar (docs/LOOK.md, "The top is the page's").
+        val title = titleHeight()
+        underTop(height = (title + SEARCH_ROW).px, bar = {
+            div {
+                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+                row(); itemsCenter(); h(title.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
+                text("Settings") { flex1(); size(24.px); weight(FontWeight.Medium) }
+                child(feedback)
+            }
+            div {
+                px(16.px); pb(8.px); flexNone()
+                textField(model.query, placeholder = "Search settings", style = {
+                    includeComposition(); id("settings-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
+                    border(0.px, Color.Transparent)
+                }) { model.query = it }
+            }
+        }) { room -> listBody(room) }
+    }
+
+    private fun Div.listBody(room: Px) {
+        val top = topNotices(room) { missingNote() }
         div {
-            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
-            text("Settings") { flex1(); size(24.px); weight(FontWeight.Medium) }
-            child(feedback)
-        }
-        div {
-            px(16.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Search settings", style = {
-                includeComposition(); id("settings-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-                border(0.px, Color.Transparent)
-            }) { model.query = it }
-        }
-        missingNote()
-        div {
-            id("settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            id("settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt(top); pb(24.px); scrollPadding(top = top)
             val matches = model.matches
             if (matches != null) results(matches) else everything()
         }
@@ -254,15 +265,26 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         topBar(title, onBack = if (first && sideBySide()) null else ({ model.nav.pop() }))
     }
 
+    /**
+     * A page under its [bar]: what [content] shows runs on under it and the status bar
+     * (docs/LOOK.md, "The top is the page's"); its scroll container leaves the room it gets.
+     */
+    private fun Div.screen(bar: Div.() -> Unit, content: Div.(room: Px) -> Unit) =
+        underTop(height = titleHeight().px, bar = bar, content = content)
+
+    /** A [note] alone on a page, below its bar. */
+    private fun Div.noteBelow(room: Px, key: String, words: String) = div { col(); flexNone(); pt(room); note(key, words) }
+
     /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
-    private fun Div.page(setting: PhoneSetting) {
+    private fun Div.page(setting: PhoneSetting) = screen(bar = { header(setting.title, first = true) }) { room -> pageBody(setting, room) }
+
+    private fun Div.pageBody(setting: PhoneSetting, room: Px) {
         val palette = theme.palette
         val state = model.phone
-        header(setting.title, first = true)
         // Beside the list it stands there.
-        if (!sideBySide()) missingNote()
+        val top = topNotices(room) { if (!sideBySide()) missingNote() }
         div {
-            id("page-${setting.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("page-${setting.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt((top.value + 4f).px); scrollPadding(top = top)
             val knobs = model.knobs(setting)
             // One note per grant the page waits for, above what it unlocks.
             val waiting = knobs.mapNotNull { (model.control(it) as? Control.After)?.grant }.distinct()
@@ -504,16 +526,21 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     /** One schedule to change: its name, days, start and end on a dial, and what it lets through. */
     private fun Div.schedulePage() {
+        val draft = model.draft
+        val new = draft == null || draft.id.isEmpty()
+        screen(bar = { topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() }) }) { room -> scheduleBody(room) }
+    }
+
+    private fun Div.scheduleBody(room: Px) {
         val palette = theme.palette
         val draft = model.draft
         val new = draft == null || draft.id.isEmpty()
-        topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() })
         if (draft == null) {
-            note("schedule-reading", "Reading the schedule.")
+            noteBelow(room, "schedule-reading", "Reading the schedule.")
             return
         }
         div {
-            id("schedule"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("schedule"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt((room.value + 4f).px); scrollPadding(top = room)
             if (model.scheduleRefused) {
                 text("Android did not take this schedule.") { px(24.px); pb(8.px); size(13.px); color(palette.danger) }
             }
@@ -586,11 +613,12 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun toneTitle(tone: Tone): String = if (tone.id == Tone.SILENT) "Silent" else tone.title
 
     /** The sounds for [kind]: a tap plays one and sets it, as the system's own list does. */
-    private fun Div.tonesPage(kind: ToneKind) {
+    private fun Div.tonesPage(kind: ToneKind) = screen(bar = { topBar(kind.title, onBack = { model.closeTones() }) }) { room -> tonesBody(kind, room) }
+
+    private fun Div.tonesBody(kind: ToneKind, room: Px) {
         val palette = theme.palette
-        topBar(kind.title, onBack = { model.closeTones() })
         div {
-            id("tones-${kind.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("tones-${kind.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt((room.value + 4f).px); scrollPadding(top = room)
             val change = model.toneChange
             if (change is Change.Needs) {
                 note("tones-needs", "The sound played, but Android lets kpui set it only with ${change.grant.title.lowercase()}.", "Allow it") {
@@ -1005,17 +1033,21 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     /** One app of the all-apps page: what can be read about it, and what can be done with it. */
     private fun Div.appPage(id: String) {
+        val app = model.app(id)
+        screen(bar = { header(app?.label ?: "App") }) { room -> appBody(id, room) }
+    }
+
+    private fun Div.appBody(id: String, room: Px) {
         val palette = theme.palette
         val app = model.app(id)
-        relative()
-        headGlow(app?.icon?.mainColor, size = 64f, middle = 60f + 4f + 32f) { appScroll.scrollY }
-        header(app?.label ?: "App")
+        // Behind the app's icon, which now begins under the bar, and goes up under it as the page does.
+        headGlow(app?.icon?.mainColor, size = 64f, middle = room.value + 4f + 32f) { appScroll.scrollY }
         if (app == null) {
-            note("app-gone", "This app is no longer on the phone.")
+            noteBelow(room, "app-gone", "This app is no longer on the phone.")
             return
         }
         div {
-            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(appScroll); pb(24.px); pt(4.px)
+            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(appScroll); pb(24.px); pt((room.value + 4f).px); scrollPadding(top = room)
             div {
                 col(); itemsCenter(); gap(8.px); pb(16.px); flexNone()
                 appIcon(app, 64)
@@ -1051,11 +1083,12 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     /** What [grant] allows, and the page (or the command) that gives it. */
-    private fun Div.unlock(grant: Grant) {
+    private fun Div.unlock(grant: Grant) = screen(bar = { header(grant.title) }) { room -> unlockBody(grant, room) }
+
+    private fun Div.unlockBody(grant: Grant, room: Px) {
         val palette = theme.palette
-        header(grant.title)
         div {
-            id("unlock-${grant.name}"); col(); flex1(); minH(0.px); overflowYScroll(); gap(16.px); px(24.px); pt(8.px); pb(24.px)
+            id("unlock-${grant.name}"); col(); flex1(); minH(0.px); overflowYScroll(); gap(16.px); px(24.px); pt((room.value + 8f).px); pb(24.px); scrollPadding(top = room)
             text(grant.why) { size(15.px); lineHeight(1.4f) }
             if (grant in model.grants) {
                 text("Granted. What it allows works here now.") { size(15.px); color(green) }

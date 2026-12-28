@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
+import dev.kpui.examples.apps.accessRoom
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
@@ -161,21 +164,9 @@ class CalendarView(
     }
 
     private fun Div.pages() {
-        header()
-        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
-        whatsNew { mx(16.px); mb(8.px) }
-        moving { mx(16.px); mb(8.px) }
-        // The app's own calendars need no permission; without it only the phone's are missing.
-        if (model.reads && !model.access.allowed) page() else accessGate(
-            model.access, "Your calendar",
-            "The calendar shows and changes the events that are kept on this phone. They stay on it, and with the accounts you added.",
-            CalendarIcons.Month,
-            // The calendars on the user's server are the app's own, and like those from the web they need no permission.
-            instead = {
-                if (sync != null) button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } }
-                if (model.subscribes) button("Add a calendar from the web", ButtonVariant.Ghost) { id("access-web"); onClick { model.askSubscribe() } }
-            },
-        ) { page() }
+        // The header stays at the top, the list of what comes and the tasks run on under it and
+        // the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { header() }) { room -> pagesBody(room) }
         navigationBar {
             tab("tab-month", CalendarIcons.Month, CalendarPage.Month)
             tab("tab-week", CalendarIcons.Week, CalendarPage.Week)
@@ -185,9 +176,34 @@ class CalendarView(
         }
     }
 
-    private fun Div.page() = div {
+    private fun Div.pagesBody(room: Px) {
+        val top = topNotices(room) {
+            sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
+            whatsNew { mx(16.px); mb(8.px) }
+            moving { mx(16.px); mb(8.px) }
+        }
+        // The app's own calendars need no permission; without it only the phone's are missing.
+        if (model.reads && !model.access.allowed) page(top) else accessGate(
+            model.access, "Your calendar",
+            "The calendar shows and changes the events that are kept on this phone. They stay on it, and with the accounts you added.",
+            CalendarIcons.Month,
+            // The calendars on the user's server are the app's own, and like those from the web they need no permission.
+            instead = {
+                if (sync != null) button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } }
+                if (model.subscribes) button("Add a calendar from the web", ButtonVariant.Ghost) { id("access-web"); onClick { model.askSubscribe() } }
+            },
+            top = top,
+        ) { page(accessRoom(model.access, top)) }
+    }
+
+    // [room] is what the header and the status bar take at the top: the list and the tasks
+    // leave it in their scrolling, the pages of days below it.
+    private fun Div.page(room: Px) = div {
         val palette = theme.palette
         relative(); col(); flex1(); minH(0.px)
+        val scrolls = model.page == CalendarPage.List || model.page == CalendarPage.Tasks
+        if (!scrolls || model.noticesPhone) pt(room)
+        val top = if (!scrolls || model.noticesPhone) 0.px else room
         // An empty day would look as if nothing were planned on the phone either.
         if (model.noticesPhone) div {
             id("phone-missing"); row(); itemsCenter(); flexNone(); mx(12.px); mb(8.px); pl(16.px); pr(4.px); minH(52.px)
@@ -200,8 +216,8 @@ class CalendarView(
             CalendarPage.Month -> monthPage(this@CalendarView)
             CalendarPage.Week -> hoursPage(this@CalendarView, 7)
             CalendarPage.Day -> hoursPage(this@CalendarView, 1)
-            CalendarPage.List -> agendaPage(this@CalendarView)
-            CalendarPage.Tasks -> tasksPage(this@CalendarView)
+            CalendarPage.List -> agendaPage(this@CalendarView, top)
+            CalendarPage.Tasks -> tasksPage(this@CalendarView, top)
         }
         val tasks = model.page == CalendarPage.Tasks
         if (tasks || model.writable.isNotEmpty()) div {
@@ -653,15 +669,15 @@ internal fun dayTime(event: CalendarEvent, day: Long, is24Hour: Boolean): String
 // The list
 // ---------------------------------------------------------------------------------------------
 
-private fun Div.agendaPage(view: CalendarView) {
+private fun Div.agendaPage(view: CalendarView, top: Px) {
     val model = view.model
     val palette = theme.palette
     val days = model.agenda
     if (days.isEmpty()) {
-        if (model.loaded) nothing(CalendarIcons.List, "Nothing is planned for the next year.") else div { flex1() }
+        if (model.loaded) nothing(CalendarIcons.List, "Nothing is planned for the next year.").pt(top) else div { flex1() }
         return
     }
-    list(count = days.size, key = { days[it].first }, estimatedHeight = 120.px, block = { id("agenda"); flex1(); pb(88.px) }) { index ->
+    list(count = days.size, key = { days[it].first }, estimatedHeight = 120.px, block = { id("agenda"); flex1(); pt(top); pb(88.px); scrollPadding(top = top) }) { index ->
         val (day, events) = days[index]
         col(); px(12.px); pt(if (index == 0) 4.px else 12.px)
         text(dayHeading(model, day)) { px(8.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (day == model.today) palette.accent else palette.textMuted) }
@@ -674,12 +690,12 @@ private fun Div.agendaPage(view: CalendarView) {
 // The tasks
 // ---------------------------------------------------------------------------------------------
 
-private fun Div.tasksPage(view: CalendarView) {
+private fun Div.tasksPage(view: CalendarView, top: Px) {
     val model = view.model
     val open = model.openTasks
     val done = model.doneTasks
     if (open.isEmpty() && done.isEmpty()) {
-        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. The plus adds one.") else div { flex1() }
+        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. The plus adds one.").pt(top) else div { flex1() }
         return
     }
     val today = model.today
@@ -706,7 +722,7 @@ private fun Div.tasksPage(view: CalendarView) {
     }
     list(
         count = rows.size, key = { index -> rows[index].let { if (it is CalendarEvent) it.id else it } }, estimatedHeight = 60.px,
-        block = { id("tasks"); flex1(); px(12.px); pb(88.px) },
+        block = { id("tasks"); flex1(); px(12.px); pt(top); pb(88.px); scrollPadding(top = top) },
     ) { index ->
         val palette = theme.palette
         when (val row = rows[index]) {

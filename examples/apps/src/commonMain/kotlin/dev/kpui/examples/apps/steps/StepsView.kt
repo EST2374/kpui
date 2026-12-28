@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.steps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.AppIcons
@@ -71,7 +72,7 @@ class StepsView(
     // The day
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.dayScreen() {
+    private fun Div.dayScreen() = underHeader({
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
             row(); itemsCenter(); h(60.px); pl(if (onBack == null) 20.px else 8.px); pr(8.px); gap(4.px); flexNone()
@@ -80,27 +81,31 @@ class StepsView(
             if (onBack == null) child(feedback)
             if (model.hasSensor) roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(StepsScreen.Settings) }
         }
+    }) { room -> dayBody(room) }
+
+    private fun Div.dayBody(room: Px) {
         val access = access
         when {
             !model.hasSensor -> div {
-                id("no-sensor"); col(); flex1(); center(); gap(12.px); p(32.px)
+                id("no-sensor"); col(); flex1(); center(); gap(12.px); p(32.px); pt((room.value + 32f).px)
                 icon(StepsIcons.Steps) { size(48.px); stroke(1.5f); color(theme.palette.textMuted) }
                 text("This phone has no step sensor, so there is nothing to count with.") {
                     size(15.px); color(theme.palette.textMuted); textCenter(); maxW(320.px)
                 }
             }
             // What was counted before stays to be seen when the permission is taken away.
-            access == null || model.log.firstDay != null -> days()
+            access == null || model.log.firstDay != null -> days(room)
             else -> accessGate(
                 access, "Count your steps",
                 "Your phone has a sensor that counts steps. Android asks whether kpui may read it. " +
                     "The steps stay on this phone: no account, no server.",
                 StepsIcons.Steps,
-            ) { days() }
+                top = room,
+            ) { days(accessRoom(access, room)) }
         }
     }
 
-    private fun Div.days() = page("days") {
+    private fun Div.days(room: Px) = page("days", room) {
         val access = access
         if (access != null && (access.access == Access.Denied || access.access == Access.DeniedForGood)) {
             notice("not-allowed", "Android no longer allows kpui to count your steps.", if (access.access == Access.DeniedForGood) "Settings" else "Allow") { access.request() }
@@ -210,8 +215,7 @@ class StepsView(
 
     private fun Div.settingsScreen() {
         val palette = theme.palette
-        pageHeader(if (onBack == null) "Settings" else "Steps settings", { model.nav.pop() })
-        page("settings-list") {
+        underHeader({ pageHeader(if (onBack == null) "Settings" else "Steps settings", { model.nav.pop() }) }) { room -> page("settings-list", room) {
             healthCard("goal") {
                 settingLine("Goal", "${model.number(model.goal)} steps a day")
                 val range = StepsModel.GOALS.first.toFloat()..StepsModel.GOALS.last.toFloat()
@@ -249,7 +253,7 @@ class StepsView(
                     }
                 }
             }
-        }
+        } }
     }
 
     private companion object {

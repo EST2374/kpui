@@ -374,18 +374,22 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
     // All pages
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.pages() {
-        val palette = theme.palette
-        val document = model.document
+    // The pages run on under the bar and the status bar (docs/LOOK.md, "The top is the page's").
+    private fun Div.pages() = underTop(height = 56.px, bar = {
         div {
             row(); itemsCenter(); h(56.px); pl(4.px); pr(8.px); gap(4.px); flexNone()
             barButton("pages-back", AppIcons.Back, "Back") { model.back() }
             text("Pages") { flex1(); size(20.px); weight(FontWeight.Medium) }
         }
+    }) { room -> pageTiles(room) }
+
+    private fun Div.pageTiles(room: Px) {
+        val palette = theme.palette
+        val document = model.document
         if (document == null) return
         val count = document.pages.size
         val rows = (count + COLUMNS - 1) / COLUMNS
-        list(count = rows, estimatedHeight = TILE_HEIGHT.px, handle = overview, block = { id("page-list"); flex1(); minH(0.px) }) { row ->
+        list(count = rows, estimatedHeight = TILE_HEIGHT.px, handle = overview, block = { id("page-list"); flex1(); minH(0.px); pt(room); scrollPadding(top = room) }) { row ->
             row(); gap(8.px); px(12.px); pb(8.px)
             for (column in 0 until COLUMNS) {
                 val index = row * COLUMNS + column

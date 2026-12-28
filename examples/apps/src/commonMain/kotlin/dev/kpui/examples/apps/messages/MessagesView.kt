@@ -1,6 +1,10 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.accessRoom
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
@@ -29,6 +33,9 @@ fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
 
 /** From this many characters left in the last part on, the composer shows the count. */
 private const val COUNTER_FROM = 20
+
+// The search field's row under the list's title: the 40 px field and 8 px under it.
+private const val SEARCH_ROW = 48f
 
 /** How wide a link's preview is, on a screen with room for it. */
 private const val PREVIEW_WIDTH = 270f
@@ -149,6 +156,17 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // -----------------------------------------------------------------------------------------
 
     private fun Div.conversationsScreen() {
+        // The title and the search stay at the top, the conversations run on under them and the
+        // status bar (docs/LOOK.md, "The top is the page's").
+        val title = titleHeight()
+        val search = if (model.access.allowed) SEARCH_ROW else 0f
+        underTop(height = (title + search).px, bar = {
+            conversationsBar()
+            if (model.access.allowed) searchRow()
+        }) { room -> conversationsBody(room) }
+    }
+
+    private fun Div.conversationsBar() {
         topBar("Messages", style = { awayWhileTyping() }) {
             child(feedback)
             if (model.access.allowed) {
@@ -169,13 +187,23 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
+    }
+
+    private fun Div.conversationsBody(room: Px) {
         accessGate(
             model.access,
             title = "Your messages",
             why = "The app shows your SMS and MMS conversations, with the names from your contacts. " +
                 "Nothing leaves the phone but what you send and the links you open.",
             icon = AppIcons.Chat,
+            top = room,
         ) {
+            val top = topNotices(accessRoom(model.access, room)) { conversationNotices() }
+            conversationList(top)
+        }
+    }
+
+    private fun Div.conversationNotices() {
             val forwarding = model.forwarding
             if (forwarding != null) {
                 div {
@@ -201,50 +229,52 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     button("Change", ButtonVariant.Ghost) { id("become-default-banner"); onClick { model.showBecomeDefault() } }
                 }
             }
-            conversationList()
-        }
     }
 
-    private fun Div.conversationList() {
+    private fun Div.searchRow() {
         div {
             row(); px(16.px); pb(8.px); flexNone()
             textField(model.query, placeholder = "Search messages", style = {
                 includeComposition(); id("message-search"); flex1(); h(40.px); rounded(20.px); px(16.px)
             }) { model.search(it) }
         }
+    }
+
+    private fun Div.conversationList(top: Px) {
         if (model.query.isNotBlank()) {
-            hitList()
+            hitList(top)
             return
         }
         val conversations = model.listed
         if (model.loaded && conversations.isEmpty()) {
             div {
+                col(); flex1(); pt(top)
                 emptyPage("No messages yet.", "What you write and get is listed here, one row for each person.")
             }
             return
         }
         list(count = conversations.size, key = { conversations[it].id }, estimatedHeight = 76.px,
-            block = { id("conversations"); flex1() }) { index ->
+            block = { id("conversations"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
             conversationRow(conversations[index])
         }
     }
 
     /** What a search found (S6): a row per message, with its conversation and the words around the match. */
-    private fun Div.hitList() {
+    private fun Div.hitList(top: Px) {
         val hits = model.hits
         if (hits.isEmpty() && !model.searched) {
             // Rows as the hits will be: a portrait and two lines.
-            loadingRows("Searching", rows = 4, lead = 48.px, round = true) { gap(14.px); h(76.px); px(16.px) }
+            div { col(); flexNone(); pt(top); loadingRows("Searching", rows = 4, lead = 48.px, round = true) { gap(14.px); h(76.px); px(16.px) } }
             return
         }
         if (hits.isEmpty()) {
             div {
-                id("no-hits"); col(); flex1(); center()
+                id("no-hits"); col(); flex1(); center(); pt(top)
                 text("No message holds “${model.query.trim()}”.") { color(theme.palette.textMuted) }
             }
             return
         }
-        list(count = hits.size, key = { hits[it].messageId }, estimatedHeight = 76.px, block = { id("hits"); flex1() }) { index ->
+        list(count = hits.size, key = { hits[it].messageId }, estimatedHeight = 76.px, block = { id("hits"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
             hitRow(hits[index])
         }
     }
@@ -333,35 +363,41 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // -----------------------------------------------------------------------------------------
 
     private fun Div.conversationScreen(conversation: Conversation) {
-        val palette = theme.palette
-        val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
-        topBar(
-            conversation.title, onBack = if (listBeside()) null else ({ leaveConversation { model.close() } }), subtitle = number,
-            leading = { portrait(conversation, 36.px) },
-            style = { borderB(1.px); borderColor(palette.border); awayWhileTyping() },
-        ) {
-            val blockable = model.canBlock && !conversation.group
-            val more = div {
-                id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                label("More")
-                active { bg(palette.surfacePressed) }
-                onClick { menuOpen = !menuOpen }
-                icon(AppIcons.MoreVertical) { size(22.px) }
-            }
-            // The menu hangs from its button, so it opens below it.
-            more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
-                if (blockable) {
-                    if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
-                    else item("Block number") { askBlock(conversation) }
+        underTop(height = titleHeight().px, bar = {
+            val palette = theme.palette
+            val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
+            topBar(
+                conversation.title, onBack = if (listBeside()) null else ({ leaveConversation { model.close() } }), subtitle = number,
+                leading = { portrait(conversation, 36.px) },
+                style = { awayWhileTyping() },
+            ) {
+                val blockable = model.canBlock && !conversation.group
+                val more = div {
+                    id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                    label("More")
+                    active { bg(palette.surfacePressed) }
+                    onClick { menuOpen = !menuOpen }
+                    icon(AppIcons.MoreVertical) { size(22.px) }
                 }
-                // Archiving is kpui's own mark: the phone's messages stay as they are (S1).
-                if (model.isArchived(conversation)) item("Unarchive") { model.unarchive(conversation) }
-                else item("Archive") { model.archive(conversation) }
-                if (model.isSpam(conversation)) item("Not spam") { model.notSpam(conversation) }
-                else item("Report spam") { askSpam(conversation) }
+                // The menu hangs from its button, so it opens below it.
+                more.menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                    if (model.hasNotificationSettings) item("Notifications") { model.openNotificationSettings(conversation) }
+                    if (blockable) {
+                        if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
+                        else item("Block number") { askBlock(conversation) }
+                    }
+                    // Archiving is kpui's own mark: the phone's messages stay as they are (S1).
+                    if (model.isArchived(conversation)) item("Unarchive") { model.unarchive(conversation) }
+                    else item("Archive") { model.archive(conversation) }
+                    if (model.isSpam(conversation)) item("Not spam") { model.notSpam(conversation) }
+                    else item("Report spam") { askSpam(conversation) }
+                }
             }
-        }
+        }) { room -> conversationBody(conversation, room) }
+    }
+
+    private fun Div.conversationBody(conversation: Conversation, room: Px) {
+        val palette = theme.palette
         val messages = model.messages
         // A header before the first message of each day, and the time under the last of a run.
         val rows = ArrayList<Any>(messages.size + 16)
@@ -389,7 +425,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         // A short conversation sits at the bottom, above the composer, as in Google's Messages.
         list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
             estimatedHeight = 56.px, handle = messagesHandle,
-            block = { id("messages"); flex1(); py(8.px); fillFromBottom(); stickToBottom() }) { index ->
+            block = { id("messages"); flex1(); pt((room.value + 8f).px); pb(8.px); scrollPadding(top = room); fillFromBottom(); stickToBottom() }) { index ->
             // Before the top is in sight, so that nobody waits there.
             if (index < OLDER_AHEAD) model.loadOlder()
             messageRow(rows, index, conversation)
@@ -857,55 +893,57 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         val progress = model.backupProgress
         val busy = progress != null
-        topBar("Back up and restore", onBack = { model.nav.pop() })
-        div {
-            id("backup"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
-            backupSection(
-                "Back up",
-                "One file with every SMS and MMS, pictures and voice messages included. SMS Backup & Restore reads it too.",
-            ) {
-                div {
-                    row(); gap(10.px); wrap()
-                    button("Back up", ButtonVariant.Primary, enabled = !busy) { id("backup-xml"); onClick { model.backUp() } }
-                    button("Save as text", ButtonVariant.Default, enabled = !busy) { id("backup-text"); onClick { model.backUp(asText = true) } }
-                }
-                text("The text is for reading only: it holds no pictures and cannot be restored.") {
-                    size(13.px); color(palette.textMuted)
-                }
-            }
-            backupSection(
-                "Restore",
-                "Messages that are on the phone already are left out.",
-            ) {
-                if (model.role.held == true) {
-                    button("Restore…", ButtonVariant.Default, enabled = !busy) { id("restore"); selfStart(); onClick { model.restore() } }
-                } else {
-                    text("Only the default messages app can write messages. Make kpui the default first.") {
+        // The page runs on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { topBar("Back up and restore", onBack = { model.nav.pop() }) }) { room ->
+            div {
+                id("backup"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt((room.value + 8f).px); pb(24.px); scrollPadding(top = room)
+                backupSection(
+                    "Back up",
+                    "One file with every SMS and MMS, pictures and voice messages included. SMS Backup & Restore reads it too.",
+                ) {
+                    div {
+                        row(); gap(10.px); wrap()
+                        button("Back up", ButtonVariant.Primary, enabled = !busy) { id("backup-xml"); onClick { model.backUp() } }
+                        button("Save as text", ButtonVariant.Default, enabled = !busy) { id("backup-text"); onClick { model.backUp(asText = true) } }
+                    }
+                    text("The text is for reading only: it holds no pictures and cannot be restored.") {
                         size(13.px); color(palette.textMuted)
                     }
-                    button("Make default", ButtonVariant.Default) { id("restore-become-default"); selfStart(); onClick { model.showBecomeDefault() } }
                 }
-            }
-            if (progress != null) {
-                div {
-                    id("backup-progress"); col(); gap(8.px); p(14.px); drop(14f); bg(palette.surface)
-                    val what = if (progress.restoring) "Restoring" else "Saving"
-                    val count = if (progress.total > 0) "${progress.done} of ${progress.total}" else "${progress.done}"
-                    text("$what… $count") { size(14.px) }
-                    if (progress.total > 0) progressBar((progress.done.toFloat() / progress.total).coerceIn(0f, 1f))
+                backupSection(
+                    "Restore",
+                    "Messages that are on the phone already are left out.",
+                ) {
+                    if (model.role.held == true) {
+                        button("Restore…", ButtonVariant.Default, enabled = !busy) { id("restore"); selfStart(); onClick { model.restore() } }
+                    } else {
+                        text("Only the default messages app can write messages. Make kpui the default first.") {
+                            size(13.px); color(palette.textMuted)
+                        }
+                        button("Make default", ButtonVariant.Default) { id("restore-become-default"); selfStart(); onClick { model.showBecomeDefault() } }
+                    }
                 }
-            }
-            model.backupResult?.let { result ->
-                div {
-                    id("backup-result"); row(); itemsCenter(); gap(10.px); p(14.px); drop(14f); bg(palette.accent.withAlpha(0.10f))
-                    text(result) { flex1(); size(14.px) }
+                if (progress != null) {
+                    div {
+                        id("backup-progress"); col(); gap(8.px); p(14.px); drop(14f); bg(palette.surface)
+                        val what = if (progress.restoring) "Restoring" else "Saving"
+                        val count = if (progress.total > 0) "${progress.done} of ${progress.total}" else "${progress.done}"
+                        text("$what… $count") { size(14.px) }
+                        if (progress.total > 0) progressBar((progress.done.toFloat() / progress.total).coerceIn(0f, 1f))
+                    }
                 }
-            }
-            backupSection(
-                "Switch to another app",
-                "Your messages stay on the phone, where every messages app finds them.",
-            ) {
-                button("Open default apps", ButtonVariant.Default) { id("open-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+                model.backupResult?.let { result ->
+                    div {
+                        id("backup-result"); row(); itemsCenter(); gap(10.px); p(14.px); drop(14f); bg(palette.accent.withAlpha(0.10f))
+                        text(result) { flex1(); size(14.px) }
+                    }
+                }
+                backupSection(
+                    "Switch to another app",
+                    "Your messages stay on the phone, where every messages app finds them.",
+                ) {
+                    button("Open default apps", ButtonVariant.Default) { id("open-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+                }
             }
         }
     }
@@ -918,66 +956,68 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     private fun Div.chatsScreen() {
         val palette = theme.palette
         val app = model.systemApp
-        topBar("Chat messages (RCS)", onBack = { model.nav.pop() })
-        div {
-            id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
+        // The page runs on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { topBar("Chat messages (RCS)", onBack = { model.nav.pop() }) }) { room ->
             div {
-                id("chat-mode"); col(); gap(4.px); p(14.px); drop(14f); bg(palette.surface)
-                val (title, body) = when (model.mode) {
-                    MessagesMode.Default -> "Now: kpui is your messages app" to
-                        "Chat is off, everything comes as SMS and MMS. To get chats back, make $app the default again."
-                    MessagesMode.Beside -> "Now: beside $app" to
-                        "$app keeps chat on. kpui shows its chats as they arrive, with your SMS and MMS."
-                    MessagesMode.Reading -> "Now: SMS and MMS only" to
-                        "$app is your messages app. kpui shows the phone's SMS and MMS, but no chats."
-                }
-                text(title) { size(15.px); weight(FontWeight.Medium) }
-                text(body) { size(14.px); color(palette.textMuted) }
-            }
-            backupSection(
-                "How it works",
-                "Only the phone's own app may read and send chat messages. If you allow it, kpui reads them from the " +
-                    "notifications of $app and answers through those, as a watch or a car does.",
-            ) {}
-            backupSection(
-                "What kpui can see then",
-                "Android gives this access for every app's notifications at once. kpui reads only those of Google " +
-                    "Messages and Samsung Messages, keeps them on this phone and sends nothing anywhere.",
-            ) {
-                if (model.mode == MessagesMode.Default) {
-                    text("While kpui is the default app there are no chats to see.") { size(13.px); color(palette.textMuted) }
-                    if (model.canOpenDefaultApps) {
-                        button("Open default apps", ButtonVariant.Default) { id("chats-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+                id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt((room.value + 8f).px); pb(24.px); scrollPadding(top = room)
+                div {
+                    id("chat-mode"); col(); gap(4.px); p(14.px); drop(14f); bg(palette.surface)
+                    val (title, body) = when (model.mode) {
+                        MessagesMode.Default -> "Now: kpui is your messages app" to
+                            "Chat is off, everything comes as SMS and MMS. To get chats back, make $app the default again."
+                        MessagesMode.Beside -> "Now: beside $app" to
+                            "$app keeps chat on. kpui shows its chats as they arrive, with your SMS and MMS."
+                        MessagesMode.Reading -> "Now: SMS and MMS only" to
+                            "$app is your messages app. kpui shows the phone's SMS and MMS, but no chats."
                     }
-                } else if (model.chatAccess) {
-                    div {
-                        id("chat-access-on"); row(); itemsCenter(); gap(10.px)
-                        icon(AppIcons.Check) { size(20.px); stroke(2f); color(palette.accent) }
-                        text("kpui sees the notifications of $app.") { flex1(); size(15.px) }
-                    }
-                    button("Turn off…", ButtonVariant.Default) { id("chat-access-off"); selfStart(); onClick { model.openChatAccess() } }
-                } else {
-                    button("Open notification access", ButtonVariant.Primary) { id("chat-access"); selfStart(); onClick { model.openChatAccess() } }
-                    text(
-                        "If Android calls the setting restricted, as it does for apps installed from a file: open kpui " +
-                            "under Apps in the phone's settings, tap ⋮, choose “Allow restricted settings” and come back.",
-                    ) { size(13.px); color(palette.textMuted) }
+                    text(title) { size(15.px); weight(FontWeight.Medium) }
+                    text(body) { size(14.px); color(palette.textMuted) }
                 }
-            }
-            div {
-                col(); gap(8.px)
-                text("What it cannot do") { size(17.px); weight(FontWeight.Medium) }
-                for (limit in listOf(
-                    "Show chats from before you turned this on, or what you send from $app itself.",
-                    "Show messages that never notify: a chat that is open in $app or muted, or read first on the web or a watch.",
-                    "Show pictures, videos and voice messages: they appear as the notification's words for them.",
-                    "Start a chat. You answer while $app shows its notification; without one, your message goes as SMS.",
-                    "Show typing and read receipts.",
-                )) {
-                    div {
-                        row(); gap(10.px)
-                        text("•") { size(14.px); color(palette.textMuted); flexNone() }
-                        text(limit) { flex1(); size(14.px); color(palette.textMuted) }
+                backupSection(
+                    "How it works",
+                    "Only the phone's own app may read and send chat messages. If you allow it, kpui reads them from the " +
+                        "notifications of $app and answers through those, as a watch or a car does.",
+                ) {}
+                backupSection(
+                    "What kpui can see then",
+                    "Android gives this access for every app's notifications at once. kpui reads only those of Google " +
+                        "Messages and Samsung Messages, keeps them on this phone and sends nothing anywhere.",
+                ) {
+                    if (model.mode == MessagesMode.Default) {
+                        text("While kpui is the default app there are no chats to see.") { size(13.px); color(palette.textMuted) }
+                        if (model.canOpenDefaultApps) {
+                            button("Open default apps", ButtonVariant.Default) { id("chats-default-apps"); selfStart(); onClick { model.openDefaultApps() } }
+                        }
+                    } else if (model.chatAccess) {
+                        div {
+                            id("chat-access-on"); row(); itemsCenter(); gap(10.px)
+                            icon(AppIcons.Check) { size(20.px); stroke(2f); color(palette.accent) }
+                            text("kpui sees the notifications of $app.") { flex1(); size(15.px) }
+                        }
+                        button("Turn off…", ButtonVariant.Default) { id("chat-access-off"); selfStart(); onClick { model.openChatAccess() } }
+                    } else {
+                        button("Open notification access", ButtonVariant.Primary) { id("chat-access"); selfStart(); onClick { model.openChatAccess() } }
+                        text(
+                            "If Android calls the setting restricted, as it does for apps installed from a file: open kpui " +
+                                "under Apps in the phone's settings, tap ⋮, choose “Allow restricted settings” and come back.",
+                        ) { size(13.px); color(palette.textMuted) }
+                    }
+                }
+                div {
+                    col(); gap(8.px)
+                    text("What it cannot do") { size(17.px); weight(FontWeight.Medium) }
+                    for (limit in listOf(
+                        "Show chats from before you turned this on, or what you send from $app itself.",
+                        "Show messages that never notify: a chat that is open in $app or muted, or read first on the web or a watch.",
+                        "Show pictures, videos and voice messages: they appear as the notification's words for them.",
+                        "Start a chat. You answer while $app shows its notification; without one, your message goes as SMS.",
+                        "Show typing and read receipts.",
+                    )) {
+                        div {
+                            row(); gap(10.px)
+                            text("•") { size(14.px); color(palette.textMuted); flexNone() }
+                            text(limit) { flex1(); size(14.px); color(palette.textMuted) }
+                        }
                     }
                 }
             }
@@ -987,62 +1027,68 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The conversations reported as spam (S6); one opens as from the list. */
     private fun Div.spamScreen() {
         val palette = theme.palette
-        topBar("Spam", onBack = { leaveFromList { model.close() } })
-        val spam = model.spamConversations
-        if (spam.isEmpty()) {
-            div {
-                id("no-spam"); col(); flex1(); center(); px(32.px)
-                text("No spam. A conversation you report as spam waits here, out of the list.") { color(palette.textMuted) }
+        // The page runs on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { topBar("Spam", onBack = { leaveFromList { model.close() } }) }) { room ->
+            val spam = model.spamConversations
+            if (spam.isEmpty()) {
+                div {
+                    id("no-spam"); col(); flex1(); center(); px(32.px); pt(room)
+                    text("No spam. A conversation you report as spam waits here, out of the list.") { color(palette.textMuted) }
+                }
+                return@underTop
             }
-            return
-        }
-        list(count = spam.size, key = { spam[it].id }, estimatedHeight = 76.px, block = { id("spam"); flex1() }) { index ->
-            conversationRow(spam[index])
+            list(count = spam.size, key = { spam[it].id }, estimatedHeight = 76.px, block = { id("spam"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
+                conversationRow(spam[index])
+            }
         }
     }
 
     /** The archived conversations (S1); one opens as from the list, and a new message brings it back there. */
     private fun Div.archivedScreen() {
         val palette = theme.palette
-        topBar("Archived", onBack = { leaveFromList { model.close() } })
-        val archived = model.archivedConversations
-        if (archived.isEmpty()) {
-            div {
-                id("no-archived"); col(); flex1(); center(); px(32.px)
-                text("Nothing archived. A conversation you archive waits here until a new message brings it back.") {
-                    color(palette.textMuted); textCenter()
+        // The page runs on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { topBar("Archived", onBack = { leaveFromList { model.close() } }) }) { room ->
+            val archived = model.archivedConversations
+            if (archived.isEmpty()) {
+                div {
+                    id("no-archived"); col(); flex1(); center(); px(32.px); pt(room)
+                    text("Nothing archived. A conversation you archive waits here until a new message brings it back.") {
+                        color(palette.textMuted); textCenter()
+                    }
                 }
+                return@underTop
             }
-            return
-        }
-        list(count = archived.size, key = { archived[it].id }, estimatedHeight = 76.px, block = { id("archived"); flex1() }) { index ->
-            conversationRow(archived[index])
+            list(count = archived.size, key = { archived[it].id }, estimatedHeight = 76.px, block = { id("archived"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
+                conversationRow(archived[index])
+            }
         }
     }
 
     /** The phone's blocked numbers (S6), each with the name of its conversation where there is one. */
     private fun Div.blockedScreen() {
         val palette = theme.palette
-        topBar("Blocked numbers", onBack = { model.nav.pop() })
-        div {
-            id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pb(24.px)
-            text("Messages and calls from these numbers do not reach you. The list is the phone's own: its phone app uses it too.") {
-                size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
-            }
-            val numbers = model.blocked
-            if (numbers.isEmpty()) {
-                text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
-            }
-            for ((i, number) in numbers.withIndex()) {
-                val person = model.conversations.firstOrNull { c -> !c.group && sameSender(c.people.first().number, number) }?.people?.first()
-                div {
-                    row(); itemsCenter(); gap(12.px); h(64.px); pl(24.px); pr(12.px)
+        // The page runs on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { topBar("Blocked numbers", onBack = { model.nav.pop() }) }) { room ->
+            div {
+                id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pt(room); pb(24.px); scrollPadding(top = room)
+                text("Messages and calls from these numbers do not reach you. The list is the phone's own: its phone app uses it too.") {
+                    size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
+                }
+                val numbers = model.blocked
+                if (numbers.isEmpty()) {
+                    text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+                }
+                for ((i, number) in numbers.withIndex()) {
+                    val person = model.conversations.firstOrNull { c -> !c.group && sameSender(c.people.first().number, number) }?.people?.first()
                     div {
-                        col(); flex1(); minW(0.px); gap(2.px)
-                        text(person?.shown ?: number) { size(16.px); ellipsis() }
-                        if (person?.name != null) text(person.formatted) { size(13.px); color(palette.textMuted); ellipsis() }
+                        row(); itemsCenter(); gap(12.px); h(64.px); pl(24.px); pr(12.px)
+                        div {
+                            col(); flex1(); minW(0.px); gap(2.px)
+                            text(person?.shown ?: number) { size(16.px); ellipsis() }
+                            if (person?.name != null) text(person.formatted) { size(13.px); color(palette.textMuted); ellipsis() }
+                        }
+                        button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
                     }
-                    button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
                 }
             }
         }

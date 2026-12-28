@@ -2216,3 +2216,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     left both too high up. Workaround: `searchPill` in `Common.kt` wraps the field in a theme
     with that height. *Would help:* a `height` parameter, or the glass centred in whatever
     height the field's block gives.
+266. **A list with top padding leaves that padding empty when scrolled back (every app's top).**
+    With the content running on under the bar, each list got `pt(room)`. Scrolled down and back a
+    little, the rows that belonged in the padding were missing: `list` built only the rows from
+    its anchor on and two above, so a gap the size of the bar opened under it. *Done:* `list`
+    now builds the rows that fill its top padding too (`WindowTest`,
+    `aListScrolledUpIntoItsPaddingHasItsRowsThereToo`).
+267. **Every app wrote its own top (all apps).** Weather reached behind the status bar with
+    `mt(-statusBar)`, laid a gradient over it and floated its buttons; doing that 18 times means
+    18 ways to get the status bar's height, the bar's height and the hit order wrong. *Done:*
+    `underTop(bar = { }) { room -> }` in kpui-components, with `topShade` for a bar over a picture.
+    A screen still has to pass `room` to its list as padding and as `scrollPadding`, and an
+    "allow" page or a notice above the list has to know it too (`accessGate(top = room)`).
+    *Would help:* a list that takes the room from the `underTop` around it by itself.

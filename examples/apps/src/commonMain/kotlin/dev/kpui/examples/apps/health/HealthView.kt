@@ -50,7 +50,7 @@ class HealthView(
     // Today
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.overview() {
+    private fun Div.overview() = underHeader({
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
             row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
@@ -58,7 +58,8 @@ class HealthView(
             child(feedback)
             roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(HealthScreen.Settings) }
         }
-        page("overview") {
+    }) { room ->
+        page("overview", room) {
             for (card in HealthCard.entries) if (card in model.cards) when (card) {
                 HealthCard.Steps -> stepsCard()
                 HealthCard.ScreenTime -> if (model.knowsUse) screenTimeCard()
@@ -194,11 +195,12 @@ class HealthView(
     // Screen time
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.screenTimePage() {
-        pageHeader("Screen time", { model.nav.pop() })
+    private fun Div.screenTimePage() = underHeader({ pageHeader("Screen time", { model.nav.pop() }) }) { room -> screenTimeBody(room) }
+
+    private fun Div.screenTimeBody(room: Px) {
         if (!model.useAllowed) {
             div {
-                id("use-gate"); col(); flex1(); center(); gap(12.px); p(32.px)
+                id("use-gate"); col(); flex1(); center(); gap(12.px); p(32.px); pt((room.value + 32f).px)
                 icon(HealthIcons.Phone) { size(48.px); stroke(1.5f); color(theme.palette.accent) }
                 text("See how you use the phone") { size(20.px); weight(FontWeight.Medium); textCenter() }
                 text(
@@ -210,7 +212,7 @@ class HealthView(
             }
             return
         }
-        page("screen-time") {
+        page("screen-time", room) {
             useDayCard()
             useWeekCard()
             useAppsCard()
@@ -302,8 +304,7 @@ class HealthView(
 
     private fun Div.settingsPage() {
         val palette = theme.palette
-        pageHeader("Settings", { model.nav.pop() })
-        page("settings-list") {
+        underHeader({ pageHeader("Settings", { model.nav.pop() }) }) { room -> page("settings-list", room) {
             healthCard("cards") {
                 text("On the first page") { size(17.px); weight(FontWeight.Medium); mb(4.px) }
                 for (card in HealthCard.entries) {
@@ -340,7 +341,7 @@ class HealthView(
                 if (model.knowsUse) delete("delete-use", "Delete the screen time", "Every day kpui has written down is gone for good. Android's own record stays.") { model.deleteUse() }
                 delete("delete-water", "Delete the water", "Every glass so far is gone for good.") { model.deleteWater() }
             }
-        }
+        } }
     }
 
     private fun Div.delete(key: String, name: String, says: String, then: () -> Unit) = button(name, ButtonVariant.Ghost) {
