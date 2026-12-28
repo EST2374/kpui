@@ -73,8 +73,9 @@ internal class WgpuWindowSurface private constructor(
 
     companion object {
         /**
-         * A WebGPU surface on [window], or null if there is no adapter, or SDL's video driver
-         * gives no window WebGPU can draw on (the offscreen driver of the tests, for instance).
+         * A WebGPU surface on [window], or null if there is no adapter that can draw into it, or
+         * SDL's video driver gives no window WebGPU can draw on (the offscreen driver of the
+         * tests, for instance); the window is then drawn on the CPU.
          * A [transparent] one lets the desktop through where the frame does, if the system can.
          */
         fun create(
@@ -83,13 +84,17 @@ internal class WgpuWindowSurface private constructor(
             images: ImageStore,
             transparent: Boolean = false,
         ): WgpuWindowSurface? {
-            if (!hasSurfaceSource()) return null
-            val context = WgpuContext.shared ?: return null.also { println("kpui: no WebGPU adapter; drawing on the CPU") }
-            val surface = memScoped {
-                val descriptor = zeroed<WGPUSurfaceDescriptor>()
-                if (!chainSurfaceSource(window, descriptor)) return null
-                wgpuInstanceCreateSurface(context.instance, descriptor.ptr)
-            } ?: return null
+            // Asked before the device is: a window without a source should not be what opens it.
+            if (!hasSurfaceSource() || !memScoped { chainSurfaceSource(window, zeroed()) }) return null
+            // The first window opens the device, for its window system and with its surface.
+            var first: WGPUSurface? = null
+            val context = WgpuContext.shared {
+                WgpuContext.open(windowDisplay(window)) { instance -> surfaceOn(instance, window) }?.let { (context, surface) ->
+                    first = surface
+                    context
+                }
+            } ?: return null.also { println("kpui: no WebGPU adapter; drawing on the CPU") }
+            val surface = first ?: surfaceOn(context.instance, window) ?: return null
 
             val (format, alphaMode) = memScoped {
                 val capabilities = zeroed<WGPUSurfaceCapabilities>()
@@ -97,11 +102,18 @@ internal class WgpuWindowSurface private constructor(
                 val formats = List(capabilities.formatCount.toInt()) { capabilities.formats!![it] }
                 val alphaModes = List(capabilities.alphaModeCount.toInt()) { capabilities.alphaModes!![it] }
                 wgpuSurfaceCapabilitiesFreeMembers(capabilities.readValue())
+                // No format: the adapter cannot show anything in this window, as OpenGL in a window
+                // of a display it was not opened for. Configuring such a surface ends the program.
+                if (formats.isEmpty()) {
+                    wgpuSurfaceRelease(surface)
+                    println("kpui: ${context.adapterName} (${context.backend}) cannot draw into this window; drawing on the CPU")
+                    return null
+                }
                 // Without conversion to sRGB, as the CPU reference and Skia blend: the same pixels.
                 val format = when {
                     WGPUTextureFormat_BGRA8Unorm in formats -> WGPUTextureFormat_BGRA8Unorm
                     WGPUTextureFormat_RGBA8Unorm in formats -> WGPUTextureFormat_RGBA8Unorm
-                    else -> formats.firstOrNull() ?: WGPUTextureFormat_BGRA8Unorm
+                    else -> formats.first()
                 }
                 val alpha = when {
                     // The renderer's pixels are premultiplied.
@@ -112,6 +124,13 @@ internal class WgpuWindowSurface private constructor(
                 format to alpha
             }
             return WgpuWindowSurface(context, surface, format, alphaMode, atlas, images).also { context.checkErrors() }
+        }
+
+        /** The surface of [window] on [instance], or null where SDL does not say what the window is. */
+        private fun surfaceOn(instance: WGPUInstance, window: CPointer<cnames.structs.SDL_Window>): WGPUSurface? = memScoped {
+            val descriptor = zeroed<WGPUSurfaceDescriptor>()
+            if (!chainSurfaceSource(window, descriptor)) return null
+            wgpuInstanceCreateSurface(instance, descriptor.ptr)
         }
     }
 }

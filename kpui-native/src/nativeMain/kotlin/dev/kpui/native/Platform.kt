@@ -1,7 +1,9 @@
 package dev.kpui.native
 
 import dev.kpui.Rect
+import dev.kpui.native.wgpu.WGPUNativeDisplayHandleType
 import dev.kpui.native.wgpu.WGPUSurfaceDescriptor
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.MemScope
 
@@ -99,6 +101,15 @@ internal expect fun sessionLockSurface(window: CPointer<cnames.structs.SDL_Windo
 
 /** Opens the session again, once it is [locked][LockState.Locked], and returns when the compositor knows. */
 internal expect fun endSessionLock()
+
+/**
+ * The connection to the window system that a window is on, for [WgpuContext]: a `wl_display` or
+ * an Xlib `Display` with its [screen], as [type] says.
+ */
+internal class WindowDisplay(val type: WGPUNativeDisplayHandleType, val display: COpaquePointer, val screen: Int = 0)
+
+/** The display of [window], or null where a window needs none to be drawn into (Windows). */
+internal expect fun windowDisplay(window: CPointer<cnames.structs.SDL_Window>): WindowDisplay?
 
 /** Whether SDL's video driver gives windows WebGPU can draw on (not the tests' offscreen driver). */
 internal expect fun hasSurfaceSource(): Boolean
