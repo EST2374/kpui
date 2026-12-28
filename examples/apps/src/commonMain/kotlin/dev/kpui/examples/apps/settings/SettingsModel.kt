@@ -487,7 +487,8 @@ class SettingsModel(
 
     /** Whether [setting] has a page of kpui's own: knobs this phone lets it change, facts or a list. */
     fun hasPage(setting: PhoneSetting): Boolean =
-        setting.knobs.any(platform::supports) || phone.facts(setting).isNotEmpty() || platform.hasList(setting)
+        setting.knobs.any(platform::supports) || phone.facts(setting).isNotEmpty() || platform.hasList(setting) ||
+            setting == PhoneSetting.LockScreen && phone.sideKeyStartsKpui != null
 
     /** Whether [setting]'s page has a list on this phone. */
     fun hasList(setting: PhoneSetting): Boolean = platform.hasList(setting)
@@ -718,6 +719,21 @@ class SettingsModel(
             unlockFailed = platform.unlockSecureSettings() != Change.Done
             grants = platform.grants()
         }
+    }
+
+    /** What kpui's launcher opens when the side key, pressed twice, starts it. */
+    var sideKey: SideKeyApp by state(SideKey.opens(stores(SideKey.STORE)))
+        private set
+
+    /** Makes the side key open [app], through the launcher. */
+    fun choose(app: SideKeyApp) {
+        SideKey.set(stores(SideKey.STORE), app)
+        sideKey = app
+    }
+
+    /** Shows the maker's page where the side key is set to start kpui's launcher. */
+    fun openSideKey() {
+        if (!platform.openSideKey()) open(PhoneSetting.LockScreen)
     }
 
     /** Whether [switch] is on. */

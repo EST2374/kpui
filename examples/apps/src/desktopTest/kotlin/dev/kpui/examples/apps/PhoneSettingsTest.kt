@@ -30,6 +30,8 @@ import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
+import dev.kpui.examples.apps.settings.SideKey
+import dev.kpui.examples.apps.settings.SideKeyApp
 import dev.kpui.examples.apps.settings.Tone
 import dev.kpui.examples.apps.settings.ToneKind
 import dev.kpui.examples.apps.settings.Change
@@ -650,6 +652,33 @@ class PhoneSettingsTest {
         window.settle()
         assertEquals(listOf(PhoneSetting.LockScreen), phone.opened)
         assertEquals(LockShortcut.NONE, model.phone.lockRight, "the screen keeps what is chosen until the phone says otherwise")
+    }
+
+    @Test
+    fun theSideKeyOpensAnAppOfKpuisThroughTheLauncher() {
+        val stores = SettingsModel.memoryStores()
+        // A Samsung phone whose side key does not start kpui yet; without Shizuku too.
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(sideKeyStartsKpui = false))
+        val (window, model) = open(phone, stores)
+        assertTrue(model.hasPage(PhoneSetting.LockScreen), "the side key alone gives the page")
+        window.click("setting-LockScreen")
+        window.slideDone()
+        assertTrue(window.shows("Side key, pressed twice"))
+        assertEquals(SideKeyApp.Camera, model.sideKey, "kpui Camera unless chosen otherwise")
+        window.click("sidekey-setup")
+        assertEquals(1, phone.sideKeyOpened, "Samsung's page, where the key is given to kpui")
+        window.click("sidekey-Notes")
+        window.settle()
+        assertEquals(SideKeyApp.Notes, model.sideKey)
+        assertEquals(SideKeyApp.Notes, SideKey.opens(stores(SideKey.STORE)), "where the launcher reads it")
+        window.screenshot(File("build/settings/side-key.png"))
+
+        // Once the key starts kpui, the page only says what it opens.
+        phone.changeElsewhere(phone.now.copy(sideKeyStartsKpui = true))
+        window.advance(1000)
+        window.settle()
+        assertFalse(window.shows("Let it start kpui"))
+        assertTrue(window.shows("kpui Notes"))
     }
 
     @Test

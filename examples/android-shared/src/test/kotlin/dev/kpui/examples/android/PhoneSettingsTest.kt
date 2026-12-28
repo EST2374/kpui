@@ -83,6 +83,25 @@ class PhoneSettingsTest {
     }
 
     @Test
+    fun onlyTheSideKeyIsHandedOverNotTheHomeButtonOrAnotherLauncher() {
+        val own = "dev.kpui.examples.gallery"
+        val homes = setOf(own, "com.sec.android.app.launcher")
+        val asApp = setOf(Intent.CATEGORY_LAUNCHER)
+        // Samsung's side key starts the launcher as an app, from the system.
+        assertTrue(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, "android", homes, own))
+        assertTrue(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, null, homes, own), "a sender Android does not name")
+        // The home button, in whichever way it comes.
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, setOf(Intent.CATEGORY_HOME), "android", homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, setOf(Intent.CATEGORY_HOME, Intent.CATEGORY_LAUNCHER), "android", homes, own))
+        // kpui's icon tapped in Samsung's launcher, or kpui starting itself.
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, "com.sec.android.app.launcher", homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, own, homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_VIEW, asApp, "android", homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, null, "android", homes, own), "no category: a start of the activity itself")
+        assertEquals(CameraActivity::class.java, SideKeyStart.target(dev.kpui.examples.apps.settings.SideKeyApp.Camera))
+    }
+
+    @Test
     fun theRolesSayWhichAppSendsMessages() {
         assertFalse(holdsRole(app, RoleManager.ROLE_DIALER))
         assertFalse(isSmsApp(app))

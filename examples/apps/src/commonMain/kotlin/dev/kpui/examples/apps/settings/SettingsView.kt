@@ -295,6 +295,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 heading(knob.title)
                 card { choiceRows(knob, state) }
             }
+            if (setting == PhoneSetting.LockScreen) state.sideKeyStartsKpui?.let { starts -> sideKey(starts) }
             // The lists of apps (the biggest, the busiest, those using data) follow the page's
             // facts; the other lists lead.
             if (model.hasList(setting) && setting !in appListsLast) lists(setting)
@@ -384,6 +385,43 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 }
                 text(choice) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
                 radio(value == index, enabled = here) { model.change(knob, index) }
+            }
+        }
+    }
+
+    /**
+     * What the side key opens pressed twice: an app of kpui's, through the launcher, once the
+     * maker's page has the key start it ([SideKeyApp]).
+     */
+    private fun ParentElement.sideKey(startsKpui: Boolean) {
+        val palette = theme.palette
+        heading("Side key, pressed twice")
+        if (!startsKpui) {
+            div {
+                id("sidekey-setup"); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+                flexNone(); cursorPointer(); drop(20f); bg(palette.accent.withAlpha(0.12f))
+                active { bg(palette.accent.withAlpha(0.2f)) }
+                onClick { model.openSideKey() }
+                div {
+                    col(); flex1(); minW(0.px)
+                    text("Let it start kpui") { size(15.px) }
+                    text("On Samsung's page choose Apps, then kpui Launcher. It opens what is chosen here.") {
+                        size(12.px); color(palette.textMuted); lineHeight(1.35f)
+                    }
+                }
+                outsideIcon()
+            }
+        }
+        card {
+            for (app in SideKeyApp.entries) {
+                div {
+                    id("sidekey-${app.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px); bg(palette.surface)
+                    cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.choose(app) }
+                    text(app.title) { flex1(); size(15.px) }
+                    radio(model.sideKey == app) { model.choose(app) }
+                }
             }
         }
     }

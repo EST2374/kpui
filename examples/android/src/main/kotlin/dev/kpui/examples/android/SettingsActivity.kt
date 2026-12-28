@@ -268,6 +268,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             build = Build.DISPLAY.ifEmpty { null },
             lockLeft = LockShortcuts.current(context)?.let { LockShortcuts.read(it, left = true, context.packageName) },
             lockRight = LockShortcuts.current(context)?.let { LockShortcuts.read(it, left = false, context.packageName) },
+            sideKeyStartsKpui = SideKeyStart.startsKpui(context),
         )
     }
 
@@ -959,6 +960,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     override fun open(setting: PhoneSetting): Boolean = openFirst(pages(setting))
+
+    override fun openSideKey(): Boolean = openFirst(SideKeyStart.pages())
 
     // The first of [intents] that some activity answers.
     private fun openFirst(intents: List<Intent>): Boolean {

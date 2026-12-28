@@ -97,6 +97,11 @@ data class PhoneState(
     val lockLeft: Int? = null,
     /** And the one at the bottom right. */
     val lockRight: Int? = null,
+    /**
+     * Whether the side key, pressed twice, starts kpui's launcher, which then opens the
+     * [SideKeyApp] chosen; `null` on a phone whose side key kpui cannot read (not Samsung's).
+     */
+    val sideKeyStartsKpui: Boolean? = null,
 )
 
 /** The headings the settings stand under. */
@@ -318,6 +323,9 @@ interface PhoneSettings {
 
     /** Shows the system's page for [setting]; `false` when this phone has none. */
     fun open(setting: PhoneSetting): Boolean
+
+    /** Shows the maker's page for what the side key does pressed twice; `false` without one. */
+    fun openSideKey(): Boolean = false
 
     /** What has been granted so far. */
     fun grants(): Set<Grant> = emptySet()
@@ -669,6 +677,14 @@ class SamplePhoneSettings(
     override fun open(setting: PhoneSetting): Boolean {
         if (setting in missing) return false
         opened.add(setting)
+        return true
+    }
+
+    /** How often the side key's page was asked for. */
+    var sideKeyOpened = 0
+
+    override fun openSideKey(): Boolean {
+        sideKeyOpened++
         return true
     }
 

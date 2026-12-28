@@ -139,6 +139,9 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The side key, which can start kpui only as this activity: the app it stands for first,
+        // before the home screen is made behind it.
+        if (savedInstanceState == null) SideKeyStart.handle(this, intent)
         catalog = AndroidAppCatalog(this)
         widgets = AndroidWidgets(this, savedInstanceState)
         lateinit var view: KpuiView
@@ -370,6 +373,7 @@ class LauncherActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (SideKeyStart.handle(this, intent)) return
         // The home button while the launcher is already in front. Pressed in an app, the same
         // intent brings the launcher to the front: then it shows what the user left ([leave]).
         // Android's launcher tells the two apart this way.
