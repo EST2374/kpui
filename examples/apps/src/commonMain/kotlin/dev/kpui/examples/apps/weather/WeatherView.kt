@@ -428,9 +428,11 @@ class WeatherView(
         return "$lead. Low ${units.degrees(low)}.$rain"
     }
 
-    // How much larger than designed the phone's user wants text: columns that hold a word or a
-    // number are as much wider, or "Today" breaks in two and the hours run into each other.
-    private val larger: Float get() = (SystemAppearance.fontScale.scale(100f) / 100f).coerceAtLeast(1f)
+    // How much larger than designed the phone's user wants text of [size]: columns that hold a
+    // word or a number are as much wider, or "Today" breaks in two and the hours run into each
+    // other. Asked at the size the column's text has, since from Android 14 on small text grows
+    // more than large text: at 1.3 a 12 px chance of rain is 30 % wider, a 100 px word not at all.
+    private fun larger(size: Float): Float = (SystemAppearance.fontScale.scale(size) / size).coerceAtLeast(1f)
 
     /**
      * The next hours on a card of glass over the scene: a line of what is coming as its title, then
@@ -439,7 +441,7 @@ class WeatherView(
      */
     private fun Div.hours(forecast: Forecast) {
         val next = forecast.nextHours()
-        val column = HOUR_W * larger
+        val column = HOUR_W * larger(13f)
         div {
             id("hours"); col(); grow(); shrink0(); py(12.px); glass()
             onSizeChange { hoursHeight = it.height }
@@ -531,15 +533,16 @@ class WeatherView(
         val today = forecast.today
         // Wider columns for larger text, as far as a phone's width has room for them beside the
         // bar: the day's name and its chance of rain more than the two temperatures.
-        val named = larger.coerceAtMost(1.7f)
-        val wider = larger.coerceAtMost(1.4f)
+        val named = larger(16f).coerceAtMost(1.7f)
+        val chance = larger(12f).coerceAtMost(1.7f)
+        val wider = larger(16f).coerceAtMost(1.4f)
         card("days", "${days.size} days") {
             for (day in days) {
                 div {
                     row(); itemsCenter(); gap(10.px); h(44.px); px(16.px)
                     text(if (day == today) "Today" else forecast.weekday(day)) { w((52 * named).px); flexNone() }
                     val rain = day.rain
-                    text(if (rain != null && rain >= 20) "$rain%" else "") { w((34 * named).px); flexNone(); size(12.px); color(rainColor) }
+                    text(if (rain != null && rain >= 20) "$rain%" else "") { w((34 * chance).px); flexNone(); size(12.px); color(rainColor) }
                     weatherIcon(day.kind, true, 24.px, palette.textMuted)
                     text(units.degrees(day.low)) { w((38 * wider).px); flexNone(); textEnd(); color(palette.textMuted) }
                     // The day's span on the scale of all ten days, as a bar in a track.
