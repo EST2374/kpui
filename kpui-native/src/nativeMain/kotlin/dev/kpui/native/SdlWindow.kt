@@ -243,6 +243,7 @@ class SdlWindow internal constructor(
     // -----------------------------------------------------------------------------------------
 
     override fun requestFrame() {
+        if (FrameLog.on && !frameRequested) FrameLog.note(nowMillis(), title, "ask")
         frameRequested = true
         if (!loop.isLoopThread) loop.wake()
     }
@@ -250,6 +251,7 @@ class SdlWindow internal constructor(
     override fun requestFrameAfter(delayMillis: Long) {
         // The earliest wins; later ones are asked for again by the frame it causes.
         val at = nowMillis() + delayMillis.coerceAtLeast(0)
+        if (FrameLog.on) FrameLog.note(nowMillis(), title, if (at < deadline) "after $delayMillis" else "after $delayMillis, later than the one asked for")
         if (at < deadline) deadline = at
         if (!loop.isLoopThread) loop.wake()
     }
@@ -358,16 +360,26 @@ class SdlWindow internal constructor(
     internal fun drawIfWanted(now: Long) {
         if (closed) return
         if (deadline <= now) {
+            if (FrameLog.on) FrameLog.note(now, title, "due")
             deadline = Long.MAX_VALUE
             frameRequested = true
         }
-        if (!frameRequested || now < layerWaitsUntil()) return
+        if (!frameRequested) return
+        if (now < layerWaitsUntil()) {
+            if (FrameLog.on && !saidWaits) { saidWaits = true; FrameLog.note(now, title, "waits") }
+            return
+        }
+        saidWaits = false
+        if (FrameLog.on) FrameLog.note(now, title, "draw")
         frameRequested = false
         layer?.let { it.waiting = true; sentAt = now }
         draw()
     }
 
     private var sentAt = 0L
+
+    /** [FrameLog] has it that the frame wanted now waits for the compositor: once is enough. */
+    private var saidWaits = false
 
     /** Until when a wanted frame has to wait for the compositor; 0 if it need not. It may forget to ask. */
     internal fun layerWaitsUntil(): Long = if (layer?.waiting == true) sentAt + LAYER_WAIT_MILLIS else 0L
@@ -385,6 +397,7 @@ class SdlWindow internal constructor(
         gpu?.let {
             // A surface that lost its size gives no texture; it is set up anew and drawn again.
             if (!it.present(frame, clear)) {
+                if (FrameLog.on) FrameLog.note(nowMillis(), title, "lost")
                 layer?.waiting = false
                 requestFrame()
             }

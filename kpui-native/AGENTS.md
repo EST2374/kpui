@@ -31,6 +31,10 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
   callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
+- A picture that stands still although it should move: start the program with
+  `KPUI_FRAME_LOG=/tmp/frames.log` and `FrameLog` writes down, per window, when a frame was asked
+  for (`ask`, `after N`), when its time came (`due`), when one was drawn (`draw`), when it waited
+  for the compositor (`waits`) and when the surface gave none (`lost`). Times are SDL's milliseconds.
 - `kpui-native` loads AccessKit (`libaccesskit.so`, screen readers through AT-SPI) with
   `dlopen`, so nothing links it and only the functions in `accesskit.def`'s C part are bound;
   a new AccessKit function goes there, with its address looked up in `kpui_ak_load`. The root
