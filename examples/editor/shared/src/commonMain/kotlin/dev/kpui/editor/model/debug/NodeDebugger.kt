@@ -38,6 +38,9 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
     private val placing = Mutex()
     private val placed = HashMap<DebugFile, List<Placed>>()
     private val scripts = HashMap<String, String>()
+
+    // The scripts that are Node's own or a package's: nothing stops in them.
+    private val hidden = HashSet<String>()
     private var calls: List<Call> = emptyList()
     private var allExceptions = false
     private var hasBegun = false
@@ -53,7 +56,12 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
         rpc.onClose = { ended.complete(Unit) }
         rpc.onNotification = { method, params ->
             when (method) {
-                "Debugger.scriptParsed" -> pathOf(params["url"].asString().orEmpty())?.let { path -> params["scriptId"].asString()?.let { scripts[it] = path } }
+                "Debugger.scriptParsed" -> {
+                    val url = params["url"].asString().orEmpty()
+                    val id = params["scriptId"].asString()
+                    if (id != null && HIDDEN.any { it.containsMatchIn(url) }) hidden += id
+                    pathOf(url)?.let { path -> id?.let { scripts[it] = path } }
+                }
                 "Debugger.breakpointResolved" -> {
                     val id = params["breakpointId"].asString()
                     placed.values.forEach { all -> all.firstOrNull { it.id == id }?.isBound = true }
@@ -71,7 +79,7 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
                 rpc.request("Runtime.enable")
                 rpc.request("Debugger.enable")
             } ?: return@coroutineScope false
-            rpc.request("Debugger.setBlackboxPatterns", mapOf("patterns" to listOf("^node:", "/node_modules/")))
+            rpc.request("Debugger.setBlackboxPatterns", mapOf("patterns" to HIDDEN.map { it.pattern }))
             stopAt(lines)
             askForExceptions()
             state = DebugState.Running
@@ -149,8 +157,12 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
                 return
             }
         }
-        pauses++
         val all = params["callFrames"].asList().orEmpty()
+        if ((reason == "exception" || reason == "promiseRejection") && isHidden(all, params["data"]["uncaught"].asBoolean() == true)) {
+            scope?.launch { orNull { rpc.request("Debugger.resume") } }
+            return
+        }
+        pauses++
         calls = all.map { call ->
             Call(call["callFrameId"].asString().orEmpty(), call["scopeChain"].asList().orEmpty(), call["this"], call["functionName"].asString().orEmpty().isNotEmpty())
         }
@@ -172,6 +184,15 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
         }
         state = DebugState.Paused
         onChange()
+    }
+
+    // An error that hidden code throws and catches, or passes on once the program's code has been
+    // left: a module's last error is thrown again by the code of Node that loaded it. Node is told
+    // to pass over such code, but from Node 24 on it stops there all the same.
+    private fun isHidden(frames: List<Any?>, isUncaught: Boolean): Boolean {
+        fun isHidden(frame: Any?): Boolean = frame["location"]["scriptId"].asString() in hidden
+        if (frames.isEmpty() || !isHidden(frames[0])) return false
+        return !isUncaught || frames.all { isHidden(it) }
     }
 
     private fun goOn() {
@@ -346,6 +367,9 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
         private val MAIN = DebugThread(1, "Main thread")
         private val GLOBALS = setOf("global", "Window")
         private val LENGTH = Regex("""\((\d+)\)$""")
+
+        // What a program's author did not write: Node's own code, and the packages.
+        private val HIDDEN = listOf(Regex("^node:"), Regex("/node_modules/"))
 
         // What Node gives each file that is no ES module.
         private val OF_A_MODULE = setOf("exports", "require", "module", "__filename", "__dirname")
