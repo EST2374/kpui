@@ -60,6 +60,7 @@ new contributors.
 | Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
 | Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
+| The apps' Android side on a simulated Android (Robolectric, on the JVM, no emulator; what belongs there and what on a device: `docs/ANDROID-TESTING.md`) | `./gradlew :examples:android-shared:testDebugUnitTest` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`, `calendar`, `maps`, `notes`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |
 | Whether two builds give the same APKs (R2), all of them or one | `python3 examples/android/scripts/reproducible_check.py` (`--app clock`) |
@@ -110,7 +111,8 @@ examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; the on
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps
 examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
-                   for that app and for the released ones
+                   for that app and for the released ones; its src/test holds the tests of that Kotlin on a
+                   simulated Android (Robolectric)
 examples/status-bar-teller/  tells kpui's own status bar the colour of the app in front, in every APK
 examples/released-apps/  the apps people install, one APK and id each (`dev.kpui.<app>`): a product
                    flavor per app, with its manifest, version and store texts in src/<app>/
@@ -140,7 +142,8 @@ docs/              ARCHITECTURE.md, ROADMAP.md,
                    UPDATES-ROADMAP.md, LOOK.md (the apps' look, rules in DESIGN-STANDARDS.md, the
                    finished fixes in DESIGN-ROADMAP.md),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
-                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
+                   RELEASING.md, ANDROID-TESTING.md (which check of the apps' Android side goes
+                   where: simulated, emulator, phone), WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
 site/              the project site (static HTML; guide/ is for the apps' users, in plain words). The
@@ -238,6 +241,8 @@ Tests alone are not enough for UI work. After any change that can affect pixels:
    (light, dark, phone width, keyboard interaction).
 3. For Android-facing changes, build the APK; when an emulator or device is available, install
    it and check with `adb exec-out screencap -p`.
+   What the Android side asks of the system (intents, alarms, providers, permissions) gets a
+   test on the simulated Android first, `./gradlew :examples:android-shared:testDebugUnitTest`.
 
 Add or extend a test for every behaviour change: layout in `LayoutTest`, input/state in
 `WindowTest`, components in `ComponentsTest` (drives a `HeadlessWindow`). Find what to click by
