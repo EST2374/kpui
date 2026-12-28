@@ -342,7 +342,9 @@ class WeatherView(
             // The stage of the scene, then the hours over its lower part.
             div { h(SCENE_STAGE.px); flexNone() }
             div {
-                col(); h(HOURS_AREA.px); flexNone(); mx(-12.px)
+                // At least so high, and as high as it takes: its title is two lines on a narrow
+                // phone or in a large type, and the chance of rain under the hours was cut off.
+                col(); minH(HOURS_AREA.px); flexNone(); mx(-12.px)
                 hours(forecast)
             }
         }
@@ -372,11 +374,11 @@ class WeatherView(
     private fun Div.hours(forecast: Forecast) {
         val next = forecast.nextHours()
         div {
-            id("hours"); col(); flex1(); minH(0.px); py(12.px); glass()
+            id("hours"); col(); grow(); shrink0(); py(12.px); glass()
             // Its title, where the cards under it have theirs.
             text(summary(forecast)) { size(13.px); color(theme.palette.textMuted); px(16.px); pb(8.px) }
             div {
-                row(); overflowXScroll(); px(4.px); flex1()
+                id("hours-row"); row(); overflowXScroll(); px(4.px); grow(); shrink0()
                 div {
                     col(); flexNone()
                     div {

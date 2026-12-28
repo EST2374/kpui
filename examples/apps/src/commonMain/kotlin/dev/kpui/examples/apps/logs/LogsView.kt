@@ -97,7 +97,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         div {
             id("filter"); row(); flex1(); minW(180.px)
             textField(model.query, placeholder = "Filter", style = {
-                id("filter-field"); flex1(); h(40.px); drop(12f)
+                id("filter-field"); includeComposition(); flex1(); h(40.px); drop(12f)
             }) { model.filter(it) }
         }
         // Narrower than the levels themselves, a phone: they are swiped through.

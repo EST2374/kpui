@@ -725,6 +725,21 @@ class ToolsTest {
     }
 
     @Test
+    fun theFilterFollowsAWordAPhonesKeyboardStillComposes() {
+        val model = LogModel("server.log")
+        model.append("2026-12-18 10:00:00 INFO a - one\n2026-12-18 10:00:01 ERROR b - two\n")
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        window.renderFrame()
+        window.window.click("filter-field")
+        window.renderFrame()
+        // A phone's keyboard composes a word until a space or its tick ends it, and none has.
+        assertTrue(window.window.setComposition("two"))
+        window.renderFrame()
+        assertEquals("two", model.query, "the filter has the word while it is written")
+    }
+
+    @Test
     fun aLineIsCopied() {
         val model = LogModel("server.log")
         model.append("2026-12-18 10:00:00 INFO a - one\n2026-12-18 10:00:01 ERROR b - two\twith a tab\n")

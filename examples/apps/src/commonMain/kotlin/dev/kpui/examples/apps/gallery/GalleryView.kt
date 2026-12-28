@@ -32,6 +32,9 @@ private const val GAP = 2f
 /** The narrowest a cell gets before the grid takes another column; a phone has four. */
 private const val MIN_CELL = 110f
 
+// The key of the box the grids and albums are in.
+private const val LIBRARY = "library"
+
 /**
  * The gallery's screen (APPS-ROADMAP.md, G1): the photos and videos as a grid, newest first,
  * under a header for each day. Until it may read them it explains why it needs them.
@@ -79,11 +82,15 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val shown = model.viewing
         val editor = model.editor
         if (shown != null && editor != null) {
-            editorScreen(editor)
+            col()
+            // The editor takes the grids' place. Their box stays, empty and hidden, and keeps
+            // where each was scrolled to: a list that is in no frame begins at its top again.
+            div { id(LIBRARY); hidden() }
+            div { editorScreen(editor) }
             return@surface
         }
         col(); relative(); bg(theme.palette.window)
-        library()
+        div { id(LIBRARY); col(); flex1(); minH(0.px); library() }
         // The viewer lies over the grid, which stays as it was: the photo grows from its cell
         // and goes back into it, and the grid keeps where it was scrolled to.
         if (shown != null) child(viewerView)
@@ -555,7 +562,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 text("An album is a list of photos. They stay in their folders, and one can be in several albums.") { size(13.px); color(theme.palette.textMuted) }
             }
             textField(albumName, placeholder = "Name", style = {
-                id("album-name"); w(100.percent); autoFocus(); selectAllOnFocus()
+                id("album-name"); includeComposition(); w(100.percent); autoFocus(); selectAllOnFocus()
                 onSubmit { done() }
             }) { albumName = it }
             if (problem != null) text(problem) { size(13.px); color(theme.palette.danger) }
@@ -2017,7 +2024,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val chosen = editor.selectedLabel
         div {
             row(); itemsCenter(); gap(8.px)
-            textArea(chosen?.text ?: "", placeholder = if (editor.item.video) "Write on the video" else "Write on the photo", minLines = 1, style = { id("label-text"); flex1(); minW(0.px); maxH(56.px); bg(Chip); borderColor(Color.Transparent); textColor(White); placeholderColor(White.withAlpha(0.6f)) }) { editor.write(it) }
+            textArea(chosen?.text ?: "", placeholder = if (editor.item.video) "Write on the video" else "Write on the photo", minLines = 1, style = { id("label-text"); includeComposition(); flex1(); minW(0.px); maxH(56.px); bg(Chip); borderColor(Color.Transparent); textColor(White); placeholderColor(White.withAlpha(0.6f)) }) { editor.write(it) }
             val filled = chosen?.filled ?: editor.labelFilled
             smallSwitch("label-field", GalleryIcons.Field, "On a coloured field", filled) { editor.labelField(!filled) }
             if (chosen != null) smallSwitch("label-remove", GalleryIcons.Trash, "Remove", false) { editor.removeLabel() }
