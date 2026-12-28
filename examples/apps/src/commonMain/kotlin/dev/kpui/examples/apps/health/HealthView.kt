@@ -181,14 +181,17 @@ class HealthView(
 
     private fun Div.glassButton(key: String, path: String, says: String, on: Boolean, onTap: () -> Unit) = div {
         id(key); size(48.px); row(); center(); drop(24f); flexNone(); enabled(on)
-        bg(theme.palette.accent.withAlpha(0.14f))
         role(Role.Button); label(says)
-        whenDisabled { opacity(0.35f) }
         if (on) {
+            bg(theme.palette.accent.withAlpha(0.14f))
             cursorPointer(); onClick { onTap() }
             active { bg(theme.palette.accent.withAlpha(0.28f)) }
+        } else {
+            // Off is neutral and keeps its outline, as the components' disabled buttons: a faded
+            // accent on a dark card was nearly gone.
+            bg(theme.palette.track); border(1.px, theme.palette.border)
         }
-        icon(path) { size(22.px); stroke(2f); color(theme.palette.accent) }
+        icon(path) { size(22.px); stroke(2f); color(if (on) theme.palette.accent else theme.palette.textMuted) }
     }
 
     // -----------------------------------------------------------------------------------------

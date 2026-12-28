@@ -208,7 +208,9 @@ class ClockView(
             drop(palette.surface, 20f)
             active { bg(palette.surfacePressed) }
             onClick { model.edit(alarm) }
-            val muted = if (alarm.on) palette.text else palette.textMuted
+            // An alarm that is off is still read and tapped: its thin, large time is paler than one
+            // that rings, but not as pale as the line below it.
+            val muted = if (alarm.on) palette.text else palette.textMuted.mix(palette.text, 0.35f)
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(model.timeText(alarm.hour, alarm.minute)) { size(36.px); weight(FontWeight.Light); color(muted) }
@@ -460,11 +462,14 @@ class ClockView(
 
     private fun Div.stopwatchBody(room: Px) {
         val palette = theme.palette
+        val laps = model.laps
         div {
-            col(); itemsCenter(); pt((room.value + 24f).px); pb(24.px); flexNone()
+            // Without laps the time stands in the middle of the page below the top, as the timer's
+            // does; the first lap moves it up to make room for the list.
+            col(); itemsCenter(); pt((room.value + 24f).px); pb(24.px)
+            if (laps.isEmpty()) { flex1(); justifyCenter() } else flexNone()
             digits(stopwatchText(model.stopwatchTime), 64f, "stopwatch-time")
         }
-        val laps = model.laps
         if (laps.isNotEmpty()) {
             val shown = laps.size + if (model.stopwatchRuns) 1 else 0
             list(count = shown, key = { shown - it }, estimatedHeight = 44.px, block = { id("laps"); flex1(); px(24.px) }) { index ->
@@ -479,8 +484,6 @@ class ClockView(
                     text(stopwatchText(end)) { size(15.px); color(palette.textMuted); tabularNums() }
                 }
             }
-        } else {
-            div { flex1() }
         }
         div {
             row(); gap(16.px); px(24.px); pb(16.px); pt(8.px); flexNone()
