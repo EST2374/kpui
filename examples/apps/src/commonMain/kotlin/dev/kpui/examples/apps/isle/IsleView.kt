@@ -251,7 +251,7 @@ class IsleView(
             row(); itemsCenter(); gap(8.px)
             searchField(
                 model.query, "Search ${model.apps.size} apps", onSubmit = model::openFound,
-                field = { id("sky-search-field"); autoFocus() }, style = { flex1(); h(48.px) },
+                field = { id("sky-search-field"); includeComposition(); autoFocus() }, style = { flex1(); h(48.px) },
             ) { model.query = it }
             iconButton(AppIcons.Close, "Close the search") {
                 id("sky-search-close"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
@@ -355,7 +355,7 @@ class IsleView(
         searchField(
             model.query, "Search ${model.apps.size} apps",
             onSubmit = model::openFound,
-            style = { id("search-field"); h(48.px) },
+            field = { includeComposition() }, style = { id("search-field"); h(48.px) },
         ) { model.query = it }
         if (found.isEmpty()) {
             div { h(120.px); col(); center(); caption("No app is called that") }

@@ -490,7 +490,7 @@ private fun ParentElement.titles(model: CalendarModel, monday: Long, month: Long
                 val bar = bars.firstOrNull { it.from == at }
                 if (bar != null) title(model, bar, dim = (bar.from..bar.to).none { monday + it in month }) else div {
                     flexWeight(1f); minW(0.px); row(); justifyCenter()
-                    if (numbers && week.more[at] > 0) text("+${week.more[at]}") { size(10.px); weight(FontWeight.Medium); color(palette.textMuted); if (monday + at !in month) opacity(0.55f) }
+                    if (numbers && week.more[at] > 0) text("+${week.more[at]}") { size(10.px); weight(FontWeight.Medium); color(palette.textMuted.pale(monday + at !in month)) }
                 }
                 column += if (bar != null) bar.to - bar.from + 1 else 1
             }
@@ -503,14 +503,14 @@ private fun ParentElement.title(model: CalendarModel, bar: Bar, dim: Boolean) = 
     flexWeight((bar.to - bar.from + 1).toFloat()); minW(0.px); h((TITLE - 2f).px)
     // Up to the edge where it goes on beside the week.
     pl(if (bar.begins) 1.5f.px else 0.px); pr(if (bar.ends) 1.5f.px else 0.px)
-    if (dim) opacity(0.55f)
     div {
         row(); itemsCenter(); h((TITLE - 2f).px); px(3.px); overflowHidden()
         rounded(if (bar.begins) 5.px else 0.px, if (bar.ends) 2.px else 0.px, if (bar.ends) 5.px else 0.px, if (bar.begins) 5.px else 0.px)
-        bg(theme.eventGround(eventColor(model.colorOf(event))))
+        bg(theme.eventGround(eventColor(model.colorOf(event))).pale(dim))
         text(event.title.ifBlank { "Untitled" }) {
             size(10.5f.px); singleLine(); flexNone()
-            if (event.isDone) { lineThrough(); color(theme.palette.textMuted) }
+            if (event.isDone) lineThrough()
+            color((if (event.isDone) theme.palette.textMuted else theme.palette.text).pale(dim))
         }
     }
 }
@@ -532,26 +532,35 @@ private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Bool
     }
     div {
         size(if (low) 24.px else 30.px); mt(if (low) 1.px else 4.px); row(); center(); flexNone()
-        if (chosen) drop(palette.accent, 12f) else if (today) { drop(12f); border(1.5.px, palette.accent) }
+        if (chosen) drop(palette.accent.pale(!inMonth), 12f) else if (today) { drop(12f); border(1.5.px, palette.accent.pale(!inMonth)) }
         text(CalendarDate.ofEpochDay(day).day.toString()) {
             size(15.px)
             if (today || chosen) weight(FontWeight.SemiBold)
-            color(if (chosen) palette.onAccent else if (today) palette.accent else if (inMonth) palette.text else palette.textMuted)
+            color((if (chosen) palette.onAccent else if (today) palette.accent else if (inMonth) palette.text else palette.textMuted).pale(!inMonth))
         }
     }
-    if (!inMonth) opacity(0.55f)
     if (events.isEmpty() || !dots && look.titles == 1f && !look.moving) return@div
     div {
-        h(6.px); if (!low) mt(2.px); dots(model, events)
+        h(6.px); if (!low) mt(2.px); dots(model, events, pale = !inMonth)
         if (!dots) animate(look.titles, look.glide) { t -> opacity((1f - t / 0.4f).coerceIn(0f, 1f)) }
     }
 }
 
 /** A dot for each calendar that has something open among [events], in its colour. */
-internal fun Div.dots(model: CalendarModel, events: List<CalendarEvent>) {
+internal fun Div.dots(model: CalendarModel, events: List<CalendarEvent>, pale: Boolean = false) {
     row(); gap(3.px); center()
-    for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
+    for (event in events.filter { !it.isDone }.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event)).pale(pale)) }
 }
+
+// How much of a day of the month before or after is left, beside the month's own.
+private const val PALE = 0.55f
+
+/**
+ * This colour as a day beside the month has it when it is [pale]. A paler colour and not
+ * `opacity`, which makes a layer of each such day: over a dozen of them a month, each as large
+ * as what it is clipped to, flickered on a phone while the months were swiped.
+ */
+private fun Color.pale(pale: Boolean): Color = if (pale) withAlpha(alpha / 255f * PALE) else this
 
 // ", 2 tasks", or nothing where there is none.
 private fun count(count: Int, one: String): String = if (count == 0) "" else ", $count $one" + if (count == 1) "" else "s"

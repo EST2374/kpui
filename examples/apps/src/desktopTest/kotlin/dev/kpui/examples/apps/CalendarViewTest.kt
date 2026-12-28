@@ -96,6 +96,16 @@ class CalendarViewTest {
     private fun titles(day: Long) = model.on(day).map { it.title }
 
     @Test
+    fun theDaysBesideTheMonthArePaleWithoutALayerEach() {
+        val window = window()
+        window.advance(1_000)
+        val scene = window.renderFrame()
+        // A layer for each of them, as `opacity` makes it, flickered on a phone while the months
+        // were swiped: their colours are paler instead.
+        assertEquals(emptyList(), scene.ops.filterIsInstance<DrawOp.PushLayer>().filter { it.opacity < 1f })
+    }
+
+    @Test
     fun theMonthShowsTheChosenDay() {
         val window = window()
         assertTrue(window.shows("December"))

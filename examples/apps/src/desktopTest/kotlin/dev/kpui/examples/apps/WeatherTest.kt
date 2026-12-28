@@ -482,6 +482,77 @@ class WeatherTest {
     }
 
     @Test
+    fun theChanceOfRainIsOnTheHoursCardHoweverLongItsTitle() {
+        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 01:00 tomorrow."
+        // takes two lines: the card was as high as with one, and cut off its last line.
+        var twoLines = 0
+        for (place in SampleWeather.PLACES) {
+            val model = WeatherModel(SampleWeather { now }, clock = { now })
+            val window = HeadlessWindow(320, 800, clock = VirtualClock()) { WeatherView(model, animate = false) }
+            try {
+                model.add(place)
+                window.advance(Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                // What is found is the title's first line: one that ends within the sentence has a second.
+                if (window.find { it.text?.contains(". Low ") == true }.single().text?.trimEnd()?.endsWith(".") == false) twoLines++
+                val row = window.boundsOf("hours-row")
+                val chances = window.find { it.text?.endsWith("%") == true && it.bounds.y < row.bottom + 40f && it.bounds.x in 0f..320f }
+                assertTrue(chances.isNotEmpty(), "${place.name}'s hours have their chance of rain")
+                for (chance in chances) assertTrue(chance.bounds.bottom <= row.bottom + 0.5f, "in ${place.name} the chance of rain is on the card: ${chance.bounds} in $row")
+            } finally {
+                window.dispose()
+                model.release()
+            }
+        }
+        assertTrue(twoLines > 0, "a place's title takes two lines")
+    }
+
+    @Test
+    fun theHoursAndTheDaysHaveRoomForLargerText() {
+        // On a phone set to larger text the hours keep their last line, the chance of rain, do
+        // not run into each other, and a day of the ten stays on one line. Tall enough for the
+        // cards under the hours to be seen too.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        // From the hours' last line to the title of the card under them: the room under the
+        // line, the space between the cards, and the next card's own.
+        fun check(what: String): Float {
+            window.advance(0)
+            window.renderFrame()
+            val chances = window.find { it.text?.endsWith("%") == true && it.text!!.length <= 4 }.take(6)
+            val next = window.find { it.text == "10 days" }.single()
+            assertEquals(6, chances.size, what)
+            for (chance in chances) {
+                assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
+                assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
+            }
+            return next.bounds.top
+        }
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            val designed = check("as designed")
+            for (larger in listOf(1.15f, 1.3f, 1.5f, 2f)) {
+                SystemAppearance.fontScale = FontScale { it * larger }
+                window.window.refresh()
+                assertTrue(check("text $larger times as large") > designed, "the page makes room")
+                // The hours stay apart, and "Today" on one line as the days after it.
+                val now = window.find { it.text == "Now" }.single().bounds
+                val next = window.find { it.text == "14:00" }.first().bounds
+                assertTrue(now.right < next.left, "text $larger times as large: Now ends at ${now.right}, 14:00 begins at ${next.left}")
+                assertEquals(window.find { it.text == "Mon" }.first().bounds.height, window.find { it.text == "Today" }.single().bounds.height)
+                assertTrue(window.shows("72%"), "a day's chance of rain on one line")
+            }
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.window.refresh()
+            assertEquals(designed, check("as designed again"))
+        } finally {
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.dispose()
+        }
+    }
+
+    @Test
     fun theCardsOfThePageAreOneSet() {
         // Tall enough for the whole page: the hours over the scene, the days and the details
         // under it.
