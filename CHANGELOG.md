@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: what scrolls on behind the system's three buttons fades out sooner and wholly: from
+  16 pixels above the bar to the page's colour alone where the buttons' signs begin. The fade
+  began at the bar and never closed, so half-cut lines stood right at the buttons and a ghost of
+  the content behind their signs (seen on a Galaxy S24 Ultra).
 - `kpui-core`: `standingSheet(stops, stop, onStopChange) { }` is a sheet that stays open at the foot
   of the box it is in and leaves the rest of it usable, as a map's list of routes or a player's
   "now playing": no scrim, no focus of its own. It rests at one of its stops (`72.px` of it,
