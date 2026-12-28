@@ -48,7 +48,7 @@ class DayScene(
         val today = forecast.today
         val sunrise = today?.let { forecast.minuteOf(it.sunrise) } ?: (6 * 60)
         val sunset = today?.let { forecast.minuteOf(it.sunset) } ?: (18 * 60)
-        drawDay(stage, model.personAt(placeId), land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under)
+        drawDay(stage, model.personAt(placeId), land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under, weekend = forecast.weekendAt(at))
     }
 
     companion object {

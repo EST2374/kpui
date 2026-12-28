@@ -1,7 +1,7 @@
 # The models of the weather's scene
 
-The house and its rooms, the office, the train and the town it passes, the park, and the people
-who live the day in them are modelled in Blender, by the scripts here: so they can be changed
+The house and its rooms, the office, the train and the town it passes, the park, the forest of
+the weekend, and the people who live the day in them are modelled in Blender, by the scripts here: so they can be changed
 without starting over. They end up in Kotlin objects (`HouseModels.kt`, `MilaModels.kt`, ...),
 since the example apps have no files of their own on their platforms. `DayStage.kt` draws them.
 
@@ -18,7 +18,8 @@ it, in `examples/apps/build/weather/`.
 | `kit.py` | shapes, colours, shade, bones, and writing the files small |
 | `house.py` | the house that three rooms share, its window, lamp and garden |
 | `bedroom.py`, `kitchen.py`, `living.py`, `office.py` | the rooms, and what people do there |
-| `park.py`, `train.py` | outside |
+| `park.py`, `train.py` | outside; the runner runs in the park and walks (`Walk`) in the forest |
+| `forest.py` | the forest the people walk through at the weekend: the park's trees closer together, ferns, toadstools, a fallen trunk |
 | `person.py` | the bones everybody has, what they can wear, and the people themselves (`CAST`) |
 | `cast.py` | everybody in every scene |
 

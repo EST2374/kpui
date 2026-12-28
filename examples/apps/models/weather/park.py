@@ -332,6 +332,30 @@ def runner(who):
         body.move("Hips", 0, 0.035 * math.cos(2 * phase + 0.4) + 0.005, 0)
     body.action("Run", 16, run)
 
+    def walk(t):
+        # A walk at the weekend, in the forest: the legs swing less than in the run and the
+        # knee folds only as the foot comes through; the arms hang and swing, opposite the legs.
+        phase = 2 * math.pi * t
+        for n, shift in (("L", 0.0), ("R", math.pi)):
+            p = phase + shift
+            body.turn("UpperLeg." + n, ("x", 4 + 22 * math.sin(p)))
+            swing = max(0.0, math.cos(p + 0.6)) ** 1.6
+            body.turn("LowerLeg." + n, ("x", -(6 + 46 * swing)))
+            body.turn("Foot." + n, ("x", 4 + 10 * math.sin(p) - 16 * max(0.0, math.cos(p + 1.4)) ** 2))
+            body.turn("UpperArm." + n, ("x", -4 - 18 * math.sin(p)), ("z", -6 if n == "L" else 6))
+            body.turn("LowerArm." + n, ("x", 18 - 8 * math.sin(p)), ("y", -10 if n == "L" else 10))
+            body.turn("Hand." + n, ("x", 4))
+        twist = math.sin(phase)
+        body.turn("Hips", ("x", -2), ("y", 5 * twist))
+        body.turn("Spine", ("y", -4 * twist))
+        body.turn("Chest", ("y", -5 * twist))
+        body.turn("Head", ("x", 3), ("y", 4 * twist))
+        if swings:
+            body.turn("Tail", ("x", 12 + 8 * math.sin(2 * phase + 0.6)), ("z", 6 * twist))
+            body.turn("Tail2", ("x", 8 + 8 * math.sin(2 * phase - 0.3)), ("z", 7 * math.sin(phase - 0.6)))
+        body.move("Hips", 0, 0.018 * math.cos(2 * phase + 0.4) + 0.002, 0)
+    body.action("Walk", 28, walk)
+
 
 def build(folder, keep=False):
     """The way, what grows before it, the park behind, and its lamp's glass as files in folder: name to path."""
