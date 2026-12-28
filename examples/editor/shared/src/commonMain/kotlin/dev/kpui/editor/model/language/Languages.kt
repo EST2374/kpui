@@ -7,6 +7,7 @@ import dev.kpui.editor.model.SymbolKind.Interface
 import dev.kpui.editor.model.SymbolKind.Namespace
 import dev.kpui.editor.model.SymbolKind.Object
 import dev.kpui.editor.model.SymbolKind.Property
+import kotlin.concurrent.Volatile
 
 /** The languages that a [LanguageDescription] is enough for, and which files are theirs. */
 object Languages {
@@ -508,14 +509,61 @@ object Languages {
     // Made when a file asks for it: most projects need few of them.
     private val tokenizers: Map<LanguageDescription, Lazy<DescribedTokenizer>> = all.associateWith { lazy { DescribedTokenizer(it) } }
 
-    private val byEnding: Map<String, LanguageDescription> = by { it.endings }
-    private val byName: Map<String, LanguageDescription> = by { it.fileNames }
-    private val byProgram: Map<String, LanguageDescription> = by { it.programs }
+    private val byEnding: Map<String, LanguageDescription> = by(all) { it.endings }
+    private val byName: Map<String, LanguageDescription> = by(all) { it.fileNames }
+    private val byProgram: Map<String, LanguageDescription> = by(all) { it.programs }
+    private val byTitle: Map<String, LanguageDescription> = (all + Php).associateBy { it.name.lowercase() }
 
-    private fun by(keys: (LanguageDescription) -> Set<String>): Map<String, LanguageDescription> = HashMap<String, LanguageDescription>().apply { for (language in all) for (key in keys(language)) put(key, language) }
+    private fun by(languages: List<LanguageDescription>, keys: (LanguageDescription) -> Set<String>): Map<String, LanguageDescription> =
+        HashMap<String, LanguageDescription>().apply { for (language in languages) for (key in keys(language)) if (key !in this) put(key, language) }
 
-    /** What reads [language], one for all of its files. */
-    fun of(language: LanguageDescription): DescribedTokenizer = tokenizers.getValue(language).value
+    /**
+     * The languages a user described in files ([LanguageFile]), with what reads them. They come
+     * before the editor's own wherever both would read a file, so that one of them can also be
+     * described anew. Made as a whole and never changed: files are read on other threads while a
+     * new set takes this one's place.
+     */
+    class Own(val languages: List<LanguageDescription>) {
+        internal val tokenizers: Map<LanguageDescription, DescribedTokenizer> = languages.associateWith { DescribedTokenizer(it) }
+        internal val byEnding = by(languages) { it.endings }
+        internal val byName = by(languages) { it.fileNames }
+        internal val byProgram = by(languages) { it.programs }
+        internal val numbered: List<DescribedTokenizer> by lazy { if (languages.isEmpty()) numberedOwn else numberedOwn + tokenizers.values }
+
+        /** What reads the file called [name], in small letters, if one of these languages does. */
+        fun named(name: String): DescribedTokenizer? = (byName[name] ?: byEnding[name.substringAfterLast('.')])?.let { tokenizers.getValue(it) }
+
+        /** What reads the scripts that [program] runs, if one of these languages does. */
+        fun program(program: String): DescribedTokenizer? = byProgram[program]?.let { tokenizers.getValue(it) }
+    }
+
+    /** The user's own languages; none until [use] gives some. */
+    @Volatile
+    var own: Own = Own(emptyList())
+        private set
+
+    /**
+     * Makes [languages] the user's own, in place of those before. Files that are open keep the
+     * tokenizer they have until they ask again ([dev.kpui.editor.model.Tokenizer.forFile]).
+     */
+    fun use(languages: List<LanguageDescription>) {
+        own = Own(languages)
+    }
+
+    // The editor's own, each at a place that never changes.
+    private val numberedOwn: List<DescribedTokenizer> by lazy { all.map { of(it) } }
+
+    /**
+     * Every described language's tokenizer at a place of its own, for where one is kept as a
+     * number: the editor's first, then the user's.
+     */
+    internal val numbered: List<DescribedTokenizer> get() = own.numbered
+
+    /** What reads [language], one of the editor's or of [own], one for all of its files. */
+    fun of(language: LanguageDescription): DescribedTokenizer = tokenizers[language]?.value ?: own.tokenizers.getValue(language)
+
+    /** The language of the editor's own that is called [name], however its letters are written, or `null`. */
+    fun called(name: String): LanguageDescription? = byTitle[name.lowercase()]
 
     /** What reads the files that end in [ending], in small letters and without the dot, or `null`. */
     fun ending(ending: String): DescribedTokenizer? = byEnding[ending]?.let { of(it) }

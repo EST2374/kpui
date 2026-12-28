@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.language.OwnLanguages
 import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.PathPicker
@@ -404,6 +405,8 @@ class Workbench(
         view.links = links
         view.pdfs = pdfs
         view.onOpenUrl = onOpenUrl
+        view.userLanguages = { store?.read(OwnLanguages.STORE) }
+        if (opensFiles) view.userLanguagesFile = store?.pathOf(OwnLanguages.STORE)
         // The settings are the editor's, not the project's.
         view.changeSettings(settings)
         view.onSettingsChange = { changed ->

@@ -278,6 +278,26 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Called after an `.editorconfig` was saved here, which may be about any file. */
     internal var onStyleSaved: (() -> Unit)? = null
 
+    /** Called with the file's path after it was written, for what the project reads from its files. */
+    internal var onSaved: ((path: String) -> Unit)? = null
+
+    /**
+     * Finds the file's language anew, after the languages that the user describes have changed:
+     * another one may read it now, or the same in another way.
+     */
+    internal fun languagesChanged() {
+        val name = fileName ?: return
+        if (isNoText || loading) return
+        val found = Tokenizer.forFile(name, code.document.rope.line(0))
+        if (found !== code.tokenizer) {
+            code.tokenizer = found
+            follow(style)
+        } else {
+            // A text names languages between its fences.
+            code.colourAnew()
+        }
+    }
+
     /** Reads again what the project's `.editorconfig` files say of this file. */
     internal fun readStyle() {
         val files = fs ?: return
@@ -764,6 +784,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             changedOnDisk = false
             error = null
             if (fileName == EditorConfig.NAME) onStyleSaved?.invoke()
+            onSaved?.invoke(target)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

@@ -74,6 +74,8 @@ interface Tokenizer {
     companion object {
         /** The tokenizer for a file named [name], by the end of its name or, for some, all of it; [PlainTokenizer] where the language is not known. */
         fun forFile(name: String): Tokenizer {
+            // What the user described comes first, also for a language the editor has itself.
+            Languages.own.named(name.lowercase())?.let { return it }
             when (ImportLanguage.of(name)) {
                 ImportLanguage.C, ImportLanguage.Cpp -> return CTokenizer
                 else -> Unit
@@ -131,7 +133,9 @@ interface Tokenizer {
             val first = words.firstOrNull()?.substringAfterLast('/') ?: return known
             // `env -S deno run` and `env A=1 ruby` name it further on.
             val program = if (first != "env") first else words.drop(1).firstOrNull { !it.startsWith("-") && '=' !in it }?.substringAfterLast('/') ?: return known
-            return when (val plain = program.trimEnd('.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9')) {
+            val plain = program.trimEnd('.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
+            Languages.own.program(plain.lowercase())?.let { return it }
+            return when (plain) {
                 "sh", "bash", "zsh", "ksh", "dash", "ash" -> ShellTokenizer.Posix
                 "fish" -> ShellTokenizer.Fish
                 "python", "pypy" -> PythonTokenizer

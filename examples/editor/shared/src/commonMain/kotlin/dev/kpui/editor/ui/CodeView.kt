@@ -815,6 +815,15 @@ class CodeView : View() {
 
     private var highlighter = Highlighter(Rope.Empty, PlainTokenizer)
     private var highlighterFor: Tokenizer = PlainTokenizer
+
+    // Counts the times the colours were asked for anew, so that the view is rendered for it.
+    private var colouredAnew by state(0)
+
+    /** Reads the colours of the whole text anew though the [tokenizer] is the same: what it goes by has changed. */
+    fun colourAnew() {
+        if (highlighterFor === tokenizer) highlighter = Highlighter(document.rope, tokenizer)
+        colouredAnew++
+    }
     internal val scroll = ScrollHandle()
 
     // What the last paint and event saw, for keeping the caret in view and placing the input
@@ -1151,6 +1160,7 @@ class CodeView : View() {
         val doc = document
         track()
         val text = doc.rope
+        colouredAnew
         if (highlighterFor !== tokenizer) {
             highlighter = Highlighter(text, tokenizer)
             highlighterFor = tokenizer
