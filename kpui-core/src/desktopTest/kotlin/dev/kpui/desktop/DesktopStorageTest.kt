@@ -1,11 +1,16 @@
 package dev.kpui.desktop
 
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.InternalKpuiApi
+import dev.kpui.PropertiesText
 import dev.kpui.SettingsStore
 import dev.kpui.SecretsUnavailableException
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.Properties
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,6 +60,32 @@ class DesktopStorageTest {
     fun anUnreadableFileCountsAsEmpty() {
         File(folder, "broken.properties").writeText("key=\\u12")
         assertEquals(emptyMap(), FileSettingsHost(folder).read("broken"))
+    }
+
+    /** The format without Java, which native programs read and write these files with, against Java's own. */
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun propertiesTextIsJavasFormat() {
+        fun javaReads(text: String): Map<String, String> =
+            Properties().apply { load(text.byteInputStream(Charsets.ISO_8859_1)) }.let { read -> read.stringPropertyNames().associateWith { read.getProperty(it) } }
+        fun javaWrites(values: Map<String, String>): String =
+            ByteArrayOutputStream().also { out -> Properties().apply { putAll(values) }.store(out, null) }.toString(Charsets.ISO_8859_1)
+
+        val byHand = "# a comment\r\n! another\n\n   indented = spaced out  \ncolon:value\nblank value\nalone\n" +
+            "long = first \\\n       second\\\n\tthird\nodd\\\\\\\n  key = two\ntwice = first\ntwice = last\rtab\tseparates\n" +
+            "a\\=b\\:c\\ d = e\n\\#x : \\!y\n = empty key\nescaped\\ space = \\x \\u0041 \\"
+        assertEquals(javaReads(byHand), PropertiesText.decode(byHand))
+
+        // Every kind of character in keys and values, the same at each run.
+        val random = Random(7)
+        val alphabet = " \t\n\r\u000c=:#!\\abcXYZ09_-.öß€東\uD83D\uDE00\u0001\u007f\u00a0\uffff"
+        fun word() = String(CharArray(random.nextInt(0, 12)) { alphabet[random.nextInt(alphabet.length)] })
+        repeat(300) {
+            val values = List(random.nextInt(0, 6)) { word() to word() }.toMap()
+            assertEquals(values, javaReads(PropertiesText.encode(values)), "Java reads what was written")
+            assertEquals(values, PropertiesText.decode(javaWrites(values)), "what Java wrote is read")
+            assertEquals(values, PropertiesText.decode(PropertiesText.encode(values)))
+        }
     }
 
     @Test

@@ -329,7 +329,7 @@ Most gaps below have an issue; the smaller ones carry the labels `good first iss
 
 The GPU renderer's windows on macOS (M5b); native windows on macOS and what Windows still lacks
 (M6, part 6); iOS; Safari, which nobody has checked (M10 left it out); screen readers on Windows
-and macOS, and a real one in the browser (M8); settings that native desktop programs keep (K7).
+and macOS, and a real one in the browser (M8); the keyrings of Windows and macOS (K7).
 The larger items have milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android

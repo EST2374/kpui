@@ -12,6 +12,22 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `50.percent` of its height), follows a finger from one to the next and reports where it was let
   go; with `onDismiss` it is thrown down out of the box, and `open = false` lets it leave. A list
   in it scrolls once the sheet is all the way up.
+- `kpui-native`: native programs keep their settings and secrets. `NativeStorage.install("my-app")`
+  at the start puts `Kpui.settings` into `~/.config/my-app/` (`%APPDATA%` on Windows) and, on
+  Linux, `Kpui.secrets` into the user's keyring through `secret-tool`. Folder, files and keyring
+  entries are those of `DesktopStorage.install` on the JVM, so a program built both ways under one
+  name shares them. Until now a native program forgot its settings when it ended and had no place
+  for secrets. New, experimental: `FileSettingsHost` and `SecretServiceSecrets` in
+  `dev.kpui.native`.
+- `kpui-native`: a window under Wayland or X11 on a machine without Vulkan no longer ends the
+  program. wgpu found an OpenGL adapter there that could not draw into the window, and setting up
+  the surface aborted. The first window now opens the device for its own display and with its
+  surface, so such a machine draws with OpenGL. Where no adapter can show anything in the window,
+  or its driver has no storage buffers for vertex shaders (OpenGL ES before 3.1, Arm's driver for
+  Mali), the window is drawn on the CPU and a line says why. `WgpuContext.open()` returns `null`
+  for an adapter that gives no device instead of throwing.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
+  the window appears; the window is drawn with Skia and a line says why.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On

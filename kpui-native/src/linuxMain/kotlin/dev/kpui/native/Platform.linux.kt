@@ -11,6 +11,7 @@ import dev.kpui.native.sdl.SDL_PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_DISPLAY_POINTER
+import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_SCREEN_NUMBER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_WINDOW_NUMBER
 import dev.kpui.native.wgpu.*
 import kotlinx.cinterop.*
@@ -97,6 +98,17 @@ private class WaylandLayer(private val layer: CPointer<kpui_layer>) : LayerSurfa
     override fun setKeyboard(keyboard: LayerKeyboard) { if (!lock) kpui_layer_set_keyboard(layer, keyboard.ordinal.convert()) }
 
     override fun close() = kpui_layer_destroy(layer)
+}
+
+internal actual fun windowDisplay(window: CPointer<cnames.structs.SDL_Window>): WindowDisplay? {
+    val properties = SDL_GetWindowProperties(window)
+    return when (videoDriver()) {
+        "wayland" -> SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null)
+            ?.let { WindowDisplay(WGPUNativeDisplayHandleType_Wayland, it) }
+        "x11" -> SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, null)
+            ?.let { WindowDisplay(WGPUNativeDisplayHandleType_Xlib, it, SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_SCREEN_NUMBER, 0).toInt()) }
+        else -> null
+    }
 }
 
 internal actual fun hasSurfaceSource(): Boolean = videoDriver().let { it == "wayland" || it == "x11" }

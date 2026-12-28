@@ -20,8 +20,8 @@ import kotlin.concurrent.Volatile
  * The values are read once, on first use, and every change is written at once (in the
  * background where the platform can): settings change by a tap or a key, not in every frame.
  * Where they are kept is the [SettingsHost]'s business ([Kpui.settingsHost]): Android's
- * `SharedPreferences`, a properties file on the desktop (`dev.kpui.desktop.FileSettingsHost`), or
- * memory. Secrets such as an access token belong in [Kpui.secrets] instead, which encrypts them.
+ * `SharedPreferences`, a properties file on the desktop (`FileSettingsHost` in `dev.kpui.desktop`
+ * and, for native programs, in `dev.kpui.native`), or memory. Secrets such as an access token belong in [Kpui.secrets] instead, which encrypts them.
  *
  * Safe from any thread. A key or value may hold any character, line breaks included.
  *
@@ -197,7 +197,7 @@ interface SettingsHost {
 
 /**
  * A [SettingsHost] that keeps the values in memory, so they last until the process ends: for
- * tests, and for platforms that have no host yet (the native desktop and the browser).
+ * tests, and for a program that installed no host (the desktops, native or on the JVM, and the browser).
  */
 @ExperimentalKpuiApi
 class MemorySettingsHost : SettingsHost {
