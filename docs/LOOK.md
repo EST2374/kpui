@@ -104,6 +104,28 @@ fading into the dark window is the look wanted.
 - It scrolls away with the thing it belongs to, and lies under the top bar, which has no
   background of its own.
 
+### The top is the page's
+
+No app has a bar of its own colour at its top. The title, the buttons and a search field under
+them stand on the page itself, and what the page shows runs on under them and under the phone's
+status bar, the way the weather's sky does. Nothing ends in an edge below the status bar or below
+the title.
+
+- `underTop` (`kpui-components`) builds it: the screen reaches up behind the status bar, the bar
+  floats over the content, and the content's scroll container begins at the window's top and
+  leaves the room of both at rest (`pt(room)`). A screen whose bar is placed by itself, over a
+  picture or a map, lays `topShade` behind it.
+- Behind the status bar and the bar lies a shade of the page's own colour, or of what heads the
+  page (the sky of the weather, black behind a photo): nearly opaque behind the status bar,
+  about 90 % over the bar and gone at its foot. At rest it is the page itself and nobody sees it.
+  Scrolled, what passes under the clock and the title shows faintly, so the clock, the signs, the
+  title and the buttons stay as legible as on the bare page, light or dark. The Android host
+  reads the colour there and gives the status bar light or dark signs to match.
+- What says something once (what's new, a missing permission) begins below the bar and stays;
+  what belongs to the page (a line above a list, the time above the cities) scrolls with it.
+- A page whose content does not scroll from its top (a month, a dial pad, a camera, a framed log)
+  keeps its bar on the page's colour; that is the same look standing still.
+
 ## Motion: nothing just pops up
 
 Added 2026-12-19 by the maintainer. Everything that appears above the content comes in and goes

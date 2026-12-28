@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `underTop(height, shade, bar) { room -> }` is a screen whose content runs on
+  under its top bar and the phone's status bar instead of ending below them: the bar floats over
+  the content, a shade of the page's colour lies behind both and fades out at the bar's foot, and
+  the content's scroll container leaves `room` at its top. `topShade(color, height)` is that shade
+  alone, for a bar placed over a picture or a map.
+- `kpui-core`: a `list` with padding at its top builds the rows that are scrolled up into it, not
+  only the two above its first row: under a bar that floats over the list they are seen.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the

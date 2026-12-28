@@ -697,3 +697,14 @@ public final class dev/kpui/TreeRow {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/UnderTopKt {
+	public static final fun topShade-3uywDA0 (IF)Ldev/kpui/Div;
+	public static synthetic fun topShade-3uywDA0$default (IFILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun topShade-f6vpw8Y (Ldev/kpui/ParentElement;IF)Ldev/kpui/Div;
+	public static synthetic fun topShade-f6vpw8Y$default (Ldev/kpui/ParentElement;IFILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun underTop-ecW2MCA (Ldev/kpui/ParentElement;FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun underTop-ecW2MCA$default (Ldev/kpui/ParentElement;FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun underTop-uch1mes (FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun underTop-uch1mes$default (FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
