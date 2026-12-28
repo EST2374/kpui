@@ -19,6 +19,7 @@ import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.PermissionGroup
 import dev.kpui.examples.apps.settings.Knob
+import dev.kpui.examples.apps.settings.LockShortcut
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneState
 import dev.kpui.examples.apps.settings.Quiet
@@ -40,6 +41,7 @@ import dev.kpui.examples.apps.settings.formatUse
 import dev.kpui.examples.apps.settings.settingsThemes
 import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -608,6 +610,46 @@ class PhoneSettingsTest {
         window.settle()
         assertEquals(false, phone.now.bluetooth)
         assertTrue(phone.opened.isEmpty())
+    }
+
+    @Test
+    fun theLockScreensShortcutsAreChosenHere() {
+        // Without Shizuku the lock screen's row is Android's page, as before.
+        val without = SamplePhoneSettings()
+        val (first, firstModel) = open(without)
+        assertFalse(firstModel.hasPage(PhoneSetting.LockScreen))
+        first.click("setting-LockScreen")
+        assertEquals(listOf(PhoneSetting.LockScreen), without.opened)
+        host?.dispose()
+
+        val phone = SamplePhoneSettings(shizuku = true)
+        val (window, model) = open(phone)
+        window.click("setting-LockScreen")
+        window.slideDone()
+        assertTrue(phone.opened.isEmpty(), "a page of kpui's now")
+        assertTrue(window.shows("Shortcut at the bottom left") && window.shows("Shortcut at the bottom right"))
+        // Until Shizuku runs it shows what is chosen and says what it waits for.
+        assertTrue(window.shows("Needs Shizuku, running"))
+        assertEquals(Control.After(Grant.Shell), model.control(Knob.LockLeft), "its choices take no tap yet")
+        assertTrue(window.shows("Another app"), "what is chosen now shows")
+
+        phone.granted.add(Grant.Shell)
+        phone.changeElsewhere(phone.now)
+        window.advance(1000)
+        window.settle()
+        window.click("choice-LockLeft-${LockShortcut.PHONE}")
+        window.click("choice-LockRight-${LockShortcut.NONE}")
+        window.settle()
+        assertEquals(LockShortcut.PHONE, phone.now.lockLeft)
+        assertEquals(LockShortcut.NONE, phone.now.lockRight)
+        assertEquals(LockShortcut.PHONE, model.phone.lockLeft)
+        window.screenshot(File("build/settings/lock-shortcuts.png"))
+
+        // Any other app is chosen on the maker's page, which kpui opens.
+        window.click("choice-LockRight-${LockShortcut.OTHER}")
+        window.settle()
+        assertEquals(listOf(PhoneSetting.LockScreen), phone.opened)
+        assertEquals(LockShortcut.NONE, model.phone.lockRight, "the screen keeps what is chosen until the phone says otherwise")
     }
 
     @Test

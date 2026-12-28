@@ -9,6 +9,7 @@ import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.BatteryManager
 import android.provider.Settings
+import dev.kpui.examples.apps.settings.LockShortcut
 import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.QuietSchedule
 import kotlin.test.Test
@@ -54,6 +55,31 @@ class PhoneSettingsTest {
         assertEquals(listOf("Nap", "Work nights"), read.map { it.name }, "by when they start")
         assertEquals(nights.copy(id = id), read[1])
         assertEquals(listOf(0b1000001, Quiet.Nothing, false), read[0].let { listOf(it.days, it.quiet, it.enabled) })
+    }
+
+    @Test
+    fun theLockScreensShortcutsAreReadAndWrittenAsOneUiKeepsThem() {
+        val pkg = "dev.kpui.examples.gallery"
+        // As it was on the S24 on 2026-12-28, Samsung's phone and camera.
+        val samsungs = """{"leftShortcut":{"component":"com.samsung.android.dialer/com.samsung.android.dialer.DialtactsActivity","enable":true},""" +
+            """"rightShortcut":{"component":"com.sec.android.app.camera/com.sec.android.app.camera.Camera","enable":true},"version":"1.0"}"""
+        assertEquals(LockShortcut.OTHER, LockShortcuts.read(samsungs, left = true, pkg))
+        assertEquals(LockShortcut.OTHER, LockShortcuts.read(samsungs, left = false, pkg))
+        assertNull(LockShortcuts.read(null, left = true, pkg), "a phone without them")
+        assertNull(LockShortcuts.read("not json", left = true, pkg))
+
+        val phone = LockShortcuts.with(samsungs, left = true, LockShortcut.PHONE, pkg)!!
+        assertEquals(LockShortcut.PHONE, LockShortcuts.read(phone, left = true, pkg))
+        assertEquals(LockShortcut.OTHER, LockShortcuts.read(phone, left = false, pkg), "the other side stays")
+        assertTrue("\"version\":\"1.0\"" in phone, "and what else One UI keeps there")
+        assertTrue("$pkg/dev.kpui.examples.android.PhoneActivity" in phone.replace("\\/", "/"))
+
+        val both = LockShortcuts.with(phone, left = false, LockShortcut.CAMERA, pkg)!!
+        assertEquals(LockShortcut.CAMERA, LockShortcuts.read(both, left = false, pkg))
+        val none = LockShortcuts.with(both, left = false, LockShortcut.NONE, pkg)!!
+        assertEquals(LockShortcut.NONE, LockShortcuts.read(none, left = false, pkg))
+        assertEquals(LockShortcut.PHONE, LockShortcuts.read(none, left = true, pkg))
+        assertNull(LockShortcuts.with(none, left = true, LockShortcut.OTHER, pkg), "another app is the maker's page to choose")
     }
 
     @Test
