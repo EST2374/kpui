@@ -214,7 +214,9 @@ class WeatherView(
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
             // The sky is behind the phone's bars too: white signs, as the type on it.
-            reportContentBehindBars(dark = true, color = sky.base)
+            // The colour the scene has at its top edge (DayScene shades the sky's top by 0.16),
+            // so that the status bar's strip and the sky below it are one.
+            reportContentBehindBars(dark = true, color = sky.top.mix(Color.Black, 0.16f))
             themed(sceneTheme(sky)) {
                 col(); flex1(); minH(0.px); bg(sky.base); relative()
                 div {
@@ -234,10 +236,16 @@ class WeatherView(
                 div {
                     id("weather-bar"); absolute(); left(0.px); right(0.px); top(0.px)
                     row(); itemsCenter(); h(BAR.px); px(8.px)
-                    button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
+                    // A round ground of the sky's deep tone under each: what scrolls below
+                    // them stays apart from the signs.
+                    val ground = sky.base.withAlpha(0.6f)
+                    div { rounded(24.px); bg(ground); button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() } }
                     div { flex1() }
-                    child(feedback)
-                    button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
+                    div {
+                        row(); rounded(24.px); bg(ground)
+                        child(feedback)
+                        button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
+                    }
                 }
             }
             return
