@@ -1,6 +1,7 @@
 package dev.kpui.examples.android
 
 import android.content.ContentProvider
+import android.content.ContentUris
 import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -11,7 +12,8 @@ import org.robolectric.Robolectric
  * A provider of the phone made up for a test: rows by the path they are asked under, each a map
  * from a column's name to its value. It answers a query with the rows of the longest path that
  * starts the asked one, in the order given, with the columns asked for; it does not filter or
- * sort, so a test gives it the rows as the real provider would return them.
+ * sort, so a test gives it the rows as the real provider would return them. What the app writes
+ * it only writes down ([inserted], [deleted]): a query afterwards still gets the rows of the test.
  */
 class Tables : ContentProvider() {
     private val tables = LinkedHashMap<String, List<Map<String, Any?>>>()
@@ -21,6 +23,12 @@ class Tables : ContentProvider() {
 
     /** The paths asked, oldest first. */
     val asked = ArrayList<String>()
+
+    /** What was inserted, oldest first: the path and the values. Each got the next number as its id. */
+    val inserted = ArrayList<Pair<String, ContentValues>>()
+
+    /** The paths of what was deleted, oldest first. */
+    val deleted = ArrayList<String>()
 
     /** Puts [rows] at the path of [uri]. */
     fun put(uri: Uri, vararg rows: Map<String, Any?>) {
@@ -39,8 +47,18 @@ class Tables : ContentProvider() {
     }
 
     override fun getType(uri: Uri): String? = null
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int = 0
+    override fun insert(uri: Uri, values: ContentValues?): Uri {
+        refusal?.let { throw it }
+        inserted += uri.path.orEmpty() to ContentValues(values)
+        return ContentUris.withAppendedId(uri, inserted.size.toLong())
+    }
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int {
+        refusal?.let { throw it }
+        deleted += uri.path.orEmpty()
+        return 1
+    }
+
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int = 0
 
     companion object {

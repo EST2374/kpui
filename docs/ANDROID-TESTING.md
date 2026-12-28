@@ -34,8 +34,17 @@ whole job is such a conversation:
   provider hands out and refuses (`SharedFilesTest`).
 - **Notifications:** the words, the channel, the number they are posted and taken back under
   (`AppNotificationsTest`).
-- **Permissions and roles:** what the app does while one is missing.
-- **Settings, share targets, widgets' `RemoteViews`:** none yet.
+- **Writing to the stores:** the rows and values a new contact and a new event are handed over
+  with (`WritingTest`; `Tables` writes down what is inserted and deleted). What the real store
+  makes of them stays with the devices.
+- **Permissions and roles:** what the app does while one is missing; who holds a role
+  (`PhoneSettingsTest`).
+- **The phone's settings:** quiet hours as Android's rules and back, values read from
+  `Settings` and from sticky broadcasts (`PhoneSettingsTest`).
+- **Widgets:** that the home screen gets a picture and when the widget asks to be woken
+  (`WidgetsAndChosenAppsTest`); how the picture looks is `HeadlessWindow`'s and the phone's.
+- **Apps the user chose:** in which app an intent opens (`WidgetsAndChosenAppsTest`). The
+  shadow fails on an intent for a package that is not installed: keep to installed ones.
 
 ## What stays with the emulator and the phone
 
