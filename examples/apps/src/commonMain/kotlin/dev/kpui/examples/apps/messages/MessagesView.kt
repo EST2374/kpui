@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
@@ -207,10 +208,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.conversationList() {
         div {
-            row(); px(16.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Search messages", style = {
-                includeComposition(); id("message-search"); flex1(); h(40.px); rounded(20.px); px(16.px)
-            }) { model.search(it) }
+            px(16.px); pb(8.px); flexNone()
+            searchPill(model.query, "Search messages", "message-search") { model.search(it) }
         }
         if (model.query.isNotBlank()) {
             hitList()
