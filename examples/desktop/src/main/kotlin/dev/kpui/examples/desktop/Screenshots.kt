@@ -81,6 +81,7 @@ import javax.imageio.ImageIO
  */
 fun main(args: Array<String>) {
     val directory = File(args.firstOrNull() ?: "screenshots")
+    val only = System.getProperty("kpui.shots").orEmpty()
 
     fun shot(
         name: String,
@@ -90,6 +91,11 @@ fun main(args: Array<String>) {
         view: (ThemeMode) -> View = { GalleryView() },
         interact: (HeadlessWindow) -> Unit = {},
     ) {
+        // `-Pshots=top-` renders only the shots whose names begin so.
+        if (!name.startsWith(only)) return
+        // The "top-" shots are of a phone with a status bar, scrolled down a little.
+        val top = name.startsWith("top-")
+        if (top) SystemAppearance.safeArea = Edges(36f, 0f, 48f, 0f)
         // Each shot runs on a clock of its own, which moves only when the shot says so: what the
         // apps' models wait for comes out the same every run.
         val window = HeadlessWindow(width, height, scale = 2f, clock = VirtualClock()) { view(mode) }
@@ -98,9 +104,15 @@ fun main(args: Array<String>) {
         window.window.themes = Themes(mode = mode)
         window.renderPng()
         interact(window)
+        if (top) {
+            window.window.scroll(width / 2f, height * 0.6f, 0f, 260f)
+            window.advance(500)
+            window.renderPng()
+        }
         val file = File(directory, "$name.png")
         window.screenshot(file)
         window.dispose()
+        if (top) SystemAppearance.safeArea = Edges.Zero
         println("wrote ${file.absolutePath}")
     }
 
@@ -3452,6 +3464,28 @@ private fun appShots(shot: Shot) {
     }
     toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
     toolbox("toolbox-phone", 390, 800, ThemeMode.Dark)
+    // Each app on a phone with a status bar, scrolled, light and dark: what it shows runs on
+    // under its title and the status bar behind a shade of the page (docs/LOOK.md, "The top is
+    // the page's"). `shot` gives every "top-" picture the bar and the scrolling.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        val m = mode.name.lowercase()
+        notes("top-notes-$m", 390, 800, mode)
+        files("top-files-$m", 390, 800, mode)
+        messages("top-messages-$m", mode, null)
+        messages("top-messages-thread-$m", mode, 1L)
+        settings("top-settings-$m", mode)
+        calendar("top-calendar-list-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.List)
+        calendar("top-calendar-month-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+        clock("top-clock-$m", mode, { c, _ -> c.someAlarms() })
+        health("top-health-$m", mode)
+        steps("top-steps-$m", mode)
+        recents("top-phone-recents-$m", mode, openFirst = false)
+        contactPage("top-phone-contact-$m", mode, 2)
+        ownContacts("top-contacts-$m", 390, 800, mode) { _, _ -> }
+        photos("top-photos-$m", 390, mode)
+        shot("top-chat-$m", 390, 800, mode, { ChatView(ChatModel(), chatThemes(it)) }) {}
+        pdf("top-pdf-$m", mode) { model, _ -> model.show(1) }
+    }
 }
 
 /** A Skia image of the editor's pixels, as the desktop's media source makes them. */
