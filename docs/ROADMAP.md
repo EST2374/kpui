@@ -3663,6 +3663,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     for a text's fences. The keys are explained in `examples/editor/LANGUAGES.md`, whose examples a test reads. Not done:
     marking what is wrong in the file itself, completion of the keys, tokenizers of the user's own (a description cannot
     say what a word means from where it stands). Pictures `own-language-*`.
+  - [x] CSV and TSV files as tables: beside the text, as the page of a Markdown file is, with the same three buttons
+    (Text, Both, Table). `TableText` finds what parts the values (comma,
+    semicolon, tab or bar, from the first rows), reads values in quotes with line breaks in them, and keeps only where
+    each value is in the text, so that half a million rows cost two numbers a value. The row that names the columns
+    stays at the top; a click on a name sorts by it, numbers as numbers (also `1.234,5` and `1,5` where semicolons
+    part the values), a second one the other way round, a third one puts the rows back. A value that is clicked or
+    gone to with the arrow keys is selected in the text, Ctrl+C copies it, Enter goes to it in the text, and the table
+    follows the text while it is scrolled or typed in. In the text each column has a colour of its own
+    (`ValuesTokenizer`). Not done: changing a value in the table itself, a filter, hiding columns, more than 60
+    columns (the rest are counted), a header that the file does not have is not asked for. Pictures `table-*`.
   - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
     folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
     one that starts there. Deleting such a folder asks first where something in it is in no commit.
