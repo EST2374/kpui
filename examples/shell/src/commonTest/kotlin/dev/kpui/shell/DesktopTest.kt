@@ -121,8 +121,21 @@ class DesktopTest {
         model.toggleDock()
         model.kept = listOf("Files", "Firefox", "Gone")
         assertEquals(listOf("Files", "Firefox", "Terminal"), model.docked.map { it.name })
-        val window = HeadlessWindow(700, DOCK_SURFACE) { DockView(model, look()) }
+        val theme = look()
+        val window = HeadlessWindow(700, DOCK_SURFACE) { DockView(model, theme) }
         window.picture("dock-dark")
+        // A dot for each window and a bar for the one in front, all clear of the entry's edge
+        // and of the picture.
+        fun marks(name: String): List<Rect> {
+            val entry = window.boundsOf("dock-$name")
+            return window.renderFrame().ops.filterIsInstance<DrawOp.Quad>()
+                .filter { it.fill == theme.dark.palette.accent && it.bounds.height == 4f && entry.contains(it.bounds.center) }
+                .map { it.bounds }
+                .onEach { assertTrue(entry.bottom - it.bottom >= 2f && it.y >= entry.y + 36f, "$name: $it in $entry") }
+        }
+        assertEquals(listOf(10f), marks("Firefox").map { it.width }, "its window is in front")
+        assertEquals(listOf(4f), marks("Files").map { it.width })
+        assertEquals(listOf(4f, 4f), marks("Terminal").map { it.width })
         window.click("dock-Files")
         // The one used last, and then on to the next.
         window.click("dock-Terminal")
@@ -921,7 +934,8 @@ class DesktopTest {
                 check("text", ground, colors.text, 7.0)
                 check("muted", ground, colors.muted, 4.5)
                 check("accent", ground, colors.accent, 3.0)
-                check("danger", ground, colors.danger, 3.0)
+                // Written small, as "There is no such folder".
+                check("danger", ground, colors.danger, 4.5)
             }
             check("on accent", colors.accent, colors.onAccent, 4.5)
         }
@@ -954,6 +968,10 @@ class DesktopTest {
                 val with = colors.withAccent(color)
                 assertTrue(contrast(with.accent, colors.window) >= 3.0 && contrast(with.accent, colors.surface) >= 3.0, "${scheme.name} ${color.hex()}")
                 assertTrue(contrast(with.accent, with.onAccent) >= 4.5, "on ${scheme.name} ${color.hex()} ${with.accent.hex()}")
+                // As words it takes more than as a shape, and no more than it needs.
+                val words = with.accent.readOn(with.window, with.surface, with.text)
+                assertTrue(contrast(words, colors.window) >= 4.5 && contrast(words, colors.surface) >= 4.5, "words in ${scheme.name} ${color.hex()} ${words.hex()}")
+                if (minOf(contrast(with.accent, colors.window), contrast(with.accent, colors.surface)) >= 4.5) assertEquals(with.accent, words)
             }
         }
     }

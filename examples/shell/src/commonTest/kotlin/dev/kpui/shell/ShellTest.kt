@@ -201,6 +201,35 @@ class ShellTest {
         }
     }
 
+    /** The whole of it in one picture, as sharp as the project's site shows it: bar, control center and dock. */
+    @Test
+    fun aPictureOfTheWholeDesktop() {
+        val look = shellThemes(ThemeMode.Dark)
+        look.dark = look.dark.copy(motion = Motion.None)
+        model.windows = listOf(
+            OpenWindow("a", "firefox", "kpui", 2, 0, active = true), OpenWindow("b", "files", "Home", 2, 1),
+            OpenWindow("c", "alacritty", "One", 1, 2), OpenWindow("d", "alacritty", "Two", 3, 3),
+        )
+        model.toggleDock()
+        class Whole : View() {
+            private val wallpaper = WallpaperView(model, look)
+            private val bar = BarView(model, look)
+            private val dock = DockView(model, look)
+            override fun render() = div {
+                sizeFull(); relative()
+                div { absolute(); inset(0.px); child(wallpaper) }
+                div { absolute(); left(0.px); right(0.px); bottom(0.px); h(DOCK_SURFACE.px); child(dock) }
+                div { absolute(); inset(0.px); child(bar) }
+            }
+        }
+        val window = HeadlessWindow(1536, 720, scale = 2f) { Whole() }
+        model.clearNotices()
+        model.toggle(Page.Home, "status")
+        window.picture("desktop-whole")
+        assertEquals(listOf("Firefox", "Files", "Alacritty"), model.docked.map { it.name })
+        window.dispose()
+    }
+
     @Test
     fun workspacesAreFocusedByClickAndWheel() {
         val window = window()
