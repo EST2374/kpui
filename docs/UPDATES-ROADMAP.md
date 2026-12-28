@@ -1,7 +1,7 @@
 # Updates roadmap
 
-How people who use the launcher and the apps get new versions, and what an update must keep.
-Planned 2026-12-19; what is built is marked in each item.
+How people who use the launcher and the apps get them and their new versions, and what an update
+must keep; the Linux shell too (R13). Planned 2026-12-19; what is built is marked in each item.
 
 ## Where things stand
 
@@ -54,7 +54,7 @@ once people other than the maintainer depend on the apps.
    read keeps a copy of it once before it first writes over it, and a file that is only added to
    is never written afresh in another version's place. It reads what it understands meanwhile.
 6. **No update check without the user (X4).** The apps make no request to learn about updates.
-   F-Droid's client, or Obtainium, does that; an update check inside a kpui app (R8) is off
+   F-Droid's client does that; an update check inside a kpui app (R8) is off
    until the user turns it on.
 7. **One signature everywhere.** The project's own repository, GitHub Releases and F-Droid's
    main repository serve APKs with the same signature (R2, R10), so a person can switch between
@@ -74,12 +74,15 @@ once people other than the maintainer depend on the apps.
 - [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4 · built, a look at it on a phone is left
 - [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4 · prepared, waits for the first release and for F-Droid's six months in public
 - [ ] R11 Google's developer verification: the apps registered before it reaches Europe · Depends on: R1, R2
+- [ ] R12 The apps from a computer, over the cable · Depends on: R3
+- [ ] R13 The Linux shell through the distributions' package managers · Depends on: —
 
 Work order: R0 at once, it is small and stops the reinstalls between machines. R1 needs the
 maintainer's decisions (below) and comes before any public build, since application ids and
 keys cannot change later. Then R2, R3 and R5 together, R6 before the first release that someone
 other than the maintainer installs, R4 when the maintainer moves their own phone over. R7 to
-R10 follow.
+R10 follow. R12 is needed before Google's check reaches Europe in 2027, since it is then the way
+onto most phones without registering (R11); R13 can start at any time.
 
 ## Decisions for the maintainer (R1)
 
@@ -101,6 +104,11 @@ These cannot be changed once a build is out, so they are made before the first o
 - **Which apps go first.** Decided on 2026-12-21, after the risk order of APPS-ROADMAP.md:
   launcher, calculator, clock, photos; messages and phone once they have been the maintainer's
   defaults for some weeks without a lost message or call.
+- **Where the apps are offered.** Decided on 2026-12-28: at first only through F-Droid, that is
+  the project's own repository (R3) and later F-Droid's main one (R10). The GitHub Releases stay,
+  as the place the repository and F-Droid take the APKs from, but the site does not offer them
+  for download, and the apps' page names F-Droid's clients only. A computer that installs over
+  the cable (R12) takes its APKs from the same repository.
 - **Where the release key lives.** Decided and done on 2026-12-21: the maintainer made it once
   on their own machine, never in a cloud session or CI. One key for all apps (it lets them trust
   each other with signature permissions later): a PKCS12 keystore, alias `kpui-release`, RSA
@@ -256,7 +264,8 @@ These cannot be changed once a build is out, so they are made before the first o
     languages, changelogs and icons, and the page works at phone and desktop width. Without a
     release the site stays as it is, with neither page nor repository.
 - Left: the repository's key (docs/RELEASING.md), the first release, then adding the repository in
-  F-Droid's client on a phone and the link from the site's front page.
+  F-Droid's client on a phone and the link from the site's front page. By the decision of
+  2026-12-28 (above) the page drops Obtainium and the link to the GitHub Releases.
 
 ### R4 · From the test APK to the released apps
 
@@ -508,10 +517,106 @@ Steps, if the apps are registered then:
 - A page on the site for users: which phones are affected, that kpui's apps are registered, and
   how the advanced flow works for anyone who installs a build that is not.
 
+### R12 · The apps from a computer, over the cable
+
+Asked for on 2026-12-28. From 2027 a certified phone installs and updates an app that is not
+registered with Google only through `adb` (R11), and `adb` is what a computer speaks to a phone
+over a USB cable. So a program on the computer can bring the apps onto most phones without
+Google's check and without the advanced flow, and the decision not to register (R11) does not
+keep people from the apps. Google names `adb` as the way for developers; should it close it, R11's
+registration is the way that is left.
+
+- **The program**, drawn with kpui: on Linux a native program that comes with the packages of
+  R13, on Windows and macOS a JVM program with its runtime packed in (`jpackage`). Its name and
+  where it lives in the repository (a module of its own, or a page of the toolbox) are decided
+  when it is built.
+- **What the user does, once.** Turns on the developer options (seven taps on the build number)
+  and USB debugging, plugs the phone in and allows the computer at the phone's prompt. The program
+  shows each step with pictures of the phone's own settings, sees which step is missing (no
+  phone, not allowed, blocked) and says what to do. Samsung's Auto Blocker blocks commands over
+  the cable and has to be off; some makers (Xiaomi) have a switch of their own for installing over
+  USB. The page names these per maker, as X5 does for the privacy switches.
+- **What it does.** It reads the signed index of the project's repository (R3), checks the index
+  against the repository key it was built with and each APK against the SHA-256 in the index,
+  lists the apps with their texts and icons, and installs those chosen with `adb install -r`. It
+  never uninstalls and never installs a lower version (`-d`); on
+  `INSTALL_FAILED_UPDATE_INCOMPATIBLE` it explains instead of offering to uninstall (rule 1).
+  Afterwards it leads to the roles on the phone (home, SMS, dialer), which it cannot set itself.
+- **Updates.** On a certified phone F-Droid's client cannot update these apps from 2027 either,
+  so they come the same way: whenever the phone is connected, the program shows which of its kpui
+  apps have a newer release and installs them on a click, never during a call, and the launcher
+  only after saying that the home screen goes away for a moment (rule 2). With wireless debugging
+  (Android 11 and later, paired once by a QR code) the cable is needed only the first time;
+  Android turns it off when the phone leaves the network or restarts, and the program says how to
+  turn it on again. Until the check reaches a phone, and on phones without it (X6), F-Droid's
+  client may take the updates over; Android 14 and later asks once.
+- **USB debugging afterwards.** Left on, whoever has the unlocked phone and a computer it trusts
+  can install anything. The program says so after the install and leads to the switch in the
+  developer options, which `adb` cannot turn off itself; the next update asks for it again.
+- **`adb` itself.** On Linux the packages depend on the distribution's (`android-tools`, `adb`).
+  On Windows and macOS it comes along, as scrcpy brings Google's platform tools; whether their
+  licence allows that, or whether `adb` is built from AOSP's sources (Apache 2.0), is checked
+  first. Most phones need no driver on Windows 10 and later; where one does, the page links the
+  maker's.
+- **Privacy (X4).** The program asks only the project's repository, and only while it is open;
+  nothing about the phone leaves the computer.
+- Checked on an emulator and on a real phone: a first install, an update over it with the data
+  kept (as R6 checks it), a computer the phone has not allowed, Auto Blocker on, and wireless
+  pairing.
+
+### R13 · The Linux shell through the distributions' package managers
+
+Asked for on 2026-12-28. Today the shell (`examples/shell`) is installed from a checkout with
+`install/install.sh`, which builds it with Gradle. People are to get it and its updates like any
+other program of their system: with `pacman` or an AUR helper, `apt`, `dnf`.
+
+- **A release per tag** `shell-v<version>`, with a version of its own like each app (the tag
+  matches neither `v*` nor the apps' tags). A workflow builds it from the tag in a container of
+  each distribution, so that it links the libraries that distribution has: SDL3, FreeType,
+  HarfBuzz, fontconfig, ICU, libsystemd, PAM. ICU's version is in the name of its library, so one
+  build cannot serve them all. wgpu-native and AccessKit go into the package's own folder, as
+  `install.sh` puts them beside the program.
+- **Where it goes**, by how many people use a distribution and what it lets a project do:
+  - Arch and its relatives (CachyOS, EndeavourOS, Manjaro): `kpui-shell-bin` in the AUR, whose
+    `PKGBUILD` takes the release's archive; later perhaps a `kpui-shell` that builds from source.
+  - Debian and Ubuntu: `.deb` packages in an apt repository of the project's own under the site,
+    signed with a key of its own that is kept like the F-Droid repository's, and a page with the
+    lines that add it. Ubuntu 24.04 has no SDL3 package, so its build brings SDL3 along.
+  - Fedora: Copr, which builds from a source package and can be allowed the network, or `.rpm`
+    packages in a dnf repository beside the apt one, whichever keeps the build the same as the
+    others.
+  - openSUSE and others later, through the Open Build Service, which builds `.deb` and `.rpm` too.
+  - Not Flatpak or Snap: a shell needs the compositor's layer protocol, the system's D-Bus, PAM
+    for the lock screen and the desktop's tools (`pactl`, `nmcli`, `brightnessctl`), which a
+    sandbox keeps from it.
+  - Not the distributions' own repositories for now: they build without a network, and
+    Kotlin/Native fetches its compiler and toolchain from JetBrains. That gets an item of its own
+    once people ask for it.
+- **What a package holds.** `/usr/bin/kpui-shell` (the script that starts it again after a crash),
+  the program and its two libraries in `/usr/lib/kpui-shell/`, a PAM file `/etc/pam.d/kpui-shell`
+  that includes the distribution's own stack (`system-auth` on Arch and Fedora, `common-auth` on
+  Debian), which the lock screen already looks for first, a systemd user unit for sessions that
+  start it that way, and `install/hyprland.lua` as an example in `/usr/share/doc/kpui-shell/`.
+  The compositor's configuration is not touched, as with `install.sh`.
+- **Dependencies.** What it needs to start is required. The tools it leaves out where they are
+  missing (`pactl`, `brightnessctl`, `ddcutil`, `nmcli`, `wl-clipboard`, `curl`, `grim`, `slurp`,
+  `satty`, `hyprpicker`, `magick`, `rsvg-convert`) are optional (`optdepends`, `Recommends`, weak
+  dependencies), so that a small install still works.
+- **Updates.** The package manager replaces the files; the running shell goes on with the old
+  program until it is started anew. It notices the new version on disk and offers to restart in
+  the control center, saying that the notifications and the clipboard's history, which live only
+  in memory, are emptied then.
+- **ARM64.** The program already cross-compiles for `linuxArm64` (M11); its packages follow once
+  the shell has run on such a machine.
+- Checked in a container of each distribution: the package installs, the program starts in a
+  nested compositor, the lock screen finds its PAM service, and an update over the version before
+  keeps the settings in `~/.local/state/kpui-shell`.
+
 ## Not planned
 
 - **Google Play.** Play signs apps with its own key, so a Play install could not take updates
   from F-Droid or the project's repository, and the apps avoid Google (X4).
 - **Code loaded at run time** (plugins, hot updates): every change comes as a signed APK.
-- **Desktop and web.** The web gallery updates with the site; the desktop and native editor get
-  an item of their own when people use them outside the project.
+- **Desktop and web**, apart from the shell (R13) and the installer of R12. The web gallery
+  updates with the site; the desktop and native editor get an item of their own when people use
+  them outside the project.
