@@ -101,6 +101,12 @@ in parallel on branches of their own.
    the messenger loses none of their contacts. From there on the apps also aim at privacy
    (added 2026-12-14): as little data as possible to Samsung and Google, the rest to EU or
    self-hosted services, as far as a stock phone allows (X4 to X6).
+7. **Phones without Google, and Linux phones (added 2026-12-27).** The same apps on Android
+   without Google's services (X6) and on Linux phones (M11). In this order: the small repairs
+   named in both items and a check on a phone with GrapheneOS or /e/OS; then FuriOS as the
+   first Linux phone, since it is a Debian with Phosh; Ubuntu Touch and Sailfish OS last. The
+   repairs need no phone and can start at any time, the abort without Vulkan (M11, part 2)
+   first, because a Linux computer can meet it too.
 
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
@@ -1655,6 +1661,14 @@ ARM64 in every distribution named above.
   neither, such as the original PinePhone's Mali-400, uses the CPU reference
   (`KPUI_RENDERER=cpu` chosen automatically, as without an adapter today). Which devices get
   which path is measured and listed, not assumed.
+  Found on 2026-12-27: OpenGL ES through wgpu is no way out on Mali. kpui's shaders read their
+  instances from a storage buffer in the vertex stage, which
+  [Arm's OpenGL ES drivers do not offer](https://community.arm.com/support-forums/f/graphics-gaming-and-vr-forum/52064/do-you-have-a-plan-to-support-ssbo-at-vertex-shader-on-opengl-es),
+  while Vulkan does. And the CPU is for emergencies only: a gallery page takes it 390 to 710 ms
+  in the browser (PERFORMANCE.md). Hence part 4.
+- **Phones with Android's drivers.** FuriOS, Ubuntu Touch and Sailfish OS run on the vendor's
+  Android kernel and reach its GPU driver through libhybris, not through Mesa. What such a
+  driver offers a Wayland window has to be measured on each phone.
 - **Phones (part 3).** A phone's Linux is a Wayland session (Phosh, Plasma Mobile, Sxmo) and
   needs from the SDL host what Android's host already does: touch through I4's common
   `Window.touchDown/Move/Up` (SDL's `SDL_EVENT_FINGER_*`; SDL's synthesised mouse events give
@@ -1715,6 +1729,20 @@ on-screen keyboard work in the gallery's text field.
   tarball. The JVM gallery on the same board as a side check (Skiko ships a `linux-arm64`
   runtime, which `gradle/skiko-runtime.gradle.kts` already picks; `kpui-wgpu` needs the
   `aarch64` archive from part 1).
+  - First, without a phone (small): a Wayland window on a machine without Vulkan. `WgpuContext`
+    asks for its instance and adapter without naming the window, gets an OpenGL ES adapter that
+    cannot draw into it, and `WgpuWindowSurface` configures the surface although it lists no
+    format. A C program with the same calls and the same wgpu-native aborts there (2026-12-27,
+    Mesa's software drivers; kpui itself was not run). To do: create the surface first, give
+    the instance the Wayland display and the adapter request the surface, and take a surface
+    without formats or a refused device as "no GPU", so that the CPU draws. `kpui-wgpu`'s
+    `WgpuDesktopSurface` assumes a format in the same way and is checked with it.
+  - The measurement that decides the order of parts 4 and 5: does wgpu-native open a window on
+    a FuriLabs FLX1s (Mali-G68)? A project on its sister model reports
+    [Vulkan 1.1 without a render node](https://github.com/x-vlad-x/sorrel). If it does, part 5
+    comes first; if not, part 4.
+  - An easier first phone is one with an Adreno GPU, a mainline kernel and Mesa, such as a
+    Fairphone 5: touch, keyboard and window can be checked there before Mali is solved.
 - [ ] Part 3, phone input: touch, on-screen keyboard, insets and rotation in the SDL host, after
   I4 has moved touch handling into common code. Then a package (Flatpak or the distribution's),
   decided with the maintainer.
@@ -1736,6 +1764,42 @@ on-screen keyboard work in the gallery's text field.
     keyboard's exclusive zone as the compositor's resize; rotation and fractional scale drawing
     at the new size and scale, and whether the screen reader's tree needs its scale again after
     a change of the display's scale; the platform's touch slop and long-press time.
+  - Left in the host (added 2026-12-27): the kind of field (number, e-mail, password) for the
+    on-screen keyboard, through `SDL_StartTextInputWithProperties`; `SystemAppearance.safeArea`
+    and `keyboardHeight`, which `SdlWindow` does not set; settings that are kept (K7) and
+    notifications (K6) on the native desktop.
+  - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
+    looks for. FuriOS (Debian forky) is close to that; other systems need Flatpak or the
+    libraries packed along.
+- [ ] Part 4, a renderer for OpenGL ES 3.0 (added 2026-12-27; medium to large): for GPUs without
+  a usable Vulkan. The WebGL 2 renderer of `kpui-web` draws the same `GpuFrame` and reads its
+  instances from textures, without storage buffers. Its shaders (`GlslShaders.kt`) move to
+  `kpui-gpu`, beside the WGSL ones and held against the same pictures, and `kpui-native` gets a
+  `GlesRenderer` on SDL's OpenGL context. The order at start-up is then Vulkan, OpenGL ES, CPU.
+- [ ] Part 5, the example apps as native programs (added 2026-12-27; medium per group of apps):
+  `examples/apps` builds for the JVM and Android only, and over fifty files of its `commonMain` use
+  `java.*`. `examples/isle-web` and `examples/shell` therefore compile the same files again with
+  stand-ins for Java's classes, each with its own.
+  - A module `examples/platform` with small interfaces for what the apps need from a system
+    (files, time and time zones, HTTP, location, notifications, secrets) and one adapter per
+    system. Until an app has moved, the stand-ins live in one place.
+  - `examples/apps` and `examples/keyboard` get `linuxX64` and `linuxArm64`, later `wasmJs`, so
+    that the compiler keeps `java.*` out of common code.
+  - App by app: notes and weather first (one and two files), then the calculator and the clock;
+    the calendar and maps last (12 and 14 files).
+  - Code asks what a system can do (layer shell, Vulkan, ModemManager), not what it is called;
+    what belongs to one desktop, such as Hyprland's sockets, stays in `examples/shell`.
+- [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
+  Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
+  [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
+  Phone's Mali needs part 4 unless its Vulkan works; until then the APK can be tried in its
+  Android support. On Ubuntu Touch
+  [Wayland is still limited](https://forums.ubports.com/topic/12474/changes-in-ubuntu-touch-24.04-2.0-for-app-developers)
+  and Ubuntu 24.04 has no SDL3 package, so the package brings its libraries.
+- Later, each a project of its own (large) and started only when the maintainer decides: kpui's
+  keyboard as a Wayland input method (`input-method-v2`), phone calls and SMS through
+  ModemManager or oFono, and the launcher on Phosh. On these systems kpui offers single apps
+  first and does not replace the system's own shell.
 
 ### Layout track (independent)
 
@@ -3756,6 +3820,27 @@ the docs lists which phones can run such a system: Pixels and many older or mid-
 can; recent Samsung phones mostly cannot, since their bootloaders are locked in many regions
 and unlocking trips Knox for good, so on them X5 is as far as it goes. Checked on an emulator
 image without Google APIs and, when one is at hand, a real phone with /e/OS or GrapheneOS.
+
+What a reading of the code found (2026-12-27, no phone was tried): nothing stands in the way on
+GrapheneOS, /e/OS (Fairphone), ShiftOS-L or Volla OS. No app calls a Google library, `<queries>`
+is set without `QUERY_ALL_PACKAGES`, no code is loaded at run time, and the framework and the
+released apps carry no native code. Left, each small unless it says otherwise:
+
+- [ ] The check on a phone: GrapheneOS with memory tagging (MTE) on, and /e/OS. Launcher,
+  keyboard, clock, notes, weather, photos; navigation by gestures; an app ended in the
+  background.
+- [ ] Storage Scopes and Contact Scopes: an app believes it has the permission and sees only
+  what the user picked, so Files, the database viewer and Contacts look empty. They say so and
+  offer the system's picker.
+- [ ] Weather's location: `WeatherActivity` asks one source and waits; when the network's
+  location gives nothing, it goes on to GPS.
+- [ ] Notification access: after the system disconnects `BadgeListener` or
+  `ChatNotificationListener`, they ask for it again (`requestRebind`).
+- [ ] State after the process ended: find with "Don't keep activities" what is really lost in the
+  activities that register no `keepState`, and keep it (small to medium).
+- [ ] The messenger's native libraries (SQLCipher and vodozemac, with C4) under MTE and
+  hardened_malloc. The apps that are released one by one stay without native code.
+- [ ] Android's private space in the launcher, which people on these systems use (medium).
 
 ## Performance expectations
 
