@@ -18,6 +18,7 @@ class DesktopTest {
         override fun setIdle(lock: Int, off: Int) { calls.add("idle $lock $off") }
         override fun setDark(dark: Boolean?) { calls.add("dark $dark") }
         override fun watchAway(on: Boolean) { calls.add("watch away $on") }
+        override fun listen(on: Boolean) { calls.add("listen $on") }
         override fun save(key: String, value: String) { saved[key] = value }
         /** Who waits for the colour of which picture. */
         val asked = ArrayList<Pair<Wallpaper, (Color) -> Unit>>()
@@ -212,6 +213,77 @@ class DesktopTest {
         assertFalse(before.contentEquals(shown()))
         model.toggleWidget(DesktopWidget.Scene)
         assertEquals("watch away false", system.calls.last())
+        window.dispose()
+    }
+
+    @Test
+    fun theSoundsBarsListenOnlyWhileTheyAreSeen() {
+        model.workspaces = listOf(Workspace(1, 0), Workspace(2, 3))
+        model.activeWorkspace = 1
+        model.profile = "balanced"
+        model.toggleWidget(DesktopWidget.Sound)
+        assertEquals(listOf("watch away true", "listen true"), system.calls.takeLast(2))
+        val window = HeadlessWindow(1000, 600) { WallpaperView(model, look(), widgets = true) }
+        val flat = window.render().argb.copyOf()
+        val place = window.boundsOf("desktop-Sound")
+        fun accent() = window.render().argb.count { it == look().dark.palette.accent.argb }
+        val dots = accent()
+        model.hear(FloatArray(Spectrum.BARS) { 1f - it / 40f })
+        assertFalse(flat.contentEquals(window.render().argb))
+        window.picture("desktop-sound")
+        assertTrue(accent() > dots * 8, "$dots to ${accent()}")
+        // Quiet again: the row of dots.
+        model.hear(null)
+        assertContentEquals(flat, window.render().argb)
+
+        fun listens() = system.calls.last { it.startsWith("listen") } == "listen true"
+        model.activeWorkspace = 2
+        assertFalse(listens(), "windows lie over it")
+        // What was on its way when it stopped is not shown.
+        model.hear(FloatArray(Spectrum.BARS) { 1f })
+        assertNull(model.heard)
+        model.activeWorkspace = 1
+        assertTrue(listens())
+        // Who listens does not touch anything for a while.
+        model.away = true
+        assertTrue(listens())
+        model.gone = true
+        assertFalse(listens(), "nobody is there")
+        model.gone = false
+        model.away = false
+        model.profile = "power-saver"
+        assertFalse(listens(), "power is saved")
+        model.profile = "balanced"
+        // With two screens one that shows the desktop is enough.
+        model.screens = listOf(ScreenState("left", 2), ScreenState("right", 1))
+        assertTrue(listens())
+        model.screens = listOf(ScreenState("left", 2), ScreenState("right", 2))
+        assertFalse(listens())
+        model.screens = emptyList()
+        assertTrue(listens())
+        val asked = system.calls.count { it.startsWith("listen") }
+        model.clock = model.clock.copy(minute = 0)
+        assertEquals(asked, system.calls.count { it.startsWith("listen") }, "asked once for each change")
+
+        // Nothing plays: nothing to listen to, and nothing to show.
+        model.media = model.media?.copy(playing = false)
+        assertFalse(listens())
+        window.render()
+        assertFailsWith<NoSuchElementException> { window.boundsOf("desktop-Sound") }
+        model.arrangeWidgets(true)
+        window.render()
+        assertEquals(place, window.boundsOf("desktop-Sound"))
+        assertTrue(window.shows("Sound in bars"))
+        model.arrangeWidgets(false)
+        model.media = model.media?.copy(playing = true)
+        assertTrue(listens())
+
+        model.toggleWidget(DesktopWidget.Sound)
+        assertFalse(listens())
+        val after = system.calls.size
+        model.media = model.media?.copy(playing = false)
+        model.media = model.media?.copy(playing = true)
+        assertEquals(after, system.calls.size, "nobody follows it any more")
         window.dispose()
     }
 

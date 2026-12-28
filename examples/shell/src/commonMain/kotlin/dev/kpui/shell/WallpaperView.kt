@@ -126,7 +126,8 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
         val weather = model.weather
         val arranging = model.arranging
         // Nothing to show is nothing at all, not an empty box; but its place can be chosen.
-        val empty = which == DesktopWidget.Media && media == null || (which == DesktopWidget.Weather || which == DesktopWidget.Scene) && weather == null
+        val empty = which == DesktopWidget.Media && media == null || (which == DesktopWidget.Weather || which == DesktopWidget.Scene) && weather == null ||
+            which == DesktopWidget.Sound && media?.playing != true
         if (empty && !arranging) return
         div {
             val palette = theme.palette
@@ -170,6 +171,10 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
             }
             row(); itemsCenter(); gap(14.px); px(14.px); drop(20f)
             if (ground != WidgetGround.None) { bg(palette.window.withAlpha(ground.alpha)); border(1.px, palette.border.withAlpha(ground.alpha * 0.8f)) }
+            if (which == DesktopWidget.Sound) {
+                child("sound", { SoundView(model) })
+                return@div
+            }
             // Without a ground only the strongest colour is sure to be seen.
             val quiet = if (ground == WidgetGround.None) palette.text else palette.textMuted
             if (which == DesktopWidget.Weather && weather != null) {
@@ -194,6 +199,7 @@ internal fun Div.placeWidget(which: DesktopWidget, at: Pair<Float, Float>, size:
         DesktopWidget.Media -> 360f to 72f
         DesktopWidget.Scene -> 520f to 300f
         DesktopWidget.Animation -> 280f to 280f
+        DesktopWidget.Sound -> 360f to 110f
     }
     absolute(); w(width.px); h(height.px)
     left((at.first * size.width - width / 2).px); top((at.second * size.height - height / 2).px)
