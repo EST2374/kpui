@@ -125,6 +125,41 @@ class TimePickerTest {
     }
 
     @Test
+    fun theHandTurnsUnderAFingerOnAPageThatScrolls() {
+        val alarm = object : View() {
+            var hour by state(9)
+            var part by state(TimePart.Hours)
+            override fun render(): Element = div().sizeFull().overflowYScroll()
+                .child(timePicker(hour, 30, part, onPartChange = { part = it }) { h, _ -> hour = h })
+                .child(div().h(900))
+        }
+        val phone = HeadlessWindow(360, 640, clock = VirtualClock()) { alarm }
+        try {
+            phone.renderFrame()
+            val dial = phone.boundsOf("dial")
+            // From three o'clock up to twelve: straight up at first, as a scroll begins.
+            val path = listOf(Point(dial.right - 28f, dial.center.y), Point(dial.right - 30f, dial.center.y - 30f), Point(dial.center.x, dial.y + 28f))
+            var time = 0L
+            phone.window.touchDown(0, path[0].x, path[0].y, time)
+            for (point in path.drop(1)) {
+                time += 50
+                phone.advance(50)
+                phone.window.touchMove(0, point.x, point.y, time)
+                phone.renderFrame()
+            }
+            assertEquals(12, alarm.hour)
+            assertEquals(TimePart.Hours, alarm.part, "until the finger lifts")
+            phone.window.touchUp(0, path.last().x, path.last().y, time)
+            phone.renderFrame()
+            assertEquals(12, alarm.hour)
+            assertEquals(TimePart.Minutes, alarm.part)
+            assertEquals(dial.y, phone.boundsOf("dial").y, "the page stayed")
+        } finally {
+            phone.dispose()
+        }
+    }
+
+    @Test
     fun theKeyboardAndAScreenReaderChangeTheTimeByOne() {
         val view = Alarm()
         val window = open(view)

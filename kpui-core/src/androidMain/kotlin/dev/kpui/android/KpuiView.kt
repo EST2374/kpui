@@ -200,9 +200,10 @@ class KpuiView @JvmOverloads constructor(
      * light or dark mode come from the input method's window as for an activity, and the
      * system's buttons there lie on the colour drawn at the view's foot. The safe area
      * is one for the whole process, so a keyboard runs in a process of its own
-     * (`android:process` on its service): an activity of the same process would otherwise
-     * share it, and its own memory would count towards the keyboard's, which the system ends
-     * first when memory runs short.
+     * (`android:process` on its service, or an app that is only the keyboard): an activity of
+     * the same process would otherwise share it, and its own memory would count towards the
+     * keyboard's, which the system ends first when memory runs short. Where the keyboard's
+     * settings are in that process all the same, see [takeSafeArea].
      */
     var isInputMethod: Boolean = false
         set(value) {
@@ -235,6 +236,26 @@ class KpuiView @JvmOverloads constructor(
 
     /** The view [setKpuiContent] had made for its activity: it ends with the activity. */
     internal var ownContent: KpuiRootView? = null
+
+    /**
+     * Gives an input method the safe area of its own window again, after an activity of its
+     * process (the keyboard's settings) left that of its own there: the room of the navigation
+     * bar would stand empty under the keys. Call it from `InputMethodService.onStartInputView`;
+     * Android does not always tell a view that its window shows again, nor of the insets where
+     * it keeps the keyboard clear of the bar by itself.
+     */
+    fun takeSafeArea() {
+        if (!isInputMethod) return
+        // It is as high as its content, which keeps clear of the bar at the foot.
+        if (ownEdges != SystemAppearance.safeArea) {
+            contentIsStale = true
+            requestLayout()
+        }
+        claimSafeArea(ownEdges, 0f)
+    }
+
+    // The edges an input method's own window has: none until the system tells of some.
+    private var ownEdges = Edges.Zero
 
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
@@ -408,16 +429,13 @@ class KpuiView @JvmOverloads constructor(
             Build.VERSION.SDK_INT >= 29 -> @Suppress("DEPRECATION") (insets.tappableElementInsets.bottom > 0)
             else -> true
         }
-        // An input method's window never has focus; it is the only view of its process.
+        // An input method's window never has focus.
         if (isInputMethod) {
-            // It is as high as its content, which keeps clear of the bar at the foot.
-            if (area != SystemAppearance.safeArea) {
-                contentIsStale = true
-                requestLayout()
-            }
-            claimSafeArea(area, 0f)
+            ownEdges = area
+            takeSafeArea()
+        } else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) {
+            claimSafeArea(area, keyboardOf(insets))
         }
-        else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
         return insets
     }
 

@@ -3,6 +3,7 @@ package dev.kpui.examples.keyboard.android
 import android.app.Activity
 import android.os.Bundle
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.keyboard.KeySound
 import dev.kpui.examples.keyboard.KeyboardSettingsView
 import dev.kpui.examples.statusbar.StatusBarTeller
 
@@ -21,6 +22,13 @@ class KeyboardSettingsActivity : Activity() {
         val model = KeyboardService.keyboardModel(this)
         // An app of kpui's may have been installed since the keyboard started.
         KeyboardService.appsLook?.ask()
-        setKpuiContent { KeyboardSettingsView(model, onTick = { window.decorView.playTick(it) }, onClose = ::finish) }
+        setKpuiContent {
+            KeyboardSettingsView(
+                model,
+                onTick = { window.decorView.playTick(it) },
+                onSound = { playKeySound(KeySound.Key) },
+                onClose = ::finish,
+            )
+        }
     }
 }

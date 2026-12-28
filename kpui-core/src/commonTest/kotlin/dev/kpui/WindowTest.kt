@@ -1611,6 +1611,86 @@ class WindowTest {
         assertFalse(window.scroll(10f, 10f, 0f, 10f))
     }
 
+    // Ten rows of 40 px in a box of 100 px, and what tells where the first row is in the frame at [millis].
+    private fun rowsToGlide(handle: ScrollHandle = ScrollHandle()): Pair<Window, (Long) -> Float> {
+        val (window, _, _) = window {
+            div {
+                div {
+                    id("rows"); size(100.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)) }
+                }
+            }
+        }
+        window.testNanos = 0L
+        return window to { millis: Long ->
+            window.testNanos = millis * 1_000_000L
+            window.redraw().quads().first { it.fill == rgb(0) }.bounds.y
+        }
+    }
+
+    @Test
+    fun aNotchOfTheWheelGoesItsWayOverSomeFrames() {
+        val (window, rowAt) = rowsToGlide()
+        assertEquals(0f, rowAt(0))
+        assertTrue(window.scrollInFrames(10f, 10f, 0f, 48f))
+        // The first frame moves already, each one less than the one before, and the way ends where one step would.
+        val ways = listOf(1L, 17L, 33L, 49L, 65L).map { rowAt(it) }
+        assertTrue(ways[0] < -10f && ways[0] > -48f, "$ways")
+        for (i in 1 until ways.size) assertTrue(ways[i] < ways[i - 1], "$ways")
+        for (i in 2 until ways.size) assertTrue(ways[i - 1] - ways[i] <= ways[i - 2] - ways[i - 1], "$ways")
+        rowAt(150)
+        assertEquals(-48f, rowAt(166))
+        assertEquals(-48f, rowAt(500))
+        // Notches that come on the way add up, and the end of the content is the end.
+        repeat(3) { window.scrollInFrames(10f, 10f, 0f, 48f) }
+        rowAt(510)
+        window.scrollInFrames(10f, 10f, 0f, -48f)
+        rowAt(700)
+        assertEquals(-144f, rowAt(716))
+        assertTrue(window.scrollInFrames(10f, 10f, 0f, 1000f))
+        assertFalse(window.scrollInFrames(10f, 10f, 0f, 48f), "on its way to the end already")
+        rowAt(1000)
+        assertEquals(-300f, rowAt(1300))
+        window.dispose()
+    }
+
+    @Test
+    fun whatElseScrollsEndsTheWayOfANotch() {
+        val handle = ScrollHandle()
+        val (window, rowAt) = rowsToGlide(handle)
+        rowAt(0)
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        rowAt(1)
+        // A precise step takes what is left with it.
+        window.scroll(10f, 10f, 0f, 2f)
+        assertEquals(-50f, rowAt(2))
+        assertEquals(-50f, rowAt(100))
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        rowAt(101)
+        handle.scrollToY(200f)
+        assertEquals(-200f, rowAt(102))
+        assertEquals(-200f, rowAt(300))
+        // A press holds on to what is under the pointer.
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        val pressed = rowAt(301)
+        window.mouseDown(10f, 10f)
+        assertEquals(pressed, rowAt(400))
+        window.mouseUp(10f, 10f)
+        assertEquals(pressed, rowAt(500))
+        window.dispose()
+    }
+
+    @Test
+    fun aHandlerGetsANotchOfTheWheelAtOnce() {
+        val steps = ArrayList<Float>()
+        val (window, _, _) = window { div { size(100.px); onScrollWheel { steps += it.deltaY } } }
+        window.scrollInFrames(10f, 10f, 0f, 48f)
+        window.redraw()
+        window.redraw()
+        assertEquals(listOf(48f), steps)
+        window.dispose()
+    }
+
     @Test
     fun aTouchMovesFocusWhenTheFingerLiftsAndNotWhenItBecomesAScroll() {
         val (window, _, host) = window {

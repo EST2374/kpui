@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -135,6 +136,10 @@ class ElementState internal constructor() {
     var scrollY = 0f
     internal var maxScrollX = 0f
     internal var maxScrollY = 0f
+
+    // How far a step of the wheel still has to go (Window.scrollInFrames); 0 at rest.
+    internal var glideX = 0f
+    internal var glideY = 0f
 
     /** Whether the scrollbars were drawn in the last paint, and so can be grabbed. */
     internal var scrollbarsShown = false
@@ -1346,6 +1351,7 @@ class Window(private val host: WindowHost, private val root: View) {
         // So do a long press whose time has come and the next step of a fling.
         touch.beforeFrame(timeNanos)
         scrollAtEdges(timeNanos)
+        glideBeforeFrame(timeNanos)
         drawingThread = currentThread()
         try {
             var scene = drawFrame(width, height, scale, timeNanos)
@@ -4167,6 +4173,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val before = if (vertical) state.scrollY else state.scrollX
         val after = (before + delta).coerceIn(0f, if (vertical) state.maxScrollY else state.maxScrollX)
         if (vertical) state.scrollY = after else state.scrollX = after
+        // What a step of the wheel had left would lead away from there again.
+        if (vertical) state.glideY = 0f else state.glideX = 0f
         return after - before
     }
 
@@ -4648,6 +4656,8 @@ class Window(private val host: WindowHost, private val root: View) {
         mouse = point
         // A press starts something new; a fling still running belongs to the last gesture.
         scrollLatch = null
+        // What is pressed must not move away under the pointer.
+        stopGliding()
         updateHover()
         outsidePress = null
         if (openPopovers.isNotEmpty()) {
@@ -4725,7 +4735,8 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         val wasPressed = pressed
         val releaseChain = if (wasPressed.isNotEmpty()) wasPressed.mapNotNull { hitbox(it) } else chainAt(point)
-        val release = MouseEvent(point, button, modifiers, clickCount, pointer = pointerKind)
+        val dragged = button == MouseButton.Left && wasPressed.isNotEmpty() && dragDecided
+        val release = MouseEvent(point, button, modifiers, clickCount, isDragging = dragged, pointer = pointerKind)
         release.velocityX = releaseVelocityX
         release.velocityY = releaseVelocityY
         bubble(releaseChain, release) { it.mouseUpHandler }
@@ -5130,27 +5141,37 @@ class Window(private val host: WindowHost, private val root: View) {
         deltaY: Float,
         modifiers: Modifiers = Modifiers.None,
         touch: Boolean = false,
-    ): Boolean {
-        val point = Point(x, y)
-        val event = ScrollEvent(point, deltaX, deltaY, modifiers)
+    ): Boolean = scroll(ScrollEvent(Point(x, y), deltaX, deltaY, modifiers), touch, inFrames = false)
+
+    /**
+     * Like [scroll], for a wheel that turns in whole notches: a container goes the way over the
+     * next frames, fast at first, instead of jumping there at once. A touchpad whose system tells
+     * it in notches as well (X11's, and so AWT's on Wayland) scrolls smoothly this way. A handler
+     * gets the whole distance at once, as it may count steps.
+     */
+    internal fun scrollInFrames(x: Float, y: Float, deltaX: Float, deltaY: Float, modifiers: Modifiers = Modifiers.None): Boolean =
+        scroll(ScrollEvent(Point(x, y), deltaX, deltaY, modifiers), touch = false, inFrames = true)
+
+    private fun scroll(event: ScrollEvent, touch: Boolean, inFrames: Boolean): Boolean {
+        val point = event.position
         val now = nowNanos()
         val latched = scrollLatch?.let { id ->
             val alive = if (scrollLatchTouch) touch else !touch && now - scrollLatchNanos < WHEEL_LATCH_MILLIS * 1_000_000L
             if (alive) hitboxes.indexOf(id) else -1
-        }?.takeUnless { it >= 0 && hitboxes.elements[it] is Pager && abs(deltaY) >= abs(deltaX) } ?: -1
+        }?.takeUnless { it >= 0 && hitboxes.elements[it] is Pager && abs(event.deltaY) >= abs(event.deltaX) } ?: -1
         scrollLatchNanos = now
         if (latched >= 0) {
             event.takenBy = scrollLatch
-            for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event, touch)) return true
+            for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event, touch, inFrames)) return true
             return false
         }
         scrollLatch = null
         for (hitbox in chainAt(point)) {
-            if (scrollOne(hitbox, event, touch)) {
+            if (scrollOne(hitbox, event, touch, inFrames)) {
                 scrollLatch = hitbox.id
                 scrollLatchTouch = touch
-                scrollLatchX = x
-                scrollLatchY = y
+                scrollLatchX = point.x
+                scrollLatchY = point.y
                 return true
             }
         }
@@ -5158,7 +5179,7 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Gives [event] to [hitbox]'s wheel handler or scrolls it; `true` if that took the event. */
-    private fun scrollOne(hitbox: Hitbox, event: ScrollEvent, touch: Boolean): Boolean {
+    private fun scrollOne(hitbox: Hitbox, event: ScrollEvent, touch: Boolean, inFrames: Boolean): Boolean {
         val element = hitbox.element
         // A handler that takes only wheels lets a finger's scroll pass on to the containers around.
         val handler = element.scrollHandler?.takeIf { !touch || element.scrollFingers }
@@ -5174,20 +5195,89 @@ class Window(private val host: WindowHost, private val root: View) {
         val scrollsY = element.style.overflowY == Overflow.Scroll
         if (!scrollsX && !scrollsY) return false
         val state = states[hitbox.id] ?: return false
-        val newX = if (scrollsX) (state.scrollX + event.deltaX).coerceIn(0f, state.maxScrollX) else state.scrollX
-        val newY = if (scrollsY) (state.scrollY + event.deltaY).coerceIn(0f, state.maxScrollY) else state.scrollY
-        if (newX == state.scrollX && newY == state.scrollY) return false
+        // From where the last step of the wheel is on its way to, so that none of it is lost.
+        val oldX = state.scrollX + state.glideX
+        val oldY = state.scrollY + state.glideY
+        val newX = if (scrollsX) (oldX + event.deltaX).coerceIn(0f, state.maxScrollX) else state.scrollX
+        val newY = if (scrollsY) (oldY + event.deltaY).coerceIn(0f, state.maxScrollY) else state.scrollY
+        if (newX == oldX && newY == oldY) return false
+        // What is carried over the list learns at once what went by under it.
+        val underDrag = dragging != null && hitbox.id in dragScrollers
+        if (inFrames && !underDrag) {
+            glide(hitbox.id, state, newX - state.scrollX, newY - state.scrollY)
+            return true
+        }
+        if (gliding == hitbox.id) stopGliding()
         val byX = newX - state.scrollX
         val byY = newY - state.scrollY
         state.scrollX = newX
         state.scrollY = newY
         invalidate(hitbox.id)
-        if (dragging != null && hitbox.id in dragScrollers) {
+        if (underDrag) {
             // The wheel turned while something is carried over the list.
             passedUnderDrag(hitbox.id, byX, byY)
             sendDrag(GesturePhase.Move, dragX, dragY, dragModifiers)
         }
         return true
+    }
+
+    // The container that is on its way to where the wheel turned it, how far is in its state.
+    private var gliding: ElementId? = null
+    private var glideNanos = -1L
+
+    private fun glide(id: ElementId, state: ElementState, x: Float, y: Float) {
+        if (gliding != id) {
+            finishGliding()
+            gliding = id
+            glideNanos = -1L
+        }
+        state.glideX = x
+        state.glideY = y
+        requestFrame()
+    }
+
+    /** Goes on with a step of the wheel before the frame [timeNanos] is laid out. */
+    private fun glideBeforeFrame(timeNanos: Long) {
+        val id = gliding ?: return
+        val state = states[id]
+        if (state == null || state.glideX == 0f && state.glideY == 0f) {
+            gliding = null
+            return
+        }
+        // The first frame goes the way of one, however soon or late after the wheel it comes: a
+        // window at rest may take a while for it.
+        val millis = if (glideNanos < 0) GLIDE_START_MILLIS else max(0L, timeNanos - glideNanos) / 1_000_000f
+        glideNanos = timeNanos
+        val share = 1f - exp(-millis / GLIDE_MILLIS)
+        val x = if (abs(state.glideX) <= GLIDE_END) state.glideX else state.glideX * share
+        val y = if (abs(state.glideY) <= GLIDE_END) state.glideY else state.glideY * share
+        // A list knows better how long it is once more of it was shown: its end may be nearer now.
+        state.scrollX = (state.scrollX + x).coerceIn(0f, state.maxScrollX)
+        state.scrollY = (state.scrollY + y).coerceIn(0f, state.maxScrollY)
+        state.glideX -= x
+        state.glideY -= y
+        invalidate(id)
+        if (state.glideX == 0f && state.glideY == 0f) gliding = null else requestFrame()
+    }
+
+    // Another container is scrolled now: this one is where it was going at once.
+    private fun finishGliding() {
+        val id = gliding ?: return
+        states[id]?.let { state ->
+            state.scrollX = (state.scrollX + state.glideX).coerceIn(0f, state.maxScrollX)
+            state.scrollY = (state.scrollY + state.glideY).coerceIn(0f, state.maxScrollY)
+            invalidate(id)
+        }
+        stopGliding()
+    }
+
+    private fun stopGliding() {
+        val id = gliding ?: return
+        gliding = null
+        states[id]?.let { state ->
+            state.glideX = 0f
+            state.glideY = 0f
+        }
     }
 
     /** Ends a wheel gesture when the pointer moves away from where it started; see [scroll]. */
@@ -5954,6 +6044,14 @@ class Window(private val host: WindowHost, private val root: View) {
          * long browsers keep a wheel gesture on one container.
          */
         const val WHEEL_LATCH_MILLIS = 500L
+
+        /**
+         * A step of the wheel goes about two thirds of what is left of its way in this time, and
+         * is there after a seventh of a second; the last logical pixel is made at once.
+         */
+        const val GLIDE_MILLIS = 35f
+        const val GLIDE_END = 1f
+        const val GLIDE_START_MILLIS = 16f
 
         /** How far the pointer may drift during a wheel gesture before it ends it. */
         private const val LATCH_MOVE_SLOP = 6f

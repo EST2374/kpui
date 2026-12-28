@@ -1550,11 +1550,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 // The exact frame once the finger lets go; the nearest key frame while it drags.
                 flex1(); minW(0.px)
-                onMouseUp { video.seekDone(); it.propagate() }
                 val length = maxOf(1L, video.duration).toFloat()
-                slider(video.position.toFloat().coerceIn(0f, length), range = 0f..length, enabled = video.ready, style = { wFull(); label("Position") }) {
-                    video.seek(it.toLong())
-                }
+                slider(
+                    video.position.toFloat().coerceIn(0f, length), range = 0f..length, enabled = video.ready,
+                    style = { wFull(); label("Position") }, onChangeEnd = { video.seekDone() },
+                ) { video.seek(it.toLong()) }
             }
             text(model.durationOf(video.duration)) { size(13.px); color(White); flexNone() }
             roundButton("video-mute", if (video.muted) GalleryIcons.Muted else AppIcons.Volume, if (video.muted) "Sound on" else "Sound off") { video.toggleMute() }

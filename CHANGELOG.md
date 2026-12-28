@@ -6,6 +6,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on the desktop with the JVM: a notch of the mouse wheel scrolls its way over the next
+  frames, in about a seventh of a second, instead of jumping there. A touchpad on Linux, which AWT
+  only tells in whole notches, moves the page smoothly this way. A handler (`onScrollWheel`) still gets
+  the whole distance at once.
+- `kpui-components`: a finger that scrolls a page and happens to start on a `slider` leaves its
+  value as it is. The slider took the value under the finger as soon as it came down. It now
+  waits until the finger moves to the side or lifts without having moved; the mouse still picks
+  where it is pressed.
+  The new `onChangeEnd` of a slider is called once the pointer lets go or a key was pressed. An
+  element around the slider no longer hears `onMouseUp` after a finger's drag; use this instead.
+- `kpui-components`: the hand of `timePicker`'s dial follows a finger on a page that scrolls. A
+  drag that began up or down changed the time once and then scrolled the page instead.
+- `kpui-core`: `MouseEvent.isDragging` is `true` as well for the release of a press that moved too
+  far to be a tap, so an `onMouseUp` can tell the two apart without keeping where it began.
 - `kpui-core` on the desktop: `ApplicationScope.keepRunning()` keeps a program running without a
   window, until the subscription it returns is cancelled. A messenger can tell of new messages with
   its window closed, and open one again.
@@ -315,6 +329,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core` on Android: `KpuiView.takeSafeArea()`, for an input method whose settings are an activity
+  of the same process. That activity's edges stayed in the shared safe area, and an empty strip as tall as
+  the navigation bar stood under the keys afterwards. Call it from `onStartInputView`.
 - `kpui-core`: a keyed `list` keeps its place when items come or go above it in the same frame as it
   is scrolled. It used to land as many items off as there were new ones, so a chat that reads its
   older messages while a finger or a fling moves it jumped.
