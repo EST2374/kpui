@@ -38,6 +38,9 @@ private const val HOURS_AREA = 180
 // From the card of the hours to the card under it, as between the cards further down.
 private const val CARD_GAP = 12
 
+// How high the row of buttons is that floats over the top of the page.
+private const val BAR = 56
+
 // One hour's column on the card.
 /** How high the bar of the heaviest rain is. */
 private const val RAIN_BAR = 44
@@ -213,14 +216,7 @@ class WeatherView(
             // The sky is behind the phone's bars too: white signs, as the type on it.
             reportContentBehindBars(dark = true, color = sky.base)
             themed(sceneTheme(sky)) {
-                col(); flex1(); minH(0.px); bg(sky.base)
-                div {
-                    row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
-                    button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
-                    div { flex1() }
-                    child(feedback)
-                    button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
-                }
+                col(); flex1(); minH(0.px); bg(sky.base); relative()
                 div {
                     id("weather-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(page); pb(24.px)
                     now(place, forecast, at)
@@ -232,6 +228,16 @@ class WeatherView(
                     days(forecast)
                     details(forecast)
                     text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
+                }
+                // The buttons float over the sky and the scene: a bar of its own colour cut the
+                // scene off under the phone's status bar and covered what was scrolled below it.
+                div {
+                    id("weather-bar"); absolute(); left(0.px); right(0.px); top(0.px)
+                    row(); itemsCenter(); h(BAR.px); px(8.px)
+                    button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
+                    div { flex1() }
+                    child(feedback)
+                    button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
                 }
             }
             return
@@ -287,7 +293,7 @@ class WeatherView(
         // White type over a sky that can be bright: a soft dark shadow behind every line.
         val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
-            id("now"); col(); px(24.px); pt(4.px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
+            id("now"); col(); px(24.px); pt((BAR + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
             // idea, in the manner of Samsung's weather); it reaches down behind the hours.
             child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = (HOURS_AREA + CARD_GAP).toFloat()) }) { it.at = at }
