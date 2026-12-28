@@ -32,6 +32,18 @@ enum class EditCommand(
     /** Alt+Insert: what can be generated in the class at the caret, constructors and the like. */
     Generate,
 
+    /** Ctrl+Alt+T: an `if`, a loop, a `try` and the like around the lines of the selection. */
+    SurroundWith,
+
+    /** Ctrl+Shift+Delete: an `if`, a loop, a `try` and the like taken away from around the caret. */
+    Unwrap,
+
+    /** Ctrl+Alt+V: the expression at the caret, or the selected one, becomes a variable. */
+    ExtractVariable,
+
+    /** Ctrl+Alt+N: the value of the variable at the caret stands where the variable is used. */
+    InlineVariable,
+
     /** Ctrl+Alt+O: the imports sorted, duplicates and (in Kotlin) unused ones taken out. */
     OptimizeImports,
 
@@ -40,6 +52,9 @@ enum class EditCommand(
 
     /** Ctrl+Shift+W: back to what was selected before the last Ctrl+W. */
     ShrinkSelection(readsOnly = true),
+
+    /** Long lines of this file go on below, or no more. */
+    SoftWrap(readsOnly = true),
 
     /** Ctrl+Minus: the block at the caret folds; again, the block around it. */
     Fold(readsOnly = true),
@@ -85,4 +100,13 @@ enum class EditCommand(
 
     /** Ctrl+P: the signatures of the call around the caret, its parameter there in bold. */
     ParameterInfo(readsOnly = true),
+
+    /** F11: marks the caret's line, or takes its mark away. */
+    ToggleBookmark(readsOnly = true),
+
+    /** Ctrl+F8: a program that is debugged stops at the caret's line, or no more. */
+    ToggleBreakpoint(readsOnly = true),
+
+    /** Ctrl+Shift+F8: asks when a program that is debugged stops at the caret's line. */
+    EditBreakpoint(readsOnly = true),
 }

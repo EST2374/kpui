@@ -175,6 +175,20 @@ examples/editor/desktop/build/install/desktop/bin/desktop File.kt --startup
 `build/accesskit/*/lib` when run from the build; the JVM program needs Java 22 or later.)
 The release program is 5 MB, with its symbols.
 
+`bin/kpui-editor` in the same folder starts the JVM program with an AOT cache of Java 25: the
+classes that the first run loaded and linked, about 40 MB beside the program. On another machine
+than the table's (4 virtual cores, a virtual display, drawn without a graphics card), median of
+seven, `--startup`:
+
+| Started with | 12-line C file | Peak memory | 99 000-line Kotlin file (2.3 MB) | Peak memory |
+| --- | --- | --- | --- | --- |
+| `bin/desktop` | 1118 ms | 209 MB | 1111 ms | 222 MB |
+| `bin/kpui-editor`, second run on | 652 ms | 175 MB | 669 ms | 190 MB |
+
+A class archive (`-XX:+AutoCreateSharedArchive`), which Java 19 has already, got it to 740 ms and
+191 MB. Java makes the cache when a window is closed that was opened without an option
+(`--startup` only reads it).
+
 Frames of the editor's scenarios (`-Pscenarios=editorScroll,editorType,editorProblems,editorSemantic,ideSwitch`),
 median frame in milliseconds, pinned to the performance cores and run without a daemon, the
 better of two runs each: other builds ran on the machine at the same time, which moved single

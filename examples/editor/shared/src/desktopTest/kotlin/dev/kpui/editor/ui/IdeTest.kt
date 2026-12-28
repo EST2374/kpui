@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.TestDisk
@@ -475,11 +476,21 @@ class IdeTest {
         window.key("f", Modifiers(control = true, shift = true))
         assertEquals(BottomTool.Find, ide.bottomTool)
         assertEquals("fun", ide.findQuery.text)
-        // Typing in its field looks again.
-        window.window.textInput("c")
+        // Typing in its field looks for something else: the word is selected.
+        for (c in "funcs") {
+            window.window.textInput("$c")
+            settle(window)
+        }
         repeat(4) { settle(window) }
+        assertEquals("funcs", ide.findQuery.text)
         assertTrue(window.shows("Nothing found"))
-        window.key(Keys.Backspace)
+        // Asked for from its field it takes the word again and selects it again.
+        window.key("f", Modifiers(control = true, shift = true))
+        settle(window)
+        window.window.textInput("f")
+        settle(window)
+        assertEquals("f", ide.findQuery.text)
+        window.window.textInput("un")
         repeat(4) { settle(window) }
         assertEquals("fun", ide.findQuery.text)
         assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
@@ -508,7 +519,7 @@ class IdeTest {
         settle(window)
         window.window.textInput("c")
         repeat(4) { settle(window) }
-        assertEquals("func", ide.findQuery.text, "typed into the field, not into the code")
+        assertEquals("c", ide.findQuery.text, "typed into the field in place of the word, not into the code")
     }
 
     @Test
@@ -593,7 +604,7 @@ class IdeTest {
         assertTrue(ide.settingsOpen)
         window.clickText("Dark")
         settle(window)
-        assertEquals(dev.kpui.editor.model.Appearance.Dark, ide.settings.appearance)
+        assertEquals(Appearance.Dark, ide.settings.appearance)
         window.click("Tab size more")
         settle(window)
         assertEquals(5, ide.editorOf("/work/kpui/README.md")!!.code.tabSize)
@@ -601,6 +612,26 @@ class IdeTest {
         window.clickText("Done")
         settle(window)
         assertFalse(ide.settingsOpen)
+    }
+
+    @Test
+    fun theChosenLookIsThatOfASystemThatHasIt() {
+        // On a phone nothing around the view knows of the choice.
+        fun picture(width: Int, height: Int, around: Theme, look: Appearance): ByteArray {
+            val ide = IdeView(project(), "/work/kpui")
+            ide.changeSettings(ide.settings.copy(appearance = look))
+            val window = open(ide, width, height, around)
+            ide.open("/work/kpui/README.md")
+            settle(window)
+            return window.renderPng().also { window.dispose() }
+        }
+        for ((width, height) in listOf(1000 to 640, 360 to 780)) {
+            val dark = picture(width, height, Theme.dark(), Appearance.System)
+            val light = picture(width, height, Theme.light(), Appearance.System)
+            assertFalse(dark.contentEquals(light))
+            assertTrue(picture(width, height, Theme.light(), Appearance.Dark).contentEquals(dark), "dark at $width")
+            assertTrue(picture(width, height, Theme.dark(), Appearance.Light).contentEquals(light), "light at $width")
+        }
     }
 
     @Test

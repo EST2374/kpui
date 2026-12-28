@@ -12,15 +12,19 @@ import dev.kpui.android.setKpuiContent
 import dev.kpui.backend.HomeNetwork
 import dev.kpui.editor.model.DocumentProjectFs
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.FolderHistoryStore
 import dev.kpui.editor.model.IdeSession
+import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.SafDocumentTree
+import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.SafProjectFs
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.RemoteProtocol
 import dev.kpui.editor.model.remote.SocketLspTransport
+import dev.kpui.editor.pdf.AndroidPdfs
 import dev.kpui.editor.ui.ConnectView
 import dev.kpui.editor.ui.EditorView
 import dev.kpui.editor.ui.IdeView
@@ -56,7 +60,10 @@ class EditorActivity : Activity() {
         val handed = intent.data
         if (handed != null) {
             // A file handed over with a grant, by an app that starts this activity with one.
-            home.content = EditorView(SafProjectFs(contentResolver)).also { it.open(handed.toString()) }
+            home.content = EditorView(SafProjectFs(contentResolver)).also {
+                it.pdfs = AndroidPdfs(cacheDir)
+                it.open(handed.toString())
+            }
             return
         }
         if (preferences.getString(REMOTE, null) != null) {
@@ -82,15 +89,17 @@ class EditorActivity : Activity() {
 
     private fun showFolder(folder: Uri, session: IdeSession? = null, histories: Map<String, String> = emptyMap()) {
         val fs = DocumentProjectFs(SafDocumentTree(contentResolver, folder))
+        // Not in a backup either, as undo below.
+        val recorded = RecordedFs(fs, LocalHistory(FolderHistoryStore(File(noBackupFilesDir, "editor-texts"))))
         preferences.edit().putString(FOLDER, folder.toString()).apply()
         if (session == null || session.root == fs.root) {
-            show(fs.root, session, histories, fs)
+            show(fs.root, session, histories, recorded)
             return
         }
         // Kept by an editor whose paths were the documents' URIs.
         fun pathNow(uri: String): String? = runCatching { fs.pathOfNested(DocumentsContract.getDocumentId(Uri.parse(uri))) }.getOrNull()
         val named = histories.entries.mapNotNull { (uri, history) -> pathNow(uri)?.let { it to history } }.toMap()
-        show(fs.root, session.relocated(fs.root, ::pathNow), named, fs)
+        show(fs.root, session.relocated(fs.root, ::pathNow), named, recorded)
     }
 
     // Another app may have written to the open files; Android's folders do not tell.
@@ -135,6 +144,7 @@ class EditorActivity : Activity() {
         servers: List<LanguageServerSpec> = emptyList(),
     ) {
         val view = IdeView(fs, root, servers)
+        view.pdfs = AndroidPdfs(cacheDir)
         view.onOpenFolder = ::pickFolder
         view.onConnect = ::askForComputer
         view.onOpenUrl = ::openInBrowser

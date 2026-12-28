@@ -5,6 +5,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.io.UncheckedIOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.AccessDeniedException
 import java.nio.file.ClosedWatchServiceException
 import java.nio.file.FileAlreadyExistsException
@@ -33,12 +35,39 @@ object NioProjectFs : ProjectFs {
     override suspend fun list(path: String): List<FsEntry> = withContext(Dispatchers.IO) {
         saying("Cannot list", path) {
             Files.list(Paths.get(path)).use { entries ->
-                entries.map { FsEntry(it.name, it.toString(), it.isDirectory()) }.toList()
+                entries.map { entry -> entry.isDirectory().let { FsEntry(entry.name, entry.toString(), it, isLink = it && Files.isSymbolicLink(entry)) } }.toList()
             }.sortedForListing()
         }
     }
 
     override suspend fun read(path: String): String = withContext(Dispatchers.IO) { saying("Cannot read", path) { Path.of(path).readText() } }
+
+    override suspend fun readRope(path: String): FileText = withContext(Dispatchers.IO) {
+        saying("Cannot read", path) {
+            FileChannel.open(Path.of(path)).use { file ->
+                val size = file.size()
+                if (size < FileText.LARGE) return@use null
+                FileText.readInParts(size) { at, bytes, count ->
+                    val into = ByteBuffer.wrap(bytes, 0, count)
+                    while (into.hasRemaining()) if (file.read(into, at + into.position()) < 0) break
+                    into.position()
+                }
+            }
+        }
+    } ?: FileText(read(path))
+
+    override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
+        saying("Cannot read", path) { Files.newInputStream(Path.of(path)).use { it.readIfText() } }
+    }
+
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) {
+        saying("Cannot read", path) {
+            // One byte more than allowed says that there is more, however the file grows meanwhile.
+            val bytes = Files.newInputStream(Path.of(path)).use { it.readNBytes(atMost + 1) }
+            if (bytes.size > atMost) throw IOException("Cannot read $path: ${largerThan(atMost)}")
+            bytes
+        }
+    }
 
     override suspend fun write(path: String, text: String) {
         withContext(Dispatchers.IO) { saying("Cannot write", path) { Path.of(path).writeText(text) } }
@@ -140,6 +169,8 @@ object NioProjectFs : ProjectFs {
         }
     }
 
+    override val watchesProjects: Boolean get() = true
+
     override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? {
         val dir = Path.of(folder)
         val key = try {
@@ -160,7 +191,10 @@ object NioProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram(remove = { path -> withContext(Dispatchers.IO) { Files.deleteIfExists(Path.of(path)) } }) { call ->
+    override val git: Git = GitProgram(
+        remove = { path -> withContext(Dispatchers.IO) { Files.deleteIfExists(Path.of(path)) } },
+        read = { path -> if (isFolder(path) == false) read(path) else null },
+    ) { call ->
         withContext(Dispatchers.IO) {
             try {
                 val builder = ProcessBuilder(listOf("git") + call.arguments)
@@ -170,7 +204,7 @@ object NioProjectFs : ProjectFs {
                 // What reads something says nothing before it has all of it.
                 process.outputStream.use { input -> call.input?.let { input.write(it.encodeToByteArray()) } }
                 val printed = process.inputStream.readBytes()
-                GitAnswer(process.waitFor() == 0, printed.decodeToString())
+                GitAnswer(process.waitFor() == 0, printed)
             } catch (failure: IOException) {
                 // Not installed.
                 null
@@ -189,9 +223,11 @@ object NioProjectFs : ProjectFs {
             }
             val dir = key.watchable() as Path
             for (event in key.pollEvents()) {
-                val name = event.context() as? Path ?: continue
-                val path = dir.resolve(name).toString()
-                listeners[key]?.forEach { it(path) }
+                val name = event.context() as? Path
+                // More at once than are kept, as when another branch is checked out: any of the
+                // folder's files may be among them.
+                val paths = if (name != null) listOf(dir.resolve(name)) else runCatching { Files.list(dir).use { it.toList() } }.getOrDefault(emptyList())
+                for (path in paths) listeners[key]?.forEach { it(path.toString()) }
             }
             key.reset()
         }

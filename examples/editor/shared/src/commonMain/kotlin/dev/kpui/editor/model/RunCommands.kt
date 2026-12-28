@@ -68,6 +68,10 @@ class RunCommands(private val fs: ProjectFs) {
             "cs" -> dotnet(folder, place)
             "c", "cpp", "cc", "cxx" -> cmake(folder, file)
             "py" -> ((above(folder) { fs.isFolder(PathText.child(it, ".venv/bin/python")) == false }?.let { quoted(PathText.child(it, ".venv/bin/python")) } ?: "python3") + " " + quoted(file)).let { Start(it, folder) }
+            // From where its package is, which its paths are relative to. TypeScript runs as it is from Node 22.18 on.
+            "js", "mjs", "cjs", "ts", "mts", "cts" -> (above(folder) { has(it, "package.json") } ?: folder).let { from ->
+                Start("node " + quoted(path.removePrefix(from).trimStart('/')), from)
+            }
             else -> Start(script(path, file), folder)
         } ?: if (place.kind == RunKind.Program) alone(file)?.let { Start(it, folder) } else null
         return start?.let { RunTarget(title, it.command, it.folder, path, it.tests) }

@@ -34,6 +34,12 @@ interface LspTransport : AutoCloseable {
     suspend fun lastWords(): String? = null
 
     /**
+     * How many bytes went over it so far, either way, where it counts them: so that a large
+     * message on a slow network is not taken for silence.
+     */
+    val moved: Long get() = 0
+
+    /**
      * Whether it ended because the way to the server broke, not because the server stopped: a
      * new transport may well reach one. Never so for a process on this machine.
      */

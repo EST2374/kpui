@@ -178,6 +178,8 @@ tasks.register("verify") {
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
         ":examples:editor:shared:desktopTest",
         ":examples:editor:shared:linuxX64Test",
+        // The same optimized, as the native editor is shipped.
+        ":examples:editor:shared:linuxX64ReleaseTest",
         // The desktop program, whose tests run real shells at a terminal.
         ":examples:editor:desktop:test",
         ":examples:desktop:screenshots",

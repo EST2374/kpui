@@ -49,6 +49,7 @@ new contributors.
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery, `?repo=github.com/owner/name` opens a public repository), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
+| The editor's common tests on Kotlin/Native, optimized as the program is shipped (the compiler has broken code there that passed otherwise) | `./gradlew :examples:editor:shared:linuxX64ReleaseTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
 | Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |

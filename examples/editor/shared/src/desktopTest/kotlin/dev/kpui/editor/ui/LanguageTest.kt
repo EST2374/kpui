@@ -2,9 +2,13 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.Fold
 import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.lsp.FakeLanguageServer
+import dev.kpui.editor.model.lsp.HierarchySide
+import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.LanguageServerSpec
+import dev.kpui.editor.model.lsp.ServerOptions
 import dev.kpui.editor.model.lsp.MemoryTransport
 import dev.kpui.editor.model.lsp.asInt
 import dev.kpui.editor.model.lsp.get
@@ -119,19 +123,19 @@ class LanguageTest {
         "/work/kpui/src/main/Util.kt" to "fun twice(x: Int) = 2 * x\n",
     )
 
-    private fun ide(installed: Boolean = true): IdeView {
+    private fun ide(installed: Boolean = true, options: ServerOptions = ServerOptions()): IdeView {
         val transport = newServer()
         fs = project()
-        return IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { if (installed) transport else null }))
+        return IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin"), options = { options }) { if (installed) transport else null }))
     }
 
-    private fun open(ide: IdeView, theme: Theme = Theme.light(), scale: Float = 1f): HeadlessWindow {
+    private fun open(ide: IdeView, theme: Theme = Theme.light(), scale: Float = 1f, file: String = "/work/kpui/src/main/App.kt"): HeadlessWindow {
         // The colouring is asked for at once, not after a pause in typing.
         ide.languages.colourDelayMillis = 0
         val window = HeadlessWindow(1000, 560, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         settle(window)
-        ide.open("/work/kpui/src/main/App.kt")
+        ide.open(file)
         settle(window)
         return window
     }
@@ -288,6 +292,58 @@ class LanguageTest {
         window.window.keyDown(Keys.Escape)
         settle(window)
         assertFalse(code.completionOpen)
+    }
+
+    @Test
+    fun aProposalsImportComesWhenItIsChosen() {
+        // As TypeScript's server does: the list leaves the import out, and asked about the
+        // chosen proposal it tells it.
+        val (client, end) = MemoryTransport.pair()
+        val capabilities = mapOf("textDocumentSync" to mapOf("openClose" to true, "change" to 2), "completionProvider" to mapOf("resolveProvider" to true))
+        server = FakeLanguageServer(end, capabilities)
+        server.start(serverScope)
+        val item = mapOf("label" to "twice", "kind" to 3, "data" to mapOf("source" to "./lib"))
+        val import = mapOf("range" to FakeLanguageServer.range(0, 0, to = 0), "newText" to "import lib.twice\n\n")
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/completion" -> listOf(item)
+                "completionItem/resolve" -> {
+                    assertEquals("./lib", params["data"]["source"], "the proposal goes back as it came")
+                    item + ("additionalTextEdits" to listOf(import))
+                }
+                else -> null
+            }
+        }
+        fs = project()
+        val ide = IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin")) { client }))
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        val document = code.document
+        typeOnNewLine(window, "t")
+        window.window.textInput("w")
+        settle(window, 150)
+        val before = document.rope.toString()
+        window.window.keyDown(Keys.Enter)
+        settle(window)
+        val text = document.rope.toString()
+        assertEquals("import lib.twice\n\n" + before.replace("    tw\n", "    twice\n"), text)
+        assertEquals(text.indexOf("twice\n}") + 5, document.primary.head, "the caret stays behind the name")
+        assertEquals(text, server.texts[app])
+        window.window.keyDown("z", Modifiers(control = true))
+        settle(window)
+        assertEquals(before, document.rope.toString(), "one step for undo")
+
+        // The name taken back before the answer came: its import does not come alone.
+        server.unanswered += "completionItem/resolve"
+        window.window.keyDown(Keys.Space, Modifiers(control = true))
+        settle(window, 150)
+        window.window.keyDown(Keys.Enter)
+        settle(window)
+        val id = server.messages.last { it["method"] == "completionItem/resolve" }["id"]
+        window.window.keyDown("z", Modifiers(control = true))
+        runBlocking { end.send(Json.write(mapOf("jsonrpc" to "2.0", "id" to id, "result" to item + ("additionalTextEdits" to listOf(import))))) }
+        settle(window)
+        assertEquals(before, document.rope.toString())
     }
 
     @Test
@@ -675,6 +731,211 @@ class LanguageTest {
     }
 
     @Test
+    fun ctrlAltBGoesToTheImplementations() {
+        val ide = ide()
+        val window = open(ide)
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        val both = Modifiers(control = true, alt = true)
+        var places = listOf(Triple(app, 1, 12), Triple(util, 0, 4), Triple(app, 0, 4))
+        val before = server.answer
+        server.answer = { method, params ->
+            if (method == "textDocument/implementation" || method == "textDocument/typeDefinition") places.map { (uri, line, from) -> mapOf("uri" to uri, "range" to FakeLanguageServer.range(line, from, to = from + 4)) }
+            else before(method, params)
+        }
+        window.window.keyDown("b", both)
+        settle(window, 150)
+        // Where the caret is already is none of them.
+        assertEquals(BottomTool.Usages, ide.bottomTool)
+        assertTrue(window.shows("Implementations of twice") && window.shows("2 implementations in 2 files"))
+        // The only one is gone to.
+        places = places.take(2)
+        window.window.keyDown("b", both)
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+        assertEquals(4, ide.activeEditor!!.code.document.primary.head)
+        // None, and a type, which has no key of its own.
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        places = emptyList()
+        val code = ide.activeEditor!!.code
+        code.goToImplementation(code.document.rope.toString().indexOf("twice"))
+        settle(window, 150)
+        assertTrue(window.shows("No implementations of twice"))
+        places = listOf(Triple(app, 0, 4))
+        code.goToType(code.document.rope.toString().indexOf("unknown"))
+        settle(window, 150)
+        assertEquals(4, code.document.primary.head)
+    }
+
+    @Test
+    fun hintsStandBetweenTheCharacters() {
+        fun hint(line: Int, character: Int, label: String, kind: Int) = mapOf("position" to mapOf("line" to line, "character" to character), "label" to label, "kind" to kind)
+        val ide = ide()
+        val before = server.answer
+        server.answer = { method, params ->
+            // Before the 2 of `println(twice(2) + unknown)`, and a type after `main()`.
+            if (method == "textDocument/inlayHint") listOf(hint(1, 18, "x:", 2), hint(0, 10, ": Unit", 1), hint(1, 23, "y:", 2)) else before(method, params)
+        }
+        val window = open(ide)
+        settle(window, 150)
+        val code = ide.activeEditor!!.code
+        assertEquals("[10:: Unit, 31:x:]", code.inlayHints.toString())
+        assertTrue(window.shows("x:") && window.shows(": Unit"))
+        File("build/editor").mkdirs()
+        window.screenshot(File("build/editor/ide-hints.png"))
+        // A click on what is behind a hint is on what is drawn there, one on a hint where it stands.
+        val behind = window.pointIn("unknown", 0)
+        window.window.click(behind.x, behind.y)
+        assertEquals(code.document.rope.toString().indexOf("unknown"), code.document.primary.head)
+        val label = window.find { it.text == "x:" }.first().bounds
+        window.window.click(label.x + label.width / 2, label.y + label.height / 2)
+        assertEquals(31, code.document.primary.head)
+        // A selection begins behind a name and ends before the next one.
+        code.document.select(26, 32)
+        code.refresh()
+        settle(window)
+        window.screenshot(File("build/editor/ide-hints-selected.png"))
+        code.document.setCaret(31)
+        // They are not a part of the text, and move with it.
+        window.window.textInput("4")
+        assertEquals("    println(twice(42) + unknown)", code.document.rope.line(1))
+        assertEquals("[10:: Unit, 31:x:]", code.inlayHints.toString())
+        // What a fold hides has no hints; the rest of its row keeps them.
+        code.document.fold(Fold(12, code.document.rope.lineStart(2)))
+        code.refresh()
+        settle(window)
+        assertTrue(window.shows(": Unit") && !window.shows("x:"))
+        val brace = window.pointIn("}", 0)
+        window.window.click(brace.x, brace.y)
+        assertEquals(code.document.rope.lineStart(2), code.document.primary.head)
+        code.document.unfoldAll()
+        code.refresh()
+        ide.changeSettings(ide.settings.copy(hints = false))
+        settle(window, 150)
+        assertFalse(window.shows("x:"))
+        ide.changeSettings(ide.settings.copy(hints = true))
+        settle(window, 150)
+        assertTrue(window.shows("x:"))
+    }
+
+    @Test
+    fun ctrlAltHShowsWhoCallsAFunction() {
+        val ide = ide()
+        val window = open(ide)
+        fun item(name: String, uri: String, line: Int) =
+            mapOf("name" to name, "kind" to 12, "uri" to uri, "range" to FakeLanguageServer.range(line, 0, to = 9), "selectionRange" to FakeLanguageServer.range(line, 4, to = 9), "data" to name)
+        val before = server.answer
+        server.answer = { method, params ->
+            val of = (params as? Map<*, *>)?.get("item") as? Map<*, *>
+            when (method) {
+                "textDocument/prepareCallHierarchy" -> listOf(item("twice", util, 0))
+                "callHierarchy/incomingCalls" ->
+                    // What the server said of a function goes back to it whole.
+                    if (of?.get("data") == "twice") listOf(mapOf("from" to item("main", app, 0), "fromRanges" to listOf(FakeLanguageServer.range(1, 12, to = 17), FakeLanguageServer.range(1, 20, to = 25)))) else emptyList<Any>()
+                "callHierarchy/outgoingCalls" -> emptyList<Any>()
+                else -> before(method, params)
+            }
+        }
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("h", Modifiers(control = true, alt = true))
+        settle(window, 150)
+        assertEquals(BottomTool.Hierarchy, ide.bottomTool)
+        assertTrue(window.shows("Calls of twice") && window.shows("1 caller") && window.shows("App.kt:2") && window.shows("2 calls"))
+        window.screenshot(File("build/editor/ide-calls.png"))
+        // Unfolded, main is called by nobody.
+        val main = ide.hierarchy!!.rows()[1]
+        assertTrue(main.canOpen)
+        assertEquals("main", main.item.name)
+        // The caller is gone to where it calls.
+        window.doubleClickText("2 calls")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath)
+        assertEquals(ide.activeEditor!!.code.document.rope.lineStart(1) + 12, ide.activeEditor!!.code.document.primary.head)
+        // From the keyboard Enter unfolds and F4 goes there; the place takes one click.
+        ide.activeEditor!!.code.document.setCaret(0)
+        window.clickText("2 calls")
+        window.window.keyDown("f4")
+        settle(window, 150)
+        assertEquals(1, ide.activeEditor!!.code.document.let { it.rope.lineOf(it.primary.head) })
+        window.clickText("Util.kt:1")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+        window.click("hierarchy-Callees")
+        settle(window, 150)
+        assertTrue(window.shows("It calls nothing"))
+        assertEquals(HierarchySide.Callees, ide.hierarchy!!.side)
+    }
+
+    @Test
+    fun ctrlHShowsWhatExtendsAType() {
+        val ide = ide()
+        val window = open(ide)
+        fun item(name: String, uri: String, line: Int) =
+            mapOf("name" to name, "kind" to 5, "uri" to uri, "range" to FakeLanguageServer.range(line, 0, to = 9), "selectionRange" to FakeLanguageServer.range(line, 4, to = 9), "data" to name)
+        val before = server.answer
+        server.answer = { method, params ->
+            val of = ((params as? Map<*, *>)?.get("item") as? Map<*, *>)?.get("data")
+            when (method) {
+                "textDocument/prepareTypeHierarchy" -> listOf(item("Shape", util, 0))
+                "typeHierarchy/subtypes" -> if (of == "Shape") listOf(item("Square", app, 1), item("Circle", app, 0)) else emptyList<Any>()
+                "typeHierarchy/supertypes" -> listOf(item("Any", util, 0))
+                else -> before(method, params)
+            }
+        }
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("h", Modifiers(control = true))
+        settle(window, 150)
+        assertEquals(BottomTool.Hierarchy, ide.bottomTool)
+        assertTrue(window.shows("Types around Shape") && window.shows("2 subtypes") && window.shows("Subtypes") && !window.shows("Callers"))
+        assertEquals(listOf("Shape", "Circle", "Square"), ide.hierarchy!!.rows().map { it.item.name })
+        window.screenshot(File("build/editor/ide-type-hierarchy.png"))
+        window.clickText("App.kt:2")
+        settle(window, 150)
+        assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath)
+        assertEquals(1, ide.activeEditor!!.code.document.let { it.rope.lineOf(it.primary.head) })
+        window.click("hierarchy-Supertypes")
+        settle(window, 150)
+        assertTrue(window.shows("1 supertype"))
+        // Asked again it stays on that side; the calls of a function begin with the callers.
+        ide.activeEditor!!.code.showTypeHierarchy()
+        settle(window, 150)
+        assertEquals(HierarchySide.Supertypes, ide.hierarchy!!.side)
+    }
+
+    // Kotlin's server says that it knows what extends a type and names nothing.
+    @Test
+    fun whatExtendsATypeIsReadFromTheFilesWhereTheServerDoesNotFindIt() {
+        val ide = ide(options = ServerOptions(findsSubtypes = false))
+        kotlinx.coroutines.runBlocking { fs.write("/work/kpui/src/main/Util.kt", "open class Shape : Any()\n") }
+        kotlinx.coroutines.runBlocking { fs.write("/work/kpui/src/main/App.kt", "class Circle : Shape()\n\nval round = Circle()\n") }
+        val before = server.answer
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/prepareTypeHierarchy" -> listOf(mapOf("name" to "Shape", "kind" to 5, "uri" to util, "range" to FakeLanguageServer.range(0, 0, to = 24), "selectionRange" to FakeLanguageServer.range(0, 11, to = 16)))
+                "typeHierarchy/subtypes", "textDocument/implementation" -> emptyList<Any>()
+                "typeHierarchy/supertypes" -> listOf(mapOf("name" to "TheServersAny", "kind" to 5, "uri" to util, "range" to FakeLanguageServer.range(0, 0, to = 24), "selectionRange" to FakeLanguageServer.range(0, 11, to = 16)))
+                else -> before(method, params)
+            }
+        }
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        code.document.setCaret(17)
+        code.refresh()
+        code.showTypeHierarchy()
+        settle(window, 150)
+        assertEquals(listOf("Shape", "Circle"), ide.hierarchy!!.rows().map { it.item.name })
+        window.click("hierarchy-Supertypes")
+        settle(window, 150)
+        assertEquals(listOf("Shape", "TheServersAny"), ide.hierarchy!!.rows().map { it.item.name }, "what the server does know is its to say")
+        code.goToImplementation()
+        settle(window, 150)
+        assertEquals(6, code.document.primary.head)
+    }
+
+    @Test
     fun theServersColouringIsLaidOverTheTokenizers() {
         val ide = ide()
         val window = open(ide)
@@ -692,6 +953,88 @@ class LanguageTest {
     fun aServerThatIsNotInstalledIsNamedInTheStatusBar() {
         val window = open(ide(installed = false))
         assertTrue(window.shows("Fake is not installed"))
+    }
+
+    @Test
+    fun whereTheServerIsMissingTheEditorsOwnKnowledgeIsThere() {
+        val ide = ide(installed = false)
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        typeOnNewLine(window, "t")
+        settle(window, 150)
+        assertTrue("twice" in code.completionLabels(), "the names of the file: ${code.completionLabels()}")
+        window.window.keyDown(Keys.Escape)
+        // And where it is declared, from the project's files.
+        val at = window.pointIn("twice", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("b", Modifiers(control = true))
+        settle(window, 300)
+        assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
+    }
+
+    @Test
+    fun aMissingServerThatIsOnlyAnExtraIsNotNamed() {
+        fs = project()
+        val window = open(IdeView(fs, "/work/kpui", listOf(LanguageServerSpec("Fake", mapOf(".kt" to "kotlin"), isExtra = true) { null })))
+        assertFalse(window.shows("Fake is not installed"))
+    }
+
+    @Test
+    fun aProposalWithPlacesToFillInIsFilledInWithTab() {
+        // As the servers for HTML and CSS do: `color` brings its colon, and asks for the values.
+        val (client, end) = MemoryTransport.pair()
+        server = FakeLanguageServer(end, mapOf("textDocumentSync" to mapOf("openClose" to true, "change" to 2), "completionProvider" to mapOf("triggerCharacters" to listOf(":"))))
+        server.start(serverScope)
+        fun item(label: String, text: String, line: Long, from: Int, to: Int, suggests: Boolean = false) = mapOf(
+            "label" to label, "insertTextFormat" to 2, "textEdit" to mapOf("range" to FakeLanguageServer.range(line.toInt(), from, to = to), "newText" to text),
+        ) + if (suggests) mapOf("command" to mapOf("title" to "Suggest", "command" to "editor.action.triggerSuggest")) else emptyMap()
+        server.answer = { method, params ->
+            val line = params["position"]["line"] as? Long ?: 0
+            val before = server.texts["file:///work/kpui/src/main/App.css"]?.lines()?.getOrNull(line.toInt())?.take(params["position"]["character"].asInt() ?: 0).orEmpty()
+            when {
+                method != "textDocument/completion" -> null
+                ':' in before -> listOf(item("url", "url(\${1:where}) \${2:how}\$0", line, before.length, before.length))
+                else -> listOf(
+                    item("background-image", "background-image: \$0;", line, 2, before.length, suggests = true),
+                    item("image-rendering", "image-rendering: \$0;", line, 2, before.length, suggests = true),
+                )
+            }
+        }
+        fs = MemoryFs("/work/kpui/src/main/App.css" to "a {\n}\n")
+        val spec = LanguageServerSpec("Fake", mapOf(".css" to "css"), options = { ServerOptions(snippets = true, initialization = mapOf("provideFormatter" to true)) }) { client }
+        val ide = IdeView(fs, "/work/kpui", listOf(spec))
+        val window = open(ide, file = "/work/kpui/src/main/App.css")
+        val asked = server.messages.first { it["method"] == "initialize" }["params"]
+        assertEquals(true, asked["initializationOptions"]["provideFormatter"])
+        assertEquals(true, asked["capabilities"]["textDocument"]["completion"]["completionItem"]["snippetSupport"])
+
+        val code = ide.activeEditor!!.code
+        window.window.click(window.pointIn("a {", 0).x, window.pointIn("a {", 0).y)
+        window.window.keyDown(Keys.End)
+        window.window.keyDown(Keys.Enter)
+        for (c in "background-i") {
+            window.window.textInput(c.toString())
+            settle(window, 50)
+        }
+        settle(window, 150)
+        assertEquals(listOf("background-image"), code.completionLabels(), "the name goes on after its dash")
+        window.window.keyDown(Keys.Enter)
+        settle(window, 150)
+        fun text() = code.document.rope.toString()
+        assertTrue("background-image: ;" in text(), text())
+        assertEquals(text().indexOf(';'), code.document.primary.head)
+        assertEquals(listOf("url"), code.completionLabels(), "the values are listed at once")
+        window.window.keyDown(Keys.Enter)
+        settle(window)
+        assertTrue("url(where) how;" in text(), text())
+        window.window.textInput("a.png")
+        window.window.keyDown(Keys.Tab)
+        window.window.textInput("fixed")
+        window.window.keyDown(Keys.Tab)
+        settle(window)
+        assertTrue("background-image: url(a.png) fixed;" in text(), text())
+        assertEquals(text().indexOf(';'), code.document.primary.head)
+        assertFalse(server.messages.any { it["method"] == "workspace/executeCommand" }, "that command is the editor's own")
     }
 
     @Test

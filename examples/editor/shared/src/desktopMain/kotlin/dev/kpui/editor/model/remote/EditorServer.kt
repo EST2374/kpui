@@ -18,7 +18,8 @@ import java.security.SecureRandom
  *
  * The loopback address is the default, so that nothing outside this machine connects unless
  * asked for: a phone reaches it through `adb reverse tcp:7341 tcp:7341` or an SSH tunnel, or the
- * server is started on the network's address on purpose.
+ * server is started on the network's address on purpose. There the token is all that keeps
+ * others out, and what seals the connection ([RemoteProtocol]).
  */
 class EditorServer(
     private val host: RemoteHost,

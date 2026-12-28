@@ -483,4 +483,26 @@ class DocumentTest {
         repeat(300) { again.undo() }
         assertEquals(text, again.rope.toString())
     }
+
+    @Test
+    fun columnsAreSelectedFromCornerToCorner() {
+        check("|abcd\nefgh\n\nijkl", "a«bc|d\ne«fg|h\n\ni«jk|l") { selectColumns(0, 1, 3, 3) }
+        // The other way round the carets are on the left, and the upper one is the first.
+        check("|abcd\nefgh", "a|bc»d\ne|fg»h") {
+            selectColumns(1, 3, 0, 1)
+            assertEquals(0, primaryIndex)
+        }
+        // A line that reaches into them has what is there; behind its end stands nothing.
+        check("|abcd\nef\ng", "a«bcd|\ne«f|\ng|") { selectColumns(0, 1, 2, 9) }
+        check("|a\nb", "a\nb|") { selectColumns(0, 5, 1, 7) }
+        // A tab is as wide as it shows.
+        check("|\tab\n    cd", "\t«ab|\n    «cd|") { selectColumns(0, 4, 1, 6) }
+    }
+
+    @Test
+    fun aKeyboardThatDeletesHalvesGetsTheWhole() {
+        check("a😀|b", "a|b") { deleteAround(1, 0) }
+        check("a|😀b", "a|b") { deleteAround(0, 1) }
+        check("a\r\n|b", "a|b") { deleteAround(1, 0) }
+    }
 }

@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -47,6 +48,18 @@ class PosixLspTransportTest {
             assertEquals("with space; \$HOME", transport.receive())
         }
         transport.close()
+    }
+
+    @Test
+    fun aSpecTakesTheFirstServerThatIsThere() = runBlocking {
+        // "cat" is there, and the names in the root folder are read for the settings.
+        val server = ServerCommand("Any", mapOf(".x" to "x"), listOf("no-such-server"), others = listOf(listOf("cat", "-u")), options = { root, namesIn -> ServerOptions(mapOf("names" to namesIn(root))) })
+        val spec = PosixLspTransport.spec(server)
+        assertNotNull(spec.connect("/")).close()
+        val names = spec.options("/").settings["names"] as List<*>
+        assertTrue("tmp" in names && "." !in names, names.toString())
+        assertEquals(emptyList<String>(), spec.options("/no/such/folder").settings["names"])
+        assertNull(PosixLspTransport.spec(ServerCommand("None", mapOf(".x" to "x"), listOf("no-such-server"))).connect("/"))
     }
 
     @Test
