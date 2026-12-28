@@ -1,4 +1,4 @@
-aa	76
+aa	75
 AAA	85
 AAC	82
 aach	43
@@ -2730,7 +2730,7 @@ acusticus	53
 acuta	61
 acutus	55
 Acuña	60
-ad	111
+ad	75
 ada	48
 ADAC	96
 adagio	40
@@ -3143,7 +3143,7 @@ AES	80
 Aesch	63
 Aesculus	60
 AEUV	84
-af	85
+af	75
 AFA	75
 Afanasjew	57
 afar	28
@@ -3359,7 +3359,7 @@ Agonisten	62
 Agoraphobie	51
 Agostino	75
 AGP	75
-agr	79
+agr	75
 agra	43
 Agram	62
 Agranulozytose	50
@@ -3432,7 +3432,7 @@ aha	68
 Ahab	59
 Ahaus	72
 AHB	62
-ahd	88
+ahd	75
 AHL	106
 Ahlbeck	64
 ahle	31
@@ -3505,7 +3505,7 @@ Ahrweiler	79
 AHS	77
 Ahura	61
 AHV	76
-ai	86
+ai	75
 AIA	69
 Aibling	74
 Aicha	59
@@ -3545,7 +3545,7 @@ AJ	85
 Ajatollah	59
 Ajax	91
 AK	97
-aka	85
+aka	75
 Akaba	54
 Akademie	128
 Akademieausstellung	43
@@ -3918,7 +3918,7 @@ akzessorisch	58
 akzessorische	66
 akzessorischen	68
 akzessorischer	51
-al	120
+al	75
 ala	71
 Alabama	104
 Alabamas	62
@@ -6085,7 +6085,7 @@ Anbruch	68
 ANC	92
 Anchorage	74
 Ancona	78
-and	150
+and	75
 anda	36
 Andacht	76
 Andachten	68
@@ -8860,7 +8860,7 @@ apikal	69
 apikale	68
 apikalen	73
 apis	53
-apl	76
+apl	75
 aplasie	14
 aplastische	46
 Aplerbeck	63
@@ -9042,7 +9042,7 @@ Aquitanien	91
 Aquädukt	76
 Aquädukte	64
 Aquädukts	59
-ar	82
+ar	75
 ara	54
 arab	90
 Arabella	74
@@ -9806,7 +9806,7 @@ Ardenne	63
 Ardennen	78
 Ardennenoffensive	69
 Ardennes	68
-are	103
+are	75
 Areal	107
 areale	53
 arealen	48
@@ -18581,7 +18581,7 @@ BdS	74
 BDSG	71
 BDSM	90
 BdV	70
-be	108
+be	75
 BEA	80
 beabsichtige	75
 beabsichtigen	73
@@ -20837,7 +20837,7 @@ bemühte	118
 bemühten	99
 Bemühung	67
 Bemühungen	108
-ben	102
+ben	75
 benachbart	91
 benachbarte	117
 benachbartem	61
@@ -24209,7 +24209,7 @@ bewölktem	53
 bewölkten	54
 Bewölkung	65
 Bex	61
-bey	89
+bey	75
 Beyer	88
 Beyers	56
 Beyoncé	63
@@ -24796,7 +24796,7 @@ Bietern	44
 bietet	143
 Bietigheim	77
 Bifurkation	62
-big	81
+big	75
 Bigamie	57
 Bigband	81
 Bigbands	60
@@ -30570,7 +30570,7 @@ Busverbindung	75
 Busverbindungen	83
 Busverkehr	86
 Busverkehrs	53
-but	97
+but	75
 butan	36
 Butch	76
 Butler	96
@@ -31468,7 +31468,7 @@ camps	56
 campus	65
 Camry	59
 Camus	76
-can	98
+can	75
 Canaan	62
 Canada	100
 Canadair	61
@@ -31538,7 +31538,7 @@ Captopril	41
 capture	51
 Capua	75
 caput	70
-car	77
+car	75
 cara	51
 Carabinieri	69
 Caracas	85
@@ -32091,7 +32091,7 @@ Chauvinismus	59
 chauvinistisch	52
 chauvinistische	60
 chauvinistischen	60
-che	84
+che	75
 check	62
 Checkliste	52
 Checklisten	53
@@ -32708,7 +32708,7 @@ circulus	54
 Circus	91
 Ciro	65
 cirque	43
-cis	84
+cis	75
 Cisco	72
 Cisneros	63
 Cisplatin	51
@@ -32896,7 +32896,7 @@ CNN	89
 CNR	76
 CNRS	83
 CNRT	74
-co	79
+co	75
 Coach	91
 Coahuila	65
 coats	36
@@ -33034,7 +33034,7 @@ Columbia	114
 Columbias	66
 Columbo	64
 Columbus	95
-com	114
+com	75
 coma	40
 Comanche	75
 Combi	58
@@ -33219,7 +33219,7 @@ Computerzeitschriften	48
 Computerzubehör	40
 comte	86
 comtesse	61
-con	94
+con	75
 Conakry	62
 Conan	82
 CONCACAF	93
@@ -33610,7 +33610,7 @@ Cullen	74
 Culpeper	59
 cultural	72
 Culver	69
-cum	103
+cum	75
 Cumarin	56
 Cumarine	51
 Cumarinen	43
@@ -33896,7 +33896,7 @@ Daker	60
 Dakien	62
 Dakota	100
 Dakotas	56
-dal	81
+dal	75
 Dalai	86
 Dalberg	78
 dale	48
@@ -34688,11 +34688,11 @@ Dawkins	72
 dawn	51
 Dawson	88
 Dax	69
-day	85
+day	75
 days	74
 Dayton	81
 Daytona	88
-daz	78
+daz	75
 dazu	154
 dazugehören	63
 dazugehörende	75
@@ -34732,7 +34732,7 @@ DDP	103
 DDR	144
 DDSG	74
 DDT	87
-de	166
+de	75
 DEA	84
 dead	79
 deadline	28
@@ -35155,7 +35155,7 @@ dekretiert	62
 dekretierte	65
 Dekrets	61
 Dekubitus	46
-del	135
+del	75
 Delacroix	72
 Delaney	64
 Delano	67
@@ -35793,7 +35793,7 @@ destruktiver	61
 destruktives	55
 deswegen	123
 DESY	77
-det	77
+det	75
 detachement	14
 Detail	97
 Detailansicht	53
@@ -36127,7 +36127,7 @@ DHfK	87
 DHL	86
 DHP	70
 DHV	80
-di	137
+di	75
 dia	65
 Diabas	58
 Diabetes	91
@@ -37263,7 +37263,7 @@ Ditzingen	70
 Diurese	47
 Diuretika	62
 Diuretikum	46
-div	78
+div	75
 diva	47
 divan	34
 Divas	48
@@ -37393,7 +37393,7 @@ DNL	73
 DNS	86
 DNSAP	71
 DNVP	106
-do	123
+do	75
 Dobbs	64
 Dobel	58
 Doberan	82
@@ -37718,7 +37718,7 @@ Domänenkammer	64
 domänenspezifische	52
 domänenspezifischen	50
 Domínguez	69
-don	80
+don	75
 Donahue	60
 Donald	102
 Donalds	52
@@ -38256,7 +38256,7 @@ Dortmund	116
 Dortmunder	98
 Dortmundern	43
 Dortmunds	68
-dos	104
+dos	75
 DOSB	76
 dose	45
 Dosen	87
@@ -38281,7 +38281,7 @@ dost	23
 dostal	14
 Dostojewski	73
 Dostojewskis	61
-dot	76
+dot	75
 Dotation	62
 dotieren	40
 dotiert	104
@@ -38334,7 +38334,7 @@ DPS	79
 DPSG	71
 dpt	66
 DPV	73
-Dr	133
+Dr	75
 Drache	87
 Drachen	97
 Drachenbaum	40
@@ -39396,7 +39396,7 @@ DStP	74
 DSU	80
 DSV	94
 DSW	72
-dt	135
+dt	75
 DTB	75
 DTD	74
 DTM	93
@@ -39433,7 +39433,7 @@ Dubliners	56
 Dublins	59
 Dubrovnik	80
 Dubuque	62
-duc	92
+duc	75
 Ducasse	59
 Ducati	77
 Duchamp	75
@@ -40393,7 +40393,7 @@ Ebbe	80
 Ebbegebirge	57
 Ebbinghaus	59
 ebbte	74
-ebd	101
+ebd	75
 Ebel	63
 Ebeling	64
 eben	125
@@ -40586,7 +40586,7 @@ ecuadorianischer	75
 Ecuadors	80
 Ecublens	57
 ECW	92
-ed	91
+ed	75
 EDA	73
 Edda	79
 Eddie	103
@@ -44777,7 +44777,7 @@ Ekzem	57
 Ekzeme	49
 Ekzemen	49
 Ekzems	48
-el	107
+el	75
 ela	36
 elaborate	28
 Elaine	76
@@ -45594,7 +45594,7 @@ emulierten	53
 Emulsion	68
 Emulsionen	62
 Emus	62
-en	123
+en	75
 ENA	74
 Enalapril	41
 EnBW	88
@@ -50350,7 +50350,7 @@ Esstisch	51
 Essverhalten	49
 Esswaren	40
 Esszimmer	61
-est	102
+est	75
 establishment	43
 Estaing	63
 este	57
@@ -50863,7 +50863,7 @@ Ewing	73
 EWR	80
 EWS	75
 EWU	60
-ex	107
+ex	75
 exakt	117
 exakte	108
 exakten	100
@@ -50884,7 +50884,7 @@ exarch	31
 exarchen	23
 Excel	69
 exchange	61
-exe	80
+exe	75
 Exegese	83
 Exegeten	64
 exegetisch	54
@@ -52786,7 +52786,7 @@ Fanzines	65
 FAO	88
 FAP	78
 FAQ	67
-far	76
+far	75
 fara	34
 Faraday	67
 Faradays	38
@@ -55293,7 +55293,7 @@ Fey	67
 Feyerabend	73
 Feynman	64
 Fez	52
-ff	114
+ff	75
 FFA	76
 FFC	98
 FFF	85
@@ -56469,7 +56469,7 @@ Fjordes	58
 Fjords	59
 FKK	65
 FKT	54
-fl	91
+fl	75
 flach	117
 Flachau	53
 Flachbahn	43
@@ -58039,7 +58039,7 @@ Footballmannschaft	63
 Footballspieler	74
 Footballteam	60
 Foppe	43
-for	138
+for	75
 fora	23
 Forbes	87
 force	76
@@ -58804,7 +58804,7 @@ FP	70
 FPGAs	76
 FPU	71
 FPÖ	113
-fr	92
+fr	75
 Fraas	56
 Fracht	90
 Frachtaufkommen	57
@@ -62993,7 +62993,7 @@ Gautier	70
 Gauting	67
 Gauß	84
 Gavin	82
-gay	77
+gay	75
 gaya	44
 Gaye	68
 Gayle	63
@@ -63061,7 +63061,7 @@ geartete	74
 gearteten	75
 gearteter	54
 geatmet	57
-geb	127
+geb	75
 gebacken	96
 gebackene	73
 gebackenen	70
@@ -65794,7 +65794,7 @@ Gelübden	57
 Gelübdes	60
 gelüftet	72
 Gelüste	48
-gem	101
+gem	75
 GEMA	87
 gemach	43
 gemacht	142
@@ -66279,7 +66279,7 @@ Gemütsbewegungen	48
 Gemütslage	40
 Gemütsverfassung	41
 Gemütszustand	51
-gen	104
+gen	75
 Genabschnitte	40
 genagelt	0
 genagt	52
@@ -71796,7 +71796,7 @@ gnädige	61
 gnädigen	64
 gnädiger	49
 gnädigst	51
-go	92
+go	75
 Goa	82
 goal	60
 goals	46
@@ -72292,7 +72292,7 @@ GPS	97
 GPT	63
 GPU	82
 GQ	71
-gr	105
+gr	75
 graaf	28
 Grab	118
 Grabanlage	77
@@ -77144,7 +77144,7 @@ harzen	23
 Harzer	80
 Harzes	77
 Harzvorland	68
-has	92
+has	75
 Hasan	81
 Hasbro	72
 Hasche	46
@@ -78608,7 +78608,7 @@ HDMI	70
 HDTV	83
 HDW	75
 HDZ	76
-he	97
+he	75
 Headcoach	60
 header	40
 headers	28
@@ -81248,7 +81248,7 @@ Hilton	83
 Hiltons	38
 Hiltrup	60
 Hilversum	71
-him	85
+him	75
 Himalaja	61
 Himalaya	87
 Himbeere	80
@@ -82042,7 +82042,7 @@ HJ	90
 Hjalmar	74
 HJK	73
 HK	113
-hl	119
+hl	75
 HLB	76
 HM	79
 HMAS	90
@@ -82050,7 +82050,7 @@ HMCS	81
 Hmong	58
 HNK	72
 HNL	74
-ho	78
+ho	75
 hoa	38
 HOAI	73
 Hoare	59
@@ -82076,7 +82076,7 @@ Hobels	40
 hoben	90
 Hoboken	69
 Hobson	62
-hoc	85
+hoc	75
 hoch	140
 Hochachse	59
 Hochachtung	64
@@ -83778,7 +83778,7 @@ Hostien	65
 hostname	38
 Hostnamen	47
 hosts	45
-hot	78
+hot	75
 Hotchkiss	67
 Hotel	118
 Hotelangestellten	38
@@ -85226,7 +85226,7 @@ Ibisse	56
 Ibiza	80
 IBM	113
 IBMs	67
-ibn	116
+ibn	75
 ibo	28
 Ibrahim	90
 IBS	69
@@ -85409,7 +85409,7 @@ idyllische	83
 idyllischen	86
 idyllischer	65
 idyllisches	64
-ie	80
+ie	75
 IEC	100
 IEEE	98
 IETF	76
@@ -85423,7 +85423,7 @@ IFS	72
 IG	105
 IGA	74
 IGD	62
-ige	90
+ige	75
 Igel	82
 igeln	14
 Igels	45
@@ -85496,7 +85496,7 @@ Ikonografie	69
 Ikonographie	77
 IKRK	92
 Ikterus	58
-il	99
+il	75
 ILA	76
 ilan	23
 ile	57
@@ -87432,7 +87432,7 @@ inszenierter	74
 inszeniertes	68
 Inszenierung	101
 Inszenierungen	92
-int	84
+int	75
 intakt	97
 intakte	91
 intaktem	69
@@ -88302,7 +88302,7 @@ Irvine	81
 Irving	91
 Irvings	61
 Irwin	78
-is	120
+is	75
 isa	41
 Isaac	97
 Isaacs	65
@@ -88475,7 +88475,7 @@ Istvan	64
 ISU	77
 Isuzu	72
 Iswestija	56
-it	114
+it	75
 ITA	83
 ital	110
 Italia	95
@@ -88525,7 +88525,7 @@ Ithaka	64
 ITIL	73
 ito	28
 Itraconazol	44
-its	91
+its	75
 ITT	72
 ITTF	76
 ITU	83
@@ -89537,7 +89537,7 @@ Joël	67
 Joëlle	56
 JP	74
 JPEG	80
-jr	103
+jr	75
 JS	71
 JSC	77
 JTWC	79
@@ -89998,7 +89998,7 @@ Julián	72
 Jumbo	69
 jumper	23
 jumpers	23
-jun	100
+jun	75
 Juncker	61
 June	83
 Juneau	66
@@ -98339,7 +98339,7 @@ koptische	78
 koptischen	84
 Kopula	62
 Kopulation	71
-kor	77
+kor	75
 Koralle	66
 Korallen	82
 Korallenmeer	56
@@ -102903,7 +102903,7 @@ Küstenzonen	43
 Küster	77
 Küsterin	44
 Küsters	56
-la	141
+la	75
 laar	28
 Laasphe	70
 Laatzen	66
@@ -104862,7 +104862,7 @@ Lastzug	47
 laszive	52
 lasziven	52
 Laszlo	67
-lat	130
+lat	75
 Latakia	60
 latein	85
 Lateinamerika	97
@@ -107050,7 +107050,7 @@ Lernzielen	45
 Leroux	57
 Leroy	79
 Lersner	57
-les	109
+les	75
 Lesart	79
 Lesarten	66
 lesbar	93
@@ -107326,7 +107326,7 @@ Lewin	77
 Lewinsky	56
 Lewis	108
 Lewiston	70
-lex	87
+lex	75
 Lexem	56
 Lexeme	58
 Lexik	57
@@ -108632,7 +108632,7 @@ LMU	91
 LN	72
 LNB	74
 LNER	71
-lo	86
+lo	75
 loa	44
 loach	23
 Loaf	66
@@ -109169,7 +109169,7 @@ LSM	71
 LSU	69
 LSV	84
 LSVD	75
-lt	92
+lt	75
 Ltd	105
 LTE	25
 LTS	70
@@ -110357,7 +110357,7 @@ Lütticher	68
 Lüttringhausen	69
 Lützeler	57
 Lützow	77
-ma	93
+ma	75
 maar	45
 Maare	58
 Maas	93
@@ -110368,7 +110368,7 @@ Maazel	60
 Maaß	63
 Mabel	74
 Mabuse	71
-mac	76
+mac	75
 Macao	80
 MacArthur	91
 Macau	68
@@ -112865,7 +112865,7 @@ Maxvorstadt	64
 Maxwell	86
 Maxwellgleichungen	56
 Maxwells	49
-may	81
+may	75
 Maya	91
 Mayas	63
 Maybach	73
@@ -113070,7 +113070,7 @@ MDK	70
 MdL	75
 MDMA	78
 MDR	102
-me	109
+me	75
 Mead	77
 Meade	71
 meadow	40
@@ -114562,7 +114562,7 @@ Messzeiten	43
 Messzelle	47
 Mestizen	67
 MESZ	83
-met	76
+met	75
 meta	64
 Metaanalyse	59
 Metaanalysen	48
@@ -114911,10 +114911,10 @@ MGs	79
 MGV	74
 MH	72
 MHC	75
-mhd	87
+mhd	75
 MHP	77
 MHz	117
-mi	96
+mi	75
 mia	70
 Miami	102
 miao	71
@@ -117232,7 +117232,7 @@ Mixturen	50
 Miyamoto	66
 Mizellen	46
 MJ	79
-Mk	99
+Mk	75
 MKB	70
 MKE	71
 MKS	72
@@ -117321,7 +117321,7 @@ mochte	94
 mochten	80
 mock	41
 Moctezuma	69
-mod	83
+mod	75
 Modafinil	48
 modale	71
 modalen	73
@@ -117625,7 +117625,7 @@ Mohrenkopf	54
 Mohrenstraße	57
 Mohsen	59
 Mohshärte	56
-moi	77
+moi	75
 Moik	56
 moines	34
 moira	28
@@ -117634,7 +117634,7 @@ Mojave	60
 mojo	34
 mokiert	53
 Mokka	55
-mol	95
+mol	75
 molar	38
 molare	86
 molaren	80
@@ -117715,7 +117715,7 @@ Mommsen	81
 Mommsens	58
 momo	31
 Momper	58
-mon	81
+mon	75
 mona	41
 Monaco	99
 Monacos	56
@@ -118621,11 +118621,11 @@ MPLA	78
 MPS	78
 MPU	70
 MQ	69
-Mr	108
+Mr	75
 MRC	84
 mRNA	91
 MRP	69
-mrs	85
+mrs	75
 MRSA	68
 MRT	90
 MRVP	70
@@ -119576,7 +119576,7 @@ MWD	74
 MWh	72
 MWT	72
 MX	77
-mya	85
+mya	75
 Myanmar	89
 Myanmars	61
 Mycobacterium	68
@@ -121120,7 +121120,7 @@ nackter	81
 nacktes	64
 Nacktheit	75
 Nacktschnecken	60
-nad	119
+nad	75
 nada	55
 Nadal	71
 Nadel	84
@@ -121602,7 +121602,7 @@ nasses	65
 Nassrasur	38
 Nasszelle	38
 Nast	58
-nat	94
+nat	75
 Natacha	56
 natal	38
 Natalia	73
@@ -122594,7 +122594,7 @@ Nekrosen	64
 Nektar	87
 Nektardrüsen	57
 Nektarien	69
-nel	76
+nel	75
 Nele	61
 Nelke	61
 Nelken	69
@@ -123608,7 +123608,7 @@ Nevado	60
 Neven	60
 Neville	85
 Nevis	70
-New	143
+New	75
 Newark	83
 Newbery	58
 Newbury	63
@@ -123638,7 +123638,7 @@ NFC	82
 NFL	111
 NFS	71
 NFV	71
-ng	85
+ng	75
 NGC	119
 NGG	73
 NGO	87
@@ -123649,7 +123649,7 @@ NHC	79
 NHK	80
 NHL	127
 NHLPA	69
-ni	93
+ni	75
 Niagara	80
 Niagarafälle	55
 Niagarafällen	49
@@ -124437,7 +124437,7 @@ Nominierung	100
 Nominierungen	93
 nomos	58
 Nomura	60
-non	101
+non	75
 Nonkonformismus	48
 nonkonformistische	51
 nonkonformistischen	57
@@ -125067,7 +125067,7 @@ norwegischem	64
 norwegischen	122
 norwegischer	109
 norwegisches	74
-nos	80
+nos	75
 Nosferatu	66
 nosokomiale	57
 nosokomialen	58
@@ -125372,7 +125372,7 @@ NTFS	70
 NTS	70
 NTSC	82
 NTT	75
-nu	77
+nu	75
 nuance	28
 Nuancen	69
 nuanciert	51
@@ -126739,7 +126739,7 @@ ODS	75
 Odyssee	86
 Odysseus	84
 Odyssey	71
-oec	83
+oec	75
 OECD	93
 Oechsle	55
 oed	23
@@ -127017,7 +127017,7 @@ Olbers	58
 Olbrich	62
 Olching	58
 Olcott	70
-old	82
+old	75
 Oldenburg	110
 Oldenburger	89
 oldenburgische	70
@@ -127179,7 +127179,7 @@ OMX	74
 Onanie	43
 Onassis	66
 Ondansetron	38
-one	99
+one	75
 Onegin	66
 Oneida	66
 Onkel	112
@@ -127221,7 +127221,7 @@ ontologische	81
 ontologischen	83
 onyx	56
 Oomph	57
-op	114
+op	75
 Opa	70
 opal	38
 Opas	43
@@ -127774,7 +127774,7 @@ ORF	113
 Orfeo	68
 Orff	70
 Orffs	56
-org	102
+org	75
 Organ	102
 Organe	103
 Organellen	68
@@ -128954,7 +128954,7 @@ Ottweiler	69
 Otzberg	65
 Ouagadougou	76
 Oulu	79
-out	99
+out	75
 Outfit	75
 Outfits	60
 outing	14
@@ -129064,7 +129064,7 @@ Ozons	50
 Ozonschicht	67
 Ozzy	70
 OÖ	85
-pa	85
+pa	75
 paar	123
 Paarbildung	65
 Paarbindung	58
@@ -129641,7 +129641,7 @@ Papyri	75
 Papyrologie	62
 Papyrus	89
 Papyrusmanuskript	58
-par	94
+par	75
 Parabel	80
 Parabeln	56
 Parabolantenne	59
@@ -130311,7 +130311,7 @@ parzellierten	61
 Parzellierung	64
 Parzival	71
 Parästhesien	49
-pas	88
+pas	75
 Pasadena	81
 Pascal	94
 Pascale	59
@@ -132859,7 +132859,7 @@ PKS	70
 Pkt	63
 PKW	108
 PKWs	83
-pl	89
+pl	75
 pla	44
 Placebo	72
 placement	52
@@ -133256,7 +133256,7 @@ Playoffs	102
 PlayStation	102
 Plaza	92
 Plazenta	75
-plc	93
+plc	75
 Plebejer	64
 plebejischen	73
 Plebiszit	60
@@ -133353,7 +133353,7 @@ Plünderung	88
 Plünderungen	92
 Plünderungszüge	55
 Plüsch	52
-pm	88
+pm	75
 PN	77
 Pneumatik	60
 pneumatisch	80
@@ -133480,7 +133480,7 @@ Pokerspiel	57
 Pokerspieler	71
 Pokorny	59
 Pokémon	78
-pol	97
+pol	75
 Polak	65
 Polanski	62
 polar	72
@@ -137513,7 +137513,7 @@ QL	71
 qm	66
 qom	23
 qt	53
-qua	81
+qua	75
 Quacksalber	51
 Quaddeln	43
 Quader	72
@@ -138011,7 +138011,7 @@ Quittung	64
 Quittungen	52
 Quixote	56
 quiz	31
-quo	92
+quo	75
 quodlibet	59
 quorum	49
 quota	46
@@ -138033,7 +138033,7 @@ quält	73
 quälte	68
 quälten	56
 Québec	104
-ra	76
+ra	75
 Raab	90
 Raabe	76
 Raabs	68
@@ -139421,7 +139421,7 @@ RCA	99
 RCD	80
 RCDS	74
 RCS	71
-rd	91
+rd	75
 RDA	70
 RDF	75
 RDP	73
@@ -140223,7 +140223,7 @@ recycelt	70
 Recycling	78
 Recyclinghof	41
 Recyclingpapier	41
-red	85
+red	75
 reda	14
 Redakteur	109
 Redakteure	84
@@ -140351,7 +140351,7 @@ Reeperbahn	67
 Rees	77
 Reese	76
 Reeves	81
-ref	97
+ref	75
 REFA	71
 Refektorium	77
 Referat	85
@@ -140543,7 +140543,7 @@ Refraktion	63
 refraktive	49
 Refraktor	66
 Refugium	72
-reg	102
+reg	75
 Rega	71
 Regal	77
 regale	45
@@ -142870,9 +142870,9 @@ Requiems	57
 requiriert	76
 Requisit	53
 Requisiten	75
-rer	104
+rer	75
 rerum	80
-res	86
+res	75
 resch	36
 Reschke	60
 research	77
@@ -143336,7 +143336,7 @@ revolvers	14
 revue	58
 Revuen	72
 Rewe	71
-rex	85
+rex	75
 rey	59
 reyes	38
 Reykjavik	56
@@ -145494,7 +145494,7 @@ rumänischem	56
 rumänischen	115
 rumänischer	102
 rumänisches	67
-run	79
+run	75
 rund	155
 Rundapsis	45
 Rundbahn	41
@@ -147136,7 +147136,7 @@ Samuelson	57
 Samuelsson	58
 Samuil	56
 Samurai	89
-San	132
+San	75
 sana	56
 Sanatorien	65
 Sanatorium	86
@@ -147830,7 +147830,7 @@ Scarlett	71
 SCB	80
 SCC	77
 scenes	53
-sch	81
+sch	75
 Schaaf	67
 Schaaffhausen	56
 Schaal	57
@@ -153657,7 +153657,7 @@ Sebastian	112
 Sebastians	60
 Sebnitz	69
 Sebring	74
-sec	90
+sec	75
 SECAM	75
 sechs	152
 sechsachsige	72
@@ -155148,7 +155148,7 @@ Semmering	76
 Semmeringbahn	65
 semper	72
 Semperoper	73
-sen	98
+sen	75
 sena	28
 Senat	116
 Senate	78
@@ -155639,7 +155639,7 @@ Servius	69
 Servolenkung	70
 Servomotor	47
 Servomotoren	52
-ses	81
+ses	75
 sesam	31
 Sesambein	40
 Sesamstraße	68
@@ -155660,7 +155660,7 @@ session	57
 Sessionen	57
 Sessionmusiker	67
 Sesterzen	57
-set	81
+set	75
 sete	36
 Seth	87
 Seton	62
@@ -155920,7 +155920,7 @@ Shuster	62
 Shuttle	92
 Shuttles	79
 SHV	73
-si	95
+si	75
 SIA	70
 Siad	67
 Siam	83
@@ -155938,7 +155938,7 @@ Sibley	63
 Sibylla	75
 Sibylle	86
 Sibyllen	59
-sic	92
+sic	75
 sich	193
 Sichel	77
 Sichelbein	53
@@ -157018,7 +157018,7 @@ sippen	31
 Sippenforschung	47
 Sippenführer	41
 Sippenhaft	55
-Sir	114
+Sir	75
 sire	34
 sirene	46
 Sirenen	70
@@ -157538,7 +157538,7 @@ slum	23
 Slumdog	57
 Slums	73
 Sly	68
-sm	104
+sm	75
 SMA	76
 SmackDown	84
 SMAD	90
@@ -157699,7 +157699,7 @@ Softwareunternehmens	44
 Softwareversion	41
 Softwareversionen	40
 Softwareverteilung	46
-sog	132
+sog	75
 sogar	149
 sogen	77
 sogenannt	57
@@ -160739,7 +160739,7 @@ Spottpreis	40
 Spotts	51
 Spottvers	43
 Spottverse	48
-spp	82
+spp	75
 sprach	129
 Sprachanalyse	46
 Sprachatlas	61
@@ -161444,7 +161444,7 @@ SRC	70
 Srebrenica	67
 SRG	83
 SRH	74
-Sri	98
+Sri	75
 SRK	73
 SRP	78
 SRS	74
@@ -161470,7 +161470,7 @@ SST	70
 SStB	70
 SSV	104
 SSW	92
-St	143
+St	75
 Staab	57
 Staaken	70
 Staat	127
@@ -167415,7 +167415,7 @@ stützten	89
 Stützung	65
 Stützweite	72
 Stützweiten	74
-su	82
+su	75
 Suarez	58
 subakute	56
 subakuten	52
@@ -168167,7 +168167,7 @@ Symptomen	86
 symptomfrei	56
 symptomlos	72
 symptoms	45
-syn	86
+syn	75
 Synagoge	111
 Synagogen	84
 Synagogengemeinde	60
@@ -169126,7 +169126,7 @@ Süßwasservorkommen	43
 Süßwasserzierfisch	53
 Süßwein	46
 Süßweine	51
-ta	84
+ta	75
 tab	46
 Tabak	93
 Tabakanbau	62
@@ -170324,7 +170324,7 @@ TCM	77
 TCP	92
 TD	85
 TDI	81
-te	95
+te	75
 tea	62
 Teagarden	60
 Teakholz	57
@@ -171161,7 +171161,7 @@ Teppichproduktion	40
 Teppichs	55
 Teppichweberei	44
 Tequila	71
-ter	89
+ter	75
 Terabyte	55
 teratogen	55
 teratogene	63
@@ -172301,7 +172301,7 @@ thüringischem	57
 thüringischen	109
 thüringischer	71
 thüringisches	63
-ti	84
+ti	75
 tia	50
 Tianjin	79
 Tiara	65
@@ -172654,7 +172654,7 @@ tigres	28
 tigris	63
 Tijuana	71
 tiki	31
-til	81
+til	75
 Tilburg	77
 Tilbury	59
 Tilde	59
@@ -176482,7 +176482,7 @@ Uganda	92
 Ugandas	69
 ugandischen	76
 Ugo	71
-ugs	79
+ugs	75
 UHC	75
 Uhde	67
 UHF	74
@@ -176537,7 +176537,7 @@ ukrainischer	97
 ukrainisches	61
 Ukulele	61
 UKW	98
-ul	84
+ul	75
 Ulan	70
 Ulanen	73
 Ulanenregiment	56
@@ -177508,7 +177508,7 @@ Umzäunung	61
 Umzäunungen	38
 Umzüge	74
 Umzügen	71
-un	108
+un	75
 unabdingbar	91
 unabdingbare	74
 unabdingbaren	59
@@ -180946,7 +180946,7 @@ unübliche	83
 unüblichen	79
 unüblicher	61
 unübliches	59
-up	102
+up	75
 Upanishaden	61
 UPC	76
 update	57
@@ -181422,7 +181422,7 @@ Vampiren	68
 vampires	28
 Vampirs	64
 vamps	14
-van	138
+van	75
 Vanadium	71
 Vanbrugh	58
 Vance	74
@@ -181439,7 +181439,7 @@ Vanille	72
 Vanillin	62
 Vanuatu	75
 Vanzetti	63
-var	102
+var	75
 Vardenafil	45
 Varel	75
 Varga	70
@@ -181566,7 +181566,7 @@ VDP	72
 VDR	70
 VDS	75
 VDSt	73
-ve	95
+ve	75
 VEB	114
 VEBA	72
 vecchio	45
@@ -187521,7 +187521,7 @@ VideoWoche	58
 Videoübertragung	43
 Videoüberwachung	66
 Vidor	61
-vie	90
+vie	75
 Viechtach	65
 Vieh	96
 Viehbesatz	41
@@ -188402,7 +188402,7 @@ Vokalwerke	66
 Vokalwerken	48
 Vokalzeichen	64
 Vokativ	61
-vol	83
+vol	75
 volant	34
 volapük	23
 volatil	51
@@ -190606,7 +190606,7 @@ vorübergehender	84
 vorübergehendes	70
 Vorüberlegungen	45
 vorüberziehen	51
-vos	81
+vos	75
 Voss	90
 Vossische	58
 Vostell	59
@@ -190794,7 +190794,7 @@ völliger	94
 völliges	73
 Völz	58
 Vöslau	63
-wa	89
+wa	75
 Waadt	98
 Waadtland	65
 Waadtländer	80
@@ -193047,7 +193047,7 @@ Wau	58
 WAV	74
 wave	66
 Waverley	59
-way	87
+way	75
 Wayne	102
 Waynes	57
 WAZ	78
@@ -196060,7 +196060,7 @@ Whitman	76
 Whitney	92
 Whittier	60
 WHL	91
-who	92
+who	75
 Whoopi	62
 Whyte	58
 WI	70

@@ -753,7 +753,7 @@ class SettingsModel(
             PhoneSetting.entries.filter { found(it.title, it.words, it.group.title) },
             roles.filter { found(it.title, it.app, it.words) },
             switches.filter { found(it.title, it.app, it.detail) },
-            look = found("Shape and colour", "look theme design accent button color corners drop material kpui"),
+            look = found("Shape and colour", "look theme design accent button color corners drop material kpui aussehen farbe farben form ecken"),
         )
     }
 

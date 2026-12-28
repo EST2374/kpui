@@ -173,7 +173,7 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   place from its first frame; on its way out it is a picture that takes no input.
 - What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):
   `animate(target, Spring(), held = dragging, velocity = speed)` for an app's own panels, and
-  kpui's sheets, drawers and pagers by themselves. It never swings past its target, turns
+  kpui's sheets, drawers, pagers and standing sheets by themselves. It never swings past its target, turns
   round without a jerk when the target changes, and is on its way in the first frame after the
   finger lifted. A spring's time runs until it is a thousandth from its target, so one of
   320 ms looks as quick as an ease-out of 240 ms: take about four thirds of the times above.

@@ -29,10 +29,14 @@ class PhoneActivity : Activity() {
         PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this), Kpui.settings("phone"))
     }
 
-    private val screen by lazy { PhoneView(model, account = own.sync.account(onPhone)) }
+    // A call can go on behind this app: after the call screen's "Add call", or when it is opened beside one.
+    private val screen by lazy {
+        PhoneView(model, account = own.sync.account(onPhone), call = PhoneCalls.model, onShowCall = { CallActivity.open(this) })
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PhoneCalls.appContext = applicationContext
         view = setKpuiContent { screen }
         dialFrom(intent)
     }

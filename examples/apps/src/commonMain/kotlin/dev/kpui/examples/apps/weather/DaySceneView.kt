@@ -17,9 +17,11 @@ class DayScene(
     private val model: WeatherModel,
     private val placeId: String,
     private val still: Boolean = false,
-    /** How far up from its bottom the ground lies: room for what the page lays over it. */
-    private val under: Float = 0f,
+    under: Float = 0f,
 ) : View() {
+    /** How far up from its bottom the ground lies: room for what the page lays over it. */
+    var under: Float by state(under)
+
     /** The moment shown; the weather's view moves it on by the minute. */
     var at: Long by state(0L)
 

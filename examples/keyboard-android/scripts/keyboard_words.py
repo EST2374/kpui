@@ -14,6 +14,13 @@ LatinIME has the frequency 0 for two other kinds as well. Slips it knows ("amd",
 no words and left out here, or they would be kept as they were typed. Words it would not offer, being
 short or strange ("co", "admin"), count as rare ones: at most RARE where they are written small.
 
+The German list is an encyclopedia's: among its most usual words are the particles of foreign names
+("di", "de", "la", "van"), the English of titles ("and", "for", "one") and abbreviations ("dt",
+"hl"). No message has them, and each is a usual word with one key missed: "di" is "du", "do" is
+"so", "det" is "der". Those in SELDOM count as hardly usual (HARDLY), so that the keyboard keeps one
+typed with care and puts right one whose letter was hit at its edge. The English list has two such:
+"mr" for "me".
+
 All of them are kept, the rare ones too: a word the keyboard does not know is changed into one
 it knows, and of 50,000 German words "Minute", "Butter" and "wunderschön" are none.
 
@@ -30,6 +37,9 @@ import pathlib
 import sys
 
 RARE = 60
+# Just what the keyboard takes for a usual word (`WordList.USUAL`, 73): it gives way only to one of
+# the commonest, and only where the finger was all but on that one's key.
+HARDLY = 75
 
 HARMLESS = set(
     "kommen gekommen extrem weißer dreier böse eindringen offensive offensiven offensiver offensives "
@@ -40,6 +50,23 @@ HARMLESS = set(
     "morphine supremacy placenta uterus urine urinary stripping nasty naughty harem penthouse config dev asap "
     "ow hmm heh hah hon fella fellas".split()
 )
+
+# Written as the list has them. Not here: what is said, however seldom it is written ("na", "ne",
+# "eh", "och", "net"), nouns the list has small ("ton", "bon"), and what is a usual word but for its dots
+# or a doubled letter, which no finger's place tells apart ("ha" and "hä", "sol" and "soll").
+SELDOM = {
+    "de": set(
+        "de la di do en al is it op ad me be un el ex gr sm jr up il he mi si te ve ma ni fr go lt ed fl "
+        "rd pl wa pm ai lo af ng pa ta ti ul ar su ie co ho nu aa ra ru hg kt ji dt hl ff St Dr Mr Mk "
+        "and for van del San nad ibn com Sir les dos gen rer are cum ben est org reg var non one out can "
+        "sen Sri but pol ref mol con nat par plc duc has quo sic who its vie bey ter ahd pas way lex mhd "
+        "res syn aka day him hoc mrs mya red rex che cis int mod oec vol old spp big dal may mon qua "
+        "sch ses set til vos don exe nos agr run ugs daz div hot car det gay kor moi apl dot far "
+        "mac met nel ars boy kai mar age ain epd key put alb cut dis fin ind map pan sit sun tan "
+        "New geb lat sog ebd gem jun sec ige".split()
+    ),
+    "en": set("Mr St".split()),
+}
 
 
 def words(path):
@@ -68,7 +95,9 @@ def words(path):
 
 def main():
     source, language = sys.argv[1], sys.argv[2]
-    best = sorted(words(source), key=lambda item: (item[0].lower(), -item[1]))
+    seldom = SELDOM.get(language, set())
+    kept = ((word, min(frequency, HARDLY) if word in seldom else frequency) for word, frequency in words(source))
+    best = sorted(kept, key=lambda item: (item[0].lower(), -item[1]))
     out = pathlib.Path(__file__).resolve().parent.parent / "src/main/assets/keyboard" / f"{language}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(f"{word}\t{frequency}\n" for word, frequency in best), encoding="utf-8")

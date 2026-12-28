@@ -282,7 +282,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             } else {
                 val store = dev.kpui.examples.apps.maps.TileStore(File(System.getProperty("user.home"), ".cache/kpui-maps/tiles"))
                 RadarModel(
-                    listOf(DwdRadar(get, System::currentTimeMillis), GeoSphereRadar(get)),
+                    listOf(
+                        DwdRadar(get, System::currentTimeMillis),
+                        GeoSphereRadar({ url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readBytes() } }),
+                    ),
                     tiles = RadarModel.ground(dev.kpui.examples.apps.maps.UrlHttp(), store, ::drawTile),
                 )
             }

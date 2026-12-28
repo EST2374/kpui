@@ -168,6 +168,8 @@ kotlin {
         commonMain.dependencies {
             api(project(":kpui-core"))
             api(project(":kpui-gpu"))
+            // Named although kotlinx.coroutines brings it along, as in kpui-core: the settings' lock.
+            implementation(libs.atomicfu)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

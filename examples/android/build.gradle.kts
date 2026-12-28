@@ -28,6 +28,11 @@ android {
         // The project's feedback service, for the apps' feedback buttons (docs/USER-FEEDBACK.md):
         // -Pkpui.feedbackServer=https://... ; empty while there is none, and reports go by mail.
         manifestPlaceholders["kpuiFeedbackServer"] = providers.gradleProperty("kpui.feedbackServer").orElse("").get()
+        // The Matrix library's native code (SQLCipher, vodozemac) comes for four kinds of
+        // processor, 14 MB that an APK stores as they are. This development build goes onto
+        // phones of today and onto emulators: without the two 32-bit kinds it is 6 MB smaller.
+        // The released apps have no native code.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // The animation viewer's samples, the same files the desktop program brings; the scripts that

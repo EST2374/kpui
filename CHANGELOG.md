@@ -6,6 +6,28 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `standingSheet(stops, stop, onStopChange) { }` is a sheet that stays open at the foot
+  of the box it is in and leaves the rest of it usable, as a map's list of routes or a player's
+  "now playing": no scrim, no focus of its own. It rests at one of its stops (`72.px` of it,
+  `50.percent` of its height), follows a finger from one to the next and reports where it was let
+  go; with `onDismiss` it is thrown down out of the box, and `open = false` lets it leave. A list
+  in it scrolls once the sheet is all the way up.
+- `kpui-native`: native programs keep their settings and secrets. `NativeStorage.install("my-app")`
+  at the start puts `Kpui.settings` into `~/.config/my-app/` (`%APPDATA%` on Windows) and, on
+  Linux, `Kpui.secrets` into the user's keyring through `secret-tool`. Folder, files and keyring
+  entries are those of `DesktopStorage.install` on the JVM, so a program built both ways under one
+  name shares them. Until now a native program forgot its settings when it ended and had no place
+  for secrets. New, experimental: `FileSettingsHost` and `SecretServiceSecrets` in
+  `dev.kpui.native`.
+- `kpui-native`: a window under Wayland or X11 on a machine without Vulkan no longer ends the
+  program. wgpu found an OpenGL adapter there that could not draw into the window, and setting up
+  the surface aborted. The first window now opens the device for its own display and with its
+  surface, so such a machine draws with OpenGL. Where no adapter can show anything in the window,
+  or its driver has no storage buffers for vertex shaders (OpenGL ES before 3.1, Arm's driver for
+  Mali), the window is drawn on the CPU and a line says why. `WgpuContext.open()` returns `null`
+  for an adapter that gives no device instead of throwing.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
+  the window appears; the window is drawn with Skia and a line says why.
 - `kpui-core`: a hidden element no longer keeps the views that were inside it. A view in a `hidden()`
   element that is built again under another `id` left its element state behind, and that state held
   the view's old elements for as long as the hidden element lived. A launcher with a closed drawer
@@ -232,6 +254,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   snows, snow lies on the roofs, the trees and the ground.
 - The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- The weather has room for larger text: with the phone's font size set up, the hours no longer
+  run into each other, a day of the ten stays on one line, and the scene keeps its ground above
+  the hours' card however high that gets.
 - The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
   smooth lines instead of teeth, and nobody sinks into a seat.
 - The weather's people have hands with a thumb and four fingers, and fists where they run,
@@ -247,6 +272,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   says when it rains at the place itself. In Austria the rain is GeoSphere Austria's, three
   hours in quarters of an hour; in Germany the Deutscher Wetterdienst's, two hours in steps of
   five minutes, through Bright Sky.
+- The weather's rain radar for Austria loads in half a second where it took three and a half, and no
+  longer waits out a request that its service leaves hanging: it fetches 80 kilobytes instead
+  of two and a half megabytes, and asks again after two seconds without an answer.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a

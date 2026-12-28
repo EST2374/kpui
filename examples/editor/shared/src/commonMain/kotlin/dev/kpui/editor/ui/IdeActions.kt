@@ -28,6 +28,20 @@ object NewFile : Action {
     override val label: String get() = "New file…"
 }
 
+/**
+ * Asks which files a language is for and opens its description in the project's folder
+ * `.kpui-editor/languages`, made from an example where there is none: the colours, comments,
+ * folding and outline of a language the editor does not know, or of one it knows, to change.
+ */
+object DescribeLanguage : Action {
+    override val label: String get() = "Describe a language…"
+}
+
+/** Opens the file with the languages the user describes for every project. */
+object UserLanguages : Action {
+    override val label: String get() = "Languages for every project…"
+}
+
 /** Asks for a name and makes a folder where [NewFile] would make a file. */
 object NewFolder : Action {
     override val label: String get() = "New folder…"

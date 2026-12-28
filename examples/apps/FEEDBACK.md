@@ -1643,7 +1643,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
     *Since then:* `SheetDrag` is one `onDrag(DragAxis.Vertical)`, and no button asks whether it
-    was a tap. The sheet with a peek height is still open.
+    was a tap. *Done:* `standingSheet(stops, stop, onStopChange)` in kpui-core (roadmap K19), a
+    sheet that is no dialog and rests at more than one height. The routes' sheet, the journey's
+    and the cards of a place and of a stop are built on it, and `SheetDrag` is gone. New with
+    it: the whole sheet is dragged, not only its header, and a list in it scrolls once the
+    sheet is all the way up.
 197. **A canvas cannot turn anything, and cannot keep a picture (W8).** The vector map needs
     street names along their streets, strokes with round ends and dashes, and some thousands
     of outlines a tile that must not be sent to the scene again in every frame of a drag.
@@ -2178,3 +2182,24 @@ to press, and the `VirtualClock` let a test wait out the long press.
     since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
     `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer
     itself, or a style that says it is not used here.
+261. **`opacity` on a small element costs a layer as large as what clips it (calendar).** The days
+    of the months beside the shown one were pale by `opacity(0.55f)`, a dozen cells a month and
+    three months in the pager. Android's renderer opens each with `saveLayerAlpha(null, …)`, so
+    every cell got a layer of the pager's size, and on the phone the pale days flickered while
+    the months were swiped. Workaround: paler colours (`withAlpha`) on the number, the ring and
+    the dots, and no layer. *Would help:* a layer no larger than the element's box, and no layer
+    at all for an element that paints one thing (a text, an icon, a filled box without children).
+262. **A list that is out of the tree for a moment begins at its top again (photos).** The photo
+    editor takes the place of the grids while it is open, and afterwards the grid of two
+    thousand photos stood at today's. Its `ListHandle` was the view's all the time. Workaround:
+    the grids' box stays in the tree, empty and `hidden()`, under the same id, which keeps the
+    element state below it, as `navHost` does for its covered screens. *Would help:* a handle
+    that keeps where its list was while the list is away, or a way to say "keep this subtree's
+    state" without knowing about the hidden box.
+263. **A box with a width in pixels does not follow the phone's text size (weather).** With
+    Android's font size at "large" the day's name in a column 52 wide broke in two, "To" over
+    "day", and at the largest the hours, 60 wide each, ran into each other; nothing in a test or
+    a picture shows it, since both run at the normal size. Workaround: the view reads
+    `SystemAppearance.fontScale` itself and multiplies its column widths.
+    *Would help:* a length that follows the text's scale (`52.sp` beside `52.px`), and one
+    picture of each app with large text among the screenshots, so that somebody looks at it.

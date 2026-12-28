@@ -500,7 +500,7 @@ class DeparturesTest {
         // Found by its name, since a card on its way out takes no input.
         fun card() = window.find { it.text == "Element Avenue 1" }.maxOf { it.bounds.y }
         val rest = card()
-        window.swipe("stop-header", 0f, 120f)
+        window.swipe("place-card", 0f, 120f)
         assertNull(opened.model.place)
         window.renderFrame()
         window.advance(60)
@@ -519,7 +519,7 @@ class DeparturesTest {
         val opened = open(SettingsStore.inMemory(mapOf("camera" to "0.5\t${0.5 - 250.0 / (256 shl 16)}\t16.0")))
         opened.tapAt(300.0, 0.0)
         assertEquals("Element Avenue 1", opened.model.place?.name)
-        val card = opened.window.boundsOf("stop-header")
+        val card = opened.window.boundsOf("place-card")
         val shown = 400f + opened.model.camera.screenY(SampleTown.point(300.0, 0.0))
         assertTrue(shown < card.top - 20f, "the stop shows at $shown, the card begins at ${card.top}")
 
@@ -580,7 +580,7 @@ class DeparturesTest {
             val x = 195f + model.camera.screenX(call.point)
             val y = 400f + model.camera.screenY(call.point)
             assertTrue(x in 0f..(390f - 64f), "${call.name} is at $x")
-            assertTrue(y > MapsModel.SEARCH_BAR && y < window.boundsOf("stop-header").top, "${call.name} is at $y")
+            assertTrue(y > MapsModel.SEARCH_BAR && y < window.boundsOf("place-card").top, "${call.name} is at $y")
         }
 
         // The stops before wait behind one line.

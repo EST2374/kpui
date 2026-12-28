@@ -82,7 +82,8 @@ start from.
 
 **Elements** (`kpui-core`): `div`, `text`, `img`, `icon` (SVG path data), `canvas` (custom
 drawing), `uniformList` and `list` (virtualised, with one row height or rows of any height,
-tested with 100,000 rows), `textInput`, `pager` (pages to swipe through), `zoomPan`, `lottie`
+tested with 100,000 rows), `textInput`, `pager` (pages to swipe through), `standingSheet` (a sheet
+that stays open over a map or a player), `zoomPan`, `lottie`
 (animations from After Effects), `terminalGrid`, and `platformView` for a native Android view
 among kpui's elements. Pictures are PNG, JPEG, WebP and GIF, the moving ones too, and a canvas
 draws 3D scenes, with models from Blender (glTF).
