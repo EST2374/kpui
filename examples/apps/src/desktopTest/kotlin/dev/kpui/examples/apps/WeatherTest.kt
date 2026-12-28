@@ -568,11 +568,11 @@ class WeatherTest {
             }
             // Every card is the same pane of glass, so each has the same fine bright edge, 12 px
             // from the page's: down the page, the stretches where that column is brighter than
-            // the page beside it are the cards' straight left edges, between their round corners.
+            // the pane beside it are the cards' straight left edges, between their round corners.
             val edges = ArrayList<IntRange>()
             var from = -1
             for (y in 0 until picture.height) {
-                val edge = light(12, y) - light(9, y) > 12
+                val edge = light(12, y) - light(15, y) > 12
                 if (edge && from < 0) from = y
                 if (!edge && from >= 0) {
                     if (y - from >= 16) edges.add(from until y)
@@ -582,7 +582,8 @@ class WeatherTest {
             assertEquals(5, edges.size, "the hours, the days and three rows of details: $edges")
             // Corners of the same size and the same space between the cards.
             val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
-            assertTrue(between.all { it == between[0] }, "the same space between all of them: $between of $edges")
+            // To a pixel: where a corner's arc leaves the column is rounded to one.
+            assertTrue(between.all { kotlin.math.abs(it - between[0]) <= 1 }, "the same space between all of them: $between of $edges")
             // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
             assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
             java.io.File("build/weather").mkdirs()
@@ -614,6 +615,55 @@ class WeatherTest {
             } finally {
                 window.dispose()
             }
+        }
+    }
+
+    @Test
+    fun theQuietTypeOverTheSkyAndOnTheGlassCanBeRead() {
+        // Small white type over a sky by day and on a pane over the light meadow: 4.5:1 (WCAG
+        // AA), measured in the picture, under every sky the scene can be given.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        fun channel(value: Double): Double = (value / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+        fun luminance(rgb: DoubleArray) = 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            java.io.File("build/weather").mkdirs()
+            for (effect in listOf(SceneEffect.Auto, SceneEffect.Clear, SceneEffect.Cloudy, SceneEffect.Rain, SceneEffect.Snow)) {
+                model.sceneEffect = effect
+                val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+                window.screenshot(java.io.File("build/weather/type-${effect.name.lowercase()}.png"))
+                // What the type lies on: the picture just beside its box, left and right of it.
+                fun contrast(box: Rect): Double {
+                    val ground = DoubleArray(3)
+                    var count = 0
+                    for (y in box.top.toInt() until box.bottom.toInt()) {
+                        for (x in (box.left.toInt() - 6 until box.left.toInt() - 2) + (box.right.toInt() + 2 until box.right.toInt() + 6)) {
+                            val color = java.awt.Color(picture.getRGB(x, y))
+                            ground[0] += color.red.toDouble(); ground[1] += color.green.toDouble(); ground[2] += color.blue.toDouble()
+                            count++
+                        }
+                    }
+                    for (i in 0 until 3) ground[i] /= count
+                    val alpha = dev.kpui.examples.apps.weather.GLASS_MUTED.toDouble()
+                    val type = DoubleArray(3) { ground[it] + (255.0 - ground[it]) * alpha }
+                    return (luminance(type) + 0.05) / (luminance(ground) + 0.05)
+                }
+                val quiet = mapOf(
+                    "when it was updated" to window.find { it.text?.startsWith("Updated") == true }.single(),
+                    "what the hours bring" to window.find { it.text?.contains(". Low ") == true }.single(),
+                    "an hour" to window.find { it.text?.matches(Regex("\\d\\d:00")) == true }.first(),
+                    "a chance of rain" to window.find { it.text?.endsWith("%") == true }.first(),
+                    "the days' title" to window.find { it.text == "10 days" }.single(),
+                )
+                for ((what, found) in quiet) {
+                    val ratio = contrast(found.bounds)
+                    assertTrue(ratio >= 4.5, "$what (${found.text}) under ${effect.label}: ${"%.2f".format(ratio)}:1")
+                }
+            }
+        } finally {
+            window.dispose()
         }
     }
 

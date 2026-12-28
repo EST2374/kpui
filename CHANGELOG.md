@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the
+  grey of `border` (1.1:1 between them), so a switch that is off, the rest of a slider and an empty
+  progress bar looked like outlines. It now stands out from a surface at 1.8:1, a hairline at 1.4:1.
+  The light theme is unchanged.
 - `kpui-core`: `standingSheet(stops, stop, onStopChange) { }` is a sheet that stays open at the foot
   of the box it is in and leaves the rest of it usable, as a map's list of routes or a player's
   "now playing": no scrim, no focus of its own. It rests at one of its stops (`72.px` of it,

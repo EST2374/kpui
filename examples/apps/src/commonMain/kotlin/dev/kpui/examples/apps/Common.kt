@@ -129,6 +129,20 @@ fun Div.drop(fill: Color, radius: Float = 14f) {
 }
 
 /**
+ * The search of a list at the top of its page: a [searchField], so with a magnifying glass before
+ * the words and a button that clears them, 44 px high in the [drop] shape and without a frame.
+ * It takes the word a keyboard is still composing; [key] is the id of the field in it.
+ */
+fun ParentElement.searchPill(value: String, placeholder: String, key: String, onChange: (String) -> Unit): Div =
+    // The glass and the button stand by the theme's height of a control.
+    themed(theme.copy(metrics = theme.metrics.copy(controlHeight = 44.px))) {
+        searchField(value, placeholder, field = {
+            includeComposition(); id(key); drop(20f)
+            border(0.px, Color.Transparent)
+        }, onChange = onChange)
+    }
+
+/**
  * [value], a timer, a stopwatch or a call's length, in digits that do not shift as they count.
  * [key] is its id.
  */
