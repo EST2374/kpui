@@ -737,6 +737,9 @@ class VectorMapTest {
         window.until("a route") { model.directions.options.isNotEmpty() }
         model.directions.choose(0)
         window.loaded()
+        // The sheet with its details has come up from the foot.
+        window.advance(600)
+        window.renderFrame()
     }
 
     @Test

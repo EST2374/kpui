@@ -2052,6 +2052,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
 - [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+- [x] K19 A sheet that stays open over what it lies on
 
 **K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
 27 and 56 to 58).
@@ -2080,6 +2081,35 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
   editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
   of a field, which a view's `onMouseDown` still replaces.
+
+**K19 · A sheet that stays open over what it lies on** (for the maps; `examples/apps/FEEDBACK.md` 196).
+- A popover's `sheet` is a dialog: a scrim, the focus inside, closed by a tap beside it. The
+  maps' sheets are not. The list of routes and the card of a place lie over the map and leave
+  it usable, rest at more than one height, and are thrown down or kept. The maps followed the
+  finger by hand for each of them (`SheetDrag`), four times.
+- **Done** (2026-12-27). `standingSheet(stops, stop, onStopChange) { … }` in `kpui-core`, beside
+  the pager, whose way of painting its content elsewhere it shares (`pushChildTransform`): a
+  drag costs no layout. It lies along the foot of the `relative()` box it is in, as tall as
+  what it holds unless it is given a height.
+- A stop is how much of the sheet shows where it rests: pixels (a header's height) or a part
+  of its own height. The stop is controlled state, as a pager's page is: a release reports the
+  one it decided on, the nearest, or after a flick the next one that way, and a caller that
+  refuses sees the sheet go back. A stop set from outside takes it there on a `Spring`.
+- Past its last stop it gives 20 px at the most. With `onDismiss` it goes on down instead and
+  asks to be closed; `open = false` lets it leave below the edge, where nothing of it is
+  painted and what it holds keeps its state, and `true` brings it up. It comes up that way
+  when it first shows, unless the system asks for less motion.
+- A list in it scrolls, but a finger moving up raises the sheet first while it can rise, and
+  one moving down lowers it once the list is at its top, as the sheets of map apps do. This
+  is the one place where an element around a list comes before it; without it a list in a
+  sheet at half its height took every finger (`Window.canScroll`).
+- The maps' four sheets are built on it and `SheetDrag` is gone. `StandingSheetTest` has 22
+  cases: the stops, coming up, the drag without a jump, the nearest stop and the flick, a
+  refused report, the ends that give, the throw and its refusal, closing from outside, a
+  button that is not pressed, the list and the sheet taking turns, and the mouse.
+- Not done: the keyboard (its caller gives the header an `onClick`), a wheel over the header,
+  and a stop named after the header's own height, which the maps do not need since they
+  know theirs.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from

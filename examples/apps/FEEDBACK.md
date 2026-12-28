@@ -1643,7 +1643,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
     *Since then:* `SheetDrag` is one `onDrag(DragAxis.Vertical)`, and no button asks whether it
-    was a tap. The sheet with a peek height is still open.
+    was a tap. *Done:* `standingSheet(stops, stop, onStopChange)` in kpui-core (roadmap K19), a
+    sheet that is no dialog and rests at more than one height. The routes' sheet, the journey's
+    and the cards of a place and of a stop are built on it, and `SheetDrag` is gone. New with
+    it: the whole sheet is dragged, not only its header, and a list in it scrolls once the
+    sheet is all the way up.
 197. **A canvas cannot turn anything, and cannot keep a picture (W8).** The vector map needs
     street names along their streets, strokes with round ends and dashes, and some thousands
     of outlines a tile that must not be sent to the scene again in every frame of a drag.

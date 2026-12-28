@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `standingSheet(stops, stop, onStopChange) { }` is a sheet that stays open at the foot
+  of the box it is in and leaves the rest of it usable, as a map's list of routes or a player's
+  "now playing": no scrim, no focus of its own. It rests at one of its stops (`72.px` of it,
+  `50.percent` of its height), follows a finger from one to the next and reports where it was let
+  go; with `onDismiss` it is thrown down out of the box, and `open = false` lets it leave. A list
+  in it scrolls once the sheet is all the way up.
 - `kpui-native`: native programs keep their settings and secrets. `NativeStorage.install("my-app")`
   at the start puts `Kpui.settings` into `~/.config/my-app/` (`%APPDATA%` on Windows) and, on
   Linux, `Kpui.secrets` into the user's keyring through `secret-tool`. Folder, files and keyring

@@ -2731,6 +2731,17 @@ public final class dev/kpui/StaleRead {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/StandingSheet : dev/kpui/Div {
+	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
+}
+
+public final class dev/kpui/StandingSheetKt {
+	public static final fun standingSheet (Ldev/kpui/ParentElement;Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/StandingSheet;
+	public static final fun standingSheet (Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/StandingSheet;
+	public static synthetic fun standingSheet$default (Ldev/kpui/ParentElement;Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/StandingSheet;
+	public static synthetic fun standingSheet$default (Ljava/util/List;ILkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/StandingSheet;
+}
+
 public final class dev/kpui/StateProperty : kotlin/properties/ReadWriteProperty {
 	public fun getValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;)Ljava/lang/Object;
 	public fun setValue (Ljava/lang/Object;Lkotlin/reflect/KProperty;Ljava/lang/Object;)V
