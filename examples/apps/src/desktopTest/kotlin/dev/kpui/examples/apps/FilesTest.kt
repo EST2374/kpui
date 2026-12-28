@@ -77,6 +77,23 @@ class FilesTest {
     }
 
     @Test
+    fun aCategoryAloneInItsRowTakesTheRow() = kpuiTest {
+        SampleFiles.create(root, now)
+        val model = FilesModel(DiskFiles(root, madeUp = true), SettingsStore.inMemory(), SampleDates(), object : FilesPlatform {})
+        val window = HeadlessWindow(390, 1400) { FilesView(model, filesThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.settle()
+        val apps = window.boundsOf("category-Apk")
+        val archives = window.boundsOf("category-Archive")
+        val shown = listOf("category-Image", "category-Video", "category-Audio", "category-Document", "downloads", "category-Apk", "category-Archive")
+            .count { id -> window.find { it.key == id }.isNotEmpty() }
+        // Seven tiles in two columns leave the last one alone: it is as wide as two, not half a row beside nothing.
+        if (shown % 2 == 1) assertTrue(archives.width > apps.width * 1.9f, "${archives.width} beside ${apps.width}")
+        else assertEquals(apps.width, archives.width)
+    }
+
+    @Test
     fun whatADesktopWouldStartIsNotHandedToIt() {
         root.mkdirs()
         fun file(name: String, program: Boolean = false) = File(root, name).also {

@@ -16,6 +16,9 @@ private val White = Color.White
 private val Dim = rgba(255, 255, 255, 0.7f)
 private val Chip = rgba(255, 255, 255, 0.14f)
 private val Shade = rgba(0, 0, 0, 0.45f)
+
+// Under the zoom steps, darker than [Shade]: their small numbers are read outdoors, over a bright picture.
+private val StepsShade = rgba(0, 0, 0, 0.6f)
 private val Accent get() = AppLook.color?.dark ?: KpuiGreen.Dark
 
 /** Text on [Accent], which is light enough to need dark type (6.9:1). */
@@ -358,7 +361,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         div {
             absolute(); left(0.px); right(0.px); bottom(16.px); row(); justifyCenter()
             div {
-                row(); gap(6.px); p(4.px); roundedFull(); bg(Shade)
+                row(); gap(6.px); p(4.px); roundedFull(); bg(StepsShade)
                 for (step in steps) {
                     val on = step == current
                     div {
@@ -367,7 +370,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                         if (on) bg(Chip)
                         onClick { model.zoomTo(step) }
                         text(if (on) "${label(model.zoom)}×" else label(step)) {
-                            size(if (on) 13.px else 12.px); weight(if (on) FontWeight.SemiBold else FontWeight.Normal)
+                            size(13.px); weight(if (on) FontWeight.SemiBold else FontWeight.Medium)
                             color(if (on) Sun else White)
                         }
                     }

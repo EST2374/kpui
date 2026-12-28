@@ -203,7 +203,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             .filter { it != null || model.downloads != null }
         div {
             row(); wrap(); px(12.px); gap(0.px)
-            for (kind in tiles) categoryTile(kind)
+            for ((i, kind) in tiles.withIndex()) categoryTile(kind, alone = i == tiles.lastIndex && tiles.size % 2 == 1)
         }
         sectionTitle("Storage", null) {}
         storageRow()
@@ -300,9 +300,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     }
 
     // A category, or the downloads (null), which is a folder rather than a kind.
-    private fun ParentElement.categoryTile(kind: FileKind?) = div {
+    // [alone]: the last one of an odd number, which takes its row instead of leaving half of it empty.
+    private fun ParentElement.categoryTile(kind: FileKind?, alone: Boolean = false) = div {
         val palette = theme.palette
-        w(50.percent); p(4.px)
+        w((if (alone) 100 else 50).percent); p(4.px)
         val open = placeOpen() == if (kind == null) FilesScreen.Folder(model.downloads.orEmpty()) else FilesScreen.Category(kind)
         div {
             id(if (kind == null) "downloads" else "category-${kind.name}")
