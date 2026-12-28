@@ -16,14 +16,13 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
  * The rain radar of the weather app: the [rain] around a place, the moment of it that is shown
  * ([step]), and where on the map one looks ([camera]).
  *
- * An answer of a service is a megabyte or more, so the radar is fetched when its page opens
+ * An answer of a service can be a megabyte, so the radar is fetched when its page opens
  * ([open]) and not with the forecasts, and again only when it is older than [STALE_MILLIS].
  */
 class RadarModel(
@@ -125,8 +124,7 @@ class RadarModel(
         failed = false
         fetching = launch {
             try {
-                val text = service.fetch(place)
-                val read = withContext(worker) { service.read(text) }
+                val read = service.rain(place, worker)
                 fetched = clock()
                 rain = read
                 step = 0

@@ -15,7 +15,11 @@ import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherScreen
 import dev.kpui.examples.apps.weather.WeatherView
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -24,7 +28,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The weather app's rain radar (APPS-ROADMAP.md, W5): GeoSphere's answers, the rain's outlines, and the page. */
+/** The weather app's rain radar (APPS-ROADMAP.md, W5): the services' answers, the rain's outlines, and the page. */
 class RadarTest {
     private val staleReads = ArrayList<StaleRead>()
     private var host: HeadlessWindow? = null
@@ -128,6 +132,113 @@ class RadarTest {
         }
     }
 
+    private fun answer(name: String): ByteArray = checkNotNull(javaClass.getResource("/radar/$name")) { "no fixture $name" }.readBytes()
+
+    @Test
+    fun readsGeoSpheresSmallAnswer() {
+        // The same rain as the service sent it on 2026-12-27 for a few kilometres south of Vienna, once as a
+        // NetCDF file and once as GeoJSON: 165 cells, twelve times, rain at first and none in the last hour.
+        val packed = answer("geosphere-2026-12-27.nc")
+        val map = GeoSphereRadar.parsePacked(packed)
+        val plain = GeoSphereRadar.parse(answer("geosphere-2026-12-27.json").decodeToString())
+        assertEquals(1_798_385_400_000L, map.times[0], "15:30 UTC")
+        assertEquals(plain.times.toList(), map.times.toList())
+        assertEquals(listOf(plain.left, plain.top, plain.cell), listOf(map.left, map.top, map.cell))
+        assertEquals(plain.columns to plain.rows, map.columns to map.rows)
+        var wettest = 0f
+        for (step in map.times.indices) {
+            for (north in 0..12) {
+                for (east in 0..13) {
+                    val point = GeoPoint(47.975 + north * 0.01, 16.2 + east * 0.01)
+                    assertEquals(plain.at(point, step), map.at(point, step), 1e-4f, "step $step at $point")
+                    wettest = maxOf(wettest, map.at(point, step))
+                }
+            }
+        }
+        assertTrue(wettest > 1.5f, "$wettest mm an hour at most")
+        assertTrue(map.steps[0].wet)
+        assertFalse(map.steps[11].wet)
+
+        // What is no such file, or one cut short or damaged on its way, is no answer; it never reads on without end.
+        assertTrue(runCatching { GeoSphereRadar.parsePacked(ByteArray(0)) }.isFailure)
+        assertTrue(runCatching { GeoSphereRadar.parsePacked(answer("geosphere-2026-12-27.json")) }.isFailure)
+        for (length in listOf(8, 47, 48, 500, 2_000, 6_200, 10_000, 20_000, 30_000)) {
+            val failure = runCatching { GeoSphereRadar.parsePacked(packed.copyOf(length)) }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException || failure is IllegalStateException, "cut to $length: $failure")
+        }
+        val random = java.util.Random(27)
+        repeat(300) {
+            val damaged = packed.copyOf()
+            repeat(1 + it % 4) { damaged[random.nextInt(damaged.size)] = random.nextInt(256).toByte() }
+            val failure = runCatching { GeoSphereRadar.parsePacked(damaged) }.exceptionOrNull()
+            assertTrue(failure == null || failure is IllegalArgumentException || failure is IllegalStateException, "damaged: $failure")
+        }
+    }
+
+    @Test
+    fun geoSphereIsAskedForTheSmallAnswerAndForTheLongOneWhenThatCannotBeRead() = runBlocking {
+        val asked = ArrayList<String>()
+        var packed = answer("geosphere-2026-12-27.nc")
+        val service = GeoSphereRadar({ url ->
+            asked.add(url)
+            if (url.endsWith("netcdf")) packed else answer("geosphere-2026-12-27.json")
+        })
+        val vienna = Place("Vienna", "Austria", 48.04, 16.27)
+        assertTrue(service.rain(vienna, Dispatchers.Unconfined).steps[0].wet)
+        assertEquals(listOf(GeoSphereRadar.url(vienna)), asked)
+
+        // A file of a kind the app does not read, as a later version of the service's software may write it.
+        asked.clear()
+        packed = packed.copyOf().also { it[8] = 9 }
+        assertTrue(service.rain(vienna, Dispatchers.Unconfined).steps[0].wet)
+        assertEquals(listOf(GeoSphereRadar.url(vienna), GeoSphereRadar.url(vienna, packed = false)), asked)
+    }
+
+    @Test
+    fun aRequestWithoutAnAnswerGetsCompany() = runBlocking {
+        // The first request hangs, as every second or third did on 2026-12-27: the second one's answer counts,
+        // and nobody waits for the first.
+        var asked = 0
+        val hanging = CompletableDeferred<String>()
+        val began = System.nanoTime()
+        assertEquals("rain", RadarService.firstAnswer(4, 30) { if (++asked == 1) hanging.await() else "rain" })
+        assertEquals(2, asked)
+        assertTrue(System.nanoTime() - began < 5_000_000_000L)
+
+        // A request that fails is asked again at once; an answer in time is asked for once.
+        asked = 0
+        assertEquals("rain", RadarService.firstAnswer(4, 60_000) { if (++asked < 3) throw java.io.IOException("reset") else "rain" })
+        assertEquals(3, asked)
+        asked = 0
+        assertEquals("rain", RadarService.firstAnswer(4, 60_000) { asked++; "rain" })
+        assertEquals(1, asked)
+
+        // A slow answer still counts when the requests sent after it fail or hang.
+        asked = 0
+        val slow = CompletableDeferred<String>()
+        val late = launch {
+            delay(150)
+            slow.complete("late rain")
+        }
+        assertEquals("late rain", RadarService.firstAnswer(3, 20) { if (++asked == 1) slow.await() else throw java.io.IOException("reset") })
+        late.join()
+
+        // When none answers, it fails with what the last one said, after as many tries as allowed.
+        asked = 0
+        val failure = runCatching { RadarService.firstAnswer(4, 60_000) { throw java.io.IOException("try ${++asked}") } }.exceptionOrNull()
+        assertEquals("try 4", failure?.message)
+
+        // Through the service: the hanging request does not keep the radar from loading.
+        val urls = ArrayList<String>()
+        val service = GeoSphereRadar({ url ->
+            urls.add(url)
+            if (urls.size == 1) hanging.await().encodeToByteArray() else answer("geosphere-2026-12-27.nc")
+        }, patience = 30)
+        assertEquals(12, service.rain(Place("Vienna", "Austria", 48.04, 16.27), Dispatchers.Unconfined).times.size)
+        assertEquals(2, urls.size)
+        assertEquals(urls[0], urls[1])
+    }
+
     @Test
     fun readsTheDwdsRadar() {
         // An answer as Bright Sky sent it on 2026-12-26 for 48.14° N, 11.58° E and 2 km around, shortened to three
@@ -165,7 +276,7 @@ class RadarTest {
             DwdRadar.url(munich, SampleDates.DEC_6_2026_NOON + 4 * 60_000L),
         )
         val dwd = DwdRadar({ "" }, { now })
-        val geoSphere = GeoSphereRadar { "" }
+        val geoSphere = GeoSphereRadar({ ByteArray(0) })
         val both = listOf(dwd, geoSphere)
         fun at(latitude: Double, longitude: Double) = RadarService.of(both, Place("", "", latitude, longitude))
         // Both reach Munich and Salzburg; each has the towns of its own country.
@@ -189,12 +300,13 @@ class RadarTest {
     @Test
     fun asksForTheRegionAndNotForThePlace() {
         assertEquals(
-            "https://dataset.api.hub.geosphere.at/v1/grid/forecast/nowcast-v1-15min-1km?parameters=rr&bbox=46.5,14.9,47.6,16.0&output_format=geojson",
+            "https://dataset.api.hub.geosphere.at/v1/grid/forecast/nowcast-v1-15min-1km?parameters=rr&bbox=46.5,14.9,47.6,16.0&output_format=netcdf",
             GeoSphereRadar.url(graz),
         )
+        assertEquals(GeoSphereRadar.url(graz).replace("netcdf", "geojson"), GeoSphereRadar.url(graz, packed = false))
         // Two places of one town ask for the same map.
         assertEquals(GeoSphereRadar.url(graz), GeoSphereRadar.url(graz.copy(latitude = 47.061, longitude = 15.431)))
-        val service = GeoSphereRadar { "" }
+        val service = GeoSphereRadar({ ByteArray(0) })
         assertTrue(service.covers(graz) && service.covers(Place("Munich", "", 48.14, 11.58)))
         assertFalse(service.covers(lisbon) || service.covers(SampleWeather.PLACES[3]))
         // Near the edge the box ends where the service does.
