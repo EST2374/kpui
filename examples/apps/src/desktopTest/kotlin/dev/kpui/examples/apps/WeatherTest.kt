@@ -532,16 +532,29 @@ class WeatherTest {
             model.add(vienna)
             window.advance(Nav.SLIDE_MILLIS.toLong())
             val designed = check("as designed")
-            for (larger in listOf(1.15f, 1.3f, 1.5f, 2f)) {
-                SystemAppearance.fontScale = FontScale { it * larger }
+            // As linear as Android was, and as Android 14 and later scale `sp`: small text by the
+            // whole factor, large text less, a 100 px word not at all.
+            val curves = listOf(1.15f, 1.3f, 1.5f, 2f).flatMap { larger ->
+                listOf(
+                    "text $larger times as large" to FontScale { it * larger },
+                    "text $larger times as large below 20 px only" to FontScale { size ->
+                        if (size <= 20f) size * larger else size + (100f - size) / 80f * 20f * (larger - 1f)
+                    },
+                )
+            }
+            for ((what, curve) in curves) {
+                SystemAppearance.fontScale = curve
                 window.window.refresh()
-                assertTrue(check("text $larger times as large") > designed, "the page makes room")
+                assertTrue(check(what) > designed, "the page makes room")
                 // The hours stay apart, and "Today" on one line as the days after it.
                 val now = window.find { it.text == "Now" }.single().bounds
                 val next = window.find { it.text == "14:00" }.first().bounds
-                assertTrue(now.right < next.left, "text $larger times as large: Now ends at ${now.right}, 14:00 begins at ${next.left}")
-                assertEquals(window.find { it.text == "Mon" }.first().bounds.height, window.find { it.text == "Today" }.single().bounds.height)
-                assertTrue(window.shows("72%"), "a day's chance of rain on one line")
+                assertTrue(now.right < next.left, "$what: Now ends at ${now.right}, 14:00 begins at ${next.left}")
+                val day = window.find { it.text == "Mon" }.first().bounds.height
+                assertEquals(day, window.find { it.text == "Today" }.single().bounds.height, what)
+                // A chance of rain is smaller text than the day's name: on one line it is lower.
+                val chance = window.find { it.text == "72%" }.first().bounds.height
+                assertTrue(chance < day, "$what: a day's chance of rain on one line, $chance high beside $day")
             }
             SystemAppearance.fontScale = FontScale.Unscaled
             window.window.refresh()
