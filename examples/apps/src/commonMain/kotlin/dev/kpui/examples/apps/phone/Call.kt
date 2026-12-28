@@ -214,7 +214,9 @@ class CallModel(private val dates: Dates) : Entity() {
     var seconds: Int by state(0)
         private set
 
-    private var connectedAt = 0L
+    /** When the other side answered, in [Dates.now]'s milliseconds, or 0 before. */
+    var connectedAt: Long = 0L
+        private set
     private var ticking: Job? = null
 
     /**
@@ -303,6 +305,18 @@ class CallModel(private val dates: Dates) : Entity() {
             CallPhase.Active -> callTimer(seconds)
             CallPhase.Holding -> "On hold · " + callTimer(seconds)
             CallPhase.Ended -> "Call ended"
+        }
+
+    /**
+     * What the call's notification says under the name: [status] without the call's length,
+     * which a notification posted once would show frozen at its first second. The notification
+     * counts it itself, from [connectedAt].
+     */
+    val notice: String
+        get() = when (phase) {
+            CallPhase.Active -> "Ongoing call"
+            CallPhase.Holding -> "On hold"
+            else -> status
         }
 
     fun answer() { control?.answer() }

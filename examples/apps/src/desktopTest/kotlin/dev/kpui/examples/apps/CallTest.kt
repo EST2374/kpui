@@ -80,6 +80,10 @@ class CallTest {
         now += 65_000
         window.advance(65_000)
         assertTrue(window.shows("1:05"), "the timer follows the clock")
+        // The notification is posted once: it says what goes on and leaves the counting to
+        // Android, from when the call was answered, or it would stand at 0:00 throughout.
+        assertEquals("Ongoing call", model.notice)
+        assertEquals(now - 65_000, model.connectedAt)
         window.click("call-mute")
         assertTrue(model.muted, "mute shows at once")
         window.click("call-speaker")
@@ -89,6 +93,7 @@ class CallTest {
         model.show(control, "+43 650 1234567", null, CallPhase.Holding, connectedAt = now - 65_000)
         window.advance(0)
         assertTrue(window.shows("On hold · 1:05"))
+        assertEquals("On hold", model.notice)
         window.click("call-hold")
         assertEquals("hold off", control.asked.last())
     }

@@ -412,7 +412,7 @@ object CallNotifier {
 
     /** What the notification depends on; it is posted again only when this changes. */
     private fun shows(model: CallModel): String =
-        "${model.phase}|${model.who}|${model.phase == CallPhase.Active}|$screenInFront"
+        "${model.phase}|${model.who}|${model.connectedAt}|$screenInFront"
 
     fun stop(context: Context) {
         if (!keeping) return
@@ -438,12 +438,14 @@ object CallNotifier {
         // The quiet channel while the call screen shows the ringing call itself.
         val banner = isRinging && !screenInFront
         val who = model.who
-        val connected = if (model.phase == CallPhase.Active && model.seconds >= 0) System.currentTimeMillis() - model.seconds * 1000L else null
+        // Android counts the call's length from here, in its panel, its chip and kpui's bar.
+        val goesOn = model.phase == CallPhase.Active || model.phase == CallPhase.Holding
+        val connected = model.connectedAt.takeIf { goesOn && it > 0L }
         return KpuiNotification(
             id = KEY,
             channel = if (banner) ringing else ongoing,
             title = who,
-            text = model.status,
+            text = model.notice,
             actions = if (isRinging) {
                 listOf(NotificationAction(DECLINE, "Decline"), NotificationAction(ANSWER, "Answer"))
             } else {
