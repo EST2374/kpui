@@ -13,10 +13,14 @@ import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.messages.messagesThemes
+import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
+import dev.kpui.examples.apps.chat.ChatPicture
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.chat.FacePicture
+import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.ClockAlign
@@ -711,35 +715,289 @@ private fun appShots(shot: Shot) {
         window.renderPng()
     }
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
-    val phone = ChatModel().apply { select(1) }
+    val phone = ChatModel().apply { select("1") }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
     // A search in the list: the pill with its cross, and the chats that match.
     val searching = ChatModel().apply { search = "ta" }
     shot("chat-search", 1200, 780, ThemeMode.Dark, { ChatView(searching, chatThemes(it)) }) {}
     // The rest of the messenger, on a phone: each page as the user first sees it.
-    fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, act: (HeadlessWindow, ChatModel) -> Unit) {
-        val model = ChatModel(signedIn = signedIn)
+    fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, locked: Boolean = false, act: (HeadlessWindow, ChatModel) -> Unit) {
+        val model = ChatModel(FakeChatBackend(signedIn, locked))
         shot(name, 390, 844, mode, { ChatView(model, chatThemes(it)) }) { window ->
             act(window, model)
             window.renderPng()
         }
     }
-    phone("chat-phone-group") { _, model -> model.select(2) }
+    phone("chat-phone-group") { _, model -> model.select("2") }
     phone("chat-phone-menu", ThemeMode.Dark) { window, model ->
-        model.select(1)
+        model.select("1")
         window.renderPng()
-        val bubble = window.boundsOf(6).center
+        val bubble = window.boundsOf("6").center
         window.window.mouseDown(bubble.x, bubble.y, MouseButton.Right)
         window.window.mouseUp(bubble.x, bubble.y, MouseButton.Right)
+    }
+    // Without a connection: one message on its way, one that did not get through.
+    val offline = ChatModel(FakeChatBackend().apply { offline = true })
+    shot("chat-phone-unsent", 390, 844, ThemeMode.Light, { ChatView(offline, chatThemes(it)) }) { window ->
+        offline.select("1")
+        for (words in listOf("I'm at the parking lot", "Where are you?")) {
+            window.advance(1_000)
+            offline.setDraft("1", words)
+            offline.send("1")
+        }
+        window.renderPng()
+    }
+    // Pictures and files: sent, waiting beside the draft, and a picture large.
+    fun files(name: String, mode: ThemeMode, wait: Long = 1_000, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
+        fun attach(vararg files: Pair<String, ByteArray>, originals: Boolean = false) {
+            model.attach("2", files.map { (file, bytes) -> PickedFile(file, bytes.size.toLong()) { bytes } }, originals)
+            // They are read on another thread, which the shot's clock doesn't move.
+            while (model.attaching("2")) {
+                Thread.sleep(5)
+                window.renderPng()
+            }
+        }
+        model.select("2")
+        attach("program.pdf" to ByteArray(482_000), originals = true)
+        model.send("2")
+        attach("lake.png" to lake())
+        model.setDraft("2", "This is where we'll swim")
+        model.send("2")
+        attach("lake-2.png" to lake(), "list.txt" to ByteArray(2_100))
+        window.advance(3_000)
+        window.renderPng()
+        act(window, model)
+        val id = model.chats.first { it.id == "2" }.messages.last { it.file?.kind == ChatFile.Kind.Picture }.id
+        while (Kpui.images.cached(ChatPicture.Key(id, whole = false)) == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        window.advance(wait)
+    }
+    files("chat-phone-files", ThemeMode.Light) { _, _ -> }
+    files("chat-phone-files-dark", ThemeMode.Dark) { _, _ -> }
+    files("chat-phone-picture", ThemeMode.Light) { window, _ -> window.click("picture") }
+    // Two on their way, each with how much of it is there, and files held over the chat.
+    files("chat-phone-sending", ThemeMode.Dark, wait = 0) { window, model ->
+        model.send("2")
+        window.advance(130)
+    }
+    // A video with its picture and how long it plays, beside one that nobody here could look into.
+    val shown = decodeImage(lake())
+    val films = ChatModel(FakeChatBackend(still = { file -> shown.takeIf { file.name == "lake.mp4" } }))
+    shot("chat-phone-video", 390, 844, ThemeMode.Light, { ChatView(films, chatThemes(it)) }) { window ->
+        films.select("2")
+        for (name in listOf("lake.mp4", "evening.webm")) {
+            films.attach("2", listOf(PickedFile(name, 12_400_000) { ByteArray(12_400_000) }), originals = false)
+            while (films.attaching("2")) {
+                Thread.sleep(5)
+                window.renderPng()
+            }
+            films.send("2")
+            window.advance(1_000)
+        }
+        val id = films.chats.first { it.id == "2" }.messages.last { it.file?.still == true }.id
+        while (Kpui.images.cached(ChatPicture.Key(id, whole = false)) == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+    }
+    shot("chat-drop", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(), chatThemes(it)) }) { window ->
+        window.window.dragFiles(800f, 400f)
+        window.advance(300)
+        window.renderPng()
     }
     phone("chat-phone-people") { _, model -> model.show(ChatTab.People) }
     phone("chat-phone-you", ThemeMode.Dark) { _, model -> model.show(ChatTab.You) }
     phone("chat-phone-info") { _, model ->
-        model.select(2)
+        model.select("2")
         model.open(ChatPage.Info)
     }
+    // A group that changes: another picture and name, somebody new, and the lines in the chat that say so.
+    fun changed(name: String, mode: ThemeMode, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
+        window.answerRequests = { request -> if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("lake.png", null) { lake() })) else request.fallback }
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("change-group")
+        window.renderPng()
+        window.click("pick-picture")
+        fun picture() = model.chats.first { it.id == "2" }.picture?.let { Kpui.images.cached(FacePicture.Key(it)) }
+        while (picture() == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        act(window, model)
+        window.advance(1_000)
+    }
+    changed("chat-phone-group-edit-dark", ThemeMode.Dark) { _, _ -> }
+    changed("chat-phone-group-changed", ThemeMode.Light) { window, model ->
+        window.click("profile-cancel")
+        model.closePage()
+        model.renameGroup("2", "Lake Crew")
+        model.addPeople("2", listOf(model.chats.first { it.id == "6" }.people.first { it.firstName == "Jonas" }))
+        model.setDraft("2", "Welcome! We meet at nine.")
+        model.send("2")
+    }
+    phone("chat-phone-group-new") { window, model ->
+        window.answerRequests = { request -> if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("lake.png", null) { lake() })) else request.fallback }
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.click("new-group")
+        window.renderPng()
+        window.click("group-picture")
+        while (model.groupPicture == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        window.renderPng()
+        window.clickText("Name of the group")
+        window.window.textInput("Lake Crew")
+        window.click("pick-@maya")
+        window.advance(1_000)
+    }
+    phone("chat-phone-group-add") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("add-people")
+        window.renderPng()
+        window.click("pick-@jonas")
+    }
+    // Who keeps order in a group, and who is out of it for good.
+    phone("chat-phone-group-kept-out") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        val people = model.chats.first { it.id == "2" }.people
+        model.setModerator("2", people.first { it.firstName == "Priya" }, true)
+        model.keepOut("2", people.first { it.firstName == "Tom" })
+        window.advance(1_000)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 2000f)
+        window.advance(100)
+    }
+    phone("chat-phone-group-manage", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("manage-@priya")
+        window.advance(1_000)
+    }
+    // A group that anybody comes into who has its link, and such a link pasted where people are looked for.
+    phone("chat-phone-group-link") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        model.setOpen("2", true)
+        window.advance(1_000)
+    }
+    phone("chat-phone-join-link", ThemeMode.Dark) { window, model ->
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.clickText("Name, @address or a group's link")
+        window.window.textInput("https://chat.example/g/readers")
+        window.advance(1_000)
+    }
+    // Somebody asks to be let into a group, over its messages and on its page; and the user waits to be let into one.
+    phone("chat-phone-knocking") { window, model ->
+        model.select("2")
+        model.setOpen("2", open = true, asksFirst = true)
+        window.advance(3_000)
+    }
+    phone("chat-phone-let-in", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        model.setOpen("2", open = true, asksFirst = true)
+        window.advance(3_000)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 260f)
+        window.advance(1_000)
+    }
+    phone("chat-phone-asked-to-join") { window, model ->
+        model.joinGroup("https://chat.example/g/ask-choir")
+        window.advance(1_000)
+    }
+    // A poll of which this device can't open two of the votes.
+    val asked = FakeChatBackend()
+    val partly = kotlinx.coroutines.flow.MutableStateFlow(
+        asked.state.value.let { all -> all.copy(chats = all.chats.map { chat -> chat.copy(messages = chat.messages.map { one -> one.poll?.let { one.copy(poll = it.copy(unread = 2)) } ?: one }) }) },
+    )
+    val counting = ChatModel(object : dev.kpui.examples.apps.chat.ChatBackend by asked { override val state = partly })
+    shot("chat-phone-poll-unread", 390, 844, ThemeMode.Light, { ChatView(counting, chatThemes(it)) }) { window ->
+        counting.select("2")
+        window.renderPng()
+    }
+    phone("chat-phone-poll-ended") { window, model ->
+        model.select("2")
+        model.sendPoll("2", "Who drives?", listOf("Priya", "Tom", "Me, if nobody else can"))
+        // Nobody can vote before the server has it.
+        window.advance(3_000)
+        window.renderPng()
+        val id = model.chats.first { it.id == "2" }.messages.last { it.poll != null }.id
+        model.vote("2", id, 1)
+        model.endPoll("2", id)
+    }
+    phone("chat-phone-voice") { window, model ->
+        model.select("1")
+        window.renderPng()
+        model.play(model.chats.first { it.id == "1" }.messages.last { it.voice != null })
+        window.advance(8_000)
+    }
+    // A voice that gets louder and quieter, in place of a microphone.
+    val microphone = object : dev.kpui.examples.apps.chat.ChatSound {
+        override suspend fun record() = object : dev.kpui.examples.apps.chat.ChatSound.Recording {
+            private var parts = 1
+            override val millis get() = parts * 100L
+            override val loudness get() = (0.45f + 0.4f * kotlin.math.sin(++parts * 0.9f)) * if (parts / 9 % 3 == 2) 0.2f else 1f
+            override fun hold() {}
+            override suspend fun end() = throw dev.kpui.examples.apps.chat.ChatProblem("")
+            override fun cancel() {}
+        }
+
+        override fun player(bytes: ByteArray, type: String?, listener: dev.kpui.examples.apps.messages.VoiceListener) = throw UnsupportedOperationException()
+    }
+    val recorded = ChatModel(sound = microphone).apply { select("1") }
+    shot("chat-phone-recording", 390, 800, ThemeMode.Dark, { ChatView(recorded, chatThemes(it)) }) { window ->
+        window.renderPng()
+        window.click("record")
+        window.advance(7_300)
+    }
+    phone("chat-phone-answer", ThemeMode.Light) { window, model ->
+        model.select("1")
+        window.renderPng()
+        val at = window.boundsOf("9").center
+        window.window.touchDown(1, at.x, at.y, 1_000)
+        window.window.touchMove(1, at.x + 70f, at.y, 1_200)
+    }
+    phone("chat-phone-poll-new", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        window.renderPng()
+        window.click("attach")
+        window.renderPng()
+        window.click("new-poll")
+        window.renderPng()
+        window.window.textInput("Who drives?")
+        for ((i, name) in listOf("Priya", "Tom").withIndex()) {
+            window.click("poll-answer-$i")
+            window.window.textInput(name)
+        }
+    }
     phone("chat-phone-welcome", signedIn = false) { _, _ -> }
+    phone("chat-phone-server", signedIn = false) { window, _ ->
+        window.click("other-server")
+        window.renderPng()
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        window.window.textInput("anna")
+    }
     phone("chat-phone-key", signedIn = false) { _, model -> model.signIn() }
+    // A second device: what opens the messages there, and the pictures that two devices or two people compare.
+    phone("chat-phone-unlock", signedIn = false, locked = true) { _, model -> model.signIn() }
+    phone("chat-phone-compare", ThemeMode.Dark) { _, model ->
+        model.select("3")
+        model.open(ChatPage.Info)
+        model.compare(model.selected!!.people.single())
+    }
     phone("chat-phone-import") { window, model ->
         model.open(ChatPage.Import)
         window.renderPng()
@@ -876,20 +1134,6 @@ private fun appShots(shot: Shot) {
 
     // The messages app (APPS-ROADMAP.md, S1-S4): the conversations, a thread with an MMS picture,
     // a group conversation, writing as the default app, and a voice message being recorded.
-    fun lake(): Image {
-        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
-        val canvas = surface.canvas
-        val sky = org.jetbrains.skia.Paint().apply { color = 0xFFA9C9F5.toInt() }
-        canvas.drawRect(org.jetbrains.skia.Rect.makeWH(640f, 330f), sky)
-        canvas.drawCircle(520f, 90f, 40f, org.jetbrains.skia.Paint().apply { color = 0xFFFFE08A.toInt() })
-        val water = org.jetbrains.skia.Paint().apply { color = 0xFF2E6F95.toInt() }
-        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 300f, 640f, 180f), water)
-        val hills = org.jetbrains.skia.Paint().apply { color = 0xFF3A5A40.toInt() }
-        canvas.drawCircle(160f, 360f, 150f, hills)
-        canvas.drawCircle(470f, 380f, 190f, hills)
-        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
-        return decodeImage(surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
-    }
     fun messages(
         name: String,
         mode: ThemeMode,
@@ -921,7 +1165,7 @@ private fun appShots(shot: Shot) {
             dev.kpui.examples.apps.messages.Sim(2, 1, "Private", default = true),
         ) else emptyList()
         val store = SampleMessages(simCards = simCards).apply {
-            pictures["lake"] = lake()
+            pictures["lake"] = decodeImage(lake())
             // The parcel service's message and the stranger's code reported as spam (S6).
             if (spam) spamThreads += listOf(4L, 5L)
             // Jonas's conversation and the parcel service's archived (S1), as of now.
@@ -930,7 +1174,7 @@ private fun appShots(shot: Shot) {
         // Two pictures from the photo picker (S4), the same one twice under two keys.
         val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
             override suspend fun pick(max: Int) = listOf("pick-1", "pick-2").map {
-                store.pictures[it] = lake()
+                store.pictures[it] = decodeImage(lake())
                 dev.kpui.examples.apps.messages.Attachment(it)
             }
             override fun show(key: String) {}
@@ -966,7 +1210,7 @@ private fun appShots(shot: Shot) {
         // A video that an MMS brought (S4), for the shot that opens the group; the lake stands
         // in for the frame the platform would pull out of it.
         if (picked) {
-            store.pictures["vid"] = lake()
+            store.pictures["vid"] = decodeImage(lake())
             store.receive(3, dev.kpui.examples.apps.messages.Message(
                 "clip", listOf(dev.kpui.examples.apps.messages.MessagePart.Video("vid", "clip.mp4", 5_000)),
                 dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 1000, outgoing = false, mms = true, read = true,
@@ -1024,7 +1268,7 @@ private fun appShots(shot: Shot) {
             links = if (links || finds) object : dev.kpui.examples.apps.messages.LinkReader {
                 override fun open(target: dev.kpui.examples.apps.messages.TextTarget) {}
                 override suspend fun read(address: String) = dev.kpui.examples.apps.messages.LinkPreview(
-                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", lake(),
+                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", decodeImage(lake()),
                 )
             } else null,
         )
@@ -3222,4 +3466,20 @@ private fun suiteIcons(): Map<String, Image> {
         icons["sample.${names[name] ?: name}"] = picture(AppIcon(hsla(hue, 0.45f, 0.6f), hsla(hue, 0.5f, 0.42f), *layers), radius = 112f)
     }
     return icons
+}
+
+/** A drawn lake between hills, as somebody's photo. */
+private fun lake(): ByteArray {
+    val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
+    val canvas = surface.canvas
+    val sky = org.jetbrains.skia.Paint().apply { color = 0xFFA9C9F5.toInt() }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeWH(640f, 330f), sky)
+    canvas.drawCircle(520f, 90f, 40f, org.jetbrains.skia.Paint().apply { color = 0xFFFFE08A.toInt() })
+    val water = org.jetbrains.skia.Paint().apply { color = 0xFF2E6F95.toInt() }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 300f, 640f, 180f), water)
+    val hills = org.jetbrains.skia.Paint().apply { color = 0xFF3A5A40.toInt() }
+    canvas.drawCircle(160f, 360f, 150f, hills)
+    canvas.drawCircle(470f, 380f, 190f, hills)
+    canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
+    return surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
 }

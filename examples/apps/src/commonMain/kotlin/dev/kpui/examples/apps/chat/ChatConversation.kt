@@ -2,9 +2,11 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
+import dev.kpui.examples.apps.gallery.PhotoZoom
+import dev.kpui.examples.apps.gallery.fitted
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -13,40 +15,88 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
 
     /** The open conversation's messages, so that sending can scroll to the new message. */
-    private val messages = ScrollHandle()
+    private val messages = ListHandle()
     private val composer = FocusHandle()
 
     private var moreOpen by state(false)
     private var emojiOpen by state(false)
     private var attachOpen by state(false)
-    private var pollFor by state<Int?>(null)
+    private var pollFor by state<String?>(null)
+
+    // The poll that the user is asked about, whether they really want to end it.
+    private var ends = ""
+    private var ending by state(false)
 
     // The message whose menu is open and where its bubble was; whether the menu shows all emoji.
-    private var menuOn by state<Pair<Int, Rect>?>(null)
+    private var menuOn by state<Pair<String, Rect>?>(null)
     private var allEmoji by state(false)
 
     // The picture shown large.
     private var viewing by state<Message?>(null)
 
     // The search in this conversation: the chat it is in, its words, and the hit it stands on.
-    private var searching by state<Int?>(null)
+    private var searching by state<String?>(null)
     private var words by state("")
     private var hit by state(0)
 
+    // The message a finger pulls to the right to answer it, or pulled last, and how far.
+    private var pulled by state<String?>(null)
+    private var pulling by state(false)
+    private var pull by state(0f)
+
+    // Files are held over the conversation, to be let go.
+    private var filesOver by state(false)
+
     // The message a jump led to, ringed for a moment.
-    private var found by state<Int?>(null)
+    private var found by state<String?>(null)
     private var finding: Job? = null
 
     override fun render(): Element {
         val chat = (if (compact) model.selected else model.shown) ?: return div {}
         return div {
-            col(); flex1(); minW(0.px); minH(0.px)
+            col(); flex1(); minW(0.px); minH(0.px); relative()
+            if (takesFiles(chat)) {
+                onFileDrop { event ->
+                    model.attachDropped(chat.id, event.paths)
+                    composer.focus()
+                }
+                onFilesOver { filesOver = it }
+            }
             if (searching == chat.id) searchBar(chat) else header(chat)
+            if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat)
             timeline(chat)
             composerBar(chat)
+            if (takesFiles(chat)) dropHint(chat)
             messageMenu(chat)
-            pictureViewer()
+            pictureViewer(chat)
             pollDialog(chat)
+            confirm(ending, "End this poll?", "Nobody can vote after that, and it can't be opened again.", "End poll", danger = false, onClose = { ending = false }) {
+                model.endPoll(chat.id, ends)
+            }
+        }
+    }
+
+    /** Somebody waits to be let in, and the user may say yes. */
+    private fun Div.knocking(chat: Chat) = div {
+        id("knocking"); row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(8.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        icon(ChatIcons.People) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        val first = chat.knocking.first()
+        text(if (chat.knocking.size == 1) "${first.name} wants to join" else "${chat.knocking.size} people want to join") { size(15.px); flex1(); minW(0.px); ellipsis() }
+        button("Answer") { id("answer-knocking"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
+    }
+
+    /** Whether files dropped on the window go beside the draft of [chat]. */
+    private fun takesFiles(chat: Chat): Boolean = chat.closed == null && !model.recording && model.editing == null
+
+    /** What letting go does, while files are held over the conversation. */
+    private fun Div.dropHint(chat: Chat) = div {
+        val palette = theme.palette
+        id("drop-hint"); absolute(); inset(8.px); center(); drop(palette.window.withAlpha(0.8f), 18f); border(2.px, palette.accent)
+        animate(if (filesOver) 1f else 0f, if (filesOver) 150 else 100) { t -> opacity(t); if (t == 0f) hidden() }
+        div {
+            col(); itemsCenter(); gap(4.px); px(24.px); py(18.px); drop(18f); bg(palette.surface); raisedEdge()
+            text(if (chat.group) "Drop for ${chat.name}" else "Drop for ${chat.firstName}") { size(17.px); weight(FontWeight.Medium) }
+            text("Nothing is sent yet") { size(13.px); color(palette.textMuted) }
         }
     }
 
@@ -61,7 +111,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         div {
             id("about-chat"); row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); cursorPointer(); role(Role.Button); keepFocus()
             onClick { model.open(ChatPage.Info) }
-            avatar(chat.name, chat.hue, 40.px)
+            face(model, chat, 40f)
             div {
                 col(); flex1(); minW(0.px); gap(1.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
@@ -71,10 +121,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
                         chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
                         chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); flex1() }
                         // Nothing about "online": the server does not tell who is there (docs/MESSENGER-ROADMAP.md).
-                        else -> {
+                        chat.private -> {
                             icon(AppIcons.Lock) { size(13.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
                             text("Private") { size(13.px); color(palette.textMuted) }
                         }
+                        else -> text("Not private") { size(13.px); color(palette.textMuted) }
                     }
                 }
             }
@@ -129,10 +180,12 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     /** Scrolls to a message and rings it for a moment. */
-    private fun jump(id: Int, window: Window) {
+    private fun jump(id: String, window: Window) {
         val list = window.find { (it.key as? String)?.startsWith("messages-") == true }.firstOrNull() ?: return
-        val bubble = window.find { it.key == id }.firstOrNull() ?: return
-        messages.scrollToY(messages.scrollY + bubble.bounds.y - list.bounds.y - list.bounds.height / 3f)
+        val index = laidOut.indexOfFirst { it is Row.One && it.message.id == id }
+        // It may be an older one that is not here yet.
+        if (index < 0) return
+        messages.scrollToItem(index, -list.bounds.height / 3f)
         found = id
         finding?.cancel()
         finding = launch {
@@ -145,6 +198,52 @@ internal class ConversationView(private val model: ChatModel) : View() {
     // The messages
     // -----------------------------------------------------------------------------------------
 
+    /** What the list of messages is made of; [key] names a row while others come and go around it. */
+    private sealed class Row(val key: String) {
+        /** What stands above the first message: who can read the chat, or that there is more to come. */
+        object Top : Row("top")
+        class Day(val at: Long, before: String) : Row("day-$before")
+        class Happened(val note: Note) : Row("note-${note.id}")
+        class New(val count: Int) : Row("new")
+        class One(val message: Message, val first: Boolean, val last: Boolean) : Row("row-${message.id}")
+    }
+
+    private fun rows(chat: Chat): List<Row> = buildList {
+        val new = model.newSince
+        add(Row.Top)
+        val notes = chat.notes.groupBy { it.after }
+        var day: Long? = null
+        fun begin(at: Long, id: String): Boolean {
+            val on = model.dates.day(at)
+            if (on == day) return false
+            // Not over the first one while others are before it, of the same day perhaps.
+            if (day != null || !chat.older) add(Row.Day(at, id))
+            day = on
+            return true
+        }
+        fun happened(after: String?) {
+            for (note in notes[after].orEmpty()) {
+                begin(note.at, note.id)
+                add(Row.Happened(note))
+            }
+        }
+        happened(null)
+        for ((index, message) in chat.messages.withIndex()) {
+            val before = chat.messages.getOrNull(index - 1)
+            val after = chat.messages.getOrNull(index + 1)
+            val newDay = begin(message.at, message.id)
+            val marked = new?.first == message.id
+            if (marked) add(Row.New(new.second))
+            val first = newDay || marked || before == null || before.id in notes || !before.sameSideAs(message)
+            val last = after == null || !after.sameDayAs(message) || after.id == new?.first || message.id in notes || !message.sameSideAs(after)
+            add(Row.One(message, first, last))
+            happened(message.id)
+        }
+    }
+
+    // The rows as last laid out, for the way to a message.
+    private var laidOut: List<Row> = emptyList()
+
     private fun Div.timeline(chat: Chat) = div {
         flex1(); relative(); minH(0.px); minW(0.px)
         val actions = BubbleActions(
@@ -152,44 +251,60 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 allEmoji = false
                 menuOn = message.id to bounds
             },
-            jump = ::jump, view = { viewing = it },
+            jump = ::jump, view = { zoom = PhotoZoom(); viewing = it }, save = { message, window -> model.save(chat.id, message, window) },
+            stop = { model.delete(chat.id, it.id) }, offline = model.offline,
             marks = if (searching == chat.id) words.trim() else "", found = found,
         )
-        div {
-            // Its own scroll position per chat; a new one starts at the newest message, and
-            // the list stays there as messages arrive or the soft keyboard opens.
-            id("messages-${chat.id}")
-            absolute(); inset(0.px); overflowYScroll(); stickToBottom(); trackScroll(messages)
+        val rows = rows(chat)
+        laidOut = rows
+        val side = if (compact) 12.px else 24.px
+        // Its own scroll position per chat; a new one starts at the newest message, and the list
+        // stays there as messages arrive or the soft keyboard opens. A short conversation sits
+        // above the composer.
+        list(count = rows.size, key = { rows[it].key }, estimatedHeight = 52.px, handle = messages, block = {
+            id("messages-${chat.id}"); absolute(); inset(0.px); pt(12.px); pb(6.px); fillFromBottom(); stickToBottom()
+        }) { index ->
+            // Before the first one is in sight, so that nobody waits for older ones.
+            if (index < OLDER_AHEAD) model.loadOlder(chat.id)
+            row(); justifyCenter()
             div {
-                // As tall as the room at least, so that a short conversation sits above the composer.
-                col(); justifyEnd(); minH(Fraction(1f)); wFull(); maxW(COLUMN.px); mxAuto(); px(if (compact) 12.px else 24.px); pt(12.px); pb(6.px)
-                div {
-                    row(); center(); gap(6.px); py(8.px); flexNone()
-                    icon(AppIcons.Lock) { size(14.px); stroke(1.8f); flexNone(); color(theme.palette.textMuted) }
-                    text(chat.readers) { size(13.px); color(theme.palette.textMuted); textCenter() }
-                }
-                val new = model.newSince
-                for ((index, message) in chat.messages.withIndex()) {
-                    val before = chat.messages.getOrNull(index - 1)
-                    val after = chat.messages.getOrNull(index + 1)
-                    val newDay = before?.day != message.day
-                    val marked = new?.first == message.id
-                    if (newDay) dayLabel(message.day)
-                    if (marked) newMessages(new.second)
-                    val first = newDay || marked || !before.sameSideAs(message)
-                    val last = after == null || after.day != message.day || after.id == new?.first || !message.sameSideAs(after)
-                    messageRow(chat, message, first, last, actions)
+                col(); flex1(); minW(0.px); maxW(COLUMN.px); px(side)
+                when (val row = rows[index]) {
+                    Row.Top -> top(chat)
+                    is Row.Day -> dayLabel(model.dates.dayLabel(row.at))
+                    is Row.New -> newMessages(row.count)
+                    is Row.Happened -> happened(row.note)
+                    is Row.One -> messageRow(chat, row.message, row.first, row.last, actions)
                 }
             }
         }
     }
 
+    private fun ParentElement.top(chat: Chat) = div {
+        row(); center(); gap(6.px); py(8.px); flexNone()
+        if (chat.older) {
+            text(if (model.offline) "Older messages come once your server can be reached." else "Getting older messages…") {
+                size(13.px); color(theme.palette.textMuted); textCenter()
+            }
+            return@div
+        }
+        icon(if (chat.private) AppIcons.Lock else ChatIcons.Server) { size(14.px); stroke(1.8f); flexNone(); color(theme.palette.textMuted) }
+        text(chat.readers) { size(13.px); color(theme.palette.textMuted); textCenter() }
+    }
+
     /** Whether this message and [other] come from the same person. */
     private fun Message.sameSideAs(other: Message): Boolean = mine == other.mine && sender == other.sender
+
+    private fun Message.sameDayAs(other: Message): Boolean = model.dates.day(at) == model.dates.day(other.at)
 
     private fun ParentElement.dayLabel(day: String) = div {
         row(); center(); py(8.px); flexNone()
         text(day) { size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+    }
+
+    private fun ParentElement.happened(note: Note) = div {
+        row(); center(); py(6.px); px(20.px); flexNone()
+        text(note.text) { size(13.px); lineHeight(1.35f); color(theme.palette.textMuted); textCenter() }
     }
 
     private fun ParentElement.newMessages(count: Int) = div {
@@ -202,17 +317,58 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun ParentElement.messageRow(chat: Chat, message: Message, first: Boolean, last: Boolean, actions: BubbleActions) = div {
         id("row-${message.id}")
-        row(); itemsEnd(); gap(8.px); flexNone(); mt(if (first) 8.px else 3.px)
+        relative(); row(); itemsEnd(); gap(8.px); flexNone(); mt(if (first) 8.px else 3.px)
         if (message.mine) justifyEnd()
+        if (canAnswer(chat, message)) onDrag(DragAxis.Horizontal) { pulled(message, it) }
+        // It follows the finger, and glides back once that lifts.
+        val moved = pulled == message.id
+        val millis = if (pulling) 0 else PULL_MILLIS
+        if (moved) animate(pull, millis) { x -> translate(x.px, 0.px) }
+        if (moved && !message.mine) answerSign(millis)
         if (chat.group && !message.mine) {
             // Beside the last of a run stands whose it is; the others keep the room.
             val sender = message.sender
-            div { w(28.px); h(28.px); flexNone(); if (last && sender != null) avatar(sender.name, sender.hue, 28.px) }
+            div { w(28.px); h(28.px); flexNone(); if (last && sender != null) face(model, sender, 28f) }
         }
         div {
-            col(); minW(0.px); maxW(Fraction(if (compact) 0.80f else 0.72f)); if (message.mine) itemsEnd() else itemsStart()
+            relative(); col(); minW(0.px); maxW(Fraction(if (compact) 0.80f else 0.72f)); if (message.mine) itemsEnd() else itemsStart()
+            if (moved && message.mine) answerSign(millis)
             bubble(model, chat, message, first, actions).maxW(Fraction(1f))
             if (message.reactions.isNotEmpty()) reactions(model, chat, message)
+            if (message.state == MessageState.Failed) notSent(model, chat, message)
+        }
+    }
+
+    /** Whether the user can answer [message]: not in a chat that is closed to them, nor what the others don't have yet. */
+    private fun canAnswer(chat: Chat, message: Message): Boolean =
+        message.isOut && !message.deleted && !message.unreadable && chat.closed == null && !model.recording
+
+    private fun answer(message: Message) {
+        model.replyTo(message.id)
+        composer.focus()
+    }
+
+    /** A finger pulls [message] to the right; far enough, and it is answered when the finger lifts. */
+    private fun pulled(message: Message, drag: DragEvent) {
+        // A mouse has the menu, and a finger that rested first has it open already.
+        if (drag.pointer == PointerKind.Mouse || drag.phase == GesturePhase.Start && menuOn != null) return drag.propagate()
+        val far = drag.movedX.coerceAtLeast(0f)
+        pulled = message.id
+        pulling = drag.phase != GesturePhase.End
+        // Past the point where it counts it gives way less and less.
+        pull = if (!pulling) 0f else if (far <= PULL_FAR) far else PULL_FAR + (far - PULL_FAR) / 4f
+        if (!pulling && !drag.cancelled && far >= PULL_FAR) answer(message)
+    }
+
+    /** What comes out from under a message that is pulled aside; it takes on colour once lifting the finger answers. */
+    private fun ParentElement.answerSign(millis: Int) = div {
+        val palette = theme.palette
+        val counts = pull >= PULL_FAR
+        id("answer-sign"); absolute(); left((-SIGN_WIDTH - 10).px); top(0.px); bottom(0.px); w(SIGN_WIDTH.px); row(); center()
+        animate(pull, millis) { x -> opacity((x / PULL_FAR).coerceIn(0f, 1f)) }
+        div {
+            size(SIGN_WIDTH.px); center(); control(SIGN_WIDTH / 2f); bg(if (counts) palette.accent else ChatColors.of(theme).quiet)
+            icon(ChatIcons.Reply) { size(18.px); stroke(1.9f); color(if (counts) palette.onAccent else palette.text) }
         }
     }
 
@@ -236,26 +392,38 @@ internal class ConversationView(private val model: ChatModel) : View() {
             recordingBar(chat)
             return@div
         }
+        val closed = chat.closed
+        if (closed != null) {
+            div {
+                id("closed"); row(); center(); minH(CONTROL_HEIGHT.px); px(16.px); py(8.px)
+                text(closed) { size(14.px); color(palette.textMuted); textCenter() }
+            }
+            return@div
+        }
         val editing = model.editing?.let { model.message(chat.id, it) }
         val answered = model.replyingTo?.let { model.message(chat.id, it) }
         if (editing != null) aboutBar("Edit message", editing.text, "Stop editing") { model.cancelEditing() }
         else if (answered != null) aboutBar(if (answered.mine) "Reply to yourself" else "Reply to ${chat.author(answered)}", answered.summary, "Stop replying") { model.cancelReply() }
+        val attached = if (editing == null) model.attached(chat.id) else emptyList()
+        if (attached.isNotEmpty()) attached(attached)
         val draft = model.draft(chat.id)
-        val empty = draft.isBlank()
+        val empty = draft.isBlank() && attached.isEmpty()
+        val waits = editing == null && model.attaching(chat.id)
         val atDesk = !compact
         div {
             row(); itemsEnd(); gap(8.px)
             div {
                 id("composer-field")
                 row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); control(18f); bg(palette.surface)
-                if (editing == null) {
+                val attaches = editing == null
+                if (attaches) {
                     val attach = tool(AppIcons.Plus, "Send something else", "attach") { attachOpen = !attachOpen }.my(3.px)
                     attach.popover(attachOpen, onClose = { attachOpen = false }, placement = Placement.AboveStart, gap = 10f) { attachments(chat) }
                 }
                 textArea(draft, placeholder = "Message", minLines = 1, style = {
                     id("composer-${chat.id}")
                     trackFocus(composer); includeComposition()
-                    flex1(); minW(0.px); maxH(140.px); px(if (editing == null) 6.px else 14.px); py(15.px); textSize(15.px)
+                    flex1(); minW(0.px); maxH(140.px); px(if (attaches) 6.px else 14.px); py(15.px); textSize(15.px)
                     // The field around it is the look: the text area itself shows nothing.
                     bg(Color.Transparent); border(0.px, Color.Transparent)
                     hover { borderColor(Color.Transparent) }
@@ -273,11 +441,12 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     emojiGrid { model.setDraft(chat.id, model.draft(chat.id) + it) }
                 }
             }
-            val records = empty && editing == null
+            val records = empty && editing == null && model.records
             div {
                 id(if (records) "record" else "send")
                 role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
                 size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
+                if (waits) opacity(0.5f)
                 // The field keeps the focus, and with it the keyboard and the word being typed.
                 keepFocus()
                 hover { bg(palette.accent.mix(palette.text, 0.08f)) }
@@ -288,6 +457,32 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     editing != null -> icon(AppIcons.Check) { size(22.px); stroke(2f); color(palette.onAccent) }
                     else -> icon(AppIcons.Send) { size(20.px); color(palette.onAccent) }
                 }
+            }
+        }
+    }
+
+    /** The files that go with the next message, each with a cross that takes it out again. */
+    private fun Div.attached(files: List<ChatModel.Attached>) = div {
+        val palette = theme.palette
+        id("attached"); row(); gap(8.px); py(4.px); flexNone(); overflowXScroll()
+        for (one in files) div {
+            val image = one.ready?.small?.image
+            id("attached-${one.id}"); relative(); h(72.px); w(if (one.ready == null || image != null) 72.px else 160.px); flexNone(); overflowHidden(); drop(14f); bg(palette.surface)
+            role(Role.Image); label(one.name)
+            when {
+                image != null -> img(image) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+                one.ready == null -> div { absolute(); inset(0.px); row(); center(); icon(AppIcons.Clock) { size(20.px); stroke(1.8f); color(palette.textMuted) } }
+                else -> div {
+                    absolute(); inset(0.px); col(); justifyCenter(); gap(2.px); pl(12.px); pr(34.px)
+                    text(one.name) { size(13.px); ellipsis() }
+                    text(one.ready.about.details) { size(12.px); color(palette.textMuted); ellipsis() }
+                }
+            }
+            div {
+                id("detach-${one.id}"); absolute(); top(4.px); right(4.px); size(26.px); roundedFull(); row(); center(); cursorPointer(); keepFocus(); focusable()
+                role(Role.Button); label("Leave out ${one.name}"); bg(Color.Black.withAlpha(0.55f))
+                onClick { model.detach(one.id) }
+                icon(AppIcons.Close) { size(14.px); stroke(2.4f); color(Color.White) }
             }
         }
     }
@@ -310,8 +505,17 @@ internal class ConversationView(private val model: ChatModel) : View() {
             row(); itemsCenter(); gap(10.px); flex1(); minW(0.px); h(CONTROL_HEIGHT.px); pl(4.px); pr(16.px); control(18f); bg(palette.surface)
             tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording") { model.cancelRecording() }
             div { size(10.px); roundedFull(); flexNone(); bg(palette.danger) }
-            text(clock(model.recordedSeconds)) { size(15.px); weight(FontWeight.Medium); flexNone() }
-            text("Recording") { size(14.px); color(palette.textMuted); flex1(); ellipsis() }
+            text(clock((model.recordedMillis / 1_000).toInt())) { size(15.px); weight(FontWeight.Medium); flexNone() }
+            val wave = model.recordedWave
+            // That it moves shows that the microphone hears something.
+            if (wave.isEmpty()) text("Recording") { size(14.px); color(palette.textMuted); flex1(); ellipsis() }
+            else div {
+                flex1(); minW(0.px); h(26.px); role(Role.Image); label("Recording")
+                canvas({ sizeFull() }) {
+                    val fit = (width / WAVE_STEP).toInt().coerceAtLeast(1)
+                    waves(List(maxOf(0, fit - wave.size)) { 0f } + wave.takeLast(fit), 0f, palette.accent, palette.accent)
+                }
+            }
         }
         div {
             id("send-recording"); role(Role.Button); label("Send the recording")
@@ -319,16 +523,30 @@ internal class ConversationView(private val model: ChatModel) : View() {
             active { bg(palette.accent.mix(palette.text, 0.18f)) }
             onClick {
                 model.sendRecording(chat.id)
-                messages.scrollToBottom()
+                messages.scrollToEnd()
             }
             icon(AppIcons.Send) { size(20.px); color(palette.onAccent) }
         }
     }
 
-    /** Pictures to pick from, and a poll: what goes into a chat besides words. */
+    /** What goes into a chat besides words. */
     private fun Div.attachments(chat: Chat) {
         id("attachments"); col(); gap(4.px); w(300.px); p(10.px); drop(18f); bg(theme.palette.surface); raisedEdge()
-        text("Pictures") { size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+        attachment("attach-pictures", AppIcons.Photo, "Pictures and videos") {
+            attachOpen = false
+            model.attach(chat.id, it.window, originals = false)
+        }
+        attachment("attach-files", ChatIcons.File, "Files, as they are") {
+            attachOpen = false
+            model.attach(chat.id, it.window, originals = true)
+        }
+        attachment("new-poll", ChatIcons.Poll, "Ask a question") {
+            attachOpen = false
+            question = ""
+            answers = listOf("", "")
+            pollFor = chat.id
+        }
+        if (!model.sendsMore) return
         div {
             row(); wrap(); gap(6.px); py(4.px)
             for (picture in SamplePicture.entries) {
@@ -339,25 +557,21 @@ internal class ConversationView(private val model: ChatModel) : View() {
                     onClick {
                         attachOpen = false
                         model.sendPicture(chat.id, picture)
-                        messages.scrollToBottom()
+                        messages.scrollToEnd()
                     }
                     canvas({ absolute(); inset(0.px) }) { paint(picture) }
                 }
             }
         }
-        div {
-            id("new-poll"); row(); itemsCenter(); gap(12.px); h(CONTROL.px); px(8.px); inside(12f); cursorPointer(); focusable(); role(Role.Button)
-            hover { bg(theme.palette.text.withAlpha(0.05f)) }
-            active { bg(theme.palette.text.withAlpha(0.10f)) }
-            onClick {
-                attachOpen = false
-                question = ""
-                answers = listOf("", "")
-                pollFor = chat.id
-            }
-            icon(ChatIcons.Poll) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
-            text("Ask a question") { size(15.px); color(theme.palette.text) }
-        }
+    }
+
+    private fun Div.attachment(key: String, sign: String, words: String, pick: (MouseEvent) -> Unit) = div {
+        id(key); row(); itemsCenter(); gap(12.px); h(CONTROL.px); px(8.px); flexNone(); inside(12f); cursorPointer(); focusable(); role(Role.Button)
+        hover { bg(theme.palette.text.withAlpha(0.05f)) }
+        active { bg(theme.palette.text.withAlpha(0.10f)) }
+        onClick { pick(it) }
+        icon(sign) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
+        text(words) { size(15.px); color(theme.palette.text) }
     }
 
     private var question by state("")
@@ -384,7 +598,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 onClick {
                     if (model.sendPoll(chat.id, question, answers)) {
                         pollFor = null
-                        messages.scrollToBottom()
+                        messages.scrollToEnd()
                     }
                 }
             }
@@ -392,10 +606,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     /** Sends the draft and shows it, even when the conversation was scrolled up. */
-    private fun send(chatId: Int) {
+    private fun send(chatId: String) {
         val changes = model.editing != null
+        if (!changes && model.attaching(chatId)) return
         model.send(chatId)
-        if (!changes) messages.scrollToBottom()
+        if (!changes) messages.scrollToEnd()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -431,7 +646,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             div {
                 absolute(); top(y.px); col(); gap(GAP.px)
                 if (message.mine) { right((left + width - bounds.right).px); itemsEnd() } else { left((bounds.x - left).px); itemsStart() }
-                div {
+                if (!message.isOut) div { h(EMOJI_BAR.px); flexNone() } else div {
                     row(); itemsCenter(); h(EMOJI_BAR.px); px(6.px); flexNone(); control(18f); bg(palette.surface)
                     onClick { }
                     val mine = message.reactions.firstOrNull { it.mine }?.emoji
@@ -455,11 +670,23 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private class Entry(val key: String, val label: String, val icon: String, val danger: Boolean = false, val run: (Window) -> Unit)
 
     private fun entries(chat: Chat, message: Message): List<Entry> = buildList {
-        add(Entry("reply", "Reply", ChatIcons.Reply) { model.replyTo(message.id); composer.focus() })
+        // What the others don't have yet, nobody can answer or change; it can be sent again or dropped.
+        val failed = message.state == MessageState.Failed
+        if (failed) add(Entry("again", "Try again", AppIcons.Send) { model.retry(chat.id, message.id) })
+        if (canAnswer(chat, message)) add(Entry("reply", "Reply", ChatIcons.Reply) { answer(message) })
         if (message.text.isNotEmpty()) add(Entry("copy", "Copy", AppIcons.Copy) { it.clipboardText = message.text; model.say("Copied") })
-        add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
-        if (message.mine) {
-            if (message.text.isNotEmpty() && message.picture == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
+        if (message.file != null && message.isOut && model.saves) add(Entry("save", "Save", ChatIcons.Save) { model.save(chat.id, message, it) })
+        if (message.file == null || message.isOut) add(Entry("forward", "Forward", ChatIcons.Forward) { model.forward(message) })
+        if (message.poll?.ended == false && message.mine && message.isOut) {
+            add(Entry("end-poll", "End poll", ChatIcons.Poll) {
+                ends = message.id
+                ending = true
+            })
+        }
+        if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+        else if (message.state == MessageState.Sending && message.mine) add(Entry("stop", "Don't send", AppIcons.Close, danger = true) { model.delete(chat.id, message.id) })
+        else if (message.mine && message.isOut) {
+            if (message.text.isNotEmpty() && message.picture == null && message.file == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
             add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
         }
     }
@@ -503,21 +730,63 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     // -----------------------------------------------------------------------------------------
 
-    /** A picture as large as the window has room for. */
-    private fun Div.pictureViewer() {
+    // How the picture shown large lies on the screen, and how large it is there.
+    private var zoom by state(PhotoZoom())
+
+    /** A picture as large as the window has room for. Two taps, two fingers or the wheel bring it closer. */
+    private fun Div.pictureViewer(chat: Chat) {
         val message = viewing
         val size = windowSize()
+        val safe = SystemAppearance.safeArea
         popover(message != null, onClose = { viewing = null }, placement = Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(0.94f)) {
-            val picture = message?.picture ?: return@popover
-            id("viewer"); col(); gap(12.px); itemsCenter()
-            val width = minOf(size.width - 24f, 960f, (size.height - 160f) / 0.6f)
+            if (message == null) return@popover
+            val stage = Size(size.width - safe.horizontal - 2 * EDGE, size.height - safe.vertical - 2 * EDGE - VIEWER_FOOT - (if (message.text.isEmpty()) 0f else VIEWER_WORDS))
+            val sample = message.picture
+            val fit = if (sample != null) fitted(5, 3, stage) else fitted(message.file?.width ?: 0, message.file?.height ?: 0, stage)
+            // Where a pointer is, from the middle of the stage.
+            fun Point.from(bounds: Rect) = Point(x - bounds.left - stage.width / 2, y - bounds.top - stage.height / 2)
+            id("viewer"); col(); itemsCenter()
             div {
-                id("large"); relative(); w(width.px); h((width * 0.6f).px); overflowHidden(); drop(18f); role(Role.Image); label(picture.label)
-                canvas({ absolute(); inset(0.px) }) { paint(picture) }
+                id("large"); relative(); w(stage.width.px); h(stage.height.px); flexNone(); overflowHidden(); role(Role.Image); label(sample?.label ?: "Picture")
+                onDrag { zoom = zoom.panned(it.deltaX, it.deltaY, fit, stage).first }
+                onPinch { event ->
+                    if (event.phase != GesturePhase.Move) return@onPinch
+                    val at = event.position.from(event.bounds)
+                    zoom = zoom.about(at.x, at.y, zoom.scale * event.scale, fit, stage).panned(event.panX, event.panY, fit, stage).first
+                }
+                onScrollWheel(fingers = false) { event ->
+                    val at = event.position.from(event.bounds)
+                    zoom = zoom.about(at.x, at.y, zoom.scale * if (event.deltaY < 0) WHEEL_STEP else 1 / WHEEL_STEP, fit, stage)
+                }
+                onClick { event ->
+                    val at = event.position.from(event.bounds)
+                    if (event.clickCount == 2) zoom = if (zoom.zoomed) PhotoZoom() else zoom.about(at.x, at.y, DOUBLE_TAP_ZOOM, fit, stage)
+                }
+                div {
+                    val width = fit.width * zoom.scale
+                    val height = fit.height * zoom.scale
+                    absolute(); left(((stage.width - width) / 2 + zoom.x).px); top(((stage.height - height) / 2 + zoom.y).px); w(width.px); h(height.px)
+                    if (sample != null) canvas({ absolute(); inset(0.px) }) { paint(sample) } else {
+                        // The small one until the whole one is here.
+                        Kpui.images.cached(model.picture(chat.id, message, whole = false).key)?.let { img(it) { absolute(); inset(0.px); fit(ObjectFit.Contain) } }
+                        chatPicture(model, model.picture(chat.id, message, whole = true), ObjectFit.Contain)
+                    }
+                }
             }
-            if (message.text.isNotEmpty()) text(message.text) { size(15.px); color(Color.White); textCenter() }
-            button("Close") { id("close-viewer"); bg(Color.White.withAlpha(0.16f)); textColor(Color.White); hover { bg(Color.White.withAlpha(0.24f)) }; onClick { viewing = null } }
+            if (message.text.isNotEmpty()) {
+                div { h(VIEWER_WORDS.px); row(); center(); flexNone(); text(message.text) { size(15.px); color(Color.White); textCenter(); maxLines(2) } }
+            }
+            div {
+                row(); itemsCenter(); gap(8.px); h(VIEWER_FOOT.px); flexNone()
+                if (message.file != null && message.isOut && model.saves) viewerButton("save-picture", if (message.id in model.saving) "Saving…" else "Save") { model.save(chat.id, message, it.window) }
+                viewerButton("close-viewer", "Close") { viewing = null }
+            }
         }.motion(theme.motion.dialog)
+    }
+
+    private fun Div.viewerButton(key: String, words: String, press: (MouseEvent) -> Unit) = button(words) {
+        id(key); bg(Color.White.withAlpha(0.16f)); textColor(Color.White); hover { bg(Color.White.withAlpha(0.24f)) }
+        onClick { press(it) }
     }
 
     private companion object {
@@ -533,8 +802,24 @@ internal class ConversationView(private val model: ChatModel) : View() {
         const val FOUND_MILLIS = 1_600L
         const val MOST_ANSWERS = 6
 
+        /** How far a message is pulled aside before lifting the finger answers it, and how long it takes back. */
+        const val PULL_FAR = 56f
+        const val PULL_MILLIS = 180
+        const val SIGN_WIDTH = 34f
+
+        /** From one bar of a recording's loudness to the next. */
+        const val WAVE_STEP = 6f
+
+        /** How many rows before the first one its older messages are asked for: more than a screen. */
+        const val OLDER_AHEAD = 30
+
         /** How far a popover stays from the window's edges. */
         const val EDGE = 8f
+
+        /** The room under a picture shown large, for its words and for the buttons. */
+        const val VIEWER_WORDS = 52f
+        const val VIEWER_FOOT = 60f
+        const val WHEEL_STEP = 1.15f
         const val GAP = 8f
         const val EMOJI_BAR = 56f
         const val EMOJI_HEIGHT = 5 * 44f + 16f

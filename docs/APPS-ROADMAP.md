@@ -1344,8 +1344,17 @@ Then:
   itself: Android offers no public spam filter for SMS, and a guess that hides a real message
   is worse than a spam message seen. Four cases in `MessagesSpamTest`, screenshot
   `messages-spam`.
-  Left: a check on a phone with two SIMs, and search hits older than the 500 latest messages of a conversation, which the
-  conversation does not load yet.
+  Left: a check on a phone with two SIMs.
+- Conversations without an end (2026-12-24): a conversation showed only its 500 latest messages,
+  and nothing said that there were more. The list now asks for the page before
+  (`MessageStore.messagesBefore`) 40 rows before its top comes into sight, and keeps its place
+  while the older messages come in above; a search hit from any time opens at its message, with
+  all that came after it. A change of the messages reads again as far as the user had scrolled,
+  so no gap opens when many new ones arrive. Pages meet at a moment, not at an id: several
+  messages of the same millisecond (a restored backup) are all there. A chat captured from a
+  notification waits for the SMS around it. Six cases in `MessagesOlderTest`, one in
+  `MessagesSearchTest`. It showed a mistake of kpui's list, which lost its place when it was
+  scrolled in the frame that brought the new rows.
 
 ### S7 · Backup and moving back
 

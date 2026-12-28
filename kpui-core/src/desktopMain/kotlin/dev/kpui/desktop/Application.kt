@@ -9,6 +9,7 @@ import dev.kpui.PickFilesAnswer
 import dev.kpui.PickFilesRequest
 import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
+import dev.kpui.Subscription
 import dev.kpui.SystemAppearance
 import dev.kpui.View
 import dev.kpui.Window
@@ -39,6 +40,7 @@ import java.awt.event.WindowEvent
 import java.awt.im.InputMethodRequests
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.accessibility.AccessibleContext
 import javax.swing.JFrame
@@ -62,7 +64,8 @@ import org.jetbrains.skiko.SkikoRenderDelegate
  * }
  * ```
  *
- * The process ends when the last window is closed.
+ * The process ends when the last window is closed, unless it was told to go on without one
+ * ([ApplicationScope.keepRunning]).
  */
 fun application(block: ApplicationScope.() -> Unit) {
     detectSystemAppearance()
@@ -71,6 +74,7 @@ fun application(block: ApplicationScope.() -> Unit) {
 
 class ApplicationScope internal constructor() {
     private var openWindows = 0
+    private var keepers = 0
 
     /**
      * Opens a window showing the view created by [root]. Sizes are in logical pixels, which
@@ -88,9 +92,34 @@ class ApplicationScope internal constructor() {
         openWindows++
         return DesktopWindow(title, width, height, resizable, background, root()) {
             openWindows--
-            if (openWindows == 0) exitSoon()
+            exitSoon()
         }
     }
+
+    /**
+     * Keeps the program running without a window, for one that has something to do or to wait for
+     * while nobody looks: a messenger that tells of new messages. [window] opens the next one at
+     * any time. Once every subscription this gave is cancelled, the program ends with its last
+     * window again, or at once if there is none. Call it, and cancel it, on the UI thread.
+     */
+    fun keepRunning(): Subscription {
+        keepers++
+        // AWT ends its own threads once there is no window to show, and the JVM ends with the last
+        // thread that is no daemon.
+        val held = CountDownLatch(1)
+        Thread({ held.await() }, "kpui-keep-running").start()
+        var cancelled = false
+        return Subscription {
+            if (!cancelled) {
+                cancelled = true
+                keepers--
+                exitSoon()
+                held.countDown()
+            }
+        }
+    }
+
+    private val unused get() = openWindows == 0 && keepers == 0
 
     // Once a window takes drops, AWT's X11 thread looks at the windows around a window that is
     // going: the window manager's frame, which is gone by then. A process that ends in that
@@ -98,7 +127,8 @@ class ApplicationScope internal constructor() {
     // itself in Mesa's exit handler: it hangs for good. So the end waits until the window
     // manager has let go of the window, which nobody sees any more.
     private fun exitSoon() {
-        Timer(EXIT_DELAY_MILLIS) { if (openWindows == 0) exitProcess(0) }.apply { isRepeats = false }.start()
+        if (!unused) return
+        Timer(EXIT_DELAY_MILLIS) { if (unused) exitProcess(0) }.apply { isRepeats = false }.start()
     }
 }
 
