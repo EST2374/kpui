@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: native programs keep their settings and secrets. `NativeStorage.install("my-app")`
+  at the start puts `Kpui.settings` into `~/.config/my-app/` (`%APPDATA%` on Windows) and, on
+  Linux, `Kpui.secrets` into the user's keyring through `secret-tool`. Folder, files and keyring
+  entries are those of `DesktopStorage.install` on the JVM, so a program built both ways under one
+  name shares them. Until now a native program forgot its settings when it ended and had no place
+  for secrets. New, experimental: `FileSettingsHost` and `SecretServiceSecrets` in
+  `dev.kpui.native`.
 - `kpui-native`: a window under Wayland or X11 on a machine without Vulkan no longer ends the
   program. wgpu found an OpenGL adapter there that could not draw into the window, and setting up
   the surface aborted. The first window now opens the device for its own display and with its

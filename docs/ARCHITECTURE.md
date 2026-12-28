@@ -934,8 +934,9 @@ lives on the GPU is copied first, since it cannot be sent to the system's proces
 (`int`, `boolean`, `lines`, ...), in stores by name (`Kpui.settings("notes")`). A store reads its
 values once, on first use, keeps them in memory and writes each change at once through the
 `SettingsHost` (experimental): `AndroidSettingsHost` (one `SharedPreferences` file per store
-name, written with `apply`), `FileSettingsHost` on the JVM desktop (a properties file per store,
-written beside itself and moved into place), `MemorySettingsHost` elsewhere and in tests.
+name, written with `apply`), `FileSettingsHost` on the desktop, on the JVM and in native programs
+(a properties file per store, written beside itself and moved into place), `MemorySettingsHost`
+elsewhere and in tests.
 Settings change by a tap or a key, so writing on every change costs nothing worth batching, and
 nothing is lost when the process is killed after it. `Entity.saved(key, initial)` is a `state`
 property backed by a store: read lazily (so an entity made before the host was set finds its
@@ -970,8 +971,17 @@ A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
 `~/Library/Application Support` or `%APPDATA%`). So does a page, with
 `BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`, and there is
-no place for secrets, since what a script can read, any script of the site can. The native
-desktop keeps settings in memory and has no secrets yet.
+no place for secrets, since what a script can read, any script of the site can.
+
+A native program does the same with kpui-native's `NativeStorage.install("my-app")`. Its
+`FileSettingsHost` and `SecretServiceSecrets` keep to the JVM's folder, files and keyring entries,
+so a program built both ways under one name finds as one what it kept as the other. The
+properties format is written out in common code for that (`PropertiesText`, held against Java's
+`Properties` in `DesktopStorageTest`), and `secret-tool` is started rather than libsecret linked:
+the program then starts on a machine without the library and is cross-compiled without its
+headers. A call to the keyring waits on a thread of its own that ends with it, since
+`Dispatchers.IO` would leave a thread that wakes ten times a second. Windows has the files and no
+place for secrets yet.
 
 ### Actions and key bindings (roadmap A1)
 

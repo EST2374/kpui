@@ -4321,6 +4321,11 @@ final object dev.kpui/Layout { // dev.kpui/Layout|null[0]
     final fun compute(dev.kpui/LayoutNode, kotlin/Float, kotlin/Float) // dev.kpui/Layout.compute|compute(dev.kpui.LayoutNode;kotlin.Float;kotlin.Float){}[0]
 }
 
+final object dev.kpui/PropertiesText { // dev.kpui/PropertiesText|null[0]
+    final fun decode(kotlin/String): kotlin.collections/Map<kotlin/String, kotlin/String> // dev.kpui/PropertiesText.decode|decode(kotlin.String){}[0]
+    final fun encode(kotlin.collections/Map<kotlin/String, kotlin/String>): kotlin/String // dev.kpui/PropertiesText.encode|encode(kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+}
+
 final object dev.kpui/SystemAppearance { // dev.kpui/SystemAppearance|null[0]
     final var contentIsDark // dev.kpui/SystemAppearance.contentIsDark|{}contentIsDark[0]
         final fun <get-contentIsDark>(): kotlin/Boolean? // dev.kpui/SystemAppearance.contentIsDark.<get-contentIsDark>|<get-contentIsDark>(){}[0]
