@@ -235,6 +235,17 @@ class WeatherView(
                     details(forecast)
                     text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
                 }
+                // Behind the status bar the sky's own top colour, fading out below it: at the
+                // page's top it is the sky that is there anyway, and what is scrolled up under
+                // the clock and the signs does not run through them.
+                if (statusBar > 0f) {
+                    val shade = sky.top.mix(Color.Black, 0.16f)
+                    div {
+                        id("weather-status-shade"); absolute(); left(0.px); right(0.px); top(0.px)
+                        h((statusBar + 20f).px)
+                        bg(linearGradient(90f, 0f to shade, statusBar / (statusBar + 20f) to shade.withAlpha(0.9f), 1f to shade.withAlpha(0f)))
+                    }
+                }
                 // The buttons float over the sky and the scene: a bar of its own colour cut the
                 // scene off under the phone's status bar and covered what was scrolled below it.
                 div {
