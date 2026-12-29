@@ -29,9 +29,13 @@ kotlin {
             api(project(":kpui-components"))
             api(project(":examples:backend-client"))
         }
-        getByName("desktopTest").dependencies {
-            implementation(kotlin("test"))
-            implementation(skikoRuntime)
+        getByName("desktopTest") {
+            // What was written down of `adb` and of a repository, and the checks against it that examples/isle-web runs in a browser too.
+            kotlin.srcDir("src/recordedTest/kotlin")
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(skikoRuntime)
+            }
         }
     }
 }
@@ -44,6 +48,8 @@ tasks.named<Test>("desktopTest") {
     inputs.property("backendUrl", System.getenv("KPUI_BACKEND_URL") ?: "")
     // InstallerDeviceTest installs onto the device this names, and runs only then.
     System.getenv("KPUI_INSTALLER_SERIAL")?.let { environment("KPUI_INSTALLER_SERIAL", it) }
+    // AdbProtocolTest speaks to the adbd behind this address, and installs this APK there, only when they are named.
+    for (name in listOf("KPUI_ADB_SOCKET", "KPUI_ADB_APK")) System.getenv(name)?.let { environment(name, it); inputs.property(name, it) }
     inputs.property("installerSerial", System.getenv("KPUI_INSTALLER_SERIAL") ?: "")
     // ClockRequestsTest reads the manifests that hold the clock: a change to one runs it again.
     inputs.files("../android/src/main/AndroidManifest.xml", "../released-apps/src/clock/AndroidManifest.xml")

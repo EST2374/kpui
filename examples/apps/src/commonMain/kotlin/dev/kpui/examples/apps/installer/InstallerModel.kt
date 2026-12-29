@@ -25,8 +25,8 @@ enum class AppStanding { NotInstalled, Older, Current, Newer }
 
 /**
  * The installer of roadmap R12 (`docs/UPDATES-ROADMAP.md`): it puts the kpui apps onto a phone
- * over the cable with `adb`, which Google's developer verification leaves open, and updates them
- * the same way. It watches which phones are plugged in, says what is missing before one can take
+ * over the cable, with `adb` or, in a browser, speaking `adb`'s protocol itself, which Google's
+ * developer verification leaves open, and updates them the same way. It watches which phones are plugged in, says what is missing before one can take
  * an install (USB debugging, allowing this computer, a udev rule), and installs over what is
  * there, never after an uninstall and never a lower version.
  */
@@ -95,6 +95,9 @@ class InstallerModel(
     /** Whether the launcher is on [chosen]: then the page leads to the phone's choice of the home app. */
     val hasLauncher: Boolean get() = installed.keys.any(::isLauncher)
 
+    /** Whether the page runs in a browser, where the user [pick]s the phone first and `adb` is not needed. */
+    val inBrowser: Boolean get() = bridge.inBrowser
+
     val ready: Boolean get() = chosen?.state == PhoneState.Ready
 
     /** Reads the apps on offer and watches the cable until [release]. */
@@ -127,6 +130,21 @@ class InstallerModel(
     /** Looks once which phones are there, as the watch does every [WATCH_MILLIS]. */
     fun refresh() {
         launch { lookForPhones() }
+    }
+
+    /** Opens the browser's own list of phones; the one picked there is looked at from then on. */
+    fun pick() {
+        launch {
+            try {
+                bridge.pick()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                bridgeProblem = reasonOf(e)
+                return@launch
+            }
+            lookForPhones()
+        }
     }
 
     /** Makes [phone] the one the apps go to, where several are plugged in. */
@@ -272,6 +290,7 @@ class InstallerModel(
     override fun release() {
         watcher = null
         super.release()
+        bridge.close()
     }
 
     companion object {

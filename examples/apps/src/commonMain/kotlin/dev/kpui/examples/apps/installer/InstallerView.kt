@@ -47,7 +47,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
         val problem = model.bridgeProblem
         val phone = model.chosen
         when {
-            problem != null -> noAdb(problem)
+            problem != null -> if (model.inBrowser) noWebUsb(problem) else noAdb(problem)
             phone == null -> plugIn()
             else -> {
                 if (model.phones.size > 1) choice()
@@ -105,6 +105,15 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
         button("Look again") { id("look-again"); onClick { model.refresh() } }
     }
 
+    /** A browser that does not let a page speak to a phone: another one is the only way. */
+    private fun Div.noWebUsb(problem: String) {
+        heading("This browser cannot reach phones", problem)
+        steps(
+            "Open this page on a computer in Chrome, Edge or another browser made from Chromium. Firefox and Safari do not let a page speak to a phone.",
+            "Plug in the phone there. Nothing has to be installed on the computer.",
+        )
+    }
+
     private fun Div.plugIn() {
         heading("Plug in your phone", "It takes a few steps, once. Your phone keeps everything it has.")
         steps(
@@ -112,6 +121,12 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
             "Open the developer options (in System, or at the end of Settings on Samsung phones) and turn on USB debugging.",
             "Plug the phone into this computer with a cable that carries data, not only power.",
         )
+        if (model.inBrowser) {
+            button("Choose the phone", ButtonVariant.Primary) { id("pick"); selfStart(); onClick { model.pick() } }
+            text("The browser shows a list; pick your phone in it. It is empty while USB debugging is off.") {
+                size(13.px); color(theme.palette.textMuted); lineHeight(1.4f)
+            }
+        }
         div {
             col(); gap(4.px); p(12.px); drop(theme.palette.window, 12f)
             text("Samsung phones") { size(13.px); weight(FontWeight.Medium) }
@@ -159,6 +174,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
                 steps(
                     "Unlock the phone and look for the question.",
                     "Tap Allow. With \"Always allow from this computer\" ticked, it asks only once.",
+                    "No question there? Unplug the phone and plug it in again.",
                 )
             }
             PhoneState.Offline -> heading(
@@ -166,11 +182,19 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
                 "Unlock it, or plug it in again. A cable that only charges is not enough.",
             )
             PhoneState.NoPermission -> {
-                heading("Linux does not let this program reach the phone", "It needs the rules for Android phones that most distributions have as a package.")
+                heading("Linux does not let this ${if (model.inBrowser) "browser" else "program"} reach the phone", "It needs the rules for Android phones that most distributions have as a package.")
                 steps(
                     "Install \"android-udev\" on Arch, \"android-sdk-platform-tools-common\" on Debian and Ubuntu, or \"android-tools\" on Fedora.",
                     "Unplug the phone and plug it in again.",
                 )
+            }
+            PhoneState.InUse -> {
+                heading("Another program has the phone", "Only one program on a computer can speak to it at a time.")
+                steps(
+                    "Close Android Studio and other programs for Android phones, and other tabs with this page.",
+                    "The program they use, adb, goes on after them. If you know it, run \"adb kill-server\" in a terminal; restarting the computer ends it too.",
+                )
+                button("Try again") { id("look-again"); selfStart(); onClick { model.refresh() } }
             }
             PhoneState.Other -> heading(
                 "The phone is in a mode for repairs",

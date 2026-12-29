@@ -10,35 +10,24 @@ import java.util.concurrent.TimeUnit
  * its server keeps the phones between them.
  */
 class AdbBridge(private val adb: () -> File? = ::findAdb) : PhoneBridge {
-    override fun phones(): List<Phone> = parseDevices(run(listOf("devices", "-l"), seconds = 20).output)
+    override suspend fun phones(): List<Phone> = parseDevices(run(listOf("devices", "-l"), seconds = 20).output)
 
-    override fun about(serial: String): PhoneInfo {
-        val props = run(listOf("-s", serial, "shell", "getprop ro.product.manufacturer; getprop ro.build.version.release")).output
-            .lines().map { it.trim() }.filter { it.isNotEmpty() }
-        return PhoneInfo(
-            maker = props.getOrNull(0)?.replaceFirstChar { it.uppercase() } ?: "",
-            android = props.getOrNull(1) ?: "",
-        )
-    }
+    override suspend fun about(serial: String): PhoneInfo = parseAbout(shell(serial, ABOUT_COMMAND).output)
 
-    override fun installedVersions(serial: String): Map<String, Long> =
-        parsePackages(run(listOf("-s", serial, "shell", "pm", "list", "packages", "--show-versioncode")).output)
+    override suspend fun installedVersions(serial: String): Map<String, Long> = parsePackages(shell(serial, PACKAGES_COMMAND).output)
 
-    override fun inCall(serial: String): Boolean =
-        // A tablet without telephony has no such service; it is never in a call.
-        parseInCall(run(listOf("-s", serial, "shell", "dumpsys", "telephony.registry")).output)
+    // A tablet without telephony has no such service; it is never in a call.
+    override suspend fun inCall(serial: String): Boolean = parseInCall(shell(serial, CALLS_COMMAND).output)
 
-    override fun install(serial: String, apk: File): InstallOutcome {
+    override suspend fun install(serial: String, apk: File): InstallOutcome {
         // -r installs over what is there; never -d, which would put an older version over a newer one.
         val done = run(listOf("-s", serial, "install", "-r", apk.absolutePath), seconds = 300)
         return parseInstall(done.output, done.exitCode)
     }
 
-    override fun openHomeSettings(serial: String) {
-        // `am` ends with 0 also when no page answers; it says so in words.
-        val done = run(listOf("-s", serial, "shell", "am", "start", "-a", "android.settings.HOME_SETTINGS"))
-        if (done.exitCode != 0 || done.output.contains("Error")) throw SaidException("The phone did not open the page. It is in its settings, under the default apps")
-    }
+    override suspend fun openHomeSettings(serial: String) = shell(serial, HOME_COMMAND).let { checkHomeOpened(it.output, it.exitCode) }
+
+    private fun shell(serial: String, command: String): Done = run(listOf("-s", serial, "shell", command))
 
     private class Done(val output: String, val exitCode: Int)
 

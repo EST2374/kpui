@@ -592,6 +592,61 @@ registration is the way that is left.
   packages for each system with `adb`, the native program on Linux, the project's repository itself
   (R3), and the check on a real phone.
 
+- **In the browser** (designed on 2026-12-29). The same page as a web page of the project site,
+  `/try/?app=installer`, a page of `examples/isle-web`: nobody has to install a program, and not
+  `adb` either, since the page speaks to the phone itself. Tango (ya-webadb) and GrapheneOS's web
+  installer show that this holds up. The program above stays for the other browsers and for Wi-Fi.
+  - *Browsers.* WebUSB is only in Chrome, Edge and other Chromium browsers. Firefox and Safari have
+    turned it down, so there the page says at once that it cannot reach a phone and names browsers
+    that can. It also needs HTTPS (or `localhost`) and one click: the browser shows its own list, and
+    the page sees only the phone picked there, later without asking again.
+  - *Protocol.* The page is what the `adb` server is otherwise: packets of 24 bytes and their
+    content over the two bulk endpoints of the interface with class 255, subclass 66, protocol 1.
+    `CNXN` opens; the phone answers with `AUTH` and 20 random bytes, which the page signs; a phone
+    that does not know the key gets it (`AUTH` 3) and asks its user; `CNXN` from the phone ends it.
+    Then `OPEN` starts a service, `WRTE` carries its bytes, each answered with `OKAY`, and `CLSE` ends
+    it. One service at a time is enough here.
+  - *The key.* RSA 2048 from WebCrypto, kept in an IndexedDB database of its own, never in the
+    page's backup file. ADB signs the 20 bytes as if they were a SHA-1 already, which WebCrypto cannot
+    do (it hashes what it is given), so the signature is one modular power with JavaScript's `BigInt`,
+    and the key has to be readable by the page. Every page under `est2374.github.io` shares that
+    storage: no script of anybody else may be put there. Without the user picking the phone in
+    the browser's list, the key opens nothing.
+  - *Installing.* The APK is streamed into `exec:cmd package install -r -S <size>`, as `adb install`
+    does since Android 7; the sync service would need a copy on the phone and a second step to take it
+    away again. The rules above hold: never `-d`, never an uninstall, the same words for every
+    failure, not during a call, the launcher last and after a question.
+  - *Where the APKs come from.* From the F-Droid repository (R3). It is published by the same
+    workflow under the same address, `/fdroid/repo` beside `/try/`, so for the page it is not even
+    another origin, and GitHub Pages sends `Access-Control-Allow-Origin: *` besides (checked on
+    2026-12-29), so a page served from `localhost` reads it too. GitHub's release assets send no such
+    header (checked), nor does f-droid.org. Nothing has to be published twice.
+  - *Verification*, as the program does it, with WebCrypto's hashes and RSA: the certificate in
+    `entry.jar` has the SHA-256 the page was built with, it signed the `.SF` file, that names the
+    manifest's hash, the manifest that of `entry.json`, and this the index's; icons and APKs have the
+    hashes of the index. The page and the repository come from the same server, so this does not help
+    against somebody who can change the site; it does against a repository that is broken, half
+    published or signed with another key. The address `?repo=...&fingerprint=...` names another repository only
+    on `localhost`, for trying it out: on the site, a link must not be able to choose what is installed.
+  - *The adb server.* Only one program can hold the phone's interface. Where `adb` runs (Android Studio
+    starts it), the page cannot take it, says so, and names the way out: close that program and run
+    `adb kill-server`. On Linux the browser needs the same udev rules as `adb`; on Windows some phones
+    need the maker's driver.
+  - *Offline.* The page opens without a network as the others there do. The signed entry, the index,
+    the icons and the APKs read last stay in the browser (Cache Storage) and are used when the
+    repository does not answer, after the same checks.
+  - *Dependencies: none.* What is needed of ADB is six kinds of packets and one signature, a few hundred
+    lines of Kotlin that the tests can hold against recorded bytes. Tango's npm packages would bring
+    streams, sync, scrcpy's needs and a daemon this page has no use for, a second language into the
+    one program that installs others, and updates to follow in exactly the place that has to be read
+    most carefully. The packets and the connection are common code (`examples/apps/.../installer/adb`); only
+    WebUSB, WebCrypto and the storage are the browser's.
+  - *Built* on 2026-12-29: the page, its tests against what the real `adb` sent, and the same model
+    and view as the program's. In Chromium on Linux it put two `.dev` builds onto a Galaxy S24 (Android 17)
+    and connected again by itself after the page was loaded anew. *Left:* the repository's key in `PROJECT_REPOSITORY_KEY` once it is made
+    (`docs/RELEASING.md`), a link to the page from `/apps/` and the guide with the first release, the
+    browser's own list of phones tried by hand, and a look at it on Windows and macOS.
+
 ### R13 · The Linux shell through the distributions' package managers
 
 Asked for on 2026-12-28. Today the shell (`examples/shell`) is installed from a checkout with

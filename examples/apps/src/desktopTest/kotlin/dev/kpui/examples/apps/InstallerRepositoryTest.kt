@@ -2,16 +2,25 @@ package dev.kpui.examples.apps
 
 import dev.kpui.examples.apps.installer.FdroidShelf
 import dev.kpui.examples.apps.installer.InputStreamWithLength
+import dev.kpui.examples.apps.installer.RepositoryShelf
+import dev.kpui.examples.apps.installer.Seals
+import dev.kpui.examples.apps.installer.ShelfStore
+import dev.kpui.examples.apps.installer.checkRecordedRepository
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /**
  * The installer reads an F-Droid repository as F-Droid's client does: a signed `entry.jar`, the
@@ -84,18 +93,18 @@ class InstallerRepositoryTest {
         val (store, fingerprint) = key("repo")
         val index = index()
         val shelf = FdroidShelf(ADDRESS, fingerprint, File(dir, "cache"), repository(signedEntry(entryJson(index), store, "repo"), index))
-        val apps = shelf.apps()
+        val apps = runBlocking { shelf.apps() }
         assertEquals(listOf("dev.kpui.launcher", "dev.kpui.clock"), apps.map { it.id })
         val clock = apps.last()
         assertEquals("kpui Clock", clock.name)
         assertEquals("0.1.1", clock.versionName)
         assertEquals(1010L, clock.versionCode)
         val shares = ArrayList<Float>()
-        val file = shelf.apk(clock) { shares += it }
+        val file = runBlocking { shelf.apk(clock) { shares += it } }
         assertTrue(file.readBytes().contentEquals(apk))
         assertEquals(1f, shares.last())
         // A second phone takes the kept file.
-        assertEquals(file, shelf.apk(clock))
+        assertEquals(file, runBlocking { shelf.apk(clock) })
     }
 
     @Test
@@ -104,7 +113,7 @@ class InstallerRepositoryTest {
         val (_, fingerprint) = key("repo")
         val index = index()
         val shelf = FdroidShelf(ADDRESS, fingerprint, File(dir, "cache"), repository(signedEntry(entryJson(index), store, "stranger"), index))
-        val failure = assertFailsWith<SaidException> { shelf.apps() }
+        val failure = assertFailsWith<SaidException> { runBlocking { shelf.apps() } }
         assertTrue("not signed with the key" in reasonOf(failure), reasonOf(failure))
     }
 
@@ -114,7 +123,7 @@ class InstallerRepositoryTest {
         val signed = entryJson(index())
         val changed = index().replace("0.1.1", "9.9.9")
         val shelf = FdroidShelf(ADDRESS, fingerprint, File(dir, "cache"), repository(signedEntry(signed, store, "repo"), changed))
-        assertFailsWith<SaidException> { shelf.apps() }
+        assertFailsWith<SaidException> { runBlocking { shelf.apps() } }
     }
 
     @Test
@@ -123,8 +132,8 @@ class InstallerRepositoryTest {
         val index = index(apkHash = "ff".repeat(32))
         val cache = File(dir, "cache-wrong")
         val shelf = FdroidShelf(ADDRESS, fingerprint, cache, repository(signedEntry(entryJson(index), store, "repo"), index))
-        val clock = shelf.apps().first { it.id == "dev.kpui.clock" }
-        val failure = assertFailsWith<SaidException> { shelf.apk(clock) }
+        val clock = runBlocking { shelf.apps() }.first { it.id == "dev.kpui.clock" }
+        val failure = assertFailsWith<SaidException> { runBlocking { shelf.apk(clock) } }
         assertTrue("nothing was installed" in reasonOf(failure))
         assertEquals(emptyList(), cache.listFiles().orEmpty().map { it.name })
     }
@@ -133,7 +142,43 @@ class InstallerRepositoryTest {
     fun withoutAKnownKeyNothingIsRead() {
         val index = index()
         val shelf = FdroidShelf(ADDRESS, "", File(dir, "cache"), repository(ByteArray(0), index))
-        assertFailsWith<SaidException> { shelf.apps() }
+        assertFailsWith<SaidException> { runBlocking { shelf.apps() } }
+    }
+
+    /** The browser's way to read a repository, without `JarFile`; `jarsigner` and `RepositoryShelf` agree on every key and hash. */
+    @Test
+    fun aRepositoryIsReadWithoutJavasJarFileToo() = runBlocking {
+        checkRecordedRepository(JavaSeals, MemoryStore(), File(dir, "browser"))
+
+        val (store, fingerprint) = key("repo")
+        val index = index()
+        val fetch = repository(signedEntry(entryJson(index), store, "repo"), index)
+        val shelf = RepositoryShelf(ADDRESS, fingerprint, JavaSeals, MemoryStore(), File(dir, "browser")) { address, _ -> fetch(address).stream.readBytes() }
+        val apps = shelf.apps()
+        assertEquals(listOf("dev.kpui.launcher", "dev.kpui.clock"), apps.map { it.id })
+        assertTrue(shelf.apk(apps.last()).readBytes().contentEquals(apk))
+    }
+
+    private object JavaSeals : Seals {
+        override suspend fun digest(algorithm: String, bytes: ByteArray): ByteArray = MessageDigest.getInstance(algorithm).digest(bytes)
+
+        override suspend fun signedBy(publicKey: ByteArray, algorithm: String, signature: ByteArray, data: ByteArray): Boolean = try {
+            Signature.getInstance(algorithm.replace("-", "") + "withRSA").run {
+                initVerify(KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(publicKey)))
+                update(data)
+                verify(signature)
+            }
+        } catch (e: GeneralSecurityException) {
+            false
+        }
+    }
+
+    private class MemoryStore : ShelfStore {
+        private val files = HashMap<String, ByteArray>()
+        override suspend fun get(path: String) = files[path]
+        override suspend fun put(path: String, bytes: ByteArray) { files[path] = bytes }
+        override suspend fun paths() = files.keys.toSet()
+        override suspend fun remove(path: String) { files.remove(path) }
     }
 
     private companion object {

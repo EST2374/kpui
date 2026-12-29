@@ -83,7 +83,7 @@ internal suspend fun loadFonts(base: String): WebFonts {
 private class Shown(val name: String, val shape: String, val start: () -> RunningApp)
 
 private fun shownPage(app: String, host: WebHost): Shown {
-    val one = (webApps + backupApp).firstOrNull { it.entry.id == app }
+    val one = (webApps + pagesAlone).firstOrNull { it.entry.id == app }
     return when {
         one != null -> Shown(one.entry.name, if (one.wide) "wide" else "phone") { one.start(host) }
         app == "isle" -> Shown("Isle", "phone") { RunningApp(LauncherPage.isle(host)) }
@@ -98,7 +98,7 @@ private fun allApps(): View {
         ToolboxApp("isle", "Isle", "A launcher on an island in 3D, with all the apps in its sky", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen", "launcher", "3d")),
         ToolboxApp("launcher", "Launcher", "A phone's home screen, with all the apps", ToolboxGroup.Apps, ToolboxIcons.Launcher, listOf("home screen")),
     )
-    return ToolboxView(ToolboxModel({ app -> if (app == editorEntry) goToEditor() else goTo(app.id) }, launchers + (webApps + backupApp).map { it.entry } + editorEntry))
+    return ToolboxView(ToolboxModel({ app -> if (app == editorEntry) goToEditor() else goTo(app.id) }, launchers + (webApps + pagesAlone).map { it.entry } + editorEntry))
 }
 
 /**
