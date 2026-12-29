@@ -36,8 +36,12 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   this by hand: the gallery in a headless sway (`WLR_BACKENDS=headless WLR_RENDERER=pixman`, an SDL
   built with Wayland), once as it is, once with `VK_DRIVER_FILES=/nonexistent` (OpenGL) and once
   more with `MESA_GL_VERSION_OVERRIDE=3.3 MESA_EXTENSION_OVERRIDE=-GL_ARB_shader_storage_buffer_object`
-  added (CPU); `grim` takes the pictures. wgpu's callbacks pass structs by value, which Kotlin/Native
-  callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
+  added (CPU); `grim` takes the pictures. Leave `DISPLAY` out there unless it names that sway's
+  own Xwayland (`swaymsg exec 'env > file'` tells it): SDL 3.4 takes X11 where the compositor
+  lacks fifo-v1, so `EventLoop.start` asks for Wayland first. What a field tells the on-screen
+  keyboard (`TextInputKind.kt`) reaches the compositor only with an input method running and a
+  keyboard on the seat; `WAYLAND_DEBUG=client` shows SDL's `set_content_type`. wgpu's callbacks
+  pass structs by value, which Kotlin/Native callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
 - A picture that stands still although it should move: start the program with
   `KPUI_FRAME_LOG=/tmp/frames.log` and `FrameLog` writes down, per window, when a frame was asked

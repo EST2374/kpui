@@ -10,6 +10,7 @@ import dev.kpui.PickFilesRequest
 import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.Rect
+import dev.kpui.TextKind
 import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
@@ -105,6 +106,9 @@ class SdlWindow internal constructor(
 
     private var closed = false
     private var textInput = false
+
+    /** The kind of text SDL's text input was started for, while it is on; the keyboard is told again when it changes. */
+    private var textKind: TextKind? = null
 
     /** Called once the window is closed, by [close] or by the desktop, as when a [layer][LayerOptions]'s screen was unplugged. */
     var onClosed: (() -> Unit)? = null
@@ -264,7 +268,30 @@ class SdlWindow internal constructor(
         if (active == textInput) return
         textInput = active
         inputArea = null
-        if (active) SDL_StartTextInput(sdl) else SDL_StopTextInput(sdl)
+        if (active) startTextInput() else {
+            textKind = null
+            SDL_StopTextInput(sdl)
+        }
+    }
+
+    private fun startTextInput() {
+        val kind = window.focusedTextKind ?: TextKind.Line
+        textKind = kind
+        startTextInput(sdl, kind)
+    }
+
+    /**
+     * Tells the keyboard again when the focus went from one field to another of a different kind
+     * (a name, then a password), or a field changed its kind. SDL's Wayland driver sends a new
+     * content type only when the text input is turned on, so it is turned off and on again.
+     */
+    private fun updateTextKind() {
+        if (!textInput) return
+        val kind = window.focusedTextKind ?: return
+        if (kind == textKind) return
+        SDL_StopTextInput(sdl)
+        startTextInput()
+        inputArea = null
     }
 
     // The window inserted what was composed; SDL drops it from the input method (and the
@@ -392,6 +419,7 @@ class SdlWindow internal constructor(
         val pixelHeight = h.value.coerceAtLeast(1)
         val scale = scale()
         val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
+        updateTextKind()
         updateInputArea()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         gpu?.let {
@@ -424,6 +452,9 @@ class SdlWindow internal constructor(
 
     /** Whether SDL's text input is on for the window: an on-screen keyboard's cue. For tests. */
     internal fun sdlTextInputActive(): Boolean = SDL_TextInputActive(sdl)
+
+    /** The kind of text SDL's text input was last started for, null while it is off. For tests. */
+    internal fun sdlTextKind(): TextKind? = textKind
 
     /** Resizes the window, in SDL's window coordinates, as a Wayland compositor would. For tests. */
     internal fun sdlResize(width: Int, height: Int) {

@@ -34,6 +34,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the content behind their signs (seen on a Galaxy S24 Ultra).
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
+- `kpui-native`: a focused field tells the on-screen keyboard what kind of text it takes, as on
+  Android: a password is hidden and sensitive (no suggestions, nothing learnt), a text area
+  capitalises sentences and breaks lines, code is neither corrected nor capitalised. SDL passes it
+  to Wayland's text-input-v3, where squeekboard and Maliit read it.
+- `kpui-native`: native programs open their windows through Wayland where there is one, also
+  where XWayland runs beside it. SDL 3.4 took X11 there when the compositor lacked fifo-v1 (Sway,
+  labwc, Wayfire, Phosh), so text fields could tell an on-screen keyboard nothing. `SDL_VIDEO_DRIVER`
+  in the environment still decides.
 - `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the
   grey of `border` (1.1:1 between them), so a switch that is off, the rest of a slider and an empty
   progress bar looked like outlines. It now stands out from a surface at 1.8:1, a hairline at 1.4:1.

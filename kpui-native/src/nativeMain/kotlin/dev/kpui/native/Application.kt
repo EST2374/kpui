@@ -227,11 +227,18 @@ internal class EventLoop private constructor() {
 
         /**
          * Starts SDL and the loop, or returns the one that runs. [videoDriver] picks SDL's video
-         * driver, "offscreen" for tests without a screen; null lets SDL choose.
+         * driver, "offscreen" for tests without a screen; null takes Wayland where there is one,
+         * then what SDL would choose.
          */
         fun start(videoDriver: String? = null): EventLoop {
             current?.let { return it }
             if (videoDriver != null) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, videoDriver)
+            // SDL 3.4 takes X11 where XWayland runs and the compositor lacks fifo-v1 and
+            // commit-timing-v1 (Sway, labwc, Wayfire, Phosh's phoc). There fields could not tell
+            // an on-screen keyboard what they take (text-input-v3) and layers would not open, and
+            // kpui paces its frames by the compositor's callbacks itself. SDL_VIDEO_DRIVER in the
+            // environment still wins over this hint.
+            else if (platform.posix.getenv("WAYLAND_DISPLAY") != null) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11")
             // Text fields show what an input method composes themselves, underlined at the caret;
             // without this, SDL asks input methods to show it in a window of their own.
             SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition")
