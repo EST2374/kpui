@@ -18,10 +18,12 @@ import dev.kpui.examples.apps.installer.parseInstall
 import dev.kpui.examples.apps.installer.parsePackages
 import dev.kpui.examples.apps.installer.versionNameOf
 import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 
@@ -318,10 +320,14 @@ class InstallerTest {
         model.loadApps()
         model.refresh()
         window.settle()
-        window.renderFrame()
-        val panel = window.boundsOf("apps")
-        val last = window.boundsOf("app11")
-        assertTrue(last.bottom <= panel.bottom, "$last lies in $panel")
+        window.window.scroll(210f, 600f, 0f, 100_000f)
+        window.settle()
+        val picture = ImageIO.read(window.renderPng().inputStream())
+        val last = window.boundsOf("install-app11")
+        assertTrue(last.bottom <= 720f, "scrolled to the last app: $last")
+        // Beside the last app is the panel, not the window behind it, which shows at the page's edge.
+        fun colour(x: Float) = picture.getRGB((x * picture.width / 420).toInt(), ((last.y + last.height / 2f) * picture.height / 720).toInt())
+        assertNotEquals(colour(4f), colour(20f))
     }
 
     @Test
