@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
@@ -349,10 +350,8 @@ class PhoneView(
     private fun ParentElement.contactList(contacts: ContactsModel) {
         val palette = theme.palette
         div {
-            row(); px(16.px); pb(8.px)
-            textField(contacts.query, placeholder = "Search contacts", style = {
-                includeComposition(); id("contact-search"); flex1(); h(40.px); drop(14f); px(14.px)
-            }) { contacts.query = it }
+            px(16.px); pb(8.px); flexNone()
+            searchPill(contacts.query, "Search contacts", "contact-search") { contacts.query = it }
         }
         val shown = contacts.shown
         if (contacts.loaded && shown.isEmpty()) {

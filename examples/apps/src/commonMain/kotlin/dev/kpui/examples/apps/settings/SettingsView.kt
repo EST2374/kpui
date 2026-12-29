@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.awayWhileTyping
@@ -222,10 +223,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         div {
             px(16.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Search settings", style = {
-                includeComposition(); id("settings-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-                border(0.px, Color.Transparent)
-            }) { model.query = it }
+            searchPill(model.query, "Search settings", "settings-search") { model.query = it }
         }
         missingNote()
         div {
