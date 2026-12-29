@@ -68,6 +68,8 @@ new contributors.
 | Whether two builds give the same APKs (R2), all of them or one | `python3 examples/android/scripts/reproducible_check.py` (`--app clock`) |
 | Write a released app's recipe for F-Droid's main repository from its tag (R10) | `python3 examples/released-apps/scripts/fdroiddata.py clock-v1.0.0` |
 | Install one of them to try it, beside its release (`dev.kpui.clock.dev`) | `./gradlew :examples:released-apps:installClockDebug` |
+| Prepare a release of an app: branch, version, changelog drafts; then commit, push and open the pull request (merging it tags and starts the release) | `python3 examples/released-apps/scripts/release.py bump calculator minor`, then `release.py pr` |
+| Tests of the release scripts | `python3 -B -m unittest discover -s examples/released-apps/scripts -p 'test_*.py'` |
 | Install a released app's new build over its last release on an emulator and check what is left (R6) | `python3 examples/released-apps/scripts/upgrade_check.py clock` (`--old`, `--new` for two APKs) |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
 | Which settings pages and keys a phone gives kpui Settings (SE0; `--write` writes each key once and puts it back) | `python3 examples/android/scripts/settings_measure.py --serial <serial>` |

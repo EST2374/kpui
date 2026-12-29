@@ -64,11 +64,11 @@ once people other than the maintainer depend on the apps.
 
 - [x] R0 A project debug key, so that builds from every machine install over each other
 - [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: — · built for the first four apps, the calendar, the maps and the notes
-- [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1 · built, waits for the first tag
+- [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1 · built and automated from the pull request on, the first tag waits for its approval
 - [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2 · built, waits for the first release
 - [ ] R4 From the test APK to the released apps, without losing anything · Depends on: R1, H11 · built for the first four apps, to be done on the maintainer's phone
 - [ ] R5 Inside the apps: migrations, "What's new", re-arming · Depends on: R1 · begun
-- [ ] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5 · built, first real run with an app's second release
+- [ ] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5 · built, runs in CI, first real run with an app's second release
 - [ ] R7 A beta channel · Depends on: R3
 - [ ] R8 An update check in the launcher (maybe) · Depends on: R3, H11
 - [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4 · built, a look at it on a phone is left
@@ -226,8 +226,8 @@ These cannot be changed once a build is out, so they are made before the first o
 - Changelogs and store texts in the fastlane layout F-Droid reads:
   `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`, in English and German.
 - **Built** (2026-12-22): `.github/workflows/apps-release.yml` runs on `launcher-v*`,
-  `calculator-v*`, `clock-v*`, `photos-v*` and those of the later apps; started by hand it rehearses a release without a
-  tag and without the key.
+  `calculator-v*`, `clock-v*`, `photos-v*` and those of the later apps; started by hand on a
+  branch it tries a release without the key.
   - The first job checks the tag against `version.properties`, that the `versionCode` is above
     every released one, and the texts of both languages with their lengths; it refuses a commit
     that is not on `main`, runs the tests, and builds the APK twice without any cache. The two
@@ -239,8 +239,27 @@ These cannot be changed once a build is out, so they are made before the first o
   - `reproducible_check.py` compares the released apps too, so CI does on every pull request.
   - The texts are in `examples/released-apps/src/<app>/fastlane/metadata/android/<locale>`.
   - Checked with a key made for it: signing works, and the wrong certificate is refused.
-- Left: the maintainer puts the key into the environment `apps-release` (docs/RELEASING.md) and
-  pushes the first tag; the same APK from two different machines (CI against a local build).
+- **Automated** (2026-12-29), since the first release had too many steps by hand: the maintainer
+  decides what goes out and approves the signing, and nothing else is done by hand.
+  - `release.py bump <app> major|minor|patch|<version>` (several apps at once) starts the branch,
+    sets both lines of `version.properties` by the rule and writes the changelogs as drafts from
+    the app's commits since its last tag; `check` refuses a release while a `[draft]` line is
+    left. `release.py pr` checks, commits, pushes and opens the pull request. Tests in
+    `scripts/test_release.py`, which CI runs.
+  - CI checks a pull request that raises a version as the tag will be (`apps-release-check`) and
+    runs the upgrade check of R6 on an emulator (`apps-upgrade`). That and the two builds of the
+    release run replace the rehearsal by hand.
+  - `.github/workflows/apps-tag.yml` makes the tag `<app>-v<version>` on the merge commit when a
+    merge to `main` raises an app's version, and starts `apps-release.yml` on it with
+    `gh workflow run --ref <tag>`. A tag pushed with the workflow's own token starts no workflow;
+    a dispatch is the exception, and it runs on the tag, so the environment's tag rules hold. A
+    reusable workflow or `repository_dispatch` would run on `main`, which the environment refuses,
+    and a token of the maintainer's kept as a secret is what this avoids. Started by hand with
+    the names of apps it tags their versions on `main`, for a first release.
+  - The environment's approval stays: no key is used without the maintainer's click. Every job
+    can be run again; the tag is not made twice and a release that is out is left as it is.
+- Left: the first release (`calculator-v0.1.0`, tagged by hand on 2026-12-29); the same APK from
+  two different machines (CI against a local build).
 
 ### R3 · The project's own repository
 
@@ -345,14 +364,15 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
 - `examples/released-apps/scripts/upgrade_check.py`, built on `phone_check.py`: installs the previous
   release of an app from GitHub Releases on an emulator, fills it with data through its UI, installs
   the new build over it with `adb install -r`, and checks the data, the roles and the alarms.
-- Run before every tag; part of the release checklist in RELEASING.md, which gets a section for
-  the apps.
+- Run before every release: in CI on the pull request that raises the version, and in the release
+  run on the APK about to be signed (`.github/workflows/apps-upgrade-check.yml`, an Android 11
+  emulator); an app without an earlier release passes. Not a step by hand any more (2026-12-29).
 - **Built** (2026-12-22) and part of RELEASING.md. It signs both APKs afresh with a key of the
   run, so it needs no release key and works before the new version is signed. Checked on an
   Android 11 emulator with two trial versions of each app (0.1.0 and 0.1.1): the calculator's
   history, the clock's alarm (armed before anyone opens the app), the access to the photos, the
   launcher's settings, dock and place as the home app all outlive the update, and "What's new"
-  shows until it is closed. The first real run comes with the second release of an app; the messages and
+  shows until it is closed. The first real run comes with the second release of an app, the first one in CI with it; the messages and
   phone apps get their part when they are released (an SMS during the update, R5).
 
 ### R7 · A beta channel
