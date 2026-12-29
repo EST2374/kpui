@@ -117,8 +117,10 @@ that they outlive the bar. Where the monitors are changed while the compositor r
 before once it starts again: what is to stay belongs in its own configuration. niri numbers its
 workspaces on each monitor, and the bar shows those numbers; Sway's workspaces with a name and no
 number are not shown. Locking needs ext-session-lock, which KDE lacks: there `loginctl
-lock-session` asks KDE's own lock screen. Only Hyprland was tried in a real session; what Sway
-and niri answer is read in `CompositorsTest`, from answers of their documented shape.
+lock-session` asks KDE's own lock screen. Besides Hyprland it was tried in Sway 1.12, niri 26.04,
+labwc 0.20, Wayfire 0.11 and KDE Plasma 6.8; what Sway and niri answer is also read in
+`CompositorsTest`. A compositor started as a window inside another one takes that one's
+environment along, `HYPRLAND_INSTANCE_SIGNATURE` too: there `KPUI_SHELL_DESKTOP` says which it is.
 
 ## What it needs
 
