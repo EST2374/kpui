@@ -39,6 +39,7 @@ fun application(quitWithLastWindow: Boolean = true, block: ApplicationScope.() -
     loop.staysWithoutWindows = !quitWithLastWindow
     ApplicationScope(loop).block()
     loop.run()
+    NativeNotifications.end()
     loop.shutdown()
 }
 

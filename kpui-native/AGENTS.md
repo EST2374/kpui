@@ -78,6 +78,11 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   linked here must exist on every machine the program starts on and in the ARM64 sysroot.
   `SecretServiceSecretsTest` starts a GNOME Keyring on a D-Bus of its own where
   `gnome-keyring-daemon`, `dbus-daemon` and `secret-tool` are installed, and is skipped elsewhere.
+- `NativeNotifications.install(app, name)` shows `Kpui.notifications` over D-Bus. What is said is
+  kpui-core's (`FreedesktopNotifications`, `Bus.kt`), shared with the JVM; here are only the socket and
+  the thread (`BusNotifications.kt`). A test that needs a bus starts a `dbus-daemon` with a
+  configuration of its own, never with `--session`: that one knows the system's services and would
+  start a program that shows the test's notifications on the user's desktop.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
   and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without

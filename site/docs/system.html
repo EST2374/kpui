@@ -223,8 +223,18 @@ fun listenForTea(brewAgain: () -&gt; Unit) = Kpui.notifications.onResponse(teaCh
 <p>Register the handler where the process starts (an <code>Application</code>'s <code>onCreate</code>): Android may start
 the app only to hand over a pressed button. From Android 13 on the user has to agree first, so ask
 for <code>Kpui.notifications.permissions</code> as above, unless that list is empty, and put
-<code>POST_NOTIFICATIONS</code> into the manifest. Android is the only platform that shows them so far; elsewhere
-<code>post</code> does nothing, so show what matters in the window too.</p>
+<code>POST_NOTIFICATIONS</code> into the manifest.</p>
+<p>A program on the desktop says once at its start who it is, by the name of its <code>.desktop</code> file
+and the name the user reads:</p>
+<pre class="code" data-untested><code class="language-kotlin">fun main() {
+    DesktopNotifications.install(&quot;tea-timer&quot;, &quot;Tea timer&quot;)
+    application { window(title = &quot;Tea timer&quot;) { TeaView() } }
+}</code></pre>
+<p>In a native program that is <code>NativeNotifications.install</code>. On Linux whatever shows notifications
+there then shows these, with their buttons; a field for an answer (<code>NotificationAction(reply = …)</code>) only
+where the desktop has one, as KDE does. A click comes back only while the program runs, so its notifications go
+when it ends. Windows, macOS and the browser show none so far: there <code>post</code> does nothing, so show what
+matters in the window too.</p>
 
 <h2 id="screen-readers">Screen readers</h2>
 <p>The components say what they are, and a button reads the texts inside it. What is left to you:

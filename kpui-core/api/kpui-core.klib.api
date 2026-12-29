@@ -501,6 +501,13 @@ abstract interface dev.kpui/Action { // dev.kpui/Action|null[0]
         open fun <get-name>(): kotlin/String // dev.kpui/Action.name.<get-name>|<get-name>(){}[0]
 }
 
+abstract interface dev.kpui/BusSocket { // dev.kpui/BusSocket|null[0]
+    abstract fun close() // dev.kpui/BusSocket.close|close(){}[0]
+    abstract fun end() // dev.kpui/BusSocket.end|end(){}[0]
+    abstract fun read(kotlin/ByteArray): kotlin/Int // dev.kpui/BusSocket.read|read(kotlin.ByteArray){}[0]
+    abstract fun write(kotlin/ByteArray): kotlin/Boolean // dev.kpui/BusSocket.write|write(kotlin.ByteArray){}[0]
+}
+
 abstract interface dev.kpui/FontSystem { // dev.kpui/FontSystem|null[0]
     abstract fun covers(dev.kpui/FontId, kotlin/Int): kotlin/Boolean // dev.kpui/FontSystem.covers|covers(dev.kpui.FontId;kotlin.Int){}[0]
     abstract fun fallback(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui/FontSystem.fallback|fallback(dev.kpui.FontId;kotlin.Int){}[0]
@@ -1038,6 +1045,80 @@ final class dev.kpui/Breakpoints { // dev.kpui/Breakpoints|null[0]
     final fun toString(): kotlin/String // dev.kpui/Breakpoints.toString|toString(){}[0]
 }
 
+final class dev.kpui/BusClient { // dev.kpui/BusClient|null[0]
+    constructor <init>(kotlin/Function1<kotlin/ByteArray, kotlin/Boolean>, kotlin/Function1<dev.kpui/BusMessage, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/BusMessage, kotlin/Pair<kotlin/String, kotlin.collections/List<kotlin/Any?>>?> = ...) // dev.kpui/BusClient.<init>|<init>(kotlin.Function1<kotlin.ByteArray,kotlin.Boolean>;kotlin.Function1<dev.kpui.BusMessage,kotlin.Unit>;kotlin.Function1<dev.kpui.BusMessage,kotlin.Pair<kotlin.String,kotlin.collections.List<kotlin.Any?>>?>){}[0]
+
+    final fun call(kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin/String = ..., kotlin.collections/List<kotlin/Any?> = ..., kotlin/Function1<dev.kpui/BusMessage?, kotlin/Unit>? = ...) // dev.kpui/BusClient.call|call(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.collections.List<kotlin.Any?>;kotlin.Function1<dev.kpui.BusMessage?,kotlin.Unit>?){}[0]
+    final fun emit(kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin.collections/List<kotlin/Any?>) // dev.kpui/BusClient.emit|emit(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.collections.List<kotlin.Any?>){}[0]
+    final fun end() // dev.kpui/BusClient.end|end(){}[0]
+    final fun match(kotlin/String) // dev.kpui/BusClient.match|match(kotlin.String){}[0]
+    final fun receive(kotlin/ByteArray, kotlin/Int): kotlin/Boolean // dev.kpui/BusClient.receive|receive(kotlin.ByteArray;kotlin.Int){}[0]
+    final fun start() // dev.kpui/BusClient.start|start(){}[0]
+
+    final object Companion { // dev.kpui/BusClient.Companion|null[0]
+        final const val BUS // dev.kpui/BusClient.Companion.BUS|{}BUS[0]
+            final fun <get-BUS>(): kotlin/String // dev.kpui/BusClient.Companion.BUS.<get-BUS>|<get-BUS>(){}[0]
+
+        final fun socketsOf(kotlin/String?, kotlin/String?): kotlin.collections/List<kotlin/String> // dev.kpui/BusClient.Companion.socketsOf|socketsOf(kotlin.String?;kotlin.String?){}[0]
+    }
+}
+
+final class dev.kpui/BusMessage { // dev.kpui/BusMessage|null[0]
+    constructor <init>(kotlin/Int, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Long = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String = ..., kotlin.collections/List<kotlin/Any?> = ..., kotlin/Long = ..., kotlin/Boolean = ...) // dev.kpui/BusMessage.<init>|<init>(kotlin.Int;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Long;kotlin.String?;kotlin.String?;kotlin.String;kotlin.collections.List<kotlin.Any?>;kotlin.Long;kotlin.Boolean){}[0]
+
+    final val args // dev.kpui/BusMessage.args|{}args[0]
+        final fun <get-args>(): kotlin.collections/List<kotlin/Any?> // dev.kpui/BusMessage.args.<get-args>|<get-args>(){}[0]
+    final val destination // dev.kpui/BusMessage.destination|{}destination[0]
+        final fun <get-destination>(): kotlin/String? // dev.kpui/BusMessage.destination.<get-destination>|<get-destination>(){}[0]
+    final val error // dev.kpui/BusMessage.error|{}error[0]
+        final fun <get-error>(): kotlin/String? // dev.kpui/BusMessage.error.<get-error>|<get-error>(){}[0]
+    final val face // dev.kpui/BusMessage.face|{}face[0]
+        final fun <get-face>(): kotlin/String? // dev.kpui/BusMessage.face.<get-face>|<get-face>(){}[0]
+    final val member // dev.kpui/BusMessage.member|{}member[0]
+        final fun <get-member>(): kotlin/String? // dev.kpui/BusMessage.member.<get-member>|<get-member>(){}[0]
+    final val path // dev.kpui/BusMessage.path|{}path[0]
+        final fun <get-path>(): kotlin/String? // dev.kpui/BusMessage.path.<get-path>|<get-path>(){}[0]
+    final val replyTo // dev.kpui/BusMessage.replyTo|{}replyTo[0]
+        final fun <get-replyTo>(): kotlin/Long // dev.kpui/BusMessage.replyTo.<get-replyTo>|<get-replyTo>(){}[0]
+    final val sender // dev.kpui/BusMessage.sender|{}sender[0]
+        final fun <get-sender>(): kotlin/String? // dev.kpui/BusMessage.sender.<get-sender>|<get-sender>(){}[0]
+    final val serial // dev.kpui/BusMessage.serial|{}serial[0]
+        final fun <get-serial>(): kotlin/Long // dev.kpui/BusMessage.serial.<get-serial>|<get-serial>(){}[0]
+    final val signature // dev.kpui/BusMessage.signature|{}signature[0]
+        final fun <get-signature>(): kotlin/String // dev.kpui/BusMessage.signature.<get-signature>|<get-signature>(){}[0]
+    final val type // dev.kpui/BusMessage.type|{}type[0]
+        final fun <get-type>(): kotlin/Int // dev.kpui/BusMessage.type.<get-type>|<get-type>(){}[0]
+    final val wantsReply // dev.kpui/BusMessage.wantsReply|{}wantsReply[0]
+        final fun <get-wantsReply>(): kotlin/Boolean // dev.kpui/BusMessage.wantsReply.<get-wantsReply>|<get-wantsReply>(){}[0]
+
+    final fun encode(kotlin/Long): kotlin/ByteArray // dev.kpui/BusMessage.encode|encode(kotlin.Long){}[0]
+    final fun toString(): kotlin/String // dev.kpui/BusMessage.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/BusMessage.Companion|null[0]
+        final const val CALL // dev.kpui/BusMessage.Companion.CALL|{}CALL[0]
+            final fun <get-CALL>(): kotlin/Int // dev.kpui/BusMessage.Companion.CALL.<get-CALL>|<get-CALL>(){}[0]
+        final const val ERROR // dev.kpui/BusMessage.Companion.ERROR|{}ERROR[0]
+            final fun <get-ERROR>(): kotlin/Int // dev.kpui/BusMessage.Companion.ERROR.<get-ERROR>|<get-ERROR>(){}[0]
+        final const val RETURN // dev.kpui/BusMessage.Companion.RETURN|{}RETURN[0]
+            final fun <get-RETURN>(): kotlin/Int // dev.kpui/BusMessage.Companion.RETURN.<get-RETURN>|<get-RETURN>(){}[0]
+        final const val SIGNAL // dev.kpui/BusMessage.Companion.SIGNAL|{}SIGNAL[0]
+            final fun <get-SIGNAL>(): kotlin/Int // dev.kpui/BusMessage.Companion.SIGNAL.<get-SIGNAL>|<get-SIGNAL>(){}[0]
+    }
+}
+
+final class dev.kpui/BusVariant { // dev.kpui/BusVariant|null[0]
+    constructor <init>(kotlin/String, kotlin/Any?) // dev.kpui/BusVariant.<init>|<init>(kotlin.String;kotlin.Any?){}[0]
+
+    final val signature // dev.kpui/BusVariant.signature|{}signature[0]
+        final fun <get-signature>(): kotlin/String // dev.kpui/BusVariant.signature.<get-signature>|<get-signature>(){}[0]
+    final val value // dev.kpui/BusVariant.value|{}value[0]
+        final fun <get-value>(): kotlin/Any? // dev.kpui/BusVariant.value.<get-value>|<get-value>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/BusVariant.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/BusVariant.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/BusVariant.toString|toString(){}[0]
+}
+
 final class dev.kpui/Camera { // dev.kpui/Camera|null[0]
     constructor <init>(dev.kpui/Point3D, dev.kpui/Point3D = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Point3D = ...) // dev.kpui/Camera.<init>|<init>(dev.kpui.Point3D;dev.kpui.Point3D;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Point3D){}[0]
 
@@ -1471,6 +1552,12 @@ final class dev.kpui/FrameStats { // dev.kpui/FrameStats|null[0]
         final fun <get-trianglesWorkedOut>(): kotlin/Int // dev.kpui/FrameStats.trianglesWorkedOut.<get-trianglesWorkedOut>|<get-trianglesWorkedOut>(){}[0]
     final var viewsRendered // dev.kpui/FrameStats.viewsRendered|{}viewsRendered[0]
         final fun <get-viewsRendered>(): kotlin/Int // dev.kpui/FrameStats.viewsRendered.<get-viewsRendered>|<get-viewsRendered>(){}[0]
+}
+
+final class dev.kpui/FreedesktopNotifications : dev.kpui/NotificationHost { // dev.kpui/FreedesktopNotifications|null[0]
+    final fun cancel(kotlin/String) // dev.kpui/FreedesktopNotifications.cancel|cancel(kotlin.String){}[0]
+    final fun close(kotlin/Boolean = ...) // dev.kpui/FreedesktopNotifications.close|close(kotlin.Boolean){}[0]
+    final fun post(dev.kpui/Notification) // dev.kpui/FreedesktopNotifications.post|post(dev.kpui.Notification){}[0]
 }
 
 final class dev.kpui/GlyphRun { // dev.kpui/GlyphRun|null[0]
@@ -4573,6 +4660,7 @@ final fun dev.kpui/decodeImage(kotlin/ByteArray): dev.kpui/Image // dev.kpui/dec
 final fun dev.kpui/div(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/div|div(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/filterNameOf(kotlin/String): kotlin/String // dev.kpui/filterNameOf|filterNameOf(kotlin.String){}[0]
 final fun dev.kpui/floating(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/floating|floating(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun dev.kpui/freedesktopNotifications(kotlin/String, kotlin/String, kotlin/String, kotlin/Function0<dev.kpui/BusSocket?>, kotlin/Function1<kotlin/Function0<kotlin/Unit>, kotlin/Function1<kotlin/Long, kotlin/Unit>>, kotlin/Function1<dev.kpui/NotificationResponse, kotlin/Unit>): dev.kpui/FreedesktopNotifications // dev.kpui/freedesktopNotifications|freedesktopNotifications(kotlin.String;kotlin.String;kotlin.String;kotlin.Function0<dev.kpui.BusSocket?>;kotlin.Function1<kotlin.Function0<kotlin.Unit>,kotlin.Function1<kotlin.Long,kotlin.Unit>>;kotlin.Function1<dev.kpui.NotificationResponse,kotlin.Unit>){}[0]
 final fun dev.kpui/hsla(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...): dev.kpui/Color // dev.kpui/hsla|hsla(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 final fun dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]

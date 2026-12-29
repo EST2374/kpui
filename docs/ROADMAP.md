@@ -1766,8 +1766,8 @@ on-screen keyboard work in the gallery's text field.
     a change of the display's scale; the platform's touch slop and long-press time.
   - Left in the host (added 2026-12-27): the kind of field (number, e-mail, password) for the
     on-screen keyboard, through `SDL_StartTextInputWithProperties`; `SystemAppearance.safeArea`
-    and `keyboardHeight`, which `SdlWindow` does not set; settings that are kept (K7) and
-    notifications (K6) on the native desktop.
+    and `keyboardHeight`, which `SdlWindow` does not set. Settings that are kept (K7) came on
+    2026-12-27, notifications (K6) on 2026-12-29.
   - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
     looks for. FuriOS (Debian forky) is close to that; other systems need Flatpak or the
     libraries packed along.
@@ -2043,7 +2043,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K2 Platform views
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
-- [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
+- [x] K6 System notifications (Windows, macOS and the browser open) ([#224](https://github.com/EST2374/kpui/issues/224))
 - [x] K7 Secrets and a key-value store for settings (the keyrings of Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
@@ -2361,9 +2361,17 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   declined from the notification, and hung up from the ongoing one, beside a build of `main`.
   The name of the roadmap's sketch, `Kpui.notify`, became `Kpui.notifications.post`, next to
   `Kpui.images`, since `notify()` already redraws an entity.
-- Not done: the desktop (`org.freedesktop.Notifications` needs a D-Bus client on the JVM and
-  on Kotlin/Native; posting does nothing there so far), the browser (the Notifications API)
-  and group summaries. Pictures and conversations came with S5 (2026-12-14):
+- **The Linux desktop followed** (2026-12-29), on the JVM and in native programs from one
+  implementation: `FreedesktopNotifications` over a small D-Bus client in common code (`Bus.kt`),
+  installed with `DesktopNotifications.install(app, name)` or `NativeNotifications.install`.
+  Buttons and clicks come back as responses, a conversation shows its messages and its picture, a
+  reply has its field where the desktop offers one (KDE's `inline-reply`). Nine cases in `BusTest`,
+  fifteen in `FreedesktopNotificationsTest` with a made-up desktop, and on a real `dbus-daemon` of
+  the tests' own three in `DesktopNotificationsTest` and one in `NativeNotificationsTest`. The
+  messenger dropped its own host, which started `notify-send` once per notification.
+- Not done: Windows, macOS and the browser (the Notifications API), group summaries, and raising
+  the window after a click on Wayland, which takes the desktop's activation token
+  (`ActivationToken`, not read yet). KDE's field was tried with messages only, not on a KDE desktop. Pictures and conversations came with S5 (2026-12-14):
   `NotificationMessage.senderIcon`, and `NotificationStyle.Conversation`'s `key` and `icon`,
   which make it a conversation of its own in Android's shade and settings (a long-lived
   shortcut); a reply was tried on the emulator there.

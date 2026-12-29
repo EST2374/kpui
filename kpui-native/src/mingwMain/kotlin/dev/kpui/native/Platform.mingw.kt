@@ -54,3 +54,9 @@ internal actual fun makeFolder(path: String) {
 // The Credential Manager is not bound yet: a program on Windows has no place for secrets.
 @dev.kpui.ExperimentalKpuiApi
 internal actual fun keyringSecrets(app: String): dev.kpui.SecretsHost? = null
+
+// Windows' own notifications are not bound yet.
+@dev.kpui.ExperimentalKpuiApi
+internal actual fun systemNotifications(
+    app: String, name: String, icon: String, respond: (dev.kpui.NotificationResponse) -> Unit,
+): dev.kpui.FreedesktopNotifications? = null
