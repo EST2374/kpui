@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
@@ -34,8 +35,8 @@ fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
 /** From this many characters left in the last part on, the composer shows the count. */
 private const val COUNTER_FROM = 20
 
-// The search field's row under the list's title: the 40 px field and 8 px under it.
-private const val SEARCH_ROW = 48f
+// The search field's row under the list's title: the 44 px field and 8 px under it.
+private const val SEARCH_ROW = 52f
 
 /** How wide a link's preview is, on a screen with room for it. */
 private const val PREVIEW_WIDTH = 270f
@@ -233,10 +234,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.searchRow() {
         div {
-            row(); px(16.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Search messages", style = {
-                includeComposition(); id("message-search"); flex1(); h(40.px); rounded(20.px); px(16.px)
-            }) { model.search(it) }
+            px(16.px); pb(8.px); flexNone()
+            searchPill(model.query, "Search messages", "message-search") { model.search(it) }
         }
     }
 

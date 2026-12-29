@@ -607,7 +607,8 @@ class WeatherView(
         div {
             row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone(); awayWhileTyping()
             button("places-back", AppIcons.Back, "Back") { model.back() }
-            text("Places") { size(20.px); weight(FontWeight.Medium) }
+            // The page holds the units and the scene's choices too.
+            text("Places and settings") { size(20.px); weight(FontWeight.Medium) }
         }
         div {
             px(16.px); pb(8.px); flexNone()
@@ -694,16 +695,18 @@ class WeatherView(
             col(); gap(8.px)
             text(title) { size(15.px) }
             div {
-                row(); wrap(); gap(8.px)
+                // Three to a line, all of one width: five or six choices fill their lines
+                // instead of leaving one alone on the last.
+                gridCols(3); gap(8.px)
                 for (option in options) {
                     val on = option == chosen
                     div {
-                        id("$key-${option ?: "none"}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                        id("$key-${option ?: "none"}"); h(36.px); px(8.px); minW(0.px); row(); center(); roundedFull(); cursorPointer()
                         role(Role.Button); label("$title in the scene: ${label(option)}")
                         bg(if (on) palette.accent else palette.surfacePressed)
                         active { opacity(0.85f) }
                         onClick { pick(option) }
-                        text(label(option)) { size(14.px); color(if (on) palette.onAccent else palette.text) }
+                        text(label(option)) { size(14.px); color(if (on) palette.onAccent else palette.text); ellipsis() }
                     }
                 }
             }
@@ -715,15 +718,20 @@ class WeatherView(
         div {
             row(); itemsCenter(); gap(8.px)
             text(title) { flex1(); size(15.px) }
-            for (option in options) {
-                val on = option == chosen
-                div {
-                    id("unit-${option.name}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                    role(Role.Button); label("$title in ${label(option)}")
-                    bg(if (on) palette.accent else palette.surfacePressed)
-                    active { opacity(0.85f) }
-                    onClick { pick(option) }
-                    text(label(option)) { size(14.px); color(if (on) palette.onAccent else palette.text) }
+            // One control with a part for each unit, not single pills side by side: one of
+            // them is chosen, and the trough they share says so.
+            div {
+                row(); p(3.px); roundedFull(); bg(palette.surfacePressed); flexNone()
+                for (option in options) {
+                    val on = option == chosen
+                    div {
+                        id("unit-${option.name}"); h(32.px); minW(44.px); px(10.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                        role(Role.RadioButton); checked(on); label("$title in ${label(option)}")
+                        if (on) bg(palette.accent)
+                        active { opacity(0.85f) }
+                        onClick { pick(option) }
+                        text(label(option)) { size(14.px); color(if (on) palette.onAccent else palette.text) }
+                    }
                 }
             }
         }

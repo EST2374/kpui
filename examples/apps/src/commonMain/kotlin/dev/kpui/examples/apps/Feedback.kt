@@ -286,10 +286,15 @@ class FeedbackButton(
             icon(FeedbackIcon) { size(20.px); stroke(1.8f) }
         }
         // Beside the button, not in it: a tap in the form must not reach the button.
-        dialog(open, onClose = { close() }, title = "Feedback on $app") {
-            id("feedback-form")
-            if (sent) thanks() else if (mailed) sendItThere() else form()
+        // On a page of glass, as the weather's over its sky, the surface is a veil and no ground
+        // to write on: there the form takes the app's own light or dark theme.
+        val ask: ParentElement.() -> Unit = {
+            dialog(open, onClose = { close() }, title = "Feedback on $app") {
+                id("feedback-form")
+                if (sent) thanks() else if (mailed) sendItThere() else form()
+            }
         }
+        if (theme.palette.surface.alpha < 0xFF) themed(themes()) { ask() } else ask()
     }
 
     private fun Div.thanks() {

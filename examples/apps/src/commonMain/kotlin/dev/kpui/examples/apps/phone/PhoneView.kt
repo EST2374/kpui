@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
@@ -66,8 +67,8 @@ private const val LETTER_PAD = 6f
 /** The tabs at the foot, and the title and the search field above the list of contacts. */
 private const val TABS = 56f
 
-// The search field's row under a list's title: the 40 px field and 8 px under it.
-private const val SEARCH_ROW = 48f
+// The search field's row under a list's title: the 44 px field and 8 px under it.
+private const val SEARCH_ROW = 52f
 private const val ABOVE_CONTACTS = 108f
 
 /** The dial pad's keys, row by row. */
@@ -376,10 +377,8 @@ class PhoneView(
 
     /** The contacts with a search field, under a letter for each new initial. */
     private fun ParentElement.contactSearch(contacts: ContactsModel) = div {
-        row(); px(16.px); pb(8.px); flexNone()
-        textField(contacts.query, placeholder = "Search contacts", style = {
-            includeComposition(); id("contact-search"); flex1(); h(40.px); drop(14f); px(14.px)
-        }) { contacts.query = it }
+        px(16.px); pb(8.px); flexNone()
+        searchPill(contacts.query, "Search contacts", "contact-search") { contacts.query = it }
     }
 
     // [top] is the room of the bar the list runs under.

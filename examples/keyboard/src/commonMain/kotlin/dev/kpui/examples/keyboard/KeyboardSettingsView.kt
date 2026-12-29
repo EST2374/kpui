@@ -76,7 +76,7 @@ class KeyboardSettingsView(
                 toggle("slips", "Learn from my slips", "What you put right twice, a space puts right from then on.", model.learnsSlips) {
                     model.learnsSlips = it
                 }
-                toggle("point", "Point after two spaces", "Two spaces after a word end the sentence.", model.pointAfterSpaces) {
+                toggle("point", "Period after double space", "Two spaces after a word end the sentence.", model.pointAfterSpaces) {
                     model.pointAfterSpaces = it
                 }
                 toggle("copied", "Offer what you copied", "Above the keys for three minutes, to paste with a tap. It is not kept.", model.offersCopied) {
@@ -101,7 +101,7 @@ class KeyboardSettingsView(
                         if (it != KeyTick.Off) onTick(it)
                     }
                 }
-                toggle("sound", "Sound on every key", "Silent while the phone is.", model.keySounds) {
+                toggle("sound", "Sound on every key", "Follows the phone's mute setting.", model.keySounds) {
                     model.keySounds = it
                     // Heard at once, as the tick is felt.
                     if (it) onSound()
@@ -210,8 +210,7 @@ class KeyboardSettingsView(
         val pairs = model.learnedPairs
         val emoji = model.recentEmojiCount
         text(
-            "Words the keyboard did not know and you typed, how often you write the others, which word you typed after which or began with, and the emoji " +
-                "you used last. They stay on this phone; fields that ask for privacy teach nothing.",
+            "Your own words, how often and in what order you type them, and your last emoji. They stay on this phone; private fields teach nothing.",
         ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
         val often = model.ownFrequencies
         if (words.isEmpty() && often == 0 && pairs == 0 && emoji == 0 && model.ownSlips.isEmpty() && model.thumbPlaces.letters == 0) {
@@ -280,14 +279,14 @@ class KeyboardSettingsView(
         text(landing(model.thumbPlaces)) { mx(24.px); mt(12.px); size(13.px); color(palette.textMuted) }
     }
 
-    /** Where the thumbs land, in words: "Your thumbs land 12 % of a key right of the middle ...". */
+    /** Where the thumbs land, in words: "Your thumbs land 12% of a key right of the middle ...". */
     private fun landing(thumbs: ThumbPlaces): String {
         if (thumbs.letters < ENOUGH) return "The keyboard also learns where your thumbs land on the keys, and judges slips by it."
         val right = (thumbs.right * 100).roundToInt()
         val below = (thumbs.below * 100).roundToInt()
         val beside = listOfNotNull(
-            "${abs(right)} % of a key to the ${if (right > 0) "right" else "left"}".takeIf { right != 0 },
-            "${abs(below)} % ${if (below > 0) "below" else "above"}".takeIf { below != 0 },
+            "${abs(right)}% of a key to the ${if (right > 0) "right" else "left"}".takeIf { right != 0 },
+            "${abs(below)}% ${if (below > 0) "below" else "above"}".takeIf { below != 0 },
         )
         val where = if (beside.isEmpty()) "in the middle of the keys" else beside.joinToString(" and ") + " of the middle"
         return "Your thumbs land $where, as ${thumbs.letters} letters say. Slips are judged by it."
