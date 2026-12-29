@@ -89,7 +89,8 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         }
         if (next != ":") return false
         return when (language) {
-            is ScriptTokenizer -> open >= 0 && code.text(open) == "{"
+            // `{ cup ? size : 1 }` can be a block.
+            is ScriptTokenizer -> before != "?" && open >= 0 && code.text(open) == "{"
             CSharpTokenizer -> before != "?"
             // `map[string]int{name: 1}` has a value there.
             GoTokenizer -> open >= 0 && code.text(open) == "{" && !shape.isBlock(open) && !isOfMap(open)
@@ -167,6 +168,8 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         if (language == GoTokenizer && open >= 0 && shape.controlOf(open).let { it == "switch" || it == "select" }) {
             for (i in at + 1 until end) if (shape.parent(i) == open && (shape.isWord(i, "case") || shape.isWord(i, "default"))) return i
         }
+        // What Kotlin's `do { }` declares is known in its condition too.
+        if (language == KotlinTokenizer && shape.isWord(open - 1, "do") && shape.isWord(end + 1, "while")) return maxOf(end, code.partner(end + 2)) + 1
         return end
     }
 
@@ -176,27 +179,54 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         if (close < 0) return code.size
         var i = close + 1
         // What comes back can have commas and braces of its own.
-        if (language == KotlinTokenizer && shape.isSign(i, ":")) i = shape.endOfType(i + 1)
+        if ((language == KotlinTokenizer || language is ScriptTokenizer) && shape.isSign(i, ":")) i = shape.endOfType(i + 1)
+        if (language is ScriptTokenizer) {
+            if (shape.isSign(i, "=>")) return endOfArrow(i + 1)
+            // `boil(cup: Cup): number` without a body, and another one below.
+            if (i < code.size && code.lastLine(i - 1) < code.line(i) && !shape.isSign(i, "{") && !shape.isSign(i, "=>")) return i
+        }
+        // `throws Cold, Late {`, `where T : Cup, new() {`
+        if (shape.isWord(i, "throws") || language == CSharpTokenizer && code.text(i) == "where") while (i < code.size && !shape.isSign(i, "{") && !shape.isSign(i, ";") && !shape.isSign(i, "=>")) i = shape.after(i)
+        val body = i
         while (i < code.size) {
-            if (shape.isSign(i, "{") && (shape.isBlock(i) || shape.isFunctionBody(i))) return maxOf(i, code.partner(i)) + 1
+            // A lambda does not end it: `for (cup in cups) names.getOrPut(cup) { ArrayList() } += cup`.
+            if (shape.isSign(i, "{") && (shape.isBlock(i) || shape.isFunctionBody(i)) && (language != KotlinTokenizer || i == body || shape.controlOf(i) != null)) {
+                val end = maxOf(i, code.partner(i)) + 1
+                if (i == body || GOES_ON.none { shape.isWord(end, it) }) return end
+            }
             if (code.closes(i) || shape.isSign(i, ";") || shape.isSign(i, ",")) return i
             if (i > close + 1 && shape.begins(i)) return i
-            if (shape.isType(shape.parent(i)) && shape.breaks(i - 1, i)) return i
+            if (shape.linesEnd && shape.isType(shape.parent(i)) && shape.breaks(i - 1, i)) return i
             i = shape.after(i)
         }
         return code.size
     }
 
+    // The piece behind what an arrow function gives, which begins at [first] and can be one itself: `cup => <T>(size: T): Cup => { }`.
+    private fun endOfArrow(first: Int): Int {
+        if (shape.isSign(first, "{")) return maxOf(first, code.partner(first)) + 1
+        var i = if (shape.isSign(first, "<")) shape.endOfTypes(first) else first
+        if (i > 0 && shape.isSign(i, "(")) {
+            i = shape.after(i)
+            if (shape.isSign(i, ":")) i = shape.endOfType(i + 1)
+            if (shape.isSign(i, "=>")) return endOfArrow(i + 1)
+        }
+        return endOfValue(first) + 1
+    }
+
     // A variable with a value behind [sign]; it is known after that only: `val cup = cup.next`.
-    private fun variable(at: Int, type: String?, sign: Int, word: String, until: Int = endOfBlock(at), index: Int = -1) {
+    private fun variable(at: Int, type: String?, sign: Int, word: String, until: Int = endOfBlock(at), index: Int = -1, from: Int = at + 1) {
         val value = if (sign > 0) sign + 1..endOfValue(sign + 1) else null
-        add(Local(code.text(at), at, (value?.last ?: at) + 1, until, LocalKind.Variable, type, value, word, index))
+        add(Local(code.text(at), at, if (value != null) value.last + 1 else from, until, LocalKind.Variable, type, value, word, index))
     }
 
     private fun endOfValue(first: Int): Int {
         var i = first
         while (i < code.size) {
-            val next = shape.after(i)
+            var next = shape.after(i)
+            // `boil<Cup, Tea>(size)`
+            val behind = if (shape.isSign(next, "<") && code.touchesNext(i)) shape.endOfTypes(next) else -1
+            if (behind > 0 && shape.isSign(behind, "(")) next = behind
             if (next >= code.size || code.closes(next) || shape.isSign(next, ";") || shape.isSign(next, ",") || shape.begins(next)) return next - 1
             // `switch cup := next().(type) {`, and a line in `var ( ... )`.
             if (language == GoTokenizer && (shape.isSign(next, "{") && shape.isBlock(next) && shape.controlOf(next) != null || isGroup(shape.parent(next)) && shape.breaks(next - 1, next))) return next - 1
@@ -226,7 +256,8 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
             val until = if (open >= 0 && code.text(open) == "(") endBehind(open) else endOfBlock(at)
             return variable(at, type, if (shape.isSign(end, "=")) end else -1, word, until)
         }
-        if (word == "fun" || next == "(" && word.isEmpty() && isKotlinFunction(at)) {
+        // `fun String.boil(`: what stands behind the `fun` is a type.
+        if (word == "fun" && next == "(" || next == "(" && word.isEmpty() && isKotlinFunction(at)) {
             return add(Local(code.text(at), at, at, endOfBlock(at), LocalKind.Function))
         }
         if (word == "class" || word == "object" || word == "interface") return add(Local(code.text(at), at, at, endOfBlock(at), LocalKind.Function))
@@ -292,7 +323,9 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         val before = code.text(at - 1)
         val opened = if (open >= 0) code.text(open) else ""
         // `cup -> `, `(cup, size) => `
-        if (code.isSign(at + 1) && (next == "->" || next == "=>") && !shape.isWord(at - 1, "case") && !(shape.isName(at - 1)) && !isBranch(at)) {
+        // C#'s `public bool IsCold => size == 0;` is no lambda.
+        val isProperty = next == "=>" && shape.isType(open) && !shape.isSign(at - 1, "=")
+        if (code.isSign(at + 1) && (next == "->" || next == "=>") && !isProperty && !shape.isWord(at - 1, "case") && !(shape.isName(at - 1)) && !isBranch(at)) {
             return parameter(at, null, endOfValue(at + 2) + 1)
         }
         if (opened == "(" && (next == "," || next == ")") && (before == "," || before == "(")) {
@@ -311,6 +344,7 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         }
         val start = shape.typeBefore(at)
         if (start < 0) {
+            if (language == CSharpTokenizer && next == "(" && shape.isWord(at - 1, "void") && open >= 0 && shape.isBlock(open)) return add(Local(code.text(at), at, at, endOfBlock(at), LocalKind.Function))
             // `int a = 1, b = 2;`
             if (before == "," && shape.isBlock(open) && (next == "=" || next == "," || next == ";")) {
                 val first = shape.beginOf(at)
@@ -329,7 +363,10 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         }
         // `void Fill(out int cups) {`: what is given away has no value yet.
         if (lead == "out" && open >= 0 && code.text(code.partner(open) + 1).let { it == "{" || it == "=>" || it == "where" }) return add(Local(code.text(at), at, at, endBehind(open), LocalKind.Variable, type))
-        if (lead == "is" || lead == "instanceof" || lead == "out" || lead == "case" && next != ":" || lead == "case" && language == CSharpTokenizer) {
+        // `case (Kind.Cold, Cup cup):`
+        var pattern = if (language == CSharpTokenizer && opened == "(") open else -1
+        while (pattern >= 0 && !shape.isBlock(pattern) && !isPattern(pattern)) pattern = shape.parent(pattern)
+        if (pattern >= 0 && isPattern(pattern) || lead == "is" || lead == "instanceof" || lead == "out" || lead == "case" && next != ":" || lead == "case" && language == CSharpTokenizer) {
             var block = open
             while (block >= 0 && !shape.isBlock(block)) block = shape.parent(block)
             return parameter(at, type, if (block < 0) code.size else code.partner(block).orEnd(), LocalKind.Pattern)
@@ -341,11 +378,19 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
             if (next == "=" && code.text(open - 1).let { it == "for" || it == "using" || it == "try" || it == "fixed" }) return variable(at, type, at + 1, "", endBehind(open))
             if (next == "," || next == ")" || next == "=" || next == "[") {
                 val many = shape.isSign(at - 1, "...")
+                // `List<(string Name, int Size)> cups`: the parts of a type.
+                if (language == CSharpTokenizer && !shape.isName(open - 1) && !shape.isSign(open - 1, ">") && !shape.isWord(open - 1, "delegate") && !shape.isWord(open - 2, "operator") && !shape.isSign(code.partner(open) + 1, "=>")) return
                 if (lead == "(" || lead == "," || lead in BEFORE_PARAMETERS || code.closes(start - 1)) parameter(at, if (many) "$type[]" else type, endBehind(open))
             }
             return
         }
         if (shape.isBlock(open) && (next == "=" || next == ";" || next == ",") && beginsDeclaration(start)) variable(at, type, if (next == "=") at + 1 else -1, "")
+    }
+
+    // Whether the bracket at [open] is one of what `case` or `is` compares with.
+    private fun isPattern(open: Int): Boolean {
+        val word = if (shape.isName(open - 1)) open - 2 else open - 1
+        return shape.isWord(word, "case") || shape.isWord(word, "is")
     }
 
     // Whether the arrow behind [at] is one of a `switch`: `case Red ->`, `Red => 1,`.
@@ -380,6 +425,10 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         val before = code.text(at - 1)
         val isWord = code.kind(at - 1) == PieceKind.Word
         if (isWord && before == "function" || shape.isSign(at - 1, "*") && shape.isWord(at - 2, "function")) {
+            var word = if (before == "function") at - 1 else at - 2
+            while (code.kind(word - 1) == PieceKind.Word && code.text(word - 1).let { it == "async" || it == "export" || it == "default" }) word--
+            // `boil(function next() { })`: only the function itself knows its name.
+            if (!shape.isBlock(open) || !shape.begins(word) && !(code.isSign(word - 1) && code.text(word - 1).let { it == "}" || it == ";" || it == ")" })) return add(Local(code.text(at), at, at, if (shape.isSign(at + 1, "(")) endBehind(at + 1) else endOfBlock(at), LocalKind.Function))
             return add(Local(code.text(at), at, if (open < 0) 0 else open, endOfBlock(at), LocalKind.Function))
         }
         if (isWord && (before == "class" || before == "enum") && shape.isBlock(open)) return add(Local(code.text(at), at, at, endOfBlock(at), LocalKind.Function))
@@ -395,20 +444,29 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
             // `var` is known in the whole function.
             return variable(at, type, if (shape.isSign(end, "=")) end else -1, code.text(word))
         }
-        if (code.isSign(at + 1) && next == "=>") return parameter(at, null, endOfValue(at + 2) + 1)
+        // What an arrow function gives stands before the arrow too: `(cup: Cup): Tea | Water => `.
+        val isResult = !isWord && !code.isSign(at - 1) && !shape.begins(at) || before == "|" || before == "&" || before == ":" && shape.isSign(at - 2, ")")
+        if (code.isSign(at + 1) && next == "=>") return if (isResult) Unit else parameter(at, null, endOfArrow(at + 2))
         // In a pattern: `const { cups, size: many = 1, ...rest } = kitchen`.
         if (open < 0 || next == ":" && code.text(open) == "{" || shape.isSign(at - 1, ":") && code.text(open) == "(") return
         if (next != "," && next != "=" && next != ":" && next != "?" && !code.closes(at + 1)) return
+        // `<A, E>(cup: A) => `
+        if (code.text(open) == "(" && isInTypes(at, open)) return
         if (!code.isSign(at - 1) && !(isWord && before in BEFORE_FIELDS) || code.isSign(at - 1) && before !in IN_PATTERNS) return
         var outer = open
         while (outer >= 0 && (code.text(outer) == "{" || code.text(outer) == "[") && shape.parent(outer) >= 0 && code.isSign(outer - 1) && code.text(outer - 1) in IN_PATTERNS) outer = shape.parent(outer)
         if (outer < 0) return
         val isPattern = outer != open
+        if (code.text(outer) == "(") {
+            // `({ size }: { size: Size })`: no pattern behind the colon.
+            val top = shape.beginInside(at, outer)
+            if (top != outer + 1 && !shape.isSign(top - 1, ",") && !shape.isSign(top - 1, "...") && top != at || isInTypes(top, outer)) return
+        }
         if (code.text(outer) != "(") {
             val naming = namingWord(outer)
             if (naming < 0) return
             val behind = code.partner(outer) + 1
-            return variable(at, null, if (shape.isSign(behind, "=")) behind else -1, code.text(naming), endOfBlock(outer), index = 0)
+            return variable(at, null, if (shape.isSign(behind, "=")) behind else -1, code.text(naming), shape.parent(outer).let { if (it >= 0 && code.text(it) == "(") endBehind(it) else endOfBlock(outer) }, index = 0)
         }
         if (isPattern && namingWord(shape.beginInside(at, outer)) >= 0) return parameter(at, null, endBehind(outer), LocalKind.Pattern)
         if (!isParameterList(outer)) return
@@ -421,13 +479,30 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         parameter(at, null, endBehind(outer), if (isPattern) LocalKind.Pattern else LocalKind.Parameter)
     }
 
+    /** Whether piece [at] stands in the `<A, E>` of something behind piece [from], in TypeScript. */
+    fun isInTypes(at: Int, from: Int): Boolean {
+        if (language == ScriptTokenizer.JavaScript) return false
+        var i = from + 1
+        while (i < at) {
+            val end = if (shape.isSign(i, "<")) shape.endOfTypes(i) else -1
+            if (end > at) return true
+            i = if (end > 0) end else shape.after(i)
+        }
+        return false
+    }
+
     // The `const` that declares piece [at], also as one of several, or -1.
     private fun namingWord(at: Int): Int {
         if (code.kind(at - 1) == PieceKind.Word && code.text(at - 1) in NAMING) return at - 1
-        if (!shape.isSign(at - 1, ",") || !shape.isBlock(shape.parent(at))) return -1
-        val begin = shape.beginOf(at)
+        if (!shape.isSign(at - 1, ",")) return -1
+        val open = shape.parent(at)
+        // `for (let i = 0, n = cups.length; i < n; i++)`
+        val isLoop = open >= 0 && code.text(open) == "(" && shape.isWord(open - 1, "for")
+        if (!isLoop && !shape.isBlock(open)) return -1
+        if (isLoop) for (i in open + 1 until at) if (shape.isSign(i, ";") && shape.parent(i) == open) return -1
+        val begin = if (isLoop) open + 1 else shape.beginOf(at)
         val word = if (shape.isWord(begin, "export")) begin + 1 else begin
-        return if (code.kind(word) == PieceKind.Word && code.text(word) in NAMING) word else -1
+        return if (code.kind(word) == PieceKind.Word && code.text(word) in NAMING && !isInTypes(at, word)) word else -1
     }
 
     // Whether the `(` at [open] holds the parameters of a function, of an arrow function or of a method.
@@ -459,7 +534,7 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
             // One of a row of constants says nothing but its name.
             val hasType = !shape.isSign(end, "=") && !code.closes(end) && !shape.breaks(end - 1, end)
             val typed = if (hasType) shape.endOfType(end) else end
-            return variable(at, if (hasType) textOf(end, typed) else null, if (shape.isSign(typed, "=")) typed else -1, "var", if (isGroup) endOfBlock(open) else endOfBlock(at), index)
+            return variable(at, if (hasType) textOf(end, typed) else null, if (shape.isSign(typed, "=")) typed else -1, "var", if (isGroup) endOfBlock(open) else endOfBlock(at), index, typed)
         }
         if (!shape.isSign(end, ":=")) return
         val head = if (code.kind(start - 1) == PieceKind.Word) code.text(start - 1) else ""
@@ -477,7 +552,7 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
 
     // Whether [name] is a parameter of the function whose body [open] begins: `:=` gives it a value there.
     private fun isParameterOf(name: String, open: Int): Boolean =
-        open >= 0 && shape.isFunctionBody(open) && byName[name]?.any { it.kind == LocalKind.Parameter && it.from < open && it.until > open } == true
+        open >= 0 && shape.isFunctionBody(open) && byName[name]?.any { it.kind == LocalKind.Parameter && it.from < open && it.until == code.partner(open) + 1 } == true
 
     private fun goParameter(at: Int, open: Int) {
         if (at != open + 1 && !shape.isSign(at - 1, ",") || shape.isSign(at + 1, ".")) return
@@ -512,6 +587,12 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         val before = code.text(at - 1)
         val isWord = code.kind(at - 1) == PieceKind.Word
         if (isWord && (before == "def" || before == "class")) return addPython(at, LocalKind.Function)
+        if ((shape.isWord(at - 1, "lambda") || before == "," || before == "*" || before == "**") && isLambda(at)) {
+            // `lambda cup, size=1: cup.of(size)`
+            var colon = at
+            while (colon < code.size - 1 && !shape.isSign(colon, ":")) colon = shape.after(colon)
+            return parameter(at, null, endOfValue(colon + 1) + 1)
+        }
         if (open >= 0) {
             // `for cup in cups` in brackets is known only there.
             val word = loopWord(at, open)
@@ -531,7 +612,6 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         if (isWord && before == "as") return addPython(at, LocalKind.Pattern)
         if (isWord && before == "import" || before == "," && shape.beginOf(at).let { shape.isWord(it, "import") || shape.isWord(it, "from") }) return addPython(at, LocalKind.Variable)
         if (loopWord(at, open) >= 0) return addPython(at, LocalKind.Loop)
-        if (isLambda(at)) return parameter(at, null, endOfValue(at) + 1)
         if (next == ":=") return addPython(at, LocalKind.Variable, at + 1)
         // `cup = mug = next()` as well.
         if ((shape.begins(at) || before == "=") && next == "=") return addPython(at, LocalKind.Variable, at + 1)
@@ -583,6 +663,7 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         var i = at - 1
         while (i > 0 && !shape.isSign(i, ":") && !shape.begins(i)) {
             if (shape.isWord(i, "lambda")) return true
+            if (code.opens(i)) return false
             i = shape.before(i)
         }
         return shape.isWord(i, "lambda")
@@ -596,6 +677,7 @@ internal class LocalNames(private val shape: CodeShape, private val first: Int, 
         private val NAMES = Regex("(?<![\\w.\"'])[A-Za-z_]\\w*")
         private val NAMING = setOf("const", "let", "var")
         private val HEADER_SIGNS = setOf(",", ":", "<", ">", ".", "?", "(", ")", "->", "*")
+        private val GOES_ON = listOf("else", "catch", "finally")
         private val TYPE_SIGNS = setOf(".", ",", "?", "*", "[", "]")
         private val GO_HEADER = setOf(",", ".", "*", "[", "]", "...", ")", "<-")
         private val IN_PATTERNS = setOf("{", "[", "(", ",", ":", "...")

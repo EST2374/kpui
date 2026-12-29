@@ -73,6 +73,7 @@ import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.CodeFile
 import dev.kpui.editor.model.MovedCode
 import dev.kpui.editor.model.PlainTokenizer
+import dev.kpui.editor.model.RenameLocal
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.Search
@@ -1198,6 +1199,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.code.onCompareClipboard = { compareWithClipboard(it) }
         editor.code.onWorkspaceEdit = { applyEdit(it) }
         editor.code.written = { name -> writtenIn(name) }
+        editor.code.saying = { function, parameter -> sayingIn(function, parameter, editor.path ?: path) }
         editor.code.projectTypes = projectTypes
         editor.code.otherFiles = { otherTexts(editor) }
         editor.code.projectClasses = { projectClasses(editor.path.orEmpty()) }
@@ -2503,6 +2505,21 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
         }
         return out
+    }
+
+    // The names of the files besides [but] in whose code a call of [function] says its [parameter].
+    private suspend fun sayingIn(function: String, parameter: String, but: String): List<String> {
+        val language = Tokenizer.forFile(PathText.name(but))
+        val found = writtenIn(function).mapTo(LinkedHashSet()) { languages.pathOf(it.uri) }
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        return withContext(Dispatchers.Default) {
+            found.filterNotNull().filter { path ->
+                if (path == but || Tokenizer.forFile(PathText.name(path)) != language) return@filter false
+                val rope = open[path] ?: fs.readIfText(path)?.let { Rope.of(it) } ?: return@filter false
+                parameter in rope.toString() && RenameLocal(Highlighter(rope, language)).says(function, parameter)
+            }.map { PathText.name(it) }
+        }
     }
 
     /**
