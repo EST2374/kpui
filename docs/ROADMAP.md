@@ -2053,6 +2053,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K15 A view in an input method's window
 - [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
 - [x] K19 A sheet that stays open over what it lies on
+- [x] K20 The room for what floats ([#573](https://github.com/EST2374/kpui/issues/573))
 
 **K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
 27 and 56 to 58).
@@ -2110,6 +2111,31 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - Not done: the keyboard (its caller gives the header an `onClick`), a wheel over the header,
   and a stop named after the header's own height, which the maps do not need since they
   know theirs.
+
+**K20 · The room for what floats** (C2 of the apps' roadmap; `examples/apps/FEEDBACK.md` 87 and 146).
+- A snackbar, an undo bar, a paste bar and a notice float over a screen and must stay clear of
+  the system's bars, the keyboard and the app's own bars at the foot. Eight apps worked that
+  out with numbers, `bottom(BAR + safeArea.bottom + 16)`, or with a `relative()` box without a
+  height just before their bar. The numbers were wrong as soon as a bar changed its height or
+  the keyboard came, and a picture showed it where a test would not.
+- **Done** (2026-12-28). `floating { }` in `kpui-core` adds a box that the window places in its
+  room for floating things by the box's own insets, and `Div.keepClear()` (after Android's
+  `View.setPreferKeepClear`) makes a bar one of those that the room leaves out. The room is the
+  window less the safe area, keyboard included, less the visible bars that keep clear and lie
+  along one of its edges; it comes from the frame's hitboxes, so bars in views kept from the
+  last frame count, and the box is laid out after the tree, so it follows a bar in the same
+  frame ([ARCHITECTURE.md](ARCHITECTURE.md), "The room for floating things").
+- It is a popover that is always open (`Placement.Floating`), below every other one: a
+  dialog's scrim covers it. It takes no focus, holds no Tab, is closed by nothing but its
+  caller, and comes in and goes out with motion.
+- `navigationBar` and `topBar` keep clear, and the floating `snackbar` floats in the room. The
+  calendar, chat, files, gallery, Isle and notes lost their numbers and their boxes for it; the
+  chat's composer, the notes' bar under a note and the photo viewer's bar keep clear.
+  `FloatingTest` (ten cases: the bars, the keyboard, sides and tops, a hidden bar, a kept view,
+  presses, Tab, a dialog over it, the motion) and `SnackbarTest`.
+- Not done: what floats does not move out of the way of another floating box (a snackbar and a
+  floating button side by side say `right(96.px)`), and floating boxes inside a page popover
+  stay clear of the bars of the tree under the page as well.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from

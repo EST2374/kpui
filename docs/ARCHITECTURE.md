@@ -95,6 +95,35 @@ that depends on a size. What has not come to rest by then goes on in the next fr
 hanging this one. The requests for a frame that the handlers' changes make are kept from the
 host meanwhile, so a size that came to rest leaves no frame behind (`SizeChangeTest`).
 
+### The room for floating things
+
+What floats over a screen (a snackbar, a floating button, the bar of actions for a selection)
+must stay clear of what lies along the window's edges: the system's bars, the on-screen keyboard,
+and the app's own bars, a screen's tabs at the foot or a composer above the keyboard. The apps
+worked that out with numbers (`bottom(BAR + safeArea.bottom + 16)`), wrong as soon as a bar
+changed or the keyboard came. `floating { }` puts a box into the window's room for it instead,
+and a bar says `keepClear()`, as Android's `View.setPreferKeepClear` keeps its own floating
+windows off part of the screen; `navigationBar` and `topBar` say it themselves.
+
+A floating box is a [popover](#popovers-roadmap-i3) that is always open, with
+`Placement.Floating`: deferred while its anchor paints, kept and replayed with its view's cache,
+laid out and painted after the tree, with the hitboxes, motion and focus chain popovers have.
+Before the overlay pass the floating ones are moved in front of the other popovers, so a dialog
+and its scrim lie over a snackbar; they do not count for `hasOpenPopover`, take no focus, and
+do not hold Tab. The room is worked out once a frame, and only when something floats, from the
+frame's hitbox list: an element that keeps clear registers a hitbox, and that list is right for
+views kept from the last frame too, which paint nothing, so a bar in a kept view still counts
+without anything kept for it. It is the window less the safe area (which holds the keyboard),
+less every visible box that keeps clear and reaches an edge of what is left: wider than tall for
+the top and the foot, taller than wide for the sides, gone through again until nothing moves,
+so that tabs under a top bar count with it. A bar in the middle of a screen, a hidden one and
+one on a screen below the top of a `navHost` change nothing. In that room the box is laid out as
+an `absolute()` box in a container of the room's size, so its own insets place it.
+
+Laying the floating boxes out after the tree is what makes it one frame: the bars are where this
+frame put them, so the box follows a bar that comes, goes or rides on the keyboard without a
+frame in between, and nothing renders again for it (`FloatingTest`, `SnackbarTest`).
+
 ### Whether the window is in front
 
 A host tells its window when it gets or loses the system's keyboard focus

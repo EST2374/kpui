@@ -21,6 +21,8 @@ package dev.kpui
  * While the on-screen keyboard is up ([SystemAppearance.keyboardHeight]), the bar is not laid
  * out, as in the phone's own apps: it stays behind the keyboard instead of riding on top of it
  * (the [surface]'s safe area ends at the keyboard), and the page gets its room.
+ *
+ * What floats ([floating], a [snackbar]) stays above it by itself: it says [Div.keepClear].
  */
 fun navigationBar(style: Div.() -> Unit = {}, block: Div.() -> Unit): Div = buildNavigationBar(style, block)
 
@@ -36,6 +38,8 @@ private fun buildNavigationBar(style: Div.() -> Unit, block: Div.() -> Unit): Di
         bg(current.palette.surface)
         borderT(current.metrics.borderWidth); borderColor(current.palette.border)
         role(Role.TabList)
+        // A snackbar floats above it.
+        keepClear()
         block()
         current.styles.apply(this, "navigationbar")
         style()

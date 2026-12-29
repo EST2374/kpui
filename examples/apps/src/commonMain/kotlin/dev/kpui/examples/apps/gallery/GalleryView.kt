@@ -95,9 +95,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         // and goes back into it, and the grid keeps where it was scrolled to.
         if (shown != null) child(viewerView)
         model.notice?.let { said ->
-            // Over the bars at the bottom, which every screen of the gallery has at about this height.
+            // Just over the bar at the bottom, the tabs' or the viewer's, which keep clear of it.
             snackbar(said.text, action = if (said.undo != null) "Undo" else null, onAction = model::undoNotice,
-                style = { id("album-notice"); bottom((BOTTOM_BAR + 8f + SystemAppearance.safeArea.bottom).px) })
+                style = { id("album-notice"); bottom(8.px) })
         }
         chooseAlbumDialog()
         nameDialog()
@@ -215,6 +215,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun ParentElement.selectionActions() = div {
         id("selection-actions")
         row(); justifyCenter(); gap(8.px); h(60.px); flexNone(); py(6.px)
+        // In place of the tabs while photos are chosen: what was done with them floats above it.
+        keepClear()
         val allFavourite = model.selection.all { it.favorite }
         if (model.canChange) {
             action("selection-share", GalleryIcons.Share, "Share") { model.shareSelected() }
@@ -1502,7 +1504,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
             div {
-                absolute(); bottom(0.px); left(0.px); right(0.px)
+                absolute(); bottom(0.px); left(0.px); right(0.px); keepClear()
                 row(); justifyCenter(); itemsCenter(); h((BOTTOM_BAR + safe.bottom).px); pb(safe.bottom.px)
                 when {
                     model.trashOpen -> div {
