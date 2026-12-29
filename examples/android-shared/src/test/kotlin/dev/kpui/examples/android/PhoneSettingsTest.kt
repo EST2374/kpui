@@ -10,11 +10,20 @@ import android.content.pm.PackageInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.net.Uri
+import android.location.LocationManager
 import android.os.BatteryManager
 import android.provider.Settings
+import dev.kpui.examples.apps.settings.AccessKind
+import dev.kpui.examples.apps.settings.AppAccess
+import dev.kpui.examples.apps.settings.BACKGROUND_LOCATION
+import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.LockEditor
+import dev.kpui.examples.apps.settings.PrivacyCheck
+import dev.kpui.examples.apps.settings.PrivacyReading
+import dev.kpui.examples.apps.settings.PrivacyVerdict
 import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.QuietSchedule
+import dev.kpui.examples.apps.settings.accessOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -126,5 +135,84 @@ class PhoneSettingsTest {
         assertEquals("28.5 °C", values()["Battery temperature"])
         Settings.Global.putString(app.contentResolver, "adb_wifi_enabled", "0")
         assertEquals("Off", values()["Wireless debugging"])
+    }
+
+    private fun reading(check: PrivacyCheck) = PhonePrivacy.read(app).firstOrNull { it.check == check }
+
+    @Test
+    fun thePrivacyCheckReadsAndroidsSwitches() {
+        val resolver = app.contentResolver
+        assertNull(reading(PrivacyCheck.AdvertisingId), "a phone without Google's services")
+        assertNull(reading(PrivacyCheck.Diagnostics))
+        assertNull(reading(PrivacyCheck.LocationAccuracy))
+        assertEquals("Off", reading(PrivacyCheck.BluetoothScanning)?.says, "never switched on, which is off")
+
+        Settings.Global.putInt(resolver, "ble_scan_always_enabled", 1)
+        Settings.Secure.putInt(resolver, "backup_enabled", 1)
+        Settings.Global.putString(resolver, "private_dns_mode", "hostname")
+        Settings.Global.putString(resolver, "private_dns_specifier", "dns.quad9.net")
+        assertEquals(PrivacyVerdict.Open, reading(PrivacyCheck.BluetoothScanning)?.verdict)
+        assertEquals(PrivacyVerdict.Open, reading(PrivacyCheck.Backup)?.verdict)
+        assertEquals(PrivacyReading(PrivacyCheck.PrivateDns, PrivacyVerdict.Closed, "dns.quad9.net"), reading(PrivacyCheck.PrivateDns))
+    }
+
+    @Test
+    fun googlesSwitchesShowWhereItsServicesAre() {
+        for (action in listOf("com.google.android.gms.settings.ADS_PRIVACY", "com.google.android.gms.location.settings.LOCATION_ACCURACY")) {
+            shadowOf(app.packageManager).addResolveInfoForIntent(Intent(action), ResolveInfo().apply {
+                activityInfo = ActivityInfo().apply { packageName = "com.google.android.gms"; name = "Page"; exported = true }
+            })
+        }
+        assertEquals(PrivacyVerdict.Unsaid, reading(PrivacyCheck.AdvertisingId)?.verdict)
+        assertEquals(PrivacyVerdict.Unsaid, reading(PrivacyCheck.Diagnostics)?.verdict, "nobody was asked yet")
+        Settings.Global.putString(app.contentResolver, "multi_cb", "1")
+        assertEquals("On", reading(PrivacyCheck.Diagnostics)?.says)
+        Settings.Global.putString(app.contentResolver, "multi_cb", "2")
+        assertEquals("Off", reading(PrivacyCheck.Diagnostics)?.says)
+
+        val places = shadowOf(app.getSystemService(LocationManager::class.java))
+        places.setLocationEnabled(true)
+        places.setProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
+        assertEquals("On", reading(PrivacyCheck.LocationAccuracy)?.says)
+        places.setProviderEnabled(LocationManager.NETWORK_PROVIDER, false)
+        assertEquals("Off", reading(PrivacyCheck.LocationAccuracy)?.says)
+        places.setLocationEnabled(false)
+        assertEquals("Location is off", reading(PrivacyCheck.LocationAccuracy)?.says)
+    }
+
+    @Test
+    fun samsungsServicesAreReadOnSamsungsPhones() {
+        assertNull(reading(PrivacyCheck.SamsungDiagnostics))
+        assertNull(reading(PrivacyCheck.SamsungCustomization))
+
+        shadowOf(app.packageManager).addResolveInfoForIntent(Intent("com.samsung.settings.ReportDiagnosticinfo"), ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply { packageName = "com.android.settings"; name = "ReportDiagnosticinfo"; exported = true }
+        })
+        assertEquals(PrivacyVerdict.Unsaid, reading(PrivacyCheck.SamsungDiagnostics)?.verdict)
+        Settings.System.putString(app.contentResolver, "samsung_errorlog_agree", "0")
+        assertEquals("Off", reading(PrivacyCheck.SamsungDiagnostics)?.says)
+
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+            packageName = PhonePrivacy.CUSTOMIZATION
+            applicationInfo = ApplicationInfo().apply { packageName = PhonePrivacy.CUSTOMIZATION }
+        })
+        assertEquals(PrivacyVerdict.Unsaid, reading(PrivacyCheck.SamsungCustomization)?.verdict)
+        app.packageManager.setApplicationEnabledSetting(PhonePrivacy.CUSTOMIZATION, PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER, 0)
+        assertEquals("Turned off", reading(PrivacyCheck.SamsungCustomization)?.says)
+    }
+
+    @Test
+    fun onlyWhatAnAppWasAllowedCountsNotWhatItAsksFor() {
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+            packageName = "org.example.map"
+            applicationInfo = ApplicationInfo().apply { packageName = "org.example.map" }
+            requestedPermissions = arrayOf("android.permission.CAMERA", "android.permission.ACCESS_COARSE_LOCATION", BACKGROUND_LOCATION)
+            requestedPermissionsFlags = intArrayOf(0, PackageInfo.REQUESTED_PERMISSION_GRANTED, PackageInfo.REQUESTED_PERMISSION_GRANTED)
+        })
+        val granted = PhonePrivacy.granted(app, "org.example.map")
+        assertEquals(setOf("android.permission.ACCESS_COARSE_LOCATION", BACKGROUND_LOCATION), granted)
+        val map = InstalledApp("org.example.map", "Map")
+        assertEquals(mapOf(AccessKind.Location to AppAccess(map, always = true)), accessOf(map, granted))
+        assertEquals(emptySet(), PhonePrivacy.granted(app, "org.example.gone"))
     }
 }

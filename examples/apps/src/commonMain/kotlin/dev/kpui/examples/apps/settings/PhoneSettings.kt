@@ -140,7 +140,7 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     About("About phone", SettingsGroup.Phone, "version model patch build über telefon handy gerät modell"),
     SoftwareUpdate("Software update", SettingsGroup.Phone, "system update patch firmware aktualisierung aktualisieren"),
     LockScreen("Lock screen and biometrics", SettingsGroup.Security, "security password pin pattern fingerprint face unlock sperrbildschirm sperre sicherheit passwort muster fingerabdruck gesicht entsperren"),
-    Privacy("Privacy", SettingsGroup.Security, "tracking ads microphone camera dashboard datenschutz privatsphäre werbung mikrofon kamera"),
+    Privacy("Privacy", SettingsGroup.Security, "check tracking ads advertising diagnostics scanning private dns telemetry microphone camera dashboard datenschutz privatsphäre prüfen werbung diagnose standort mikrofon kamera"),
     Accounts("Accounts", SettingsGroup.Security, "google sync backup sign email konto konten sicherung anmelden"),
     DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role standard apps startbildschirm telefon"),
     Notifications("Notifications", SettingsGroup.Apps, "alerts kpui benachrichtigungen mitteilungen"),
@@ -453,6 +453,18 @@ interface PhoneSettings {
 
     /** Removes the schedule with [id]. */
     suspend fun removeSchedule(id: String): Change = Change.Failed
+
+    /**
+     * How each [PrivacyCheck] this phone has stands; those it has not (no Google services, an
+     * old Android) are left out. Read only while the page shows, with no permission of its own.
+     */
+    suspend fun privacy(): List<PrivacyReading> = emptyList()
+
+    /** Shows the page where [check] is switched off, the narrowest there is; `false` without one. */
+    fun openPrivacy(check: PrivacyCheck): Boolean = false
+
+    /** Which of [apps] is allowed what, by label as [apps] are. */
+    suspend fun access(apps: List<InstalledApp>): Map<AccessKind, List<AppAccess>> = emptyMap()
 }
 
 /**
@@ -596,7 +608,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.Accessibility -> "Screen reader, zoom, contrast"
     PhoneSetting.SoftwareUpdate -> "Android's updates and patches"
     PhoneSetting.LockScreen -> if (lockEditor != null) "Password, fingerprint, shortcuts" else "Password, fingerprint, face"
-    PhoneSetting.Privacy -> "What apps saw and used"
+    PhoneSetting.Privacy -> "What the phone shares, and with whom"
     PhoneSetting.Accounts -> "Sign-ins and what they sync"
     PhoneSetting.AllApps -> "Everything installed"
     PhoneSetting.Everything -> "Android's own settings"
@@ -865,12 +877,44 @@ class SamplePhoneSettings(
         return if (schedulesKept.removeAll { it.id == id }) Change.Done else Change.Failed
     }
 
+    /** What [privacy] answers, the pages asked for, and what each app is allowed. */
+    var shared: List<PrivacyReading> = samplePrivacy
+    val openedChecks = ArrayList<PrivacyCheck>()
+    var allowed: Map<String, Set<String>> = sampleAllowed
+
+    override suspend fun privacy(): List<PrivacyReading> = shared
+
+    override fun openPrivacy(check: PrivacyCheck): Boolean = openedChecks.add(check)
+
+    override suspend fun access(apps: List<InstalledApp>): Map<AccessKind, List<AppAccess>> {
+        val all = apps.map { accessOf(it, allowed[it.id].orEmpty()) }
+        return AccessKind.entries.associateWith { kind -> all.mapNotNull { it[kind] } }
+    }
+
     companion object {
+        /** A phone as it comes: most of it shared, and one thing no app is told. */
+        val samplePrivacy = listOf(
+            PrivacyReading(PrivacyCheck.AdvertisingId, PrivacyVerdict.Unsaid, "Not told to apps"),
+            PrivacyReading.switch(PrivacyCheck.Diagnostics, true),
+            PrivacyReading.switch(PrivacyCheck.LocationAccuracy, true),
+            PrivacyReading.switch(PrivacyCheck.WifiScanning, true),
+            PrivacyReading.switch(PrivacyCheck.BluetoothScanning, false),
+            PrivacyReading.switch(PrivacyCheck.Backup, false),
+            PrivacyReading.privateDns("opportunistic", null),
+        )
+
+        val sampleAllowed = mapOf(
+            "com.example.maps" to setOf("android.permission.ACCESS_FINE_LOCATION", BACKGROUND_LOCATION),
+            "com.whatsapp" to setOf("android.permission.RECORD_AUDIO", "android.permission.CAMERA", "android.permission.READ_CONTACTS"),
+            "de.bahn.navigator" to setOf("android.permission.ACCESS_COARSE_LOCATION"),
+            "dev.kpui.examples.gallery" to setOf("android.permission.CAMERA", "android.permission.READ_CONTACTS"),
+        )
+
         /** The pages with lists on the made-up phone: all of them. */
         private val listed = setOf(
             PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
             PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound, PhoneSetting.MobileData,
-            PhoneSetting.Battery, PhoneSetting.DoNotDisturb,
+            PhoneSetting.Battery, PhoneSetting.DoNotDisturb, PhoneSetting.Privacy,
         )
 
         /** A night every day, and mornings of work that are kept but switched off. */

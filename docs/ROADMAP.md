@@ -3911,6 +3911,38 @@ location accuracy, backup to Samsung Cloud or Google Drive. What kpui can do:
 - Checked on the maintainer's Galaxy S24 (One UI) and on a Pixel; Samsung's switches move
   between One UI versions, so each line names the version it was checked on.
 
+The check, first part (2026-12-29): "Privacy" in kpui Settings is a page of its own
+(`PrivacyCheck.kt`, Android's side in `PhonePrivacy.kt`). It says how many of the phone's switches
+share something and lists them, each with what goes out, what changes without it, and the way to
+the switch; private DNS comes with three European servers to copy. Below stand the apps that may
+use the location, the microphone, the camera and the contacts, those that know the location while
+closed first. It is private by design: it asks for no permission, not the one for advertising nor
+the one that shows every app; it reads only while the page shows, and keeps and sends nothing.
+What Android does not tell an app is said as such.
+
+What an ordinary app may read, measured on Android 17 (emulator with Google Play) by moving each
+switch and reading again; none of the names is public API:
+
+| Switch | Read from | Page |
+| --- | --- | --- |
+| Advertising ID | nothing (needs the permission for advertising) | `com.google.android.gms.settings.ADS_PRIVACY` |
+| Usage and diagnostics | global `multi_cb`, 1 on, 2 or 0 off | `android.settings.PRIVACY_ADVANCED_SETTINGS` (Google's own page is not exported) |
+| Samsung's diagnostics | system `samsung_errorlog_agree` | `com.samsung.settings.ReportDiagnosticinfo` |
+| Samsung's customization service | whether its app, `com.samsung.android.rubin.app`, is turned off; its switch is not told | `com.samsung.settings.PERSONALIZATION_SERVICES_SETTINGS` |
+| Google's location accuracy | whether the network's location provider is on | `com.google.android.gms.location.settings.LOCATION_ACCURACY` |
+| Wi-Fi and Bluetooth scanning | global `wifi_scan_always_enabled`, `ble_scan_always_enabled` | `android.settings.LOCATION_SCANNING_SETTINGS` |
+| Backup | secure `backup_enabled` | `com.android.settings.action.ACCOUNTS_AND_BACKUP_SETTINGS` |
+| Private DNS | global `private_dns_mode`, `private_dns_specifier` | `com.samsung.android.settings.MORE_CONNECTION_SETTINGS`, `android.settings.WIRELESS_SETTINGS` (its dialog has no page) |
+
+Samsung's names were read over adb on the S24 (2026-12-29), with neither a switch moved nor a page
+opened there.
+
+- [x] The check on Google's Android
+- [ ] The check on the S24: whether an app may read Samsung's values, and whether each page is the right one;
+  Smart suggestions and Samsung Cloud, which it does not list yet
+- [ ] Offering to disable the app a kpui app has replaced, and the guide to removing system apps
+- [ ] The firewall, or the decision to leave it to NetGuard and RethinkDNS
+
 **X6 · Complete on phones without Google's services.** On /e/OS, LineageOS (without GApps) and
 GrapheneOS (without sandboxed Play) every kpui app works fully: no crash when Play Services are
 missing, push through UnifiedPush, location from the system (no fused location provider), maps,

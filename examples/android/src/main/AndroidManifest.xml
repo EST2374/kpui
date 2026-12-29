@@ -130,6 +130,8 @@
         <package android:name="moe.shizuku.privileged.api" />
         <!-- Samsung's editor for the lock screen: kpui Settings shows the way to it, and says when it is turned off. -->
         <package android:name="com.samsung.android.app.dressroom" />
+        <!-- Samsung's customization service: kpui Settings' privacy page says whether it is turned off. -->
+        <package android:name="com.samsung.android.rubin.app" />
         <!-- Icon packs, for the launcher's choice of icons. -->
         <intent>
             <action android:name="org.adw.launcher.THEMES" />

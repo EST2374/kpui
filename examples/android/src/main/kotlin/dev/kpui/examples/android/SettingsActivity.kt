@@ -53,6 +53,8 @@ import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.Image
+import dev.kpui.examples.apps.settings.AccessKind
+import dev.kpui.examples.apps.settings.AppAccess
 import dev.kpui.examples.apps.settings.AppUsage
 import dev.kpui.examples.apps.settings.BluetoothThing
 import dev.kpui.examples.apps.settings.BrightnessCurve
@@ -78,10 +80,13 @@ import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneSettings
 import dev.kpui.examples.apps.settings.PhoneState
+import dev.kpui.examples.apps.settings.PrivacyCheck
+import dev.kpui.examples.apps.settings.PrivacyReading
 import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.RingerMode
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
+import dev.kpui.examples.apps.settings.accessOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -463,6 +468,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         PhoneSetting.Sound -> true
         // kpui's own schedules, kept as automatic rules that name the configuration activity.
         PhoneSetting.DoNotDisturb -> Build.VERSION.SDK_INT >= 29
+        // What the phone shares, and which apps may use what.
+        PhoneSetting.Privacy -> true
         else -> false
     }
 
@@ -952,6 +959,15 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     override fun openLockEditor(): Boolean = openFirst(SamsungLockEditor.pages(on = SamsungLockEditor.of(context)?.on != false))
 
     override fun openSideKey(): Boolean = openFirst(SideKeyStart.pages())
+
+    override suspend fun privacy(): List<PrivacyReading> = withContext(Dispatchers.Default) { PhonePrivacy.read(context) }
+
+    override fun openPrivacy(check: PrivacyCheck): Boolean = openFirst(PhonePrivacy.pages(check))
+
+    override suspend fun access(apps: List<InstalledApp>): Map<AccessKind, List<AppAccess>> = withContext(Dispatchers.Default) {
+        val all = apps.map { app -> accessOf(app, PhonePrivacy.granted(context, app.id)) }
+        AccessKind.entries.associateWith { kind -> all.mapNotNull { it[kind] } }
+    }
 
     // The first of [intents] that some activity answers.
     private fun openFirst(intents: List<Intent>): Boolean {

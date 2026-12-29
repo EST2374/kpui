@@ -20,7 +20,11 @@ import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.PermissionGroup
 import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.LockEditor
+import dev.kpui.examples.apps.settings.AccessKind
 import dev.kpui.examples.apps.settings.PhoneSetting
+import dev.kpui.examples.apps.settings.PrivacyCheck
+import dev.kpui.examples.apps.settings.PrivacyReading
+import dev.kpui.examples.apps.settings.PrivacyVerdict
 import dev.kpui.examples.apps.settings.PhoneState
 import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.QuietSchedule
@@ -193,7 +197,7 @@ class PhoneSettingsTest {
         // Nothing of these is kpui's to show: each row opens its page in Android's settings.
         val androids = listOf(
             PhoneSetting.Sim, PhoneSetting.Accessibility, PhoneSetting.SoftwareUpdate,
-            PhoneSetting.LockScreen, PhoneSetting.Privacy, PhoneSetting.Accounts,
+            PhoneSetting.LockScreen, PhoneSetting.Accounts,
         )
         for (setting in androids) {
             assertFalse(model.hasPage(setting), setting.title)
@@ -1430,5 +1434,130 @@ class PhoneSettingsTest {
         assertEquals("Weekends", QuietSchedule(days = QuietSchedule.WEEKEND).daysText)
         assertEquals("Every day · 22:00 to 07:00 the next day", QuietSchedule().summary)
         assertEquals("Weekdays · 09:05 to 17:00", QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 9 * 60 + 5, end = 17 * 60).summary)
+    }
+
+    @Test
+    fun thePrivacyPageSaysWhatIsSharedAndLeadsToEachSwitch() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        assertNull(model.privacy, "nothing is read before the page is asked for")
+        window.click("setting-Privacy")
+        window.slideDone()
+        assertTrue(window.shows("4 of 7 share something"))
+        for (reading in phone.shared) assertTrue(window.shows(reading.check.title), reading.check.title)
+        assertTrue(window.shows("Not told to apps"))
+        assertTrue(window.shows("Automatic"), "private DNS as the phone came")
+        assertTrue(phone.opened.isEmpty(), "the page is kpui's own")
+        window.screenshot(File("build/settings/privacy.png"))
+
+        window.click("check-Diagnostics")
+        window.slideDone()
+        assertTrue(window.shows(PrivacyCheck.Diagnostics.what))
+        assertTrue(window.shows(PrivacyCheck.Diagnostics.without))
+        window.click("check-open")
+        assertEquals(listOf(PrivacyCheck.Diagnostics), phone.openedChecks)
+
+        // Switched off there: back in kpui it says so at once.
+        phone.shared = phone.shared.map { if (it.check == PrivacyCheck.Diagnostics) PrivacyReading.switch(it.check, false) else it }
+        model.pause()
+        model.resume()
+        window.settle()
+        assertEquals(listOf("Now", "Off"), window.find("check-page").mapNotNull { it.text }.filter { it == "Now" || it == "On" || it == "Off" })
+        model.nav.pop()
+        window.slideDone()
+        assertTrue(window.shows("3 of 7 share something"))
+    }
+
+    @Test
+    fun whatNoAppIsToldIsSaidAndNotGuessed() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        model.tap(PhoneSetting.Privacy)
+        window.settle()
+        window.click("check-AdvertisingId")
+        window.slideDone()
+        assertTrue(window.showsStart("Android tells this only to apps with more rights."))
+        window.screenshot(File("build/settings/privacy-check.png"))
+        assertTrue(askedFor.isEmpty(), "and no permission is asked for to find out")
+    }
+
+    @Test
+    fun aPrivateDnsServerIsCopiedForAndroidsDialog() {
+        val (window, model) = open()
+        model.tap(PhoneSetting.Privacy)
+        window.settle()
+        window.click("check-PrivateDns")
+        window.slideDone()
+        window.screenshot(File("build/settings/privacy-dns.png"))
+        window.click("copy-dns.quad9.net")
+        assertEquals("dns.quad9.net", window.window.clipboardText)
+    }
+
+    @Test
+    fun privateDnsIsOnlyClosedWithAServerSomeoneChose() {
+        fun verdict(mode: String?, host: String?) = PrivacyReading.privateDns(mode, host).let { it.verdict to it.says }
+        assertEquals(PrivacyVerdict.Open to "Automatic", verdict(null, null))
+        assertEquals(PrivacyVerdict.Open to "Automatic", verdict("opportunistic", "dns.quad9.net"), "a server kept from before is not used")
+        assertEquals(PrivacyVerdict.Open to "Off", verdict("off", "dns.quad9.net"))
+        assertEquals(PrivacyVerdict.Closed to "dns.quad9.net", verdict("hostname", " DNS.quad9.net. "))
+        assertEquals(PrivacyVerdict.Closed to "dns.example.org", verdict("hostname", "dns.example.org"), "one's own server")
+        assertEquals(PrivacyVerdict.Open to "dns.google", verdict("hostname", "dns.google"), "encrypted, but Google reads it")
+        assertEquals(PrivacyVerdict.Open to "Automatic", verdict("hostname", ""))
+    }
+
+    @Test
+    fun theAppsThatMayUseSomethingAreListedAndTakenBackInAndroid() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        window.click("setting-Privacy")
+        window.slideDone()
+        assertTrue(window.shows("1 app"), "the microphone")
+        window.click("access-Location")
+        window.slideDone()
+        window.screenshot(File("build/settings/privacy-access.png"))
+        assertTrue(window.shows("Also while it is closed"))
+        assertTrue(window.shows("DB Navigator"))
+        assertFalse(window.shows("WhatsApp"))
+        window.click("access-app-de.bahn.navigator")
+        assertEquals(listOf("de.bahn.navigator"), phone.openedApps.map { it.id })
+
+        // Taken back there.
+        phone.allowed = phone.allowed - "de.bahn.navigator" - "com.example.maps"
+        model.pause()
+        model.resume()
+        window.settle()
+        assertTrue(window.shows("No app with an icon may use this."))
+    }
+
+    @Test
+    fun theChecksPagesComeBackWhenAndroidMadeTheActivityAgain() {
+        for (screen in listOf(SettingsScreen.Check(PrivacyCheck.Backup), SettingsScreen.Access(AccessKind.Contacts))) {
+            val (window, model) = open()
+            model.tap(PhoneSetting.Privacy)
+            model.nav.push(screen)
+            window.slideDone()
+            val saver = model.stateSaver()
+            window.dispose()
+
+            val (again, restored) = open()
+            saver.saveInto(restored.stateSaver())
+            restored.resume()
+            again.slideDone()
+            assertEquals(screen, restored.nav.top)
+            assertTrue(again.shows(if (screen is SettingsScreen.Check) "Backup to the cloud" else "WhatsApp"))
+        }
+    }
+
+    @Test
+    fun aPhoneThatSharesNothingFoundSaysSoAndIsFoundByWhatPeopleCallIt() {
+        val phone = SamplePhoneSettings()
+        phone.shared = listOf(PrivacyReading.switch(PrivacyCheck.WifiScanning, false))
+        val (window, model) = open(phone)
+        model.query = "werbung"
+        window.settle()
+        window.click("setting-Privacy")
+        window.slideDone()
+        assertTrue(window.shows("Nothing found that is shared"))
+        assertFalse(window.shows("Advertising ID"), "a phone without Google's services has no such page")
     }
 }
