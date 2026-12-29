@@ -3317,7 +3317,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
     every place the name is written as a whole word, in the Usages tool window. They go by
     the name alone, which a server does better, so a server's answers take their place where
-    one runs. Rename says that it needs a server: a search by name cannot tell which places
+    one runs. Rename needs one for what other files know, since a search by name cannot tell which places
     mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
@@ -3692,6 +3692,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `${ }` of strings too, and the declaration goes; from one of several uses for that one alone as well.
     It refuses where the variable, or something its value is made of, gets another value in between, and
     says so first where a call would be made several times. Pictures `inline-*`.
+  - [x] Rename without a language server (Shift+F6, `RenameLocal`): parameters, variables and functions that only a
+    function knows, in the languages of Extract Method, by where the brackets and declarations say that a name is known.
+    It changes them in strings, in `@param` of the comment and in the calls of this file that say a parameter's name, and
+    writes `{ size: cups }` where the name was a field's too. The field says at once when the new name means something else
+    already; where another file says the parameter's name, or others know it, it leaves it alone. Tried with 24,000 names
+    in real code: the compilers of Kotlin, Java, C#, Go and Python and TypeScript's own service find the same meanings
+    as before. Not done: names that a whole file or class knows, and C, C++ and Rust.
+    Pictures `ide-rename-offline*`.
   - [x] Long lines go on below (IntelliJ's soft wrap, `WrapRows`): by default in Markdown, AsciiDoc and
     plain text, for all other files by a setting, for one file by "Wrap long lines" in the View menu. A
     line breaks behind a space and goes on as far in as it begins, behind the sign of a list. Rows

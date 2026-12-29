@@ -163,7 +163,47 @@ class OfflineNavigationTest {
         code.startRename()
         settle(window)
         assertFalse(code.renameOpen)
-        assertTrue(window.shows("Rename needs a language server, and none runs for this file"))
+        assertTrue(window.shows("Without a language server only names inside a function can be renamed"))
+    }
+
+    @Test
+    fun renameChangesWhatOnlyAFunctionKnows() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        val code = caretOn(ide, "camera.move")
+        window.window.keyDown("f6", Modifiers(shift = true))
+        settle(window)
+        assertTrue(window.shows("Rename camera to"))
+        // What does not fit is said at once, and the field stays.
+        code.typeNewName("2nd")
+        settle(window)
+        assertTrue(window.shows("2nd is not a name here"))
+        code.finishRename()
+        settle(window)
+        assertTrue(code.renameOpen)
+        code.typeNewName("view")
+        settle(window)
+        code.finishRename()
+        settle(window)
+        assertFalse(code.renameOpen)
+        assertEquals(appText.replace("val camera", "val view").replace("camera.move", "view.move"), code.document.rope.toString())
+        code.document.undo()
+        assertEquals(appText, code.document.rope.toString())
+    }
+
+    @Test
+    fun aParameterThatOtherFilesSayKeepsItsName() {
+        val ide = IdeView(MemoryFs(app to "fun boil(size: Int) = size\n", "/work/kpui/src/main/Tea.kt" to "val tea = boil(size = 3)\n", "/work/kpui/README.md" to "boil(size = 3)\n"), "/work/kpui")
+        val window = open(ide)
+        val code = caretOn(ide, "size")
+        code.startRename()
+        settle(window)
+        code.typeNewName("cups")
+        code.finishRename()
+        settle(window)
+        settle(window)
+        assertTrue(window.shows("Tea.kt calls boil and says size: only a language server can rename that"))
+        assertEquals("fun boil(size: Int) = size\n", code.document.rope.toString())
     }
 
     private val source = "/work/shop/src/cart.cpp"
@@ -367,6 +407,19 @@ class OfflineNavigationTest {
             val window = open(ide, theme, scale = 2f)
             if (name.startsWith("ide-quick-doc")) caretOn(ide, "move").showHoverAtCaret() else caretOn(ide, "move").findUsages()
             settle(window)
+            settle(window)
+            window.screenshot(File(out, "$name.png"))
+            window.dispose()
+            host = null
+        }
+        for ((name, theme) in listOf("ide-rename-offline" to Theme.light(), "ide-rename-offline-dark" to Theme.dark())) {
+            val ide = IdeView(project(), "/work/kpui")
+            val window = open(ide, theme, scale = 2f)
+            val code = caretOn(ide, "camera.move")
+            code.startRename()
+            settle(window)
+            // The dark one shows what is said about a name that does not fit.
+            code.typeNewName(if (name.endsWith("dark")) "2nd" else "view")
             settle(window)
             window.screenshot(File(out, "$name.png"))
             window.dispose()
