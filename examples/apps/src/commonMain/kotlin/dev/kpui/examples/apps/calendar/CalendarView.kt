@@ -695,7 +695,7 @@ private fun Div.tasksPage(view: CalendarView, top: Px) {
     val open = model.openTasks
     val done = model.doneTasks
     if (open.isEmpty() && done.isEmpty()) {
-        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. The plus adds one.").pt(top) else div { flex1() }
+        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. Tap + to add one.").pt(top) else div { flex1() }
         return
     }
     val today = model.today

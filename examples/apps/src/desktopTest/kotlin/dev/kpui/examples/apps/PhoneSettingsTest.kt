@@ -138,10 +138,10 @@ class PhoneSettingsTest {
         for (setting in PhoneSetting.entries) assertTrue(window.shows(setting.title), setting.title)
         assertTrue(window.shows("On"), "the Wi-Fi is on")
         assertTrue(window.shows("Off"), "Bluetooth is off")
-        assertTrue(window.shows("Ring 60 %"))
+        assertTrue(window.shows("Ring 60%"))
         assertTrue(window.shows("Vibrates"))
         assertTrue(window.shows("Adapts to the light"))
-        assertTrue(window.shows("82 % · charging"))
+        assertTrue(window.shows("82% · charging"))
         assertTrue(window.shows("41.3 GB free of 128 GB"))
         assertTrue(window.shows("English (United Kingdom)"))
         assertTrue(window.shows("Europe/Vienna"))
@@ -157,17 +157,17 @@ class PhoneSettingsTest {
         assertFalse(window.shows("Off"))
         assertNull(PhoneState().describe(PhoneSetting.Storage))
         assertNull(PhoneState(storageFree = 5).describe(PhoneSetting.Storage), "half a state is none")
-        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = Charging.No, powerSaving = true).describe(PhoneSetting.Battery))
+        assertEquals("30% · power saving", PhoneState(battery = 30, charging = Charging.No, powerSaving = true).describe(PhoneSetting.Battery))
     }
 
     @Test
     fun aPhoneOnItsChargerIsNotAlwaysCharging() {
         val held = PhoneState(battery = 80, charging = Charging.Paused)
-        assertEquals("80 % · plugged in, not charging", held.describe(PhoneSetting.Battery))
+        assertEquals("80% · plugged in, not charging", held.describe(PhoneSetting.Battery))
         assertEquals("Paused, though plugged in", held.facts(PhoneSetting.Battery).toMap()["Charging"])
-        assertEquals("100 % · full", PhoneState(battery = 100, charging = Charging.Full).describe(PhoneSetting.Battery))
+        assertEquals("100% · full", PhoneState(battery = 100, charging = Charging.Full).describe(PhoneSetting.Battery))
         val unknown = PhoneState(battery = 80)
-        assertEquals("80 %", unknown.describe(PhoneSetting.Battery))
+        assertEquals("80%", unknown.describe(PhoneSetting.Battery))
         assertEquals(listOf("Charge"), unknown.facts(PhoneSetting.Battery).map { it.first }, "no guess")
     }
 
@@ -213,13 +213,13 @@ class PhoneSettingsTest {
     fun theStateIsReadAgainWhenTheAppComesBack() {
         val phone = SamplePhoneSettings()
         val (window, model) = open(phone)
-        assertTrue(window.shows("82 % · charging"))
+        assertTrue(window.shows("82% · charging"))
         // The user turned things over in the system's page and came back.
         phone.now = phone.now.copy(charging = Charging.No, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
         model.resume()
         window.settle()
-        assertTrue(window.shows("81 %"))
-        assertFalse(window.shows("82 % · charging"))
+        assertTrue(window.shows("81%"))
+        assertFalse(window.shows("82% · charging"))
         assertTrue(window.shows("Silent"))
     }
 
@@ -434,12 +434,12 @@ class PhoneSettingsTest {
         assertEquals(SettingsScreen.Page(PhoneSetting.Volume), model.nav.top)
         assertTrue(phone.opened.isEmpty(), "nothing opened in the system")
         for (title in listOf("Ring", "Notifications", "Media", "Alarms", "Calls")) assertTrue(window.shows(title), title)
-        assertTrue(window.shows("35 %"), "the media volume")
+        assertTrue(window.shows("35%"), "the media volume")
 
         // A slider moved: the screen follows at once, the phone right after.
         model.change(Knob.MediaVolume, 70)
         window.settle()
-        assertTrue(window.shows("70 %"))
+        assertTrue(window.shows("70%"))
         assertEquals(70, phone.now.mediaVolume)
 
         // The way out is there and says where it goes.
@@ -448,7 +448,7 @@ class PhoneSettingsTest {
         window.click("back")
         window.slideDone()
         assertEquals(SettingsScreen.List, model.nav.top)
-        assertTrue(window.shows("Ring 60 %"))
+        assertTrue(window.shows("Ring 60%"))
     }
 
     @Test
@@ -680,7 +680,7 @@ class PhoneSettingsTest {
         phone.changeElsewhere(phone.now.copy(volume = 20))
         window.advance(SettingsModel.REFRESH_DELAY_MILLIS + 10)
         window.renderFrame()
-        assertTrue(window.shows("Ring 20 %"))
+        assertTrue(window.shows("Ring 20%"))
         model.pause()
         assertFalse(phone.watched)
         model.resume()

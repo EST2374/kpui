@@ -541,7 +541,7 @@ fun PhoneState.with(knob: Knob, value: Int): PhoneState {
  * what is found there. `null` when the state cannot be read.
  */
 fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
-    PhoneSetting.Volume -> volume?.let { "Ring $it %" }
+    PhoneSetting.Volume -> volume?.let { "Ring $it%" }
     PhoneSetting.Sound -> when (ringer) {
         RingerMode.Sound -> "Rings"
         RingerMode.Vibrate -> "Vibrates"
@@ -551,7 +551,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DoNotDisturb -> quiet?.let { if (it == Quiet.Off) "Off" else it.title } ?: isOn(setting)?.let { if (it) "On" else "Off" }
     PhoneSetting.Brightness -> adaptiveBrightness?.let { if (it) "Adapts to the light" else "Set by hand" }
     PhoneSetting.Battery -> battery?.let { charge ->
-        listOfNotNull("$charge %", charging?.note, "power saving".takeIf { powerSaving == true })
+        listOfNotNull("$charge%", charging?.note, "power saving".takeIf { powerSaving == true })
             .joinToString(" · ")
     }
     PhoneSetting.Storage -> {
@@ -584,7 +584,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
 fun PhoneState.facts(setting: PhoneSetting): List<Pair<String, String>> {
     val all: List<Pair<String, String?>> = when (setting) {
         PhoneSetting.Battery -> listOf(
-            "Charge" to battery?.let { "$it %" },
+            "Charge" to battery?.let { "$it%" },
             "Charging" to charging?.title,
             "Temperature" to batteryTemperature?.let { "${it / 10}.${kotlin.math.abs(it % 10)} °C" },
             "Health" to batteryHealth,

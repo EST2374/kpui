@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
+import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
@@ -101,8 +102,8 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             }) { model.filter(it) }
         }
         // Narrower than the levels themselves, a phone: they are swiped through.
-        div {
-            id("levels"); row(); itemsCenter(); gap(8.px); flexNone(); maxW(100.percent); overflowXScroll()
+        fadingRow(theme.palette.window) {
+            id("levels"); itemsCenter(); gap(8.px)
             levels()
         }
     }

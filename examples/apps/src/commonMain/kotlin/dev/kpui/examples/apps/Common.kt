@@ -144,6 +144,19 @@ fun ParentElement.searchPill(value: String, placeholder: String, key: String, on
     }
 
 /**
+ * A row that is swiped sideways and goes pale into [ground] at its right edge, so that what is cut
+ * there reads as "more follows" and not as a fault. The row ends with the fade's width of room:
+ * swiped to its end, the last item stands clear of it. [content] fills and styles the row.
+ */
+fun ParentElement.fadingRow(ground: Color, fade: Float = 32f, content: Div.() -> Unit): Div = div {
+    relative(); flexNone(); minW(0.px); maxW(100.percent)
+    val strip = Div()
+    strip.apply { row(); overflowXScroll(); scrollbars(false); content(); pr(fade.px) }
+    add(strip)
+    div { absolute(); top(0.px); bottom(0.px); right(0.px); w(fade.px); bg(linearGradient(0f, ground.withAlpha(0f), ground)) }
+}
+
+/**
  * [value], a timer, a stopwatch or a call's length, in digits that do not shift as they count.
  * [key] is its id.
  */

@@ -365,7 +365,7 @@ class ClockView(
         val cities = model.cities
         if (cities.isEmpty()) {
             div { pt(room); here() }
-            text("Add a city with the + to see its time.") { px(20.px); size(15.px); color(palette.textMuted) }
+            text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
             return
         }
         list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); px(12.px); pt(room); scrollPadding(top = room) }) { index ->
