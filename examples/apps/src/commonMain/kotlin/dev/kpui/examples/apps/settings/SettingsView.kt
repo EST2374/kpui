@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.files.formatSize
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
@@ -269,8 +270,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
      * A page under its [bar]: what [content] shows runs on under it and the status bar
      * (docs/LOOK.md, "The top is the page's"); its scroll container leaves the room it gets.
      */
-    private fun Div.screen(bar: Div.() -> Unit, content: Div.(room: Px) -> Unit) =
-        underTop(height = titleHeight().px, bar = bar, content = content)
+    private fun Div.screen(bar: Div.() -> Unit, shade: Color? = null, content: Div.(room: Px) -> Unit) =
+        underTop(height = titleHeight().px, shade = shade, bar = bar, content = content)
 
     /** A [note] alone on a page, below its bar. */
     private fun Div.noteBelow(room: Px, key: String, words: String) = div { col(); flexNone(); pt(room); note(key, words) }
@@ -1034,7 +1035,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     /** One app of the all-apps page: what can be read about it, and what can be done with it. */
     private fun Div.appPage(id: String) {
         val app = model.app(id)
-        screen(bar = { header(app?.label ?: "App") }) { room -> appBody(id, room) }
+        screen(bar = { header(app?.label ?: "App") }, shade = Color.Transparent) { room ->
+            appBody(id, room)
+            shadeOnceScrolled(titleHeight().px) { appScroll.scrollY }
+        }
     }
 
     private fun Div.appBody(id: String, room: Px) {

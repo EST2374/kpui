@@ -824,19 +824,22 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // Becoming the default SMS app
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.becomeDefaultScreen() {
-        val palette = theme.palette
+    private fun Div.becomeDefaultScreen() = underTop(height = HEADER.px, bar = {
         div {
             row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
             div {
                 id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
+                active { bg(theme.palette.surfacePressed) }
                 onClick { model.nav.pop() }
                 icon(AppIcons.Back) { size(22.px); stroke(2f) }
             }
         }
+    }) { room -> becomeDefaultBody(room) }
+
+    private fun Div.becomeDefaultBody(room: Px) {
+        val palette = theme.palette
         div {
-            id("become-default"); col(); flex1(); minH(0.px); overflowYScroll(); gap(18.px); px(24.px); pb(24.px)
+            id("become-default"); col(); flex1(); minH(0.px); overflowYScroll(); gap(18.px); px(24.px); pt(room); pb(24.px); scrollPadding(top = room)
             div {
                 size(64.px); roundedFull(); row(); center(); bg(palette.accent.withAlpha(0.14f)); flexNone()
                 icon(AppIcons.Chat) { size(30.px); stroke(); color(palette.accent) }

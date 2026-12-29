@@ -24,13 +24,11 @@ internal class StartView(private val model: ChatModel) : View() {
         val account = model.accountPage
         when {
             model.keepingKey -> {
-                topBar("Recovery key")
-                div { id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); div { col(); minH(Fraction(1f)); pb(16.px); recoveryKey(model, KeyStep(kept, keep = { kept = it }, done = { model.keyIsSafe() })) } }
+                underTop(bar = { topBar("Recovery key") }) { room -> scrolled(room) { recoveryKey(model, KeyStep(kept, keep = { kept = it }, done = { model.keyIsSafe() })) } }
             }
             model.signedIn -> {
                 onBack { model.unlockLater() }
-                topBar("New device", onBack = { model.unlockLater() })
-                div { id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); div { col(); minH(Fraction(1f)); pb(16.px); unlock() } }
+                underTop(bar = { topBar("New device", onBack = { model.unlockLater() }) }) { room -> scrolled(room) { unlock() } }
                 loseOldKey()
             }
             account != null -> {
@@ -39,6 +37,12 @@ internal class StartView(private val model: ChatModel) : View() {
             }
             else -> welcome()
         }
+    }
+
+    /** A page that scrolls under its bar, which takes [room] at the top. */
+    private fun Div.scrolled(room: Px, content: Div.() -> Unit) = div {
+        id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
+        div { col(); minH(Fraction(1f)); pb(16.px); content() }
     }
 
     /** What lets a new device in to the messages the user has already. */

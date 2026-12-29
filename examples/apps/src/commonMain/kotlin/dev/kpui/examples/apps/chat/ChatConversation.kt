@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
 import dev.kpui.examples.apps.gallery.PhotoZoom
 import dev.kpui.examples.apps.gallery.fitted
+import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.topNotices
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -62,9 +64,14 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 }
                 onFilesOver { filesOver = it }
             }
-            if (searching == chat.id) searchBar(chat) else header(chat)
-            if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat)
-            timeline(chat)
+            val looking = searching == chat.id
+            // The messages run on under the header and the status bar (docs/LOOK.md, "The top is the page's").
+            underTop(
+                height = (if (looking) HEADER_HEIGHT.toFloat() else titleHeight(HEADER_HEIGHT.toFloat())).px,
+                bar = { if (looking) searchBar(chat) else header(chat) },
+            ) { room ->
+                timeline(chat, topNotices(room) { if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat) })
+            }
             composerBar(chat)
             if (takesFiles(chat)) dropHint(chat)
             messageMenu(chat)
@@ -244,7 +251,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     // The rows as last laid out, for the way to a message.
     private var laidOut: List<Row> = emptyList()
 
-    private fun Div.timeline(chat: Chat) = div {
+    private fun Div.timeline(chat: Chat, top: Px) = div {
         flex1(); relative(); minH(0.px); minW(0.px)
         val actions = BubbleActions(
             menu = { message, bounds ->
@@ -262,7 +269,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // stays there as messages arrive or the soft keyboard opens. A short conversation sits
         // above the composer.
         list(count = rows.size, key = { rows[it].key }, estimatedHeight = 52.px, handle = messages, block = {
-            id("messages-${chat.id}"); absolute(); inset(0.px); pt(12.px); pb(6.px); fillFromBottom(); stickToBottom()
+            id("messages-${chat.id}"); absolute(); inset(0.px); pt((top.value + 12f).px); pb(6.px); scrollPadding(top = top); fillFromBottom(); stickToBottom()
         }) { index ->
             // Before the first one is in sight, so that nobody waits for older ones.
             if (index < OLDER_AHEAD) model.loadOlder(chat.id)

@@ -29,6 +29,10 @@ private const val FAB_CLEARANCE = 64f
 /** The search field's row under the list's title: the 44 px field and 8 px under it. */
 private const val SEARCH_ROW = 52f
 
+/** How high the bar over an open note is, and the one over the trash. */
+private const val NOTE_BAR = 64f
+private const val TRASH_BAR = 64f
+
 /** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
 private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
 
@@ -52,7 +56,7 @@ private object NoteIcons {
 }
 
 /** What a note tinted [color] shows in this theme: its card, its page, its swatch. */
-private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
+internal fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
     NoteColor.None -> theme.palette.surface
     else -> rgb(if (theme.isDark) color.dark else color.light)
 }
@@ -281,10 +285,12 @@ class NotesView(
     // -----------------------------------------------------------------------------------------
 
 
-    private fun Div.trashScreen() {
+    private fun Div.trashScreen() = underTop(height = TRASH_BAR.px, bar = { trashBar() }) { room -> trashList(room) }
+
+    private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(64.px); px(8.px); flexNone(); gap(4.px)
+            row(); itemsCenter(); h(TRASH_BAR.px); px(8.px); flexNone(); gap(4.px)
             if (!sideBySide()) iconButton("trash-back", AppIcons.Back, "Back") { model.back() }
             text("Trash") { flex1(); size(22.px); if (sideBySide()) pl(12.px) }
             if (model.trash.isNotEmpty()) {
@@ -300,18 +306,28 @@ class NotesView(
                 }
             }
         }
-        text("Notes are deleted ${NotesModel.TRASH_DAYS} days after they were moved here.") {
+    }
+
+    private fun Div.trashList(room: Px) {
+        val palette = theme.palette
+        // In the list and not over it, so that the notes run on under the bar.
+        fun ParentElement.rule() = text("Notes are deleted ${NotesModel.TRASH_DAYS} days after they were moved here.") {
             px(24.px); pb(8.px); size(13.px); color(palette.textMuted)
         }
         val trash = model.trash
         if (trash.isEmpty()) {
+            div { col(); flexNone(); pt(room); rule() }
             div {
                 col(); flex1(); center()
                 text("The trash is empty.") { color(palette.textMuted) }
             }
         } else {
-            list(count = trash.size, key = { "t-${trash[it].name}" }, estimatedHeight = 110.px, block = { flex1() }) { index ->
-                val note = trash[index]
+            list(count = trash.size + 1, key = { if (it == 0) "rule" else "t-${trash[it - 1].name}" }, estimatedHeight = 110.px, block = { id("trash-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
+                if (index == 0) {
+                    rule()
+                    return@list
+                }
+                val note = trash[index - 1]
                 col(); gap(6.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
                 val (title, body) = NoteText.split(note.text)
                 if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
@@ -365,8 +381,27 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
         confirmDialog(asking, onClose = { asking = null })
+        // The note runs on under its bar and the status bar, in its own colour (docs/LOOK.md, "The top is the page's").
+        underTop(height = NOTE_BAR.px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
+            if (draft.reading) readingPage(room) else writingPage(room)
+        }
+        if (draft.reading) {
+            exportedAbove()
+            edited()
+            return@div
+        }
+        exportedAbove()
+        bottomBar()
+        insertFab(fabInBar())
+    }
+
+    // Whether the insert button lies in the bar above the keyboard, for want of room over it.
+    private fun fabInBar(): Boolean = freeHeight() < PAGE_ROOM
+
+    private fun Div.noteBar(color: NoteColor) {
+        val palette = theme.palette
         div {
-            row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
+            row(); itemsCenter(); h(NOTE_BAR.px); px(8.px); gap(2.px); flexNone()
             if (!sideBySide()) iconButton("note-back", AppIcons.Back, "Back") { model.close() }
             div { flex1() }
             if (draft.reading) {
@@ -417,16 +452,15 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 }
             }
         }
-        if (draft.reading) {
-            readingPage()
-            return@div
-        }
-        val fabInBar = freeHeight() < PAGE_ROOM
+    }
+
+    private fun Div.writingPage(room: Px) {
+        val palette = theme.palette
         div {
-            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
+            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt(room); pb(24.px)
             // The insert button floats over the page's lower right corner: the line being
             // written in stays above it, and the last one can scroll there.
-            scrollPadding(bottom = (if (fabInBar) 8f else FAB_CLEARANCE).px)
+            scrollPadding(top = room, bottom = (if (fabInBar()) 8f else FAB_CLEARANCE).px)
             // The title breaks into lines as the body does, so a long one shows from its start:
             // a one-line field kept its caret, at the end, in view and hid the start (W3). Enter
             // goes on to the text below instead of breaking the title, which is one line.
@@ -453,9 +487,6 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             // A tap below the text writes at its end.
             div { flex1(); minH(80.px) }
         }
-        exportedAbove()
-        bottomBar()
-        insertFab(fabInBar)
     }
 
     /** How an export went, over the bar that comes next: a box without a height, whose bottom is the bar's top. */
@@ -469,10 +500,10 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
-    private fun Div.readingPage() {
+    private fun Div.readingPage(room: Px) {
         val palette = theme.palette
         div {
-            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt(8.px); pb(48.px)
+            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt((room.value + 8f).px); pb(48.px); scrollPadding(top = room)
             // The page is as wide as a page reads well, also on a wide window.
             div {
                 col(); wFull(); maxW(720.px); selfCenter()
@@ -484,7 +515,11 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image, toggles = toggles))
             }
         }
-        exportedAbove()
+    }
+
+    /** Under the note that is read: when it was changed last. */
+    private fun Div.edited() {
+        val palette = theme.palette
         val saved = model.notes.firstOrNull { it.name == draft.name }
         if (saved != null) {
             div {

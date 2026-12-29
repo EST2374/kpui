@@ -2229,3 +2229,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     A screen still has to pass `room` to its list as padding and as `scrollPadding`, and an
     "allow" page or a notice above the list has to know it too (`accessGate(top = room)`).
     *Would help:* a list that takes the room from the `underTop` around it by itself.
+268. **The bar of an `underTop` came last for the keyboard (launcher settings, all apps).** It is
+    painted over the content, so it comes after it in the tree, and Tab and the first focus of a
+    popover go by the tree: "Name and icon" opened with its text field focused, which brings a
+    phone's keyboard up, and Tab reached "Back" after everything else. `autoFocus()` on the back
+    button is no way out: it shows the focus ring to a finger too. *Done:*
+    `focusBeforeSiblings()` in kpui-core, which `underTop` gives its bar.
+269. **A glow at a page's head and the shade over it (Chat, Phone).** The shade is the page's
+    colour and not seen at rest, except over a `headGlow`, whose light it cut off under the bar.
+    *Done:* `shadeOnceScrolled` in `Common.kt` lets the shade come with the first 16 pixels of
+    scrolling on such pages.

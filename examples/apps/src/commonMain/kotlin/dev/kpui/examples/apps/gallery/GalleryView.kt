@@ -34,6 +34,11 @@ private const val TITLE_BAR = 60f
 private const val SELECTION_BAR = 56f
 private const val ALBUM_BAR = 64f
 
+/** The albums that a search found, under its field, and the line that counts what it found. */
+private const val CHIPS_ROW = 46f
+private const val COUNT_ROW = 22f
+private const val COUNT_TEXT = 12f
+
 private const val GAP = 2f
 
 /** The narrowest a cell gets before the grid takes another column; a phone has four. */
@@ -384,10 +389,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The trash (G5): what was deleted, the days each has left, and emptying it.
     private fun Div.trashScreen() {
         id("trash")
+        underTop(height = ALBUM_BAR.px, bar = { trashBar() }) { room -> trashGrid(room) }
+    }
+
+    private fun Div.trashBar() {
         val palette = theme.palette
         val items = model.trashed
         div {
-            row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
+            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(8.px); flexNone()
             div {
                 id("trash-back")
                 size(44.px); center(); flexNone(); cursorPointer()
@@ -412,10 +421,17 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
-        text("Items are deleted for good after 30 days." + if (model.source.folderName == null) " The phone's own gallery may keep a trash of its own, which is not shown here." else "") {
+    }
+
+    private fun Div.trashGrid(room: Px) {
+        val palette = theme.palette
+        val items = model.trashed
+        // In the grid and not over it, so that the pictures run on under the bar.
+        fun ParentElement.rule() = text("Items are deleted for good after 30 days." + if (model.source.folderName == null) " The phone's own gallery may keep a trash of its own, which is not shown here." else "") {
             px(16.px); pb(10.px); size(12.px); color(palette.textMuted); flexNone()
         }
         if (items.isEmpty()) {
+            div { col(); flexNone(); pt(room); rule() }
             div {
                 col(); flex1(); center(); gap(10.px)
                 icon(GalleryIcons.Trash) { size(40.px); stroke(1.4f); color(palette.textMuted) }
@@ -427,9 +443,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val columns = maxOf(4, (width / MIN_CELL).toInt())
         val side = (width - GAP * (columns - 1)) / columns
         val rows = (items.size + columns - 1) / columns
-        list(count = rows, key = { "trash$it" }, estimatedHeight = side.px, block = { id("trash-grid"); flex1() }) { index ->
+        list(count = rows + 1, key = { if (it == 0) "trash-rule" else "trash${it - 1}" }, estimatedHeight = side.px,
+            block = { id("trash-grid"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
+            if (index == 0) {
+                rule()
+                return@list
+            }
             row(); gap(GAP.px); h((side + GAP).px); pb(GAP.px)
-            for (i in index * columns until minOf(items.size, (index + 1) * columns)) {
+            for (i in (index - 1) * columns until minOf(items.size, index * columns)) {
                 val item = items[i]
                 cell(item, side)
             }
@@ -503,10 +524,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // All photos that are not in [album] yet, by day; taps select from the start.
     private fun Div.pickScreen(album: Album) {
         id("pick")
+        underTop(height = ALBUM_BAR.px, bar = { pickBar(album) }) { room -> pickGrid(album, room) }
+    }
+
+    private fun Div.pickBar(album: Album) {
         val palette = theme.palette
         val count = model.selected.size
         div {
-            row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
+            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(8.px); flexNone()
             headerButton("pick-close", GalleryIcons.Close, "Cancel") { model.back() }
             div {
                 col(); flex1(); minW(0.px)
@@ -515,14 +540,18 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             button("Add", ButtonVariant.Primary, enabled = count > 0) { id("pick-add"); flexNone(); mr(8.px); onClick { model.addPicked() } }
         }
+    }
+
+    private fun Div.pickGrid(album: Album, room: Px) {
+        val palette = theme.palette
         if (album.items.size == model.media.size) {
             div {
-                col(); flex1(); center(); px(32.px)
+                col(); flex1(); center(); px(32.px); pt(room)
                 text("All photos are in this album.") { color(palette.textMuted); textCenter() }
             }
             return
         }
-        mediaGrid("pick-grid", pickGridList) { model.pickRows(album, it) }
+        mediaGrid("pick-grid", pickGridList, room) { model.pickRows(album, it) }
     }
 
     private fun Div.chooseAlbumDialog() {
@@ -609,9 +638,29 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun Div.searchScreen() {
         id("search")
+        val asked = model.query.isNotBlank()
+        val counted = asked && model.found.isNotEmpty()
+        val chips = asked && model.foundAlbums.isNotEmpty()
+        // What was found stays at the top with the field, and the photos run on under both.
+        val height = (if (model.selecting) SELECTION_BAR else ALBUM_BAR) + (if (chips) CHIPS_ROW else 0f) + (if (counted) countRow() else 0f)
+        underTop(height = height.px, bar = {
+            searchBar()
+            if (chips) foundAlbums()
+            if (counted) div {
+                row(); h(countRow().px); px(16.px); flexNone()
+                text(albumCount(Album("found", "Found", model.found))) { size(COUNT_TEXT.px); color(theme.palette.textMuted) }
+            }
+        }) { room -> searchBody(room) }
+        if (counted && model.selecting) selectionActions()
+    }
+
+    // As high as the line in it with the phone's text size.
+    private fun countRow(): Float = COUNT_ROW - COUNT_TEXT + SystemAppearance.fontScale.scale(COUNT_TEXT)
+
+    private fun Div.searchBar() {
         val palette = theme.palette
         if (model.selecting) selectionBar() else div {
-            row(); itemsCenter(); gap(4.px); h(64.px); pl(8.px); pr(16.px); flexNone()
+            row(); itemsCenter(); gap(4.px); h(ALBUM_BAR.px); pl(8.px); pr(16.px); flexNone()
             div {
                 id("search-back")
                 size(44.px); center(); flexNone(); cursorPointer()
@@ -627,47 +676,49 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 autoFocus()
             }) { model.query = it }
         }
-        if (model.query.isBlank()) {
-            placesList()
-            return
-        }
-        val found = model.found
-        val albums = model.foundAlbums
-        if (albums.isNotEmpty()) {
-            div {
-                id("search-albums")
-                row(); gap(8.px); px(16.px); pb(10.px); flexNone(); overflowXScroll()
-                for (album in albums) {
-                    div {
-                        id("search-album-${album.key}")
-                        row(); itemsCenter(); gap(6.px); h(36.px); px(14.px); flexNone(); cursorPointer()
-                        drop(palette.surface, 18f)
-                        role(Role.Button); label("${album.name}, ${albumCount(album)}")
-                        onClick { model.openAlbum(album) }
-                        icon(if (album.key.startsWith("place:")) GalleryIcons.Place else GalleryIcons.Albums) {
-                            size(16.px); stroke(1.8f); color(palette.textMuted)
-                        }
-                        text(album.name) { size(14.px); weight(FontWeight.Medium) }
-                        text("${album.items.size}") { size(12.px); color(palette.textMuted) }
+    }
+
+    private fun Div.foundAlbums() {
+        val palette = theme.palette
+        div {
+            id("search-albums")
+            row(); gap(8.px); h(CHIPS_ROW.px); px(16.px); pb(10.px); flexNone(); overflowXScroll()
+            for (album in model.foundAlbums) {
+                div {
+                    id("search-album-${album.key}")
+                    row(); itemsCenter(); gap(6.px); h(36.px); px(14.px); flexNone(); cursorPointer()
+                    drop(palette.surface, 18f)
+                    role(Role.Button); label("${album.name}, ${albumCount(album)}")
+                    onClick { model.openAlbum(album) }
+                    icon(if (album.key.startsWith("place:")) GalleryIcons.Place else GalleryIcons.Albums) {
+                        size(16.px); stroke(1.8f); color(palette.textMuted)
                     }
+                    text(album.name) { size(14.px); weight(FontWeight.Medium) }
+                    text("${album.items.size}") { size(12.px); color(palette.textMuted) }
                 }
             }
         }
-        if (found.isEmpty()) {
+    }
+
+    private fun Div.searchBody(room: Px) {
+        val palette = theme.palette
+        if (model.query.isBlank()) {
+            placesList(room)
+            return
+        }
+        if (model.found.isEmpty()) {
             div {
-                col(); flex1(); center(); gap(10.px); px(32.px)
+                col(); flex1(); center(); gap(10.px); px(32.px); pt(room)
                 icon(AppIcons.Search) { size(40.px); stroke(1.4f); color(palette.textMuted) }
                 text("Nothing found for \"${model.query.trim()}\".") { color(palette.textMuted); textCenter() }
             }
             return
         }
-        text(albumCount(Album("found", "Found", found))) { px(16.px); pb(6.px); size(12.px); color(palette.textMuted); flexNone() }
-        mediaGrid("search-grid", searchGridList) { model.foundRows(it) }
-        if (model.selecting) selectionActions()
+        mediaGrid("search-grid", searchGridList, room) { model.foundRows(it) }
     }
 
     // The places as cards, as the albums are, under a line on how far finding them has got.
-    private fun Div.placesList() {
+    private fun Div.placesList(room: Px) {
         val palette = theme.palette
         val places = model.places
         val status = when (model.placesState) {
@@ -680,7 +731,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (places.size + columns - 1) / columns
         list(count = rows + 1, key = { if (it == 0) "places-head" else "places$it" }, estimatedHeight = (side + 56f).px,
-            block = { id("places"); flex1() }) { index ->
+            block = { id("places"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
             if (index == 0) {
                 col(); gap(4.px); px(20.px); pt(4.px); pb(14.px)
                 if (places.isNotEmpty() || status != null) text("Places") { size(17.px); weight(FontWeight.Medium) }

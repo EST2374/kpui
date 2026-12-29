@@ -15,9 +15,9 @@ private const val PLACE = 52f
  *
  * [glyph] draws an app's icon; the rows get [width] wide at most.
  */
-internal fun ParentElement.appChoicesPage(choices: AppChoices, width: Float, glyph: ParentElement.(LauncherApp, Px) -> Unit) {
+internal fun ParentElement.appChoicesPage(choices: AppChoices, width: Float, top: Px, glyph: ParentElement.(LauncherApp, Px) -> Unit) {
     div {
-        id("choices-list"); col(); flex1(); minH(0.px); overflowYScroll()
+        id("choices-list"); col(); flex1(); minH(0.px); overflowYScroll(); pt(top); scrollPadding(top = top)
         div {
             col(); flexNone(); w(100.percent); maxW(width.px); selfCenter(); pb(24.px)
             text("Keep the app you have or let kpui do it, one by one. Nothing is uninstalled, so you can always switch back.") {

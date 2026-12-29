@@ -123,6 +123,9 @@ the title.
   reads the colour there and gives the status bar light or dark signs to match.
 - What says something once (what's new, a missing permission) begins below the bar and stays;
   what belongs to the page (a line above a list, the time above the cities) scrolls with it.
+- The pages behind an app's first screen have the same top: an event, an editor, a trash, a search,
+  the settings. A page with a colour of its own, as a coloured note, has the shade in that colour.
+  A search keeps its field, and what narrows it, in the bar; what it found runs on under both.
 - A page whose content does not scroll from its top (a month, a dial pad, a camera, a framed log)
   keeps its bar on the page's colour; that is the same look standing still.
 

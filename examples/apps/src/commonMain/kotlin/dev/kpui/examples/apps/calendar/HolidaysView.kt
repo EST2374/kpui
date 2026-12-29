@@ -1,20 +1,18 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 
 /** The countries, and the parts of those whose parts differ, to switch the public holidays of on. */
-internal fun Div.holidaysPage(view: CalendarView) {
+internal fun Div.holidaysPage(view: CalendarView) =
+    underTop(height = HEADER.px, bar = { titledBar(view, "Public holidays") }) { room -> holidaysBody(view, room) }
+
+private fun Div.holidaysBody(view: CalendarView, room: Px) {
     val model = view.model
     val palette = theme.palette
     val (home, others) = model.holidayCountries.partition(model::isHome)
     div {
-        row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-        iconButton("back", AppIcons.Back, "Back") { view.back() }
-        text("Public holidays") { size(20.px) }
-    }
-    div {
-        id("holiday-places"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
+        id("holiday-places"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
         for (countries in listOf(home, others)) {
             if (countries.isEmpty()) continue
             if (home.isNotEmpty()) text(if (countries === home) "Your country" else "Other countries") { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
