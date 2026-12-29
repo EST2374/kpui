@@ -896,7 +896,7 @@ class SnackbarSample : View() {
     private var trashed by state<String?>(null)
 
     override fun render() = surface {
-        col(); relative(); p(4)
+        col(); p(4)
         button("Move to trash") { onClick { trashed = "Shopping list" } }
         trashed?.let { name ->
             snackbar("$name moved to trash", action = "Undo", onAction = { trashed = null })

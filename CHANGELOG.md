@@ -13,6 +13,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   alone, for a bar placed over a picture or a map.
 - `kpui-core`: a `list` with padding at its top builds the rows that are scrolled up into it, not
   only the two above its first row: under a bar that floats over the list they are seen.
+- `kpui-core`: `floating { }` adds a box that floats over the window in what the system's bars,
+  the on-screen keyboard and the bars along its edges leave, placed there by its own insets
+  (`left(16.px); right(16.px); bottom(16.px)`). A bar says `Div.keepClear()` to be one of them; an
+  element wider than tall counts for the top or the foot, a taller one for a side. It is a popover
+  that is always open, with the new `Placement.Floating`: painted above the tree and below the
+  other popovers, it takes no focus, holds no Tab and does not count for `Window.hasOpenPopover`.
+- `kpui-components`: the floating `snackbar` floats in that room: above a `navigationBar`, a
+  screen's own bar that keeps clear and the keyboard, without a number for their height, where it
+  floated in the nearest positioned box before. It comes in and goes out with the new
+  `Motion.floating` instead of only fading in. `navigationBar` and `topBar` keep clear.
+  A caller that moved it by a bar's height, `bottom(64.px)`, drops that number.
 - `kpui-core`: what scrolls on behind the system's three buttons fades out sooner and wholly: from
   16 pixels above the bar to the page's colour alone where the buttons' signs begin. The fade
   began at the bar and never closed, so half-cut lines stood right at the buttons and a ghost of

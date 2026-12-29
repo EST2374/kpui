@@ -458,9 +458,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         insertFab(fabInBar)
     }
 
-    /** How an export went, over the bar that comes next: a box without a height, whose bottom is the bar's top. */
-    private fun Div.exportedAbove() = div {
-        relative(); flexNone()
+    /** How an export went, floating over the bar that comes next, which keeps clear of it. */
+    private fun Div.exportedAbove() {
         val removed = draft.removed
         val exported = model.exported
         if (removed != null && !draft.reading) {
@@ -635,6 +634,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun Div.bottomBar() = div {
         val palette = theme.palette
         row(); itemsCenter(); h(52.px); px(8.px); flexNone(); bg(palette.surface)
+        // How an export went floats above it.
+        keepClear()
         // The field being written in keeps the focus, and the keyboard stays.
         keepFocus()
         div {

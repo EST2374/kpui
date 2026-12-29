@@ -78,14 +78,21 @@ data class Motion(
     val sheet: PopoverMotion = PopoverMotion.slide(250, 200),
     /** Pages over the whole window: they only fade, as something this large moves too much of what is seen. */
     val page: PopoverMotion = PopoverMotion.fade(200, 150),
+    /** What floats over a screen ([floating]), a snackbar: it fades while it rises a few pixels into place. */
+    val floating: PopoverMotion = PopoverMotion.shift(150, 100, 8f),
 ) {
     /** The same motions with every duration multiplied by [factor]: 2 is half as fast, 0 is none. */
-    fun scaled(factor: Float): Motion =
-        Motion(tooltip.scaled(factor), menu.scaled(factor), dialog.scaled(factor), sheet.scaled(factor), page.scaled(factor))
+    fun scaled(factor: Float): Motion = Motion(
+        tooltip.scaled(factor), menu.scaled(factor), dialog.scaled(factor), sheet.scaled(factor), page.scaled(factor),
+        floating.scaled(factor),
+    )
 
     companion object {
         /** No motion: every popup is there at once and gone at once. */
-        val None = Motion(PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None)
+        val None = Motion(
+            PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None,
+            PopoverMotion.None,
+        )
     }
 }
 

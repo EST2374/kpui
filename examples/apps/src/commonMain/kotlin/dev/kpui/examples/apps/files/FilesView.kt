@@ -727,8 +727,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val clip = model.clip
         val message = model.message
         if (clip == null && message == null) return
-        div {
-            absolute(); left(12.px); right(12.px); bottom(16.px); col(); gap(8.px)
+        // Clear of the system's bars and of the keyboard, wherever the screens are.
+        floating {
+            left(12.px); right(12.px); bottom(16.px); col(); gap(8.px)
             if (message != null) {
                 snackbar(
                     message,

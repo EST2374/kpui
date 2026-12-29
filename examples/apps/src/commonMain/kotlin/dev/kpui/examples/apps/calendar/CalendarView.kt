@@ -135,9 +135,9 @@ class CalendarView(
         }
         model.problem?.let { problem ->
             val undo = model.undo
+            // It floats clear of the phone's buttons and of the keyboard by itself.
             snackbar(problem, action = if (undo != null) "Undo" else "OK", onAction = { model.problem = null; undo?.invoke() },
-                // The surface itself reaches under the phone's buttons, where nobody could press "Undo".
-                style = { id("problem"); bottom((16f + SystemAppearance.safeArea.bottom).px) })
+                style = { id("problem") })
         }
     }
 
