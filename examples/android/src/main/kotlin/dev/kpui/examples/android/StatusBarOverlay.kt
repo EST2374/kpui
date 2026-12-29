@@ -56,6 +56,7 @@ import dev.kpui.examples.apps.statusbar.ShadePanelView
 import dev.kpui.examples.apps.statusbar.StatusBarModel
 import dev.kpui.examples.apps.statusbar.StatusBarPlatform
 import dev.kpui.examples.apps.statusbar.StatusBarView
+import dev.kpui.examples.apps.statusbar.ageText
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -447,9 +448,11 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
 
     private fun listen() {
         receive(Intent.ACTION_TIME_TICK, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_LOCALE_CHANGED) {
+            // It comes in the moment the phone is unlocked, if a minute began while it was dark:
+            // what is asked of the phone here would hold up the home screen's first picture.
             readClock()
-            // The notifications' ages, and what tells nobody when it changes.
-            readNotifications()
+            model.turnAges(System.currentTimeMillis()) { posted[it]?.postTime }
+            // The kind of network tells nobody when it changes.
             readMobile(null)
         }
         receive(Intent.ACTION_BATTERY_CHANGED) { readBattery(it) }
@@ -559,13 +562,13 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         }?.coerceIn(0, 4) ?: 4
     }
 
-    /** The mobile network's strength: [signal] as just told, or asked for. */
-    private fun readMobile(signal: SignalStrength?) {
+    /** The mobile network's strength: [signal] as just told, or asked for; not on the main thread, which it would hold up. */
+    private fun readMobile(signal: SignalStrength?) = later {
         val phone = service.getSystemService(TelephonyManager::class.java)
         val ready = quiet { phone?.simState == TelephonyManager.SIM_STATE_READY } ?: false
         val level = if (!ready) null else quiet {
             (signal ?: if (Build.VERSION.SDK_INT >= 28) phone?.signalStrength else null)?.level
-        } ?: model.status.mobile
+        }
         // Which kind it is needs the phone permission, which the phone app may have.
         val kind = quiet {
             when (phone?.dataNetworkType) {
@@ -575,7 +578,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
                 else -> null
             }
         }
-        update { it.copy(mobile = if (ready) level else null, mobileKind = kind) }
+        main.post { if (!closed) update { it.copy(mobile = if (ready) level ?: it.mobile else null, mobileKind = kind) } }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -587,23 +590,29 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         model.notificationAccess = BadgeListener.isAllowed(service)
         // Android lets an app see the players only with the same leave as the notifications.
         if (model.notificationAccess) player.start() else player.stop()
-        val all = BadgeListener.posted()
         // Only the last of several reads is shown.
         val turn = ++reading
-        try {
-            worker.execute {
-                val summarised = all.filter { !it.isSummary }.map { it.groupKey }.toSet()
-                val shown = all
-                    .filter { !(it.isSummary && it.groupKey in summarised) && !it.isNowBarCopy }
-                    .mapNotNull { sbn -> quiet { describe(sbn) } }
-                main.post {
-                    if (closed || turn != reading) return@post
-                    posted = all.associateBy { it.key }
-                    if (model.notifications != shown) model.notifications = shown
-                    // Which of them is the player's.
-                    player.read()
-                }
+        later {
+            // All of them with all their pictures come over from the system for this.
+            val all = BadgeListener.posted()
+            val summarised = all.filter { !it.isSummary }.map { it.groupKey }.toSet()
+            val shown = all
+                .filter { !(it.isSummary && it.groupKey in summarised) && !it.isNowBarCopy }
+                .mapNotNull { sbn -> quiet { describe(sbn) } }
+            main.post {
+                if (closed || turn != reading) return@post
+                posted = all.associateBy { it.key }
+                if (model.notifications != shown) model.notifications = shown
+                // Which of them is the player's.
+                player.read()
             }
+        }
+    }
+
+    /** Does [work] on the worker, one after the other, or not at all once this is closed. */
+    private fun later(work: () -> Unit) {
+        try {
+            worker.execute(work)
         } catch (e: RejectedExecutionException) {
             // Closed meanwhile.
         }
@@ -633,7 +642,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             // One that draws itself (a timer) may say neither: it is still there to be tapped.
             title = if (title.isEmpty() && text.isEmpty()) appName(sbn) else title,
             text = listOf(text, progress).filter { it.isNotEmpty() }.joinToString(" · "),
-            age = age(sbn.postTime),
+            age = ageText(sbn.postTime, System.currentTimeMillis()),
             glyph = sbn.notification.smallIcon?.let { glyph(sbn, it) },
             picture = sbn.notification.getLargeIcon()?.let { icon -> picture(sbn, icon) },
             actions = buttons.map { it.title.toString() },
@@ -687,16 +696,6 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     /** The buttons that only need a press; one that wants an answer typed needs a field first. */
     private fun buttons(notification: Notification): List<Notification.Action> =
         notification.actions.orEmpty().filter { it.remoteInputs.isNullOrEmpty() && !it.title.isNullOrBlank() && it.actionIntent != null }
-
-    private fun age(time: Long): String {
-        val minutes = (System.currentTimeMillis() - time) / 60_000
-        return when {
-            minutes < 1 -> "now"
-            minutes < 60 -> "$minutes min"
-            minutes < 24 * 60 -> "${minutes / 60} h"
-            else -> "${minutes / (24 * 60)} d"
-        }
-    }
 
     // The app that posted, as the notification itself carries it: one without an icon in the
     // launcher is not visible to kpui by name.

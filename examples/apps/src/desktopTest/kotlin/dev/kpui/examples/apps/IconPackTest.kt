@@ -111,7 +111,7 @@ class IconPackTest {
     // The clocks on the home screen
 
     @Test
-    fun aClocksIconIsDrawnAnewEveryMinuteThatTheLauncherIsInSight() {
+    fun aClocksIconIsDrawnAnewEveryMinuteThatTheLauncherIsInSight() = kpuiTest { clock ->
         val samples = SampleCatalog()
         val id = samples.apps().first().id
         val drawn = ArrayList<Image>()
@@ -136,6 +136,10 @@ class IconPackTest {
         model.tick()
         assertEquals(1, drawn.size, "nobody looks")
         model.arrive()
+        assertEquals("09:43", model.time, "the time itself is there at once")
+        model.tick()
+        assertEquals(1, drawn.size, "the first picture after unlocking does not wait for the icons")
+        clock.advance(200)
         assertEquals(2, drawn.size)
         assertSame(drawn.last(), icon())
         model.tick()

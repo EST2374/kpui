@@ -107,12 +107,17 @@ class BadgeListener : NotificationListenerService() {
         /** Told the counts whenever they change, on the main thread. */
         var onChange: ((Map<String, Int>) -> Unit)? = null
 
+        // Read by the status bar's worker too ([posted]).
+        @Volatile
         private var connected: BadgeListener? = null
 
         /** Told that the notifications changed, on the main thread: the status bar reads them with [posted]. */
         var onPosted: (() -> Unit)? = null
 
-        /** What is posted now, in the order the system ranks it; empty without the user's leave. */
+        /**
+         * What is posted now, in the order the system ranks it; empty without the user's leave. The
+         * system sends every one with all its pictures: not for the main thread.
+         */
         fun posted(): List<StatusBarNotification> {
             val listener = connected ?: return emptyList()
             return try {

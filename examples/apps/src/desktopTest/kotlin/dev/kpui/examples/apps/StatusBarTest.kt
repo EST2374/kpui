@@ -25,6 +25,7 @@ import dev.kpui.examples.apps.statusbar.StatusBarModel
 import dev.kpui.examples.apps.statusbar.StatusBarPlatform
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
 import dev.kpui.examples.apps.statusbar.StatusBarView
+import dev.kpui.examples.apps.statusbar.ageText
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -582,5 +583,23 @@ class StatusBarTest {
         window.screenshot(File("build/statusbar/launcher-settings.png"))
         window.click("status-bar-off"); window.settle()
         assertEquals(false, model.statusBar)
+    }
+
+    /** A minute later only the words for their ages change, and nothing at all while those stay. */
+    @Test
+    fun theAgesOfTheNotificationsTurnWithTheMinute() {
+        val (model, window) = open()
+        val came = mapOf("a" to 0L, "b" to -12 * 60_000L)
+        val before = model.notifications
+        model.turnAges(30_000L) { came[it] }
+        assertTrue(before === model.notifications, "still \"now\" and \"12 min\": nothing to draw anew")
+        model.turnAges(60_000L) { came[it] }
+        assertEquals(listOf("1 min", "13 min", ""), model.notifications.map { it.age }, "one that the phone no longer knows stays as it is")
+        model.openPanel(); window.settle()
+        assertTrue(window.shows("Calendar · 13 min"))
+        assertEquals(
+            listOf("now", "1 min", "59 min", "1 h", "23 h", "1 d", "3 d"),
+            listOf(0L, 1, 59, 60, 24 * 60 - 1, 24 * 60, 3 * 24 * 60 + 5).map { ageText(0, it * 60_000) },
+        )
     }
 }

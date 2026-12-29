@@ -71,6 +71,17 @@ data class BarNotification(
         get() = actions.isNotEmpty() && actionGlyphs.size >= actions.size && actionGlyphs.take(actions.size).all { it != null }
 }
 
+/** How long ago [posted] is at [now], both in milliseconds, in a word: "now", "5 min", "3 h", "2 d". */
+fun ageText(posted: Long, now: Long): String {
+    val minutes = (now - posted) / 60_000
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "$minutes min"
+        minutes < 24 * 60 -> "${minutes / 60} h"
+        else -> "${minutes / (24 * 60)} d"
+    }
+}
+
 /**
  * The notifications of one [BarNotification.group], the newest first, at the place of the first
  * of them; one that stands alone is a stack of one.
@@ -224,6 +235,18 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
 
     /** What is posted, the most important first. */
     var notifications: List<BarNotification> by state(emptyList())
+
+    /**
+     * Says anew how old the [notifications] are, [posted] knowing when each came. Only the words
+     * change with the minute, so nothing is asked of the phone for it.
+     */
+    fun turnAges(now: Long, posted: (key: String) -> Long?) {
+        val turned = notifications.map { note ->
+            val age = posted(note.key)?.let { ageText(it, now) }
+            if (age == null || age == note.age) note else note.copy(age = age)
+        }
+        if (turned != notifications) notifications = turned
+    }
 
     /** The groups the user has unfolded, by name; all fold again when the panel goes. */
     var unfolded: Set<String> by state(emptySet())

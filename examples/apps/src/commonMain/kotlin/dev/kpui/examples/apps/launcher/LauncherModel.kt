@@ -1583,8 +1583,11 @@ class LauncherModel(
     private var clocksAt = time
     private var away = false
 
+    // Turns them a moment after the launcher came back ([arrive]).
+    private var clocksJob: Job? = null
+
     private fun turnClocks() {
-        if (away || clocksAt == time) return
+        if (away || clocksAt == time || clocksJob != null) return
         clocksAt = time
         val turned = catalog.clockIcons()
         if (turned.isEmpty()) return
@@ -1701,8 +1704,16 @@ class LauncherModel(
      */
     fun arrive() {
         if (away) {
-            away = false
+            // The clock's text at once, the clocks among the icons only once the first picture is
+            // out: drawing them would hold it up, right when the phone is unlocked.
             tick()
+            away = false
+            clocksJob?.cancel()
+            clocksJob = launch {
+                delay(CLOCKS_AFTER_MILLIS)
+                clocksJob = null
+                turnClocks()
+            }
         }
         keepTime()
         arrivals++
@@ -1727,6 +1738,8 @@ class LauncherModel(
      */
     fun leave() {
         away = true
+        clocksJob?.cancel()
+        clocksJob = null
         ticker?.cancel()
         ticker = null
         drawerJob?.cancel()
@@ -3150,6 +3163,9 @@ class LauncherModel(
          * screen well after.
          */
         const val ARRIVE_MILLIS = 600L
+
+        /** How long after coming back the clocks among the icons turn: past the first pictures. */
+        const val CLOCKS_AFTER_MILLIS = 150L
 
         /** The id of the launcher's own clock widget. */
         const val CLOCK = "clock"
