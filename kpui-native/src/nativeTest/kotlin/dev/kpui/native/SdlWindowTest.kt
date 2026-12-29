@@ -7,9 +7,13 @@ import dev.kpui.Kpui
 import dev.kpui.Modifiers
 import dev.kpui.PickedFile
 import dev.kpui.Rect
+import dev.kpui.TextKind
 import dev.kpui.View
 import dev.kpui.bg
 import dev.kpui.div
+import dev.kpui.flex
+import dev.kpui.textInput
+import dev.kpui.w
 import dev.kpui.mtAuto
 import dev.kpui.native.sdl.*
 import dev.kpui.percent
@@ -76,6 +80,18 @@ class SdlWindowTest {
                 onTextInput { }
                 caretBounds { Rect(10f, 20f, 1f, 16f) }
             }
+        }
+    }
+
+    /** A name and a password side by side, as a sign-in form has them. */
+    private class SignIn : View() {
+        var name by state("")
+        var secret by state("")
+
+        override fun render(): Element = div {
+            flex()
+            textInput(name, { name = it }) { w(100.px) }
+            textInput(secret, { secret = it }) { w(100.px); password() }
         }
     }
 
@@ -235,6 +251,47 @@ class SdlWindowTest {
         // Clicking nowhere text can go ends it again.
         click(150f, 150f)
         assertFalse(host.sdlTextInputActive())
+    }
+
+    @Test
+    fun theKeyboardIsToldWhatKindOfTextTheFieldTakes() {
+        val form = ApplicationScope(loop).window(title = "sign in", width = 200, height = 100) { SignIn() }
+        try {
+            loop.step(0)
+            click(20f, 10f, id = form.id)
+            loop.step(0)
+            assertTrue(form.sdlTextInputActive())
+            assertEquals(TextKind.Line, form.sdlTextKind())
+            // From the name to the password the text input stays on, and is started again so
+            // that Wayland's keyboard hears of the hidden, sensitive text.
+            click(120f, 10f, id = form.id)
+            loop.step(0)
+            assertTrue(form.sdlTextInputActive())
+            assertEquals(TextKind.Password, form.sdlTextKind())
+            click(20f, 10f, id = form.id)
+            loop.step(0)
+            assertEquals(TextKind.Line, form.sdlTextKind())
+        } finally {
+            form.close()
+        }
+    }
+
+    @Test
+    fun eachKindAsksTheKeyboardForWhatAndroidAsks() {
+        val password = textInputKind(TextKind.Password)
+        assertEquals(SDL_TextInputType.SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN, password.type, "no suggestions, nothing learnt")
+        assertFalse(password.autocorrect)
+        val prose = textInputKind(TextKind.Prose)
+        assertEquals(SDL_Capitalization.SDL_CAPITALIZE_SENTENCES, prose.capitalization)
+        assertTrue(prose.multiline && prose.autocorrect)
+        val code = textInputKind(TextKind.Code)
+        assertEquals(SDL_Capitalization.SDL_CAPITALIZE_NONE, code.capitalization)
+        assertTrue(code.multiline)
+        assertFalse(code.autocorrect, "words of code are not corrected")
+        assertFalse(textInputKind(TextKind.Literal).autocorrect)
+        // A single line is not capitalised, which SDL would do for text by default.
+        assertEquals(SDL_Capitalization.SDL_CAPITALIZE_NONE, textInputKind(TextKind.Line).capitalization)
+        assertFalse(textInputKind(TextKind.Line).multiline)
     }
 
     @Test

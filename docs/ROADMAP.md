@@ -1764,8 +1764,12 @@ on-screen keyboard work in the gallery's text field.
     keyboard's exclusive zone as the compositor's resize; rotation and fractional scale drawing
     at the new size and scale, and whether the screen reader's tree needs its scale again after
     a change of the display's scale; the platform's touch slop and long-press time.
-  - Left in the host (added 2026-12-27): the kind of field (number, e-mail, password) for the
-    on-screen keyboard, through `SDL_StartTextInputWithProperties`; `SystemAppearance.safeArea`
+  - Left in the host (added 2026-12-27): the kind of field for the on-screen keyboard is told
+    since 2026-12-29: `TextKind` through `SDL_StartTextInputWithProperties` (`TextInputKind.kt`,
+    as Android's `KpuiInputConnection` chooses), started again when the focus goes to a field of
+    another kind, since SDL's Wayland driver sends the content type only when text input comes
+    on; a number or an e-mail kind waits for `TextKind` to have one. Whether squeekboard and
+    Maliit follow it is checked on a phone, as above. `SystemAppearance.safeArea`
     and `keyboardHeight`, which `SdlWindow` does not set; settings that are kept (K7) and
     notifications (K6) on the native desktop.
   - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
