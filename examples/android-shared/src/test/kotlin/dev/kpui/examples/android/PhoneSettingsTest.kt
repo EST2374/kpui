@@ -5,10 +5,14 @@ import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.pm.PackageInfo
+import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.BatteryManager
 import android.provider.Settings
+import dev.kpui.examples.apps.settings.LockEditor
 import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.QuietSchedule
 import kotlin.test.Test
@@ -54,6 +58,42 @@ class PhoneSettingsTest {
         assertEquals(listOf("Nap", "Work nights"), read.map { it.name }, "by when they start")
         assertEquals(nights.copy(id = id), read[1])
         assertEquals(listOf(0b1000001, Quiet.Nothing, false), read[0].let { listOf(it.days, it.quiet, it.enabled) })
+    }
+
+    @Test
+    fun theLockScreensEditorIsFoundAlsoWhileItsAppIsOff() {
+        assertNull(SamsungLockEditor.of(app), "a phone that is not Samsung's")
+
+        val editor = ApplicationInfo().apply { packageName = SamsungLockEditor.PACKAGE; name = "Wallpaper and style"; nonLocalizedLabel = name }
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = SamsungLockEditor.PACKAGE; applicationInfo = editor })
+        assertEquals(LockEditor("Wallpaper and style", on = true), SamsungLockEditor.of(app))
+        assertEquals("com.android.settings", SamsungLockEditor.pages(on = true).first().component?.packageName)
+
+        // Turned off, as on the S24 on 2026-12-29: the way leads to where it is turned on.
+        app.packageManager.setApplicationEnabledSetting(SamsungLockEditor.PACKAGE, PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER, 0)
+        assertEquals(false, SamsungLockEditor.of(app)?.on)
+        val page = SamsungLockEditor.pages(on = false).single()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page.action)
+        assertEquals("package:${SamsungLockEditor.PACKAGE}", page.dataString)
+    }
+
+    @Test
+    fun onlyTheSideKeyIsHandedOverNotTheHomeButtonOrAnotherLauncher() {
+        val own = "dev.kpui.examples.gallery"
+        val homes = setOf(own, "com.sec.android.app.launcher")
+        val asApp = setOf(Intent.CATEGORY_LAUNCHER)
+        // Samsung's side key starts the launcher as an app, from the system.
+        assertTrue(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, "android", homes, own))
+        assertTrue(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, null, homes, own), "a sender Android does not name")
+        // The home button, in whichever way it comes.
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, setOf(Intent.CATEGORY_HOME), "android", homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, setOf(Intent.CATEGORY_HOME, Intent.CATEGORY_LAUNCHER), "android", homes, own))
+        // kpui's icon tapped in Samsung's launcher, or kpui starting itself.
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, "com.sec.android.app.launcher", homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, asApp, own, homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_VIEW, asApp, "android", homes, own))
+        assertFalse(SideKeyStart.forwards(Intent.ACTION_MAIN, null, "android", homes, own), "no category: a start of the activity itself")
+        assertEquals(CameraActivity::class.java, SideKeyStart.target(dev.kpui.examples.apps.settings.SideKeyApp.Camera))
     }
 
     @Test

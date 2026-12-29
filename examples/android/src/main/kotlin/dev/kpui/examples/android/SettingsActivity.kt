@@ -265,6 +265,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             skin = oneUi,
             securityPatch = Build.VERSION.SECURITY_PATCH.ifEmpty { null },
             build = Build.DISPLAY.ifEmpty { null },
+            lockEditor = SamsungLockEditor.of(context),
+            sideKeyStartsKpui = SideKeyStart.startsKpui(context),
         )
     }
 
@@ -945,8 +947,15 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         }
     }
 
-    override fun open(setting: PhoneSetting): Boolean {
-        for (intent in pages(setting)) {
+    override fun open(setting: PhoneSetting): Boolean = openFirst(pages(setting))
+
+    override fun openLockEditor(): Boolean = openFirst(SamsungLockEditor.pages(on = SamsungLockEditor.of(context)?.on != false))
+
+    override fun openSideKey(): Boolean = openFirst(SideKeyStart.pages())
+
+    // The first of [intents] that some activity answers.
+    private fun openFirst(intents: List<Intent>): Boolean {
+        for (intent in intents) {
             // Tried, not asked: since Android 11 an app cannot see which other apps would
             // answer an intent, the settings among them.
             try {

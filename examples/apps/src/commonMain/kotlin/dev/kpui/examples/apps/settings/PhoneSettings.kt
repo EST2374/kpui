@@ -93,6 +93,13 @@ data class PhoneState(
     val securityPatch: String? = null,
     /** The build's name: "S928BXXS6EZK1". */
     val build: String? = null,
+    /** The maker's editor for the lock screen and its shortcuts; `null` where there is none kpui knows. */
+    val lockEditor: LockEditor? = null,
+    /**
+     * Whether the side key, pressed twice, starts kpui's launcher, which then opens the
+     * [SideKeyApp] chosen; `null` on a phone whose side key kpui cannot read (not Samsung's).
+     */
+    val sideKeyStartsKpui: Boolean? = null,
 )
 
 /** The headings the settings stand under. */
@@ -207,6 +214,16 @@ enum class Grant(val title: String, val why: String) {
 /** The kind of control a [Knob] is shown as. */
 enum class KnobKind { Switch, Level, Choice }
 
+/**
+ * The maker's editor for the lock screen, where the two shortcuts at the bottom are chosen. kpui
+ * only shows the way there: the lock screen draws them from a store of its own that no other app
+ * reads or writes, so what they open is not said either.
+ *
+ * @param name what the phone calls the app the editor belongs to
+ * @param on whether that app is turned on; without it there is no editor
+ */
+data class LockEditor(val name: String, val on: Boolean)
+
 /** The screen timeouts offered, in milliseconds: what the system's own list offers. */
 val screenTimeouts: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 300_000L, 600_000L)
 
@@ -295,6 +312,15 @@ interface PhoneSettings {
 
     /** Shows the system's page for [setting]; `false` when this phone has none. */
     fun open(setting: PhoneSetting): Boolean
+
+    /**
+     * Shows the maker's page that leads to its [LockEditor], or where the editor's app is turned
+     * on again while it is off; `false` without one.
+     */
+    fun openLockEditor(): Boolean = false
+
+    /** Shows the maker's page for what the side key does pressed twice; `false` without one. */
+    fun openSideKey(): Boolean = false
 
     /** What has been granted so far. */
     fun grants(): Set<Grant> = emptySet()
@@ -569,7 +595,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.Sim -> "Operators and eSIMs"
     PhoneSetting.Accessibility -> "Screen reader, zoom, contrast"
     PhoneSetting.SoftwareUpdate -> "Android's updates and patches"
-    PhoneSetting.LockScreen -> "Password, fingerprint, face"
+    PhoneSetting.LockScreen -> if (lockEditor != null) "Password, fingerprint, shortcuts" else "Password, fingerprint, face"
     PhoneSetting.Privacy -> "What apps saw and used"
     PhoneSetting.Accounts -> "Sign-ins and what they sync"
     PhoneSetting.AllApps -> "Everything installed"
@@ -641,6 +667,22 @@ class SamplePhoneSettings(
     override fun open(setting: PhoneSetting): Boolean {
         if (setting in missing) return false
         opened.add(setting)
+        return true
+    }
+
+    /** How often the way to the lock screen's editor was asked for. */
+    var lockEditorOpened = 0
+
+    override fun openLockEditor(): Boolean {
+        lockEditorOpened++
+        return true
+    }
+
+    /** How often the side key's page was asked for. */
+    var sideKeyOpened = 0
+
+    override fun openSideKey(): Boolean {
+        sideKeyOpened++
         return true
     }
 

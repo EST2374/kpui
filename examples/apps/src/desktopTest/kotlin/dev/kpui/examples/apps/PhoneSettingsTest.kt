@@ -19,6 +19,7 @@ import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.PermissionGroup
 import dev.kpui.examples.apps.settings.Knob
+import dev.kpui.examples.apps.settings.LockEditor
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneState
 import dev.kpui.examples.apps.settings.Quiet
@@ -29,6 +30,8 @@ import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
+import dev.kpui.examples.apps.settings.SideKey
+import dev.kpui.examples.apps.settings.SideKeyApp
 import dev.kpui.examples.apps.settings.Tone
 import dev.kpui.examples.apps.settings.ToneKind
 import dev.kpui.examples.apps.settings.Change
@@ -40,6 +43,7 @@ import dev.kpui.examples.apps.settings.formatUse
 import dev.kpui.examples.apps.settings.settingsThemes
 import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -608,6 +612,64 @@ class PhoneSettingsTest {
         window.settle()
         assertEquals(false, phone.now.bluetooth)
         assertTrue(phone.opened.isEmpty())
+    }
+
+    @Test
+    fun theWayToTheLockScreensShortcutsIsShownAndNotWhatTheyAre() {
+        // A phone without an editor that kpui knows: the row is Android's page, as before.
+        val without = SamplePhoneSettings()
+        val (first, firstModel) = open(without)
+        assertFalse(firstModel.hasPage(PhoneSetting.LockScreen))
+        first.click("setting-LockScreen")
+        assertEquals(listOf(PhoneSetting.LockScreen), without.opened)
+        host?.dispose()
+
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(lockEditor = LockEditor("Wallpaper and style", on = true), sideKeyStartsKpui = true))
+        val (window, _) = open(phone)
+        window.click("setting-LockScreen")
+        window.slideDone()
+        assertTrue(phone.opened.isEmpty(), "a page of kpui's now")
+        assertTrue(window.shows("Shortcuts at the bottom") && window.shows("Choose them on Samsung's page"))
+        window.click("lock-editor")
+        assertEquals(1, phone.lockEditorOpened)
+        window.screenshot(File("build/settings/lock-shortcuts.png"))
+
+        // With the editor's app turned off, Samsung's page would lead nowhere.
+        phone.changeElsewhere(phone.now.copy(lockEditor = LockEditor("Wallpaper and style", on = false)))
+        window.advance(1000)
+        window.settle()
+        assertFalse(window.shows("Choose them on Samsung's page"))
+        assertTrue(window.shows("Samsung's editor is turned off"))
+        window.click("lock-editor")
+        assertEquals(2, phone.lockEditorOpened)
+        window.screenshot(File("build/settings/lock-shortcuts-off.png"))
+    }
+
+    @Test
+    fun theSideKeyOpensAnAppOfKpuisThroughTheLauncher() {
+        val stores = SettingsModel.memoryStores()
+        // A Samsung phone whose side key does not start kpui yet; without Shizuku too.
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(sideKeyStartsKpui = false))
+        val (window, model) = open(phone, stores)
+        assertTrue(model.hasPage(PhoneSetting.LockScreen), "the side key alone gives the page")
+        window.click("setting-LockScreen")
+        window.slideDone()
+        assertTrue(window.shows("Side key, pressed twice"))
+        assertEquals(SideKeyApp.Camera, model.sideKey, "kpui Camera unless chosen otherwise")
+        window.click("sidekey-setup")
+        assertEquals(1, phone.sideKeyOpened, "Samsung's page, where the key is given to kpui")
+        window.click("sidekey-Notes")
+        window.settle()
+        assertEquals(SideKeyApp.Notes, model.sideKey)
+        assertEquals(SideKeyApp.Notes, SideKey.opens(stores(SideKey.STORE)), "where the launcher reads it")
+        window.screenshot(File("build/settings/side-key.png"))
+
+        // Once the key starts kpui, the page only says what it opens.
+        phone.changeElsewhere(phone.now.copy(sideKeyStartsKpui = true))
+        window.advance(1000)
+        window.settle()
+        assertFalse(window.shows("Let it start kpui"))
+        assertTrue(window.shows("kpui Notes"))
     }
 
     @Test

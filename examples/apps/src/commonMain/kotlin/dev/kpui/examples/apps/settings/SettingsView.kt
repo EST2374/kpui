@@ -316,6 +316,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 heading(knob.title)
                 card { choiceRows(knob, state) }
             }
+            if (setting == PhoneSetting.LockScreen) {
+                state.lockEditor?.let { editor -> lockShortcuts(editor) }
+                state.sideKeyStartsKpui?.let { starts -> sideKey(starts) }
+            }
             // The lists of apps (the biggest, the busiest, those using data) follow the page's
             // facts; the other lists lead.
             if (model.hasList(setting) && setting !in appListsLast) lists(setting)
@@ -405,6 +409,69 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 }
                 text(choice) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
                 radio(value == index, enabled = here) { model.change(knob, index) }
+            }
+        }
+    }
+
+    /**
+     * The way to the shortcuts at the bottom of the lock screen. Only the maker's editor changes
+     * them, and only it knows what they are, so this says how and not what.
+     */
+    private fun ParentElement.lockShortcuts(editor: LockEditor) {
+        heading("Shortcuts at the bottom")
+        if (editor.on) {
+            makersPage(
+                "lock-editor", "Choose them on Samsung's page",
+                "Tap Edit lock screen at its end, then a shortcut, and choose kpui Phone or kpui Camera. " +
+                    "Unlike Samsung's camera, they open only once the phone is unlocked.",
+            ) { model.openLockEditor() }
+        } else {
+            makersPage(
+                "lock-editor", "Samsung's editor is turned off",
+                "The shortcuts can only be changed with Samsung's app \"${editor.name}\". Turn it on there, then come back here.",
+            ) { model.openLockEditor() }
+        }
+    }
+
+    /** A tinted row that leads to a page of the phone's maker, and says what to do there. */
+    private fun ParentElement.makersPage(key: String, title: String, what: String, open: () -> Unit) {
+        val palette = theme.palette
+        div {
+            id(key); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+            flexNone(); cursorPointer(); drop(20f); bg(palette.accent.withAlpha(0.12f))
+            active { bg(palette.accent.withAlpha(0.2f)) }
+            onClick { open() }
+            div {
+                col(); flex1(); minW(0.px)
+                text(title) { size(15.px) }
+                text(what) { size(12.px); color(palette.textMuted); lineHeight(1.35f) }
+            }
+            outsideIcon()
+        }
+    }
+
+    /**
+     * What the side key opens pressed twice: an app of kpui's, through the launcher, once the
+     * maker's page has the key start it ([SideKeyApp]).
+     */
+    private fun ParentElement.sideKey(startsKpui: Boolean) {
+        val palette = theme.palette
+        heading("Side key, pressed twice")
+        if (!startsKpui) {
+            makersPage("sidekey-setup", "Let it start kpui", "On Samsung's page choose Apps, then kpui Launcher. It opens what is chosen here.") {
+                model.openSideKey()
+            }
+        }
+        card {
+            for (app in SideKeyApp.entries) {
+                div {
+                    id("sidekey-${app.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px); bg(palette.surface)
+                    cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.choose(app) }
+                    text(app.title) { flex1(); size(15.px) }
+                    radio(model.sideKey == app) { model.choose(app) }
+                }
             }
         }
     }
