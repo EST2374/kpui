@@ -82,6 +82,17 @@ class PosixLspTransportTest {
     }
 
     @Test
+    fun whatAProgramGoesOnToPrintIsKept() = runBlocking {
+        // The blank line ends what could be a message's header: the rest comes when that was read.
+        val other = PosixLspTransport(listOf("/bin/sh", "-c", "printf 'Usage: tool\\r\\n\\r\\n'; sleep 0.3; echo file"), "/tmp")
+        withTimeout(5000) {
+            assertNull(other.receive())
+            assertEquals("Usage: tool\nfile", other.lastWords())
+        }
+        other.close()
+    }
+
+    @Test
     fun findLooksOnThePath() {
         assertNotNull(PosixLspTransport.find("sh"))
         assertNull(PosixLspTransport.find("kpui-no-such-language-server"))
