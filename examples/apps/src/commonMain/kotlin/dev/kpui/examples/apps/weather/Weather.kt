@@ -149,6 +149,11 @@ data class Forecast(
         return "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
     }
 
+    /** Whether [millis] is on a Saturday or a Sunday in this place. */
+    fun weekendAt(millis: Long): Boolean =
+        // 1 January 1970 was a Thursday, the fourth day of a week that begins on Monday.
+        Math.floorMod(Math.floorDiv(millis / 1000 + offset, 86_400L) + 3, 7L) >= 5
+
     /** The weekday of [day] in this place, short: "Mon". */
     fun weekday(day: Day): String {
         val number = Math.floorDiv(day.time / 1000 + offset + 43_200, 86_400L)

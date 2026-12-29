@@ -70,12 +70,13 @@ internal class DayStage {
         headAt = null; potAt = null; screenAt = null
         scene3d(view.camera, dayLight(minute, sunrise, sunset, sky, clear, view.distance, lamp, activity, shadows = lawn)) {
             smoothEdges = true
-            if (lawn) ground(if (snow) WeatherModels.snowyLawn else WeatherModels.lawn)
+            if (lawn) ground(if (snow) WeatherModels.snowyLawn else if (activity == Activity.Outing) WeatherModels.forestFloor else WeatherModels.lawn)
             val who = WeatherModels.of(person)
             when (activity) {
                 Activity.ToWork -> train(person, phase, lamp, snow, view.reach, 1f)
                 Activity.Home -> train(person, phase, lamp, snow, view.reach, -1f)
                 Activity.Sport -> park(who, phase, lamp, snow, view.reach)
+                Activity.Outing -> forest(person, phase, snow, view.reach)
                 Activity.Work -> office(who, phase, sky, snow)
                 else -> house(activity, who, phase, sky, snow)
             }
@@ -217,6 +218,20 @@ internal class DayStage {
         model(moving(who.runner, "Run", phase * STRIDE), place.reset().translate(x, 0f, 0.9f).rotateY(90f), castsShadow = true)
     }
 
+    /** The walk through the forest at the weekend, with one of the others a few steps behind. */
+    private fun Scene3DScope.forest(person: ScenePerson, phase: Float, snow: Boolean, reach: Float) {
+        model(WeatherModels.forestWay.under(snow), layer = -1)
+        model(WeatherModels.forestFront.under(snow), layer = 1)
+        model(WeatherModels.forest.under(snow), castsShadow = true)
+        val span = 2f * reach + 4f
+        val x = (phase * WALK_SPEED + WALK_AHEAD) % span - reach - 2f
+        model(moving(WeatherModels.of(person).runner, "Walk", phase), place.reset().translate(x, 0f, WAY + 0.12f).rotateY(90f), castsShadow = true)
+        // The friend walks with them on the far side, a step behind and out of step.
+        val friend = WeatherModels.of(ScenePerson.entries[(person.ordinal + 1) % ScenePerson.entries.size]).runner
+        val pose = poses.getOrPut(friend) { friend.pose() }.animate(WeatherModels.clip(friend, "Walk"), phase + 0.45f)
+        model(pose, place.reset().translate(x - 0.7f, 0f, WAY - 0.3f).rotateY(90f), castsShadow = true)
+    }
+
     companion object {
         /** How far the scene can be turned: the houses are open in front, and the layers they are drawn in hold no further. */
         const val MOST_TURN = 30f
@@ -237,6 +252,13 @@ internal class DayStage {
 
         // So that a picture that stands still, four seconds in, has the runner in its middle.
         private const val RUN_AHEAD = 9.6f
+
+        /** How fast they walk, so that their feet keep to the ground, and where the forest's way runs. */
+        private const val WALK_SPEED = 1.15f
+        private const val WAY = 0.85f
+
+        // So that a picture that stands still, four seconds in, has the walkers in its middle.
+        private const val WALK_AHEAD = 3.15f
 
         private val OFFICE_LAMPS = floatArrayOf(-1.4f, 0.35f, 2.1f)
     }
@@ -350,7 +372,7 @@ internal fun dayLight(
     val points = when {
         !lamp -> emptyList()
         activity == Activity.Sport -> listOf(PointLight(Point3D(0f, 3f, -0.4f), Lamp, range = 6f))
-        activity == Activity.Sleep -> emptyList()
+        activity == Activity.Sleep || activity == Activity.Outing -> emptyList()
         activity == Activity.ToWork || activity == Activity.Home ->
             listOf(-2.8f, 0f, 2.8f).map { PointLight(Point3D(it, 2.4f, 0.7f), Lamp, range = 8f) }
         else -> listOf(PointLight(Point3D(-1.4f, 2.2f, 0.3f), Lamp, range = 5.5f))

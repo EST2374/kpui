@@ -10,7 +10,9 @@ import kotlin.math.sin
 /**
  * What the person of the weather's scene does at a time of the day (the maintainer's idea, after
  * Samsung's animated weather): wakes up, has breakfast, takes the train to work, works, takes it
- * home, does some sport, reads, sleeps, and so round again the next day.
+ * home, does some sport, reads, sleeps, and so round again the next day. At the weekend there is
+ * no work: a longer night, a late breakfast and a walk in the forest (the maintainer: not to work,
+ * since they have the day off; an outing into the woods or to the beach).
  */
 enum class Activity(val label: String) {
     Sleep("Asleep"),
@@ -21,11 +23,12 @@ enum class Activity(val label: String) {
     Home("On the way home"),
     Sport("Out for a run"),
     Read("Reading"),
+    Outing("In the woods"),
     ;
 
     companion object {
-        /** The activity at [minute] of the day (0 to 1439), the place's own clock. */
-        fun at(minute: Int): Activity = when (minute) {
+        /** The activity at [minute] of the day (0 to 1439), the place's own clock, on a Saturday or Sunday when [weekend]. */
+        fun at(minute: Int, weekend: Boolean = false): Activity = if (weekend) weekendAt(minute) else when (minute) {
             in 0 until 6 * 60 + 30 -> Sleep
             in 6 * 60 + 30 until 7 * 60 + 15 -> WakeUp
             in 7 * 60 + 15 until 8 * 60 -> Breakfast
@@ -34,6 +37,16 @@ enum class Activity(val label: String) {
             in 17 * 60 until 17 * 60 + 45 -> Home
             in 17 * 60 + 45 until 19 * 60 + 30 -> Sport
             in 19 * 60 + 30 until 22 * 60 + 30 -> Read
+            else -> Sleep
+        }
+
+        // Out before noon and home before it gets dark in winter, when the forest has no lamp.
+        private fun weekendAt(minute: Int): Activity = when (minute) {
+            in 0 until 8 * 60 -> Sleep
+            in 8 * 60 until 8 * 60 + 45 -> WakeUp
+            in 8 * 60 + 45 until 10 * 60 -> Breakfast
+            in 10 * 60 until 16 * 60 -> Outing
+            in 16 * 60 until 22 * 60 + 30 -> Read
             else -> Sleep
         }
     }
@@ -153,24 +166,25 @@ internal class Landscape {
     }
 }
 
-/** Whether the day's picture at [minute] is a house, which looks well without what is around it; a train and a park do not end at the picture's edge. */
-internal fun standsAlone(minute: Int): Boolean = when (Activity.at(minute)) {
-    Activity.ToWork, Activity.Home, Activity.Sport -> false
+/** Whether the day's picture at [minute] ([weekend] as for [Activity.at]) is a house, which looks well without what is around it; a train, a park and a forest do not end at the picture's edge. */
+internal fun standsAlone(minute: Int, weekend: Boolean = false): Boolean = when (Activity.at(minute, weekend)) {
+    Activity.ToWork, Activity.Home, Activity.Sport, Activity.Outing -> false
     else -> true
 }
 
 /** What stands in the day's picture ([drawDay]) and nothing around it, no sky and no lawn: over whatever is there already. */
-internal fun PaintScope.drawDayAlone(stage: DayStage, person: ScenePerson, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, turn: Float = 0f) {
+internal fun PaintScope.drawDayAlone(stage: DayStage, person: ScenePerson, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, turn: Float = 0f, weekend: Boolean = false) {
     val clear = kind == WeatherKind.Clear || kind == WeatherKind.MostlyClear || kind == WeatherKind.PartlyCloudy
     val snow = kind == WeatherKind.Snow || kind == WeatherKind.SnowShowers
-    stage.draw(this, height - 46f, minute, sunrise, sunset, Activity.at(minute), person, phase, skyAt(minute, sunrise, sunset, kind), clear, snow, turn, lawn = false)
+    stage.draw(this, height - 46f, minute, sunrise, sunset, Activity.at(minute, weekend), person, phase, skyAt(minute, sunrise, sunset, kind), clear, snow, turn, lawn = false)
 }
 
 /**
  * One picture of the day at [minute], [phase] seconds into its movements; [stage] and [land] keep
- * what they fill for the next one, [turn] is by how many degrees it is turned. The desktop shell's widget draws it too (examples/shell).
+ * what they fill for the next one, [turn] is by how many degrees it is turned, [weekend] on a
+ * Saturday or Sunday. The desktop shell's widget draws it too (examples/shell).
  */
-internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Landscape, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f, turn: Float = 0f) {
+internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Landscape, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f, turn: Float = 0f, weekend: Boolean = false) {
     val w = width
     val h = height
     val sky = skyAt(minute, sunrise, sunset, kind)
@@ -253,7 +267,7 @@ internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Land
     }
 
     // The ground and what the person does on it, in 3D, seen through the hour's air.
-    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), person, phase, sky, clear, snow, turn)
+    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute, weekend), person, phase, sky, clear, snow, turn)
 
     // Weather in front of everything.
     when (kind) {

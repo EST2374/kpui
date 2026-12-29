@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.weather.WeatherWidgetLook
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.Activity
 import dev.kpui.examples.apps.weather.SceneEffect
 import dev.kpui.examples.apps.weather.ScenePerson
 import dev.kpui.examples.apps.weather.WeatherKind
@@ -40,6 +41,9 @@ class WeatherTest {
     private val staleReads = ArrayList<StaleRead>()
     private var host: HeadlessWindow? = null
     private var now = SampleDates.DEC_6_2026_NOON
+
+    // The samples' day is a Sunday, when the scene's people have the day off; the next is a working day.
+    private val MONDAY_NOON = SampleDates.DEC_6_2026_NOON + 86_400_000L
     private val service = SampleWeather { now }
     private val vienna = SampleWeather.PLACES[0]
     private val lisbon = SampleWeather.PLACES[4]
@@ -155,17 +159,92 @@ class WeatherTest {
 
     @Test
     fun theScenesPersonFollowsTheDay() {
-        fun at(h: Int, m: Int = 0) = dev.kpui.examples.apps.weather.Activity.at(h * 60 + m)
+        fun at(h: Int, m: Int = 0, weekend: Boolean = false) = Activity.at(h * 60 + m, weekend)
 
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Sleep, at(3))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.WakeUp, at(6, 45))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Breakfast, at(7, 30))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.ToWork, at(8, 10))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Work, at(13))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Home, at(17, 20))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Sport, at(18, 30))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Read, at(21))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Sleep, at(23, 30), "and round again")
+        assertEquals(Activity.Sleep, at(3))
+        assertEquals(Activity.WakeUp, at(6, 45))
+        assertEquals(Activity.Breakfast, at(7, 30))
+        assertEquals(Activity.ToWork, at(8, 10))
+        assertEquals(Activity.Work, at(13))
+        assertEquals(Activity.Home, at(17, 20))
+        assertEquals(Activity.Sport, at(18, 30))
+        assertEquals(Activity.Read, at(21))
+        assertEquals(Activity.Sleep, at(23, 30), "and round again")
+
+        // At the weekend nobody goes to work: a longer night, then out into the forest.
+        assertEquals(Activity.Sleep, at(7, 30, weekend = true))
+        assertEquals(Activity.WakeUp, at(8, 10, weekend = true))
+        assertEquals(Activity.Breakfast, at(9, 30, weekend = true))
+        assertEquals(Activity.Outing, at(10, weekend = true))
+        assertEquals(Activity.Outing, at(13, weekend = true))
+        assertEquals(Activity.Read, at(18, 30, weekend = true))
+        assertEquals(Activity.Sleep, at(23, 30, weekend = true))
+        for (minute in 0 until 24 * 60) {
+            val day = Activity.at(minute, weekend = true)
+            assertTrue(day != Activity.ToWork && day != Activity.Work && day != Activity.Home, "at minute $minute: $day")
+        }
+    }
+
+    @Test
+    fun theWeekendIsTheDayOfThePlace() {
+        val vienna = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
+        val hour = 3_600_000L
+        assertTrue(vienna.weekendAt(SampleDates.DEC_6_2026_NOON), "a Sunday")
+        assertTrue(vienna.weekendAt(SampleDates.DEC_6_2026_NOON - 86_400_000L), "a Saturday")
+        assertFalse(vienna.weekendAt(MONDAY_NOON))
+        assertFalse(vienna.weekendAt(SampleDates.DEC_6_2026_NOON - 2 * 86_400_000L), "a Friday")
+        // Half past eleven on Sunday night in Vienna, and half past twelve, which is Monday
+        // there and still Sunday in Greenwich.
+        assertTrue(vienna.weekendAt(SampleDates.DEC_6_2026_NOON + 10 * hour + hour / 2))
+        assertFalse(vienna.weekendAt(SampleDates.DEC_6_2026_NOON + 11 * hour + hour / 2))
+    }
+
+    /** On Sunday afternoon two of them walk through the forest, in every weather (build/weather/weekend). */
+    @Test
+    @OptIn(InternalKpuiApi::class)
+    fun atTheWeekendTheyWalkInTheForest() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/weekend").also { it.mkdirs() }
+        fun picture(name: String): ByteArray {
+            window.renderFrame()
+            val picture = window.renderPng()
+            java.io.File(folder, "$name.png").writeBytes(picture)
+            return picture
+        }
+        fun green(): Int = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { op ->
+            (0 until op.count * 3).sumOf { k -> Color(op.colors[k]).let { maxOf(0, it.green - maxOf(it.red, it.blue)) } }
+        }
+        for (hour in listOf(-2, 1, 2)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            val pictures = ScenePerson.entries.map { person ->
+                model.usePerson(person)
+                picture("at${13 + hour}-${person.name.lowercase()}").contentHashCode()
+            }
+            assertEquals(pictures.size, pictures.toSet().size, "at ${13 + hour} o'clock everyone walks with somebody else")
+            val triangles = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
+            assertTrue(triangles > 5_000, "the forest at ${13 + hour} o'clock: $triangles triangles")
+        }
+        for (effect in SceneEffect.entries) {
+            model.sceneEffect = effect
+            picture("at15-${effect.name.lowercase()}")
+        }
+        model.sceneEffect = SceneEffect.Cloudy
+        window.renderFrame()
+        val overcast = green()
+        model.sceneEffect = SceneEffect.Snow
+        window.renderFrame()
+        assertTrue(green() < overcast * 0.8f, "snow lies in the forest too")
+        model.sceneEffect = SceneEffect.Auto
+        // The same hour on Monday is at work.
+        val sunday = picture("sunday-at15")
+        now = MONDAY_NOON + 3 * 3_600_000L
+        model.refresh()
+        window.advance(60_000)
+        assertFalse(sunday.contentEquals(picture("monday-at15")), "Monday afternoon is at work")
     }
 
     @Test
@@ -178,7 +257,7 @@ class WeatherTest {
         val costs = ArrayList<Long>()
         window.window.onFrameStats = { costs.add(it.paintNanos) }
         for (hour in listOf(-10, -6, -5, -4, 0, 4, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             // A few frames, the scene's paint measured once the JIT has warmed up.
@@ -223,7 +302,7 @@ class WeatherTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         val folder = java.io.File("build/weather/people").also { it.mkdirs() }
         for (hour in listOf(-10, -6, -5, 0, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             val pictures = ScenePerson.entries.map { person ->
@@ -245,7 +324,7 @@ class WeatherTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         val folder = java.io.File("build/weather/snow").also { it.mkdirs() }
         for (hour in listOf(-5, 0, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             // How much greener than red what the 3D scene draws is, in all.
@@ -309,7 +388,7 @@ class WeatherTest {
         val folder = java.io.File("build/weather/scenes")
         folder.mkdirs()
         for (hour in listOf(-10, -5, 0, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             for (effect in SceneEffect.entries) {
