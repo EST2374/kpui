@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.examples.apps.installer.FdroidShelf
 import dev.kpui.examples.apps.installer.InputStreamWithLength
+import dev.kpui.examples.apps.installer.PROJECT_REPOSITORY_KEY
 import dev.kpui.examples.apps.installer.RepositoryShelf
 import dev.kpui.examples.apps.installer.Seals
 import dev.kpui.examples.apps.installer.ShelfStore
@@ -87,6 +88,13 @@ class InstallerRepositoryTest {
     }
 
     private fun entryJson(index: String) = """{"timestamp": 1, "version": 20002, "index": {"name": "/index-v2.json", "sha256": "${sha256(index.toByteArray())}", "size": ${index.length}}}"""
+
+    @Test
+    fun theProjectRepositorysKeyIsBuiltIn() {
+        // What readEntry compares against: 64 hex digits, as F-Droid's fingerprint is once its
+        // spaces are gone. Empty or shorter, every installer would refuse the project's repository.
+        assertTrue(Regex("[0-9a-f]{64}").matches(PROJECT_REPOSITORY_KEY), PROJECT_REPOSITORY_KEY)
+    }
 
     @Test
     fun aSignedRepositoryOffersTheNewestVersionAndItsApk() {

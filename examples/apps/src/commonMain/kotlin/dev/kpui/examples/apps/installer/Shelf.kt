@@ -40,6 +40,7 @@ const val PROJECT_REPOSITORY = "https://est2374.github.io/kpui/fdroid/repo"
 
 /**
  * The SHA-256 of the certificate that signs [PROJECT_REPOSITORY], in hex, as its page `/apps/` shows
- * it. Empty until the maintainer has made that key (docs/RELEASING.md); nothing is installed before.
+ * it. Made for the first release (calculator 0.1.0, 2026-12-29); a new key needs a new value here
+ * (docs/RELEASING.md).
  */
-const val PROJECT_REPOSITORY_KEY = ""
+const val PROJECT_REPOSITORY_KEY = "7bfcc70119b30291ca9d588cec2efffc91e0b9c65de10fdc97e0b1a56de6190d"
