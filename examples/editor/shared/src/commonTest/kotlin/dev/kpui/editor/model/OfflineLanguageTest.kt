@@ -80,6 +80,36 @@ class OfflineLanguageTest {
     }
 
     @Test
+    fun bracesInAConstructorsDefaultsAreNotTheClasssBody() {
+        val code = """
+            class Keymap(block: Keymap.() -> Unit = {}) {
+                private val bindings = ArrayList<KeyBinding>()
+                fun bind(keys: String) { val local = 1 }
+                fun context(name: String, block: Keymap.() -> Unit = {}) { fun helper() = 1 }
+            }
+
+            class Timer(
+                val clock: Clock = object : Clock {
+                    override fun now(): Long { return 0 }
+                },
+                onEnd: () -> Unit = { class Local { val a = 1 } },
+            ) : Base({ 1 }) {
+                fun start() {}
+            }
+
+            class Plain(block: () -> Unit = {})
+            fun after() { val local = 1 }
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                "Class Keymap 0", "Property bindings 1", "Function bind 1", "Function context 1",
+                "Class Timer 0", "Function start 1", "Class Plain 0", "Function after 0",
+            ),
+            Outline.of(Rope.of(code), KotlinTokenizer).map { "${it.kind} ${it.name} ${it.depth}" },
+        )
+    }
+
+    @Test
     fun theOutlineOfACSharpFile() {
         val code = """
             using System;
