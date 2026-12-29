@@ -341,6 +341,12 @@ class CodeView : View() {
     val isFocused: Boolean get() = focused
 
     /**
+     * Whether keys are to go to the code as soon as it shows, set by who asks [focus] for that
+     * before. Where something else comes to show in its place, the keys go there.
+     */
+    internal var awaitsFocus = false
+
+    /**
      * The file as a language server sees it (stage E3): hover asks it what the code under the
      * pointer is, Ctrl+B and Ctrl+click where it is declared. `null` without a server, also as
      * long as the one for the file is not installed or has stopped: what the editor knows by
@@ -3973,6 +3979,7 @@ class CodeView : View() {
             trackFocus(focus)
             onFocusChange {
                 focused = it
+                awaitsFocus = false
                 if (it) onFocus?.invoke()
             }
             onKeyDown { event -> onKey(event) }
