@@ -916,8 +916,9 @@ cleared opaque, so the page shows nowhere else.
 Notifications belong to the app, not to a window: `Kpui.notifications` posts them from common
 code, from any thread, also where no window exists (a `BroadcastReceiver` that stores an
 incoming SMS). A `Notification` is a value with an id; posting the id again replaces it. The
-`NotificationHost` (experimental) shows it: `AndroidNotifications` on Android, nothing where no
-host is set, `RecordedNotifications` in tests.
+`NotificationHost` (experimental) shows it: `AndroidNotifications` on Android,
+`FreedesktopNotifications` on a Linux desktop, nothing where no host is set,
+`RecordedNotifications` in tests.
 
 What the user does comes back by channel, not by notification: `onResponse(channel) { }`
 registers one handler per `NotificationChannel` id. A handler is a function of the running
@@ -956,6 +957,27 @@ an app calls it from a menu in the conversation. Stock Android keeps the importa
 default SMS and phone apps' channels fixed, so there "Silent" is greyed out and only sound and
 vibration change per conversation; One UI lets "Stumm" through. Pictures (`icon`, `NotificationMessage.senderIcon`) travel as bitmaps; one that
 lives on the GPU is copied first, since it cannot be sent to the system's process.
+
+A Linux desktop is spoken to over the session's D-Bus (`org.freedesktop.Notifications`).
+`BusClient` (`Bus.kt`) is the little of a D-Bus client that this takes, written out in common code:
+signing in, messages, calls and signals. So the JVM and the native desktop share one host, with no
+library and no `notify-send` between them; a platform brings only a Unix socket (`BusSocket`) and a
+thread that waits on it. A program installs it by its name (`DesktopNotifications.install`,
+`NativeNotifications.install`), as it does for its settings.
+
+- Posting never waits, also not for a slow desktop. At most one call per notification is under way;
+  what is posted meanwhile waits for its answer, the last one only, so a progress that counts to a
+  hundred does not send a hundred.
+- The desktop knows a notification by a number it gives with the answer. The host keeps it by the
+  id, to replace and to close it. When whoever shows notifications ends or another one takes over
+  (`NameOwnerChanged`), the numbers are void. While nobody is there, just after signing in for
+  one, the latest 32 posts wait.
+- `GetCapabilities` decides what is sent: buttons, marks of HTML in the text (which is escaped only
+  where they are read), and a field for an answer, KDE's `inline-reply`.
+- A click is good only while the program runs, so closing the host takes its notifications away: at the
+  end of `application` in a native program, in a shutdown hook on the JVM.
+- The bus is read by one thread that sleeps in between. On Kotlin/Native it is a `Worker` and not one of
+  kotlinx.coroutines' threads, which wake ten times a second.
 
 ### Settings and secrets (roadmap K7)
 

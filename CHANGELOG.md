@@ -32,6 +32,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   16 pixels above the bar to the page's colour alone where the buttons' signs begin. The fade
   began at the bar and never closed, so half-cut lines stood right at the buttons and a ghost of
   the content behind their signs (seen on a Galaxy S24 Ultra).
+- `kpui-core`, `kpui-native`: `Kpui.notifications` are shown on a Linux desktop, over D-Bus by
+  whatever shows notifications there, once the program has said who it is:
+  `DesktopNotifications.install("my-app", "My App")` on the JVM, `NativeNotifications.install` in a
+  native program. Clicks and buttons come back to `onResponse`, a conversation shows its messages and
+  its picture, a reply has a field where the desktop offers one. `FreedesktopNotifications` is the host
+  (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-native`: a focused field tells the on-screen keyboard what kind of text it takes, as on

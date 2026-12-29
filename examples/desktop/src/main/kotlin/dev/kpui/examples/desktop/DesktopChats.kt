@@ -5,8 +5,8 @@ import dev.kpui.Kpui
 import dev.kpui.Subscription
 import dev.kpui.backend.Backend
 import dev.kpui.desktop.ApplicationScope
+import dev.kpui.desktop.DesktopNotifications
 import dev.kpui.desktop.DesktopWindow
-import dev.kpui.examples.apps.DesktopNotificationHost
 import dev.kpui.examples.apps.chat.ChatBackend
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatNotifier
@@ -15,7 +15,6 @@ import dev.kpui.examples.apps.chat.ComputerAlerts
 import dev.kpui.examples.messenger.DesktopChatSound
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
-import javax.swing.SwingUtilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -34,12 +33,11 @@ internal class DesktopChats(private val application: ApplicationScope, private v
     private val settings = Kpui.settings("chat")
     private val scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
 
-    private val notifications = if (!DesktopNotificationHost.available) null else DesktopNotificationHost("Chat") { response ->
-        SwingUtilities.invokeLater {
-            // A click beside the buttons leads to the chat, so there has to be a window for it.
-            if (response.action == null) open()
-            scope.launch { notifier?.respond(response) }
-        }
+    // Not the whole program's: the toolbox's other apps are not the chat.
+    private val notifications = DesktopNotifications.host("kpui-chat", "Chat") { response ->
+        // A click beside the buttons leads to the chat, so there has to be a window for it.
+        if (response.action == null) open()
+        scope.launch { notifier?.respond(response) }
     }
     private val notifier: ChatNotifier? = notifications?.let { ChatNotifier(chats, it, settings) }
 

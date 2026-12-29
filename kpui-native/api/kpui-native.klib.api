@@ -311,6 +311,11 @@ final object dev.kpui.native/FreeTypeFonts : dev.kpui/FontSystem { // dev.kpui.n
     final fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui.native/FreeTypeFonts.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
 }
 
+final object dev.kpui.native/NativeNotifications { // dev.kpui.native/NativeNotifications|null[0]
+    final fun host(kotlin/String, kotlin/String = ..., kotlin/String = ..., kotlin/Function1<dev.kpui/NotificationResponse, kotlin/Unit> = ...): dev.kpui/FreedesktopNotifications? // dev.kpui.native/NativeNotifications.host|host(kotlin.String;kotlin.String;kotlin.String;kotlin.Function1<dev.kpui.NotificationResponse,kotlin.Unit>){}[0]
+    final fun install(kotlin/String, kotlin/String = ..., kotlin/String = ...): kotlin/Boolean // dev.kpui.native/NativeNotifications.install|install(kotlin.String;kotlin.String;kotlin.String){}[0]
+}
+
 final object dev.kpui.native/NativeStorage { // dev.kpui.native/NativeStorage|null[0]
     final fun configFolder(kotlin/String): kotlin/String // dev.kpui.native/NativeStorage.configFolder|configFolder(kotlin.String){}[0]
     final fun install(kotlin/String) // dev.kpui.native/NativeStorage.install|install(kotlin.String){}[0]
