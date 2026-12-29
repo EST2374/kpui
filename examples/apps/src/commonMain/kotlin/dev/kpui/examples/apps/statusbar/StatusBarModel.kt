@@ -5,6 +5,7 @@ import dev.kpui.Entity
 import dev.kpui.Image
 import dev.kpui.SettingsStore
 import dev.kpui.Spring
+import dev.kpui.examples.apps.phone.callTimer
 import dev.kpui.examples.apps.settings.Change
 import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
@@ -14,6 +15,7 @@ import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.RingerMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlin.time.Clock
 
 /** What the bar shows of the phone itself; `null` is "not there" or "cannot be read". */
 data class BarStatus(
@@ -65,6 +67,14 @@ data class BarNotification(
      * tram leaves, "2 stops" until one gets off. They stand beside the clock.
      */
     val live: String = "",
+    /**
+     * Where it counts from, in milliseconds since 1970, where the app has Android count for it
+     * (a call's length, a stopwatch): the bar counts on from here every second, as the app
+     * posts it only once. 0 for one that counts nothing.
+     */
+    val counting: Long = 0L,
+    /** Whether it counts down to [counting] instead, as a timer does. */
+    val countsDown: Boolean = false,
 ) {
     /** Whether its buttons are shown as pictures: every one of them has one. */
     val hasPictureButtons: Boolean
@@ -219,11 +229,22 @@ object StatusBarSwitch {
  * bar and on the panel comes in through [pullBy], [pullTo] and [release]. The panel's switches
  * are the settings app's ([PhoneSettings]).
  */
-class StatusBarModel(private val phone: PhoneSettings, private val platform: StatusBarPlatform) : Entity() {
+class StatusBarModel(
+    private val phone: PhoneSettings,
+    private val platform: StatusBarPlatform,
+    /** Milliseconds since 1970, for what counts ([BarNotification.counting]). */
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) : Entity() {
     var status: BarStatus by state(BarStatus())
 
     /** What is posted, the most important first. */
-    var notifications: List<BarNotification> by state(emptyList())
+    var notifications: List<BarNotification>
+        get() = posted
+        set(value) {
+            posted = value
+            keepCounting()
+        }
+    private var posted: List<BarNotification> by state(emptyList())
 
     /** The groups the user has unfolded, by name; all fold again when the panel goes. */
     var unfolded: Set<String> by state(emptySet())
@@ -249,7 +270,50 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         get() = media?.note.let { note -> if (note == null) notifications else notifications.filter { it.key != note } }
 
     /** What goes on right now and has a word for the bar ([BarNotification.live]): the first there is. */
-    val live: BarNotification? get() = notifications.firstOrNull { it.live.isNotEmpty() }
+    val live: BarNotification?
+        get() = notifications.firstOrNull { it.live.isNotEmpty() || it.counting > 0L && !it.clearable }
+
+    /**
+     * What [notification] has for the bar: its [BarNotification.live] words, or for one that
+     * counts how long it goes on, "12:07".
+     */
+    fun liveText(notification: BarNotification): String =
+        if (notification.counting > 0L) counted(notification) else notification.live
+
+    /** When [notification] came, "5 min", or for one that counts, how far it has counted. */
+    fun ageOf(notification: BarNotification): String =
+        if (notification.counting > 0L) counted(notification) else notification.age
+
+    private fun counted(notification: BarNotification): String {
+        val gone = if (notification.countsDown) notification.counting - clock else clock - notification.counting
+        // A timer shows the second it is in, as Android's does: 0:10 until ten seconds are left.
+        val seconds = if (notification.countsDown) (gone + 999) / 1000 else gone / 1000
+        return callTimer(seconds.coerceAtLeast(0L).toInt())
+    }
+
+    // The time the counting ones were last written for, a step a second while there are any.
+    private var clock: Long by state(0L)
+    private var counter: Job? = null
+
+    private fun keepCounting() {
+        val first = posted.firstOrNull { it.counting > 0L }
+        if (first == null) {
+            counter?.cancel()
+            counter = null
+            return
+        }
+        clock = now()
+        if (counter != null) return
+        counter = launch {
+            while (true) {
+                // On the second of what counts first, so its figure turns when Android's would.
+                val counting = posted.firstOrNull { it.counting > 0L }?.counting ?: break
+                delay(1000L - (now() - counting).mod(1000L))
+                clock = now()
+            }
+            counter = null
+        }
+    }
 
     /** What plays, for the pill beside the clock and the card; `null` while no app has a player. */
     var media: BarMedia?
