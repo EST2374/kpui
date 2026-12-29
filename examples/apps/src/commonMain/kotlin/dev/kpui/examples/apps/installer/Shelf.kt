@@ -37,3 +37,11 @@ interface AppShelf {
 
 /** The project's own F-Droid repository (R3), where the released apps are offered. */
 const val PROJECT_REPOSITORY = "https://est2374.github.io/kpui/fdroid/repo"
+
+/**
+ * The SHA-256 of the certificate that signs [PROJECT_REPOSITORY]'s index, as F-Droid shows it and
+ * the page `/apps/` names it. Built in, so that a program that was only installed (the toolbox
+ * from the application menu) trusts that repository and no other; a new repository key needs a
+ * new release of this program (docs/RELEASING.md, "the F-Droid repository's key").
+ */
+const val PROJECT_REPOSITORY_FINGERPRINT = "7bfcc70119b30291ca9d588cec2efffc91e0b9c65de10fdc97e0b1a56de6190d"

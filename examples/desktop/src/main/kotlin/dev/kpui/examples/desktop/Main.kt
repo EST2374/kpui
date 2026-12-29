@@ -61,7 +61,8 @@ import kotlin.system.exitProcess
  * and each opens another file with its Open button (a log read once, a database as a copy);
  * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
  * `--app=installer` puts the kpui apps onto a phone over the cable (R12): this checkout's debug build of
- * the released apps, or with `--repo=... --fingerprint=...` an F-Droid repository's;
+ * the released apps, outside one the project's F-Droid repository (its key is built in), or with
+ * `--repo=... --fingerprint=...` another F-Droid repository's;
  * `--app=editor` the code editor of examples/editor on the folder of `--folder=...`;
  * `--app=toolbox` shows them all on one page and opens each in a window of its own (Toolbox.kt);
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -507,10 +508,16 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             }
         }
         "installer" -> run {
-            // The apps of an F-Droid repository whose key is given, or, in a checkout, the debug
-            // build of the released apps, since nothing has been released yet.
+            // The apps of an F-Droid repository whose key is given; in a checkout the debug build
+            // of the released apps, to try a change before it is released; elsewhere (the toolbox
+            // from the application menu) the project's repository, whose key is built in.
             val repo = args.firstOrNull { it.startsWith("--repo=") }?.substringAfter('=')
-            val key = args.firstOrNull { it.startsWith("--fingerprint=") }?.substringAfter('=') ?: ""
+            val key = args.firstOrNull { it.startsWith("--fingerprint=") }?.substringAfter('=')
+                ?: if (repo == null || repo.trimEnd('/') == dev.kpui.examples.apps.installer.PROJECT_REPOSITORY) {
+                    dev.kpui.examples.apps.installer.PROJECT_REPOSITORY_FINGERPRINT
+                } else {
+                    ""
+                }
             val checkout = dev.kpui.examples.apps.installer.BuildShelf.checkoutAbove(File("."))
             val shelf = when {
                 repo != null -> dev.kpui.examples.apps.installer.FdroidShelf(repo, key)

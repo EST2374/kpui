@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.examples.apps.installer.FdroidShelf
 import dev.kpui.examples.apps.installer.InputStreamWithLength
+import dev.kpui.examples.apps.installer.PROJECT_REPOSITORY_FINGERPRINT
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.KeyStore
@@ -78,6 +79,13 @@ class InstallerRepositoryTest {
     }
 
     private fun entryJson(index: String) = """{"timestamp": 1, "version": 20002, "index": {"name": "/index-v2.json", "sha256": "${sha256(index.toByteArray())}", "size": ${index.length}}}"""
+
+    @Test
+    fun theProjectRepositorysKeyIsBuiltIn() {
+        // What readEntry compares against: 64 hex digits, written as F-Droid's fingerprint is
+        // once its spaces and colons are gone. A shorter one would say "not known yet" to everyone.
+        assertTrue(Regex("[0-9a-f]{64}").matches(PROJECT_REPOSITORY_FINGERPRINT), PROJECT_REPOSITORY_FINGERPRINT)
+    }
 
     @Test
     fun aSignedRepositoryOffersTheNewestVersionAndItsApk() {

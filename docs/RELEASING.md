@@ -92,7 +92,10 @@ and the site could offer another app to someone who installs for the first time.
 
 2. In the repository's settings, Secrets and variables, Actions, add `FDROID_REPO_KEYSTORE` (the
    output of `base64 -w0 ~/kpui-fdroid.p12`) and `FDROID_REPO_KEYSTORE_PASSWORD`.
-3. Keep a copy like the release key's. With a new key everyone who added the repository has to
+3. Put the certificate's SHA-256 (F-Droid shows it as the repository's fingerprint) into
+   `PROJECT_REPOSITORY_FINGERPRINT` in `examples/apps/.../installer/Shelf.kt`: the cable installer
+   trusts the project's repository by it.
+4. Keep a copy like the release key's. With a new key everyone who added the repository has to
    remove it and add it again.
 
 Both must be there before the first app is released: from then on the site is not published
