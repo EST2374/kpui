@@ -66,6 +66,9 @@ internal open class Desktop(
     /** Reads its configuration again, after [monitorFile] changed. */
     open fun reload() {}
 
+    /** Switches [monitor] off until the next [reload]. */
+    open fun switchOff(monitor: String) {}
+
     /** Makes the monitors as [rules] describe, of which only those are given that change something. */
     open fun setMonitors(rules: List<MonitorRule>, monitors: List<Monitor>): Boolean =
         rules.all { rule -> output("wlr-randr " + wlrRandrArguments(rule, monitors.find { it.name == rule.output }).joinToString(" ", transform = ::quote)) != null }
@@ -185,6 +188,8 @@ internal class Hyprland(private val directory: String) : Desktop("Hyprland") {
     override val monitorFile: String = environment("KPUI_SHELL_MONITORS") ?: "${environment("HOME").orEmpty()}/.config/hypr/config/monitors.lua"
 
     override fun reload() { request("reload") }
+
+    override fun switchOff(monitor: String) { request("eval hl.monitor({ output = \"$monitor\", disabled = true })") }
 
     // Since its configuration is Lua, Hyprland takes its dispatchers as Lua too; before, as words.
     private fun dispatch(lua: String, words: String) {

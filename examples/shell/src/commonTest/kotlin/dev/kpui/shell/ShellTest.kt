@@ -805,6 +805,17 @@ class ShellTest {
     }
 
     @Test
+    fun knowsWhichMonitorsStopMirroring() {
+        val before = MonitorConfig.parse(MONITORS).rules
+        fun with(key: String, value: String?) = before.map { if (it.output == "HDMI-A-1") it.with(key, value) else it }
+        assertEquals(listOf("HDMI-A-1"), endedMirrors(before, with("mirror", null)))
+        assertEquals(listOf("HDMI-A-1"), endedMirrors(before, before.drop(1)))
+        assertEquals(emptyList(), endedMirrors(before, with("scale", "1")))
+        assertEquals(emptyList(), endedMirrors(before, with("mirror", null).map { if (it.output == "HDMI-A-1") it.with("disabled", "true") else it }))
+        assertEquals(emptyList(), endedMirrors(with("mirror", null), before))
+    }
+
+    @Test
     fun findsAndCopiesAnEmoji() {
         model.emojis = parseEmojis("""[{"emoji":"😀","name":"grinning face","keywords":["smile","happy"]},{"emoji":"🐱","name":"cat face","keywords":["pet"]},{"emoji":"🎉","name":"party popper","keywords":["face"]}]""")
         assertEquals(listOf("😀", "🐱", "🎉"), model.findEmoji("face").map { it.text })
