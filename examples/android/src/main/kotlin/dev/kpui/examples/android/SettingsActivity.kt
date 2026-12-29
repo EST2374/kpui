@@ -75,7 +75,6 @@ import dev.kpui.examples.apps.settings.WifiNetwork
 import dev.kpui.examples.apps.settings.WifiScan
 import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.Knob
-import dev.kpui.examples.apps.settings.LockShortcut
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneSettings
 import dev.kpui.examples.apps.settings.PhoneState
@@ -266,8 +265,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             skin = oneUi,
             securityPatch = Build.VERSION.SECURITY_PATCH.ifEmpty { null },
             build = Build.DISPLAY.ifEmpty { null },
-            lockLeft = LockShortcuts.current(context)?.let { LockShortcuts.read(it, left = true, context.packageName) },
-            lockRight = LockShortcuts.current(context)?.let { LockShortcuts.read(it, left = false, context.packageName) },
+            lockEditor = SamsungLockEditor.of(context),
             sideKeyStartsKpui = SideKeyStart.startsKpui(context),
         )
     }
@@ -315,8 +313,6 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         Knob.AirplaneModeOn -> Build.VERSION.SDK_INT >= 30 && ShizukuShell.installed(context)
         Knob.DarkModeOn -> Build.VERSION.SDK_INT >= 29 && ShizukuShell.installed(context)
         Knob.NfcOn -> quiet { NfcAdapter.getDefaultAdapter(context) } != null && ShizukuShell.installed(context)
-        // Only Samsung's lock screen has them, and only a shell writes them.
-        Knob.LockLeft, Knob.LockRight -> LockShortcuts.current(context) != null && ShizukuShell.installed(context)
         else -> true
     }
 
@@ -415,7 +411,6 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
                 Knob.PowerSaving -> secure { Settings.Global.putInt(resolver, LOW_POWER, if (on) 1 else 0) }
                 Knob.AutoTime -> secure { Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME, if (on) 1 else 0) }
                 Knob.AutoTimeZone -> secure { Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME_ZONE, if (on) 1 else 0) }
-                Knob.LockLeft, Knob.LockRight -> lockShortcut(left = knob == Knob.LockLeft, value)
             }
         } catch (e: SecurityException) {
             when {
@@ -441,13 +436,6 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         @Suppress("MissingPermission")
         asker.ask(ActivityResultRequest(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)))
         return Change.Asked
-    }
-
-    // The system table takes no key of One UI's from an app, with any grant: a shell writes it.
-    private suspend fun lockShortcut(left: Boolean, place: Int): Change {
-        if (place == LockShortcut.OTHER) return if (openFirst(LockShortcuts.pages())) Change.Opened else Change.Failed
-        val value = LockShortcuts.with(LockShortcuts.current(context), left, place, context.packageName) ?: return Change.Failed
-        return shell("settings", "put", "system", LockShortcuts.KEY, value)
     }
 
     private fun volume(stream: Int, value: Int): Change {
@@ -960,6 +948,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     override fun open(setting: PhoneSetting): Boolean = openFirst(pages(setting))
+
+    override fun openLockEditor(): Boolean = openFirst(SamsungLockEditor.pages(on = SamsungLockEditor.of(context)?.on != false))
 
     override fun openSideKey(): Boolean = openFirst(SideKeyStart.pages())
 

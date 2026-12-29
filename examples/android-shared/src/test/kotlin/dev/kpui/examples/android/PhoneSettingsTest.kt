@@ -5,11 +5,14 @@ import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.pm.PackageInfo
+import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.BatteryManager
 import android.provider.Settings
-import dev.kpui.examples.apps.settings.LockShortcut
+import dev.kpui.examples.apps.settings.LockEditor
 import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.QuietSchedule
 import kotlin.test.Test
@@ -58,28 +61,20 @@ class PhoneSettingsTest {
     }
 
     @Test
-    fun theLockScreensShortcutsAreReadAndWrittenAsOneUiKeepsThem() {
-        val pkg = "dev.kpui.examples.gallery"
-        // As it was on the S24 on 2026-12-28, Samsung's phone and camera.
-        val samsungs = """{"leftShortcut":{"component":"com.samsung.android.dialer/com.samsung.android.dialer.DialtactsActivity","enable":true},""" +
-            """"rightShortcut":{"component":"com.sec.android.app.camera/com.sec.android.app.camera.Camera","enable":true},"version":"1.0"}"""
-        assertEquals(LockShortcut.OTHER, LockShortcuts.read(samsungs, left = true, pkg))
-        assertEquals(LockShortcut.OTHER, LockShortcuts.read(samsungs, left = false, pkg))
-        assertNull(LockShortcuts.read(null, left = true, pkg), "a phone without them")
-        assertNull(LockShortcuts.read("not json", left = true, pkg))
+    fun theLockScreensEditorIsFoundAlsoWhileItsAppIsOff() {
+        assertNull(SamsungLockEditor.of(app), "a phone that is not Samsung's")
 
-        val phone = LockShortcuts.with(samsungs, left = true, LockShortcut.PHONE, pkg)!!
-        assertEquals(LockShortcut.PHONE, LockShortcuts.read(phone, left = true, pkg))
-        assertEquals(LockShortcut.OTHER, LockShortcuts.read(phone, left = false, pkg), "the other side stays")
-        assertTrue("\"version\":\"1.0\"" in phone, "and what else One UI keeps there")
-        assertTrue("$pkg/dev.kpui.examples.android.PhoneActivity" in phone.replace("\\/", "/"))
+        val editor = ApplicationInfo().apply { packageName = SamsungLockEditor.PACKAGE; name = "Wallpaper and style"; nonLocalizedLabel = name }
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = SamsungLockEditor.PACKAGE; applicationInfo = editor })
+        assertEquals(LockEditor("Wallpaper and style", on = true), SamsungLockEditor.of(app))
+        assertEquals("com.android.settings", SamsungLockEditor.pages(on = true).first().component?.packageName)
 
-        val both = LockShortcuts.with(phone, left = false, LockShortcut.CAMERA, pkg)!!
-        assertEquals(LockShortcut.CAMERA, LockShortcuts.read(both, left = false, pkg))
-        val none = LockShortcuts.with(both, left = false, LockShortcut.NONE, pkg)!!
-        assertEquals(LockShortcut.NONE, LockShortcuts.read(none, left = false, pkg))
-        assertEquals(LockShortcut.PHONE, LockShortcuts.read(none, left = true, pkg))
-        assertNull(LockShortcuts.with(none, left = true, LockShortcut.OTHER, pkg), "another app is the maker's page to choose")
+        // Turned off, as on the S24 on 2026-12-29: the way leads to where it is turned on.
+        app.packageManager.setApplicationEnabledSetting(SamsungLockEditor.PACKAGE, PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER, 0)
+        assertEquals(false, SamsungLockEditor.of(app)?.on)
+        val page = SamsungLockEditor.pages(on = false).single()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page.action)
+        assertEquals("package:${SamsungLockEditor.PACKAGE}", page.dataString)
     }
 
     @Test

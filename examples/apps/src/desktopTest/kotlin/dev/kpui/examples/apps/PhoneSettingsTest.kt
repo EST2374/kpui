@@ -19,7 +19,7 @@ import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.PermissionGroup
 import dev.kpui.examples.apps.settings.Knob
-import dev.kpui.examples.apps.settings.LockShortcut
+import dev.kpui.examples.apps.settings.LockEditor
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneState
 import dev.kpui.examples.apps.settings.Quiet
@@ -615,8 +615,8 @@ class PhoneSettingsTest {
     }
 
     @Test
-    fun theLockScreensShortcutsAreChosenHere() {
-        // Without Shizuku the lock screen's row is Android's page, as before.
+    fun theWayToTheLockScreensShortcutsIsShownAndNotWhatTheyAre() {
+        // A phone without an editor that kpui knows: the row is Android's page, as before.
         val without = SamplePhoneSettings()
         val (first, firstModel) = open(without)
         assertFalse(firstModel.hasPage(PhoneSetting.LockScreen))
@@ -624,34 +624,25 @@ class PhoneSettingsTest {
         assertEquals(listOf(PhoneSetting.LockScreen), without.opened)
         host?.dispose()
 
-        val phone = SamplePhoneSettings(shizuku = true)
-        val (window, model) = open(phone)
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(lockEditor = LockEditor("Wallpaper and style", on = true), sideKeyStartsKpui = true))
+        val (window, _) = open(phone)
         window.click("setting-LockScreen")
         window.slideDone()
         assertTrue(phone.opened.isEmpty(), "a page of kpui's now")
-        assertTrue(window.shows("Shortcut at the bottom left") && window.shows("Shortcut at the bottom right"))
-        // Until Shizuku runs it shows what is chosen and says what it waits for.
-        assertTrue(window.shows("Needs Shizuku, running"))
-        assertEquals(Control.After(Grant.Shell), model.control(Knob.LockLeft), "its choices take no tap yet")
-        assertTrue(window.shows("Another app"), "what is chosen now shows")
-
-        phone.granted.add(Grant.Shell)
-        phone.changeElsewhere(phone.now)
-        window.advance(1000)
-        window.settle()
-        window.click("choice-LockLeft-${LockShortcut.PHONE}")
-        window.click("choice-LockRight-${LockShortcut.NONE}")
-        window.settle()
-        assertEquals(LockShortcut.PHONE, phone.now.lockLeft)
-        assertEquals(LockShortcut.NONE, phone.now.lockRight)
-        assertEquals(LockShortcut.PHONE, model.phone.lockLeft)
+        assertTrue(window.shows("Shortcuts at the bottom") && window.shows("Choose them on Samsung's page"))
+        window.click("lock-editor")
+        assertEquals(1, phone.lockEditorOpened)
         window.screenshot(File("build/settings/lock-shortcuts.png"))
 
-        // Any other app is chosen on the maker's page, which kpui opens.
-        window.click("choice-LockRight-${LockShortcut.OTHER}")
+        // With the editor's app turned off, Samsung's page would lead nowhere.
+        phone.changeElsewhere(phone.now.copy(lockEditor = LockEditor("Wallpaper and style", on = false)))
+        window.advance(1000)
         window.settle()
-        assertEquals(listOf(PhoneSetting.LockScreen), phone.opened)
-        assertEquals(LockShortcut.NONE, model.phone.lockRight, "the screen keeps what is chosen until the phone says otherwise")
+        assertFalse(window.shows("Choose them on Samsung's page"))
+        assertTrue(window.shows("Samsung's editor is turned off"))
+        window.click("lock-editor")
+        assertEquals(2, phone.lockEditorOpened)
+        window.screenshot(File("build/settings/lock-shortcuts-off.png"))
     }
 
     @Test
