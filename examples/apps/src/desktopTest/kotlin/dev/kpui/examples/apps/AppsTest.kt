@@ -286,6 +286,20 @@ class AppsTest {
     }
 
     @Test
+    fun aPlaylistKeepsTheTabItWasOpenedFrom() {
+        val model = MusicModel()
+        assertEquals(Page.Home, model.tab)
+        model.open(Page.OfPlaylist(1))
+        assertEquals(Page.Home, model.tab, "opened from Home")
+        model.back()
+        model.open(Page.Library)
+        model.open(Page.OfPlaylist(1))
+        assertEquals(Page.Library, model.tab, "opened from the library")
+        model.open(Page.OfPlaylist(2))
+        assertEquals(Page.Library, model.tab, "and from a playlist there")
+    }
+
+    @Test
     fun pausingHoldsThePosition() {
         val model = MusicModel()
         val window = open(1280, 800) { MusicView(model) }

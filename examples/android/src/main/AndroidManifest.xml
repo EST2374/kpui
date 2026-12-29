@@ -315,6 +315,15 @@
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>
         </service>
+        <!-- Telecom asks it about every incoming call while kpui is the default phone app (T6). -->
+        <service
+            android:name=".CallScreener"
+            android:permission="android.permission.BIND_SCREENING_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".CallKeeper"
             android:foregroundServiceType="phoneCall"

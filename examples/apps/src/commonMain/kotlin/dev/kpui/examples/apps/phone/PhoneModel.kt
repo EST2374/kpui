@@ -13,6 +13,11 @@ import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.SampleContacts
+import dev.kpui.examples.apps.messages.BlockedNumbers
+import dev.kpui.examples.apps.messages.MemoryBlockedNumbers
+import dev.kpui.examples.apps.messages.sameSender
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 /** The platform names of what the phone app asks for. */
 object PhonePermissions {
@@ -23,6 +28,28 @@ object PhonePermissions {
 
 /** The key of the page shown last, in the phone app's [SettingsStore]. */
 private const val TAB = "tab"
+
+/** How long the app says that something did not work. */
+private const val SAID_MILLIS = 5000L
+
+/**
+ * The keys under which the phone app keeps which callers the phone turns away by itself (T6).
+ * Android's call screening reads them while the app is closed.
+ */
+object CallScreening {
+    /** `true` while calls that hide their number are turned away. */
+    const val Hidden = "reject-hidden"
+
+    /** `true` while calls from numbers that are no contact's are turned away. */
+    const val Strangers = "reject-strangers"
+
+    /**
+     * Whether a call from [number] (empty when the caller hid it) is turned away: [inContacts]
+     * says whether the number is one of a contact.
+     */
+    fun rejects(number: String, inContacts: Boolean, hidden: Boolean, strangers: Boolean): Boolean =
+        if (number.isBlank()) hidden else strangers && !inContacts
+}
 
 /** The pages of the phone app, chosen in the bar at the bottom. */
 enum class PhoneTab { Keypad, Recents, Contacts }
@@ -45,6 +72,16 @@ class PhoneModel(
      * app's own and need no permission, without calls and messages.
      */
     val contactsOnly: Boolean = false,
+    /**
+     * The phone's list of blocked numbers (T6), which the messages share (S6); `null` where
+     * the platform keeps none.
+     */
+    private val blocker: BlockedNumbers? = MemoryBlockedNumbers(),
+    /**
+     * Whether this is the phone's default phone app, which alone may read and change that list
+     * and turn callers away.
+     */
+    private val isDefault: () -> Boolean = { true },
 ) : Entity() {
     /** Contacts and calls, which the dial pad's suggestions and the call log read. */
     val access = AccessModel(Need(listOf(PhonePermissions.ReadContacts, PhonePermissions.ReadCallLog)), asker)
@@ -56,7 +93,7 @@ class PhoneModel(
     val calls = CallsModel(callLog, dates)
 
     /** The dial pad, which suggests from [contacts]. */
-    val dial = DialModel(line, contacts, asker)
+    val dial = DialModel(line, contacts, asker, settings)
 
     /** The page shown; the app opens on the one shown last, as the phone's own app does. */
     var tab: PhoneTab by saved(TAB, PhoneTab.Keypad, settings, encode = { it.name }, decode = { name -> PhoneTab.entries.find { it.name == name } })
@@ -93,6 +130,89 @@ class PhoneModel(
     fun contactFor(call: CallEntry): Contact? {
         if (call.number.isEmpty()) return null
         return contacts.contacts.firstOrNull { c -> c.numbers.any { PhoneNumbers.sameAnywhere(it.number, call.number) } }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Blocked numbers and callers turned away (T6)
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the app has a list of blocked numbers to show. */
+    val blocks: Boolean get() = blocker != null && !contactsOnly
+
+    /** Whether the list can be changed now: only by the phone's default phone app. */
+    var canBlock: Boolean by state(true)
+        private set
+
+    /** The blocked numbers, as they were entered. */
+    var blocked: List<String> by state(emptyList())
+        private set
+
+    /** Whether the page of the blocked numbers lies over the pages. */
+    var showsBlocked: Boolean by state(false)
+
+    /** Whether calls that hide their number are turned away. */
+    var rejectsHidden: Boolean by saved(CallScreening.Hidden, false, settings)
+
+    /** Whether calls from numbers that are no contact's are turned away. */
+    var rejectsStrangers: Boolean by saved(CallScreening.Strangers, false, settings)
+
+    /** What the app has to say after something did not work, for a few seconds. */
+    var said: String? by state(null)
+        private set
+    private var saying: Job? = null
+
+    /** Shows [text] for a few seconds. */
+    fun say(text: String) {
+        saying?.cancel()
+        said = text
+        saying = launch {
+            delay(SAID_MILLIS)
+            said = null
+        }
+    }
+
+    /** Whether [number] is on the list of blocked numbers, in any of its forms. */
+    fun isBlocked(number: String): Boolean = number.isNotBlank() && blocked.any { sameSender(it, number) }
+
+    /** Blocks [number]: the phone then keeps its calls and messages away, from every app. */
+    fun block(number: String) {
+        val list = blocker ?: return
+        val entered = number.trim()
+        if (entered.isEmpty() || isBlocked(entered)) return
+        if (!mayChangeBlocked()) return
+        blocked = blocked + entered
+        launch {
+            if (!list.block(entered)) say("The phone did not take this number onto its list.")
+            loadBlocked()
+        }
+    }
+
+    /** Takes [number] off the list of blocked numbers. */
+    fun unblock(number: String) {
+        val list = blocker ?: return
+        if (!mayChangeBlocked()) return
+        blocked = blocked.filter { !sameSender(it, number) }
+        launch {
+            list.unblock(number)
+            loadBlocked()
+        }
+    }
+
+    private fun mayChangeBlocked(): Boolean {
+        canBlock = isDefault()
+        if (!canBlock) say("Only the phone's default phone app can block numbers. Make kpui Phone the default first.")
+        return canBlock
+    }
+
+    // Reads the list again; only the default app may, so it is empty for any other.
+    private fun loadBlocked() {
+        val list = blocker ?: return
+        canBlock = isDefault()
+        if (!canBlock) {
+            blocked = emptyList()
+            return
+        }
+        launch { blocked = list.numbers() }
     }
 
     /** Starts a text message to [number]. */
@@ -148,6 +268,8 @@ class PhoneModel(
 
     init {
         if (contactsOnly) tab = PhoneTab.Contacts
+        if (!contactsOnly) loadBlocked()
+        dial.onSay = ::say
         observe(access) {
             if (it.allowed) {
                 contacts.start()
@@ -157,7 +279,15 @@ class PhoneModel(
     }
 
     /** Looks at what is allowed: when the app starts and each time it comes to the front. */
-    fun resume() = if (contactsOnly) contacts.start() else access.check()
+    fun resume() {
+        if (contactsOnly) {
+            contacts.start()
+            return
+        }
+        access.check()
+        dial.refreshSims()
+        loadBlocked()
+    }
 
     override fun release() {
         editor?.release()

@@ -420,7 +420,8 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
         for (c in result.columns.indices) {
             var longest = result.columns[c].length
             for (r in 0 until minOf(result.rows.size, SAMPLE)) longest = maxOf(longest, result.rows[r].getOrNull(c)?.length ?: 4)
-            widths[c] = (longest * CHAR + 18f).coerceIn(MIN, MAX)
+            // The cell's padding on both sides and some air: a phone's fixed-width type runs wider than CHAR says.
+            widths[c] = (longest * CHAR + 28f).coerceIn(MIN, MAX)
         }
         return widths
     }

@@ -2302,8 +2302,10 @@ is behind the bars then is the business of the paint, not of each app:
   stays as it is. A side with a border or a round corner, a line thinner than 8 pixels and
   what a clip keeps out of the bar do not.
 - What scrolls (`overflowYScroll`, `list`, `uniformList`) and ends at the bar at the foot is
-  drawn on behind it and fades there into the colour under it (with gestures, where the bar has
-  no buttons, it does not fade); it scrolls as if it ended at the bar, so its last item comes
+  drawn on behind it and fades there into the colour under it: from 16 pixels above the bar to
+  that colour alone where the buttons' signs begin, a good quarter into the bar, so that no
+  line is left to read between the signs (with gestures, where the bar has no buttons, it does
+  not fade); it scrolls as if it ended at the bar, so its last item comes
   clear of the buttons. The clip that is known inside ends a
   quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
   scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
