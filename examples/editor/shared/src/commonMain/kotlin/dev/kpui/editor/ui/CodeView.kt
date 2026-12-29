@@ -1599,7 +1599,8 @@ class CodeView : View() {
             if (toolbarOpen && draggedHandle == NO_HANDLE) {
                 popover(true, onClose = { toolbarOpen = false }, placement = Placement.AboveCenter, takesFocus = false, gap = 8f) {
                     id("code-toolbar")
-                    textToolbar(touchActions())
+                    // With what a name offers it is wider than a phone: the rest goes into a second row.
+                    textToolbar(touchActions()) { wrap(); maxW(TOOLBAR_WIDTH.px) }
                 }.id("kpui.code-toolbar").anchorIn { bounds ->
                     val sel = document.primary
                     val rect = (if (sel.isEmpty) caretRect(sel.head, bounds) else selectionRect(sel.start, sel.end, bounds))
@@ -1674,7 +1675,28 @@ class CodeView : View() {
                 refresh()
             })
         }
+        if (!sel.isEmpty) nameActions(sel.start, sel.end, actions)
         return actions
+    }
+
+    // What the menu of the right button offers for a name, which a finger cannot open: only
+    // where the selection from [start] to [end] is one, not a part of it, a keyword or a text.
+    private fun nameActions(start: Int, end: Int, actions: MutableList<TextAction>) {
+        val rope = document.rope
+        val name = nameAt(rope, currentHighlighter(), start, rope.lineOf(start)) ?: return
+        if (end - start != name.length || rope.substring(start, end) != name) return
+        if (!readOnly && (language != null || RenameLocal.knows(tokenizer))) {
+            actions.add(TextAction("rename", "Rename") {
+                toolbarOpen = false
+                startRename(start)
+            })
+        }
+        if (language != null || declared != null) {
+            actions.add(TextAction("declaration", "Go to declaration") {
+                toolbarOpen = false
+                goToDeclaration(start)
+            })
+        }
     }
 
     // The caret at [offset] in window coordinates, a line tall, inside the code area's [bounds];
@@ -5260,6 +5282,9 @@ class CodeView : View() {
         const val END_HANDLE = 3
         val HANDLE_IDS = arrayOf("", "caretHandle", "selectionStart", "selectionEnd")
         const val HANDLE_SIZE = 22f
+
+        /** How wide the toolbar over a finger's selection gets: a narrow phone's screen. */
+        const val TOOLBAR_WIDTH = 344f
 
         /** How many characters a block of the text an input method reads has. */
         const val IME_BLOCK = 1024

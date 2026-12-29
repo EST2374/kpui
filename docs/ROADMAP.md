@@ -3002,6 +3002,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `editorTypePhone` composes at 1.48 ms a frame (95th percentile 1.91 ms) and deletes at
     1.25 ms on the JVM. The manual test steps are in `docs/ARCHITECTURE.md`, "Input methods";
     what was hard in `examples/editor/FEEDBACK.md`, points 37 to 41.
+  - [x] The toolbar over a selected name also offers Rename and, in a project, Go to declaration, as the
+    menu of the right button does, which a finger cannot open; in a second row, since a phone is
+    too narrow for one.
   - [ ] By hand: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a keyboard), and
     a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test).
 
