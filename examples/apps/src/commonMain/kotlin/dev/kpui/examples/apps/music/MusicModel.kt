@@ -83,6 +83,12 @@ class MusicModel : Entity() {
 
     val canGoBack: Boolean get() = history.isNotEmpty()
 
+    /**
+     * The tab [page] belongs to: itself, or for a playlist the tab it was opened from, so that a
+     * card tapped on Home leaves Home lit and Back leads where the bar says.
+     */
+    val tab: Page get() = if (page is Page.OfPlaylist) history.lastOrNull { it !is Page.OfPlaylist } ?: Page.Home else page
+
     /** Tracks of every playlist whose title, artist or album matches [search]. */
     val searchResults: List<Pair<Playlist, Track>>
         get() {
