@@ -53,6 +53,15 @@ class SafDocumentTree(private val resolver: ContentResolver, private val uri: Ur
         runCatching { entry(uriOf(id)).name }.getOrNull()
     }
 
+    /**
+     * Whether the folder can be opened now. Not when it was deleted or renamed since, and not while
+     * what it lies on, such as a memory card, is out of the phone: a provider does not say which.
+     * The right to it is kept in all of these, so that alone tells nothing.
+     */
+    suspend fun isThere(): Boolean = name(rootId) != null ||
+        // A provider may know what is in a folder and nothing of the folder itself.
+        withContext(Dispatchers.IO) { runCatching { children(rootId) }.isSuccess }
+
     override suspend fun children(id: String): List<DocumentEntry> = withContext(Dispatchers.IO) {
         val rows = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(uri, id), COLUMNS, null, null, null)
             ?: error("The folder cannot be listed")

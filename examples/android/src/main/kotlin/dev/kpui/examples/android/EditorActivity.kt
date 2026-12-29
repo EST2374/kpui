@@ -15,6 +15,7 @@ import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.FolderHistoryStore
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.LocalHistory
+import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.SafDocumentTree
 import dev.kpui.editor.model.RecordedFs
@@ -31,6 +32,7 @@ import dev.kpui.editor.ui.IdeView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.security.SecureRandom
@@ -48,7 +50,7 @@ import java.security.SecureRandom
  */
 class EditorActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("editor", MODE_PRIVATE) }
-    private val home by lazy { EditorHome(::pickFolder, ::askForComputer) }
+    internal val home by lazy { EditorHome(::pickFolder, ::askForComputer, ::openFolder) }
     private lateinit var view: KpuiView
     private var ide: IdeView? = null
     private var remote: RemoteProject? = null
@@ -80,11 +82,36 @@ class EditorActivity : Activity() {
         // Before the folder was kept by itself it was the session's root.
         val last = preferences.getString(FOLDER, null) ?: session?.root?.takeIf { it.startsWith("content:") }
         if (session != null && last != null && holdsPermission(Uri.parse(last))) {
-            showFolder(Uri.parse(last), session, histories(remote = false))
+            showIfThere(Uri.parse(last)) { showFolder(it, session, histories(remote = false)) }
             return
         }
         val kept = contentResolver.persistedUriPermissions.lastOrNull { it.isReadPermission && it.isWritePermission }
-        if (kept != null) showFolder(kept.uri) else home.content = null
+        if (kept != null) return showIfThere(kept.uri) { showFolder(it) }
+        home.content = null
+        // Some Androids take the right to a folder back when it is deleted, others leave it.
+        if (last != null) home.missing = MissingFolder(nameOf(Uri.parse(last)), mayComeBack = false)
+    }
+
+    private fun nameOf(folder: Uri): String = PathText.name(DocumentProjectFs(SafDocumentTree(contentResolver, folder)).root)
+
+    // A folder that is gone would be an editor without files and no word about another one. It is
+    // not forgotten until another is chosen: a memory card comes back, and its files with it.
+    private fun showIfThere(folder: Uri, show: (Uri) -> Unit) {
+        home.content = null
+        home.missing = null
+        val name = nameOf(folder)
+        home.looking = ""
+        // The phone's own storage answers at once; a folder in the cloud may take its time.
+        val slow = scope.launch {
+            delay(SLOW_MILLIS)
+            home.looking = name
+        }
+        scope.launch {
+            val isThere = SafDocumentTree(contentResolver, folder).isThere()
+            slow.cancel()
+            home.looking = null
+            if (isThere) show(folder) else home.missing = MissingFolder(name, mayComeBack = true)
+        }
     }
 
     private fun showFolder(folder: Uri, session: IdeSession? = null, histories: Map<String, String> = emptyMap()) {
@@ -263,6 +290,7 @@ class EditorActivity : Activity() {
         const val REMOTE = "remote"
         const val REMOTE_SESSION = "remoteSession"
         const val TOKEN = "remoteToken"
+        const val SLOW_MILLIS = 400L
         const val BARRED = "The computer is in your own network. Allow this app the nearby devices: connect again, or in the phone's settings for this app under Permissions."
         private val random = SecureRandom()
 
@@ -270,24 +298,48 @@ class EditorActivity : Activity() {
     }
 }
 
+/** The folder of last time, which cannot be opened now; [mayComeBack] is whether the editor still has the right to it. */
+internal data class MissingFolder(val name: String, val mayComeBack: Boolean)
+
 /**
  * What the editor shows: the [content] once there is one, else a button that asks for a folder
- * and one for a project on a computer.
+ * and one for a project on a computer. Where the folder of last time cannot be opened ([missing]),
+ * it says so, and offers to look again ([tryAgain]) while that can help.
  */
-private class EditorHome(private val pickFolder: () -> Unit, private val askForComputer: () -> Unit) : View() {
+internal class EditorHome(
+    private val pickFolder: () -> Unit,
+    private val askForComputer: () -> Unit,
+    private val tryAgain: () -> Unit,
+) : View() {
     var content: View? by state(null)
+
+    /** The folder of last time while it is not there. */
+    var missing: MissingFolder? by state(null)
+
+    /** The name of the folder of last time while it is looked for, empty for the first moment, in which nothing shows. */
+    var looking: String? by state(null)
 
     override fun render(): Element {
         val shown = content
         if (shown != null) return div { col(); sizeFull(); child(shown) }
+        val gone = missing
+        val sought = looking
         return surface {
             col(); itemsCenter(); justifyCenter(); gap(12.px); px(32.px)
             val palette = theme.palette
-            text("Code editor") { semibold(); textSize(20.px) }
-            text("Open a folder of your project. The editor keeps it and opens it again on the next start.") {
-                textColor(palette.textMuted); textCenter()
+            if (sought != null) {
+                if (sought.isNotEmpty()) text("Opening $sought…") { textColor(palette.textMuted) }
+                return@surface
             }
+            text("Code editor") { semibold(); textSize(20.px) }
+            val words = when {
+                gone == null -> "Open a folder of your project. The editor keeps it and opens it again on the next start."
+                gone.mayComeBack -> "The folder “${gone.name}” cannot be opened. It was deleted or renamed, or what it is stored on is not connected."
+                else -> "The folder “${gone.name}” cannot be opened any more. It was probably deleted, moved or renamed."
+            }
+            text(words) { textColor(palette.textMuted); textCenter() }
             button("Open folder", ButtonVariant.Primary) { onClick { pickFolder() } }
+            if (gone?.mayComeBack == true) button("Try again", ButtonVariant.Ghost) { onClick { tryAgain() } }
             button("Connect to a computer", ButtonVariant.Ghost) { onClick { askForComputer() } }
         }
     }
