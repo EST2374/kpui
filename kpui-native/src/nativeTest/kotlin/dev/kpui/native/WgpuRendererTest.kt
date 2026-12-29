@@ -35,13 +35,28 @@ import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+/** A GPU renderer as [RendererTest] sees it, drawing with an atlas and images of its test. */
+internal interface TestGpu {
+    /** The API it draws with. */
+    val backend: String
+    val adapterName: String
+
+    /** The pixels of [frame] drawn over white, as [CpuRenderer] gives them. */
+    fun draw(frame: GpuFrame, width: Int, height: Int): IntArray
+
+    fun close()
+}
+
 /**
- * The GPU renderer on Kotlin/Native against the CPU run of the same shaders, as kpui-wgpu's test
+ * A GPU renderer on Kotlin/Native against the CPU run of the same shaders, as kpui-wgpu's test
  * does on the JVM: what the GPU draws must be what [CpuRenderer] computes. Skipped where there is
- * no WebGPU adapter. The pictures are in `kpui-native/build/wgpu`.
+ * nothing to draw with. The pictures are in `kpui-native/build/`[directory]. [edges] is how many
+ * times as many pixels on the edges of triangles may differ as with WebGPU.
  */
-class WgpuRendererTest {
-    private val context = WgpuContext.shared
+abstract class RendererTest(private val directory: String, private val edges: Int = 1) {
+    /** The renderer, or null where this machine has none. */
+    internal abstract fun open(atlas: GlyphAtlas, images: ImageStore): TestGpu?
+
     private val atlas = GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer())
     private val images = ImageStore { it.platformImage as? ByteArray }
     private val batcher = SceneBatcher(atlas, images)
@@ -49,11 +64,11 @@ class WgpuRendererTest {
 
     // One renderer for the atlas: it uploads what changed in the pages, so a second one would
     // lack the glyphs the first one was given.
-    private val renderer = context?.let { WgpuRenderer(it, atlas, images = images) }
+    private val context by lazy { open(atlas, images) }
 
     @AfterTest
     fun close() {
-        renderer?.close()
+        context?.close()
     }
 
     private class Difference(val worst: Int, val over: Int, val mean: Double)
@@ -80,21 +95,17 @@ class WgpuRendererTest {
      * the edge of a triangle can fall on either side of it.
      */
     private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
-        val context = context ?: return println("WGPU no adapter: $name skipped")
-        val renderer = renderer!!
+        val context = context ?: return println("GPU no adapter: $name skipped")
         val frame = GpuFrame()
         batcher.batch(scene, scale, width, height, frame)
         val cpu = IntArray(width * height) { 0xFFFFFFFF.toInt() }
         CpuRenderer(atlas, images).render(frame, cpu)
-        val target = OffscreenTarget(context, width, height)
-        renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
-        val gpu = target.read()
-        target.close()
-        SDL_CreateDirectory("build/wgpu")
-        writePng("build/wgpu/$name-cpu.png", Pixels(width, height, cpu))
-        writePng("build/wgpu/$name-gpu.png", Pixels(width, height, gpu))
+        val gpu = context.draw(frame, width, height)
+        SDL_CreateDirectory("build/$directory")
+        writePng("build/$directory/$name-cpu.png", Pixels(width, height, cpu))
+        writePng("build/$directory/$name-gpu.png", Pixels(width, height, gpu))
         val difference = compare(cpu, gpu)
-        println("WGPU $name on ${context.backend} (${context.adapterName}): worst ${difference.worst}, ${difference.over} pixels over 2")
+        println("GPU $name on ${context.backend} (${context.adapterName}): worst ${difference.worst}, ${difference.over} pixels over 2")
         assertTrue(
             difference.worst <= 2 || difference.over <= edgePixels,
             "$name: the GPU differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
@@ -103,47 +114,19 @@ class WgpuRendererTest {
 
     /** Pictures come and go in a store with room for none: each frame must show its own, not one drawn before. */
     @Test
-    fun theSharedDeviceIsOpenedOnce() {
-        // Whoever asks first opens it; a window that comes later draws with the same one.
-        val first = WgpuContext.shared
-        var opened = false
-        val again = WgpuContext.shared {
-            opened = true
-            null
-        }
-        assertSame(first, again)
-        assertFalse(opened, "the device was opened a second time")
-    }
-
-    @Test
-    fun aDeviceThatOpensCanDraw() {
-        // Opening refuses an adapter the renderer's shaders cannot run on (no storage buffers in
-        // the vertex stage); one it took must give no error when the pipelines are made.
-        val own = WgpuContext.open() ?: return println("WGPU no adapter: skipped")
-        val drawing = WgpuRenderer(own, GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer()))
-        own.checkErrors()
-        drawing.close()
-        own.close()
-    }
-
-    @Test
     fun forgottenPictures() {
-        val context = context ?: return println("WGPU no adapter: forgotten pictures skipped")
         val few = ImageStore(maxUnusedBytes = 0) { it.platformImage as? ByteArray }
+        val context = open(atlas, few) ?: return println("GPU no adapter: forgotten pictures skipped")
         val batcher = SceneBatcher(atlas, few)
-        val renderer = WgpuRenderer(context, atlas, images = few)
-        val target = OffscreenTarget(context, 64, 64)
         val frame = GpuFrame()
         for (n in 0 until 40) {
             val shade = n * 6
             val picture = Image(16, 16, ByteArray(16 * 16 * 4) { if (it % 4 == 3) -1 else shade.toByte() })
             batcher.batch(Scene().apply { picture(picture, Rect(0f, 0f, 64f, 64f), Rect(0f, 0f, 16f, 16f), Corners.Zero) }, 1f, 64, 64, frame)
-            renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
-            assertEquals(shade, target.read()[32 * 64 + 32] and 0xFF, "picture $n")
+            assertEquals(shade, context.draw(frame, 64, 64)[32 * 64 + 32] and 0xFF, "picture $n")
         }
         assertTrue(few.count <= 2, "${few.count} numbers")
-        target.close()
-        renderer.close()
+        context.close()
     }
 
     @Test
@@ -438,7 +421,7 @@ class WgpuRendererTest {
             val width = (290 * scale).toInt()
             val height = (165 * scale).toInt()
             // Twelve at scale 1 on an NVIDIA card, on edges and between two fields of the board.
-            check("pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 3000)
+            check("pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 3000 * edges)
         }
     }
 
@@ -458,5 +441,48 @@ class WgpuRendererTest {
                 ThemeManager.mode = ThemeMode.System
             }
         }
+    }
+}
+
+/** [RendererTest] with WebGPU. */
+class WgpuRendererTest : RendererTest("wgpu") {
+    override fun open(atlas: GlyphAtlas, images: ImageStore): TestGpu? = WgpuContext.shared?.let { context ->
+        object : TestGpu {
+            private val renderer = WgpuRenderer(context, atlas, images = images)
+            override val backend get() = context.backend
+            override val adapterName get() = context.adapterName
+
+            override fun draw(frame: GpuFrame, width: Int, height: Int): IntArray {
+                val target = OffscreenTarget(context, width, height)
+                renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
+                return target.read().also { target.close() }
+            }
+
+            override fun close() = renderer.close()
+        }
+    }
+
+    @Test
+    fun theSharedDeviceIsOpenedOnce() {
+        // Whoever asks first opens it; a window that comes later draws with the same one.
+        val first = WgpuContext.shared
+        var opened = false
+        val again = WgpuContext.shared {
+            opened = true
+            null
+        }
+        assertSame(first, again)
+        assertFalse(opened, "the device was opened a second time")
+    }
+
+    @Test
+    fun aDeviceThatOpensCanDraw() {
+        // Opening refuses an adapter the renderer's shaders cannot run on (no storage buffers in
+        // the vertex stage); one it took must give no error when the pipelines are made.
+        val own = WgpuContext.open() ?: return println("WGPU no adapter: skipped")
+        val drawing = WgpuRenderer(own, GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer()))
+        own.checkErrors()
+        drawing.close()
+        own.close()
     }
 }

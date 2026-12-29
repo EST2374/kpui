@@ -6,12 +6,53 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.est2374:kpui-gpu>
+final enum class dev.kpui.gpu/GlTexels : kotlin/Enum<dev.kpui.gpu/GlTexels> { // dev.kpui.gpu/GlTexels|null[0]
+    enum entry Color // dev.kpui.gpu/GlTexels.Color|null[0]
+    enum entry Floats // dev.kpui.gpu/GlTexels.Floats|null[0]
+    enum entry Red // dev.kpui.gpu/GlTexels.Red|null[0]
+
+    final val entries // dev.kpui.gpu/GlTexels.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui.gpu/GlTexels> // dev.kpui.gpu/GlTexels.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui.gpu/GlTexels // dev.kpui.gpu/GlTexels.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui.gpu/GlTexels> // dev.kpui.gpu/GlTexels.values|values#static(){}[0]
+}
+
+abstract interface <#A: kotlin/Any> dev.kpui.gpu/GlDevice { // dev.kpui.gpu/GlDevice|null[0]
+    abstract val isLost // dev.kpui.gpu/GlDevice.isLost|{}isLost[0]
+        abstract fun <get-isLost>(): kotlin/Boolean // dev.kpui.gpu/GlDevice.isLost.<get-isLost>|<get-isLost>(){}[0]
+
+    abstract fun begin() // dev.kpui.gpu/GlDevice.begin|begin(){}[0]
+    abstract fun beginDepth(#A, kotlin/Int, kotlin/Int) // dev.kpui.gpu/GlDevice.beginDepth|beginDepth(1:0;kotlin.Int;kotlin.Int){}[0]
+    abstract fun deleteDepthFramebuffer(#A) // dev.kpui.gpu/GlDevice.deleteDepthFramebuffer|deleteDepthFramebuffer(1:0){}[0]
+    abstract fun deleteFramebuffer(#A) // dev.kpui.gpu/GlDevice.deleteFramebuffer|deleteFramebuffer(1:0){}[0]
+    abstract fun deleteProgram(#A) // dev.kpui.gpu/GlDevice.deleteProgram|deleteProgram(1:0){}[0]
+    abstract fun deleteTexture(#A) // dev.kpui.gpu/GlDevice.deleteTexture|deleteTexture(1:0){}[0]
+    abstract fun depthFramebuffer(#A, kotlin/Int, kotlin/Int): #A // dev.kpui.gpu/GlDevice.depthFramebuffer|depthFramebuffer(1:0;kotlin.Int;kotlin.Int){}[0]
+    abstract fun draw(#A, #A, #A?, kotlin/Float, kotlin/Float, kotlin/Int, kotlin/Int, kotlin/Int, #A?) // dev.kpui.gpu/GlDevice.draw|draw(1:0;1:0;1:0?;kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Int;kotlin.Int;1:0?){}[0]
+    abstract fun endDepth() // dev.kpui.gpu/GlDevice.endDepth|endDepth(){}[0]
+    abstract fun framebuffer(#A): #A // dev.kpui.gpu/GlDevice.framebuffer|framebuffer(1:0){}[0]
+    abstract fun holes(kotlin/Boolean) // dev.kpui.gpu/GlDevice.holes|holes(kotlin.Boolean){}[0]
+    abstract fun program(kotlin/String, kotlin/String): #A // dev.kpui.gpu/GlDevice.program|program(kotlin.String;kotlin.String){}[0]
+    abstract fun target(#A?, kotlin/Int, kotlin/Int, kotlin/FloatArray?) // dev.kpui.gpu/GlDevice.target|target(1:0?;kotlin.Int;kotlin.Int;kotlin.FloatArray?){}[0]
+    abstract fun texture(kotlin/Int, kotlin/Int, dev.kpui.gpu/GlTexels): #A // dev.kpui.gpu/GlDevice.texture|texture(kotlin.Int;kotlin.Int;dev.kpui.gpu.GlTexels){}[0]
+    abstract fun writeBytes(#A, kotlin/ByteArray, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Boolean) // dev.kpui.gpu/GlDevice.writeBytes|writeBytes(1:0;kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    abstract fun writeFloats(#A, kotlin/FloatArray, kotlin/Int, kotlin/Int) // dev.kpui.gpu/GlDevice.writeFloats|writeFloats(1:0;kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
+}
+
 abstract interface dev.kpui.gpu/GlyphRasterizer { // dev.kpui.gpu/GlyphRasterizer|null[0]
     abstract fun rasterize(dev.kpui/FontId, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/Int, dev.kpui.gpu/GlyphBitmap): kotlin/Boolean // dev.kpui.gpu/GlyphRasterizer.rasterize|rasterize(dev.kpui.FontId;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.Int;dev.kpui.gpu.GlyphBitmap){}[0]
 }
 
 abstract interface dev.kpui.gpu/PathRasterizer { // dev.kpui.gpu/PathRasterizer|null[0]
     abstract fun rasterize(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Boolean, kotlin/Float, dev.kpui.gpu/GlyphBitmap): kotlin/Boolean // dev.kpui.gpu/PathRasterizer.rasterize|rasterize(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Float;dev.kpui.gpu.GlyphBitmap){}[0]
+}
+
+final class <#A: kotlin/Any> dev.kpui.gpu/GlRenderer { // dev.kpui.gpu/GlRenderer|null[0]
+    constructor <init>(dev.kpui.gpu/GlDevice<#A>, dev.kpui.gpu/GlyphAtlas, dev.kpui.gpu/ImageStore? = ...) // dev.kpui.gpu/GlRenderer.<init>|<init>(dev.kpui.gpu.GlDevice<1:0>;dev.kpui.gpu.GlyphAtlas;dev.kpui.gpu.ImageStore?){}[0]
+
+    final fun close() // dev.kpui.gpu/GlRenderer.close|close(){}[0]
+    final fun render(dev.kpui.gpu/GpuFrame, #A?, kotlin/FloatArray? = ...) // dev.kpui.gpu/GlRenderer.render|render(dev.kpui.gpu.GpuFrame;1:0?;kotlin.FloatArray?){}[0]
 }
 
 final class <#A: kotlin/Any> dev.kpui.gpu/ImageTextures { // dev.kpui.gpu/ImageTextures|null[0]
@@ -249,6 +290,55 @@ final object dev.kpui.gpu/FinishTriangleInstance { // dev.kpui.gpu/FinishTriangl
         final fun <get-ROUGHNESS>(): kotlin/Int // dev.kpui.gpu/FinishTriangleInstance.ROUGHNESS.<get-ROUGHNESS>|<get-ROUGHNESS>(){}[0]
     final const val SIZE // dev.kpui.gpu/FinishTriangleInstance.SIZE|{}SIZE[0]
         final fun <get-SIZE>(): kotlin/Int // dev.kpui.gpu/FinishTriangleInstance.SIZE.<get-SIZE>|<get-SIZE>(){}[0]
+}
+
+final object dev.kpui.gpu/GlslShaders { // dev.kpui.gpu/GlslShaders|null[0]
+    final const val BLEND_FRAGMENT // dev.kpui.gpu/GlslShaders.BLEND_FRAGMENT|{}BLEND_FRAGMENT[0]
+        final fun <get-BLEND_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.BLEND_FRAGMENT.<get-BLEND_FRAGMENT>|<get-BLEND_FRAGMENT>(){}[0]
+    final const val COLOR_GLYPH_FRAGMENT // dev.kpui.gpu/GlslShaders.COLOR_GLYPH_FRAGMENT|{}COLOR_GLYPH_FRAGMENT[0]
+        final fun <get-COLOR_GLYPH_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.COLOR_GLYPH_FRAGMENT.<get-COLOR_GLYPH_FRAGMENT>|<get-COLOR_GLYPH_FRAGMENT>(){}[0]
+    final const val DEPTH_FINISH_TRIANGLE_VERTEX // dev.kpui.gpu/GlslShaders.DEPTH_FINISH_TRIANGLE_VERTEX|{}DEPTH_FINISH_TRIANGLE_VERTEX[0]
+        final fun <get-DEPTH_FINISH_TRIANGLE_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.DEPTH_FINISH_TRIANGLE_VERTEX.<get-DEPTH_FINISH_TRIANGLE_VERTEX>|<get-DEPTH_FINISH_TRIANGLE_VERTEX>(){}[0]
+    final const val DEPTH_PICTURE_TRIANGLE_VERTEX // dev.kpui.gpu/GlslShaders.DEPTH_PICTURE_TRIANGLE_VERTEX|{}DEPTH_PICTURE_TRIANGLE_VERTEX[0]
+        final fun <get-DEPTH_PICTURE_TRIANGLE_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.DEPTH_PICTURE_TRIANGLE_VERTEX.<get-DEPTH_PICTURE_TRIANGLE_VERTEX>|<get-DEPTH_PICTURE_TRIANGLE_VERTEX>(){}[0]
+    final const val DEPTH_TRIANGLE_FRAGMENT // dev.kpui.gpu/GlslShaders.DEPTH_TRIANGLE_FRAGMENT|{}DEPTH_TRIANGLE_FRAGMENT[0]
+        final fun <get-DEPTH_TRIANGLE_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.DEPTH_TRIANGLE_FRAGMENT.<get-DEPTH_TRIANGLE_FRAGMENT>|<get-DEPTH_TRIANGLE_FRAGMENT>(){}[0]
+    final const val DEPTH_TRIANGLE_VERTEX // dev.kpui.gpu/GlslShaders.DEPTH_TRIANGLE_VERTEX|{}DEPTH_TRIANGLE_VERTEX[0]
+        final fun <get-DEPTH_TRIANGLE_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.DEPTH_TRIANGLE_VERTEX.<get-DEPTH_TRIANGLE_VERTEX>|<get-DEPTH_TRIANGLE_VERTEX>(){}[0]
+    final const val FINISH_TRIANGLE_FRAGMENT // dev.kpui.gpu/GlslShaders.FINISH_TRIANGLE_FRAGMENT|{}FINISH_TRIANGLE_FRAGMENT[0]
+        final fun <get-FINISH_TRIANGLE_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.FINISH_TRIANGLE_FRAGMENT.<get-FINISH_TRIANGLE_FRAGMENT>|<get-FINISH_TRIANGLE_FRAGMENT>(){}[0]
+    final const val FINISH_TRIANGLE_VERTEX // dev.kpui.gpu/GlslShaders.FINISH_TRIANGLE_VERTEX|{}FINISH_TRIANGLE_VERTEX[0]
+        final fun <get-FINISH_TRIANGLE_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.FINISH_TRIANGLE_VERTEX.<get-FINISH_TRIANGLE_VERTEX>|<get-FINISH_TRIANGLE_VERTEX>(){}[0]
+    final const val GLYPH_FRAGMENT // dev.kpui.gpu/GlslShaders.GLYPH_FRAGMENT|{}GLYPH_FRAGMENT[0]
+        final fun <get-GLYPH_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.GLYPH_FRAGMENT.<get-GLYPH_FRAGMENT>|<get-GLYPH_FRAGMENT>(){}[0]
+    final const val GLYPH_VERTEX // dev.kpui.gpu/GlslShaders.GLYPH_VERTEX|{}GLYPH_VERTEX[0]
+        final fun <get-GLYPH_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.GLYPH_VERTEX.<get-GLYPH_VERTEX>|<get-GLYPH_VERTEX>(){}[0]
+    final const val IMAGE_FRAGMENT // dev.kpui.gpu/GlslShaders.IMAGE_FRAGMENT|{}IMAGE_FRAGMENT[0]
+        final fun <get-IMAGE_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.IMAGE_FRAGMENT.<get-IMAGE_FRAGMENT>|<get-IMAGE_FRAGMENT>(){}[0]
+    final const val IMAGE_VERTEX // dev.kpui.gpu/GlslShaders.IMAGE_VERTEX|{}IMAGE_VERTEX[0]
+        final fun <get-IMAGE_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.IMAGE_VERTEX.<get-IMAGE_VERTEX>|<get-IMAGE_VERTEX>(){}[0]
+    final const val INSTANCE_ROW // dev.kpui.gpu/GlslShaders.INSTANCE_ROW|{}INSTANCE_ROW[0]
+        final fun <get-INSTANCE_ROW>(): kotlin/Int // dev.kpui.gpu/GlslShaders.INSTANCE_ROW.<get-INSTANCE_ROW>|<get-INSTANCE_ROW>(){}[0]
+    final const val LAYER_FRAGMENT // dev.kpui.gpu/GlslShaders.LAYER_FRAGMENT|{}LAYER_FRAGMENT[0]
+        final fun <get-LAYER_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.LAYER_FRAGMENT.<get-LAYER_FRAGMENT>|<get-LAYER_FRAGMENT>(){}[0]
+    final const val LAYER_VERTEX // dev.kpui.gpu/GlslShaders.LAYER_VERTEX|{}LAYER_VERTEX[0]
+        final fun <get-LAYER_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.LAYER_VERTEX.<get-LAYER_VERTEX>|<get-LAYER_VERTEX>(){}[0]
+    final const val PICTURE_TRIANGLE_FRAGMENT // dev.kpui.gpu/GlslShaders.PICTURE_TRIANGLE_FRAGMENT|{}PICTURE_TRIANGLE_FRAGMENT[0]
+        final fun <get-PICTURE_TRIANGLE_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.PICTURE_TRIANGLE_FRAGMENT.<get-PICTURE_TRIANGLE_FRAGMENT>|<get-PICTURE_TRIANGLE_FRAGMENT>(){}[0]
+    final const val PICTURE_TRIANGLE_VERTEX // dev.kpui.gpu/GlslShaders.PICTURE_TRIANGLE_VERTEX|{}PICTURE_TRIANGLE_VERTEX[0]
+        final fun <get-PICTURE_TRIANGLE_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.PICTURE_TRIANGLE_VERTEX.<get-PICTURE_TRIANGLE_VERTEX>|<get-PICTURE_TRIANGLE_VERTEX>(){}[0]
+    final const val QUAD_FRAGMENT // dev.kpui.gpu/GlslShaders.QUAD_FRAGMENT|{}QUAD_FRAGMENT[0]
+        final fun <get-QUAD_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.QUAD_FRAGMENT.<get-QUAD_FRAGMENT>|<get-QUAD_FRAGMENT>(){}[0]
+    final const val QUAD_VERTEX // dev.kpui.gpu/GlslShaders.QUAD_VERTEX|{}QUAD_VERTEX[0]
+        final fun <get-QUAD_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.QUAD_VERTEX.<get-QUAD_VERTEX>|<get-QUAD_VERTEX>(){}[0]
+    final const val SHADOW_FRAGMENT // dev.kpui.gpu/GlslShaders.SHADOW_FRAGMENT|{}SHADOW_FRAGMENT[0]
+        final fun <get-SHADOW_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.SHADOW_FRAGMENT.<get-SHADOW_FRAGMENT>|<get-SHADOW_FRAGMENT>(){}[0]
+    final const val SHADOW_VERTEX // dev.kpui.gpu/GlslShaders.SHADOW_VERTEX|{}SHADOW_VERTEX[0]
+        final fun <get-SHADOW_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.SHADOW_VERTEX.<get-SHADOW_VERTEX>|<get-SHADOW_VERTEX>(){}[0]
+    final const val TRIANGLE_FRAGMENT // dev.kpui.gpu/GlslShaders.TRIANGLE_FRAGMENT|{}TRIANGLE_FRAGMENT[0]
+        final fun <get-TRIANGLE_FRAGMENT>(): kotlin/String // dev.kpui.gpu/GlslShaders.TRIANGLE_FRAGMENT.<get-TRIANGLE_FRAGMENT>|<get-TRIANGLE_FRAGMENT>(){}[0]
+    final const val TRIANGLE_VERTEX // dev.kpui.gpu/GlslShaders.TRIANGLE_VERTEX|{}TRIANGLE_VERTEX[0]
+        final fun <get-TRIANGLE_VERTEX>(): kotlin/String // dev.kpui.gpu/GlslShaders.TRIANGLE_VERTEX.<get-TRIANGLE_VERTEX>|<get-TRIANGLE_VERTEX>(){}[0]
 }
 
 final object dev.kpui.gpu/GlyphInstance { // dev.kpui.gpu/GlyphInstance|null[0]

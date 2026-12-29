@@ -16,8 +16,9 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   `kotlin.wasm.unsafe.wasmMemory`), never a `js()` call per element. WebGPU's usage flags differ
   between buffers and textures (`BUFFER_*`, `TEXTURE_*`); wrap a new GPU path in `checked { }`
   in a test, since WebGPU only logs its validation errors.
-- The shaders exist twice: `Shaders.WGSL` (kpui-gpu) for WebGPU and `GlslShaders.kt` for
-  WebGL 2, function for function. Change both together; `RenderersTest` holds each against
+- The shaders exist twice: `Shaders.WGSL` (kpui-gpu) for WebGPU and `GlslShaders` beside it
+  for WebGL 2 and kpui-native's OpenGL ES, function for function. What draws with them is
+  `GlRenderer` (kpui-gpu) for both; `WebGlRenderer` only gives it WebGL's calls. Change both together; `RenderersTest` holds each against
   `CpuRenderer` within 2 of 255. GLSL reserves `half`, `input`, `sample` and `filter`, and
   `#version` must be a shader's first line. WebGL reports what it rejects only when asked
   (`WebGlContext.error()`, checked in the tests), reads instances from float textures that
