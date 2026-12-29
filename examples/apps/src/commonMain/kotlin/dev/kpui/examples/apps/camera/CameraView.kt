@@ -87,22 +87,20 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
 
     private fun Div.camera(ready: CameraState.Ready?) {
         val info = ready?.info
-        val size = windowSize()
+        // The window less the system's bars, which `surface` leaves free.
+        val size = contentSize()
         val low = size.height < LOW && size.width > size.height
         if (!low) topBar(info)
         // The preview as wide as the screen, as tall as its shape says, leaving room for the
         // shutter's row below.
         val aspect = info?.aspect ?: (4f / 3f)
-        // The window less the system's bars, which `surface` leaves free.
-        val safe = SystemAppearance.safeArea
-        val room = size.width - safe.left - safe.right
         val modes = !model.request
-        val previewHeight = minOf(room * aspect, size.height - safe.top - safe.bottom - CONTROLS - TOP_BAR - (if (modes) MODES else 0f)).coerceAtLeast(120f)
+        val previewHeight = minOf(size.width * aspect, size.height - CONTROLS - TOP_BAR - (if (modes) MODES else 0f)).coerceAtLeast(120f)
         // Narrower where the height runs out, so that the picture keeps its shape.
         val width = previewHeight / aspect
         if (low) {
             // Everything beside the picture, which lies on its side as the phone does.
-            val height = minOf(size.height - safe.top - safe.bottom - 2 * EDGE, (room - SIDE - CONTROLS) / aspect).coerceAtLeast(60f)
+            val height = minOf(size.height - 2 * EDGE, (size.width - SIDE - CONTROLS) / aspect).coerceAtLeast(60f)
             div {
                 row(); flex1(); minH(0.px); itemsCenter()
                 div {

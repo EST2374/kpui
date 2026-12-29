@@ -307,8 +307,7 @@ internal class LauncherSettingsView(
 
     private fun Div.packGrid(page: AppLookPage, room: Px) {
         val palette = theme.palette
-        val safe = SystemAppearance.safeArea
-        val width = minOf(windowSize().width - safe.left - safe.right, PAGE_WIDTH) - 2 * PICTURES_PAD
+        val width = minOf(contentSize().width, PAGE_WIDTH) - 2 * PICTURES_PAD
         val columns = maxOf(1, (width / PICTURE_CELL).toInt())
         // Read for its own sake: the rows below ask for pictures that are there only later.
         page.readings

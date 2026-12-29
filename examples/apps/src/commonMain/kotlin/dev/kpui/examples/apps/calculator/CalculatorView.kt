@@ -3,6 +3,8 @@ package dev.kpui.examples.apps.calculator
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.pageHeight
+import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.FeedbackButton
@@ -113,8 +115,8 @@ class CalculatorView(
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         confirmDialog(asking, onClose = { asking = null })
-        val size = windowSize()
-        val landscape = size.width > size.height
+        // By the room between the bars; the keyboard, which the feedback form opens, turns nothing.
+        val landscape = pageWidth() > pageHeight() + SystemAppearance.keyboardHeight
         // A keyboard types digits, signs, Enter, Backspace and Escape. Not through onTextInput:
         // on Android that makes the screen a text field and brings up the keyboard over the keys
         // (FEEDBACK.md 48). What a key types is asked first: Shift+8 is no 8, but × on a US

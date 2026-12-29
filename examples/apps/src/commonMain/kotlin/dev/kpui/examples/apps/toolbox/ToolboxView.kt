@@ -21,7 +21,7 @@ class ToolboxView(
         val palette = theme.palette
         val open = model.running.size
         // A narrow window has the search field below the name, at its whole width.
-        val narrow = windowSize().width < NARROW
+        val narrow = contentSize().width < NARROW
         div {
             if (narrow) col() else row().itemsCenter()
             gap(14.px); px(PAGE.px); pt(20.px); pb(16.px); flexNone()

@@ -113,6 +113,15 @@ items marked "maybe" aside), new app features pause for a checkpoint:
   gallery, Isle and notes dropped their numbers for it. Left there: the other apps that still
   take `windowSize()`.
 
+  Third part (2026-12-29): the apps that took `windowSize()` for their own room take
+  `contentSize()` or hear it through `onSizeChange`. The calendar's month was laid out by the
+  window less what was known to stand around it, and a card that says what is new pushed its last
+  week under the tabs. What still takes `windowSize()` means the window: scenes from edge to edge
+  (Isle, the photo viewer, the status bar's panel), the launcher's home screen, which the
+  keyboard covers without moving it, and breakpoints. `OwnRoomTest` holds the rest. Left there:
+  the notes' list counts its columns by the window (`pageWidth()` instead), which waits for the
+  branch that moves the list under its title.
+
 Until then, friction is still written into FEEDBACK.md as it comes up, but fixed in the
 framework only where an app cannot go on without it.
 

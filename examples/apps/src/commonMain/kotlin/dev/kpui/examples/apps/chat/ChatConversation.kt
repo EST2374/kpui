@@ -634,7 +634,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.messageMenu(chat: Chat) {
         val (id, bounds) = menuOn ?: (null to Rect.Zero)
         val message = id?.let { model.message(chat.id, it) }
-        val size = windowSize()
+        val room = contentSize()
         val safe = SystemAppearance.safeArea
         val scrim = Color.Black.withAlpha(if (theme.isDark) 0.62f else 0.42f)
         popover(message != null, onClose = { menuOn = null }, placement = Placement.Center, modal = true, scrimColor = scrim) {
@@ -643,12 +643,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
             // The popover keeps this far from the window's edges, so its corner is here.
             val left = safe.left + EDGE
             val top = safe.top + EDGE
-            val height = size.height - safe.vertical - 2 * EDGE
-            val width = size.width - safe.horizontal - 2 * EDGE
+            val height = room.height - 2 * EDGE
+            val width = room.width - 2 * EDGE
             val entries = entries(chat, message)
             val below = if (allEmoji) EMOJI_HEIGHT else entries.size * CONTROL + 16f
-            val room = height - EMOJI_BAR - below - 2 * GAP
-            val shown = minOf(bounds.height, room)
+            val shown = minOf(bounds.height, height - EMOJI_BAR - below - 2 * GAP)
             val y = (bounds.y - top - EMOJI_BAR - GAP).coerceIn(0f, maxOf(0f, height - EMOJI_BAR - shown - below - 2 * GAP))
             id("message-menu"); relative(); w(width.px); h(height.px)
             onClick { menuOn = null }
@@ -745,11 +744,10 @@ internal class ConversationView(private val model: ChatModel) : View() {
     /** A picture as large as the window has room for. Two taps, two fingers or the wheel bring it closer. */
     private fun Div.pictureViewer(chat: Chat) {
         val message = viewing
-        val size = windowSize()
-        val safe = SystemAppearance.safeArea
+        val room = contentSize()
         popover(message != null, onClose = { viewing = null }, placement = Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(0.94f)) {
             if (message == null) return@popover
-            val stage = Size(size.width - safe.horizontal - 2 * EDGE, size.height - safe.vertical - 2 * EDGE - VIEWER_FOOT - (if (message.text.isEmpty()) 0f else VIEWER_WORDS))
+            val stage = Size(room.width - 2 * EDGE, room.height - 2 * EDGE - VIEWER_FOOT - (if (message.text.isEmpty()) 0f else VIEWER_WORDS))
             val sample = message.picture
             val fit = if (sample != null) fitted(5, 3, stage) else fitted(message.file?.width ?: 0, message.file?.height ?: 0, stage)
             // Where a pointer is, from the middle of the stage.

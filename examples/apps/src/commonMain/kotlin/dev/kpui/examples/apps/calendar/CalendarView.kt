@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.withAppNavigation
 import kotlinx.coroutines.Job
@@ -113,6 +114,9 @@ class CalendarView(
 
     /** The month under a finger that pulls it larger or smaller. */
     internal val monthDrag = MonthDrag()
+
+    /** What the header, the cards below it and the tabs leave the month's page, once it was laid out. */
+    internal var monthRoom: Size by state(Size.Zero)
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
@@ -324,21 +328,32 @@ internal fun ParentElement.iconButton(key: String, path: String?, label: String,
 
 private const val WEEK_NUMBERS = 24f
 
-internal fun Div.monthPage(view: CalendarView) {
+// From this width on the chosen day stands beside the month.
+private const val DAY_BESIDE = 720f
+
+// What the day below a small month has at least, before the weeks get less than their 56 pixels.
+private const val DAY_BELOW = 172f
+
+internal fun Div.monthPage(view: CalendarView) = div {
+    // Its own size and not the window's less what is known to be around it: a card that says
+    // what is new pushed the last week under the tabs.
+    id("month-page"); col(); flex1(); minH(0.px); onSizeChange { view.monthRoom = it }
+    if (view.monthRoom != Size.Zero) monthIn(view, view.monthRoom)
+}
+
+private fun Div.monthIn(view: CalendarView, room: Size) {
     val model = view.model
-    val size = windowSize()
-    // What the header, the bar at the bottom, the weekdays and the phone's own bars leave of the window.
-    val page = size.height - SystemAppearance.safeArea.vertical - 60f - 60f - WEEKDAYS - if (model.noticesPhone) 60f else 0f
-    if (size.width >= 720f) {
+    val page = room.height - WEEKDAYS
+    if (room.width >= DAY_BESIDE) {
         div {
             row(); flex1(); minH(0.px)
             div { col(); flex1(); minW(0.px); pb(8.px); monthGrid(view, MonthLook(wide = true, titles = 1f, height = page - 8f)) { flex1() } }
-            div { col(); w(320.px); minH(0.px); pr(4.px); chosenDay(view) }
+            div { col(); w(320.px); minH(0.px); pr(4.px); chosenDay(view, 12.px) }
         }
         return
     }
     // Six weeks at 44 to 56 pixels, as much as leaves room for the day below; or all of the page.
-    val small = ((size.height - 340f) / 6f).coerceIn(44f, 56f) * 6f
+    val small = ((page - HANDLE - DAY_BELOW) / 6f).coerceIn(44f, 56f) * 6f
     val large = (page - HANDLE).coerceAtLeast(small + 1f)
     val drag = view.monthDrag
     val rest = if (model.monthLarge) large else small
@@ -371,7 +386,7 @@ internal fun Div.monthPage(view: CalendarView) {
             onClick { drag.glide(); model.showLargeMonth(!model.monthLarge) }
             div { w(36.px); h(4.px); roundedFull(); bg(theme.palette.borderStrong) }
         }
-        div { col(); flex1(); minH(0.px); overflowHidden(); if (!model.monthLarge || drag.moving) chosenDay(view) }
+        div { col(); flex1(); minH(0.px); overflowHidden(); if (!model.monthLarge || drag.moving) chosenDay(view, 0.px) }
     }
 }
 
@@ -582,11 +597,11 @@ private fun Color.pale(pale: Boolean): Color = if (pale) withAlpha(alpha / 255f 
 private fun count(count: Int, one: String): String = if (count == 0) "" else ", $count $one" + if (count == 1) "" else "s"
 
 // The chosen day and what takes place on it.
-private fun Div.chosenDay(view: CalendarView) {
+private fun Div.chosenDay(view: CalendarView, top: Px) {
     val model = view.model
     val palette = theme.palette
     val events = model.on(model.day)
-    text(dayHeading(model, model.day)) { px(20.px); pt(if (windowSize().width >= 720f) 12.px else 0.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
+    text(dayHeading(model, model.day)) { px(20.px); pt(top); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
     div {
         id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); pb(88.px)
         val late = if (model.day == model.today) model.overdue else emptyList()
@@ -798,7 +813,7 @@ internal fun Div.hoursPage(view: CalendarView, days: Int) {
                     } else {
                         id("open-$day"); col(); itemsCenter(); cursorPointer(); label(CalendarText.long(day, null))
                         onClick { model.show(day); model.openPage(CalendarPage.Day) }
-                        text(CalendarText.weekday(date).take(if (windowSize().width >= 600f) 3 else 1)) { size(12.px); color(palette.textMuted) }
+                        text(CalendarText.weekday(date).take(if (pageWidth() >= 600f) 3 else 1)) { size(12.px); color(palette.textMuted) }
                         div {
                             size(30.px); row(); center()
                             if (today) drop(palette.accent, 12f)

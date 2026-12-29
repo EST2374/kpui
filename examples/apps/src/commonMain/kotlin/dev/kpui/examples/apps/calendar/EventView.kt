@@ -7,9 +7,10 @@ import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
 import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.pageWidth
 
 // The edges of a page of text and settings: no line grows wider than a hand's width on a desktop.
-internal fun sides(): Px = ((windowSize().width - 640f) / 2f).coerceAtLeast(20f).px
+internal fun sides(): Px = ((pageWidth() - 640f) / 2f).coerceAtLeast(20f).px
 
 /** Which times of a repeating event are meant: the question, its [scopes], what the answer does and what none does. */
 internal class ScopeQuestion(val title: String, val scopes: List<EditScope>, val cancelled: () -> Unit = {}, val run: (EditScope) -> Unit)

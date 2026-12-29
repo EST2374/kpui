@@ -234,6 +234,29 @@ class EmojiTest {
         host.dispose()
     }
 
+    /** Held sideways, the camera is at one side of the keys: no tone lies under it. */
+    @Test
+    fun theSkinTonesKeepClearOfTheSides() {
+        val safe = SystemAppearance.safeArea
+        SystemAppearance.safeArea = Edges(top = 0f, right = 48f, bottom = 0f, left = 30f)
+        val model = KeyboardModel(SettingsStore.inMemory())
+        model.emoji = list
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        model.tapKey("key-layer-emoji")
+        model.showEmoji(EmojiGroup.People)
+        val host = HeadlessWindow(780, 360, clock = clock) { KeyboardView(model) }
+        try {
+            host.renderFrame()
+            host.drag("emoji-$thumb", 0f, 0f, millis = 0, holdMillis = 700)
+            host.renderFrame()
+            val first = host.boundsOf("emoji-tone-0")
+            assertTrue(first.x >= 30f, "$first beside the camera")
+        } finally {
+            host.dispose()
+            SystemAppearance.safeArea = safe
+        }
+    }
+
     @Test
     fun aLongPressOffersTheSkinTonesAndTheOneChosenIsKept() {
         val settings = SettingsStore.inMemory()
