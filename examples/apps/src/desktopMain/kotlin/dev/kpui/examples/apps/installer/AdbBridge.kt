@@ -34,6 +34,12 @@ class AdbBridge(private val adb: () -> File? = ::findAdb) : PhoneBridge {
         return parseInstall(done.output, done.exitCode)
     }
 
+    override fun openHomeSettings(serial: String) {
+        // `am` ends with 0 also when no page answers; it says so in words.
+        val done = run(listOf("-s", serial, "shell", "am", "start", "-a", "android.settings.HOME_SETTINGS"))
+        if (done.exitCode != 0 || done.output.contains("Error")) throw SaidException("The phone did not open the page. It is in its settings, under the default apps")
+    }
+
     private class Done(val output: String, val exitCode: Int)
 
     private fun run(arguments: List<String>, seconds: Long = 30): Done {

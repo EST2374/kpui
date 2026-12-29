@@ -50,6 +50,10 @@ class InstallerDeviceTest {
             assertEquals(AppStanding.Current, model.standing(clock))
             assertEquals(AppStanding.Current, model.standing(calculator))
             assertTrue(window.shows("${clock.versionName} on the phone"))
+            // The phone's own page opens, which the page leads to once the launcher is there.
+            model.openHomeSettings()
+            window.settle()
+            assertEquals(null, model.homeProblem)
             window.screenshot(File("build/installer/installer-device.png").apply { parentFile.mkdirs() })
         } finally {
             window.dispose()

@@ -34,6 +34,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
             phonePanel()
             appsPanel()
         }
+        confirmDialog(model.asking, onClose = { model.answered() })
     }
 
     // --- The phone ---------------------------------------------------------------------------
@@ -51,6 +52,17 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
             else -> {
                 if (model.phones.size > 1) choice()
                 phoneState(phone)
+            }
+        }
+        if (model.ready && model.hasLauncher) {
+            div {
+                col(); gap(8.px); p(14.px); drop(palette.window, 12f)
+                text("kpui as the home screen") { weight(FontWeight.Medium) }
+                text("Android lets only you choose it. This opens the page on the phone.") {
+                    size(13.px); color(palette.textMuted); lineHeight(1.4f)
+                }
+                button("Open on the phone") { id("open-home"); selfStart(); onClick { model.openHomeSettings() } }
+                model.homeProblem?.let { text(it) { size(13.px); color(palette.danger); lineHeight(1.4f) } }
             }
         }
         if (model.installedSome) {
@@ -172,8 +184,9 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
     private fun Div.appsPanel() = div {
         val palette = theme.palette
         id("apps")
-        col(); flex1(); minW(0.px); drop(palette.surface, 18f)
-        if (!compact) minH(0.px)
+        col(); minW(0.px); drop(palette.surface, 18f)
+        // On a narrow window the page scrolls as one: the panel is as tall as its apps, or fills it.
+        if (compact) { grow(); shrink0() } else { flex1(); minH(0.px) }
         div {
             row(); itemsCenter(); gap(12.px); px(22.px); pt(18.px); pb(10.px); flexNone()
             text("Apps") { flex1(); size(19.px); weight(FontWeight.Medium) }
@@ -201,8 +214,8 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
                 text("When the first kpui app is released, it shows up here.") { size(14.px); color(palette.textMuted) }
             }
             else -> div {
-                col(); flex1(); minH(0.px); pb(10.px)
-                if (!compact) overflowYScroll()
+                col(); pb(10.px)
+                if (!compact) { flex1(); minH(0.px); overflowYScroll() }
                 for (app in model.apps) appRow(app)
             }
         }

@@ -113,7 +113,13 @@ class InstallerTest {
         val versions = HashMap<String, MutableMap<String, Long>>()
         val installs = ArrayList<String>()
         var answer: InstallOutcome? = null
+        var homeOpened = 0
+        var homeMissing = false
 
+        override fun openHomeSettings(serial: String) {
+            if (homeMissing) throw SaidException("The phone did not open the page")
+            homeOpened++
+        }
         override fun phones(): List<Phone> {
             if (missing) throw SaidException("No adb was found on this computer")
             return phones
@@ -242,6 +248,83 @@ class InstallerTest {
     }
 
     @Test
+    fun theHomeScreenIsReplacedLastAndOnlyAfterAsking() {
+        val bridge = FakeBridge().apply {
+            phones = listOf(ready())
+            versions["R3CX80FJNNJ"] = hashMapOf("dev.kpui.launcher" to 900L, "dev.kpui.clock" to 900L)
+        }
+        val (model, window) = page(bridge)
+        window.click("update-all")
+        window.settle()
+        window.renderFrame()
+        assertTrue(window.shows("Update the home screen now?"))
+        assertEquals(emptyList(), bridge.installs)
+        window.click("confirm-cancel")
+        window.settle()
+        window.renderFrame()
+        assertEquals(null, model.asking)
+        assertEquals(emptyList(), bridge.installs)
+
+        window.click("update-all")
+        window.settle()
+        window.renderFrame()
+        window.click("confirm-action")
+        window.settle()
+        assertEquals(listOf("R3CX80FJNNJ dev.kpui.clock.apk", "R3CX80FJNNJ dev.kpui.launcher.apk"), bridge.installs)
+    }
+
+    @Test
+    fun anUnpluggedPhoneGetsNothingAfterTheQuestion() {
+        val bridge = FakeBridge().apply {
+            phones = listOf(ready())
+            versions["R3CX80FJNNJ"] = hashMapOf("dev.kpui.launcher" to 900L)
+            versions["emulator-5554"] = hashMapOf("dev.kpui.launcher" to 900L)
+        }
+        val (model, window) = page(bridge)
+        window.click("install-dev.kpui.launcher")
+        window.settle()
+        bridge.phones = listOf(ready("emulator-5554", "sdk_gphone64_x86_64"))
+        window.look(model)
+        window.click("confirm-action")
+        window.settle()
+        assertEquals(emptyList(), bridge.installs)
+    }
+
+    @Test
+    fun aFirstLauncherIsInstalledWithoutAskingAndLeadsToTheHomeSetting() {
+        val bridge = FakeBridge().apply { phones = listOf(ready()) }
+        val (model, window) = page(bridge)
+        assertTrue(!window.shows("Open on the phone"))
+        window.click("install-dev.kpui.launcher")
+        window.settle()
+        window.renderFrame()
+        assertEquals(listOf("R3CX80FJNNJ dev.kpui.launcher.apk"), bridge.installs)
+        window.clickText("Open on the phone")
+        window.settle()
+        assertEquals(1, bridge.homeOpened)
+        bridge.homeMissing = true
+        window.clickText("Open on the phone")
+        window.settle()
+        window.renderFrame()
+        assertTrue(window.shows(model.homeProblem!!))
+    }
+
+    @Test
+    fun onANarrowWindowTheAppsPanelHoldsAllItsApps() {
+        val bridge = FakeBridge().apply { phones = listOf(ready()) }
+        val model = InstallerModel(FakeShelf(List(12) { OfferedApp("app$it", "App $it", "One of many", "0.1.0", 1000, null, 260_000) }), bridge, Dispatchers.Unconfined)
+        val window = HeadlessWindow(420, 720, clock = VirtualClock()) { InstallerView(model, installerThemes(ThemeMode.Light)) }
+        host = window
+        model.loadApps()
+        model.refresh()
+        window.settle()
+        window.renderFrame()
+        val panel = window.boundsOf("apps")
+        val last = window.boundsOf("app11")
+        assertTrue(last.bottom <= panel.bottom, "$last lies in $panel")
+    }
+
+    @Test
     fun withTwoPhonesTheOnePickedGetsTheApp() {
         val bridge = FakeBridge().apply { phones = listOf(ready(), ready("emulator-5554", "sdk_gphone64_x86_64")) }
         val (model, window) = page(bridge)
@@ -284,6 +367,22 @@ class InstallerTest {
             window.settle()
             window.screenshot(File(out, "installer-$name.png"))
             window.dispose()
+        }
+        val home = FakeBridge().apply {
+            phones = listOf(ready())
+            versions["R3CX80FJNNJ"] = hashMapOf("dev.kpui.launcher" to 900L)
+        }
+        for (width in listOf(1040, 420)) {
+            val model = InstallerModel(shelf, home, Dispatchers.Unconfined)
+            val page = HeadlessWindow(width, 720, clock = VirtualClock()) { InstallerView(model, installerThemes(ThemeMode.Light)) }
+            model.loadApps()
+            model.refresh()
+            page.settle()
+            page.screenshot(File(out, "installer-home-$width.png"))
+            model.install(APPS.first())
+            page.settle()
+            page.screenshot(File(out, "installer-asks-$width.png"))
+            page.dispose()
         }
         val empty = InstallerModel(shelf, FakeBridge(), Dispatchers.Unconfined)
         val window = HeadlessWindow(1040, 720, clock = VirtualClock()) { InstallerView(empty, installerThemes(ThemeMode.Light)) }

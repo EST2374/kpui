@@ -84,6 +84,17 @@ class InstallerModel(
     // The phone whose apps were last read; another one, or the same one allowed only now, reads them again.
     private var readFor: String? = null
 
+    /** What has to be said before an install starts, or `null`: the page asks it. */
+    var asking: Confirmation? by state(null)
+        private set
+
+    /** Why the phone's page for the home app did not open, or `null`. */
+    var homeProblem: String? by state(null)
+        private set
+
+    /** Whether the launcher is on [chosen]: then the page leads to the phone's choice of the home app. */
+    val hasLauncher: Boolean get() = installed.keys.any(::isLauncher)
+
     val ready: Boolean get() = chosen?.state == PhoneState.Ready
 
     /** Reads the apps on offer and watches the cable until [release]. */
@@ -183,11 +194,47 @@ class InstallerModel(
     /** Fetches [app] and installs it on [chosen], over what is there. */
     fun install(app: OfferedApp) = installAll(listOf(app))
 
-    /** Installs [some] one after the other, stopping at none of the failures. */
+    /**
+     * Installs [some] one after the other, stopping at none of the failures. The launcher comes
+     * last, and one that is there is replaced only after the user agreed (rule 2 of the updates
+     * roadmap): Android ends the running one, and with it the home screen, for a moment.
+     */
     fun installAll(some: List<OfferedApp>) {
         val serial = chosen?.serial ?: return
-        val todo = some.filter(::canInstall)
-        if (todo.isEmpty()) return
+        val todo = some.filter(::canInstall).sortedBy { isLauncher(it.id) }
+        val launcher = todo.lastOrNull()?.takeIf { isLauncher(it.id) && standing(it) == AppStanding.Older }
+        if (launcher == null) return begin(serial, todo)
+        asking = Confirmation(
+            title = "Update the home screen now?",
+            detail = "The phone's home screen goes away for a few seconds while ${launcher.name} is replaced, and comes back by itself. Its layout stays.",
+            action = if (todo.size > 1) "Update all" else "Update",
+            danger = false,
+        ) { begin(serial, todo) }
+    }
+
+    /** Takes the question of [asking] away. */
+    fun answered() {
+        asking = null
+    }
+
+    /** Opens the phone's page where the user chooses the home app. */
+    fun openHomeSettings() {
+        val serial = chosen?.serial ?: return
+        homeProblem = null
+        launch {
+            try {
+                withContext(work) { bridge.openHomeSettings(serial) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                homeProblem = reasonOf(e)
+            }
+        }
+    }
+
+    private fun begin(serial: String, todo: List<OfferedApp>) {
+        // Asked meanwhile, the phone can be gone or another one: then nothing goes to it.
+        if (todo.isEmpty() || !ready || chosen?.serial != serial || working.isNotEmpty()) return
         working = todo.associate { it.id to AppWork(fetching = true, share = 0f) }
         news = news - todo.map { it.id }.toSet()
         launch {
@@ -230,5 +277,8 @@ class InstallerModel(
     companion object {
         /** How often the cable is looked at: often enough that a phone plugged in shows up at once. */
         const val WATCH_MILLIS = 1500L
+
+        /** Whether [id] is the launcher's package, a development build's included. */
+        fun isLauncher(id: String): Boolean = id == "dev.kpui.launcher" || id == "dev.kpui.launcher.dev"
     }
 }

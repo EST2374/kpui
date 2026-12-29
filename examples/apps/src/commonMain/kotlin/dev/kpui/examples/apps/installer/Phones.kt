@@ -65,6 +65,9 @@ interface PhoneBridge {
 
     /** Installs [apk] over what is there (`adb install -r`), never a lower version, never after an uninstall. */
     fun install(serial: String, apk: File): InstallOutcome
+
+    /** Opens the phone's own page for choosing the home app, which no program can set for the user. */
+    fun openHomeSettings(serial: String)
 }
 
 /** Reads `adb devices -l`; the header and empty lines are left out. */
