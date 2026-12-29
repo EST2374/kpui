@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.titleHeight
 import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.tickCorners
@@ -23,6 +25,9 @@ fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, s
 /** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
+
+/** The search field's row under the list's title: the 44 px field and 8 px under it. */
+private const val SEARCH_ROW = 52f
 
 /** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
 private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
@@ -118,64 +123,37 @@ class NotesView(
     private fun Div.listScreen() {
         val palette = theme.palette
         // The screen's box is absolute already, which places the button and the bar below.
-        div {
-            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone(); awayWhileTyping()
-            text("Notes") { size(24.px); weight(FontWeight.Medium) }
-            div { flex1() }
-            child(feedback)
-            if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
-            iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
-            // The menu hangs from its button, so it opens below it.
-            iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
-                menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                    item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
-                    if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
-                }
-            }
-        }
-        div {
-            px(16.px); pb(8.px); flexNone()
-            searchPill(model.query, "Search notes", "note-search") { model.query = it }
-        }
-        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
-        whatsNew { mx(16.px); mb(8.px) }
-        moving { mx(16.px); mb(8.px) }
-        val columns = if (windowSize().width >= 640f && !sideBySide()) 2 else 1
-        val pinned = model.pinnedNotes
-        val others = model.otherNotes
-        val entries = ArrayList<Entry>()
-        if (pinned.isNotEmpty()) {
-            entries += Entry.Heading("Pinned")
-            pinned.chunked(columns).forEach { entries += Entry.Cards(it) }
-            if (others.isNotEmpty()) entries += Entry.Heading("Others")
-        }
-        others.chunked(columns).forEach { entries += Entry.Cards(it) }
-        when {
-            !model.loaded -> div { flex1() }
-            entries.isEmpty() -> div {
-                col(); flex1(); center(); px(32.px)
-                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
-                text(text) { color(palette.textMuted); textCenter() }
-            }
-            else -> list(
-                count = entries.size,
-                key = { i -> entries[i].let { if (it is Entry.Heading) "h-${it.text}" else "n-${(it as Entry.Cards).notes.first().name}" } },
-                estimatedHeight = 120.px,
-                block = { flex1(); pb(96.px) },
-            ) { index ->
-                when (val entry = entries[index]) {
-                    is Entry.Heading -> {
-                        px(24.px); pt(12.px); pb(4.px)
-                        text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                    }
-                    is Entry.Cards -> {
-                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
-                        for (note in entry.notes) noteCard(note)
-                        repeat(columns - entry.notes.size) { div { flex1() } }
+        // The title and the search stay at the top; the notes run on under them and under the
+        // status bar (docs/LOOK.md, "The top is the page's").
+        val title = titleHeight()
+        underTop(height = (title + SEARCH_ROW).px, bar = {
+            div {
+                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+                row(); itemsCenter(); h(title.px); pl(20.px); pr(8.px); flexNone(); awayWhileTyping()
+                text("Notes") { size(24.px); weight(FontWeight.Medium) }
+                div { flex1() }
+                child(feedback)
+                if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
+                iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
+                // The menu hangs from its button, so it opens below it.
+                iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
+                    menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                        item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                        if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
                     }
                 }
             }
+            div {
+                px(16.px); pb(8.px); flexNone()
+                searchPill(model.query, "Search notes", "note-search") { model.query = it }
+            }
+        }) { room ->
+            val top = topNotices(room) {
+                sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
+                whatsNew { mx(16.px); mb(8.px) }
+                moving { mx(16.px); mb(8.px) }
+            }
+            notesList(top)
         }
         // A new note, at the bottom on the right where the thumb is. It makes way where it would
         // lie on the search field that is being typed in. Beside an open note it is at the top:
@@ -200,6 +178,46 @@ class NotesView(
         val trashed = model.trashed
         val exported = model.exported
         if (trashed != null) undoBar(trashed) else if (exported != null) exportBar(exported) else pictureBar(model)
+    }
+
+    private fun Div.notesList(top: Px) {
+        val palette = theme.palette
+        val columns = if (windowSize().width >= 640f && !sideBySide()) 2 else 1
+        val pinned = model.pinnedNotes
+        val others = model.otherNotes
+        val entries = ArrayList<Entry>()
+        if (pinned.isNotEmpty()) {
+            entries += Entry.Heading("Pinned")
+            pinned.chunked(columns).forEach { entries += Entry.Cards(it) }
+            if (others.isNotEmpty()) entries += Entry.Heading("Others")
+        }
+        others.chunked(columns).forEach { entries += Entry.Cards(it) }
+        when {
+            !model.loaded -> div { flex1() }
+            entries.isEmpty() -> div {
+                col(); flex1(); center(); px(32.px); pt(top)
+                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
+                text(text) { color(palette.textMuted); textCenter() }
+            }
+            else -> list(
+                count = entries.size,
+                key = { i -> entries[i].let { if (it is Entry.Heading) "h-${it.text}" else "n-${(it as Entry.Cards).notes.first().name}" } },
+                estimatedHeight = 120.px,
+                block = { flex1(); pt(top); pb(96.px); scrollPadding(top = top) },
+            ) { index ->
+                when (val entry = entries[index]) {
+                    is Entry.Heading -> {
+                        px(24.px); pt(12.px); pb(4.px)
+                        text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                    }
+                    is Entry.Cards -> {
+                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
+                        for (note in entry.notes) noteCard(note)
+                        repeat(columns - entry.notes.size) { div { flex1() } }
+                    }
+                }
+            }
+        }
     }
 
     private fun ParentElement.noteCard(note: Note) = div {

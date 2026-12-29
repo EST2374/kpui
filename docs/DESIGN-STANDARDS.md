@@ -92,7 +92,11 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
   - Desktop: `32.px` (`theme.metrics.controlHeight`)
   - Phone buttons / fields: `40–44.px`
   - Phone dial / keypad keys: `56.px`+
-  - Top screen header (default apps): **`60.px`**
+  - Top screen header (default apps): **`60.px`**, with no background of its own: build the
+    screen with `underTop` so that its content runs on under the header and the status bar
+    behind a shade of the page's colour (`LOOK.md`, "The top is the page's"). The header's
+    height goes into `underTop(height = ...)`, a search field under it included, and the
+    scroll container gets `pt(room)` and `scrollPadding(top = room)`.
   - Bottom tab bar (default apps): **`56.px`**
 - **Never** rely on rigid fixed widths for localized/scalable labels (use `minW(...)` or `flex1()` so large system `fontScale` does not clip text).
 

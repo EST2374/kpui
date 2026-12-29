@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.FeedbackButton
@@ -147,19 +149,28 @@ class ClockView(
     // Alarms
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.alarmsPage() {
+    /**
+     * A page of the clock under its [title]: what [content] shows runs on under it and the status
+     * bar (docs/LOOK.md, "The top is the page's"), leaving the room it gets at its top.
+     */
+    private fun Div.page(title: String, action: Pair<String, () -> Unit>? = null, content: Div.(room: Px) -> Unit) =
+        underTop(height = HEADER.px, bar = { header(title, action) }, content = content)
+
+    private fun Div.alarmsPage() = page("Alarms", "alarm-new" to { model.newAlarm() }) { room -> alarmsBody(room) }
+
+    private fun Div.alarmsBody(room: Px) {
         val palette = theme.palette
-        header("Alarms", "alarm-new" to { model.newAlarm() })
-        whatsNew { mx(12.px); mb(12.px) }
-        moving { mx(12.px); mb(12.px) }
         val next = model.nextAlarm
-        notificationsNotice(rings = next != null)
-        text(next?.let { untilText(model.now, it.second) } ?: "No alarm is on") {
-            px(20.px); pb(12.px); size(14.px); color(palette.textMuted)
+        val top = topNotices(room) {
+            whatsNew { mx(12.px); mb(12.px) }
+            moving { mx(12.px); mb(12.px) }
+            notificationsNotice(rings = next != null)
         }
+        val until = next?.let { untilText(model.now, it.second) } ?: "No alarm is on"
         val alarms = model.ownAlarms
         val linked = model.linkedAlarms
         if (alarms.isEmpty() && linked.isEmpty()) {
+            text(until) { px(20.px); pt(top); pb(12.px); size(14.px); color(palette.textMuted) }
             div {
                 col(); flex1(); center(); gap(12.px); px(32.px)
                 icon(ClockIcons.Alarm) { size(48.px); stroke(1.5f); color(palette.textMuted) }
@@ -167,14 +178,20 @@ class ClockView(
             }
             return
         }
-        // The calendar's alarms under a heading of their own, after the clock's.
+        // The calendar's alarms under a heading of their own, after the clock's; the time until
+        // the next alarm first, which scrolls with them up under the header.
         val heading = if (linked.isEmpty()) 0 else 1
         list(
-            count = alarms.size + heading + linked.size,
-            key = { if (it < alarms.size) alarms[it].id else if (it == alarms.size) "linked" else linked[it - alarms.size - 1].id },
-            estimatedHeight = 92.px, block = { id("alarms"); flex1(); px(12.px) },
-        ) { index ->
+            count = 1 + alarms.size + heading + linked.size,
+            key = { at ->
+                val it = at - 1
+                if (it < 0) "until" else if (it < alarms.size) alarms[it].id else if (it == alarms.size) "linked" else linked[it - alarms.size - 1].id
+            },
+            estimatedHeight = 92.px, block = { id("alarms"); flex1(); px(12.px); pt(top); scrollPadding(top = top) },
+        ) { at ->
+            val index = at - 1
             when {
+                index < 0 -> text(until) { px(8.px); pb(12.px); size(14.px); color(palette.textMuted) }
                 index < alarms.size -> alarmRow(alarms[index])
                 index == alarms.size -> {
                     px(8.px); pt(12.px); pb(8.px)
@@ -337,23 +354,26 @@ class ClockView(
     // World clock
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.worldPage() {
+    private fun Div.worldPage() = page("World clock", "city-new" to { model.openAddCity() }) { room -> worldBody(room) }
+
+    private fun Div.worldBody(room: Px) {
         val palette = theme.palette
-        header("World clock", "city-new" to { model.openAddCity() })
         val now = model.now
         val zone = model.time.zone
-        div {
+        // The time here, which scrolls with the cities up under the header.
+        fun Div.here() {
             col(); itemsCenter(); pt(8.px); pb(20.px); flexNone()
             text(model.timeText(model.hourOf(now), model.minuteOf(now))) { size(64.px); weight(FontWeight.Thin) }
             text(dayText(now, zone) + " · " + ClockModel.cityName(zone.id)) { size(14.px); color(palette.textMuted) }
         }
         val cities = model.cities
         if (cities.isEmpty()) {
+            div { pt(room); here() }
             text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
             return
         }
-        list(count = cities.size, key = { cities[it] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); px(12.px) }) { index ->
-            cityRow(cities[index])
+        list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); px(12.px); pt(room); scrollPadding(top = room) }) { index ->
+            if (index == 0) here() else cityRow(cities[index - 1])
         }
     }
 
@@ -442,14 +462,15 @@ class ClockView(
     // Stopwatch
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.stopwatchPage() {
+    private fun Div.stopwatchPage() = page("Stopwatch") { room -> stopwatchBody(room) }
+
+    private fun Div.stopwatchBody(room: Px) {
         val palette = theme.palette
-        header("Stopwatch")
         val laps = model.laps
         div {
-            // Without laps the time stands in the middle of the page, as the timer's does; the
-            // first lap moves it up to make room for the list.
-            col(); itemsCenter(); pt(24.px); pb(24.px)
+            // Without laps the time stands in the middle of the page below the top, as the timer's
+            // does; the first lap moves it up to make room for the list.
+            col(); itemsCenter(); pt((room.value + 24f).px); pb(24.px)
             if (laps.isEmpty()) { flex1(); justifyCenter() } else flexNone()
             digits(stopwatchText(model.stopwatchTime), 64f, "stopwatch-time")
         }
@@ -500,10 +521,12 @@ class ClockView(
     // Timer
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.timerPage() {
+    private fun Div.timerPage() = page("Timer") { room -> timerBody(room) }
+
+    private fun Div.timerBody(room: Px) {
         val palette = theme.palette
         val sideways = heldSideways()
-        header("Timer")
+        pt(room)
         notificationsNotice(rings = model.timerSet)
         if (model.timerSet) {
             val remaining = model.timerRemaining

@@ -5570,6 +5570,27 @@ class WindowTest {
     }
 
     @Test
+    fun aListScrolledUpIntoItsPaddingHasItsRowsThereToo() {
+        // A list that begins under a bar floating over it (underTop) leaves the bar's room as
+        // padding at its top, and its rows scroll up under the bar: those have to be built,
+        // not only the two above the first row in its box.
+        val (window, _, _) = window {
+            div {
+                list(count = 1_000, block = { h(200.px); pt(100.px) }) { index ->
+                    h(10.px)
+                    text("Row $index")
+                }
+            }
+        }
+        assertEquals(100f, window.redraw().textTops()["Row 0"])
+        window.scroll(10f, 150f, 0f, 600f)
+        val rows = window.redraw().textTops()
+        // Row k is at 100 + 10 k - 600: rows 50 to 59 lie in the padding.
+        for (k in 50..59) assertEquals(10f * k - 500f, rows["Row $k"], "row $k is under the bar")
+        assertEquals(100f, rows["Row 60"])
+    }
+
+    @Test
     fun aListScrolledAwayAndBackHasItsRowsWhereTheyBelong() {
         // As for the uniform list: the boxes for the rows out of sight are kept and resized.
         val (window, _, _) = window {

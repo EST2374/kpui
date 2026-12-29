@@ -332,10 +332,34 @@ internal fun openRow(): Color = theme.palette.accent.withAlpha(0.12f)
  * part of it and stays open.
  */
 internal fun <S : Styled> S.awayWhileTyping(): S = apply {
-    if (SystemAppearance.keyboardHeight > 0f && pageHeight() < TYPING_PAGE) {
+    if (typingAway()) {
         h(0.px); overflowHidden()
     }
 }
+
+/** Whether [awayWhileTyping] takes the title row away now. */
+internal fun typingAway(): Boolean = SystemAppearance.keyboardHeight > 0f && pageHeight() < TYPING_PAGE
+
+/** How high a title row of [height] is now, with [awayWhileTyping]: for the room of an [underTop]. */
+internal fun titleHeight(height: Float = HEADER): Float = if (typingAway()) 0f else height
+
+/**
+ * What [block] adds above a list at the top of an [underTop]'s content: a notice that says
+ * something once ([whatsNew], [moving]), which stays where it is while the list scrolls. It
+ * begins below the bar, [room] down; the room the list itself still has to leave at its top is
+ * returned, none when there was a notice.
+ */
+internal fun Div.topNotices(room: Px, block: Div.() -> Unit): Px {
+    val box = Div()
+    box.block()
+    if (box.children.isEmpty()) return room
+    box.apply { col(); flexNone(); pt(room) }
+    add(box)
+    return 0.px
+}
+
+/** The default apps' header, 60 px high (docs/LOOK.md). */
+internal const val HEADER = 60f
 
 // From this width on a list has company.
 private const val SIDE_BY_SIDE = 720f

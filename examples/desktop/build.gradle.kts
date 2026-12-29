@@ -78,6 +78,8 @@ tasks.register<JavaExec>("screenshots") {
     mainClass.set("dev.kpui.examples.desktop.ScreenshotsKt")
     args(rootProject.layout.projectDirectory.dir("screenshots").asFile.absolutePath)
     systemProperty("java.awt.headless", "true")
+    // `-Pshots=top-` renders only the shots whose names begin so.
+    providers.gradleProperty("shots").orNull?.let { systemProperty("kpui.shots", it) }
 }
 
 // Renders the site's demos (SiteDemos) into the pictures of its components' overview, which a

@@ -1,6 +1,10 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
+import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.accessRoom
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
@@ -62,6 +66,9 @@ private const val LETTER_PAD = 6f
 
 /** The tabs at the foot, and the title and the search field above the list of contacts. */
 private const val TABS = 56f
+
+// The search field's row under a list's title: the 44 px field and 8 px under it.
+private const val SEARCH_ROW = 52f
 private const val ABOVE_CONTACTS = 108f
 
 /** The dial pad's keys, row by row. */
@@ -159,9 +166,14 @@ class PhoneView(
             div {
                 row(); flex1(); minH(0.px)
                 listHalf {
-                    titleRow("Contacts")
-                    account?.note(this)
-                    contactList(model.contacts)
+                    val rowHeight = titleHeight()
+                    underTop(height = (rowHeight + SEARCH_ROW).px, bar = {
+                        titleRow("Contacts")
+                        contactSearch(model.contacts)
+                    }) { room ->
+                        val top = topNotices(room) { account?.note(this) }
+                        contactList(model.contacts, top)
+                    }
                 }
                 div {
                     col(); flex1(); minW(0.px)
@@ -180,14 +192,28 @@ class PhoneView(
             model.tab == PhoneTab.Recents -> "Recents"
             else -> "Contacts"
         }
-        if (title != null) titleRow(title)
-        if (title != null && model.tab == PhoneTab.Contacts) account?.note(this)
-        div {
-            col(); flex1(); minH(0.px)
-            when (model.tab) {
-                PhoneTab.Keypad -> keypad(model.dial)
-                PhoneTab.Recents -> gate { recents(model.calls) }
-                PhoneTab.Contacts -> gate { if (person != null) contactPage(person) else contactList(model.contacts) }
+        if (title != null) {
+            // The title and the search stay at the top, the list runs on under them and the
+            // status bar (docs/LOOK.md, "The top is the page's").
+            val open = model.contactsOnly || model.access.allowed
+            val search = open && (model.tab == PhoneTab.Contacts || model.calls.calls.isNotEmpty())
+            val rowHeight = titleHeight()
+            underTop(height = (rowHeight + if (search) SEARCH_ROW else 0f).px, bar = {
+                titleRow(title)
+                if (search) if (model.tab == PhoneTab.Contacts) contactSearch(model.contacts) else callSearch(model.calls)
+            }) { room ->
+                val top = if (model.tab == PhoneTab.Contacts) topNotices(room) { account?.note(this) } else room
+                gate(top) { inner ->
+                    if (model.tab == PhoneTab.Recents) recents(model.calls, inner) else contactList(model.contacts, inner)
+                }
+            }
+        } else {
+            div {
+                col(); flex1(); minH(0.px)
+                when (model.tab) {
+                    PhoneTab.Keypad -> keypad(model.dial)
+                    else -> gate(0.px) { if (person != null) contactPage(person) }
+                }
             }
         }
         if (!model.contactsOnly) tabBar()
@@ -204,7 +230,7 @@ class PhoneView(
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
 
     private fun ParentElement.titleRow(title: String) = div {
-        row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
+        row(); itemsCenter(); h(HEADER.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
         text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
         child(feedback)
         if (model.tab == PhoneTab.Contacts && model.showsContacts) {
@@ -216,13 +242,15 @@ class PhoneView(
         }
     }
 
-    private fun ParentElement.gate(content: Div.() -> Unit) = if (model.contactsOnly) div { col(); flex1(); minH(0.px); content() } else accessGate(
+    // [room] is what the bar above takes at the top; [content] gets what of it it leaves.
+    private fun ParentElement.gate(room: Px, content: Div.(room: Px) -> Unit) = if (model.contactsOnly) div { col(); flex1(); minH(0.px); content(room) } else accessGate(
         model.access,
         title = "Your contacts and calls",
         why = "The phone app shows who called and suggests contacts while you dial. " +
             "Nothing leaves the phone.",
         icon = AppIcons.Contacts,
-        content = content,
+        top = room,
+        content = { content(accessRoom(model.access, room)) },
     )
 
     private fun ParentElement.tabBar() = navigationBar(style = { h(TABS.px) }) {
@@ -381,15 +409,18 @@ class PhoneView(
     }
 
     /** The contacts with a search field, under a letter for each new initial. */
-    private fun ParentElement.contactList(contacts: ContactsModel) {
+    private fun ParentElement.contactSearch(contacts: ContactsModel) = div {
+        px(16.px); pb(8.px); flexNone()
+        searchPill(contacts.query, "Search contacts", "contact-search") { contacts.query = it }
+    }
+
+    // [top] is the room of the bar the list runs under.
+    private fun ParentElement.contactList(contacts: ContactsModel, top: Px) {
         val palette = theme.palette
-        div {
-            px(16.px); pb(8.px); flexNone()
-            searchPill(contacts.query, "Search contacts", "contact-search") { contacts.query = it }
-        }
         val shown = contacts.shown
         if (contacts.loaded && shown.isEmpty()) {
             div {
+                pt(top)
                 if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + at the top adds one.")
                 else emptyPage("No contact matches.")
             }
@@ -417,7 +448,7 @@ class PhoneView(
         div {
             row(); flex1(); minH(0.px)
             list(count = rows.size, key = { rows[it].let { row -> if (row is Contact) row.id else if (row is Favourites) "favourites" else "letter-$row" } },
-                estimatedHeight = 64.px, handle = contactScroll, block = { id("contacts"); flex1() }) { index ->
+                estimatedHeight = 64.px, handle = contactScroll, block = { id("contacts"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> contactRow(row, contacts)
                     is Favourites -> favouriteTiles(row.contacts)
@@ -431,7 +462,7 @@ class PhoneView(
             // Nor where the page is too low for all letters, on a phone held sideways.
             val room = pageHeight() - (if (model.contactsOnly) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
             val slot = minOf(LETTER_SLOT, room / letters.size)
-            if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot)
+            if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot).pt(top)
         }
     }
 
@@ -550,14 +581,24 @@ class PhoneView(
         div {
             col(); flex1(); minH(0.px); relative()
             onBack { model.closeContact() }
-            headGlow(headColor(contact.photo, contact.hue), size = 112f, middle = 60f + 8f + 56f) {
+            // The page runs on under its buttons and the status bar (docs/LOOK.md, "The top is the page's").
+            underTop(height = HEADER.px, bar = {
+                div {
+                    row(); itemsCenter(); h(HEADER.px); px(8.px); flexNone()
+                    if (!listBeside()) roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() }
+                    div { flex1() }
+                    roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
+                }
+            }) { room -> contactRows(contact, room) }
+        }
+    }
+
+    private fun Div.contactRows(contact: Contact, room: Px) {
+        val palette = theme.palette
+        val first = contact.numbers.firstOrNull()
+        run {
+            headGlow(headColor(contact.photo, contact.hue), size = 112f, middle = room.value + 8f + 56f) {
                 if (contactPageScroll.firstVisibleIndex == 0) contactPageScroll.firstVisibleOffset else Float.POSITIVE_INFINITY
-            }
-            div {
-                row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-                if (!listBeside()) roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() }
-                div { flex1() }
-                roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
             }
             val calls = model.callsWith(contact)
             // Rows of one list: the head, each number, a header and the calls.
@@ -569,7 +610,7 @@ class PhoneView(
             if (calls.isNotEmpty()) rows += "calls"
             rows.addAll(calls)
             list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else if (r is Birthday) "birthday" else r.toString() } },
-                estimatedHeight = 64.px, handle = contactPageScroll, block = { id("contact-page"); flex1() }) { index ->
+                estimatedHeight = 64.px, handle = contactPageScroll, block = { id("contact-page"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> div {
                         col(); itemsCenter(); gap(10.px); pt(8.px); pb(20.px)
@@ -905,10 +946,10 @@ class PhoneView(
     // -----------------------------------------------------------------------------------------
 
     /** The log under a header for each day, newest first; a tap opens a row. */
-    private fun ParentElement.recents(calls: CallsModel) {
+    // The search and the filter stay while nothing matches: they are the way back.
+    private fun ParentElement.callSearch(calls: CallsModel) {
         val palette = theme.palette
-        // The search and the filter stay while nothing matches: they are the way back.
-        if (calls.calls.isNotEmpty()) {
+        run {
             div {
                 row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px); flexNone()
                 textField(calls.query, placeholder = "Search calls", style = {
@@ -925,9 +966,15 @@ class PhoneView(
                 }
             }
         }
+    }
+
+    // [top] is the room of the bar the list runs under.
+    private fun ParentElement.recents(calls: CallsModel, top: Px) {
+        val palette = theme.palette
         val groups = calls.groups
         if (calls.loaded && groups.isEmpty()) {
             div {
+                pt(top)
                 when {
                     calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.")
                     calls.query.isNotBlank() -> emptyPage("No call matches.")
@@ -947,7 +994,7 @@ class PhoneView(
             rows += group
         }
         list(count = rows.size, key = { rows[it].let { row -> if (row is CallGroup) row.key else "day-$row" } },
-            estimatedHeight = 64.px, block = { id("recents"); flex1() }) { index ->
+            estimatedHeight = 64.px, block = { id("recents"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
             when (val row = rows[index]) {
                 is CallGroup -> callRow(row, calls)
                 else -> div {

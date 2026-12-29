@@ -1017,6 +1017,19 @@ class TopBarSample : View() {
     }
 }
 
+class UnderTopSample : View() {
+    private val days = List(40) { "Day ${it + 1}" }
+
+    override fun render() = surface {
+        col()
+        underTop(bar = { topBar("Diary") }) { room ->
+            list(count = days.size, block = { flex1(); pt(room); scrollPadding(top = room) }) { i ->
+                text(days[i]) { px(20.px); py(12.px) }
+            }
+        }
+    }
+}
+
 val componentSamples: List<() -> View> = listOf(
     { ButtonsSample() },
     { SelectionSample() },
@@ -1033,6 +1046,7 @@ val componentSamples: List<() -> View> = listOf(
     { FilesSample() },
     { FoldersSample() },
     { TopBarSample() },
+    { UnderTopSample() },
 )
 
 class GuideSamplesTest {

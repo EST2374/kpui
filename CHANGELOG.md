@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `underTop(height, shade, bar) { room -> }` is a screen whose content runs on
+  under its top bar and the phone's status bar instead of ending below them: the bar floats over
+  the content, a shade of the page's colour lies behind both and fades out at the bar's foot, and
+  the content's scroll container leaves `room` at its top. `topShade(color, height)` is that shade
+  alone, for a bar placed over a picture or a map.
+- `kpui-core`: a `list` with padding at its top builds the rows that are scrolled up into it, not
+  only the two above its first row: under a bar that floats over the list they are seen.
 - `kpui-core`: `floating { }` adds a box that floats over the window in what the system's bars,
   the on-screen keyboard and the bars along its edges leave, placed there by its own insets
   (`left(16.px); right(16.px); bottom(16.px)`). A bar says `Div.keepClear()` to be one of them; an
