@@ -74,6 +74,12 @@ sealed interface SettingsScreen {
     /** One of kpui's Do not disturb schedules, by its [QuietSchedule.id]; empty for a new one. */
     data class Schedule(val id: String) : SettingsScreen
 
+    /** What [check] shares, and the way to switch it off. */
+    data class Check(val check: PrivacyCheck) : SettingsScreen
+
+    /** The apps that are allowed [kind]. */
+    data class Access(val kind: AccessKind) : SettingsScreen
+
     /** The shape and the colour of the kpui apps ([dev.kpui.examples.apps.AppLook]). */
     data object Look : SettingsScreen
 }
@@ -154,6 +160,14 @@ class SettingsModel(
 
     /** What is typed into the all-apps page's search. */
     var appQuery: String by state("")
+
+    /** How each thing the phone may share stands, `null` until read. */
+    var privacy: List<PrivacyReading>? by state(null)
+        private set
+
+    /** Which apps are allowed what, `null` until read. */
+    var access: Map<AccessKind, List<AppAccess>>? by state(null)
+        private set
 
     /** What each app takes and how long it was used, by its id; empty without usage access. */
     var usage: Map<String, AppUsage> by state(emptyMap())
@@ -316,6 +330,7 @@ class SettingsModel(
         when (val top = nav.top) {
             is SettingsScreen.Page -> load(top.setting)
             is SettingsScreen.App -> load(PhoneSetting.AllApps)
+            is SettingsScreen.Check, is SettingsScreen.Access -> load(PhoneSetting.Privacy)
             is SettingsScreen.Tones -> loadTones(top.kind)
             // Back on a schedule after Android dropped kpui: what was changed there is gone,
             // the schedule as kept comes back.
@@ -518,6 +533,10 @@ class SettingsModel(
                 }
             }
             PhoneSetting.DoNotDisturb -> launch { schedules = platform.schedules() }
+            PhoneSetting.Privacy -> launch {
+                privacy = platform.privacy()
+                access = platform.access(platform.apps())
+            }
             PhoneSetting.Sound -> launch {
                 var now = tonesSet
                 for (kind in ToneKind.entries) platform.tone(kind)?.let { now = now + (kind to it) }
@@ -619,6 +638,11 @@ class SettingsModel(
 
     /** The app with [id], while the list has it. */
     fun app(id: String): InstalledApp? = apps.firstOrNull { it.id == id }
+
+    /** Shows the page where [check] is switched off, or Android's privacy page where that has none. */
+    fun openCheck(check: PrivacyCheck) {
+        if (!platform.openPrivacy(check)) open(PhoneSetting.Privacy)
+    }
 
     /** Starts [app]. */
     fun launchApp(app: InstalledApp) {
@@ -797,6 +821,8 @@ class SettingsModel(
                 is SettingsScreen.App -> "app:${screen.id}"
                 is SettingsScreen.Tones -> "tones:${screen.kind.name}"
                 is SettingsScreen.Schedule -> "schedule:${screen.id}"
+                is SettingsScreen.Check -> "check:${screen.check.name}"
+                is SettingsScreen.Access -> "access:${screen.kind.name}"
                 SettingsScreen.Look -> "look"
             }
         },
@@ -808,6 +834,8 @@ class SettingsModel(
                 text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
                 text.startsWith("app:") -> SettingsScreen.App(text.removePrefix("app:"))
                 text.startsWith("tones:") -> ToneKind.entries.firstOrNull { it.name == text.removePrefix("tones:") }?.let { SettingsScreen.Tones(it) }
+                text.startsWith("check:") -> PrivacyCheck.entries.firstOrNull { it.name == text.removePrefix("check:") }?.let { SettingsScreen.Check(it) }
+                text.startsWith("access:") -> AccessKind.entries.firstOrNull { it.name == text.removePrefix("access:") }?.let { SettingsScreen.Access(it) }
                 text.startsWith("schedule:") -> SettingsScreen.Schedule(text.removePrefix("schedule:"))
                 else -> null
             }

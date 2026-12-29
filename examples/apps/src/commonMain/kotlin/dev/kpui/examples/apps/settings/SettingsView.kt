@@ -90,6 +90,10 @@ private val green = rgb(0x2E8B57)
 private val grey = rgb(0x7D8590)
 private val amber = rgb(0xD08A2E)
 
+// Amber and green as words: dark or light enough to read on a card.
+private val Theme.sharedText: Color get() = if (isDark) rgb(0xE5AE5C) else rgb(0x8F5A10)
+private val Theme.closedText: Color get() = if (isDark) rgb(0x7CC79A) else rgb(0x23704A)
+
 // The pages whose list of apps follows their facts.
 private val appListsLast = setOf(PhoneSetting.Storage, PhoneSetting.MobileData, PhoneSetting.Battery)
 
@@ -210,6 +214,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.App -> appPage(screen.id)
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
                 is SettingsScreen.Schedule -> schedulePage()
+                is SettingsScreen.Check -> screen(bar = { header(screen.check.title) }) { room -> checkBody(screen.check, room) }
+                is SettingsScreen.Access -> screen(bar = { header(screen.kind.title) }) { room -> accessBody(screen.kind, room) }
                 SettingsScreen.Look -> screen(bar = { header("Shape and colour", first = true) }) { room ->
                     val top = topNotices(room) { shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") } }
                     if (shell == null || shell.picksItself) div { col(); flex1(); minH(0.px); lookPage(top = top) }
@@ -530,7 +536,127 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             PhoneSetting.AllApps -> appList()
             PhoneSetting.Sound -> toneRows()
             PhoneSetting.DoNotDisturb -> scheduleList()
+            PhoneSetting.Privacy -> privacyList()
             else -> {}
+        }
+    }
+
+    // What the phone shares and which apps may know what, each leading to a page of its own.
+    private fun Div.privacyList() {
+        val palette = theme.palette
+        val readings = model.privacy
+        if (readings == null) {
+            note("privacy-reading", "Reading what the phone shares.")
+            return
+        }
+        if (readings.isNotEmpty()) {
+            text(privacySummary(readings)) { px(24.px); size(20.px); weight(FontWeight.Medium); flexNone() }
+            text("kpui looks only while this page is open. It keeps nothing of it and sends it nowhere.") {
+                px(24.px); pt(4.px); size(13.px); color(palette.textMuted); lineHeight(1.35f)
+            }
+            heading("What the phone shares")
+            card {
+                for (reading in readings) {
+                    listRow("check-${reading.check.name}", reading.check.title, null, onTap = { model.nav.push(SettingsScreen.Check(reading.check)) }) {
+                        verdict(reading)
+                        chevron()
+                    }
+                }
+            }
+        }
+        val access = model.access ?: return
+        heading("Which apps may use")
+        card {
+            for (kind in AccessKind.entries) {
+                val count = access[kind].orEmpty().size
+                val words = if (count == 0) "No app" else if (count == 1) "1 app" else "$count apps"
+                listRow("access-${kind.name}", kind.title, null, onTap = { model.nav.push(SettingsScreen.Access(kind)) }) {
+                    text(words) { size(13.px); color(palette.textMuted); flexNone() }
+                    chevron()
+                }
+            }
+        }
+        text("Apps without an icon, such as Google Play services, are not counted: Android hides them from kpui.") {
+            px(24.px); pt(8.px); size(12.px); color(palette.textMuted); lineHeight(1.35f)
+        }
+    }
+
+    private fun privacySummary(readings: List<PrivacyReading>): String {
+        val open = readings.count { it.verdict == PrivacyVerdict.Open }
+        return if (open == 0) "Nothing found that is shared" else "$open of ${readings.size} share something"
+    }
+
+    private fun Div.verdict(reading: PrivacyReading) = text(reading.says) {
+        // As wide as it needs, but a server's long name leaves the title its room.
+        maxW(170.px); size(13.px); ellipsis()
+        color(when (reading.verdict) {
+            PrivacyVerdict.Open -> theme.sharedText
+            PrivacyVerdict.Closed -> theme.closedText
+            PrivacyVerdict.Unsaid -> theme.palette.textMuted
+        })
+    }
+
+    private fun Div.chevron() = icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) }
+
+    /** What [check] shares, what changes without it, and the way to its switch. */
+    private fun Div.checkBody(check: PrivacyCheck, room: Px) {
+        val palette = theme.palette
+        val reading = model.privacy?.firstOrNull { it.check == check }
+        div {
+            id("check-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt((room.value + 4f).px); pb(24.px); scrollPadding(top = room)
+            text(check.what) { px(24.px); pb(16.px); size(15.px); lineHeight(1.4f) }
+            if (reading != null) card { listRow("check-state", "Now", null, onTap = null) { verdict(reading) } }
+            if (reading?.verdict == PrivacyVerdict.Unsaid) {
+                text("Android tells this only to apps with more rights. kpui does not ask for them just to look; the page below shows it.") {
+                    px(24.px); pt(8.px); size(12.px); color(palette.textMuted); lineHeight(1.35f)
+                }
+            }
+            heading(if (check == PrivacyCheck.PrivateDns) "With one of your choice" else "Without it")
+            text(check.without) { px(24.px); size(15.px); lineHeight(1.4f) }
+            heading("On Android's page")
+            text(check.where) { px(24.px); pb(16.px); size(15.px); lineHeight(1.4f) }
+            if (check == PrivacyCheck.PrivateDns) {
+                card {
+                    for (provider in DnsProvider.european) {
+                        listRow("dns-${provider.host}", provider.name, "${provider.host}\n${provider.detail}", onTap = null) {
+                            button("Copy", ButtonVariant.Ghost) { id("copy-${provider.host}"); onClick { it.window.clipboardText = provider.host } }
+                        }
+                    }
+                }
+                div { h(16.px); flexNone() }
+            }
+            card { listRow("check-open", "Open Android's page", null, onTap = { model.openCheck(check) }) { outsideIcon() } }
+        }
+    }
+
+    /** The apps that are allowed [kind], each leading to its page in Android, where it is taken back. */
+    private fun Div.accessBody(kind: AccessKind, room: Px) {
+        val palette = theme.palette
+        val apps = model.access?.get(kind)
+        if (apps.isNullOrEmpty()) {
+            noteBelow(room, "access-none", if (apps == null) "Reading what the apps may use." else "No app with an icon may use this.")
+            return
+        }
+        div {
+            id("access-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt((room.value + 4f).px); pb(24.px); scrollPadding(top = room)
+            text("Tap an app, then Permissions, to take it back.") { px(24.px); pb(12.px); size(13.px); color(palette.textMuted) }
+            card {
+                // Those that may always come first: they are the ones to think about.
+                for ((app, always) in apps.sortedByDescending { it.always }) {
+                    div {
+                        id("access-app-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.openApp(app) }
+                        appIcon(app, 36)
+                        div {
+                            col(); flex1(); minW(0.px)
+                            text(app.label) { size(15.px); ellipsis() }
+                            if (always) text("Also while it is closed") { size(12.px); color(theme.sharedText) }
+                        }
+                        outsideIcon()
+                    }
+                }
+            }
         }
     }
 
