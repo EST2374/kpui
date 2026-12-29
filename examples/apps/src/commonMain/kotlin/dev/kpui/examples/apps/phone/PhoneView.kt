@@ -24,6 +24,7 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.headColor
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageHeight
@@ -589,7 +590,12 @@ class PhoneView(
                     div { flex1() }
                     roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
                 }
-            }) { room -> contactRows(contact, room) }
+            }, shade = Color.Transparent) { room ->
+                contactRows(contact, room)
+                shadeOnceScrolled {
+                    if (contactPageScroll.firstVisibleIndex == 0) contactPageScroll.firstVisibleOffset else Float.POSITIVE_INFINITY
+                }
+            }
         }
     }
 
@@ -659,88 +665,91 @@ class PhoneView(
         div {
             col(); flex1(); minH(0.px)
             onBack { leave() }
-            div {
-                row(); itemsCenter(); gap(4.px); h(60.px); pl(8.px); pr(12.px); flexNone()
-                roundIcon("editor-close", AppIcons.Close, "Close") { leave() }
-                text(if (editor.id == null) "New contact" else "Edit contact") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
-                // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
-                button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
-                    id("editor-save"); keepFocus(); px(18.px)
-                    onClick { editor.save() }
-                }
-            }
-            if (editor.gone) {
+            underTop(height = HEADER.px, bar = {
                 div {
-                    col(); flex1(); center(); px(32.px)
-                    text(if (model.contactsOnly) "This contact is no longer there." else "This contact is no longer on the phone.") { size(15.px); color(palette.textMuted); textCenter() }
-                }
-                return@div
-            }
-            div {
-                id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt(4.px); pb(32.px)
-                textField(editor.name, placeholder = "Name", style = {
-                    id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
-                    // A new contact starts at its name; one made from a call already has its number.
-                    if (editor.id == null) autoFocus()
-                }) { editor.name = it }
-                div {
-                    // The whole row takes the tap; the switch keeps its own for the keyboard.
-                    id("editor-star-row"); row(); itemsCenter(); gap(12.px); h(56.px); pl(16.px); pr(14.px); flexNone(); cursorPointer()
-                    drop(palette.surface)
-                    onClick { editor.starred = !editor.starred }
-                    icon(AppIcons.Star) { size(20.px); flexNone(); color(if (editor.starred) palette.accent else palette.textMuted) }
-                    text("Favourite") { flex1(); size(16.px) }
-                    switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
-                }
-                text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
-                for (number in editor.numbers) numberEditor(editor, number)
-                addRow("editor-add-number", "Add a number") { editor.addNumber() }
-                text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
-                for (email in editor.emails) emailEditor(editor, email)
-                addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
-                text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
-                val birthday = editor.typedBirthday
-                if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
-                when (editor.problem) {
-                    EditorProblem.NotAllowed -> editorNote("kpui Phone may not change your contacts. Save asks again.", danger = true)
-                    EditorProblem.NotAllowedForGood -> {
-                        editorNote("kpui Phone may not change your contacts. You can allow it in the settings.", danger = true)
-                        button("Open the settings") { id("editor-settings"); selfStart(); onClick { editor.openSettings() } }
+                    row(); itemsCenter(); gap(4.px); h(60.px); pl(8.px); pr(12.px); flexNone()
+                    roundIcon("editor-close", AppIcons.Close, "Close") { leave() }
+                    text(if (editor.id == null) "New contact" else "Edit contact") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
+                    // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
+                    button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
+                        id("editor-save"); keepFocus(); px(18.px)
+                        onClick { editor.save() }
                     }
-                    EditorProblem.Failed -> editorNote(
-                        if (model.contactsOnly) "The contact could not be saved. Is there room left on the disk?" else "The contact could not be saved. The phone's own editor may be able to.",
-                        danger = true,
-                    )
-                    EditorProblem.NotDeleted -> editorNote("The contact could not be deleted. It may belong to another app.", danger = true)
-                    null -> {}
                 }
-                val home = editor.home
-                if (editor.id == null && home != null) editorNote("Saved to: $home")
-                if (!model.contactsOnly) div {
-                    id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
-                    role(Role.Button); active { opacity(0.6f) }
-                    onClick {
-                        // The number goes along; anything else that was typed does not.
-                        val typed = editor.draft
-                        if (!editor.changed || editor.id == null && typed.name.isEmpty() && typed.emails.isEmpty() && typed.birthday.isEmpty()) model.editElsewhere()
-                        else confirming = discardChanges(
-                            "The phone's editor opens without what you wrote here." + if (editor.id == null) " It takes the first number along." else "",
-                        ) { model.editElsewhere() }
-                    }
-                    text("Photo, address and more in the phone's editor") { size(14.px); color(palette.accent) }
-                }
-                if (editor.id != null) {
-                    // As in the clock's alarm editor: last on the page, and asked about first.
+            }) { room ->
+                if (editor.gone) {
                     div {
-                        id("editor-delete"); row(); itemsCenter(); justifyCenter(); h(48.px); mt(8.px); flexNone(); cursorPointer()
-                        role(Role.Button); label("Delete contact"); active { opacity(0.6f) }
-                        onClick {
-                            if (editor.canDelete) {
-                                val who = editor.name.trim().ifEmpty { "This contact" }
-                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
-                            }
+                        col(); flex1(); center(); px(32.px); pt(room)
+                        text(if (model.contactsOnly) "This contact is no longer there." else "This contact is no longer on the phone.") { size(15.px); color(palette.textMuted); textCenter() }
+                    }
+                    return@underTop
+                }
+                div {
+                    id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt((room.value + 4f).px); pb(32.px); scrollPadding(top = room)
+                    textField(editor.name, placeholder = "Name", style = {
+                        id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
+                        // A new contact starts at its name; one made from a call already has its number.
+                        if (editor.id == null) autoFocus()
+                    }) { editor.name = it }
+                    div {
+                        // The whole row takes the tap; the switch keeps its own for the keyboard.
+                        id("editor-star-row"); row(); itemsCenter(); gap(12.px); h(56.px); pl(16.px); pr(14.px); flexNone(); cursorPointer()
+                        drop(palette.surface)
+                        onClick { editor.starred = !editor.starred }
+                        icon(AppIcons.Star) { size(20.px); flexNone(); color(if (editor.starred) palette.accent else palette.textMuted) }
+                        text("Favourite") { flex1(); size(16.px) }
+                        switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
+                    }
+                    text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    for (number in editor.numbers) numberEditor(editor, number)
+                    addRow("editor-add-number", "Add a number") { editor.addNumber() }
+                    text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    for (email in editor.emails) emailEditor(editor, email)
+                    addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
+                    text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    val birthday = editor.typedBirthday
+                    if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
+                    when (editor.problem) {
+                        EditorProblem.NotAllowed -> editorNote("kpui Phone may not change your contacts. Save asks again.", danger = true)
+                        EditorProblem.NotAllowedForGood -> {
+                            editorNote("kpui Phone may not change your contacts. You can allow it in the settings.", danger = true)
+                            button("Open the settings") { id("editor-settings"); selfStart(); onClick { editor.openSettings() } }
                         }
-                        text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
+                        EditorProblem.Failed -> editorNote(
+                            if (model.contactsOnly) "The contact could not be saved. Is there room left on the disk?" else "The contact could not be saved. The phone's own editor may be able to.",
+                            danger = true,
+                        )
+                        EditorProblem.NotDeleted -> editorNote("The contact could not be deleted. It may belong to another app.", danger = true)
+                        null -> {}
+                    }
+                    val home = editor.home
+                    if (editor.id == null && home != null) editorNote("Saved to: $home")
+                    if (!model.contactsOnly) div {
+                        id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
+                        role(Role.Button); active { opacity(0.6f) }
+                        onClick {
+                            // The number goes along; anything else that was typed does not.
+                            val typed = editor.draft
+                            if (!editor.changed || editor.id == null && typed.name.isEmpty() && typed.emails.isEmpty() && typed.birthday.isEmpty()) model.editElsewhere()
+                            else confirming = discardChanges(
+                                "The phone's editor opens without what you wrote here." + if (editor.id == null) " It takes the first number along." else "",
+                            ) { model.editElsewhere() }
+                        }
+                        text("Photo, address and more in the phone's editor") { size(14.px); color(palette.accent) }
+                    }
+                    if (editor.id != null) {
+                        // As in the clock's alarm editor: last on the page, and asked about first.
+                        div {
+                            id("editor-delete"); row(); itemsCenter(); justifyCenter(); h(48.px); mt(8.px); flexNone(); cursorPointer()
+                            role(Role.Button); label("Delete contact"); active { opacity(0.6f) }
+                            onClick {
+                                if (editor.canDelete) {
+                                    val who = editor.name.trim().ifEmpty { "This contact" }
+                                    confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
+                                }
+                            }
+                            text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
+                        }
                     }
                 }
             }

@@ -2,12 +2,15 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 
 /** The events of a calendar file, and the calendar they are to be added to. */
-internal fun Div.importPage(view: CalendarView, file: CalendarImport) {
+internal fun Div.importPage(view: CalendarView, file: CalendarImport) =
+    underTop(height = HEADER.px, bar = { importBar(view, file) }) { room -> importBody(view, file, room) }
+
+private fun Div.importBar(view: CalendarView, file: CalendarImport) {
     val model = view.model
-    val palette = theme.palette
     val calendars = model.writable
     val new = file.new.size
     div {
@@ -19,9 +22,16 @@ internal fun Div.importPage(view: CalendarView, file: CalendarImport) {
             onClick { view.openSelect = null; model.importAll() }
         }
     }
+}
+
+private fun Div.importBody(view: CalendarView, file: CalendarImport, room: Px) {
+    val model = view.model
+    val palette = theme.palette
+    val calendars = model.writable
+    val new = file.new.size
     val there = file.there
     // A timetable of a year has hundreds: the list lays out the ones in sight.
-    list(count = file.events.size + 1, key = { if (it == 0) "top" else file.events[it - 1].uid }, estimatedHeight = 70.px, block = { id("import"); flex1(); px(sides()); pb(24.px) }) { index ->
+    list(count = file.events.size + 1, key = { if (it == 0) "top" else file.events[it - 1].uid }, estimatedHeight = 70.px, block = { id("import"); flex1(); px(sides()); pt(room); pb(24.px); scrollPadding(top = room) }) { index ->
         if (index == 0) {
             col(); gap(12.px); pt(4.px); pb(16.px)
             if (calendars.size > 1) group {

@@ -266,7 +266,9 @@ class ClockView(
     // The alarm's editor
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.editor(alarm: Alarm) {
+    private fun Div.editor(alarm: Alarm) = underTop(height = HEADER.px, bar = { editorBar() }) { room -> editorBody(alarm, room) }
+
+    private fun Div.editorBar() {
         val palette = theme.palette
         div {
             row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
@@ -281,8 +283,12 @@ class ClockView(
             // The page's one way on: filled, or it reads as switched off beside the bold title.
             button("Save", ButtonVariant.Primary) { id("edit-save"); onClick { pickingMinutes = false; model.saveDraft() } }
         }
+    }
+
+    private fun Div.editorBody(alarm: Alarm, room: Px) {
+        val palette = theme.palette
         div {
-            id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px); gap(20.px)
+            id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt(room); pb(24.px); gap(20.px); scrollPadding(top = room)
             val at = alarm.copy(on = true, snoozedUntil = 0L).next(model.now, model.time.zone)
             // Beside each other, so that the way to delete the alarm stays in view under the dial.
             div {
@@ -426,7 +432,9 @@ class ClockView(
         return "$weekday, ${calendar.get(java.util.Calendar.DAY_OF_MONTH)} $month"
     }
 
-    private fun Div.addCity() {
+    private fun Div.addCity() = underTop(height = HEADER.px, bar = { cityBar() }) { room -> cityList(room) }
+
+    private fun Div.cityBar() {
         val palette = theme.palette
         div {
             row(); itemsCenter(); h(60.px); px(8.px); gap(8.px); flexNone()
@@ -439,8 +447,12 @@ class ClockView(
             }
             textField(model.cityQuery, placeholder = "Search a city", style = { id("city-search"); includeComposition(); flex1(); autoFocus() }) { model.cityQuery = it }
         }
+    }
+
+    private fun Div.cityList(room: Px) {
+        val palette = theme.palette
         val found = model.foundCities
-        list(count = found.size, key = { found[it] }, estimatedHeight = 56.px, block = { id("city-list"); flex1() }) { index ->
+        list(count = found.size, key = { found[it] }, estimatedHeight = 56.px, block = { id("city-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
             val id = found[index]
             div {
                 id("add-$id"); row(); itemsCenter(); h(56.px); px(20.px); cursorPointer()

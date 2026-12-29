@@ -204,6 +204,24 @@ fun ParentElement.headGlow(color: Color?, size: Float, middle: Float, scrolled: 
 }
 
 /**
+ * The [topShade] of a page that a [headGlow] heads. At rest it is not there, since it would cut
+ * the light off under the bar; it comes over the first [SHADE_COMES] pixels that the page is
+ * [scrolled], before anything reaches the title. It goes last into the content of an [underTop]
+ * that has no shade of its own (`shade = Color.Transparent`) and a bar [height] high.
+ */
+internal fun ParentElement.shadeOnceScrolled(height: Px = HEADER.px, scrolled: () -> Float) {
+    val page = theme.palette.window
+    val whole = dev.kpui.topShade(page, height)
+    canvas({ absolute(); left(0.px); right(0.px); top(0.px); h(whole.style.height as Px) }) {
+        val there = (scrolled() / SHADE_COMES).coerceIn(0f, 1f)
+        val shade = if (there == 1f) whole else dev.kpui.topShade(page.withAlpha(there), height)
+        if (there > 0f) quad(Rect(0f, 0f, width, this.height), shade.style.background)
+    }
+}
+
+private const val SHADE_COMES = 16f
+
+/**
  * A stand-in for album art: a diagonal blend of two hues with the title's initials. The apps
  * ship no images, so every cover is drawn. With a [sign], an SVG path on a grid of 24, that is
  * drawn in the initials' place.

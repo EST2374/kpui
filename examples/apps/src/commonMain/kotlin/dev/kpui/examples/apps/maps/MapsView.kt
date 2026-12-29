@@ -872,8 +872,12 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // -----------------------------------------------------------------------------------------
 
     private fun Div.settings() = div {
-        val palette = theme.palette
         id("map-settings"); col(); flex1(); minH(0.px)
+        underTop(height = 56.px, bar = { settingsBar() }) { room -> settingsPage(room) }
+    }
+
+    private fun Div.settingsBar() {
+        val palette = theme.palette
         div {
             row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
             div {
@@ -886,8 +890,12 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             text("Map settings") { flex1(); size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
             child(feedback)
         }
+    }
+
+    private fun Div.settingsPage(room: Px) {
+        val palette = theme.palette
         div {
-            col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pb(24.px); gap(18.px)
+            id("map-settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pt(room); pb(24.px); gap(18.px); scrollPadding(top = room)
             val drawn = model.defaultTiles != MapDefaults.TILES
             section(
                 "Map tiles",

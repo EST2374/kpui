@@ -105,6 +105,9 @@ fun main(args: Array<String>) {
         window.renderPng()
         interact(window)
         if (top) {
+            // The scroll aims at what was painted last, which may be the page before this one.
+            window.advance(500)
+            window.renderPng()
             window.window.scroll(width / 2f, height * 0.6f, 0f, 260f)
             window.advance(500)
             window.renderPng()
@@ -384,6 +387,15 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-name-and-icon") { window, model ->
         model.renameApp("sample.maps", "Atlas")
         model.openAppLook(model.apps.first { it.id == "sample.maps" })
+        window.advance(600)
+    }
+    // On a phone with a status bar, scrolled: the cards run on under the title.
+    launcher("top-launcher-settings") { window, model ->
+        model.openSettings()
+        window.advance(600)
+    }
+    launcher("top-launcher-hidden-apps") { window, model ->
+        model.openHiddenApps()
         window.advance(600)
     }
     // On its side the cards keep to the middle, and scroll under the title.
@@ -926,6 +938,20 @@ private fun appShots(shot: Shot) {
         window.renderPng()
         window.window.scroll(195f, 500f, 0f, 260f)
         window.advance(1_000)
+    }
+    // The messages and a group's page under their tops, on a phone with a status bar.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        phone("top-chat-thread-${mode.name.lowercase()}", mode) { window, model ->
+            model.select("2")
+            window.advance(3_000)
+            window.renderPng()
+            window.window.scroll(195f, 400f, 0f, -500f)
+        }
+        phone("top-chat-info-${mode.name.lowercase()}", mode) { window, model ->
+            model.select("2")
+            model.open(ChatPage.Info)
+            window.advance(3_000)
+        }
     }
     phone("chat-phone-asked-to-join") { window, model ->
         model.joinGroup("https://chat.example/g/ask-choir")
@@ -3009,13 +3035,14 @@ private fun appShots(shot: Shot) {
         name: String,
         replaces: Boolean = false,
         media: SampleMedia = SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia).also { it.replaces = replaces },
+        mode: ThemeMode = ThemeMode.Light,
         step: (GalleryModel, HeadlessWindow) -> Unit,
     ) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
         }, media, SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
-        shot(name, 390, 800, ThemeMode.Light, { PhotosView(model, galleryThemes(it)) }) { window ->
+        shot(name, 390, 800, mode, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
             model.open(model.media.first { !it.video && it.width > it.height })
@@ -3485,6 +3512,29 @@ private fun appShots(shot: Shot) {
         photos("top-photos-$m", 390, mode)
         shot("top-chat-$m", 390, 800, mode, { ChatView(ChatModel(), chatThemes(it)) }) {}
         pdf("top-pdf-$m", mode) { model, _ -> model.show(1) }
+        // The pages behind the first screens: they have a bar of their own, over what they show.
+        calendar("top-calendar-event-$m", 390, 560, mode, dev.kpui.examples.apps.calendar.CalendarPage.List) { it.openEvent("e12", null) }
+        calendar("top-calendar-editor-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.List) { it.newEvent() }
+        calendar("top-calendar-search-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.List) { it.openSearch(); it.query = "e" }
+        clock("top-clock-edit-$m", mode, { c, _ -> c.someAlarms(); c.edit(c.alarms.first()) })
+        contactEditor("top-phone-editor-$m", mode, 2)
+        photoSearch("top-photos-search-$m", mode, "2026")
+        photo("top-photos-trash-$m", mode = mode) { model, window ->
+            repeat(30) {
+                model.open(model.media.first())
+                model.trashShown()
+                window.advance(0)
+            }
+            model.back()
+            model.openTrash()
+            window.advance(0)
+        }
+        notes("top-notes-open-$m", 390, 560, mode, open = "trip.md")
+        notes("top-notes-read-$m", 390, 560, mode, open = "trip.md", read = true, colours = mapOf("trip.md" to dev.kpui.examples.apps.notes.NoteColor.entries[3]))
+        maps("top-maps-settings-$m", mode, height = 560, safe = Edges(36f, 0f, 48f, 0f)) { model, window ->
+            model.openSettings()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
     }
 }
 

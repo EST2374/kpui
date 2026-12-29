@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
 import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
 import dev.kpui.examples.apps.drop
@@ -37,9 +38,11 @@ internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit
 // The page of one event
 // ---------------------------------------------------------------------------------------------
 
-internal fun Div.eventPage(view: CalendarView) {
+// The calendar's pages run on under their bars and the status bar (docs/LOOK.md, "The top is the page's").
+internal fun Div.eventPage(view: CalendarView) = underTop(height = HEADER.px, bar = { eventBar(view) }) { room -> eventBody(view, room) }
+
+private fun Div.eventBar(view: CalendarView) {
     val model = view.model
-    val palette = theme.palette
     val event = model.opened
     div {
         row(); itemsCenter(); h(60.px); px(8.px); flexNone()
@@ -55,10 +58,15 @@ internal fun Div.eventPage(view: CalendarView) {
             iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
         }
     }
-    if (event == null) return
+}
+
+private fun Div.eventBody(view: CalendarView, room: Px) {
+    val model = view.model
+    val palette = theme.palette
+    val event = model.opened ?: return
     val shown = CalendarEvent(event.id.orEmpty(), event.calendar, event.title, event.start, event.end, event.allDay, event.location, event.color, task = event.task)
     div {
-        id("event"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pb(24.px); gap(4.px)
+        id("event"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(room); pb(24.px); gap(4.px); scrollPadding(top = room)
         div {
             row(); gap(14.px); pb(12.px)
             div { size(14.px); mt(11.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(shown))) }
@@ -129,10 +137,10 @@ private fun askDelete(view: CalendarView, event: EventDraft) {
 // The editor
 // ---------------------------------------------------------------------------------------------
 
-internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
-    val model = view.model
-    val palette = theme.palette
-    val draft = editor.draft
+internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) =
+    underTop(height = HEADER.px, bar = { editorBar(view, editor) }) { room -> editorBody(view, editor, room) }
+
+private fun Div.editorBar(view: CalendarView, editor: EventEditorModel) {
     div {
         row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(4.px); flexNone()
         iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() }
@@ -147,8 +155,14 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
             }
         }
     }
+}
+
+private fun Div.editorBody(view: CalendarView, editor: EventEditorModel, room: Px) {
+    val model = view.model
+    val palette = theme.palette
+    val draft = editor.draft
     div {
-        id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
+        id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
         editor.problem?.let { text(it) { size(14.px); color(palette.danger) } }
         if (editor.isNew) segmentedButton(
             editor.kinds, editor.kind, label = { it.label },
@@ -394,18 +408,24 @@ internal fun ParentElement.stepper(key: String, words: String, shown: String, co
 // The search
 // ---------------------------------------------------------------------------------------------
 
-internal fun Div.searchPage(view: CalendarView) {
+internal fun Div.searchPage(view: CalendarView) = underTop(height = HEADER.px, bar = { searchBar(view) }) { room -> searchBody(view, room) }
+
+private fun Div.searchBar(view: CalendarView) {
     val model = view.model
     div {
         row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(8.px); flexNone()
         iconButton("back", AppIcons.Back, "Back") { view.back() }
         textField(model.query, placeholder = if (model.keepsTasks) "Search events, tasks and places" else "Search events and places", style = { includeComposition(); id("search-field"); flex1(); minW(0.px); h(44.px); autoFocus() }) { model.query = it }
     }
+}
+
+private fun Div.searchBody(view: CalendarView, room: Px) {
+    val model = view.model
     val hits = model.hits
     when {
         model.query.isBlank() -> nothing(AppIcons.Search, "Finds what was in the last year and what comes in the next two.")
         hits.isEmpty() -> nothing(AppIcons.Search, "No event matches.")
-        else -> list(count = hits.size, key = { hits[it].let { event -> "${event.id}-${event.start}" } }, estimatedHeight = 70.px, block = { id("hits"); flex1(); px(12.px); pt(4.px); pb(24.px) }) { index ->
+        else -> list(count = hits.size, key = { hits[it].let { event -> "${event.id}-${event.start}" } }, estimatedHeight = 70.px, block = { id("hits"); flex1(); px(12.px); pt((room.value + 4f).px); pb(24.px); scrollPadding(top = room) }) { index ->
             val event = hits[index]
             eventRow(model, event, event.firstDay, taskTime(model, event))
         }
@@ -532,16 +552,21 @@ private fun CalendarOrigin.words(model: CalendarModel): String {
     return "$server · " + if (failed) "not updated since $time" else time
 }
 
-internal fun Div.calendarsPage(view: CalendarView) {
+internal fun Div.calendarsPage(view: CalendarView) =
+    underTop(height = HEADER.px, bar = { titledBar(view, "Calendars") }) { room -> calendarsBody(view, room) }
+
+/** The bar of a page that has only a [title] and the way back. */
+internal fun Div.titledBar(view: CalendarView, title: String) = div {
+    row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
+    iconButton("back", AppIcons.Back, "Back") { view.back() }
+    text(title) { size(20.px) }
+}
+
+private fun Div.calendarsBody(view: CalendarView, room: Px) {
     val model = view.model
     val palette = theme.palette
     div {
-        row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-        iconButton("back", AppIcons.Back, "Back") { view.back() }
-        text("Calendars") { size(20.px) }
-    }
-    div {
-        id("calendars"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
+        id("calendars"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
         for ((account, calendars) in model.calendars.groupBy { it.account }) {
             if (account.isNotBlank()) text(account) { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
             group {

@@ -3111,6 +3111,23 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Moves focus to the previous focusable element, as Shift+Tab does. */
     fun focusPrevious() = moveFocus(forward = false)
 
+    // Puts what lies in a [Div.focusBeforeSiblings] of [ids], which are in the order they were
+    // painted in, before what lies beside it.
+    private fun orderForFocus(ids: ArrayList<ElementId>) {
+        for (i in ids.indices) {
+            val id = ids[i]
+            var around: Div? = elementOf(id)?.let { it as? Div ?: it.parent }
+            while (around != null && !around.focusesBeforeSiblings) around = around.parent
+            val leading = around?.idOrNull ?: continue
+            val parent = leading.parent ?: continue
+            val at = ids.indexOfFirst { isInside(it, parent) && !isInside(it, leading) }
+            if (at in 0 until i) {
+                ids.removeAt(i)
+                ids.add(at, id)
+            }
+        }
+    }
+
     private fun moveFocus(forward: Boolean) {
         val candidates = ArrayList<ElementId>()
         // A modal popover, or one that has focus, keeps it.
@@ -3137,6 +3154,10 @@ class Window(private val host: WindowHost, private val root: View) {
             }
         }
         if (candidates.isEmpty()) return
+        // The one painted before the focused element stays the one before it in the new order.
+        val previous = if (before > 0) candidates[before - 1] else null
+        orderForFocus(candidates)
+        if (previous != null) before = candidates.indexOf(previous) + 1
         val index = candidates.indexOfFirst { it == focused }
         val next = when {
             // Focus is on something Tab does not stop at (text that only shows, which a click
@@ -3742,19 +3763,22 @@ class Window(private val host: WindowHost, private val root: View) {
             // An element in it that asks for focus ([Div.autoFocus]), as a select's menu has
             // the chosen option, before the first one that takes it.
             var target: ElementId? = null
-            var first: ElementId? = null
+            val takers = ArrayList<ElementId>()
             for (k in new.boxFirst until new.boxEnd) {
                 val element = hitboxes.elements[k] ?: continue
                 val id = hitboxes.ids[k] ?: continue
                 if (id != new.boxId && element.focusable && element.enabled && !hitboxes.isInert(k)) {
-                    if (first == null) first = id
+                    takers.add(id)
                     if (element.autoFocus) {
                         target = id
                         break
                     }
                 }
             }
-            if (target == null) target = first
+            if (target == null) {
+                orderForFocus(takers)
+                target = takers.firstOrNull()
+            }
             setFocus(target ?: new.boxId, visible = focusVisible)
         }
     }

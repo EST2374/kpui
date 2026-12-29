@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.headColor
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.shadeOnceScrolled
 
 /** The people to write to: who is here already, and the contacts who could be invited. */
 internal class PeopleView(private val model: ChatModel) : View() {
@@ -321,10 +322,11 @@ internal class PageView(private val model: ChatModel) : View() {
     }
 
     private fun Div.page(title: String, content: Div.() -> Unit) {
-        topBar(title, onBack = { model.closePage() })
-        div {
-            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll()
-            div { col(); wFull(); maxW(PAGE.px); mxAuto(); minH(Fraction(1f)); pb(16.px); content() }
+        underTop(bar = { topBar(title, onBack = { model.closePage() }) }) { room ->
+            div {
+                id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
+                div { col(); wFull(); maxW(PAGE.px); mxAuto(); minH(Fraction(1f)); pb(16.px); content() }
+            }
         }
     }
 
@@ -333,17 +335,24 @@ internal class PageView(private val model: ChatModel) : View() {
     // -----------------------------------------------------------------------------------------
 
     private fun Div.info(chat: Chat) {
-        val palette = theme.palette
-        relative()
-        headGlow(headColor(null, chat.hue), size = 104f, middle = 112f) { infoScroll.scrollY }
-        topBar("", onBack = { model.closePage() }) {
-            if (chat.rights?.change == true) tool(AppIcons.Edit, "Change the name and picture", "change-group") {
-                name = chat.name
-                changing = true
+        underTop(bar = {
+            topBar("", onBack = { model.closePage() }) {
+                if (chat.rights?.change == true) tool(AppIcons.Edit, "Change the name and picture", "change-group") {
+                    name = chat.name
+                    changing = true
+                }
             }
+        }, shade = Color.Transparent) { room ->
+            infoBody(chat, room)
+            shadeOnceScrolled { infoScroll.scrollY }
         }
+    }
+
+    private fun Div.infoBody(chat: Chat, room: Px) {
+        val palette = theme.palette
+        headGlow(headColor(null, chat.hue), size = 104f, middle = room.value + 52f) { infoScroll.scrollY }
         div {
-            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(infoScroll)
+            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(infoScroll); pt(room); scrollPadding(top = room)
             div {
                 col(); wFull(); maxW(PAGE.px); mxAuto(); pb(16.px)
                 div {
