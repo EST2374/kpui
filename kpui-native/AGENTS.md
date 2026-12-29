@@ -35,7 +35,7 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   such a window and one without a fitting adapter are drawn on the CPU. CI has no Wayland, so try
   this by hand: the gallery in a headless sway (`WLR_BACKENDS=headless WLR_RENDERER=pixman`, an SDL
   built with Wayland), once as it is, once with `VK_DRIVER_FILES=/nonexistent` (OpenGL) and once
-  more with `MESA_GL_VERSION_OVERRIDE=3.3 MESA_EXTENSION_OVERRIDE=-GL_ARB_shader_storage_buffer_object`
+  more with `MESA_GLES_VERSION_OVERRIDE=2.0 MESA_GL_VERSION_OVERRIDE=2.1`
   added (CPU); `grim` takes the pictures. Leave `DISPLAY` out there unless it names that sway's
   own Xwayland (`swaymsg exec 'env > file'` tells it): SDL 3.4 takes X11 where the compositor
   lacks fifo-v1, so `EventLoop.start` asks for Wayland first. What a field tells the on-screen
@@ -43,6 +43,13 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   keyboard on the seat; `WAYLAND_DEBUG=client` shows SDL's `set_content_type`. wgpu's callbacks
   pass structs by value, which Kotlin/Native callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
+- Without a usable Vulkan OpenGL ES 3.0 draws (`GlesContext.kt`, `GlesRenderer.kt`,
+  `WindowSurface.kt`, where `openDrawnWindow` chooses); `KPUI_RENDERER=gles` asks for it, under the
+  offscreen driver too, which is how `GlesRendererTest` runs. The renderer itself is `GlRenderer`
+  in `kpui-gpu`, shared with the browser. `gles.def` has no OpenGL header: a function that is
+  needed more goes into its list with its signature. Try a change with Mesa held to 3.0 and on
+  the CPU: `LIBGL_ALWAYS_SOFTWARE=1 MESA_GLES_VERSION_OVERRIDE=3.0`. OpenGL draws with the
+  context that is current, so call `makeCurrent` before anything, `close` included.
 - A picture that stands still although it should move: start the program with
   `KPUI_FRAME_LOG=/tmp/frames.log` and `FrameLog` writes down, per window, when a frame was asked
   for (`ask`, `after N`), when its time came (`due`), when one was drawn (`draw`), when it waited

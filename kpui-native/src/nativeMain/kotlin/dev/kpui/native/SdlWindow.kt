@@ -27,7 +27,6 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
-import platform.posix.getenv
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -38,9 +37,10 @@ import kotlin.math.roundToInt
  * `DesktopWindow` does with AWT on the JVM. Open one with [ApplicationScope.window].
  *
  * Frames are drawn with WebGPU ([WgpuRenderer]) into a surface on the window's Wayland surface
- * or X11 window. Where there is no WebGPU adapter, with SDL's offscreen driver (tests), or with
- * `KPUI_RENDERER=cpu`, they are drawn on the CPU with the pipelines' reference ([CpuRenderer])
- * and shown as one texture through SDL's renderer, which is far slower.
+ * or X11 window, and on Linux machines without a usable Vulkan with OpenGL ES 3.0. Where there is
+ * neither, with SDL's offscreen driver (tests), or with `KPUI_RENDERER=cpu`, they are drawn on the
+ * CPU with the pipelines' reference ([CpuRenderer]) and shown as one texture through SDL's
+ * renderer, which is far slower. `KPUI_RENDERER=gles` asks for OpenGL ES.
  *
  * Sizes and positions given to the [Window] are logical pixels: SDL's window coordinates times
  * the window's pixel density, divided by the scale of its display. Where the density is the
@@ -70,7 +70,7 @@ class SdlWindow internal constructor(
     internal val id: UInt
 
     /** The GPU's way to the window, or null where frames are drawn on the CPU. */
-    private val gpu: WgpuWindowSurface?
+    private val gpu: WindowSurface?
 
     /** SDL's renderer, which shows the CPU's frames; null when the GPU draws. */
     private val renderer: CPointer<cnames.structs.SDL_Renderer>?
@@ -129,16 +129,25 @@ class SdlWindow internal constructor(
     internal val accessibility: WindowAccessibility?
 
     init {
-        sdl = if (role == null) {
-            val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
-            SDL_CreateWindow(title, width, height, flags)
-        } else {
-            createBareWindow(title, width, height)
+        val drawn = openDrawnWindow(atlas, images, transparent = background.alpha < 255, paced = role != null) { openGl ->
+            if (role == null) {
+                var flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY
+                if (resizable) flags = flags or SDL_WINDOW_RESIZABLE
+                if (openGl) flags = flags or SDL_WINDOW_OPENGL
+                // OpenGL gets its picture's alpha channel from the window, WebGPU from its surface.
+                if (openGl && background.alpha < 255) flags = flags or SDL_WINDOW_TRANSPARENT
+                SDL_CreateWindow(title, width, height, flags)
+            } else {
+                createBareWindow(title, width, height, openGl)
+            }
         } ?: error("SDL could not open a window: ${sdlError()}")
+        sdl = drawn.window
+        gpu = drawn.surface
         // Shown first: SDL commits an empty surface to show it, which would take a layer down again.
         if (role != null) SDL_ShowWindow(sdl)
         layer = role?.let {
             it.take(sdl) ?: run {
+                gpu?.close()
                 SDL_DestroyWindow(sdl)
                 error(it.refused)
             }
@@ -151,7 +160,6 @@ class SdlWindow internal constructor(
             SDL_SetWindowSize(sdl, (width * factor).roundToInt(), (height * factor).roundToInt())
             SDL_SetWindowPosition(sdl, SDL_WINDOWPOS_CENTERED.toInt(), SDL_WINDOWPOS_CENTERED.toInt())
         }
-        gpu = if (getenv("KPUI_RENDERER")?.toKString() == "cpu") null else WgpuWindowSurface.create(sdl, atlas, images, transparent = background.alpha < 255)
         renderer = if (gpu != null) {
             null
         } else {
@@ -188,13 +196,14 @@ class SdlWindow internal constructor(
     }
 
     // SDL leaves the surface without a role, which [role] gives it.
-    private fun createBareWindow(title: String, width: Int, height: Int): CPointer<cnames.structs.SDL_Window>? {
+    private fun createBareWindow(title: String, width: Int, height: Int, openGl: Boolean): CPointer<cnames.structs.SDL_Window>? {
         val properties = SDL_CreateProperties()
         SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title)
         SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width.toLong())
         SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height.toLong())
         SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true)
         SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, background.alpha < 255)
+        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, openGl)
         SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM_BOOLEAN, true)
         return SDL_CreateWindowWithProperties(properties).also { SDL_DestroyProperties(properties) }
     }
@@ -468,6 +477,9 @@ class SdlWindow internal constructor(
         SDL_GetTextInputArea(sdl, area.ptr, cursor.ptr)
         listOf(area.x, area.y, area.w, area.h)
     }
+
+    /** The pixels at [places] of the last frame, drawn once more into the window's OpenGL ES back buffer. For tests. */
+    internal fun glesPixels(vararg places: Pair<Int, Int>): List<Int> = (gpu as GlesWindowSurface).pixels(frame, clear, places)
 
     /**
      * The colour SDL's renderer shows at the window pixel ([x], [y]) for the last frame, as

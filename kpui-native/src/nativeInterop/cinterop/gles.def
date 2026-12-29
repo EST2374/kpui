@@ -1,0 +1,248 @@
+# OpenGL ES 3.0, for GlesRenderer.kt: the renderer where there is no usable Vulkan.
+#
+# The functions are asked for by name at run time (SDL_GL_GetProcAddress, in GlesContext.kt), so
+# nothing links libGLESv2 and there is no header to build with: what is used of the API, which
+# never changes, is written out here. Each function below is the few calls that belong together,
+# as WebGl.kt has them in JavaScript for the browser.
+headerFilter = kpui_gles_glue_only
+
+---
+
+#include <stdint.h>
+#include <string.h>
+
+#define KPUI_GL_FUNCTIONS(F) \
+    F(void, ActiveTexture, (unsigned)) \
+    F(void, AttachShader, (unsigned, unsigned)) \
+    F(void, BindFramebuffer, (unsigned, unsigned)) \
+    F(void, BindRenderbuffer, (unsigned, unsigned)) \
+    F(void, BindTexture, (unsigned, unsigned)) \
+    F(void, BlendEquation, (unsigned)) \
+    F(void, BlendFunc, (unsigned, unsigned)) \
+    F(void, Clear, (unsigned)) \
+    F(void, ClearColor, (float, float, float, float)) \
+    F(void, ClearDepthf, (float)) \
+    F(void, ColorMask, (unsigned char, unsigned char, unsigned char, unsigned char)) \
+    F(void, CompileShader, (unsigned)) \
+    F(unsigned, CreateProgram, (void)) \
+    F(unsigned, CreateShader, (unsigned)) \
+    F(void, DeleteFramebuffers, (int, const unsigned *)) \
+    F(void, DeleteProgram, (unsigned)) \
+    F(void, DeleteRenderbuffers, (int, const unsigned *)) \
+    F(void, DeleteShader, (unsigned)) \
+    F(void, DeleteTextures, (int, const unsigned *)) \
+    F(void, DepthFunc, (unsigned)) \
+    F(void, DepthMask, (unsigned char)) \
+    F(void, Disable, (unsigned)) \
+    F(void, DrawArraysInstanced, (unsigned, int, int, int)) \
+    F(void, Enable, (unsigned)) \
+    F(void, Finish, (void)) \
+    F(void, FramebufferRenderbuffer, (unsigned, unsigned, unsigned, unsigned)) \
+    F(void, FramebufferTexture2D, (unsigned, unsigned, unsigned, unsigned, int)) \
+    F(void, GenFramebuffers, (int, unsigned *)) \
+    F(void, GenRenderbuffers, (int, unsigned *)) \
+    F(void, GenTextures, (int, unsigned *)) \
+    F(unsigned, GetError, (void)) \
+    F(void, GetIntegerv, (unsigned, int *)) \
+    F(void, GetProgramInfoLog, (unsigned, int, int *, char *)) \
+    F(void, GetProgramiv, (unsigned, unsigned, int *)) \
+    F(void, GetShaderInfoLog, (unsigned, int, int *, char *)) \
+    F(const unsigned char *, GetString, (unsigned)) \
+    F(int, GetUniformLocation, (unsigned, const char *)) \
+    F(void, InvalidateFramebuffer, (unsigned, int, const unsigned *)) \
+    F(void, LinkProgram, (unsigned)) \
+    F(void, PixelStorei, (unsigned, int)) \
+    F(void, ReadPixels, (int, int, int, int, unsigned, unsigned, void *)) \
+    F(void, RenderbufferStorage, (unsigned, unsigned, int, int)) \
+    F(void, ShaderSource, (unsigned, int, const char *const *, const int *)) \
+    F(void, TexParameteri, (unsigned, unsigned, int)) \
+    F(void, TexStorage2D, (unsigned, int, unsigned, int, int)) \
+    F(void, TexSubImage2D, (unsigned, int, int, int, int, int, unsigned, unsigned, const void *)) \
+    F(void, Uniform1i, (int, int)) \
+    F(void, Uniform2f, (int, float, float)) \
+    F(void, UseProgram, (unsigned)) \
+    F(void, Viewport, (int, int, int, int))
+
+/* One table for the process: all contexts come from the same driver. */
+#define KPUI_GL_FIELD(result, name, arguments) result (*name) arguments;
+#define KPUI_GL_NAME(result, name, arguments) "gl" #name,
+static struct { KPUI_GL_FUNCTIONS(KPUI_GL_FIELD) } gl;
+static const char *const kpui_gl_names[] = { KPUI_GL_FUNCTIONS(KPUI_GL_NAME) };
+
+static int kpui_gl_function_count(void) { return (int)(sizeof(kpui_gl_names) / sizeof(kpui_gl_names[0])); }
+static const char *kpui_gl_function_name(int i) { return kpui_gl_names[i]; }
+static void kpui_gl_set_function(int i, void *address) { memcpy((char *)&gl + i * sizeof(void *), &address, sizeof(void *)); }
+
+enum {
+    KPUI_GL_TEXTURE_2D = 0x0DE1, KPUI_GL_TEXTURE0 = 0x84C0,
+    KPUI_GL_FRAMEBUFFER = 0x8D40, KPUI_GL_RENDERBUFFER = 0x8D41,
+    KPUI_GL_COLOR_ATTACHMENT0 = 0x8CE0, KPUI_GL_DEPTH_ATTACHMENT = 0x8D00,
+    KPUI_GL_COLOR_BUFFER_BIT = 0x4000, KPUI_GL_DEPTH_BUFFER_BIT = 0x0100,
+    KPUI_GL_UNSIGNED_BYTE = 0x1401, KPUI_GL_FLOAT = 0x1406, KPUI_GL_RED = 0x1903, KPUI_GL_RGBA = 0x1908,
+    KPUI_GL_ONE = 1, KPUI_GL_ZERO = 0, KPUI_GL_ONE_MINUS_SRC_ALPHA = 0x0303,
+    KPUI_GL_DEPTH_TEST = 0x0B71, KPUI_GL_UNPACK_ROW_LENGTH = 0x0CF2,
+};
+
+static const char *kpui_gl_string(unsigned name) { return (const char *)gl.GetString(name); }
+static int kpui_gl_integer(unsigned name) { int value = 0; gl.GetIntegerv(name, &value); return value; }
+static unsigned kpui_gl_error(void) { return gl.GetError(); }
+static void kpui_gl_finish(void) { gl.Finish(); }
+
+static void kpui_gl_begin(void) {
+    gl.Disable(KPUI_GL_DEPTH_TEST);
+    gl.Disable(0x0B90); /* STENCIL_TEST */
+    gl.Disable(0x0C11); /* SCISSOR_TEST */
+    gl.Disable(0x0B44); /* CULL_FACE */
+    gl.Disable(0x0BD0); /* DITHER */
+    gl.Enable(0x0BE2); /* BLEND */
+    gl.BlendEquation(0x8006); /* FUNC_ADD */
+    gl.BlendFunc(KPUI_GL_ONE, KPUI_GL_ONE_MINUS_SRC_ALPHA);
+    gl.ColorMask(1, 1, 1, 1);
+    gl.PixelStorei(0x0CF5, 1); /* UNPACK_ALIGNMENT */
+    gl.PixelStorei(0x0D05, 1); /* PACK_ALIGNMENT */
+}
+
+static void kpui_gl_holes(int on) { gl.BlendFunc(on ? KPUI_GL_ZERO : KPUI_GL_ONE, KPUI_GL_ONE_MINUS_SRC_ALPHA); }
+
+static unsigned kpui_gl_shader(unsigned type, const char *source) {
+    unsigned shader = gl.CreateShader(type);
+    gl.ShaderSource(shader, 1, &source, 0);
+    gl.CompileShader(shader);
+    return shader;
+}
+
+/* A program with its texture units set, or 0 with the compiler's or the linker's words in log. */
+static unsigned kpui_gl_program(const char *vertex, const char *fragment, char *log, int size) {
+    unsigned vs = kpui_gl_shader(0x8B31, vertex), fs = kpui_gl_shader(0x8B30, fragment);
+    unsigned program = gl.CreateProgram();
+    int linked = 0;
+    gl.AttachShader(program, vs);
+    gl.AttachShader(program, fs);
+    gl.LinkProgram(program);
+    gl.GetProgramiv(program, 0x8B82, &linked); /* LINK_STATUS */
+    log[0] = 0;
+    if (!linked) {
+        gl.GetShaderInfoLog(vs, size, 0, log);
+        if (!log[0]) gl.GetShaderInfoLog(fs, size, 0, log);
+        if (!log[0]) gl.GetProgramInfoLog(program, size, 0, log);
+        gl.DeleteProgram(program);
+        program = 0;
+    } else {
+        gl.UseProgram(program);
+        gl.Uniform1i(gl.GetUniformLocation(program, "u_instances"), 0);
+        gl.Uniform1i(gl.GetUniformLocation(program, "u_page"), 1);
+        gl.Uniform1i(gl.GetUniformLocation(program, "u_backdrop"), 2);
+    }
+    gl.DeleteShader(vs);
+    gl.DeleteShader(fs);
+    return program;
+}
+
+static int kpui_gl_uniform(unsigned program, const char *name) { return gl.GetUniformLocation(program, name); }
+static void kpui_gl_delete_program(unsigned program) { gl.DeleteProgram(program); }
+
+/* kind: 0 one byte, 1 four bytes, 2 four floats. */
+static unsigned kpui_gl_texture(int width, int height, int kind) {
+    unsigned texture = 0;
+    gl.GenTextures(1, &texture);
+    gl.ActiveTexture(KPUI_GL_TEXTURE0 + 1);
+    gl.BindTexture(KPUI_GL_TEXTURE_2D, texture);
+    gl.TexStorage2D(KPUI_GL_TEXTURE_2D, 1, kind == 0 ? 0x8229 : kind == 1 ? 0x8058 : 0x8814, width, height);
+    gl.TexParameteri(KPUI_GL_TEXTURE_2D, 0x2801, 0x2600); /* MIN_FILTER, NEAREST */
+    gl.TexParameteri(KPUI_GL_TEXTURE_2D, 0x2800, 0x2600); /* MAG_FILTER, NEAREST */
+    gl.TexParameteri(KPUI_GL_TEXTURE_2D, 0x2802, 0x812F); /* WRAP_S, CLAMP_TO_EDGE */
+    gl.TexParameteri(KPUI_GL_TEXTURE_2D, 0x2803, 0x812F); /* WRAP_T, CLAMP_TO_EDGE */
+    return texture;
+}
+
+static void kpui_gl_delete_texture(unsigned texture) { gl.DeleteTextures(1, &texture); }
+
+static unsigned kpui_gl_framebuffer(unsigned texture) {
+    unsigned framebuffer = 0;
+    gl.GenFramebuffers(1, &framebuffer);
+    gl.BindFramebuffer(KPUI_GL_FRAMEBUFFER, framebuffer);
+    gl.FramebufferTexture2D(KPUI_GL_FRAMEBUFFER, KPUI_GL_COLOR_ATTACHMENT0, KPUI_GL_TEXTURE_2D, texture, 0);
+    return framebuffer;
+}
+
+static void kpui_gl_delete_framebuffer(unsigned framebuffer) { gl.DeleteFramebuffers(1, &framebuffer); }
+
+/* Gives framebuffer a depth buffer, which it answers. */
+static unsigned kpui_gl_depth_buffer(unsigned framebuffer, int width, int height) {
+    unsigned depth = 0;
+    gl.BindFramebuffer(KPUI_GL_FRAMEBUFFER, framebuffer);
+    gl.GenRenderbuffers(1, &depth);
+    gl.BindRenderbuffer(KPUI_GL_RENDERBUFFER, depth);
+    gl.RenderbufferStorage(KPUI_GL_RENDERBUFFER, 0x81A6, width, height); /* DEPTH_COMPONENT24 */
+    gl.FramebufferRenderbuffer(KPUI_GL_FRAMEBUFFER, KPUI_GL_DEPTH_ATTACHMENT, KPUI_GL_RENDERBUFFER, depth);
+    return depth;
+}
+
+static void kpui_gl_delete_depth_buffer(unsigned depth) { gl.DeleteRenderbuffers(1, &depth); }
+
+static void kpui_gl_begin_depth(unsigned framebuffer, int width, int height) {
+    gl.BindFramebuffer(KPUI_GL_FRAMEBUFFER, framebuffer);
+    gl.Viewport(0, 0, width, height);
+    gl.ClearColor(0, 0, 0, 0);
+    gl.ClearDepthf(1);
+    gl.DepthMask(1);
+    gl.Clear(KPUI_GL_COLOR_BUFFER_BIT | KPUI_GL_DEPTH_BUFFER_BIT);
+    gl.Enable(KPUI_GL_DEPTH_TEST);
+    gl.DepthFunc(0x0203); /* LEQUAL */
+}
+
+/* Nobody reads the depths after: a phone's GPU, which draws tile by tile, need not write them out. */
+static void kpui_gl_end_depth(void) {
+    const unsigned depth = KPUI_GL_DEPTH_ATTACHMENT;
+    gl.InvalidateFramebuffer(KPUI_GL_FRAMEBUFFER, 1, &depth);
+    gl.Disable(KPUI_GL_DEPTH_TEST);
+}
+
+/* floats numbers, four a texel, in rows of width texels: whole rows, then what is left of the last. */
+static void kpui_gl_write_floats(unsigned texture, const float *data, int floats, int width) {
+    int row = width * 4, rows = floats / row, rest = (floats - rows * row + 3) / 4;
+    gl.ActiveTexture(KPUI_GL_TEXTURE0);
+    gl.BindTexture(KPUI_GL_TEXTURE_2D, texture);
+    if (rows > 0) gl.TexSubImage2D(KPUI_GL_TEXTURE_2D, 0, 0, 0, width, rows, KPUI_GL_RGBA, KPUI_GL_FLOAT, data);
+    if (rest > 0) gl.TexSubImage2D(KPUI_GL_TEXTURE_2D, 0, 0, rows, rest, 1, KPUI_GL_RGBA, KPUI_GL_FLOAT, data + rows * row);
+}
+
+static void kpui_gl_write_bytes(unsigned texture, const void *data, int row_length, int x, int y, int width, int height, int red) {
+    gl.ActiveTexture(KPUI_GL_TEXTURE0 + 1);
+    gl.BindTexture(KPUI_GL_TEXTURE_2D, texture);
+    gl.PixelStorei(KPUI_GL_UNPACK_ROW_LENGTH, row_length);
+    gl.TexSubImage2D(KPUI_GL_TEXTURE_2D, 0, x, y, width, height, red ? KPUI_GL_RED : KPUI_GL_RGBA, KPUI_GL_UNSIGNED_BYTE, data);
+    gl.PixelStorei(KPUI_GL_UNPACK_ROW_LENGTH, 0);
+}
+
+static void kpui_gl_target(unsigned framebuffer, int width, int height) {
+    gl.BindFramebuffer(KPUI_GL_FRAMEBUFFER, framebuffer);
+    gl.Viewport(0, 0, width, height);
+}
+
+static void kpui_gl_clear(float r, float g, float b, float a) {
+    gl.ClearColor(r, g, b, a);
+    gl.Clear(KPUI_GL_COLOR_BUFFER_BIT);
+}
+
+static void kpui_gl_draw(
+    unsigned program, int u_viewport, int u_first, unsigned instances, unsigned page, unsigned backdrop,
+    float width, float height, int first, int count, int vertices
+) {
+    gl.UseProgram(program);
+    gl.Uniform2f(u_viewport, width, height);
+    gl.Uniform1i(u_first, first);
+    gl.ActiveTexture(KPUI_GL_TEXTURE0);
+    gl.BindTexture(KPUI_GL_TEXTURE_2D, instances);
+    gl.ActiveTexture(KPUI_GL_TEXTURE0 + 1);
+    gl.BindTexture(KPUI_GL_TEXTURE_2D, page);
+    gl.ActiveTexture(KPUI_GL_TEXTURE0 + 2);
+    gl.BindTexture(KPUI_GL_TEXTURE_2D, backdrop);
+    gl.DrawArraysInstanced(4, 0, vertices, count); /* TRIANGLES */
+}
+
+/* The pixels of framebuffer, or of the window for 0, as rows of RGBA from the bottom. */
+static void kpui_gl_read(unsigned framebuffer, int width, int height, void *pixels) {
+    gl.BindFramebuffer(KPUI_GL_FRAMEBUFFER, framebuffer);
+    gl.ReadPixels(0, 0, width, height, KPUI_GL_RGBA, KPUI_GL_UNSIGNED_BYTE, pixels);
+}

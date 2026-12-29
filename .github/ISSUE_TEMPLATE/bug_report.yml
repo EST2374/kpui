@@ -38,6 +38,7 @@ body:
       options:
         - Skia (default on the JVM)
         - WebGPU (KPUI_RENDERER=gpu, default on native)
+        - OpenGL ES (KPUI_RENDERER=gles, native without Vulkan)
         - CPU reference (KPUI_RENDERER=cpu)
         - Android Canvas
         - Not sure

@@ -1,14 +1,15 @@
-package dev.kpui.web
+package dev.kpui.gpu
 
 import dev.kpui.FinishLight
 
 /**
- * The shaders of the GPU renderer once more, in the GLSL of WebGL 2 (GLSL ES 3.00), for
- * browsers without WebGPU: [dev.kpui.gpu.Shaders] function for function, so that the two draw
- * the same pixels. A change to one is a change to the other; `GalleryTest` holds both against
- * the same screenshots.
+ * The shaders of the GPU renderer once more, in GLSL ES 3.00, which WebGL 2 and OpenGL ES 3.0
+ * read: for browsers without WebGPU and for machines without a usable Vulkan. They are [Shaders]
+ * function for function, so that the two draw the same pixels. A change to one is a change to the
+ * other; the galleries of `kpui-web` and `kpui-native` hold both against the same pictures.
+ * [GlRenderer] draws with them.
  *
- * What WebGL 2 lacks decides the differences:
+ * What OpenGL ES 3.0 lacks decides the differences:
  *
  * - **No storage buffers.** The instances are in a texture of four floats a texel,
  *   [INSTANCE_ROW] texels wide, and `at(index)` reads the `vec4` that WGSL's
@@ -22,7 +23,7 @@ import dev.kpui.FinishLight
  *   from the top to find where a pixel came from.
  * - **One shader per stage and program**, where WGSL has one module with entry points.
  */
-internal object GlslShaders {
+object GlslShaders {
     private const val INSTANCE_SHIFT = 10
 
     /** Texels in a row of an instance texture: a power of two, so `at` finds a texel by shifting. */
@@ -421,7 +422,7 @@ void main() {
     // Triangles: 8 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii, the
     // depths of the corners. Not anti-aliased: the rasteriser covers the pixels whose centres
     // are inside. Drawn with three vertices an instance, not six with three that cover nothing.
-    // With depths (DRAW_DEPTH_TRIANGLES) a corner's depth, from 0 to 1, goes to WebGL's -1 to 1,
+    // With depths (DRAW_DEPTH_TRIANGLES) a corner's depth, from 0 to 1, goes to OpenGL's -1 to 1,
     // a hair inside so that the nearest corner is not clipped, and a pixel outside the clip
     // writes no depth.
     // -----------------------------------------------------------------------------------------

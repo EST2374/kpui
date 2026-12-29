@@ -20,7 +20,12 @@ class WgpuContext private constructor(
     val adapterName: String,
     /** Whether the adapter is a GPU, not software that stands in for one. */
     val isHardware: Boolean,
+    /** Whether the CPU draws for this adapter, as Mesa's lavapipe does. A virtual machine's GPU is neither this nor [isHardware]. */
+    internal val isSoftware: Boolean,
 ) {
+    /** Whether wgpu found no other API than OpenGL. */
+    internal val drawsWithOpenGl: Boolean get() = backend.startsWith("OpenGL")
+
     /** Waits until the GPU has done all that was submitted. */
     fun finish() {
         wgpuDevicePoll(device, 1u, null)
@@ -76,6 +81,12 @@ class WgpuContext private constructor(
             val instance = kpui_wgpu_create_instance(
                 display?.type ?: WGPUNativeDisplayHandleType_None, display?.display, display?.screen ?: 0,
             ) ?: return null
+            // Without an adapter there may be no API behind the instance at all, neither Vulkan nor an
+            // OpenGL that is new enough, and wgpu ends the program that asks it for a surface then.
+            if (surfaceOf != null && !hasAdapter(instance)) {
+                wgpuInstanceRelease(instance)
+                return null
+            }
             val surface = surfaceOf?.invoke(instance)
             val adapter = if (surfaceOf != null && surface == null) null else kpui_wgpu_request_adapter(instance, surface)
             if (adapter == null) {
@@ -107,7 +118,17 @@ class WgpuContext private constructor(
             }
             val queue = wgpuDeviceGetQueue(device)!!
             val hardware = type == WGPUAdapterType_DiscreteGPU || type == WGPUAdapterType_IntegratedGPU
-            return WgpuContext(instance, adapter, device, queue, backend, name, hardware) to surface
+            return WgpuContext(instance, adapter, device, queue, backend, name, hardware, type == WGPUAdapterType_CPU) to surface
+        }
+
+        /** Whether [instance] has any adapter. OpenGL is asked last: it opens a context to answer. */
+        private fun hasAdapter(instance: WGPUInstance): Boolean = memScoped {
+            val options = alloc<WGPUInstanceEnumerateAdapterOptions>()
+            options.nextInChain = null
+            listOf(WGPUInstanceBackend_Primary, WGPUInstanceBackend_GL).any {
+                options.backends = it
+                wgpuInstanceEnumerateAdapters(instance, options.ptr, null) > 0uL
+            }
         }
 
         /**

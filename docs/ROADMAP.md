@@ -1502,7 +1502,7 @@ findings:
 - **The same renderer a third time.** `WebGlRenderer` takes the same `GpuFrame`s, uploads the
   same atlas rectangles and makes one instanced draw call per draw command, as `WebGpuRenderer`
   does. Its shaders are the WGSL ones written again in GLSL ES 3.00, function for function
-  (`GlslShaders.kt` in `kpui-web`, until a second OpenGL back end wants them in `kpui-gpu`).
+  (`GlslShaders.kt`, since M11 part 4 in `kpui-gpu` with the renderer itself, `GlRenderer`).
 - **What WebGL 2 lacks.** No storage buffers: the instances go into textures of four floats a
   texel, 1024 texels wide, which the shaders read with `texelFetch`, as GPUI's WebGL shaders do
   ([GPUI-REFERENCE.md](GPUI-REFERENCE.md)); float textures need no extension to be read this
@@ -1665,7 +1665,7 @@ ARM64 in every distribution named above.
   instances from a storage buffer in the vertex stage, which
   [Arm's OpenGL ES drivers do not offer](https://community.arm.com/support-forums/f/graphics-gaming-and-vr-forum/52064/do-you-have-a-plan-to-support-ssbo-at-vertex-shader-on-opengl-es),
   while Vulkan does. And the CPU is for emergencies only: a gallery page takes it 390 to 710 ms
-  in the browser (PERFORMANCE.md). Hence part 4.
+  in the browser (PERFORMANCE.md). Hence part 4, which draws there with OpenGL ES 3.0.
 - **Phones with Android's drivers.** FuriOS, Ubuntu Touch and Sailfish OS run on the vendor's
   Android kernel and reach its GPU driver through libhybris, not through Mesa. What such a
   driver offers a Wayland window has to be measured on each phone.
@@ -1770,16 +1770,32 @@ on-screen keyboard work in the gallery's text field.
     another kind, since SDL's Wayland driver sends the content type only when text input comes
     on; a number or an e-mail kind waits for `TextKind` to have one. Whether squeekboard and
     Maliit follow it is checked on a phone, as above. `SystemAppearance.safeArea`
-    and `keyboardHeight`, which `SdlWindow` does not set; settings that are kept (K7) and
-    notifications (K6) on the native desktop.
+    and `keyboardHeight`, which `SdlWindow` does not set. Settings that are kept (K7)
+    and notifications (K6) landed on 2026-12-27 and 2026-12-29.
   - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
     looks for. FuriOS (Debian forky) is close to that; other systems need Flatpak or the
     libraries packed along.
-- [ ] Part 4, a renderer for OpenGL ES 3.0 (added 2026-12-27; medium to large): for GPUs without
-  a usable Vulkan. The WebGL 2 renderer of `kpui-web` draws the same `GpuFrame` and reads its
-  instances from textures, without storage buffers. Its shaders (`GlslShaders.kt`) move to
-  `kpui-gpu`, beside the WGSL ones and held against the same pictures, and `kpui-native` gets a
-  `GlesRenderer` on SDL's OpenGL context. The order at start-up is then Vulkan, OpenGL ES, CPU.
+- [x] Part 4, a renderer for OpenGL ES 3.0 (added 2026-12-27, landed 2026-12-29): for GPUs without
+  a usable Vulkan.
+  - **One renderer for both OpenGLs.** WebGL 2 is OpenGL ES 3.0 with other words, so not only the
+    shaders (`GlslShaders`) moved from `kpui-web` to `kpui-gpu` but the whole renderer
+    (`GlRenderer`). A `GlDevice` gives it the API's calls: `WebGlDevice` in the browser,
+    `GlesDevice` on Kotlin/Native, whose functions `gles.def` looks up through SDL at run time.
+  - **The order at start-up** (`openDrawnWindow`): a GPU through Vulkan; else OpenGL ES; else
+    Vulkan in software (lavapipe, which phones have installed beside a GPU it does not know);
+    else the CPU. wgpu's own way through OpenGL ES is not taken any more. `KPUI_RENDERER=gles`
+    asks for OpenGL ES. A machine with neither API got no window at all: wgpu ends a program that
+    asks it for a surface then, so it is asked for its adapters first.
+  - **A context comes with the first frame.** Mesa takes a window's buffer when its context is
+    made, and a Wayland layer is one pixel large until the compositor gave it a size: the
+    shell's wallpaper made before that stayed black until its screen changed size.
+  - **Checked** on an Intel GPU with Mesa: every scene of the WebGPU renderer's test against the
+    CPU (a row more pixels differs on the edges of triangles, OpenGL counting rows from the
+    bottom), again with Mesa held to 3.0 and on the CPU; the gallery and the shell's layers in a
+    nested sway and under Xwayland, resized, pixel for pixel as Vulkan draws them. The gallery at
+    2200 × 1520 costs 2.3 to 2.7 ms a frame, with Vulkan 2.9 to 3.5, on the CPU 780 to 970 (a busy
+    machine). Not checked: a Mali, an Adreno, a Raspberry Pi and vendor drivers through libhybris;
+    that is part 3's check on a phone. On Windows windows without Vulkan and D3D12 stay with wgpu.
 - [ ] Part 5, the example apps as native programs (added 2026-12-27; medium per group of apps):
   `examples/apps` builds for the JVM and Android only, and over fifty files of its `commonMain` use
   `java.*`. `examples/isle-web` and `examples/shell` therefore compile the same files again with

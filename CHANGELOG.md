@@ -32,6 +32,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   16 pixels above the bar to the page's colour alone where the buttons' signs begin. The fade
   began at the bar and never closed, so half-cut lines stood right at the buttons and a ghost of
   the content behind their signs (seen on a Galaxy S24 Ultra).
+- `kpui-native`: on Linux machines without a usable Vulkan windows are drawn with OpenGL ES 3.0
+  instead of on the CPU, among them phones whose drivers wgpu cannot use. `KPUI_RENDERER=gles`
+  asks for it.
+- `kpui-native`: a program on a machine with neither Vulkan nor OpenGL ES 3.0 draws on the CPU, as
+  it was meant to; wgpu ended it before its first window.
+- `kpui-gpu`: `GlRenderer` draws a `GpuFrame` with OpenGL ES 3.0 or WebGL 2 through a `GlDevice`,
+  which gives it the API's calls; `GlslShaders`, its shaders, moved here from `kpui-web`.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-native`: a focused field tells the on-screen keyboard what kind of text it takes, as on

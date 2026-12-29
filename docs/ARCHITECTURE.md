@@ -2158,9 +2158,21 @@ Still to come: a surface for macOS (a `CAMetalLayer`), deferred to roadmap M5b, 
 `WGPUStringView` by value, which Kotlin/Native callbacks cannot; small C functions in `wgpu.def`
 make those requests and wait for the answers. `SdlWindow` puts a surface on the SDL window's
 Wayland surface or X11 window (`WgpuWindowSurface`), shown before the first frame because a
-Wayland surface takes no picture before it is a window. Without an adapter, with SDL's
-offscreen driver or with `KPUI_RENDERER=cpu` it draws with the CPU reference instead, through
-an SDL texture.
+Wayland surface takes no picture before it is a window.
+
+On Linux machines without a usable Vulkan, OpenGL ES 3.0 draws the window (`GlesWindowSurface`). The
+renderer is the browser's for WebGL 2, which is the same API: `GlRenderer` in `kpui-gpu` holds
+all of it, uploads, layers, drop shadows, 3D and draw calls, and asks a `GlDevice` for each step;
+`kpui-web` answers with JavaScript's calls and `kpui-native` with the functions of `gles.def`,
+looked up through SDL at run time, so that nothing links libGLESv2. `openDrawnWindow` chooses for
+the first window and the others follow: WebGPU, unless wgpu found only a software adapter or
+OpenGL ES itself, whose storage buffers the vertex stage of Mali's drivers cannot read; then OpenGL
+ES; then WebGPU in software; then the CPU. SDL has to know before it makes a window that OpenGL
+will draw into it, so a first window that goes to OpenGL ES is made twice, before it is shown or
+given a role; a hidden window tells beforehand what OpenGL ES is worth here. Every window has a
+context of its own, made with its first frame, when its size is known, and current before each.
+Without either API, with SDL's offscreen driver or with `KPUI_RENDERER=cpu` a window draws with the CPU
+reference, through an SDL texture; `KPUI_RENDERER=gles` asks for OpenGL ES.
 
 ### In the browser
 
@@ -2191,7 +2203,7 @@ types, another script) falls back to the browser's own fonts (`BrowserFonts`): a
 the browser resolves for the style, whose glyphs are grapheme clusters, measured and drawn by
 a 2D canvas. Everything above the font system (runs, lines, carets) treats it as any face.
 
-Without WebGPU it draws with WebGL 2 (`WebGlRenderer`): the same frames, atlas uploads and
+Without WebGPU it draws with WebGL 2 (`WebGlRenderer`, a `GlDevice` for `kpui-gpu`'s `GlRenderer`): the same frames, atlas uploads and
 draw calls, with the shaders written again in GLSL ES 3.00 (`GlslShaders.kt`, function for
 function; a change to `Shaders.WGSL` is a change there too, and `RenderersTest` holds both
 against `CpuRenderer`). WebGL 2 has no storage buffers, so each kind of instance is a texture

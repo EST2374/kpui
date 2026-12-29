@@ -18,17 +18,13 @@ internal class WgpuWindowSurface private constructor(
     private val alphaMode: WGPUCompositeAlphaMode,
     atlas: GlyphAtlas,
     images: ImageStore,
-) {
+) : WindowSurface {
     private val renderer = WgpuRenderer(context, atlas, format, images)
     private var configuredWidth = 0
     private var configuredHeight = 0
 
-    /**
-     * Draws [frame] and shows it, the window filled with [clear] (premultiplied RGBA) first.
-     * Returns false if the surface had no texture to give, as after a resize it had not seen;
-     * it is then set up anew, and the frame should be drawn again.
-     */
-    fun present(frame: GpuFrame, clear: FloatArray): Boolean = memScoped {
+    /** False if the surface had no texture to give, as after a resize it had not seen; it is set up anew then. */
+    override fun present(frame: GpuFrame, clear: FloatArray): Boolean = memScoped {
         if (frame.width != configuredWidth || frame.height != configuredHeight) configure(frame.width, frame.height)
         val current = zeroed<WGPUSurfaceTexture>()
         wgpuSurfaceGetCurrentTexture(surface, current.ptr)
@@ -65,25 +61,24 @@ internal class WgpuWindowSurface private constructor(
         context.checkErrors()
     }
 
-    fun close() {
+    override fun close() {
         renderer.close()
         wgpuSurfaceUnconfigure(surface)
         wgpuSurfaceRelease(surface)
     }
 
+    /** The device and a surface it can draw into. */
+    class Opened(val context: WgpuContext, val surface: WGPUSurface) {
+        fun release() = wgpuSurfaceRelease(surface)
+    }
+
     companion object {
         /**
-         * A WebGPU surface on [window], or null if there is no adapter that can draw into it, or
-         * SDL's video driver gives no window WebGPU can draw on (the offscreen driver of the
-         * tests, for instance); the window is then drawn on the CPU.
-         * A [transparent] one lets the desktop through where the frame does, if the system can.
+         * The device with a surface on [window], or null if there is no adapter that can draw into
+         * it, or SDL's video driver gives no window WebGPU can draw on (the offscreen driver of
+         * the tests, for instance). Whoever does not draw with it gives it back ([Opened.release]).
          */
-        fun create(
-            window: CPointer<cnames.structs.SDL_Window>,
-            atlas: GlyphAtlas,
-            images: ImageStore,
-            transparent: Boolean = false,
-        ): WgpuWindowSurface? {
+        fun open(window: CPointer<cnames.structs.SDL_Window>): Opened? {
             // Asked before the device is: a window without a source should not be what opens it.
             if (!hasSurfaceSource() || !memScoped { chainSurfaceSource(window, zeroed()) }) return null
             // The first window opens the device, for its window system and with its surface.
@@ -93,9 +88,22 @@ internal class WgpuWindowSurface private constructor(
                     first = surface
                     context
                 }
-            } ?: return null.also { println("kpui: no WebGPU adapter; drawing on the CPU") }
-            val surface = first ?: surfaceOn(context.instance, window) ?: return null
+            } ?: return null
+            return Opened(context, first ?: surfaceOn(context.instance, window) ?: return null)
+        }
 
+        /**
+         * What draws into [opened]'s window, or null if the adapter shows nothing there.
+         * A [transparent] one lets the desktop through where the frame does, if the system can.
+         */
+        fun create(
+            opened: Opened,
+            atlas: GlyphAtlas,
+            images: ImageStore,
+            transparent: Boolean = false,
+        ): WgpuWindowSurface? {
+            val context = opened.context
+            val surface = opened.surface
             val (format, alphaMode) = memScoped {
                 val capabilities = zeroed<WGPUSurfaceCapabilities>()
                 wgpuSurfaceGetCapabilities(surface, context.adapter, capabilities.ptr)
