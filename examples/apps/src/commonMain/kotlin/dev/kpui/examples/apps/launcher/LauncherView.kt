@@ -555,7 +555,9 @@ class LauncherView(
         id("kids-setup")
         val safe = SystemAppearance.safeArea
         w(windowSize().width.px)
-        col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
+        col(); gap(14.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
+        // Held sideways, the camera is at one side and the system's buttons at the other.
+        pl((20f + safe.left).px); pr((20f + safe.right).px)
         bg(LauncherColors.Sheet); textColor(Color.White)
         role(Role.Dialog); label("Kids mode")
         text("Kids mode") { size(22.px); weight(FontWeight.Medium); flexNone() }

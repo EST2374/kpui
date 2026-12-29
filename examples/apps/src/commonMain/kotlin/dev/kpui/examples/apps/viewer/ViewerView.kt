@@ -28,7 +28,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
     private var filesOver by state(false)
 
     override fun render(): Element = surface(themes) {
-        val size = windowSize()
+        val size = contentSize()
         val low = size.height < LOW && size.width >= LOW_WIDTH
         val narrow = low || size.width < NARROW
         relative(); bg(theme.palette.window)

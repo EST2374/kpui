@@ -255,10 +255,10 @@ fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radiu
  * buttons are at one and the camera is at the other. What divides the window's width into
  * columns divides this, or the last column lies under the buttons.
  */
-internal fun pageWidth(): Float = windowSize().width - SystemAppearance.safeArea.horizontal
+internal fun pageWidth(): Float = contentSize().width
 
 /** How tall a page is between the system's bars, and above the keyboard while it is open. */
-internal fun pageHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
+internal fun pageHeight(): Float = contentSize().height
 
 /**
  * Whether the page is that of a phone held sideways, wide and low: what stands one above the

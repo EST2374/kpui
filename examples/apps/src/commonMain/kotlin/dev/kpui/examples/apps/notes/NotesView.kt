@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.pageHeight
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
@@ -31,7 +32,7 @@ private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
 private const val PAGE_ROOM = 60f + 52f + FAB_CLEARANCE + 40f
 
 /** The height between the system's bars, or the keyboard: little on a phone on its side that is typed on. */
-private fun freeHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
+private fun freeHeight(): Float = pageHeight()
 
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
