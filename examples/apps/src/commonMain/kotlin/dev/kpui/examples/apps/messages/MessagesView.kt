@@ -424,7 +424,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         // A short conversation sits at the bottom, above the composer, as in Google's Messages.
         list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
             estimatedHeight = 56.px, handle = messagesHandle,
-            block = { id("messages"); flex1(); pt((room.value + 8f).px); pb(8.px); scrollPadding(top = room); fillFromBottom(); stickToBottom() }) { index ->
+            block = { id("messages"); flex1(); pt((room.value + 8f).px); pb(8.px); scrollPadding(top = room); fillFromBottom(); stickToBottom(); fadeFoot() }) { index ->
             // Before the top is in sight, so that nobody waits there.
             if (index < OLDER_AHEAD) model.loadOlder()
             messageRow(rows, index, conversation)
@@ -710,7 +710,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         div {
             id("reply-bar")
-            row(); itemsCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); borderT(1.px); borderColor(palette.border)
+            row(); itemsCenter(); gap(12.px); px(20.px); py(12.px); flexNone()
             if (conversation.chat != null || (model.mode == MessagesMode.Beside && conversation.group)) {
                 // A chat without a number for an SMS, or a group, which only MMS or chat reach (S8).
                 text("You can answer here while ${model.systemApp} shows a notification of this chat. It shows none now.") {

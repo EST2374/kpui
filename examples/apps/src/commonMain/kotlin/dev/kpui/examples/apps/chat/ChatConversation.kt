@@ -269,7 +269,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // stays there as messages arrive or the soft keyboard opens. A short conversation sits
         // above the composer.
         list(count = rows.size, key = { rows[it].key }, estimatedHeight = 52.px, handle = messages, block = {
-            id("messages-${chat.id}"); absolute(); inset(0.px); pt((top.value + 12f).px); pb(6.px); scrollPadding(top = top); fillFromBottom(); stickToBottom()
+            id("messages-${chat.id}"); absolute(); inset(0.px); pt((top.value + 12f).px); pb(6.px); scrollPadding(top = top); fillFromBottom(); stickToBottom(); fadeFoot()
         }) { index ->
             // Before the first one is in sight, so that nobody waits for older ones.
             if (index < OLDER_AHEAD) model.loadOlder(chat.id)

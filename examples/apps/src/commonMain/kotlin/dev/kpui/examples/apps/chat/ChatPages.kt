@@ -19,7 +19,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
         // The page runs on under its title and the status bar (docs/LOOK.md, "The top is the page's").
         underTop(bar = { topBar("People") }) { room ->
             div {
-                id("people-list"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); pb(8.px); scrollPadding(top = room)
+                id("people-list"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); pt(room); pb(8.px); scrollPadding(top = room)
                 div {
                     row(); px(12.px); pb(10.px); flexNone()
                     searchField(query, placeholder = "Name, @address or a group's link", field = { includeComposition() }, style = { flex1(); minW(0.px) }) {
@@ -183,7 +183,7 @@ internal class YouView(private val model: ChatModel) : View() {
         // The page runs on under its title and the status bar (docs/LOOK.md, "The top is the page's").
         underTop(bar = { topBar("You") }) { room ->
             div {
-                id("you-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); pb(12.px); scrollPadding(top = room)
+                id("you-page"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); pt(room); pb(12.px); scrollPadding(top = room)
                 div {
                     row(); itemsCenter(); gap(16.px); px(20.px); py(4.px); flexNone()
                     face(model, model.me, 64f)

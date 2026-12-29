@@ -603,7 +603,7 @@ private fun Div.chosenDay(view: CalendarView, top: Px) {
     val events = model.on(model.day)
     text(dayHeading(model, model.day)) { px(20.px); pt(top); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
     div {
-        id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); pb(88.px)
+        id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); px(12.px); pb(88.px)
         val late = if (model.day == model.today) model.overdue else emptyList()
         if (events.isEmpty() && late.isEmpty() && model.loaded) text("Nothing planned.") { px(8.px); py(8.px); size(15.px); color(palette.textMuted) }
         for (task in late) eventRow(model, task, model.day, taskTime(model, task))
@@ -692,7 +692,7 @@ private fun Div.agendaPage(view: CalendarView, top: Px) {
         if (model.loaded) nothing(CalendarIcons.List, "Nothing is planned for the next year.").pt(top) else div { flex1() }
         return
     }
-    list(count = days.size, key = { days[it].first }, estimatedHeight = 120.px, block = { id("agenda"); flex1(); pt(top); pb(88.px); scrollPadding(top = top) }) { index ->
+    list(count = days.size, key = { days[it].first }, estimatedHeight = 120.px, block = { id("agenda"); flex1(); fadeFoot(); pt(top); pb(88.px); scrollPadding(top = top) }) { index ->
         val (day, events) = days[index]
         col(); px(12.px); pt(if (index == 0) 4.px else 12.px)
         text(dayHeading(model, day)) { px(8.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (day == model.today) palette.accent else palette.textMuted) }
@@ -737,7 +737,7 @@ private fun Div.tasksPage(view: CalendarView, top: Px) {
     }
     list(
         count = rows.size, key = { index -> rows[index].let { if (it is CalendarEvent) it.id else it } }, estimatedHeight = 60.px,
-        block = { id("tasks"); flex1(); px(12.px); pt(top); pb(88.px); scrollPadding(top = top) },
+        block = { id("tasks"); flex1(); fadeFoot(); px(12.px); pt(top); pb(88.px); scrollPadding(top = top) },
     ) { index ->
         val palette = theme.palette
         when (val row = rows[index]) {
@@ -832,7 +832,7 @@ internal fun Div.hoursPage(view: CalendarView, days: Int) {
         }
     }
     div {
-        id("hours"); flex1(); minH(0.px); overflowYScroll(); trackScroll(view.hours)
+        id("hours"); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); trackScroll(view.hours)
         div {
             relative(); row(); h((24 * HOUR).px); flexNone(); pr(4.px)
             div {

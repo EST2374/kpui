@@ -177,11 +177,21 @@ data class Style(
      * of [gridColumns] ([gridColsFit]). 0 for a grid that says its columns.
      */
     var gridColumnFit: Float = 0f,
+    /**
+     * Of a scroll container: over how much of its foot, in logical pixels, its content fades out
+     * while there is more of it below ([fadeFoot]). 0 for an edge.
+     */
+    var footFade: Float = 0f,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||
             italic != null || lineHeight != null || textAlign != null || underline != null || strikethrough != null ||
             textShadow != null || textDirection != null || tabularNums != null
+
+    /** What a scroll container keeps clear of what is revealed in it: its [scrollPadding], and its fade at the foot. */
+    internal val coveredEdges: Edges
+        get() = if (footFade <= scrollPadding.bottom) scrollPadding
+        else Edges(scrollPadding.top, scrollPadding.right, footFade, scrollPadding.left)
 }
 
 /** Fully resolved text attributes, the result of cascading [Style] text properties down the tree. */

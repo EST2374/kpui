@@ -133,6 +133,12 @@ the title.
   signs begin; with gestures it shows to the edge. `overflowYScroll` and the lists do this by
   themselves: a page only has to end at the bar, without a border, a round corner or a box of
   another colour around what scrolls.
+- Above a bar of the app's own that stays (tabs, a message's field, the actions for chosen photos)
+  what scrolls ends there, and does not run on behind it: the bar has no colour of its own, and
+  its signs would stand on what passes below them. It fades into the page's colour over the last
+  24 px instead of being cut: `fadeFoot()` on the scroll container or the list. The fade is there
+  only while something is below, so the last row stands whole. Such a bar needs no line above it.
+  Where the bar goes (the keyboard is up, the app has no tabs) the rule above takes over by itself.
 
 ## Motion: nothing just pops up
 

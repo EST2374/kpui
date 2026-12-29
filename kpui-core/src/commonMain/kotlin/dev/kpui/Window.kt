@@ -155,6 +155,10 @@ class ElementState internal constructor() {
     internal var scrollbarsShown = false
     internal var lastFrame = 0L
 
+    // The gradient a container's content fades out behind at its foot, and into which colour (Window.fadeAtFoot).
+    internal var footVeil: LinearGradient? = null
+    internal var footGround = Color.Transparent
+
     // The size that Div.onSizeChange was told last; NaN before the first time.
     internal var toldWidth = Float.NaN
     internal var toldHeight = Float.NaN
@@ -1859,6 +1863,25 @@ class Window(private val host: WindowHost, private val root: View) {
             1f to ground,
         ).also { veil = it; veilGround = ground; veilHeight = whole }
         scene.quad(Rect(x, top - rise, width, whole), Corners.Zero, veil)
+    }
+
+    /**
+     * Lets what a container at [bounds] scrolls fade out into [ground], the colour behind it, over
+     * the last [height] of it ([fadeFoot]). [left] is how much of the content is still below: where
+     * that is less the fade is no higher, so that it is closed at the foot as long as something is
+     * cut there, and shrinks away as the last row comes up instead of going at once.
+     */
+    internal fun fadeAtFoot(state: ElementState, ground: Color, bounds: Rect, height: Float, left: Float) {
+        if (ground.alpha < 0xFF || left <= 0f) return
+        val high = min(min(height, left), bounds.height / 2f)
+        // Kept: a list draws it in every frame while it scrolls.
+        val veil = state.footVeil?.takeIf { ground == state.footGround } ?: linearGradient(
+            90f,
+            0f to ground.withAlpha(0f),
+            0.5f to ground.withAlpha(0.55f),
+            1f to ground,
+        ).also { state.footVeil = it; state.footGround = ground }
+        scene.quad(Rect(bounds.x, bounds.bottom - high, bounds.width, high), Corners.Zero, veil)
     }
 
     private var veilHeight = 0f
@@ -4318,7 +4341,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val containerId = hitboxes.ids[current]!!
             val state = if (scrollsX || scrollsY) states[containerId] else null
             if (state != null) {
-                val viewport = hitboxes.bounds(current).inset(style.borderWidths).inset(style.scrollPadding)
+                val viewport = hitboxes.bounds(current).inset(style.borderWidths).inset(style.coveredEdges)
                 val byY = if (scrollsY) scrollBy(state, vertical = true, revealDelta(top, bottom, viewport.top, viewport.bottom)) else 0f
                 val byX = if (scrollsX) scrollBy(state, vertical = false, revealDelta(left, right, viewport.left, viewport.right)) else 0f
                 // The target moves with the content, and the next container out reveals it there.

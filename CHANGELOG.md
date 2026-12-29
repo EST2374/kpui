@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `fadeFoot(height)` on a scroll container or a list lets what goes on below its foot
+  fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
+  stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
+  and what is revealed (a caret, a focused control) stays above it.
 - `kpui-components`: `underTop(height, shade, bar) { room -> }` is a screen whose content runs on
   under its top bar and the phone's status bar instead of ending below them: the bar floats over
   the content, a shade of the page's colour lies behind both and fades out at the bar's foot, and

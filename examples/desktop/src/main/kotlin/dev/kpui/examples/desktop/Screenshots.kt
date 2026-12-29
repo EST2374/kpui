@@ -93,8 +93,9 @@ fun main(args: Array<String>) {
     ) {
         // `-Pshots=top-` renders only the shots whose names begin so.
         if (!name.startsWith(only)) return
-        // The "top-" shots are of a phone with a status bar, scrolled down a little.
-        val top = name.startsWith("top-")
+        // The "top-" shots are of a phone with a status bar, scrolled down a little, and the
+        // "foot-" ones of the same phone, for the bar at the foot.
+        val top = name.startsWith("top-") || name.startsWith("foot-")
         if (top) SystemAppearance.safeArea = Edges(36f, 0f, 48f, 0f)
         // Each shot runs on a clock of its own, which moves only when the shot says so: what the
         // apps' models wait for comes out the same every run.
@@ -3536,6 +3537,15 @@ private fun appShots(shot: Shot) {
             model.openSettings()
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
         }
+        // What a bar stays below, tabs or the field for a message, fades out above it (docs/LOOK.md,
+        // "The foot is the page's too").
+        calendar("foot-calendar-week-$m", 390, 640, mode, dev.kpui.examples.apps.calendar.CalendarPage.Week)
+        calendar("foot-calendar-month-$m", 390, 560, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+        clock("foot-clock-$m", mode, { c, _ -> for (hour in 6..18) c.requestAlarm(hour, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Shift", skipUi = true) })
+        clock("foot-clock-laps-$m", mode, { c, time -> c.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch; c.stopwatchToggle(); repeat(20) { time.millis += 61_300L; c.tick(); c.lap() } })
+        messages("foot-messages-$m", mode, 1L, writing = true)
+        photos("foot-photos-$m", 390, mode)
+        music("foot-music-$m", 390, mode, Page.OfPlaylist(1))
     }
 }
 

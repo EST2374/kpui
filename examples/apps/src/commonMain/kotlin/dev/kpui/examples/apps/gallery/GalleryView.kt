@@ -294,7 +294,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val line = if (hidden.isEmpty()) 0 else 1
         val hiddenRows = if (model.showsHidden) (hidden.size + columns - 1) / columns else 0
         list(count = rows + line + hiddenRows, key = { if (it < rows) "albums$it" else "hidden${it - rows}" },
-            estimatedHeight = (side + 56f).px, block = { id("albums"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
+            estimatedHeight = (side + 56f).px, block = { id("albums"); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
             if (line == 1 && index == rows) {
                 hiddenLine(hidden.size)
                 return@list
@@ -446,7 +446,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val side = (width - GAP * (columns - 1)) / columns
         val rows = (items.size + columns - 1) / columns
         list(count = rows + 1, key = { if (it == 0) "trash-rule" else "trash${it - 1}" }, estimatedHeight = side.px,
-            block = { id("trash-grid"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
+            block = { id("trash-grid"); flex1(); fadeFoot(); pt(room); scrollPadding(top = room) }) { index ->
             if (index == 0) {
                 rule()
                 return@list
@@ -810,7 +810,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             onPressCancel { endDrag() }
             list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px, handle = handle,
-                block = { id(key); flex1(); pt(top); scrollPadding(top = top) }) { index ->
+                block = { id(key); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
                 when (val row = rows[index]) {
                     is GridRow.Header -> header(row)
                     is GridRow.Cells -> cells(row, side, selects = true)

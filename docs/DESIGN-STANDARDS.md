@@ -97,7 +97,8 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
     behind a shade of the page's colour (`LOOK.md`, "The top is the page's"). The header's
     height goes into `underTop(height = ...)`, a search field under it included, and the
     scroll container gets `pt(room)` and `scrollPadding(top = room)`.
-  - Bottom tab bar (default apps): **`56.px`**
+  - Bottom tab bar (default apps): **`56.px`**, without a line above it; what scrolls above it,
+    or above a message's field, says `fadeFoot()` (`LOOK.md`, "The foot is the page's too").
 - **Never** rely on rigid fixed widths for localized/scalable labels (use `minW(...)` or `flex1()` so large system `fontScale` does not clip text).
 
 ---

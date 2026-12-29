@@ -198,6 +198,23 @@ class SystemBarsTest {
     }
 
     @Test
+    fun atTheWindowsFootAFadeOfItsOwnGivesWayToTheOneBehindTheButtons() {
+        val (window, _) = window {
+            root {
+                div {
+                    id("list"); flex1(); minH(0.px); col(); overflowYScroll(); fadeFoot()
+                    for (i in 1..10) div { h(30.px); flexNone(); bg(rgb(i)) }
+                }
+            }
+        }
+        fun fades() = window.redraw().ops.filterIsInstance<DrawOp.Quad>().filter { it.fill is LinearGradient }
+        assertEquals(Rect(0f, 170f - BAR_FADE_RISE, 200f, 30f + BAR_FADE_RISE), fades().single().bounds)
+        SystemAppearance.barHasButtons = false
+        Kpui.invalidate()
+        assertTrue(fades().isEmpty())
+    }
+
+    @Test
     fun aVirtualListHasRowsBehindTheButtons() {
         val (window, _) = window {
             root { list(100, estimatedHeight = 10.px, block = { flex1(); minH(0.px) }) { i -> h(10.px); bg(rgb(i + 1)) } }
