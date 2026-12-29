@@ -16,12 +16,15 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesView
 import java.io.File
 import java.util.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 
 /**
  * The apps lay themselves out by the room they have and not by the window's size, which also
@@ -137,5 +140,26 @@ class OwnRoomTest {
         window.picture("kids-sideways")
         val apps = window.boundsOf("kids-apps")
         assertTrue(apps.left >= 32f && apps.right <= 780f - 48f, "$apps between the bars")
+    }
+
+    /** Two notes stand beside each other only where the page between the bars is wide enough for two. */
+    @Test
+    fun theNotesCountTheirColumnsByThePage() {
+        bars(28f, 48f, 0f, 32f)
+        fun columns(width: Int): Int {
+            val model = NotesModel(io = Dispatchers.Unconfined)
+            val window = show(width, 360) { NotesView(model) }
+            model.start()
+            window.settled()
+            window.picture("notes-$width")
+            val cards = window.find { it.key.toString().let { key -> key.startsWith("note-") && key != "note-search" } }.map { it.bounds }
+            assertTrue(cards.isNotEmpty(), "no notes are shown")
+            assertTrue(cards.all { it.left >= 32f && it.right <= width - 48f }, "$cards between the bars")
+            window.dispose()
+            return cards.map { it.x }.distinct().size
+        }
+        // 640 as a window, 560 between the bars.
+        assertEquals(1, columns(640))
+        assertEquals(2, columns(720))
     }
 }
