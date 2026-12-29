@@ -510,7 +510,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             // The apps of an F-Droid repository whose key is given, or, in a checkout, the debug
             // build of the released apps, since nothing has been released yet.
             val repo = args.firstOrNull { it.startsWith("--repo=") }?.substringAfter('=')
-            val key = args.firstOrNull { it.startsWith("--fingerprint=") }?.substringAfter('=') ?: ""
+            val key = args.firstOrNull { it.startsWith("--fingerprint=") }?.substringAfter('=') ?: dev.kpui.examples.apps.installer.PROJECT_REPOSITORY_KEY
             val checkout = dev.kpui.examples.apps.installer.BuildShelf.checkoutAbove(File("."))
             val shelf = when {
                 repo != null -> dev.kpui.examples.apps.installer.FdroidShelf(repo, key)

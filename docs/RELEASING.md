@@ -94,6 +94,13 @@ and the site could offer another app to someone who installs for the first time.
    output of `base64 -w0 ~/kpui-fdroid.p12`) and `FDROID_REPO_KEYSTORE_PASSWORD`.
 3. Keep a copy like the release key's. With a new key everyone who added the repository has to
    remove it and add it again.
+4. Write the SHA-256 of its certificate into `PROJECT_REPOSITORY_KEY`
+   (`examples/apps/src/commonMain/kotlin/dev/kpui/examples/apps/installer/Shelf.kt`), which the
+   installers check the repository against (R12); until then they install nothing from it:
+
+   ```bash
+   keytool -list -v -keystore ~/kpui-fdroid.p12 -alias kpui-fdroid | grep 'SHA256:' | sed 's/.*SHA256: //; s/://g' | tr A-F a-f
+   ```
 
 Both must be there before the first app is released: from then on the site is not published
 without them.

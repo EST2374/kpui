@@ -13,7 +13,7 @@ val appSources = listOf(
     "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
     "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
-    "maps/**", "health/**", "steps/**",
+    "maps/**", "health/**", "steps/**", "installer/**",
 )
 
 // Of these apps, what keeps contacts, calendars and notes in step with a server, contacts with a phone's, chats in a file,
@@ -58,9 +58,13 @@ kotlin {
             implementation(project(":examples:gallery"))
             implementation(libs.coroutines.core)
         }
-        wasmJsTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.coroutines.test)
+        wasmJsTest {
+            // The checks of the installer against what was written down of `adb` and of a repository, which the JVM runs too.
+            kotlin.srcDir(rootProject.file("examples/apps/src/recordedTest/kotlin"))
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.coroutines.test)
+            }
         }
     }
 }

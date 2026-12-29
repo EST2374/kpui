@@ -60,6 +60,11 @@ The root `AGENTS.md` applies; besides it:
   The PDF reader's real documents there are drawn by PDF.js (`WebPdf.kt`, `kpui-pdf.mjs`), which
   `gradle/pdfjs.gradle.kts` fetches by version and checksum and no bundler touches: a new
   version means both lines there, a look at what `kpui-pdf.mjs` calls, and `WebPdfTest`.
+- **The installer** (R12) reaches a phone in two ways behind `PhoneBridge`: `AdbBridge` runs the
+  `adb` program, `DirectBridge` (`installer/adb`) speaks its protocol itself, in the browser over
+  WebUSB. A change to the packets is held against what the real `adb` sent (`src/recordedTest`, run by
+  `AdbProtocolTest` on the JVM and `WebInstallerTest` in the browser). Neither way ever uninstalls
+  an app or installs a lower version.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

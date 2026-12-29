@@ -242,6 +242,17 @@ internal val backupApp = WebApp(entry("backup", "Backup", "What you wrote here, 
     RunningApp(BackupView(model))
 }
 
+/**
+ * Puts the kpui apps onto a phone over the cable. Alone on its page too: only one program can hold a
+ * phone, and in a launcher it would go on holding it behind the others.
+ */
+internal val installerApp = WebApp(entry("installer", "Apps to your phone", "Puts the kpui apps onto an Android phone over the cable", ToolboxIcons.Installer, "install", "android", "usb", "adb", "update"), "Tools", 190f, wide = true) {
+    installerPage()
+}
+
+/** The apps that are pages of their own and in no launcher. */
+internal val pagesAlone = listOf(installerApp, backupApp)
+
 /** The code editor in the list of all apps. It is the site's page beside this one (`examples/editor/web`), where it has the whole window. */
 internal val editorEntry = entry("editor", "Editor", "A code editor, for a folder or a public repository", ToolboxIcons.Editor, "ide", "code", "github", tool = true)
 

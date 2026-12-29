@@ -7,12 +7,13 @@ class DataFormatException(message: String? = null) : Exception(message)
 
 /**
  * Unpacks a zlib stream (RFC 1950 around RFC 1951), as Java's does for the calls the apps make:
+ * without the zlib part around it for [nowrap], as a file in an archive has it:
  * the whole stream with one [setInput], then [inflate] until it returns nothing more.
  *
  * The decoder is in the manner of zlib's `puff`: canonical Huffman codes decoded by counting the
  * codes of each length. Small rather than fast.
  */
-class Inflater {
+class Inflater(private val nowrap: Boolean = false) {
     private var input = ByteArray(0)
     private var position = 0
     private var end = 0
@@ -71,10 +72,12 @@ class Inflater {
     }
 
     private fun unpack() {
-        val method = byte()
-        val flags = byte()
-        if (method and 0x0F != 8 || (method * 256 + flags) % 31 != 0) throw DataFormatException("incorrect header check")
-        if (flags and 0x20 != 0) throw DataFormatException("a preset dictionary")
+        if (!nowrap) {
+            val method = byte()
+            val flags = byte()
+            if (method and 0x0F != 8 || (method * 256 + flags) % 31 != 0) throw DataFormatException("incorrect header check")
+            if (flags and 0x20 != 0) throw DataFormatException("a preset dictionary")
+        }
         do {
             val last = bits(1)
             when (bits(2)) {
@@ -84,6 +87,7 @@ class Inflater {
                 else -> throw DataFormatException("invalid block type")
             }
         } while (last == 0)
+        if (nowrap) return
         // Behind the last block, from the next whole byte on: Adler-32 of what was unpacked.
         bitBuffer = 0
         bitCount = 0

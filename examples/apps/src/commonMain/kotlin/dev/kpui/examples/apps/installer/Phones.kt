@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.installer
 
+import dev.kpui.examples.apps.SaidException
 import java.io.File
 
 /** How far a phone that `adb` sees is from taking an install. */
@@ -15,6 +16,9 @@ enum class PhoneState {
 
     /** Linux sees the phone but does not let this user talk to it (no udev rule). */
     NoPermission,
+
+    /** Another program on this computer holds the phone, which only one can: the `adb` server, for a web page. */
+    InUse,
 
     /** Anything else `adb` says: the recovery, the bootloader, sideload. */
     Other,
@@ -47,27 +51,37 @@ sealed class InstallOutcome {
 }
 
 /**
- * The way to the phones: `adb` on the desktop ([AdbBridge]), a stand-in in the tests. Every call
- * blocks, so the model makes them on its worker thread; one that cannot run at all throws a
+ * The way to the phones: the `adb` program on the desktop (`AdbBridge`), WebUSB in the browser
+ * (`WebUsbBridge` of examples/isle-web), a stand-in in the tests. A call may block, so the model
+ * makes them on its worker thread; one that cannot run at all throws a
  * [dev.kpui.examples.apps.SaidException] that says why.
  */
 interface PhoneBridge {
-    /** The phones plugged in or paired, in the order `adb` lists them. */
-    fun phones(): List<Phone>
+    /** Whether this is a browser's way, where the user [pick]s a phone before the page sees it, and no `adb` is needed. */
+    val inBrowser: Boolean get() = false
 
-    fun about(serial: String): PhoneInfo
+    /** Has the user pick a phone in the browser's own list; nothing happens where they pick none. */
+    suspend fun pick() {}
+
+    /** Lets go of the phones, so that another program can have them. */
+    fun close() {}
+
+    /** The phones plugged in or paired, in the order `adb` lists them. */
+    suspend fun phones(): List<Phone>
+
+    suspend fun about(serial: String): PhoneInfo
 
     /** The version codes of the packages installed for the phone's user, by package. */
-    fun installedVersions(serial: String): Map<String, Long>
+    suspend fun installedVersions(serial: String): Map<String, Long>
 
     /** Whether a call is ringing or going on, during which nothing is replaced (rule 2 of the updates roadmap). */
-    fun inCall(serial: String): Boolean
+    suspend fun inCall(serial: String): Boolean
 
     /** Installs [apk] over what is there (`adb install -r`), never a lower version, never after an uninstall. */
-    fun install(serial: String, apk: File): InstallOutcome
+    suspend fun install(serial: String, apk: File): InstallOutcome
 
     /** Opens the phone's own page for choosing the home app, which no program can set for the user. */
-    fun openHomeSettings(serial: String)
+    suspend fun openHomeSettings(serial: String)
 }
 
 /** Reads `adb devices -l`; the header and empty lines are left out. */
@@ -91,6 +105,23 @@ fun parseDevices(output: String): List<Phone> = output.lineSequence()
         Phone(serial, state, model, wireless)
     }
     .toList()
+
+// What the installer asks a phone's shell, the same through `adb` and without it.
+internal const val ABOUT_COMMAND = "getprop ro.product.manufacturer; getprop ro.build.version.release"
+internal const val PACKAGES_COMMAND = "pm list packages --show-versioncode"
+internal const val CALLS_COMMAND = "dumpsys telephony.registry"
+internal const val HOME_COMMAND = "am start -a android.settings.HOME_SETTINGS"
+
+/** Reads what [ABOUT_COMMAND] printed. */
+internal fun parseAbout(output: String): PhoneInfo {
+    val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    return PhoneInfo(maker = lines.getOrNull(0)?.replaceFirstChar { it.uppercase() } ?: "", android = lines.getOrNull(1) ?: "")
+}
+
+/** Throws where [HOME_COMMAND] opened nothing: `am` ends well also when no page answers, and says so in words. */
+internal fun checkHomeOpened(output: String, exitCode: Int = 0) {
+    if (exitCode != 0 || output.contains("Error")) throw SaidException("The phone did not open the page. It is in its settings, under the default apps")
+}
 
 /** Reads `pm list packages --show-versioncode`: `package:dev.kpui.clock versionCode:1000`. */
 fun parsePackages(output: String): Map<String, Long> = buildMap {

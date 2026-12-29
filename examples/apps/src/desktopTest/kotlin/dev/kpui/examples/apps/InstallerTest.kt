@@ -99,8 +99,8 @@ class InstallerTest {
     private class FakeShelf(val apps: List<OfferedApp>) : AppShelf {
         override val title = "a test shelf"
         val fetched = ArrayList<String>()
-        override fun apps() = apps
-        override fun apk(app: OfferedApp, progress: (Float) -> Unit): File {
+        override suspend fun apps() = apps
+        override suspend fun apk(app: OfferedApp, progress: (Float) -> Unit): File {
             fetched += app.id
             progress(0.5f)
             progress(1f)
@@ -108,7 +108,14 @@ class InstallerTest {
         }
     }
 
-    private class FakeBridge : PhoneBridge {
+    private class FakeBridge(override val inBrowser: Boolean = false) : PhoneBridge {
+        var picks = 0
+        var plugged = emptyList<Phone>()
+
+        override suspend fun pick() {
+            picks++
+            phones = plugged
+        }
         var phones = emptyList<Phone>()
         var missing = false
         var calling = false
@@ -118,18 +125,18 @@ class InstallerTest {
         var homeOpened = 0
         var homeMissing = false
 
-        override fun openHomeSettings(serial: String) {
+        override suspend fun openHomeSettings(serial: String) {
             if (homeMissing) throw SaidException("The phone did not open the page")
             homeOpened++
         }
-        override fun phones(): List<Phone> {
+        override suspend fun phones(): List<Phone> {
             if (missing) throw SaidException("No adb was found on this computer")
             return phones
         }
-        override fun about(serial: String) = PhoneInfo("Samsung", "16")
-        override fun installedVersions(serial: String): Map<String, Long> = versions[serial].orEmpty()
-        override fun inCall(serial: String) = calling
-        override fun install(serial: String, apk: File): InstallOutcome {
+        override suspend fun about(serial: String) = PhoneInfo("Samsung", "16")
+        override suspend fun installedVersions(serial: String): Map<String, Long> = versions[serial].orEmpty()
+        override suspend fun inCall(serial: String) = calling
+        override suspend fun install(serial: String, apk: File): InstallOutcome {
             installs += "$serial ${apk.name}"
             answer?.let { return it }
             val id = apk.name.removeSuffix(".apk")
@@ -167,6 +174,41 @@ class InstallerTest {
         window.click("install-dev.kpui.clock")
         window.settle()
         assertEquals(emptyList(), bridge.installs)
+    }
+
+    @Test
+    fun inABrowserTheUserPicksThePhoneFirst() {
+        val bridge = FakeBridge(inBrowser = true).apply { plugged = listOf(ready()) }
+        val (_, window) = page(bridge)
+        window.screenshot(File("build/installer/installer-web-pick.png").apply { parentFile.mkdirs() })
+        window.clickText("Choose the phone")
+        window.settle()
+        window.renderFrame()
+        assertEquals(1, bridge.picks)
+        assertTrue(window.shows("SM S928B"))
+        assertTrue(!window.shows("Choose the phone"))
+    }
+
+    @Test
+    fun aBrowserWithoutWebUsbNamesThoseThatHaveIt() {
+        val bridge = FakeBridge(inBrowser = true).apply { missing = true }
+        val (_, window) = page(bridge)
+        assertTrue(window.shows("This browser cannot reach phones"))
+        assertTrue(!window.shows("This computer cannot reach phones yet"))
+        window.screenshot(File("build/installer/installer-web-other-browser.png").apply { parentFile.mkdirs() })
+    }
+
+    @Test
+    fun aPhoneThatAdbHoldsSaysHowToFreeIt() {
+        val bridge = FakeBridge(inBrowser = true).apply { phones = listOf(Phone("0123", PhoneState.InUse, null, false)) }
+        val (_, window) = page(bridge)
+        assertTrue(window.shows("Another program has the phone"))
+        window.screenshot(File("build/installer/installer-web-in-use.png").apply { parentFile.mkdirs() })
+        bridge.phones = listOf(ready())
+        window.clickText("Try again")
+        window.settle()
+        window.renderFrame()
+        assertTrue(window.shows("SM S928B"))
     }
 
     @Test
