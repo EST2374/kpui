@@ -45,6 +45,8 @@ import dev.kpui.editor.model.ExtractMethod
 import dev.kpui.editor.model.ExtractVariable
 import dev.kpui.editor.model.InlineVariable
 import dev.kpui.editor.model.Extraction
+import dev.kpui.editor.model.LocalRename
+import dev.kpui.editor.model.RenameLocal
 import dev.kpui.editor.model.StickyLines
 import dev.kpui.editor.model.SurroundWith
 import dev.kpui.editor.model.Template
@@ -662,6 +664,12 @@ class CodeView : View() {
      */
     var written: (suspend (name: String) -> List<LspLocation>)? = null
 
+    /**
+     * The names of the project's other files that call [function][RenameLocal.says] and say its parameter by name,
+     * `boil(size = 3)`: what a rename without a language server would leave behind.
+     */
+    var saying: (suspend (function: String, parameter: String) -> List<String>)? = null
+
     // Where a popup hangs: at the row of the text it belongs to, [x] from the left of the code
     // area before any scrolling. A place in the document, not on screen: the popup follows
     // the text when it scrolls, moves down with its row when an import arrives above, and has
@@ -712,8 +720,9 @@ class CodeView : View() {
     // since: it is asked again as the name goes on, as the protocol wants, until it does.
     private var askAgainAt = -1
 
-    // The rename field: the name's range and where it was asked for.
-    private class Renaming(val at: Spot, val offset: Int, val range: IntRange, val old: String)
+    // The rename field: the name's range and where it was asked for; without a language server what it stands for in this
+    // file is known already ([local]).
+    private class Renaming(val at: Spot, val offset: Int, val range: IntRange, val old: String, val local: LocalRename? = null)
 
     private var renaming: Renaming? by state(null)
 
@@ -1824,6 +1833,8 @@ class CodeView : View() {
     // The field for the new name: Enter renames, Escape leaves it.
     private fun renameBox(box: Div, rename: Renaming) {
         val palette = theme.palette
+        val name = newName.trim()
+        val problem = if (name.isEmpty()) null else rename.local?.problem(name)
         box.apply {
             id("rename")
             row(); itemsCenter(); gap(8.px); p(6.px)
@@ -1838,6 +1849,7 @@ class CodeView : View() {
                 id("rename-text"); w(220.px); fontFamily(MONOSPACE); selectAllOnFocus()
                 onSubmit { finishRename() }
             }
+            if (problem != null) text(problem) { textColor(palette.danger); shrink0() }
         }
     }
 
@@ -2624,16 +2636,12 @@ class CodeView : View() {
 
     /**
      * Asks the server whether the name at [offset] can be renamed and opens a field for the new
-     * name there, as Shift+F6 does; a note says why when it cannot.
+     * name there, as Shift+F6 does; a note says why when it cannot. Without a server names that
+     * only a function knows can be ([RenameLocal]).
      */
     fun startRename(offset: Int = document.primary.head) {
-        val lsp = language
-        if (lsp == null) {
-            // Renaming needs to know which places mean the same thing; a search by name does not.
-            if (declared != null) note("Rename needs a language server, and none runs for this file", offset)
-            return
-        }
         if (readOnly) return
+        val lsp = language ?: return renameLocal(offset)
         hideHover()
         closeCompletion()
         launch {
@@ -2657,6 +2665,45 @@ class CodeView : View() {
         }
     }
 
+    private fun renameLocal(offset: Int) {
+        // Renaming needs to know which places mean the same thing; a search by name does not.
+        if (!RenameLocal.knows(tokenizer)) {
+            if (declared != null) note("Rename needs a language server, and none runs for this file", offset)
+            return
+        }
+        hideHover()
+        closeCompletion()
+        val found = RenameLocal(currentHighlighter()).at(offset)
+        val range = found.range
+        val why = found.refusal
+        if (range == null || why != null) return note(why ?: "Cannot rename this", offset)
+        newName = found.name
+        renaming = Renaming(spotAt(range.first), offset, range, found.name, found)
+    }
+
+    // Puts [name] wherever the name of [rename] means the same, unless other files say it too.
+    private fun finishRename(rename: Renaming, local: LocalRename, name: String) {
+        // The field says why, and stays for another one.
+        if (local.problem(name) != null) return
+        renaming = null
+        val doc = document
+        val rope = doc.rope
+        val function = local.function
+        launch {
+            val others = if (function == null) emptyList() else saying?.invoke(function, local.name).orEmpty()
+            if (others.isNotEmpty()) {
+                val where = others.first() + if (others.size > 1) " and ${others.size - 1} more" else ""
+                note("$where calls $function and says ${local.name}: only a language server can rename that", rename.offset)
+                return@launch
+            }
+            // Something was typed while the project was looked through.
+            if (document !== doc || doc.rope !== rope) return@launch note("The file has changed, rename again", doc.primary.head)
+            val edits = local.edits(name)
+            doc.replaceRanges(edits.map { it.start until it.end }, edits.map { it.text })
+            refresh(reveal = true)
+        }
+    }
+
     /** Whether the rename field is open. */
     val renameOpen: Boolean get() = renaming != null
 
@@ -2668,9 +2715,11 @@ class CodeView : View() {
     /** Renames to what the field holds, as Enter in it does: the server's edits, in every file it names. */
     fun finishRename() {
         val rename = renaming ?: return
-        val lsp = language ?: return
         val name = newName.trim()
+        val local = rename.local
+        if (local != null && name.isNotEmpty() && name != rename.old) return finishRename(rename, local, name)
         renaming = null
+        val lsp = language ?: return
         if (name.isEmpty() || name == rename.old) return
         launch {
             val edit = try {
@@ -3104,7 +3153,7 @@ class CodeView : View() {
                 if (known?.callHierarchy == true && onHierarchy != null) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
                 if ((known?.typeHierarchy == true || hasOwnTypes) && onHierarchy != null) command(ShowTypeHierarchy, mnemonic = 'e') { showTypeHierarchy() }
                 command(FindUsages, mnemonic = 'u') { findUsages() }
-                if (!readOnly && language != null) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
+                if (!readOnly && (language != null || RenameLocal.knows(tokenizer))) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
             }
             if (!readOnly) {
                 separator()

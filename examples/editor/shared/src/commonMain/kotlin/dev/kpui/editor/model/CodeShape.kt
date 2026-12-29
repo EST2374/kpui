@@ -70,6 +70,8 @@ internal class CodeShape(val highlighter: Highlighter) {
         if (code.text(last) == "}" && isWord(first, "while")) return !isWord(code.partner(last) - 1, "do")
         // Words that say all there is to say, and types at the end of a declaration.
         if (linesEnd && code.kind(last) == PieceKind.Word && (code.text(last) in ENDS || language == GoTokenizer && !code.isSign(first))) return true
+        // `cup ?: return@boil`: nothing of the next line is given back.
+        if (language == KotlinTokenizer && isSign(last, "@") && code.touchesNext(last - 1) && (isWord(last - 1, "return") || isWord(last - 1, "break") || isWord(last - 1, "continue"))) return true
         // An attribute of the next member.
         if (language == CSharpTokenizer && code.text(last) == "}" && isSign(first, "[")) return true
         return statements.breaks(last, first)

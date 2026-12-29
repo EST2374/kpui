@@ -21,6 +21,9 @@ internal class CodePieces(highlighter: Highlighter) {
     /** How many there are. */
     val size: Int get() = texts.size
 
+    // How deep the line above ended in the `${ }` of a string that goes on: its code is of the string on the next line too.
+    private var openAbove = 0
+
     init {
         val tokens = Tokens()
         for (line in 0 until rope.lineCount) read(highlighter, line, tokens)
@@ -71,6 +74,7 @@ internal class CodePieces(highlighter: Highlighter) {
             inString = false
             goesOn = false
         }
+        if (inString) inner = openAbove
         for (i in 0 until tokens.count) {
             val from = tokens.start(i)
             val until = tokens.end(i)
@@ -98,6 +102,7 @@ internal class CodePieces(highlighter: Highlighter) {
             }
         }
         endString(text.length)
+        openAbove = inner
     }
 
     private fun signs(text: String, from: Int, until: Int, start: Int, line: Int) {
