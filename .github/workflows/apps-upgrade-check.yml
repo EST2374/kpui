@@ -79,7 +79,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       # Pinned to the commit of v2.38.0: it runs next to the APK that is about to be signed.
-      - name: Over ${{ steps.previous.outputs.version }}, on an emulator
+      - name: Installed over the last release, on an emulator
         if: steps.previous.outputs.version != ''
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
