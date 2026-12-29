@@ -2240,3 +2240,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     colour and not seen at rest, except over a `headGlow`, whose light it cut off under the bar.
     *Done:* `shadeOnceScrolled` in `Common.kt` lets the shade come with the first 16 pixels of
     scrolling on such pages.
+
+270. **No picture request for bytes in memory (installer).** The installer gets each app's icon as
+    the PNG's bytes from the repository's index. `img(Image)` wants it decoded, and a view that
+    calls `decodeImage` in `render` decodes every icon again whenever a row changes, which an
+    install does many times a second while its bar moves. `ImageRequest` has a file
+    (`FileImage`) and a `content://` URI on Android, but nothing for bytes. Workaround: the view
+    keeps a map of decoded icons by package. *Would help:* a `BytesImage(key, bytes)` request,
+    which `Kpui.images` would keep and drop like the others.

@@ -563,6 +563,14 @@ registration is the way that is left.
 - Checked on an emulator and on a real phone: a first install, an update over it with the data
   kept (as R6 checks it), a computer the phone has not allowed, Auto Blocker on, and wireless
   pairing.
+- **The prototype** (2026-12-29): `./gradlew :examples:desktop:runInstaller`, "Apps to your phone" in
+  the toolbox, code in `examples/apps/.../installer`. It is a JVM program for now. It finds the phone
+  and says what is missing before one can take an install, installs and updates from a checkout's
+  build or from a repository in F-Droid's format with every signature and hash checked, waits for the
+  end of a call, puts the launcher last and asks before it replaces one, and leads to the phone's
+  choice of the home app. *Left:* pictures of the phone's settings, wireless pairing, the program's
+  packages for each system with `adb`, the native program on Linux, the project's repository itself
+  (R3), and the check on a real phone.
 
 ### R13 · The Linux shell through the distributions' package managers
 

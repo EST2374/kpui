@@ -168,6 +168,14 @@ object ToolboxIcons {
         AppIconLayer("M76,46 L56,57 V80 L76,69 z", color = Color.White.withAlpha(0.45f)),
     )
 
+    /** The installer's, which has no Android icon: a phone and an arrow down into it. */
+    val Installer = AppIcon(
+        rgb(0x3FA56B), rgb(0x1F6B43),
+        AppIconLayer("M40,28 h28 a5,5 0 0 1 5,5 v42 a5,5 0 0 1 -5,5 h-28 a5,5 0 0 1 -5,-5 v-42 a5,5 0 0 1 5,-5 z", stroke = 4f),
+        AppIconLayer("M54,38 v22 M46,52 l8,8 l8,-8", stroke = 4f),
+        AppIconLayer("M50,72 h8", stroke = 4f, color = Color.White.withAlpha(0.6f)),
+    )
+
     /** `ic_database`. */
     val Database = AppIcon(
         rgb(0x2E8B57), rgb(0x1E5E3B),

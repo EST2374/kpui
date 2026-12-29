@@ -42,6 +42,9 @@ tasks.named<Test>("desktopTest") {
         System.getenv(name)?.let { environment(name, it) }
     }
     inputs.property("backendUrl", System.getenv("KPUI_BACKEND_URL") ?: "")
+    // InstallerDeviceTest installs onto the device this names, and runs only then.
+    System.getenv("KPUI_INSTALLER_SERIAL")?.let { environment("KPUI_INSTALLER_SERIAL", it) }
+    inputs.property("installerSerial", System.getenv("KPUI_INSTALLER_SERIAL") ?: "")
     // ClockRequestsTest reads the manifests that hold the clock: a change to one runs it again.
     inputs.files("../android/src/main/AndroidManifest.xml", "../released-apps/src/clock/AndroidManifest.xml")
 }

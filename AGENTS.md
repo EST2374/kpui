@@ -46,6 +46,8 @@ new contributors.
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
+| Put the kpui apps onto a phone over the cable (prototype of R12 in `docs/UPDATES-ROADMAP.md`): this checkout's debug build of the released apps after `:examples:released-apps:assembleDebug`, or an F-Droid repository's with `--args="--app=installer --repo=<url> --fingerprint=<sha256>"` | `./gradlew :examples:desktop:runInstaller` |
+| Its test on a device, which installs the `.dev` builds there | `KPUI_INSTALLER_SERIAL=emulator-5554 ./gradlew :examples:apps:desktopTest --tests '*InstallerDeviceTest'` |
 | Put the toolbox, the calendar, the contacts and the notes into the desktop's application menu (Linux; the user's own files in `~/.local/share/kpui/`, which `uninstallToolbox` leaves; the calendar then reminds of events while it is closed) | `./gradlew :examples:desktop:installToolbox` |
 | The animation viewer: glTF from Blender, Lottie, GIF and WebP, opened, dropped onto it or its samples | `./gradlew :examples:desktop:runViewer` (`--args=path/to/file.glb`) |
 | Put the viewer into the application menu and make it open `.glb` and `.gltf` files (Linux; `uninstallViewer` takes it out) | `./gradlew :examples:desktop:installViewer` |

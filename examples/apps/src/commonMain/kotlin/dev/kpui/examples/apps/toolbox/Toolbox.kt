@@ -47,6 +47,7 @@ object ToolboxApps {
         ToolboxApp("logs", "Logs", "A made-up service log", ToolboxGroup.Tools, ToolboxIcons.Logs, listOf("logcat", "viewer")),
         ToolboxApp("database", "Database", "SQLite, on made-up tables", ToolboxGroup.Tools, ToolboxIcons.Database, listOf("sqlite", "sql", "tables")),
         ToolboxApp("viewer", "Animation viewer", "Blender models, Lottie, GIF and WebP", ToolboxGroup.Tools, ToolboxIcons.Viewer, listOf("gltf", "glb", "3d", "lottie", "blender")),
+        ToolboxApp("installer", "Apps to your phone", "The kpui apps, installed over the cable", ToolboxGroup.Tools, ToolboxIcons.Installer, listOf("adb", "apk", "android", "usb", "install")),
         ToolboxApp("gallery", "Gallery", "Every component of kpui", ToolboxGroup.Tools, ToolboxIcons.Gallery, listOf("components", "demo", "widgets")),
     )
 }
