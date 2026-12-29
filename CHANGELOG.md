@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: what scrolls on behind the system's three buttons fades out sooner and wholly: from
+  16 pixels above the bar to the page's colour alone where the buttons' signs begin. The fade
+  began at the bar and never closed, so half-cut lines stood right at the buttons and a ghost of
+  the content behind their signs (seen on a Galaxy S24 Ultra).
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the
