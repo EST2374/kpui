@@ -814,7 +814,7 @@ internal class LinuxShell : ShellSystem {
                 val new = MonitorConfig.parse(old).write(rules)
                 if (new == old) return@aside
                 if (!writeText("$file.kpui-old", old) || !writeText(file, new)) return@aside onUi { model.monitorTrouble = "Could not write $file" }
-                desktop.reload()
+                reloadMonitors(endedMirrors(MonitorConfig.parse(old).rules, rules))
             }
             rest(800)
             readMonitors()
@@ -829,6 +829,20 @@ internal class LinuxShell : ShellSystem {
         }
     }
 
+    /**
+     * Has the compositor read its configuration again. Hyprland (0.57) does not tell the programs of
+     * a monitor that was a mirror until then, so it would stay without a bar, a background and
+     * windows that know its scale: the [mirrors] go off once in between.
+     */
+    private suspend fun reloadMonitors(mirrors: List<String>) {
+        desktop.reload()
+        if (mirrors.isEmpty()) return
+        rest(500)
+        for (each in mirrors) desktop.switchOff(each)
+        rest(500)
+        desktop.reload()
+    }
+
     override fun keepMonitors(keep: Boolean) {
         confirming?.cancel()
         confirming = null
@@ -838,8 +852,9 @@ internal class LinuxShell : ShellSystem {
             val file = desktop.monitorFile
             if (file == null) desktop.setMonitors(changedRules(monitorsBefore.map(::liveRule), now), now)
             else {
+                val tried = readText(file)?.let { MonitorConfig.parse(it).rules }.orEmpty()
                 rename("$file.kpui-old", file)
-                desktop.reload()
+                reloadMonitors(endedMirrors(tried, readText(file)?.let { MonitorConfig.parse(it).rules }.orEmpty()))
             }
             rest(800)
             readMonitors()

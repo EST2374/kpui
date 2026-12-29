@@ -214,6 +214,13 @@ the monitor in use. In the wallpaper panel one picture is chosen for all monitor
 and after how many minutes another one of the folder fades in by itself (`wallpaper-next` does so at once).
 "Another folder" there chooses where the pictures come from.
 
+A monitor that shows the same as another gets a bar of its own once Mirror is None in the monitor
+panel. Hyprland (0.57) keeps such a monitor from the programs until it was off for a moment, so the
+panel switches it off and on again; who edits the configuration by hand does that with
+`hyprctl eval 'hl.monitor({ output = "HDMI-A-1", disabled = true })'` and `hyprctl reload`. A
+television that cuts off the edges, bar included, often shows them all in the resolution it likes
+best, which is seldom the largest.
+
 ## What is missing
 
 The name `org.freedesktop.ScreenSaver` on the session bus, through which some programs keep the

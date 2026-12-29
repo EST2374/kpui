@@ -43,6 +43,13 @@ fun ruleOf(monitor: Monitor): MonitorRule = MonitorRule(
     ),
 )
 
+/** The monitors that mirror another one by the rules [before] and show something of their own by those [after]. */
+fun endedMirrors(before: List<MonitorRule>, after: List<MonitorRule>): List<String> {
+    fun mirrors(rule: MonitorRule) = rule.fields["mirror"].orEmpty().let { it.isNotEmpty() && it != "none" }
+    val ones = before.filter(::mirrors).map { it.output }.filter { it.isNotEmpty() }
+    return ones.filter { name -> after.none { it.output == name && (mirrors(it) || it.fields["disabled"] == "true") } }
+}
+
 /** "120.00": how Hyprland writes rates. */
 fun fixed(rate: Float): String {
     val hundredths = (abs(rate) * 100f + 0.5f).toInt()
