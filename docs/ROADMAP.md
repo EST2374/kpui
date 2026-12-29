@@ -3020,7 +3020,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     after the process was killed.
   - [x] A folder that is gone at the next start is said by its name, with "Open folder" and "Try again",
     where there was an editor without files before. It is kept until another one is chosen, since a
-    provider does not say whether a folder was deleted or its memory card is out of the phone.
+    provider does not say whether a folder was deleted or its memory card is out of the phone. Android 17
+    takes the right to a deleted folder back; then there is nothing to try again.
   - [x] Checked on the Galaxy S24 Ultra: a folder opened through the picker, a file opened from
     the drawer by tapping, edited with Samsung Keyboard and saved when the editor went to the
     background; the open files came back in a new activity. With 3 buttons the whole edge

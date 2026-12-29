@@ -72,12 +72,35 @@ class EditorFolderTest {
         Storage.isThere = false
         val activity = start()
         assertNull(activity.home.content, "no editor without files")
-        assertEquals("shop", activity.home.missing)
+        assertEquals(MissingFolder("shop", mayComeBack = true), activity.home.missing)
         // Kept, for a memory card that comes back.
         assertNotNull(preferences.getString("session", null))
         assertEquals(1, app.contentResolver.persistedUriPermissions.size)
         Storage.isThere = true
         assertEquals("/shop", (start().home.content as IdeView).root)
+    }
+
+    @Test
+    fun aFolderWhoseRightIsGoneToo() {
+        app.contentResolver.releasePersistableUriPermission(
+            folder,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+        val home = start().home
+        assertNull(home.content)
+        assertEquals(MissingFolder("shop", mayComeBack = false), home.missing)
+    }
+
+    @Test
+    fun theFirstStartMissesNothing() {
+        preferences.edit().clear().commit()
+        app.contentResolver.releasePersistableUriPermission(
+            folder,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+        val home = start().home
+        assertNull(home.content)
+        assertNull(home.missing)
     }
 
     /** The phone's storage with one folder in it, which can be deleted. */

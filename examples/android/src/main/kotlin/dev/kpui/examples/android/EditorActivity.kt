@@ -86,15 +86,20 @@ class EditorActivity : Activity() {
             return
         }
         val kept = contentResolver.persistedUriPermissions.lastOrNull { it.isReadPermission && it.isWritePermission }
-        if (kept != null) showIfThere(kept.uri) { showFolder(it) } else home.content = null
+        if (kept != null) return showIfThere(kept.uri) { showFolder(it) }
+        home.content = null
+        // Some Androids take the right to a folder back when it is deleted, others leave it.
+        if (last != null) home.missing = MissingFolder(nameOf(Uri.parse(last)), mayComeBack = false)
     }
+
+    private fun nameOf(folder: Uri): String = PathText.name(DocumentProjectFs(SafDocumentTree(contentResolver, folder)).root)
 
     // A folder that is gone would be an editor without files and no word about another one. It is
     // not forgotten until another is chosen: a memory card comes back, and its files with it.
     private fun showIfThere(folder: Uri, show: (Uri) -> Unit) {
         home.content = null
         home.missing = null
-        val name = PathText.name(DocumentProjectFs(SafDocumentTree(contentResolver, folder)).root)
+        val name = nameOf(folder)
         home.looking = ""
         // The phone's own storage answers at once; a folder in the cloud may take its time.
         val slow = scope.launch {
@@ -105,7 +110,7 @@ class EditorActivity : Activity() {
             val isThere = SafDocumentTree(contentResolver, folder).isThere()
             slow.cancel()
             home.looking = null
-            if (isThere) show(folder) else home.missing = name
+            if (isThere) show(folder) else home.missing = MissingFolder(name, mayComeBack = true)
         }
     }
 
@@ -293,10 +298,13 @@ class EditorActivity : Activity() {
     }
 }
 
+/** The folder of last time, which cannot be opened now; [mayComeBack] is whether the editor still has the right to it. */
+internal data class MissingFolder(val name: String, val mayComeBack: Boolean)
+
 /**
  * What the editor shows: the [content] once there is one, else a button that asks for a folder
  * and one for a project on a computer. Where the folder of last time cannot be opened ([missing]),
- * it says so and also offers to look again ([tryAgain]).
+ * it says so, and offers to look again ([tryAgain]) while that can help.
  */
 internal class EditorHome(
     private val pickFolder: () -> Unit,
@@ -305,8 +313,8 @@ internal class EditorHome(
 ) : View() {
     var content: View? by state(null)
 
-    /** The name of the folder of last time that is not there now. */
-    var missing: String? by state(null)
+    /** The folder of last time while it is not there. */
+    var missing: MissingFolder? by state(null)
 
     /** The name of the folder of last time while it is looked for, empty for the first moment, in which nothing shows. */
     var looking: String? by state(null)
@@ -324,11 +332,14 @@ internal class EditorHome(
                 return@surface
             }
             text("Code editor") { semibold(); textSize(20.px) }
-            val words = if (gone == null) "Open a folder of your project. The editor keeps it and opens it again on the next start."
-            else "The folder “$gone” cannot be opened. It was deleted or renamed, or what it is stored on is not connected."
+            val words = when {
+                gone == null -> "Open a folder of your project. The editor keeps it and opens it again on the next start."
+                gone.mayComeBack -> "The folder “${gone.name}” cannot be opened. It was deleted or renamed, or what it is stored on is not connected."
+                else -> "The folder “${gone.name}” cannot be opened any more. It was probably deleted, moved or renamed."
+            }
             text(words) { textColor(palette.textMuted); textCenter() }
             button("Open folder", ButtonVariant.Primary) { onClick { pickFolder() } }
-            if (gone != null) button("Try again", ButtonVariant.Ghost) { onClick { tryAgain() } }
+            if (gone?.mayComeBack == true) button("Try again", ButtonVariant.Ghost) { onClick { tryAgain() } }
             button("Connect to a computer", ButtonVariant.Ghost) { onClick { askForComputer() } }
         }
     }
