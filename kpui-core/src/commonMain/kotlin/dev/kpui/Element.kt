@@ -1684,6 +1684,7 @@ open class Div : Element(), Styled, ParentElement {
             val inner = bounds.inset(sides.borderWidths)
             cx.pushScrolledClip(Rect(inner.x, inner.y, inner.width, foot - inner.y))
         } else if (clips) {
+            if (scrollsY && s.footFade > 0f) ground = cx.scene.colorAt(bounds.x + bounds.width / 2f, bounds.bottom - 1f)
             val open = when {
                 scrollsX || scrollsY -> bounds
                 // The pages beside the one shown lie where the bars at the sides are.
@@ -1709,7 +1710,11 @@ open class Div : Element(), Styled, ParentElement {
         if (transformed) cx.popPaintTransform()
         paintOverlay(bounds, cx)
         if (values != null) cx.inherited = outerValues
-        if (underBar && scrollY < state!!.maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
+        if (underBar) {
+            if (scrollY < state!!.maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
+        } else if (scrollsY && s.footFade > 0f) {
+            cx.fadeAtFoot(state!!, ground, bounds, s.footFade, state.maxScrollY - scrollY)
+        }
 
         if (clips) cx.popClip()
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.

@@ -4576,6 +4576,81 @@ class WindowTest {
         assertEquals(22f, rowY(1))
     }
 
+    // The fades at the feet of what scrolls, from the scene drawn last.
+    private fun Scene.fades() = ops.filterIsInstance<DrawOp.Quad>().filter { it.fill is LinearGradient }
+
+    @Test
+    fun aFootFadesOutIntoThePageWhileThereIsMoreBelow() {
+        val page = rgb(0x203040)
+        val (window, _, _) = window {
+            div {
+                bg(page)
+                div {
+                    size(100.px); overflowYScroll(); fadeFoot(20.px)
+                    for (i in 0 until 5) div { h(40.px); flexNone(); bg(rgb(i)) }
+                }
+            }
+        }
+        var fade = window.redraw().fades().single()
+        assertEquals(Rect(0f, 80f, 100f, 20f), fade.bounds)
+        val stops = (fade.fill as LinearGradient).stops
+        assertEquals(page.withAlpha(0f), stops.first().color)
+        // Closed at the foot, so that no edge is left there.
+        assertEquals(page, stops.last().color)
+        // 8 px before the end only those 8 are still to come, and it shrinks to them.
+        window.scroll(10f, 10f, 0f, 92f)
+        fade = window.redraw().fades().single()
+        assertEquals(Rect(0f, 92f, 100f, 8f), fade.bounds)
+        // At the end the last row stands there whole.
+        window.scroll(10f, 10f, 0f, 1000f)
+        assertTrue(window.redraw().fades().isEmpty())
+    }
+
+    @Test
+    fun aFootHasNoFadeWhereNothingScrollsOrNoPlainColourIsBehind() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    bg(rgb(0x203040)); size(100.px); overflowYScroll(); fadeFoot()
+                    div { h(40.px); flexNone(); bg(rgb(1)) }
+                }
+                div {
+                    size(100.px); overflowYScroll(); fadeFoot()
+                    div { h(400.px); flexNone() }
+                }
+            }
+        }
+        assertTrue(window.redraw().fades().isEmpty())
+    }
+
+    @Test
+    fun aListFadesAtItsFootToo() {
+        val (window, _, _) = window {
+            div {
+                bg(rgb(0x203040))
+                list(count = 50, estimatedHeight = 20.px, block = { size(100.px); fadeFoot() }) { i -> h(20.px); bg(rgb(i)) }
+            }
+        }
+        window.redraw()
+        assertEquals(Rect(0f, 76f, 100f, 24f), window.redraw().fades().single().bounds)
+    }
+
+    @Test
+    fun whatIsRevealedStaysAboveTheFadeAtTheFoot() {
+        val (window, _, _) = window {
+            div {
+                bg(rgb(0x203040))
+                div {
+                    size(100.px); overflowYScroll(); fadeFoot(30.px)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)); focusable() }
+                }
+            }
+        }
+        repeat(2) { window.keyDown(Keys.Tab) }
+        // As with a scrollPadding of 30: row 1 ends 8 px above where the fade begins.
+        assertEquals(22f, window.redraw().quad(rgb(1)).bounds.y)
+    }
+
     @Test
     fun focusByPressDoesNotScroll() {
         val (window, view, _) = window { focusableRows() }

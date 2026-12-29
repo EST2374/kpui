@@ -551,6 +551,24 @@ fun <S : Styled> S.overflowYScroll(): S = apply { style.overflowY = Overflow.Scr
 fun <S : Styled> S.scrollPadding(top: Px = 0.px, right: Px = 0.px, bottom: Px = 0.px, left: Px = 0.px): S =
     apply { style.scrollPadding = Edges(top.value, right.value, bottom.value, left.value) }
 
+/**
+ * Of a container that scrolls up and down, a `list` too, above a bar that stays: a tab bar, a
+ * message's field, buttons. What goes on below its foot fades out over the last [height] into the
+ * colour behind it, instead of being cut at an edge:
+ *
+ * ```
+ * list(count = chats.size, block = { flex1(); fadeFoot() }) { i -> chatRow(chats[i]) }
+ * navigationBar { }
+ * ```
+ *
+ * As the content comes to its end the fade shrinks away, so the last row stands there whole;
+ * content that fits has none. What is revealed (a caret, a focused control) stays above the fade.
+ * It needs a plain colour behind the content; over a picture or a gradient nothing is drawn.
+ * Where the container ends at the window's foot, content goes on behind the system's buttons and
+ * fades there by itself, and this changes nothing. `fadeFoot(0.px)` takes it back.
+ */
+fun <S : Styled> S.fadeFoot(height: Px = 24.px): S = apply { style.footFade = height.value.coerceAtLeast(0f) }
+
 fun <S : Styled> S.cursor(cursor: Cursor): S = apply { style.cursor = cursor }
 fun <S : Styled> S.cursorPointer(): S = apply { style.cursor = Cursor.Pointer }
 

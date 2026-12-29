@@ -459,7 +459,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun Div.writingPage(room: Px) {
         val palette = theme.palette
         div {
-            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt(room); pb(24.px)
+            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); px(20.px); pt(room); pb(24.px)
             // The insert button floats over the page's lower right corner: the line being
             // written in stays above it, and the last one can scroll there.
             scrollPadding(top = room, bottom = (if (fabInBar()) 8f else FAB_CLEARANCE).px)

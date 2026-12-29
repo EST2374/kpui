@@ -14,6 +14,9 @@ package dev.kpui
  * }
  * ```
  *
+ * A page that scrolls says [fadeFoot] on its container, so that what goes on below fades out above
+ * the bar instead of being cut there.
+ *
  * Which page shows is the caller's state; the bar only draws it and reports the taps. On a wide
  * window the same pages usually move into a sidebar, which is the caller's choice too. A screen
  * reader hears a list of tabs. Style rule: `navigationbar`.

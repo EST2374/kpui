@@ -302,7 +302,7 @@ class PhoneView(
             col(); flex1(); minH(0.px)
             if (suggestions.isNotEmpty()) {
                 list(count = suggestions.size, key = { suggestions[it].let { s -> "${s.contact.id}-${s.number.number}" } },
-                    estimatedHeight = 60.px, block = { id("suggestions"); flex1() }) { index ->
+                    estimatedHeight = 60.px, block = { id("suggestions"); flex1(); fadeFoot() }) { index ->
                     suggestionRow(suggestions[index], dial)
                 }
             }
@@ -449,7 +449,7 @@ class PhoneView(
         div {
             row(); flex1(); minH(0.px)
             list(count = rows.size, key = { rows[it].let { row -> if (row is Contact) row.id else if (row is Favourites) "favourites" else "letter-$row" } },
-                estimatedHeight = 64.px, handle = contactScroll, block = { id("contacts"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
+                estimatedHeight = 64.px, handle = contactScroll, block = { id("contacts"); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> contactRow(row, contacts)
                     is Favourites -> favouriteTiles(row.contacts)
@@ -616,7 +616,7 @@ class PhoneView(
             if (calls.isNotEmpty()) rows += "calls"
             rows.addAll(calls)
             list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else if (r is Birthday) "birthday" else r.toString() } },
-                estimatedHeight = 64.px, handle = contactPageScroll, block = { id("contact-page"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
+                estimatedHeight = 64.px, handle = contactPageScroll, block = { id("contact-page"); flex1(); fadeFoot(); pt(room); scrollPadding(top = room) }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> div {
                         col(); itemsCenter(); gap(10.px); pt(8.px); pb(20.px)
@@ -1003,7 +1003,7 @@ class PhoneView(
             rows += group
         }
         list(count = rows.size, key = { rows[it].let { row -> if (row is CallGroup) row.key else "day-$row" } },
-            estimatedHeight = 64.px, block = { id("recents"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
+            estimatedHeight = 64.px, block = { id("recents"); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
             when (val row = rows[index]) {
                 is CallGroup -> callRow(row, calls)
                 else -> div {

@@ -95,7 +95,7 @@ class MusicView(
             // The coloured head of a page starts at the screen's edge, behind the status bar, and
             // scrolls away with it; the pages pad their content by [underStatusBar].
             div {
-                flex1(); col(); overflowYScroll(); bg(colors.panel); mt((-underStatusBar).px)
+                id("music-page"); flex1(); col(); overflowYScroll(); fadeFoot(); bg(colors.panel); mt((-underStatusBar).px)
                 page(colors)
             }
             if (underStatusBar > 0f) {

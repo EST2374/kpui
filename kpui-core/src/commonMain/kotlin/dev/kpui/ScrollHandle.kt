@@ -151,7 +151,7 @@ class ScrollHandle {
         target = null
         val node = container.node
         val edges = node.style.borderWidths
-        val covered = node.style.scrollPadding
+        val covered = node.style.coveredEdges
         fun axis(now: Float, most: Float, start: Float, end: Float, before: Float, after: Float): Float {
             // Where the element's edges are in the container, as it is scrolled now.
             val delta = revealDelta(start - REVEAL_MARGIN - now, end + REVEAL_MARGIN - now, before, after)

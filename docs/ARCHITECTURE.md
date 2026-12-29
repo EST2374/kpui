@@ -2361,6 +2361,9 @@ is behind the bars then is the business of the paint, not of each app:
   quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
   scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
   is part of the safe area, and nothing is drawn behind it.
+- What scrolls and ends above a bar of the app's own, tabs or the field for a message, is cut
+  there; with `fadeFoot()` it fades into the colour behind it over its last 24 pixels
+  (`Window.fadeAtFoot`), or over as many as are still to come where that is less.
 - A kept picture is no longer right when its view moves along a bar outside of a scroll
   container, or when the window's size or the bars change; both paint it again
   (`movedAlongBars`, `barsMoved`).

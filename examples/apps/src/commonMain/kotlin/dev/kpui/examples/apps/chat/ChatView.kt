@@ -128,7 +128,7 @@ class ChatView(
     }
 
     private fun Div.chatsList(selected: String?, forwarding: Boolean, room: Px) = div {
-        id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); pb(8.px); scrollPadding(top = room)
+        id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); pt(room); pb(8.px); scrollPadding(top = room)
         div {
             px(12.px); pb(10.px); flexNone(); row()
             searchField(

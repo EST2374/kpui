@@ -187,7 +187,7 @@ class ClockView(
                 val it = at - 1
                 if (it < 0) "until" else if (it < alarms.size) alarms[it].id else if (it == alarms.size) "linked" else linked[it - alarms.size - 1].id
             },
-            estimatedHeight = 92.px, block = { id("alarms"); flex1(); px(12.px); pt(top); scrollPadding(top = top) },
+            estimatedHeight = 92.px, block = { id("alarms"); flex1(); fadeFoot(); px(12.px); pt(top); scrollPadding(top = top) },
         ) { at ->
             val index = at - 1
             when {
@@ -378,7 +378,7 @@ class ClockView(
             text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
             return
         }
-        list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); px(12.px); pt(room); scrollPadding(top = room) }) { index ->
+        list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); fadeFoot(); px(12.px); pt(room); scrollPadding(top = room) }) { index ->
             if (index == 0) here() else cityRow(cities[index - 1])
         }
     }
@@ -488,7 +488,7 @@ class ClockView(
         }
         if (laps.isNotEmpty()) {
             val shown = laps.size + if (model.stopwatchRuns) 1 else 0
-            list(count = shown, key = { shown - it }, estimatedHeight = 44.px, block = { id("laps"); flex1(); px(24.px) }) { index ->
+            list(count = shown, key = { shown - it }, estimatedHeight = 44.px, block = { id("laps"); flex1(); fadeFoot(); px(24.px) }) { index ->
                 // Newest first; the running lap on top.
                 val number = shown - index
                 val end = if (number > laps.size) model.stopwatchTime else laps[number - 1]
