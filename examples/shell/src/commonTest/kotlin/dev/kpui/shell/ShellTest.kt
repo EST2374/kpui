@@ -114,6 +114,28 @@ class ShellTest {
     }
 
     @Test
+    fun theBatteryTakesTheShapeOfEverythingElse() {
+        val look = shellThemes(ThemeMode.Dark)
+        val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+        fun battery(shape: ShellShape): List<Int> {
+            model.chooseShape(shape, look)
+            look.dark = look.dark.copy(motion = Motion.None)
+            val pixels = window.render()
+            // The gauge's body, 24 by 12 at the left of its button, which is 26 high with 6 on each side.
+            val button = window.boundsOf("battery")
+            val scale = pixels.width / 1536f
+            val left = ((button.x + 6f) * scale).toInt()
+            val top = ((button.y + 7f) * scale).toInt()
+            return (top until top + (12 * scale).toInt()).flatMap { y -> (left until left + (24 * scale).toInt()).map { x -> pixels.argb[y * pixels.width + x] } }
+        }
+        val drawn = ShellShape.entries.associateWith(::battery)
+        // Material 3 is a pill too; the other five differ from each other.
+        val shapes = ShellShape.entries - ShellShape.Material
+        assertEquals(shapes.size, shapes.map { drawn.getValue(it) }.distinct().size)
+        window.dispose()
+    }
+
+    @Test
     fun theBarShowsWhatItIsToldTo() {
         val look = shellThemes(ThemeMode.Dark)
         look.dark = look.dark.copy(motion = Motion.None)

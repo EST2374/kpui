@@ -262,9 +262,10 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
         val color = if (low) palette.danger else own ?: if (battery.charging) palette.accent else palette.text
         div {
             id("battery"); row(); itemsCenter(); gap(5.px); h(26.px); px(6.px); drop(9f); pressable(shown); role(Role.Button); label("Battery")
+            // Cut as every surface is, so that it follows the shape chosen in the settings.
             div {
-                w(24.px); h(12.px); p(2.px); rounded(4.px, 2.px, 4.px, 4.px); border(1.5f.px, color)
-                div { hFull(); w(Fraction(battery.percent / 100f)); rounded(2.px, 1.px, 2.px, 2.px); bg(color) }
+                w(24.px); h(12.px); p(2.px); smallDrop(4f); border(1.5f.px, color)
+                div { hFull(); w(Fraction(battery.percent / 100f)); smallDrop(2f); bg(color) }
             }
             if (battery.charging) icon(ShellIcons.Bolt) { size(11.px); color(color) }
             text("${battery.percent}%") { color(if (low) palette.danger else own ?: palette.text) }
