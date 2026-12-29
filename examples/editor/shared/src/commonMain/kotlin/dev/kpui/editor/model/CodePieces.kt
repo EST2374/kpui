@@ -24,6 +24,7 @@ internal class CodePieces(highlighter: Highlighter) {
     init {
         val tokens = Tokens()
         for (line in 0 until rope.lineCount) read(highlighter, line, tokens)
+        if (size > 0 && highlighter.languageAt(0) == KotlinTokenizer) for (i in 0 until size) if (isPlainName(i)) kinds[i] = PieceKind.Name
         val open = ArrayList<Int>()
         for (i in 0 until size) {
             if (kinds[i] != PieceKind.Sign) continue
@@ -37,6 +38,16 @@ internal class CodePieces(highlighter: Highlighter) {
                 partners[i] = at
             }
         }
+    }
+
+    // `out` and `open` are words only in front of what they say something about: `val out = open.size`.
+    private fun isPlainName(at: Int): Boolean {
+        if (kinds[at] != PieceKind.Word || texts[at] !in KOTLIN_SOFT) return false
+        val before = text(at - 1)
+        if (before == "." || before == "?." || before == "::" || kind(at - 1) == PieceKind.Word && (before == "val" || before == "var" || before == "fun")) return true
+        if (at + 1 >= size || lines[at + 1] != lines[at]) return true
+        if (kinds[at + 1] == PieceKind.Word) return texts[at + 1] == "in" || texts[at + 1] == "is" || texts[at + 1] == "as" || texts[at + 1] == "else"
+        return isSign(at + 1) && texts[at + 1] != "(" && texts[at + 1] != "@"
     }
 
     private fun read(highlighter: Highlighter, line: Int, tokens: Tokens) {
@@ -90,6 +101,8 @@ internal class CodePieces(highlighter: Highlighter) {
     private fun signs(text: String, from: Int, until: Int, start: Int, line: Int) {
         var at = from
         while (at < until) {
+            // Python's line that goes on in the next one.
+            if (text[at] == '\\' && at + 1 == text.length) return
             val sign = SIGNS.firstOrNull { at + it.length <= until && text.startsWith(it, at) } ?: text.substring(at, at + 1)
             add(PieceKind.Sign, sign, start + at, start + at + sign.length, line)
             at += sign.length
@@ -165,6 +178,10 @@ internal class CodePieces(highlighter: Highlighter) {
 
     companion object {
         private const val STRING = "\""
+        private val KOTLIN_SOFT = setOf(
+            "out", "open", "by", "data", "inner", "sealed", "operator", "infix", "inline", "external", "annotation", "enum", "final", "expect", "actual",
+            "companion", "abstract", "internal", "suspend", "import", "public", "private", "protected", "override", "const", "lateinit", "vararg", "reified",
+        )
         private val OPENING = setOf("(", "[", "{")
         private val OPENED_BY = mapOf(")" to "(", "]" to "[", "}" to "{")
 

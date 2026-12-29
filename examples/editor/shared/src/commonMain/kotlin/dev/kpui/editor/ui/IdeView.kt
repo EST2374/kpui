@@ -3292,6 +3292,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 separator()
                 action(RenameSymbol, label = "Rename…", mnemonic = 'r')
                 action(EditAction(EditCommand.ExtractVariable), mnemonic = 'v')
+                action(EditAction(EditCommand.ExtractMethod), mnemonic = 'm')
                 action(EditAction(EditCommand.InlineVariable), mnemonic = 'n')
                 action(EditAction(EditCommand.Reformat), mnemonic = 'f')
                 action(EditAction(EditCommand.OptimizeImports), mnemonic = 'o')

@@ -3677,8 +3677,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     block; a caret in each of its names lets the user name it. For the nine languages with postfix
     templates, from their tokens. Where the variable would need braces first, or a loop works the
     value out each time, it says so. Tried at 2,763 places of real code: the parsers of Kotlin, Go,
-    Rust, Python, JavaScript and Java accept what it wrote. Not done: Extract Method.
+    Rust, Python, JavaScript and Java accept what it wrote.
     Pictures `extract-*`, `extracted-*`.
+  - [x] Extract Method (Ctrl+Alt+M, `ExtractMethod`): the selected statements, or an expression, become a method
+    behind the one around them, and a call stands in their place. It is given the variables that the code uses and gives
+    back what the lines below need, up to three values. For Kotlin, Java, C#, JavaScript, TypeScript, Go and Python, from
+    their tokens (`CodeShape`, `LocalNames`, `ValueTypes`). Types come from the text, the project's declarations and the
+    language server's hints. The caret stands in both names; Tab goes on to each type that nobody knows. Where a `return`,
+    a `break` or a value would mean something else, it says so instead. Tried at about 4,500 places of real
+    code: the compilers of Go and Python accept 99 % of what it wrote, Kotlin's 97 %. Not done: C, C++ and Rust,
+    and calling the method from other places with the same code. Pictures `extract-method-*`.
   - [x] Inline Variable (Ctrl+Alt+N, `InlineVariable`): the way back from Extract Variable, in the same
     languages. The value stands where the variable was, in parentheses where it needs them and in the
     `${ }` of strings too, and the declaration goes; from one of several uses for that one alone as well.

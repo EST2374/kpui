@@ -229,6 +229,17 @@ class ExtractVariable(private val highlighter: Highlighter) {
         return !read(Segment(first, last), operands, ArrayList()) || operands.size != 1 || operands[0].first < operands[0].core && !operands[0].isMade
     }
 
+    /** What operators join: the pieces of each of the [operands], where each begins without the signs before it ([cores]), and how tight the operators bind. */
+    internal class Joined(val operands: List<IntRange>, val cores: List<Int>, val levels: List<Int>)
+
+    /** What the operators in the pieces [first] to [last] join, or `null` where they are not understood. */
+    internal fun joined(first: Int, last: Int): Joined? {
+        val operands = ArrayList<Operand>()
+        val levels = ArrayList<Int>()
+        if (first > last || !read(Segment(first, last), operands, levels)) return null
+        return Joined(operands.map { it.first..it.last }, operands.map { it.core }, levels)
+    }
+
     // Reads the operands of [segment] and the operators between them; false where something is not understood,
     // with what was read until then.
     private fun read(segment: Segment, operands: MutableList<Operand>, levels: MutableList<Int>): Boolean {
@@ -311,8 +322,11 @@ class ExtractVariable(private val highlighter: Highlighter) {
                 }
                 (text == "<" || text == ">") && code.text(i + 1) == text && code.touchesNext(i) -> {
                     i++
-                    SHIFT
+                    if (language == GoTokenizer) GO_TIMES else SHIFT
                 }
+                // Python, Go and Rust compare after they have put the bits together, the others before.
+                (text == "&" || text == "^" || text == "|") && language == GoTokenizer -> if (text == "&") GO_TIMES else GO_TIMES - 1
+                (text == "&" || text == "^" || text == "|") && (language == PythonTokenizer || language == RustTokenizer) -> if (text == "&") INFIX + 1 else INFIX
                 else -> LEVELS[text] ?: return false
             }
             i++
@@ -458,7 +472,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
     }
 
     // Whether piece [at] ends a condition, or is an `else`, whose statement may stand there without braces.
-    private fun isBehindCondition(at: Int): Boolean {
+    internal fun isBehindCondition(at: Int): Boolean {
         if (code.kind(at) == PieceKind.Word) return code.text(at) == "else" || code.text(at) == "do"
         if (code.text(at) != ")" || !code.isSign(at) || bareHeaders) return false
         val word = code.partner(at) - 1
@@ -547,10 +561,12 @@ class ExtractVariable(private val highlighter: Highlighter) {
     // Whether a statement ends between the pieces [last] and [first], which follow each other, because a line does.
     internal fun breaks(last: Int, first: Int): Boolean {
         if (code.lastLine(last) >= code.line(first)) return false
+        // `ready and \`
+        if (language == PythonTokenizer) return !rope.line(code.lastLine(last)).endsWith('\\')
         val next = code.text(first)
         if (code.text(last) == "}" && code.kind(first) == PieceKind.Word && next in GOES_ON) return false
         if (!linesEnd) return code.text(last) == "}" && (!code.isSign(first) || next in STARTS)
-        if (code.isSign(first) && language != PythonTokenizer) {
+        if (code.isSign(first)) {
             if (next in CodeBefore.CHAINS || next == ":") return false
             if (next in CodeBefore.JOINS && language is ScriptTokenizer) return false
             if (language == KotlinTokenizer && next in CodeBefore.KOTLIN_JOINS) return false
@@ -558,8 +574,7 @@ class ExtractVariable(private val highlighter: Highlighter) {
         if (code.kind(first) == PieceKind.Word && next == "else" && language == KotlinTokenizer) return false
         val end = code.text(last)
         if (code.kind(last) == PieceKind.Word) return end !in CodeBefore.VALUES || end in CodeBefore.STANDS_ALONE
-        return !(code.isSign(last) && language != PythonTokenizer &&
-            (end in CodeBefore.CHAINS || end in CodeBefore.JOINS || code.opens(last) || end in CodeBefore.ASSIGNS || end == ","))
+        return !(code.isSign(last) && (end in CodeBefore.CHAINS || end in CodeBefore.JOINS || code.opens(last) || end in CodeBefore.ASSIGNS || end == ","))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -759,8 +774,9 @@ class ExtractVariable(private val highlighter: Highlighter) {
         private val PREFIX_WORDS = setOf("new", "await", "typeof", "sizeof", "mut", "move", "not")
 
         // Which operators bind tighter: the larger number.
-        private const val SHIFT = 10
+        internal const val SHIFT = 10
         private const val INFIX = 8
+        private const val GO_TIMES = 12
         private val LEVELS = HashMap<String, Int>().apply {
             put("**", 13)
             for (sign in listOf("*", "/", "%")) put(sign, 12)
