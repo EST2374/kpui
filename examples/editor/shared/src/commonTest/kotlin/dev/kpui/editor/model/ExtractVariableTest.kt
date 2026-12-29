@@ -194,4 +194,11 @@ class ExtractVariableTest {
         // `a.b.c...` around one caret: no more of them than a list can show.
         assertEquals(true, kotlin("val x = |a" + ".b".repeat(5_000)).texts.size in 10..100)
     }
+
+    @Test
+    fun anEscapedBraceOfPythonEndsWithItsString() {
+        for (text in listOf("f'{{'", "f'{a}{{'", "f'{{{a}'", "f'{{{{ }}'", "f'}}'")) {
+            assertEquals(listOf("cup.size", "$text + cup.size"), Code("a.py", "def f(a, cup):\n    x = $text + cup.si|ze\n").texts, text)
+        }
+    }
 }

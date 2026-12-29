@@ -22,7 +22,7 @@ class LongLinesTest {
             ConfigTokenizer.Lines, DockerTokenizer, MarkdownTokenizer, AsciiDocTokenizer,
             PhpTokenizer, MakeTokenizer, DiffTokenizer, TexTokenizer,
         ) + Languages.all.map { Languages.of(it) }
-        val pieces = listOf("a", " ", "(", "{", "}", "[", "<", "</", "&", "\"", "'", "`", "/", "/=a ", "\${", "f\"{", "# ", ": ", "a:", "](", "``a", "<a ", "<script>", "- ", "x=", "\\", "*", "'a {", ";a:", "\"#{", "$(", "<<A", "%w[", "s/", "(*", "{-", "\\begin{")
+        val pieces = listOf("a", " ", "(", "{", "}", "[", "<", "</", "&", "\"", "'", "`", "/", "/=a ", "\${", "f\"{", "f\"{\" ", "f\"{x:", "# ", ": ", "a:", "](", "``a", "<a ", "<script>", "- ", "x=", "\\", "*", "'a {", ";a:", "\"#{", "$(", "<<A", "%w[", "s/", "(*", "{-", "\\begin{")
         for (tokenizer in all) for (piece in pieces) {
             val line = piece.repeat(60_000 / piece.length)
             var tokens = Tokens()
