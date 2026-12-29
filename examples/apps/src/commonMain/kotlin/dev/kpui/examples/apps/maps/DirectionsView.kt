@@ -800,7 +800,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         id("route-offline"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(44.px); borderB(1.px); borderColor(palette.border)
         animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
         val words = when {
-            saving -> "Saving the map · ${(offline.share * 100).roundToInt()} % · ${OfflineMap.size(offline.bytes)}"
+            saving -> "Saving the map · ${(offline.share * 100).roundToInt()}% · ${OfflineMap.size(offline.bytes)}"
             trouble != null -> trouble
             !offline.available -> "Route saved, its map needs a connection"
             offline.state != OfflineState.Kept -> "Route saved, its map not all"

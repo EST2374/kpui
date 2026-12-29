@@ -207,6 +207,18 @@ class LookTest {
         override suspend fun openSettings() {}
     }
 
+    /** The look is every app's and has a card of its own, above the switches of single apps. */
+    @Test
+    fun theLookHasItsOwnCardAboveTheAppsSwitches() {
+        val model = SettingsModel(SamplePhoneSettings(), Nobody)
+        val open = HeadlessWindow(390, 4000, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light)) }
+        window = open
+        open.advance(1000); open.renderFrame()
+        fun top(text: String) = open.find { it.text == text }.first().bounds.y
+        val look = open.boundsOf("look")!!
+        assertTrue(top("Appearance") < look.y && look.bottom < top("kpui apps"), "the look's row is between the two headings")
+    }
+
     @Test
     fun theSettingsPickShapeAndColour() {
         val clock = VirtualClock()
