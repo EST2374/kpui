@@ -128,6 +128,11 @@ the title.
   A search keeps its field, and what narrows it, in the bar; what it found runs on under both.
 - A page whose content does not scroll from its top (a month, a dial pad, a camera, a framed log)
   keeps its bar on the page's colour; that is the same look standing still.
+- The foot is the page's too. What scrolls to the window's foot runs on behind the system's three
+  buttons and fades into the page's colour, from 16 px above them to that colour alone where their
+  signs begin; with gestures it shows to the edge. `overflowYScroll` and the lists do this by
+  themselves: a page only has to end at the bar, without a border, a round corner or a box of
+  another colour around what scrolls.
 
 ## Motion: nothing just pops up
 

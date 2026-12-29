@@ -1111,12 +1111,15 @@ class PhoneView(
 
     /** The phone's blocked numbers, a field to add one, and which callers are turned away unseen. */
     private fun ParentElement.blockedPage() = div {
-        val palette = theme.palette
         id("blocked-page"); col(); flex1(); minH(0.px)
         onBack { model.showsBlocked = false }
-        topBar("Blocked numbers", onBack = { model.showsBlocked = false })
+        underTop(bar = { topBar("Blocked numbers", onBack = { model.showsBlocked = false }) }) { room -> blockedNumbers(room) }
+    }
+
+    private fun Div.blockedNumbers(room: Px) {
+        val palette = theme.palette
         div {
-            id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pb(24.px)
+            id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pt(room); pb(24.px); scrollPadding(top = room)
             if (!model.canBlock) {
                 text("Only the phone's default phone app can block numbers and turn callers away. Make kpui Phone the default phone app, then come back here.") {
                     size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
