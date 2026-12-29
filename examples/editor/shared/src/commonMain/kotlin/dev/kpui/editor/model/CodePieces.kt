@@ -48,6 +48,8 @@ internal class CodePieces(highlighter: Highlighter) {
         var stringFrom = 0
         // How deep in the `${ }` of a string: the code in it is of the string as well.
         var inner = 0
+        // Python's values are one token each, and a `{` at the end of one is of an escaped `{{`.
+        val opensCode = highlighter.languageAt(line) != PythonTokenizer
         fun endString(until: Int) {
             if (inString && goesOn) {
                 untils[size - 1] = start + until
@@ -62,7 +64,7 @@ internal class CodePieces(highlighter: Highlighter) {
             val from = tokens.start(i)
             val until = tokens.end(i)
             val kind = tokens.kind(i)
-            if (kind == TokenKind.Template) {
+            if (kind == TokenKind.Template && opensCode) {
                 // More than one can be in a token: `}${`.
                 if (text[from] == '}' && inner > 0) inner--
                 if (text[until - 1] == '{' && !(until - from == 2 && text[from] == '\\')) inner++
