@@ -415,6 +415,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun inert (Z)Ldev/kpui/Div;
 	public static synthetic fun inert$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun inputMethodArea ()Ldev/kpui/Div;
+	public final fun keepClear ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun keepScreenOn ()Ldev/kpui/Div;
@@ -2041,6 +2042,7 @@ public final class dev/kpui/Placement : java/lang/Enum {
 	public static final field Bottom Ldev/kpui/Placement;
 	public static final field Center Ldev/kpui/Placement;
 	public static final field Fill Ldev/kpui/Placement;
+	public static final field Floating Ldev/kpui/Placement;
 	public static final field LeftStart Ldev/kpui/Placement;
 	public static final field RightStart Ldev/kpui/Placement;
 	public static final field Start Ldev/kpui/Placement;
@@ -2164,6 +2166,8 @@ public final class dev/kpui/Popover : dev/kpui/Element {
 }
 
 public final class dev/kpui/PopoverKt {
+	public static final fun floating (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static final fun floating (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static final fun popover-ACtTgN8 (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;ZLdev/kpui/Color;ZZFLkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun popover-ACtTgN8$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;ZLdev/kpui/Color;ZZFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static final fun popover-x7ApCrs (ZLkotlin/jvm/functions/Function0;Ldev/kpui/Placement;Ldev/kpui/Point;ZLdev/kpui/Color;ZZFLkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;

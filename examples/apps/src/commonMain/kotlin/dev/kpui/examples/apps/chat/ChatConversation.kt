@@ -386,6 +386,8 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.composerBar(chat: Chat) = div {
         val palette = theme.palette
         id("composer-bar")
+        // A snackbar floats above it.
+        keepClear()
         col(); flexNone(); wFull(); maxW(COLUMN.px); mxAuto(); px(if (compact) 10.px else 22.px); pt(4.px); pb(10.px); gap(6.px)
         onKeyDown { event ->
             when {

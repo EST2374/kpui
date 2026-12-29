@@ -22,6 +22,8 @@ package dev.kpui
  * the caller's. A screen reader hears the title as a heading and a "Back" button. The back
  * button's id is `back`, for tests and for a [StyleSheet].
  *
+ * What floats ([floating]) stays clear of it: it says [Div.keepClear].
+ *
  * Style rules: `topbar` on the whole, `topbar.title` on the box of the title and subtitle
  * (its text size and weight are the title's), `topbar.back` on the back button.
  */
@@ -57,6 +59,8 @@ private fun buildTopBar(
     val bar = Div()
     bar.apply {
         row(); itemsCenter(); flexNone(); h(BAR_HEIGHT.px); gap(4.px)
+        // What floats at the top of the screen stays below it.
+        keepClear()
         // A main page's title starts where the page's content does; a back button sits nearer
         // the edge, where the thumb finds it.
         if (onBack != null) px(8.px) else { pl(20.px); pr(8.px) }

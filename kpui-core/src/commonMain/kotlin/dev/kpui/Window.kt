@@ -262,6 +262,12 @@ class ElementState internal constructor() {
 /** A time for `Window.wakeView` that every frame has reached: the next one drawn, whenever it comes. */
 internal const val WAKE_WHEN_DRAWN = 1L
 
+/** How far above the system's buttons scrolled content begins to go pale, in logical pixels. */
+internal const val BAR_FADE_RISE = 16f
+
+/** The part of the bar's height from which nothing of the content shows: where the buttons' signs begin. */
+internal const val BAR_FADE_CLOSED = 0.28f
+
 // A frame comes with the screen's next refresh after the time asked for: half a refresh of a
 // fast screen (120 Hz) earlier, so that it is the refresh nearest that time.
 internal const val WAKE_EARLY_NANOS = 4_000_000L
@@ -1831,19 +1837,31 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * Lets scrolled content fade out into [ground], the colour behind it, from [top], where the
-     * system's buttons begin, down to the window's edge: they stay legible over it. Where there
-     * are none, only the line that one swipes along, content shows to the edge as it is.
+     * Lets scrolled content fade out into [ground], the colour behind it, where the system's
+     * buttons are: from [BAR_FADE_RISE] above [top], the bar's upper edge, to nothing but
+     * [ground] where the buttons' signs begin, a good quarter into the bar. A fade that began
+     * at the bar and never closed left half-cut lines to read right at the buttons and a
+     * ghost of them behind the signs. Where there are no buttons, only the line that one
+     * swipes along, content shows to the edge as it is.
      */
     internal fun fadeUnderBar(ground: Color, x: Float, top: Float, width: Float) {
         if (ground.alpha < 0xFF || !SystemAppearance.barHasButtons) return
+        val bar = height - top
+        if (bar <= 0f) return
+        val rise = min(BAR_FADE_RISE, top)
+        val whole = rise + bar
         // Kept: a list draws it in every frame while it scrolls.
-        val veil = veil?.takeIf { ground == veilGround } ?: linearGradient(
-            90f, 0f to ground.withAlpha(0f), 0.35f to ground.withAlpha(0.82f), 1f to ground.withAlpha(0.97f),
-        ).also { veil = it; veilGround = ground }
-        scene.quad(Rect(x, top, width, height - top), Corners.Zero, veil)
+        val veil = veil?.takeIf { ground == veilGround && whole == veilHeight } ?: linearGradient(
+            90f,
+            0f to ground.withAlpha(0f),
+            rise / whole to ground.withAlpha(if (rise > 0f) 0.55f else 0f),
+            (rise + bar * BAR_FADE_CLOSED) / whole to ground,
+            1f to ground,
+        ).also { veil = it; veilGround = ground; veilHeight = whole }
+        scene.quad(Rect(x, top - rise, width, whole), Corners.Zero, veil)
     }
 
+    private var veilHeight = 0f
     private var veil: LinearGradient? = null
     private var veilGround = Color.Transparent
 
@@ -3187,8 +3205,8 @@ class Window(private val host: WindowHost, private val root: View) {
     // Popovers that a press outside closed: focus stays where the press put it.
     private val closedByPress = HashSet<ElementId>()
 
-    /** Whether a popover is open in the frame painted last. */
-    val hasOpenPopover: Boolean get() = openPopovers.isNotEmpty()
+    /** Whether a popover is open in the frame painted last; what [floating] adds does not count. */
+    val hasOpenPopover: Boolean get() = openPopovers.any { it.popover.placement != Placement.Floating }
 
     /** Called by a [Popover] while it is painted: it goes into the overlay pass of this frame. */
     internal fun deferPopover(popover: Popover, anchor: Rect) {
@@ -3199,6 +3217,83 @@ class Window(private val host: WindowHost, private val root: View) {
             return
         }
         deferred.add(DeferredPopover(popover, anchor, currentHitbox, currentClip))
+    }
+
+    // The floating boxes among the popovers deferred in this frame, for [floatsFirst].
+    private val deferredFloats = ArrayList<DeferredPopover>()
+
+    // The visible boxes of the elements that keep clear ([Div.keepClear]), four numbers each,
+    // for [floatingRoom].
+    private var keepClearRects = FloatArray(0)
+
+    /** Moves the floating boxes to the front of what was deferred, so that popovers paint over them. */
+    private fun floatsFirst() {
+        var any = false
+        for (k in deferred.indices) if (deferred[k].popover.placement == Placement.Floating) { any = true; break }
+        if (!any) return
+        deferredFloats.clear()
+        for (k in deferred.indices) if (deferred[k].popover.placement == Placement.Floating) deferredFloats.add(deferred[k])
+        for (k in deferred.indices) if (deferred[k].popover.placement != Placement.Floating) deferredFloats.add(deferred[k])
+        deferred.clear()
+        deferred.addAll(deferredFloats)
+        deferredFloats.clear()
+    }
+
+    /**
+     * The window's room for floating things ([floating]) in this frame: the window less the
+     * system's bars and the keyboard ([SystemAppearance.safeArea]), less every element that keeps
+     * clear ([Div.keepClear]) along one of its edges. An element wider than tall counts for the
+     * top or the bottom, a taller one for a side; one that reaches the room's edge moves it,
+     * which may bring the next one to that edge, so the elements are gone through until none
+     * moves it any more.
+     */
+    internal fun floatingRoom(): Rect {
+        val safe = if (hasSystemBars) SystemAppearance.safeArea else Edges.Zero
+        var top = safe.top
+        var bottom = height - safe.bottom
+        var left = safe.left
+        var right = width - safe.right
+        var count = 0
+        for (k in 0 until hitboxes.size) {
+            if (hitboxes.elements[k]?.keepsClear != true) continue
+            val box = hitboxes.windowVisibleBounds(k)
+            if (box.width <= 0f || box.height <= 0f) continue
+            if (keepClearRects.size < (count + 1) * 4) keepClearRects = keepClearRects.copyOf(max(8, keepClearRects.size * 2))
+            keepClearRects[count * 4] = box.left
+            keepClearRects[count * 4 + 1] = box.top
+            keepClearRects[count * 4 + 2] = box.right
+            keepClearRects[count * 4 + 3] = box.bottom
+            count++
+        }
+        val r = keepClearRects
+        // Each pass moves an edge or ends; bars that lie one on another take a pass each.
+        var moved = count > 0
+        var passes = 0
+        while (moved && passes++ <= count) {
+            moved = false
+            for (k in 0 until count) {
+                val l = r[k * 4]
+                val t = r[k * 4 + 1]
+                val rr = r[k * 4 + 2]
+                val b = r[k * 4 + 3]
+                if (rr - l >= b - t) {
+                    if (b >= bottom - KEEP_CLEAR_SLACK && t < bottom) {
+                        bottom = t
+                        moved = true
+                    } else if (t <= top + KEEP_CLEAR_SLACK && b > top) {
+                        top = b
+                        moved = true
+                    }
+                } else if (l <= left + KEEP_CLEAR_SLACK && rr > left) {
+                    left = rr
+                    moved = true
+                } else if (rr >= right - KEEP_CLEAR_SLACK && l < right) {
+                    right = l
+                    moved = true
+                }
+            }
+        }
+        return Rect(left, top, max(0f, right - left), max(0f, bottom - top))
     }
 
     // The way in and out of every popover that is open or going out and has a motion, by the
@@ -3243,6 +3338,9 @@ class Window(private val host: WindowHost, private val root: View) {
         )
         val sheet = Rect(0f, safe.top + margin, width, max(0f, height - safe.top - margin))
         val preference = SystemAppearance.motion
+        // What floats lies below every popover: a dialog's scrim covers a snackbar.
+        floatsFirst()
+        var room: Rect? = null
         // Grows while popovers inside popovers are deferred.
         var i = 0
         while (i < deferred.size) {
@@ -3250,6 +3348,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (!entry.visible) continue
             val popover = entry.popover
             val id = popover.id ?: continue
+            val floats = popover.placement == Placement.Floating
             currentId = id
             currentHitbox = entry.parentHitbox
             pushTextStyle(popover.inheritedText)
@@ -3258,6 +3357,8 @@ class Window(private val host: WindowHost, private val root: View) {
                 val area = when (popover.placement) {
                     Placement.Bottom -> sheet
                     Placement.Start, Placement.Fill -> window
+                    // Worked out once, from the tree's hitboxes: those of popovers are not bars.
+                    Placement.Floating -> room ?: floatingRoom().also { room = it }
                     else -> anchored
                 }
                 // A popover beside an entry of a popover that is itself beside its anchor goes on
@@ -3277,8 +3378,12 @@ class Window(private val host: WindowHost, private val root: View) {
                     }
                 }
                 var node = popover.layoutBox(this, area, layoutEngine, area.height)
-                var placed = placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
-                if (placed.height < node.height - 0.5f) {
+                var placed = if (floats) {
+                    Rect(area.x + node.x, area.y + node.y, node.width, node.height)
+                } else {
+                    placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
+                }
+                if (!floats && placed.height < node.height - 0.5f) {
                     node = popover.layoutBox(this, area, layoutEngine, placed.height)
                     placed = placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 }
@@ -3421,6 +3526,8 @@ class Window(private val host: WindowHost, private val root: View) {
         var size = node.height
         when (placement) {
             Placement.Center, Placement.Bottom, Placement.Fill -> y = 1f
+            // Out of the edge it is nearer to: a snackbar rises, a box at the top comes down.
+            Placement.Floating -> y = if (placed.y + node.height / 2f >= height / 2f) 1f else -1f
             Placement.Top -> {
                 y = if (slides) -1f else 1f
                 size += placed.y
@@ -3459,6 +3566,10 @@ class Window(private val host: WindowHost, private val root: View) {
             Placement.Bottom -> {
                 transition.originX = middleX
                 transition.originY = placed.y + node.height
+            }
+            Placement.Floating -> {
+                transition.originX = middleX
+                transition.originY = if (middleY >= height / 2f) placed.y + node.height else placed.y
             }
             Placement.Start -> {
                 transition.originX = placed.x
@@ -3686,6 +3797,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val current = focused
         for (k in openPopovers.indices.reversed()) {
             val open = openPopovers[k]
+            // What floats holds no focus: Tab goes on from its button to the rest of the window.
+            if (open.popover.placement == Placement.Floating) continue
             if (open.popover.modal || (current != null && isInside(current, open.id))) return open
         }
         return null
@@ -6116,6 +6229,13 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Room a popover keeps from the window's edges, in logical pixels. */
         const val POPOVER_MARGIN = 8f
+
+        /**
+         * How far from an edge of the room for floating things an element that keeps clear may
+         * end and still count as lying along it, in logical pixels: a bar laid out at a
+         * fraction of a pixel, or rounded to device pixels, still does.
+         */
+        const val KEEP_CLEAR_SLACK = 1f
 
         /** How long a popover fades at most when the system asks for less motion, see [MotionPreference.Reduced]. */
         const val REDUCED_MOTION_MILLIS = 100

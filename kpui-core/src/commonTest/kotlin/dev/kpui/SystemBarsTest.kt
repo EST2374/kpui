@@ -144,7 +144,13 @@ class SystemBarsTest {
         assertEquals(Rect(0f, 170f, 200f, 30f), scene.boxOf(rgb(6)))
         assertEquals(Rect(0f, 20f, 200f, 180f), scene.ops.filterIsInstance<DrawOp.PushClip>().single().bounds)
         val veil = scene.ops.filterIsInstance<DrawOp.Quad>().single { it.fill is LinearGradient }
-        assertEquals(Rect(0f, 170f, 200f, 30f), veil.bounds)
+        // It begins above the bar and is the page's colour alone from where the signs begin.
+        assertEquals(Rect(0f, 170f - BAR_FADE_RISE, 200f, 30f + BAR_FADE_RISE), veil.bounds)
+        val stops = (veil.fill as LinearGradient).stops
+        assertEquals(0f, stops.first().color.alpha / 255f)
+        val closed = stops.first { it.color.alpha == 0xFF }
+        assertEquals((BAR_FADE_RISE + 30f * BAR_FADE_CLOSED) / (30f + BAR_FADE_RISE), closed.position, 0.001f)
+        assertEquals(0xFF, stops.last().color.alpha)
         // A row that ends at the bar fills nothing but itself.
         assertEquals(Rect(0f, 140f, 200f, 30f), scene.boxOf(rgb(5)))
         // At its end the last row is above the buttons, and nothing is left to fade.

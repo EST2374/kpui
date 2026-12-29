@@ -843,7 +843,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: a `relative()` box inside the surface around the screens and the bars
     (`FilesView`). *Would help:* a sentence in `surface`'s KDoc, or a `safeArea()` box that
     floating bars go into.
-    *Done:* `surface`'s KDoc says so, and where to put what floats.
+    *Done:* `surface`'s KDoc says so, and where to put what floats. Since K20 `floating { }`
+    places what floats clear of the bars and the keyboard, and the files' bars float so.
 88. **A test cannot wait for work off the UI thread.** The files' model reads the disk with
     `withContext(Dispatchers.IO)`; with a `VirtualClock`, `advance` does not wait for it, and
     a test would have to sleep. Workaround: `DiskFiles` takes its dispatcher, and the tests
@@ -1260,8 +1261,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
     showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
     bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has. *Done*
-    without either: a box without a height just before the bar, `div { relative(); snackbar(...) }`,
-    has its bottom where the bar begins. The notes do that, and `snackbar` says it.
+    (K20): the snackbar floats in what the bars that say `keepClear()` and the keyboard leave;
+    the notes' bar under a note says it, and their box without a height before it is gone.
 147. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
     lies below the day's scene, out of sight on a phone, so the most severe warning is also a
     line under the temperature. That line would best scroll the page to the card, but an app
