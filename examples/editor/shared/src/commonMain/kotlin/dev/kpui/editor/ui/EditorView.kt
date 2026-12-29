@@ -206,7 +206,11 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true || drawing?.focus?.isFocused == true || grid?.focus?.isFocused == true
 
     /** Puts the keyboard into what shows of the file. */
-    fun focus() = front.focus()
+    fun focus() {
+        // The file may be read before a frame shows the code, which then never gets the focus.
+        if (loading && front === code.focus) code.awaitsFocus = true
+        front.focus()
+    }
 
     /** The file as its language server sees it, or `null` without one. */
     var language: LspDocument? = null
@@ -392,7 +396,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var breakpointsOnOpen: List<Breakpoint>? = null
 
     private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null, pages: PdfFile? = null, style: FileStyle = FileStyle()) {
-        val inFile = isFocused
+        val inFile = isFocused || code.awaitsFocus
+        code.awaitsFocus = false
         picture = shown
         if (pages == null && pdf != null) pdfView.letGo()
         pdf = pages

@@ -2,6 +2,7 @@ package dev.kpui.editor.model.lsp
 
 import dev.kpui.editor.model.Document
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -708,9 +709,27 @@ class LspTest {
         val lines = words.text()!!.lines()
         assertEquals(listOf(12, 400), listOf(lines.size, lines.last().length))
         assertEquals(listOf("line 11", "    at Main.kt"), listOf(lines.first(), lines[10]))
-        val other = LastWords().apply { stray = "Usage: server\n\n"; end() }
+        val other = LastWords().apply { stray = "Usage: server\n\n"; end(); endOutput() }
         assertEquals("Usage: server", other.text())
-        assertNull(LastWords().apply { end() }.text())
+        assertNull(LastWords().apply { end(); endOutput() }.text())
+    }
+
+    @Test
+    fun whatIsNoMessageEndsThemAndIsKept() = runTest {
+        val messages = Channel<String>(Channel.UNLIMITED)
+        val words = LastWords().apply { end() }
+        val output = ServerOutput(messages, words)
+        fun feed(text: String) = text.encodeToByteArray().let { output.feed(it, it.size) }
+        feed("Content-Length: 2\r\n\r\n{}")
+        feed("Usage: tool\r\n\r\n")
+        assertEquals("{}", messages.receiveCatching().getOrNull())
+        // It may go on running: nobody waits for a message of it, or for its end.
+        assertTrue(messages.receiveCatching().isClosed)
+        assertEquals("Usage: tool", words.text())
+        // However much comes, the last of it is there.
+        for (i in 1..5000) feed("line $i\n")
+        output.end()
+        assertEquals((4989..5000).map { "line $it" }, words.text()!!.lines())
     }
 
     @Test

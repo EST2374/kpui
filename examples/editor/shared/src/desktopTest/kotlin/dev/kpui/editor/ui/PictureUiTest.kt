@@ -342,6 +342,40 @@ class PictureUiTest {
     }
 
     @Test
+    fun theKeyboardGoesToWhatWasReadBeforeTheFirstFrame() {
+        File(root, "Main.kt").writeText("fun main() {}\n")
+        val (ide, window) = window()
+        ide.open(File(root, "Main.kt").path)
+        // Nothing draws while a file is read, as when it takes less than a frame.
+        clock.awaitBackground()
+        ide.activeEditor!!.focus()
+        pass(window)
+        assertTrue(ide.activeEditor!!.isFocused)
+        ide.open(put("logo.png", badge(64, 40)))
+        clock.awaitBackground()
+        assertNotNull(ide.activeEditor!!.picture)
+        pass(window)
+        assertTrue(ide.activeEditor!!.isFocused, "the picture has it")
+    }
+
+    @Test
+    fun aFileThatComesLateLeavesTheKeyboardWhereItWent() {
+        File(root, "Main.kt").writeText("fun main() {}\n")
+        val (ide, window) = window()
+        open(ide, window, File(root, "Main.kt").path).focus()
+        pass(window)
+        ide.open(put("logo.png", badge(64, 40)))
+        // Drawn while it is read, and the user goes on to the tree before it is there.
+        window.window.draw(1000f, 700f, 1f, window.timeNanos)
+        val editor = ide.activeEditor!!
+        assertTrue(editor.loading && editor.isFocused)
+        window.window.blur()
+        until(window, "the picture") { !editor.loading }
+        pass(window)
+        assertFalse(editor.isFocused)
+    }
+
+    @Test
     fun writesItsPictures() {
         val out = File("build/editor").apply { mkdirs() }
         val logo = put("logo.png", badge(480, 320))

@@ -125,18 +125,12 @@ class PosixLspTransport(
         // never waits for the editor. Each reader closes its end once the process has ended.
         val readers = CoroutineScope(Dispatchers.IO)
         readers.launch {
-            val decoder = ContentLengthFraming.Decoder()
-            try {
-                readAll(fromServer[0]) { bytes, count -> for (message in decoder.feed(bytes, 0, count)) messages.trySend(message) }
-            } catch (malformed: IllegalArgumentException) {
-                // It writes something else here than messages.
-            } finally {
-                platform.posix.close(fromServer[0])
-                words.stray = decoder.rest()
-                messages.close()
-                // Collects the process, so that it does not stay behind as a zombie.
-                waitpid(pid, null, 0)
-            }
+            val output = ServerOutput(messages, words)
+            readAll(fromServer[0]) { bytes, count -> output.feed(bytes, count) }
+            platform.posix.close(fromServer[0])
+            output.end()
+            // Collects the process, so that it does not stay behind as a zombie.
+            waitpid(pid, null, 0)
         }
         readers.launch {
             var line = ByteArray(1024)
