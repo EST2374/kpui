@@ -4086,6 +4086,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun expanded(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.expanded|expanded(kotlin.Boolean){}[0]
     final fun filesOver(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.filesOver|filesOver(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final fun focus(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.focus|focus(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
+    final fun focusBeforeSiblings(): dev.kpui/Div // dev.kpui/Div.focusBeforeSiblings|focusBeforeSiblings(){}[0]
     final fun focusVisible(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.focusVisible|focusVisible(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final fun focusWithin(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.focusWithin|focusWithin(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final fun focusable(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.focusable|focusable(kotlin.Boolean){}[0]

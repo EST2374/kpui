@@ -90,6 +90,8 @@ private fun buildUnderTop(height: Float, shade: Color?, bar: Div.() -> Unit, con
         val top = Div()
         top.apply {
             id("top-bar"); absolute(); left(0.px); right(0.px); top(statusBar.px); h(height.px); col()
+            // Painted over the content, and still what Tab and a page that opens come to first.
+            focusBeforeSiblings()
             bar()
             current.styles.apply(this, "undertop")
         }

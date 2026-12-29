@@ -400,6 +400,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun expanded (Z)Ldev/kpui/Div;
 	public final fun filesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focus (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun focusBeforeSiblings ()Ldev/kpui/Div;
 	public final fun focusVisible (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusWithin (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusable (Z)Ldev/kpui/Div;

@@ -1202,6 +1202,57 @@ class WindowTest {
     }
 
     @Test
+    fun aBarOverTheContentComesFirstForTheKeyboard() {
+        val (window, view, _) = window {
+            fun Div.stop(name: String) = div {
+                h(20.px); w(50.px); focusable()
+                onFocusChange { if (it) log.add(name) }
+            }
+            div {
+                sizeFull()
+                stop("before")
+                div {
+                    relative()
+                    div { stop("field"); stop("row") }
+                    div { absolute(); focusBeforeSiblings(); stop("back"); stop("more") }
+                }
+                stop("after")
+            }
+        }
+        repeat(6) { window.keyDown(Keys.Tab); window.redraw() }
+        assertEquals(listOf("before", "back", "more", "field", "row", "after"), view.log)
+        view.log.clear()
+        repeat(2) { window.keyDown(Keys.Tab, Modifiers(shift = true)); window.redraw() }
+        assertEquals(listOf("row", "field"), view.log)
+    }
+
+    @Test
+    fun aPopoverWithABarOverItsContentFocusesTheBar() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); w(50.px); focusable()
+                    onClick { count = 1 }
+                    popover(open = count == 1, onClose = { count = 0 }) {
+                        for (name in listOf("field", "back")) div {
+                            if (name == "back") focusBeforeSiblings()
+                            div {
+                                h(20.px); w(50.px); focusable()
+                                onFocusChange { if (it) log.add(name) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Enter)
+        window.redraw()
+        assertEquals(listOf("back"), view.log)
+    }
+
+    @Test
     fun escapeAndAPressOutsideCloseAPopoverAndFocusReturnsToWhereItWas() {
         val (window, view, _) = window {
             div {
@@ -5586,6 +5637,23 @@ class WindowTest {
         window.scroll(10f, 150f, 0f, 600f)
         val rows = window.redraw().textTops()
         // Row k is at 100 + 10 k - 600: rows 50 to 59 lie in the padding.
+        for (k in 50..59) assertEquals(10f * k - 500f, rows["Row $k"], "row $k is under the bar")
+        assertEquals(100f, rows["Row 60"])
+    }
+
+    @Test
+    fun aUniformListScrolledUpIntoItsPaddingHasItsRowsThereToo() {
+        // The same for rows of one height, which are chosen by where the list is scrolled to.
+        val (window, _, _) = window {
+            div {
+                uniformList(count = 1_000, itemHeight = 10.px, block = { h(200.px); pt(100.px) }) { index ->
+                    text("Row $index")
+                }
+            }
+        }
+        assertEquals(100f, window.redraw().textTops()["Row 0"])
+        window.scroll(10f, 150f, 0f, 600f)
+        val rows = window.redraw().textTops()
         for (k in 50..59) assertEquals(10f * k - 500f, rows["Row $k"], "row $k is under the bar")
         assertEquals(100f, rows["Row 60"])
     }

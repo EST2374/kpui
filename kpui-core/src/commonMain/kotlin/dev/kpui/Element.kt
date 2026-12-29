@@ -477,6 +477,8 @@ open class Div : Element(), Styled, ParentElement {
     private var animations: ArrayList<AnimatedStyle>? = null
     /** Set by [autoFocus]; a popover that opens moves focus to such an element in it first. */
     internal var autoFocus = false
+    /** Set by [focusBeforeSiblings]. */
+    internal var focusesBeforeSiblings = false
     private var revealsOnShow = false
         private set
     private var occluding = false
@@ -635,6 +637,7 @@ open class Div : Element(), Styled, ParentElement {
         if (!enabled) into.add("enabled=false")
         if (focusable) into.add("focusable")
         if (autoFocus) into.add("autoFocus")
+        if (focusesBeforeSiblings) into.add("focusBeforeSiblings")
         if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
         if (isInert) into.add("inert")
@@ -713,6 +716,14 @@ open class Div : Element(), Styled, ParentElement {
      * to it when the popover opens, instead of to the first element that takes it.
      */
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
+
+    /**
+     * What is in this element comes for the keyboard before what is in the elements beside it:
+     * Tab reaches it first, and a [popover] that takes focus gives it to the first element here.
+     * For an element that goes last into its parent because it lies over the others, as a bar
+     * that floats over the content it heads.
+     */
+    fun focusBeforeSiblings(): Div = apply { focusesBeforeSiblings = true }
 
     /**
      * Connects [handle] to this element, so that code can give it keyboard focus and ask whether

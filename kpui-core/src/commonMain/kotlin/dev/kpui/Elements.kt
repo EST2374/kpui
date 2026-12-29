@@ -1122,7 +1122,10 @@ class UniformList(
         } else {
             floor(state.scrollY / itemHeight).toInt()
         }
-        val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
+        // In the padding at the top as well, where the rows scroll up under a bar that floats
+        // over the list (underTop): there they are seen.
+        val under = ceil(style.padding.top / itemHeight).toInt()
+        val from = (firstVisible - under - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil((viewport + cx.roomUnderBar) / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from == builtFrom && to == builtTo && children.isNotEmpty()) return
 
