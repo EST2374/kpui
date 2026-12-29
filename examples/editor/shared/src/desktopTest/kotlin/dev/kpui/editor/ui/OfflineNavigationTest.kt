@@ -156,6 +156,18 @@ class OfflineNavigationTest {
     }
 
     @Test
+    fun aFingerGoesToADeclarationFromTheToolbar() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        val word = window.find { it.text?.contains("MapCamera()") == true }.first()
+        window.longPress(Point(word.bounds.right - 20f, word.bounds.y + word.bounds.height / 2))
+        settle(window)
+        window.clickText("Go to declaration")
+        settle(window)
+        assertEquals(camera, ide.files.activePath)
+    }
+
+    @Test
     fun renameSaysThatItNeedsALanguageServer() {
         val ide = IdeView(project(), "/work/kpui")
         val window = open(ide)

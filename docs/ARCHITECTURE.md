@@ -1399,8 +1399,8 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
    row of extra keys sits on top of it. Tap the caret again: Paste and Select all appear.
 2. Type `val x = foo(`: no word is replaced on Space, the line starts small, and `(` gets its
    `)`. Swipe a word: it is typed as it was swiped.
-3. Long-press a word: it is selected with two handles and Cut, Copy, Paste. Drag a handle over
-   the next line; the selection follows it.
+3. Long-press a word: it is selected with two handles and Cut, Copy, Paste; a name also gets
+   Rename and Go to declaration. Drag a handle over the next line; the selection follows it.
 4. Tap Ctrl in the extra keys (it turns blue), then `a` on the keyboard: everything is
    selected, nothing typed, and Ctrl is off again. Tab, Esc, the arrows, undo and redo do what
    they say.

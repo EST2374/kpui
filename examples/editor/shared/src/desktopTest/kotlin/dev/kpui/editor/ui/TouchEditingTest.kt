@@ -110,6 +110,34 @@ class TouchEditingTest {
     }
 
     @Test
+    fun aLongPressOnANameOffersToRenameIt() {
+        val (window, editor) = open()
+        window.window.clipboardText = "x"
+        window.longPress(window.pointIn("greeting", 2))
+        window.picture("touch-name")
+        window.clickText("Rename")
+        window.renderFrame()
+        assertFalse(window.has("copy"), "the toolbar makes room for the field")
+        assertTrue(editor.code.renameOpen)
+        editor.code.typeNewName("hello")
+        editor.code.finishRename()
+        window.settle()
+        assertEquals(SAMPLE.replace("greeting", "hello"), editor.code.document.rope.toString())
+    }
+
+    @Test
+    fun onlyAWholeNameIsOfferedToRename() {
+        val (window, editor) = open()
+        window.longPress(window.pointIn("Hello", 2))
+        assertEquals("Hello", editor.selected())
+        assertTrue(window.has("copy"))
+        assertFalse(window.has("rename"), "a word of a text is no name")
+        window.longPress(window.pointIn("val ", 1))
+        assertEquals("val", editor.selected())
+        assertFalse(window.has("rename"), "nor is a keyword")
+    }
+
+    @Test
     fun aLongPressThatMovesExtendsTheSelectionByWords() {
         val (window, editor) = open()
         val start = window.pointIn("val greeting", 5)
