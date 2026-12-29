@@ -39,6 +39,20 @@ class ExtractVariableTest {
     }
 
     @Test
+    fun theSignsForBitsBindAsTheLanguageSays() {
+        // In Go, Python and Rust before a comparison, in Java and JavaScript after it.
+        assertEquals(listOf("a & b", "a & b == 0"), Code("a.go", "package a\nfunc f() {\n\tx := a &| b == 0\n}").texts)
+        assertEquals(listOf("a & b", "a & b == 0"), Code("a.py", "def f():\n    x = a &| b == 0\n").texts)
+        assertEquals(listOf("b == 0", "a & b == 0"), Code("a.js", "function f() {\n  const x = a & b =|= 0;\n}").texts)
+    }
+
+    @Test
+    fun aLineOfPythonGoesOnBehindABackslash() {
+        assertEquals(listOf("a + b"), Code("a.py", "def f():\n    x = a +| b\n    -c\n").texts)
+        assertEquals("a + \\\n        b", Code("a.py", "def f():\n    x = a +| \\\n        b\n").texts.last())
+    }
+
+    @Test
     fun namesThatAreDeclaredOrSetAreNoExpressions() {
         for (text in listOf("fun f() {\n    val na|me = 1\n}", "fun f() {\n    a.na|me = 1\n}", "fun f(na|me: Int) {\n}", "fun f() {\n    g(na|me = 1)\n}", "import a.b|.c\n", "class Cu|p\n"))
             assertEquals(emptyList(), kotlin(text).texts, text)

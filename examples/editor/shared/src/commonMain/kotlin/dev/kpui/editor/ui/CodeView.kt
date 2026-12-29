@@ -12,6 +12,7 @@ import dev.kpui.editor.model.Fold
 import dev.kpui.editor.model.Excerpts
 import dev.kpui.editor.model.Folding
 import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.MethodCode
 import dev.kpui.editor.model.Motion
 import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
@@ -30,6 +31,7 @@ import dev.kpui.editor.model.debug.Expressions
 import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
 import dev.kpui.editor.model.JavaCode
+import dev.kpui.editor.model.KnownCode
 import dev.kpui.editor.model.KotlinCode
 import dev.kpui.editor.model.KotlinTokenizer
 import dev.kpui.editor.model.CsMember
@@ -39,6 +41,7 @@ import dev.kpui.editor.model.Imports
 import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
+import dev.kpui.editor.model.ExtractMethod
 import dev.kpui.editor.model.ExtractVariable
 import dev.kpui.editor.model.InlineVariable
 import dev.kpui.editor.model.Extraction
@@ -779,11 +782,16 @@ class CodeView : View() {
 
     // A live template being filled in: its stops left to visit, where the caret ends, and the
     // length of the text when the caret came to the current stop, so that what is typed in it
-    // moves the stops after it.
-    private class Snippet(val stops: MutableList<IntRange>, var index: Int, var end: Int, var length: Int) {
+    // moves the stops after it. Before the first of them, the caret can stand in several places
+    // at once, [linked], in the order of the text: a name that is typed at all of them.
+    private class Snippet(val stops: MutableList<IntRange>, var index: Int, var end: Int, var length: Int, var linked: List<IntRange> = emptyList()) {
+        /** Where what is being typed in begins. */
+        val start: Int get() = if (linked.isEmpty()) stops[index].first else linked[0].first
+
         /** Follows text of [count] characters that was written before all of it. */
         fun moveBy(count: Int) {
             for (i in stops.indices) stops[i] = (stops[i].first + count)..(stops[i].last + count)
+            linked = linked.map { (it.first + count)..(it.last + count) }
             end += count
             length += count
         }
@@ -979,6 +987,7 @@ class CodeView : View() {
             EditCommand.SurroundWith -> showSurroundWith()
             EditCommand.Unwrap -> showUnwrap()
             EditCommand.ExtractVariable -> extractVariable()
+            EditCommand.ExtractMethod -> extractMethod()
             EditCommand.InlineVariable -> inlineVariable()
             EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
@@ -2265,11 +2274,7 @@ class CodeView : View() {
         val delta = doc.rope.length - length
         completion?.let { if (last <= it.start) completion = it.movedBy(delta) }
         snippet?.let { s ->
-            if (last <= s.stops[s.index].first) {
-                for (i in s.stops.indices) s.stops[i] = (s.stops[i].first + delta)..(s.stops[i].last + delta)
-                s.end += delta
-                s.length += delta
-            }
+            if (last <= s.start) s.moveBy(delta)
         }
         val rows = doc.rowOf(doc.primary.head) - row
         if (rows != 0 && last <= doc.primary.head) {
@@ -3108,6 +3113,7 @@ class CodeView : View() {
                 if (unwrappings().isNotEmpty()) edits(EditCommand.Unwrap, mnemonic = 'w')
                 if (ExtractVariable.knows(tokenizer)) {
                     edits(EditCommand.ExtractVariable, mnemonic = 'v')
+                    if (ExtractMethod.knows(tokenizer)) edits(EditCommand.ExtractMethod, mnemonic = 'm')
                     edits(EditCommand.InlineVariable, mnemonic = 'n')
                 }
                 edits(EditCommand.Reformat, mnemonic = 'f')
@@ -3212,6 +3218,65 @@ class CodeView : View() {
         if (count == 1) return make(all = false)
         doc.select(expression.from, expression.until)
         picker = Picker(spotAt(expression.from), "Extract variable", listOf("Replace this one only", "Replace all $count"), null, 0) { picked -> make(all = picked.first() == 1) }
+    }
+
+    /**
+     * Makes a method of the selected lines or the selected expression, or of an expression around the caret, as
+     * Ctrl+Alt+M does in IntelliJ: it is given the variables that the code uses, gives back the one that the lines
+     * below need, and stands behind the method around it. A caret stands in both of its names; Tab and Enter
+     * go on to the types that nobody knows, and then behind the call.
+     */
+    fun extractMethod() {
+        if (readOnly) return
+        hideHover()
+        closeCompletion()
+        val doc = document
+        val caret = doc.primary.head
+        if (!ExtractMethod.knows(tokenizer)) {
+            return note("Extract method does not know this language" + if (language != null) "; ${KeySequence.parse("alt-enter").label()} asks the language server" else "", caret)
+        }
+        val known = KnownDeclarations(inlayHints, if (declared == null) null else HashMap())
+        val extract = ExtractMethod(currentHighlighter(), doc.indentUnit, known)
+        val found = extract.candidates(doc.primary.start, doc.primary.end)
+        when {
+            found.isEmpty() -> note(if (doc.primary.isEmpty) "No expression here" else "Select whole statements or a whole expression", caret)
+            found.size == 1 -> extractMethod(extract, known, found[0])
+            else -> picker = Picker(spotAt(caret), "Expression", found.map { shortened(it.text) }, null, 0) { picked -> extractMethod(extract, known, found[picked.first()]) }
+        }
+    }
+
+    private fun extractMethod(extract: ExtractMethod, known: KnownDeclarations, code: MethodCode) {
+        val doc = document
+        fun make() {
+            val why = extract.refusal(code)
+            if (why != null) return note(why, doc.primary.head)
+            val made = extract.extract(code)
+            doc.replaceRanges(made.edits.map { it.start until it.end }, made.edits.map { it.text })
+            doc.selectRanges(made.names)
+            snippet = Snippet(made.gaps.toMutableList(), 0, made.end, doc.rope.length, made.names.sortedBy { it.first })
+            refresh(reveal = true)
+        }
+        val find = declared
+        if (find == null || extract.questions(code).isEmpty()) return make()
+        val rope = doc.rope
+        launch {
+            // What a property is of can lead to the next question.
+            repeat(QUESTION_ROUNDS) {
+                for (name in extract.questions(code)) known.answers?.set(name, find(name).map { it.doc })
+            }
+            if (document === doc && doc.rope === rope) make()
+        }
+    }
+
+    // What the project's files and the language server's hints say about the code that becomes a method.
+    private class KnownDeclarations(private val hints: InlayHints, val answers: HashMap<String, List<String>>?) : KnownCode {
+        override fun typeOf(offset: Int): String? {
+            val at = hints.indexFrom(offset)
+            if (at >= hints.count || hints.offset(at) != offset || hints.isLeading(at)) return null
+            return hints.label(at).trim().removePrefix(":").trim().takeIf { it.isNotEmpty() && '…' !in it && "..." !in it }
+        }
+
+        override fun declarationsOf(name: String): List<String>? = if (answers == null) emptyList() else answers[name]
     }
 
     /**
@@ -3321,6 +3386,7 @@ class CodeView : View() {
         val s = snippet ?: return false
         val doc = document
         val delta = doc.rope.length - s.length
+        if (s.linked.isNotEmpty()) return leaveLinked(s, delta, back)
         val current = s.stops[s.index]
         val grown = current.first..(current.last + delta)
         val caret = doc.primary.head
@@ -3345,6 +3411,24 @@ class CodeView : View() {
             }
         }
         refresh(reveal = true)
+        return true
+    }
+
+    // From the places that are typed in at once to the first stop behind them.
+    private fun leaveLinked(s: Snippet, delta: Int, back: Boolean): Boolean {
+        val doc = document
+        val places = s.linked
+        val grown = delta / places.size
+        val carets = doc.selections.map { it.head }.sorted()
+        val isLeft = delta % places.size != 0 || carets.size != places.size ||
+            places.indices.any { carets[it] !in places[it].first + it * grown..places[it].last + 1 + (it + 1) * grown }
+        if (isLeft) {
+            snippet = null
+            return false
+        }
+        if (back) return true
+        fun moved(offset: Int) = offset + places.count { it.last < offset } * grown
+        visit(s.stops.map { moved(it.first)..moved(it.last) }, moved(s.end))
         return true
     }
 
@@ -4260,6 +4344,8 @@ class CodeView : View() {
                 // the name being typed there; it takes a proposal only once one was asked
                 // for or picked with the arrows. Enter takes it as everywhere.
                 event.key == Keys.Tab && !word && !shift && snippet != null && !listChosen -> closeCompletion()
+                // A name typed in several places is a new one, so that Enter ends it as well.
+                event.key == Keys.Enter && !word && !shift && snippet?.linked?.isNotEmpty() == true && !listChosen -> closeCompletion()
                 (event.key == Keys.Enter || event.key == Keys.Tab) && !word && !shift -> {
                     accept(open.shown[open.selected], open)
                     return
@@ -4299,7 +4385,10 @@ class CodeView : View() {
             event.key == Keys.End -> doc.move(if (word) Motion.DocumentEnd else Motion.LineEnd, shift)
             event.key == Keys.PageUp -> doc.move(Motion.PageUp, shift, page)
             event.key == Keys.PageDown -> doc.move(Motion.PageDown, shift, page)
-            event.key == Keys.Escape && doc.selections.size > 1 -> doc.singleSelection()
+            event.key == Keys.Escape && doc.selections.size > 1 -> {
+                doc.singleSelection()
+                if (snippet?.linked?.isNotEmpty() == true) snippet = null
+            }
             event.key == Keys.Backspace && editable -> {
                 if (word) doc.deleteWordLeft() else doc.backspace()
                 completion?.let { completion = filtered(it) }
@@ -4332,6 +4421,7 @@ class CodeView : View() {
                 showActions()
                 return
             }
+            event.key == Keys.Enter && editable && !word && !shift && snippet?.linked?.isNotEmpty() == true && nextStop(back = false) -> return
             event.key == Keys.Enter && editable && !word -> doc.newline(languageAtCaret())
             event.key == Keys.Tab && editable && !word && snippet != null && nextStop(back = shift) -> return
             event.key == Keys.Tab && editable && !word && !shift && expandTemplate() -> return
@@ -5005,11 +5095,12 @@ class CodeView : View() {
         val PASTE_KEYS = KeySequence.parse("primary-v").label()
         /** What reads or changes more than the lines that are shown of a file in [excerpts]. */
         val WHOLE_FILE = setOf(
-            EditCommand.Generate, EditCommand.SurroundWith, EditCommand.Unwrap, EditCommand.ExtractVariable, EditCommand.InlineVariable,
+            EditCommand.Generate, EditCommand.SurroundWith, EditCommand.Unwrap, EditCommand.ExtractVariable, EditCommand.ExtractMethod, EditCommand.InlineVariable,
             EditCommand.OptimizeImports, EditCommand.Fold, EditCommand.FoldAll, EditCommand.Reformat, EditCommand.ShowActions,
             EditCommand.RollbackLines, EditCommand.ToggleBookmark, EditCommand.ToggleBreakpoint, EditCommand.EditBreakpoint,
         )
         val DECLARATION_KEYS = KeySequence.parse("primary-b").label()
+        const val QUESTION_ROUNDS = 4
         const val LINE_SPACING = 1.5f
         const val DIGIT_WIDTH = 0.62f
         const val GUTTER_PADDING = 12f
