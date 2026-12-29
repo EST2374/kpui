@@ -872,6 +872,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (bottomTool == BottomTool.Log) hideLog()
         if (bottomTool == BottomTool.History) hideHistory()
         if (bottomTool == BottomTool.Todos) hideTodos()
+        if (bottomTool == BottomTool.Find) bottomTool = null
     }
 
     // A file that is new to Git has none yet.
@@ -2071,23 +2072,33 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     /**
-     * Opens Find in Files in the tool window under the editors, as Ctrl+Shift+F does, looking
-     * for the selection in front, or the word at the caret, or what it looked for last.
+     * Opens Find in Files in the tool window under the editors, or over the whole of a phone's
+     * screen, as Ctrl+Shift+F does, looking for the selection in front, or the word at the
+     * caret, or what it looked for last.
      */
     fun openFindInFiles() = openFindTool(replace = false)
 
     /** Opens Find in Files with a field for what replaces each match, as Ctrl+Shift+R does. */
     fun openReplaceInFiles() = openFindTool(replace = true)
 
-    private fun openFindTool(replace: Boolean) {
+    // Looks for [text], or where that is not given for what the caret is on.
+    private fun openFindTool(replace: Boolean, text: String? = null) {
         replacing = replace && !fs.isReadOnly(root)
         replaced = null
         val code = activeEditor?.code
-        if (code != null && !activeEditor!!.loading) {
+        if (text != null) {
+            findQuery = findQuery.copy(text = text)
+        } else if (code != null && !activeEditor!!.loading) {
             val doc = code.document
             val sel = doc.primary
             val text = if (!sel.isEmpty) doc.textOf(sel) else doc.wordAt(sel.head).let { (a, b) -> doc.rope.substring(a, b) }
             if (text.isNotBlank() && '\n' !in text) findQuery = findQuery.copy(text = text)
+        }
+        if (onPhone) {
+            closeCommit()
+            log?.show(null)
+            past?.select(null)
+            drawerOpen = false
         }
         findField.focusAnew()
         bottomTool = BottomTool.Find
@@ -2169,12 +2180,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             giveBack = { paths -> for (path in paths) giveBack(path) },
             say = { note(it) },
         ).also {
-            it.code.onOpenPlace = { path, offset -> openAt(path, offset, 0); focusCode() }
+            it.code.onOpenPlace = { path, offset -> openFound(path, offset, 0) }
             findPlaces = it
         }
         editor.code.fontSize = settings.fontSize
         editor.code.search = result.query
         editor.show(places)
+    }
+
+    // A phone shows either the matches or the file.
+    private fun openFound(path: String, offset: Int, length: Int) {
+        if (onPhone) bottomTool = null
+        openAt(path, offset, length)
+        focusCode()
     }
 
     private fun leaveFindPlaces() {
@@ -2710,8 +2728,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return root
     }
 
-    // The commands of both layouts. A phone has no splits and no tool windows, so it leaves
-    // those out, and the command palette does not offer them there.
+    // The commands of both layouts. A phone has no splits, and of the tool windows only those that
+    // fill its screen (`phoneShell`): it leaves the rest out, and the command palette with it.
     private fun handleActions(root: Div, phone: Boolean) {
         root.apply {
             onAction<SaveFile> { activeEditor?.save() }
@@ -2737,6 +2755,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
             onAction<ZoomOut> { changeSettings(settings.zoom(-1)) }
             onAction<ShowTodos> { toggleTodos() }
+            onAction<FindInFilesAction> { openFindInFiles() }
+            if (!fs.isReadOnly(this@IdeView.root)) onAction<ReplaceInFilesAction> { openReplaceInFiles() }
             if (activeEditor?.isNoText == false) onAction<CompareWithClipboard> { window.clipboardText?.takeIf { it.isNotEmpty() }?.let { compareWithClipboard(it) } }
             onAction<FindInFile> { activeEditor?.openFind() }
             if (!fs.isReadOnly(this@IdeView.root)) onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
@@ -2806,8 +2826,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<GoToType> { activeEditor?.code?.goToType() }
                 onAction<ShowCallHierarchy> { activeEditor?.code?.showCallHierarchy() }
                 onAction<ShowTypeHierarchy> { activeEditor?.code?.showTypeHierarchy() }
-                onAction<FindInFilesAction> { openFindInFiles() }
-                if (!fs.isReadOnly(this@IdeView.root)) onAction<ReplaceInFilesAction> { openReplaceInFiles() }
             }
         }
     }
@@ -2815,8 +2833,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /**
      * The layout of a phone (EM2): one file in full screen under a bar; the project in a drawer
      * that the bar's button or a swipe from the left edge opens; the open files in a sheet that
-     * the file's name opens; settings in a sheet. What to commit and the log of Git fill the
-     * screen while they are open. No tool windows else and no splits.
+     * the file's name opens; settings in a sheet. What to commit, the log of Git and Find in
+     * Files fill the screen while they are open. No tool windows else and no splits.
      */
     private fun phoneShell(): Div {
         val shown = rows
@@ -2834,7 +2852,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val history = log?.takeIf { committing == null && bottomTool == BottomTool.Log }
             val earlier = past?.takeIf { committing == null && bottomTool == BottomTool.History }
             val toDo = todos?.takeIf { committing == null && bottomTool == BottomTool.Todos }
-            if (committing != null || history != null || earlier != null || toDo != null) div {
+            val searching = committing == null && bottomTool == BottomTool.Find
+            if (committing != null || history != null || earlier != null || toDo != null || searching) div {
                 id("phoneGit")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (committing != null) {
@@ -2849,16 +2868,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 } else if (toDo != null) {
                     onBack { hideTodos() }
                     child(toDo)
+                } else {
+                    onBack { bottomTool = null }
+                    findPanel(this, phone = true)
                 }
             } else phoneBar(this, editor, path)
-            val own = comparison?.takeIf { committing == null && history == null && earlier == null && toDo == null }
+            val own = comparison?.takeIf { committing == null && history == null && earlier == null && toDo == null && !searching }
             if (own != null) div {
                 id("phoneComparison")
                 col(); flex1(); minW(0.px); minH(0.px)
                 onBack { closeComparison() }
                 child(own)
             }
-            if (committing == null && history == null && earlier == null && toDo == null && own == null) div {
+            if (committing == null && history == null && earlier == null && toDo == null && !searching && own == null) div {
                 id("phoneEditor")
                 col(); flex1(); minW(0.px); minH(0.px)
                 if (editor != null) {
@@ -3652,9 +3674,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         "${count(u.locations.size, u.what)} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
                     } ?: ""
                     BottomTool.Hierarchy -> tree?.let { hierarchySummary(it) } ?: ""
-                    BottomTool.Find -> findResult?.takeIf { !finding }?.let { r ->
-                        "${count(r.count, "match")}${if (r.truncated) " or more" else ""} in ${count(r.files.size, "file")}"
-                    } ?: if (finding) "Looking…" else ""
+                    BottomTool.Find -> findSummary()
                 }
                 text(summary) { textColor(palette.textMuted) }
                 button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { 
@@ -4384,29 +4404,49 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    /** Find in Files: what to look for, its options, and the matches by file, each with its line. */
-    private fun findPanel(box: Div) {
+    private fun findSummary(): String = findResult?.takeIf { !finding }?.let { r ->
+        "${count(r.count, "match")}${if (r.truncated) " or more" else ""} in ${count(r.files.size, "file")}"
+    } ?: if (finding) "Looking…" else ""
+
+    /**
+     * Find in Files: what to look for, its options, and the matches by file, each with its line.
+     * On a [phone] it is the whole screen, with rows for a finger, and one tap opens a match.
+     */
+    private fun findPanel(box: Div, phone: Boolean = false) {
         val palette = theme.palette
         val query = findQuery
         val result = findResult
         foldedChanged
+        if (phone) box.apply { bg(palette.window) }
+        val height = if (phone) 44.px else 26.px
+        fun field(row: Div) = row.textField(query.text, "Text to find", style = {
+            id("findInFiles"); trackFocus(findField); autoFocus(); selectAllOnFocus(); includeComposition(); fontFamily("monospace")
+            if (phone) { flex1(); minW(0.px) } else { w(320.px); minW(80.px) }
+            // Down goes into the matches, as in IntelliJ; the field keeps its other keys.
+            onKeyDown { event -> if (event.key == Keys.Down) findMatches.focus() else event.propagate() }
+            // The matches are there already: this puts the keyboard away, which covers half of them.
+            if (phone) onSubmit { findMatches.focus() }
+        }) { findInFiles(findQuery.copy(text = it)) }
+        if (phone) box.div {
+            row(); itemsCenter(); gap(4.px); h(52.px); pl(8.px); pr(4.px); shrink0()
+            field(this)
+            button("×", ButtonVariant.Ghost) { id("closeFind"); label("Close"); size(44.px); textSize(20.px); shrink0(); onClick { bottomTool = null } }
+        }
         box.div {
             row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
-            textField(query.text, "Text to find", style = {
-                id("findInFiles"); trackFocus(findField); autoFocus(); selectAllOnFocus(); includeComposition(); w(320.px); minW(80.px); fontFamily("monospace")
-                // Down goes into the matches, as in IntelliJ; the field keeps its other keys.
-                onKeyDown { event -> if (event.key == Keys.Down) findMatches.focus() else event.propagate() }
-            }) { findInFiles(findQuery.copy(text = it)) }
-            findToggle(this, ".*", "Regular expression", query.regex) { findInFiles(findQuery.copy(regex = !findQuery.regex)) }
-            findToggle(this, "Aa", "Match case", query.matchCase) { findInFiles(findQuery.copy(matchCase = !findQuery.matchCase)) }
-            findToggle(this, "W", "Words", query.wholeWord) { findInFiles(findQuery.copy(wholeWord = !findQuery.wholeWord)) }
+            if (!phone) field(this)
+            findToggle(this, ".*", "Regular expression", query.regex, phone) { findInFiles(findQuery.copy(regex = !findQuery.regex)) }
+            findToggle(this, "Aa", "Match case", query.matchCase, phone) { findInFiles(findQuery.copy(matchCase = !findQuery.matchCase)) }
+            findToggle(this, "W", "Words", query.wholeWord, phone) { findInFiles(findQuery.copy(wholeWord = !findQuery.wholeWord)) }
             val edits = findEdits
             button("Edit in place", if (edits) ButtonVariant.Primary else ButtonVariant.Ghost) {
-                id("findEdits"); h(26.px); keepFocus()
+                id("findEdits"); h(height); shrink0(); keepFocus()
                 enabled(result != null && result.files.isNotEmpty())
                 onClick { toggleFindEdits() }
             }
-            if (query.text.isNotEmpty() && query.pattern == null) text("Not a valid regular expression") { textColor(palette.danger); textSize(12.px) }
+            val isWrong = query.text.isNotEmpty() && query.pattern == null
+            if (isWrong) text("Not a valid regular expression") { textColor(palette.danger); textSize(12.px) }
+            else if (phone) text(findSummary()) { flex1(); minW(0.px); textEnd(); textColor(palette.textMuted); textSize(12.px) }
         }
         val replacement = replaceWith
         val done = replaced
@@ -4414,15 +4454,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             box.div {
                 row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
                 textField(replacement, "Replace with", style = {
-                    id("replaceInFiles"); includeComposition(); w(320.px); fontFamily("monospace")
+                    id("replaceInFiles"); includeComposition(); fontFamily("monospace")
+                    if (phone) { flex1(); minW(0.px) } else w(320.px)
                 }) { replaceWith = it }
                 button("Replace all", ButtonVariant.Ghost) {
-                    id("replaceAll"); h(26.px); keepFocus()
+                    id("replaceAll"); h(height); shrink0(); keepFocus()
                     enabled(result != null && result.files.isNotEmpty() && !finding)
                     onClick { replaceAllInFiles() }
                 }
-                if (done != null) text(done) { textColor(palette.textMuted); textSize(12.px) }
+                if (done != null && !phone) text(done) { textColor(palette.textMuted); textSize(12.px) }
             }
+            if (done != null && phone) box.div { px(12.px); pb(4.px); shrink0(); text(done) { textColor(palette.textMuted); textSize(12.px) } }
         }
         val leftOut = if (query.text.isEmpty()) null else leftOut()
         if (leftOut != null) box.div { px(12.px); pb(4.px); shrink0(); text(leftOut) { textColor(palette.textMuted); textSize(12.px) } }
@@ -4444,6 +4486,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             box.child(places)
             return
         }
+        fun go(key: Any) {
+            if (key is FoundRow) openFound(key.path, key.hit.offset, key.hit.length)
+        }
         val rows = ArrayList<TreeRow>()
         for (file in result.files) {
             val open = "find:" + file.file.path !in folded
@@ -4453,11 +4498,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val colors = CodeColors.forTheme(theme)
         box.tree(
             rows, bottomSelected,
-            onSelect = { bottomSelected = it.key },
+            onSelect = { row ->
+                bottomSelected = row.key
+                if (phone) go(row.key)
+            },
             onToggle = { toggleFolded("find:" + (it.key as FoundFileRow).path) },
-            onOpen = { row -> (row.key as? FoundRow)?.let { openAt(it.path, it.hit.offset, it.hit.length); focusCode() } },
-            rowHeight = 24.px,
-            style = { id("findResults"); flex1(); textSize(12.px); trackFocus(findMatches) },
+            onOpen = { row -> go(row.key) },
+            rowHeight = if (phone) 44.px else 24.px,
+            style = { id("findResults"); flex1(); if (!phone) textSize(12.px); trackFocus(findMatches) },
         ) { row ->
             when (val key = row.key) {
                 is FoundFileRow -> {
@@ -4469,11 +4517,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 is FoundRow -> {
                     val hit = key.hit
-                    text("${hit.line + 1}:${hit.column + 1}") { textColor(palette.textMuted); w(56.px); shrink0() }
-                    val end = (hit.previewStart + hit.length).coerceAtMost(hit.preview.length)
-                    text(hit.preview) {
+                    text(if (phone) "${hit.line + 1}" else "${hit.line + 1}:${hit.column + 1}") { textColor(palette.textMuted); w((if (phone) 40 else 56).px); shrink0() }
+                    // A phone's row is narrow: of a long line it shows the part with the match.
+                    val cut = if (phone && hit.previewStart + hit.length > PHONE_LINE) (hit.previewStart - PHONE_LEAD).coerceAtLeast(0) else 0
+                    val preview = if (cut > 0) "…" + hit.preview.substring(cut) else hit.preview
+                    val start = if (cut > 0) hit.previewStart - cut + 1 else hit.previewStart
+                    val end = (start + hit.length).coerceAtMost(preview.length)
+                    text(preview) {
                         fontFamily("monospace"); maxLines(1)
-                        if (end > hit.previewStart) highlight(hit.previewStart, end, colors.match)
+                        if (phone) { ellipsis(); minW(0.px) }
+                        if (end > start) highlight(start, end, colors.match)
                     }
                     // What the match becomes, as IntelliJ's preview shows it.
                     if (replacing) text("→ " + ProjectSearch.replacementOf(hit, query, replacement)) {
@@ -4484,9 +4537,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    private fun findToggle(box: Div, mark: String, name: String, on: Boolean, flip: () -> Unit) {
+    private fun findToggle(box: Div, mark: String, name: String, on: Boolean, phone: Boolean, flip: () -> Unit) {
         box.button(mark, if (on) ButtonVariant.Primary else ButtonVariant.Ghost) {
-            id("find-$mark"); label(name); h(26.px); minW(28.px); keepFocus(); onClick { flip() }
+            id("find-$mark"); label(name); h((if (phone) 44 else 26).px); minW((if (phone) 44 else 28).px); shrink0(); keepFocus(); onClick { flip() }
         }
     }
 
@@ -4887,6 +4940,22 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         fileCells(this, match, palette)
                         onClick { pick(match) }
                     }
+                }
+            }
+            // A phone's bar has one magnifier, and no key for the search inside the files.
+            if (phone) div {
+                val words = if (query.isBlank()) "Find in files" else "Find “${query.trim()}” in files"
+                id("goToText")
+                row(); itemsCenter(); gap(10.px); h(44.px); px(10.px); shrink0(); rounded(4.px); cursorPointer(); focusable()
+                role(Role.MenuItem); label(words)
+                hover { bg(palette.surfaceHover) }
+                active { bg(palette.surfacePressed) }
+                focusVisible { bg(palette.surfaceHover) }
+                icon(SEARCH_ICON) { size(18.px); shrink0(); stroke(1.75f); color(palette.accent) }
+                text(words) { maxLines(1); ellipsis(); minW(0.px); textColor(palette.accent) }
+                onClick {
+                    goToFileOpen = false
+                    openFindTool(replace = false, text = query.trim().ifEmpty { null })
                 }
             }
         }.motion(theme.motion.dialog)
@@ -5655,6 +5724,12 @@ private const val NOTE_MILLIS = 8000L
 // How high a row of the project's tree is, and one for a finger.
 private const val TREE_ROW = 26f
 private const val PHONE_ROW = 40f
+
+/** How many characters of a line a phone's row of Find in Files shows for sure. */
+private const val PHONE_LINE = 32
+
+/** How many of them stand before the match where the line is longer. */
+private const val PHONE_LEAD = 12
 
 // How many files the question before deleting names.
 private const val NAMED = 5

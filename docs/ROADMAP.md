@@ -3726,7 +3726,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     lines around them, file under file, in one text (`Excerpts`, `PlacesEditor`). Several carets,
     undo and the rest go across the files; each change goes to the file's own editor, which saves
     it, and what changes there comes back. The files' names cannot be changed; a click on one, or
-    Ctrl+B in a place, opens the file. Phones have no Find in Files yet.
+    Ctrl+B in a place, opens the file.
+  - [x] Find and Replace in Files on a phone: over the whole screen, with rows for a finger; a tap opens the match, and
+    "Edit in place" is there too. The magnifier's search for a file has a row that looks for the typed text inside the
+    files, since a phone has no Ctrl+Shift+F. Pictures `find-phone-*`. Not done: Find Usages and what else has a tool
+    window under the editors.
   - [x] 44 more languages: Lua, Ruby, PHP, Swift, Dart, Zig, Scala, Groovy, Haskell, OCaml, F#, Elixir, Erlang, R, Julia,
     Perl, Terraform, Nix, CMake, Protocol Buffers, GraphQL, PowerShell, shaders and others, with their colours, comments,
     folding, indentation, outline and Go to Symbol. Most are data, a `LanguageDescription` in `Languages`, which one tokenizer
