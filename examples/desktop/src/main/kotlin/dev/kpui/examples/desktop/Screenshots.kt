@@ -2259,7 +2259,7 @@ private fun appShots(shot: Shot) {
     }
     // The rain radar (W5): the way to it on the page, and its own page as a front comes in. Without
     // a map under the rain, which would come from a server.
-    for ((label, mode) in listOf("weather-radar" to ThemeMode.Light, "weather-radar-dark" to ThemeMode.Dark)) {
+    for ((label, mode) in listOf("weather-radar" to ThemeMode.Light, "weather-radar-dark" to ThemeMode.Dark, "top-weather-radar-light" to ThemeMode.Light, "top-weather-radar-dark" to ThemeMode.Dark)) {
         val radar = dev.kpui.examples.apps.weather.RadarModel(
             dev.kpui.examples.apps.weather.SampleRadar { noon }, { noon }, worker = kotlinx.coroutines.Dispatchers.Unconfined,
         )
@@ -3529,6 +3529,7 @@ private fun appShots(shot: Shot) {
             model.openTrash()
             window.advance(0)
         }
+        weather("top-weather-places-$m", mode, noon, places = true)
         notes("top-notes-open-$m", 390, 560, mode, open = "trip.md")
         notes("top-notes-read-$m", 390, 560, mode, open = "trip.md", read = true, colours = mapOf("trip.md" to dev.kpui.examples.apps.notes.NoteColor.entries[3]))
         maps("top-maps-settings-$m", mode, height = 560, safe = Edges(36f, 0f, 48f, 0f)) { model, window ->

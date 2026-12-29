@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.titleHeight
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -40,6 +41,9 @@ private const val CARD_GAP = 12
 
 // How high the row of buttons is that floats over the top of the page.
 private const val BAR = 56
+
+// The search field over the places: 44 px, and 8 px under it.
+private const val SEARCH_ROW = 52f
 
 // One hour's column on the card.
 /** How high the bar of the heaviest rain is. */
@@ -589,23 +593,30 @@ class WeatherView(
 
     private fun Div.radarScreen() {
         val radar = radar ?: return
-        div {
-            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
-            button("radar-back", AppIcons.Back, "Back") { model.back() }
+        // The map runs on under the title and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = BAR.px, bar = {
             div {
-                col(); flex1(); minW(0.px)
-                text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
-                radar.model.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+                row(); itemsCenter(); h(BAR.px); px(8.px); gap(4.px); flexNone()
+                button("radar-back", AppIcons.Back, "Back") { model.back() }
+                div {
+                    col(); flex1(); minW(0.px)
+                    text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
+                    radar.model.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+                }
             }
-        }
-        child(radar)
+        }) { child(radar) }
     }
 
     private fun Div.placesScreen() {
         pageColumn()
+        // The places run on under the title and the search (docs/LOOK.md, "The top is the page's").
+        underTop(height = (titleHeight(BAR.toFloat()) + SEARCH_ROW).px, bar = { placesBar() }) { room -> placesPage(room) }
+    }
+
+    private fun Div.placesBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone(); awayWhileTyping()
+            row(); itemsCenter(); h(BAR.px); px(8.px); gap(4.px); flexNone(); awayWhileTyping()
             button("places-back", AppIcons.Back, "Back") { model.back() }
             // The page holds the units and the scene's choices too.
             text("Places and settings") { size(20.px); weight(FontWeight.Medium) }
@@ -619,9 +630,13 @@ class WeatherView(
                 if (model.places.isEmpty()) autoFocus()
             }) { model.search(it) }
         }
+    }
+
+    private fun Div.placesPage(room: Px) {
+        val palette = theme.palette
         val results = model.results
         div {
-            col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            id("places-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); pb(24.px); scrollPadding(top = room)
             when {
                 // The rows' own height and sides, so that the list is where the places will be.
                 model.query.isNotBlank() && results == null -> loadingRows("Searching") { mx(8.px); px(16.px); h(60.px) }

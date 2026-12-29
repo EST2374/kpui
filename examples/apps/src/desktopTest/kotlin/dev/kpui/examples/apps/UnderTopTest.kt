@@ -32,6 +32,17 @@ import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.phoneThemes
+import dev.kpui.examples.apps.messages.MemoryBlockedNumbers
+import dev.kpui.examples.apps.contacts.SampleContacts
+import dev.kpui.examples.apps.phone.SampleCalls
+import dev.kpui.examples.apps.phone.SampleLine
+import dev.kpui.examples.apps.weather.RADAR_TITLE
+import dev.kpui.examples.apps.weather.RadarModel
+import dev.kpui.examples.apps.weather.SampleRadar
+import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WeatherView
+import dev.kpui.examples.apps.weather.weatherThemes
 import kotlinx.coroutines.Dispatchers
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -271,6 +282,78 @@ class UnderTopTest {
             window.renderPng()
             assertTrue(window.find { it.key == "search-grid" }.isEmpty(), "$name: the field's row takes its taps, not the photos under it")
         }
+    }
+
+    @Test
+    fun theWeathersPlacesRunUnderTheirTitleAndTheSearch() {
+        for (mode in ThemeMode.entries.filter { it != ThemeMode.System }) {
+            val noon = SampleDates.DEC_6_2026_NOON
+            val model = WeatherModel(SampleWeather { noon }, clock = { noon })
+            for (place in SampleWeather.PLACES) model.add(place)
+            val window = open { WeatherView(model, weatherThemes(mode), animate = false) }
+            model.openPlaces()
+            window.arrive()
+            val first = window.find { it.key == "place-${model.shown.first().id}" }.single().key
+            checkTop(window, "weather-places-${mode.name.lowercase()}", "Places and settings", weatherThemes(mode).current.palette.window, 108f, first = first)
+            window.click("places-back")
+            window.arrive()
+            assertTrue(window.find { it.key == "places-page" }.isEmpty(), "the bar's button takes its taps, not the places under it")
+        }
+    }
+
+    @Test
+    fun theRadarsMapRunsUnderItsTitleWithThePlaceInTheMiddleOfWhatIsFree() {
+        for ((name, wide, high) in listOf(Triple("weather-radar", 390, 800), Triple("weather-radar-low", 800, 390))) {
+            val noon = SampleDates.DEC_6_2026_NOON
+            val radar = RadarModel(SampleRadar { noon }, { noon }, worker = Dispatchers.Unconfined)
+            val model = WeatherModel(SampleWeather { noon }, clock = { noon }, radar = radar)
+            val window = HeadlessWindow(wide, high, scale = 2f, clock = VirtualClock()) { WeatherView(model, weatherThemes(ThemeMode.Light), animate = false) }.also { windows += it; it.advance(0) }
+            model.resume()
+            window.advance(0)
+            model.add(SampleWeather.PLACES[1])
+            window.advance(400)
+            model.openRadar()
+            window.arrive()
+            assertTrue(window.shows("Light"), "$name: the rain is there")
+            File(directory, "$name.png").writeBytes(window.renderPng())
+            val map = window.boundsOf("radar-map")
+            assertEquals(0f, map.y, "$name: the map begins at the screen's top edge")
+            assertTrue(window.find { it.text == RADAR_TITLE && it.isVisible }.any { it.bounds.y >= STATUS_BAR }, "$name: the title is below the status bar")
+            val room = STATUS_BAR + 56f
+            // The dot takes no input, so it is looked for in the picture.
+            val accent = weatherThemes(ThemeMode.Light).current.palette.accent.argb
+            fun dot(): Point {
+                val image = ImageIO.read(ByteArrayInputStream(window.renderPng()))
+                val found = ArrayList<Point>()
+                for (y in (room * 2).toInt() until (map.bottom * 2).toInt()) for (x in 0 until (map.right * 2).toInt()) if (image.getRGB(x, y) == accent) found += Point(x / 2f, y / 2f)
+                assertTrue(found.isNotEmpty(), "$name: the place's dot is on the map")
+                return Point((found.minOf { it.x } + found.maxOf { it.x }) / 2, (found.minOf { it.y } + found.maxOf { it.y }) / 2)
+            }
+            assertEquals((room + map.bottom) / 2, dot().y, 1f, "$name: the place is in the middle of the map below the bar")
+            assertEquals(map.center.x, dot().x, 1f)
+            // The wheel over the place zooms around it: it stays where it is.
+            val before = dot()
+            window.window.scroll(before.x, before.y, 0f, -200f)
+            window.advance(400)
+            assertEquals(before.x, dot().x, 1f)
+            assertEquals(before.y, dot().y, 1f, "$name: the place stays under the pointer")
+            window.drag(before.x, before.y, before.x - 80f, before.y)
+            window.advance(400)
+            window.renderPng()
+            val center = window.boundsOf("radar-center")
+            assertTrue(center.y >= room, "$name: the button back to the place is below the bar: ${center.y}")
+        }
+    }
+
+    @Test
+    fun theBlockedNumbersRunUnderTheirTitle() {
+        val blocker = MemoryBlockedNumbers((10..30).map { "0221 44556$it" })
+        val model = PhoneModel(nobody, SampleContacts(), SampleLine(), SampleCalls(), blocker = blocker, isDefault = { true })
+        val window = open { PhoneView(model) }
+        model.resume()
+        model.showsBlocked = true
+        window.arrive()
+        checkTop(window, "phone-blocked", "Blocked numbers", phoneThemes(ThemeMode.Light).current.palette.window, 60f, first = "block-number")
     }
 
     /** Lets a page that slides in arrive. */
