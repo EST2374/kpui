@@ -56,9 +56,9 @@ users will get them.
 
 The launcher, calculator, clock, photos, calendar, maps and notes (`examples/released-apps`) are
 released one by one, each with a version of its own, by a tag such as `launcher-v1.2.0`
-([UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) says why). The tag starts
-[the workflow](../.github/workflows/apps-release.yml), which builds, signs and makes the GitHub
-Release.
+([UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) says why). A merged pull request that raises an app's
+version makes the tag, and the tag starts [the workflow](../.github/workflows/apps-release.yml),
+which builds, checks, signs once the maintainer allows it, and makes the GitHub Release.
 
 ## Once: the key
 
@@ -100,41 +100,83 @@ without them.
 
 ## Each release of an app
 
-1. On a branch: set `versionName` and `versionCode` in
-   `examples/released-apps/src/<app>/version.properties` (`major * 1000000 + minor * 1000 +
-   patch * 10`), and write what is new for the people who use the app, in at most 500 characters,
-   into `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` beside it and the same in
-   `de-DE`. Merge it.
-2. Rehearse: Actions, "Apps release", "Run workflow" with the tag's name. It does everything up
-   to the unsigned APK. `python3 examples/released-apps/scripts/release.py check launcher-v1.2.0`
-   does the quick part of it locally.
-3. From the second release of an app on, install it over the one before, with an emulator running:
+The maintainer decides what goes out and approves the signing; the rest is two commands and the
+workflows. Commands for fish as well as bash.
+
+1. Raise the version and write what is new:
 
    ```bash
-   python3 examples/released-apps/scripts/upgrade_check.py launcher
+   python3 examples/released-apps/scripts/release.py bump calculator minor
    ```
 
-   It fetches the last release, fills it with data, installs a build of the checkout over it and
-   checks what is left: the data, the home role, the alarms, the access to the photos, and "What's new".
-   Every line must say PASS. A change to what an app stores gets its data added to the script's
-   `fill` and `check`. The key is not needed, and it refuses to run on a phone.
-4. An app that syncs and needs something new of kpui-backend waits until that is in a release of
-   the server: people update their servers themselves, and until then the app only says that the
-   server needs an update (roadmap R9 in `docs/UPDATES-ROADMAP.md`).
-5. Tag the merge commit and push the tag:
+   It takes `major`, `minor`, `patch` or a version such as `1.2.0`, counted from the app's last
+   tag, and several apps at once (`bump calculator minor clock patch`). It starts a branch
+   `chore/release-calculator-0.2.0` from `origin/main` (off `main` it stays on the branch that is
+   checked out), sets `versionName` and `versionCode` in `src/<app>/version.properties`, and
+   writes the changelogs of both languages, `fastlane/metadata/android/{en-US,de-DE}/changelogs/<versionCode>.txt`,
+   as drafts with the subjects of the commits that changed the app since its last tag. It opens
+   them in `$VISUAL` or `$EDITOR`. Rewrite each for the people who use the app, in at most 500
+   characters, and delete the lines that start with `[draft]`: no release goes out with one left.
+   The text is also what the app shows once after the update.
+2. Open the pull request:
 
    ```bash
-   git tag launcher-v1.2.0
-   git push origin launcher-v1.2.0
+   python3 examples/released-apps/scripts/release.py pr
    ```
 
-6. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases, and
-   a few minutes later in the F-Droid repository and on the site's page about the apps,
-   `https://est2374.github.io/kpui/apps/`. After the very first release, link that page from
-   `site/index.html`.
+   It checks every app whose version the branch raises (`release.py check`), commits the version
+   and the texts, pushes the branch and opens the pull request; `--dry-run` only prints the
+   commands and writes the text into `examples/released-apps/build/release-pr.md`. CI then checks the
+   same (`apps-release-check`), builds the APK twice and compares (`android-reproducible`), and
+   installs the new build over the last release on an Android emulator and checks what is left:
+   the data, the home role, the alarms, the access to the photos, and "What's new"
+   (`apps-upgrade`, [the upgrade check](../examples/released-apps/scripts/upgrade_check.py)). A
+   change to what an app stores gets its data added to that script's `fill` and `check`.
+3. Merge it. ["Apps tag"](../.github/workflows/apps-tag.yml) sees the raised version, makes the tag
+   `calculator-v0.2.0` on the merge commit and starts ["Apps release"](../.github/workflows/apps-release.yml)
+   on it, which runs the tests, builds the APK twice, compares the two and runs the upgrade check
+   again, on the very APK it is about to sign.
+4. Approve the job `release` when GitHub asks (Actions, the run, "Review deployments"). Only then
+   is the key used. The APK is then under the repository's Releases, and a few minutes later in
+   the F-Droid repository and on the site's page about the apps, `https://est2374.github.io/kpui/apps/`.
+
+An app that syncs and needs something new of kpui-backend waits until that is in a release of the
+server: people update their servers themselves, and until then the app only says that the server
+needs an update (roadmap R9 in `docs/UPDATES-ROADMAP.md`).
 
 A release that is out cannot be taken back: Android installs no lower version over it. A mistake
-is mended with the next one.
+is mended with the next one, `bump <app> patch`.
+
+### The first release of an app
+
+No version change marks it, so the tag is made by hand, either way:
+
+- Actions, "Apps tag", "Run workflow" on `main`, with the apps, such as `launcher clock`; or
+  `gh workflow run apps-tag.yml -f apps="launcher clock"`. It tags the versions that are on
+  `main` and starts their releases as above.
+- `git tag launcher-v0.1.0` on a commit of `main`, and `git push origin launcher-v0.1.0`.
+
+Check it first with `python3 examples/released-apps/scripts/release.py check launcher-v0.1.0`.
+After the very first release of all, link `https://est2374.github.io/kpui/apps/` from
+`site/index.html`.
+
+### When a run fails
+
+Every job can be run again ("Re-run failed jobs"): the tag is not made twice and a release that is
+out is left as it is, so a run again after the GitHub Release only publishes the site. A run that
+did not start, or one that is to begin afresh, is started on its tag:
+
+```bash
+gh workflow run apps-release.yml --ref calculator-v0.2.0
+```
+
+A failure that needs a change of the code is mended on a branch and released with the next patch
+version: the tag stays on its commit, and `check` refuses to make the same version twice. A run
+nobody wants (one started twice, say) is turned down at "Review deployments" with "Reject".
+
+A change to the release workflows themselves is tried without signing: Actions, "Apps release",
+"Run workflow" on its branch with the name of a tag. It goes as far as the unsigned APK and the
+upgrade check, and the job `release` is left out.
 
 ## Once per app: F-Droid's main repository
 

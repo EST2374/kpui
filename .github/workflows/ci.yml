@@ -122,6 +122,37 @@ jobs:
       - name: Two release builds, compared
         run: python3 examples/android/scripts/reproducible_check.py
 
+  # A pull request that raises an app's version is that app's release: once it is merged, "Apps
+  # tag" makes the tag and the release starts (docs/RELEASING.md). Here it is checked as the tag
+  # will be, and installed over the last release on an emulator, before anything is tagged.
+  apps-release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.raised.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag, to see that each version is above the released ones.
+          fetch-depth: 0
+
+      - name: Tests of the release scripts
+        run: python3 -B -m unittest discover -s examples/released-apps/scripts -p 'test_*.py'
+
+      - name: The releases it makes, checked
+        id: raised
+        if: github.event_name == 'pull_request'
+        run: python3 examples/released-apps/scripts/release.py raised "$BASE" HEAD --check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+
+  apps-upgrade:
+    needs: apps-release-check
+    if: needs.apps-release-check.outputs.apps != '' && needs.apps-release-check.outputs.apps != '[]'
+    uses: ./.github/workflows/apps-upgrade-check.yml
+    with:
+      apps: ${{ needs.apps-release-check.outputs.apps }}
+
   # 64-bit ARM Linux (roadmap M11): cross-compiled on this x86-64 runner against Debian's arm64
   # libraries (fetched by the build, kept in a cache), the tests run under qemu-aarch64.
   linux-arm64:
