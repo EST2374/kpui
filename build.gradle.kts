@@ -175,6 +175,8 @@ tasks.register("verify") {
         ":examples:backend-client:desktopTest",
         ":examples:gallery:desktopTest",
         ":examples:apps:desktopTest",
+        // The apps' Android side on Robolectric's Android (docs/ANDROID-TESTING.md).
+        ":examples:android-shared:testDebugUnitTest",
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
         ":examples:editor:shared:desktopTest",
         ":examples:editor:shared:linuxX64Test",

@@ -27,12 +27,15 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Window switcher:** hold SUPER and press Tab to go through the windows, the one used last first;
   letting go takes the one chosen. Shift goes back, Escape leaves everything as it was.
 - **Dock** (off at first): the applications kept there and those that run, along the lower edge.
-- **Desktop:** a clock, the weather, what plays, the weather in 3D and an animation on the wallpaper. They stay where they
+- **Desktop:** a clock, the weather, what plays, the weather in 3D, an animation and the sound in bars on the wallpaper. They stay where they
   are until "Arrange widgets" (in the settings, or with a right click on one) lets them be dragged; "Done" ends that.
   Their background can be full, faint or none; without one the 3D house stands alone on the wallpaper. Dragged with the mouse
   it turns, and two clicks turn it back. The animation is a Lottie: a boat at sunset, or any `.json` file from
   `~/.local/share/kpui-shell/animations`, chosen in the settings. Both move only while they can be seen: not under a
   window, not after 30 seconds without a touch of the keyboard or the pointer, and not with the profile that saves power.
+  "Sound in bars" shows what the speakers play, the low sounds on the left, while a player says that it plays: under the
+  same rules, but for five minutes without a touch, since who listens leaves the machine alone. It is there, and
+  listens, only then; the microphone is never read.
 - **Keys**, bound in the compositor: an emoji picker, screenshots (all, a part, a part only copied,
   or to draw on with satty), a colour from the screen, and volume and brightness, which show their level for a moment.
 - **Notifications** come up in a corner, with their buttons, and stay in the history. The settings say
@@ -57,7 +60,9 @@ crash, `kpui-shell stop` ends it. A single thing that fails inside it (a notific
 read, a service that answers something else) does not end it: it is written into
 `~/.local/state/kpui-shell/faults.log`, which is what to send along with a report, and the rest
 goes on. `install/hyprland.lua` is what Hyprland's configuration needs
-for it: the start with the session and a key for each command.
+for it: the start with the session and a key for each command. Started with `KPUI_FRAME_LOG=<file>`
+it writes down when each of its surfaces was asked for a picture and drew one, for a widget that
+stands still when it should move.
 
 ## Locking
 
@@ -93,8 +98,8 @@ to whichever started first, and come here when that one ends or gives them up.
 
 A compositor with wlr-layer-shell. Workspaces, the window's title, starting applications,
 monitors and night light are Hyprland's. Building takes libsystemd's library (for D-Bus). The
-rest uses the tools a Wayland desktop has, and what is missing is left out: `pactl`,
-`brightnessctl`, `ddcutil` for the brightness of monitors on a cable, `nmcli`, `wl-clipboard`,
+rest uses the tools a Wayland desktop has, and what is missing is left out: `pactl` (and `parec`, which
+comes with it, for the sound's bars), `brightnessctl`, `ddcutil` for the brightness of monitors on a cable, `nmcli`, `wl-clipboard`,
 `curl`, `grim`, `slurp` and `satty` for screenshots, `hyprpicker` for colours, and `magick` and `rsvg-convert` for pictures
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
@@ -123,7 +128,8 @@ window moves.
 code, and the tests drive them without a desktop. `linuxMain` is the system: `Bus` speaks D-Bus
 through sd-bus, `Notifier` is the notification server and the tray, `Devices` Bluetooth and
 power, `Connections` the network (over D-Bus too; `nmcli` only for what its page does), `Sound` what
-`pactl` says, `Pictures` icons and covers.
+`pactl` says, `Hearing` what the speakers play (through `parec`, for the desktop's bars, which `Spectrum`
+works out in common code), `Pictures` icons and covers.
 
 A bar runs all day, so it does nothing while nothing happens: what it shows follows what the
 system tells (D-Bus signals, `pactl subscribe`, Hyprland's events, the kernel for the backlight),
@@ -182,4 +188,5 @@ and after how many minutes another one of the folder fades in by itself (`wallpa
 
 ## What is missing
 
-An audio visualizer.
+The name `org.freedesktop.ScreenSaver` on the session bus, through which some programs keep the
+screen on while a video plays; those that tell the compositor are heard.

@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
@@ -135,10 +136,7 @@ class NotesView(
         }
         div {
             px(16.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Search notes", style = {
-                includeComposition(); id("note-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-                border(0.px, Color.Transparent)
-            }) { model.query = it }
+            searchPill(model.query, "Search notes", "note-search") { model.query = it }
         }
         sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
         whatsNew { mx(16.px); mb(8.px) }
@@ -214,7 +212,8 @@ class NotesView(
         onClick { model.open(note) }
         val (title, body) = NoteText.split(note.text)
         if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
-        for (line in NoteText.preview(body, if (title.isEmpty()) 5 else 4)) {
+        val lines = NoteText.preview(body, if (title.isEmpty()) 5 else 4)
+        for (line in lines) {
             if (line.item) {
                 div {
                     row(); itemsCenter(); gap(8.px)
@@ -225,12 +224,28 @@ class NotesView(
                 text(line.text) { size(14.px); color(palette.textMuted); maxLines(2) }
             }
         }
+        val (done, all) = NoteText.progress(body)
+        // The count below is of the whole list. Where the card shows only its start, a line says
+        // how many more there are and how many of those are done: "2/5" under four items with
+        // one tick looked like a wrong count. A list that begins further down has the count alone.
+        val shown = lines.count { it.item }
+        val hidden = all - shown
+        if (shown > 0 && hidden > 0) {
+            // Under the items' words, past their boxes.
+            text(moreItems(hidden, done - lines.count { it.item && it.checked })) { size(13.px); color(palette.textMuted); pl(22.px); ellipsis() }
+        }
         div {
             row(); itemsCenter(); gap(8.px); pt(2.px)
             text(shortWhen(note.modified)) { size(12.px); color(palette.textMuted) }
-            val (done, all) = NoteText.progress(body)
             if (all > 0) text("$done/$all") { size(12.px); weight(FontWeight.Medium); color(if (done == all) palette.accent else palette.textMuted) }
         }
+    }
+
+    // What a card says of the [hidden] checklist items it does not show, [done] of them ticked.
+    private fun moreItems(hidden: Int, done: Int): String = "+$hidden more" + when (done) {
+        0 -> ""
+        hidden -> if (hidden == 1) ", done" else ", all done"
+        else -> ", $done done"
     }
 
     /** "Moved to trash" with an undo, at the bottom while the move can be undone. */

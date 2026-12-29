@@ -37,6 +37,43 @@ internal object LauncherColors {
 
     /** A soft red for messages on the dark sheets, such as a wrong PIN (10.6:1 on [Sheet]). */
     val Error = rgb(0xF2B8B5)
+
+    /** The red of what cannot be taken back: "Uninstall" in the drop bar and among the commands. */
+    val Danger = rgb(0xFF8A80)
+
+    /** The night behind the drawer and under the kids mode's glass, where no wallpaper shows. */
+    val Night = rgb(0x101018)
+
+    /** What stands for a weather widget where the platform draws none: a sky and its sun. */
+    val SampleSky = rgb(0x2F6FB5)
+    val SampleSun = rgb(0xFFD54F)
+
+    /** The same for a music widget: its card and the cover on it. */
+    val SampleMusic = rgb(0x3A2A4A)
+    val SampleCover = rgb(0xE0679F)
+}
+
+/**
+ * The launcher's corners. What belongs to the home screen is round, as the icons on it are: the
+ * dock, a folder's icon, a widget's place, chips and pills. What the launcher opens over the
+ * home screen is cut with [drop], as the apps' surfaces are, in three sizes; a sheet that comes
+ * up from the bottom is round at its top by [Panel].
+ */
+internal object LauncherShape {
+    /** A panel over the home screen: a dialog, an open folder, a tile of the kids mode, a sheet's top. */
+    const val Panel = 28f
+
+    /** A row, a card, a field or a button in a panel, in a sheet or in the bar of the edit mode. */
+    const val Card = 16f
+
+    /** What lies inside a card: a widget's preview. */
+    const val Inset = 12f
+
+    /** A widget's place on a page: its frame, where it lands, the outline of the cells. */
+    val Place = 24.px
+
+    /** A widget itself, inside its frame. */
+    val Widget = 18.px
 }
 
 /** The launcher's look: dark, because it sits on a wallpaper, with a light blue accent. */
@@ -383,7 +420,7 @@ class LauncherView(
             reportContentBehindBars(dark = !darkInk, darkBehindButtons = !model.darkButtons, color = Color.Transparent)
         } else {
             bg(if (lightWallpaper) LightWallpaper else DarkWallpaper)
-            reportContentBehindBars(dark = !darkInk, color = if (darkInk) rgb(0xF4EDF2) else rgb(0x101018))
+            reportContentBehindBars(dark = !darkInk, color = if (darkInk) rgb(0xF4EDF2) else LauncherColors.Night)
         }
         textColor(ink(lightWallpaper))
         // The kids mode replaces the whole launcher: none of its gestures reach the tiles.
@@ -500,7 +537,7 @@ class LauncherView(
         flex1(); minW(0.px); col(); itemsCenter(); justifyCenter(); gap(12.px); py(24.px); cursorPointer()
         // Dark glass with white labels, whatever the wallpaper: Samsung's live wallpapers do
         // not say whether they are light, and dark ink on the glass would not read.
-        drop(32f); bg(KidsGlass); textColor(Color.White)
+        drop(LauncherShape.Panel); bg(KidsGlass); textColor(Color.White)
         active { opacity(0.6f) }
         onClick { event -> model.open(app, event.bounds) }
         appGlyph(app, 80.px)
@@ -532,7 +569,7 @@ class LauncherView(
                 val on = model.kids.allows(app.id)
                 div {
                     id("kids-app-" + app.id)
-                    row(); itemsCenter(); gap(14.px); px(10.px); py(8.px); drop(18f); cursorPointer(); flexNone()
+                    row(); itemsCenter(); gap(14.px); px(10.px); py(8.px); drop(LauncherShape.Card); cursorPointer(); flexNone()
                     if (on) bg(KidsGreen.withAlpha(0.16f))
                     active { opacity(0.6f) }
                     onClick { model.kids.toggle(app.id) }
@@ -648,7 +685,7 @@ class LauncherView(
     ) = popover(open, onClose, Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(scrim)) {
         id(key); role(Role.Dialog)
         col(); w(minOf(width, windowSize().width - 48f).px)
-        drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
+        drop(LauncherShape.Panel); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
         block()
     }.id("$key-dialog").motion(theme.motion.dialog)
@@ -788,7 +825,7 @@ class LauncherView(
             // resting at the side, to turn the page, is over a cell.
             div {
                 absolute(); top(0.px); bottom(0.px); left(8.px); right(8.px)
-                rounded(24.px); border(1.px, Color.White.withAlpha(0.45f)); bg(Color.White.withAlpha(0.06f))
+                rounded(LauncherShape.Place); border(1.px, Color.White.withAlpha(0.45f)); bg(Color.White.withAlpha(0.06f))
             }
         }
         val cells = model.pageCells(index)
@@ -903,7 +940,7 @@ class LauncherView(
             when (id) {
                 null -> box.apply {
                     // Only an outline: the cells under it keep taking the finger.
-                    div { id("widget-landing"); flex1(); mx(8.px); rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f)) }
+                    div { id("widget-landing"); flex1(); mx(8.px); rounded(LauncherShape.Place); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f)) }
                 }
                 else -> box.placedWidget(id, page, spot, ink).flex1()
             }
@@ -971,7 +1008,7 @@ class LauncherView(
     private fun ParentElement.widgetLanding(page: Int, row: Int, rows: Int, cells: List<HomeCell>, split: Int) = div {
         id("widget-landing")
         flexWeight(rows.toFloat()); col(); mx(8.px)
-        rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
+        rounded(LauncherShape.Place); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         for (r in row until row + rows) gridRow(page, r, cells, split)
     }
 
@@ -1151,7 +1188,7 @@ class LauncherView(
         // Under the drop bar while an app is dragged.
         if (model.drag != null) opacity(0.2f)
         if (model.editing) {
-            mx(8.px); rounded(24.px); bg(Color.White.withAlpha(0.08f)); border(1.px, Color.White.withAlpha(0.3f))
+            mx(8.px); rounded(LauncherShape.Place); bg(Color.White.withAlpha(0.08f)); border(1.px, Color.White.withAlpha(0.3f))
         }
         val large = settings.clockSize == ClockSize.Large
         // The time opens the clock app, the date the calendar, as on Android's launchers.
@@ -1219,7 +1256,7 @@ class LauncherView(
     /** The widget under the finger while it is dragged: the clock, or what stands for another. */
     private fun ParentElement.draggedWidget(drag: WidgetDrag) = div {
         absolute(); left((drag.at.x - 110f).px); top((drag.at.y - 50f).px); w(220.px)
-        col(); itemsCenter(); p(8.px); opacity(0.9f); rounded(24.px)
+        col(); itemsCenter(); p(8.px); opacity(0.9f); rounded(LauncherShape.Place)
         bg(Color.Black.withAlpha(0.35f)); shadow(Color.Black.withAlpha(0.45f), 18.px, offsetY = 6.px)
         if (drag.id == LauncherModel.CLOCK) {
             clockText(model.time, 56f) { color(Color.White) }
@@ -1228,7 +1265,7 @@ class LauncherView(
             val info = model.widgetInfo(drag.id)
             val rows = model.widgets[drag.id]?.rows ?: 1
             div {
-                w(204.px); h((rows * 44).px); flexNone(); col(); rounded(18.px); overflowHidden()
+                w(204.px); h((rows * 44).px); flexNone(); col(); rounded(LauncherShape.Widget); overflowHidden()
                 widgetFace(info)
             }
         }
@@ -1255,7 +1292,7 @@ class LauncherView(
             }
         }
         if (model.drag != null) opacity(0.2f)
-        rounded(24.px)
+        rounded(LauncherShape.Place)
         if (model.editing) {
             bg(Color.White.withAlpha(0.08f)); border(1.px, Color.White.withAlpha(0.3f))
         } else {
@@ -1263,7 +1300,7 @@ class LauncherView(
         }
         val info = model.widgetInfo(id)
         platformView(LauncherModel.widgetKey(id)) {
-            flex1(); col(); minH(0.px); rounded(18.px); overflowHidden()
+            flex1(); col(); minH(0.px); rounded(LauncherShape.Widget); overflowHidden()
             // An app's widget is drawn by its native view, above this, and a transparent widget
             // would show whatever is painted here: only the samples are painted.
             if (info?.sample != null) widgetFace(info)
@@ -1320,30 +1357,30 @@ class LauncherView(
     private fun Div.widgetFace(info: WidgetInfo?) {
         when (info?.sample) {
             SampleWidget.Weather -> {
-                p(14.px); col(); justifyCenter(); gap(2.px); bg(rgb(0x2F6FB5).withAlpha(0.85f)); textColor(Color.White)
+                p(14.px); col(); justifyCenter(); gap(2.px); bg(LauncherColors.SampleSky.withAlpha(0.85f)); textColor(Color.White)
                 div {
                     row(); itemsCenter(); gap(10.px)
-                    div { size(30.px); roundedFull(); bg(rgb(0xFFD54F)); flexNone() }
+                    div { size(30.px); roundedFull(); bg(LauncherColors.SampleSun); flexNone() }
                     text("18°") { size(40.px); weight(FontWeight.Light) }
                 }
                 text("Partly cloudy · Berlin") { size(13.px); color(Color.White.withAlpha(0.85f)) }
                 text("H 21°  L 12°") { size(12.px); color(Color.White.withAlpha(0.7f)) }
             }
             SampleWidget.SmallWeather -> {
-                p(12.px); col(); justifyCenter(); gap(4.px); bg(rgb(0x2F6FB5).withAlpha(0.85f)); textColor(Color.White)
-                div { size(26.px); roundedFull(); bg(rgb(0xFFD54F)); flexNone() }
+                p(12.px); col(); justifyCenter(); gap(4.px); bg(LauncherColors.SampleSky.withAlpha(0.85f)); textColor(Color.White)
+                div { size(26.px); roundedFull(); bg(LauncherColors.SampleSun); flexNone() }
                 text("18°") { size(34.px); weight(FontWeight.Light) }
                 text("Berlin") { size(12.px); color(Color.White.withAlpha(0.85f)); ellipsis() }
             }
             SampleWidget.StripWeather -> {
-                px(12.px); row(); itemsCenter(); gap(8.px); bg(rgb(0x2F6FB5).withAlpha(0.85f)); textColor(Color.White)
-                div { size(22.px); roundedFull(); bg(rgb(0xFFD54F)); flexNone() }
+                px(12.px); row(); itemsCenter(); gap(8.px); bg(LauncherColors.SampleSky.withAlpha(0.85f)); textColor(Color.White)
+                div { size(22.px); roundedFull(); bg(LauncherColors.SampleSun); flexNone() }
                 text("18°") { size(26.px); weight(FontWeight.Light); flexNone() }
                 text("Berlin") { size(12.px); color(Color.White.withAlpha(0.85f)); ellipsis(); minW(0.px) }
             }
             SampleWidget.NowPlaying -> {
-                px(14.px); row(); itemsCenter(); gap(12.px); bg(rgb(0x3A2A4A).withAlpha(0.9f)); textColor(Color.White)
-                div { size(40.px); rounded(10.px); bg(rgb(0xE0679F)); flexNone() }
+                px(14.px); row(); itemsCenter(); gap(12.px); bg(LauncherColors.SampleMusic.withAlpha(0.9f)); textColor(Color.White)
+                div { size(40.px); rounded(10.px); bg(LauncherColors.SampleCover); flexNone() }
                 div {
                     col(); flex1(); minW(0.px)
                     text("Golden Hour") { size(14.px); weight(FontWeight.Medium); ellipsis() }
@@ -1400,7 +1437,7 @@ class LauncherView(
 
     private fun ParentElement.editButton(key: String, label: String, path: String, ink: Color, action: () -> Unit) = div {
         id(key)
-        flex1(); col(); itemsCenter(); gap(4.px); py(8.px); rounded(16.px); cursorPointer(); minW(0.px)
+        flex1(); col(); itemsCenter(); gap(4.px); py(8.px); drop(LauncherShape.Card); cursorPointer(); minW(0.px)
         // Dark under light text, light under dark text: it reads on a busy wallpaper too.
         bg(if (ink == Color.White) Color.Black.withAlpha(0.38f) else Color.White.withAlpha(0.5f))
         active { opacity(0.6f) }
@@ -1420,7 +1457,7 @@ class LauncherView(
             row(); itemsCenter(); p(12.px, 6.px); mt(8.px); mx(if (compact) 16.px else 28.px); flexNone(); minH(80.px)
         }
         // Frosted on any wallpaper: a light one takes more white before it shows.
-        rounded(28.px); bg(Color.White.withAlpha(if (ink == Color.White) 0.16f else 0.32f))
+        rounded(LauncherShape.Panel.px); bg(Color.White.withAlpha(if (ink == Color.White) 0.16f else 0.32f))
         val entries = model.dockEntries()
         val drag = model.drag
         if (entries.isEmpty() && drag == null) {
@@ -1475,7 +1512,7 @@ class LauncherView(
                 offer.remove != null -> dropZone(if (inDrawer) "drop-ungroup" else "drop-remove", offer.remove, CloseIcon, DropSlot.Remove, offer.over, Color.White, open)
                 else -> div {
                     id("drop-home")
-                    flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
+                    flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); drop(LauncherShape.Card)
                     bg(Color.Black.withAlpha(0.45f))
                     // Reaching it is enough: the drawer goes, and the app is placed on a page.
                     if (open) onHover { inside -> if (inside) model.carryHome() }
@@ -1483,7 +1520,7 @@ class LauncherView(
                     text("Home screen") { size(15.px); color(Color.White); weight(FontWeight.Medium) }
                 }
             }
-            if (offer.canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, offer.over, rgb(0xFF8A80), open)
+            if (offer.canUninstall) dropZone("drop-uninstall", "Uninstall", TrashIcon, DropSlot.Uninstall, offer.over, LauncherColors.Danger, open)
         }
     }
 
@@ -1499,7 +1536,7 @@ class LauncherView(
 
     private fun ParentElement.dropZone(key: String, label: String, path: String, slot: DropSlot, over: DropSlot?, ink: Color, open: Boolean) = div {
         id(key)
-        flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); rounded(18.px)
+        flex1(); row(); itemsCenter(); justifyCenter(); gap(8.px); h(56.px); drop(LauncherShape.Card)
         val here = over == slot
         bg(Color.Black.withAlpha(if (here) 0.55f else 0.35f))
         if (here) border(2.px, ink)
@@ -1532,7 +1569,7 @@ class LauncherView(
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         if (!shown) hidden()
         animateDrawer { t ->
-            bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else rgb(0x101018).withAlpha(t))
+            bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else LauncherColors.Night.withAlpha(t))
         }
     }
 
@@ -1664,7 +1701,7 @@ class LauncherView(
             col(); flexNone(); px(12.px); pb(8.px)
             for ((i, result) in results.withIndex()) div {
                 id("result-$i")
-                row(); itemsCenter(); gap(12.px); h(RESULT_ROW.px); px(10.px); rounded(14.px)
+                row(); itemsCenter(); gap(12.px); h(RESULT_ROW.px); px(10.px); drop(LauncherShape.Card)
                 val (mark, label) = when (result) {
                     is SearchResult.Calculation -> "=" to result.text
                     is SearchResult.Device -> "" to result.value.label
@@ -1900,7 +1937,7 @@ class LauncherView(
     private fun ParentElement.lockHint() = div {
         id("lock-hint")
         absolute(); left(16.px); right(16.px); bottom((150f + SystemAppearance.safeArea.bottom).px)
-        row(); itemsCenter(); gap(10.px); p(12.px, 16.px); drop(16f); cursorPointer()
+        row(); itemsCenter(); gap(10.px); p(12.px, 16.px); drop(LauncherShape.Card); cursorPointer()
         bg(LauncherColors.Folder.withAlpha(0.96f)); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.4f), 16.px)
         val fade = LauncherModel.LOCK_HINT_FADE_MILLIS.toInt()
@@ -1918,7 +1955,7 @@ class LauncherView(
         id("widget-picker"); role(Role.Dialog); label("Widgets")
         maxH((windowSize().height * 0.75f).px)
         col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
-        roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
+        roundedT(LauncherShape.Panel.px); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
         val shownApp = model.widgetPickerApp
         div {
@@ -1950,7 +1987,7 @@ class LauncherView(
                 // First the apps, as Android's launchers list them; their widgets one tap further.
                 for ((app, providers) in apps) div {
                     id("widget-app-$app")
-                    row(); itemsCenter(); gap(12.px); p(10.px); rounded(16.px); cursorPointer(); flexNone()
+                    row(); itemsCenter(); gap(12.px); p(10.px); drop(LauncherShape.Card); cursorPointer(); flexNone()
                     bg(Color.White.withAlpha(0.06f)); active { opacity(0.6f) }
                     onClick { model.openWidgetApp(app) }
                     val image = providers.firstNotNullOfOrNull { it.icon }
@@ -1967,7 +2004,7 @@ class LauncherView(
             } else {
                 for (provider in model.widgetProviders.filter { it.app == shownApp }) div {
                     id("pick-${provider.id}")
-                    col(); gap(8.px); p(12.px); rounded(18.px); cursorPointer(); flexNone()
+                    col(); gap(8.px); p(12.px); drop(LauncherShape.Card); cursorPointer(); flexNone()
                     bg(Color.White.withAlpha(0.06f)); active { opacity(0.6f) }
                     onClick { model.pickWidget(provider) }
                     widgetPreview(provider, model.widgetPreviews[provider.id])
@@ -1987,7 +2024,7 @@ class LauncherView(
      */
     private fun ParentElement.widgetPreview(provider: WidgetProvider, preview: Image?) = div {
         col(); itemsCenter(); justifyCenter(); w(Fraction(1f)); minH(64.px); p(8.px)
-        rounded(14.px); bg(Color.White.withAlpha(0.05f))
+        drop(LauncherShape.Inset); bg(Color.White.withAlpha(0.05f))
         if (preview != null) {
             // As wide as it fits, in the preview's own proportions.
             val width = (pageWidth - 88f).coerceAtLeast(120f)
@@ -2165,7 +2202,7 @@ class LauncherView(
             id("folder-panel")
             // On a phone on its side, or above the keyboard, it is as high as there is room.
             col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px); minH(0.px)
-            rounded(28.px); bg(LauncherColors.Folder.withAlpha(0.96f))
+            drop(LauncherShape.Panel); bg(LauncherColors.Folder.withAlpha(0.96f))
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             animate(if (open) 1f else 0f, millis, easing, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
@@ -2175,12 +2212,12 @@ class LauncherView(
                 onAccessibilityAction(AccessibilityAction.Dismiss) { model.closeFolder() }
             }
             if (open) textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
-                id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
+                id("folder-name"); h(44.px); flexNone(); px(16.px); drop(LauncherShape.Card)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
                 textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
                 textSize(18.px); fontWeight(FontWeight.Medium)
             }) { model.renameFolder(folder.id, it) } else div {
-                h(44.px); flexNone(); px(16.px); rounded(14.px); row(); itemsCenter()
+                h(44.px); flexNone(); px(16.px); drop(LauncherShape.Card); row(); itemsCenter()
                 bg(Color.White.withAlpha(0.1f))
                 text(folder.name.ifEmpty { LauncherModel.DEFAULT_FOLDER_NAME }) {
                     size(18.px); weight(FontWeight.Medium); ellipsis()
@@ -2287,6 +2324,14 @@ class LauncherView(
                 size(side); flexNone(); center(); iconCorners(side); bg(Color.White.withAlpha(0.2f))
                 icon(CardIcon) { size((side.value * 0.5f).px); stroke(1.8f); color(Color.White) }
             }
+        } else if (app.sign != null) {
+            // A made-up app's tile takes a little of the drop where the phone would cut it: the
+            // corner at the top right is half as round. A shape the user picked stays as picked.
+            val shape = model.settings.iconShape
+            val corners = shape.corners(side.value)
+            val topRight = if (shape == IconShape.System) side.value * SIGN_CORNER else corners.topRight
+            cover(app.label, app.hue, app.hue + 40f, side, sign = app.sign)
+                .rounded(corners.topLeft.px, topRight.px, corners.bottomRight.px, corners.bottomLeft.px)
         } else {
             cover(app.label, app.hue, app.hue + 40f, side).iconCorners(side)
         }
@@ -2655,6 +2700,9 @@ class LauncherView(
         /** The badges' red, as on Android's own launchers. */
         val BadgeColor = rgb(0xE5453A)
 
+        /** The top right corner of a made-up app's tile, in parts of its side; the other three have 0.3. */
+        const val SIGN_CORNER = 0.15f
+
         /** The shadow under the home screen's light text: the clock, the date and the labels. */
         val LabelShadow = TextShadow(Color.Black.withAlpha(0.55f), offsetY = 1f, blur = 4f)
 
@@ -2662,7 +2710,7 @@ class LauncherView(
         val KidsGreen = KpuiGreen.Dark
 
         /** Behind the kids mode's tiles: dark enough for white labels on any wallpaper. */
-        val KidsGlass = rgb(0x101018).withAlpha(0.38f)
+        val KidsGlass = LauncherColors.Night.withAlpha(0.38f)
 
         /** The view's own wallpapers, where there is no system one (the desktop, the tests). */
         val DarkWallpaper = linearGradient(160f, 0f to hsla(262f, 0.42f, 0.34f), 0.55f to hsla(228f, 0.48f, 0.22f), 1f to hsla(200f, 0.60f, 0.14f))

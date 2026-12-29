@@ -3786,7 +3786,8 @@ Play Services, no Firebase), the metadata and screenshots in the repository (fas
 and a signed release per tag. Until F-Droid has accepted them, a repository of the project's own
 that F-Droid's client can add. Each app is its own package, so a person installs only the ones
 they want. How updates reach people, and what an update must keep, is planned in
-[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R11).
+[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R13): at first only through F-Droid (decided
+2026-12-28), and from a computer over the cable on phones that Google's check would stop (R12).
 
 **X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
 day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,

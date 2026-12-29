@@ -119,6 +119,8 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
             }
             textArea(model.sql, placeholder = "SELECT * FROM ...", minLines = 3, style = {
                 maxH(160.px); fontFamily("monospace"); textSize(13.px); border(0.px)
+                // Lower than the card around it, so that where to write is seen before it is tapped.
+                bg(palette.window); rounded(10.px)
             }) { model.sql = it }
             div {
                 row(); itemsCenter(); gap(8.px)

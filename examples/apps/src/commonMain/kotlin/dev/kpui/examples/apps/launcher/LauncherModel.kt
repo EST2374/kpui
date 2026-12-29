@@ -3,11 +3,16 @@ package dev.kpui.examples.apps.launcher
 import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.matches
+import dev.kpui.examples.apps.files.FileIcons
+import dev.kpui.examples.apps.maps.MapsIcons
+import dev.kpui.examples.apps.settings.SettingsIcons
+import dev.kpui.examples.apps.weather.WeatherIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,7 +20,7 @@ import kotlinx.coroutines.delay
 /**
  * An app the launcher can start. [id] is what the platform knows it by (a component name on
  * Android); [icon] is its picture, or `null` for a tile drawn from [hue] and the label's
- * initials. [isWork] says that it belongs to the phone's work profile, where the same app can be
+ * initials, or its [sign] where it has one. [isWork] says that it belongs to the phone's work profile, where the same app can be
  * installed a second time, with accounts and data of its own.
  */
 data class LauncherApp(
@@ -24,6 +29,8 @@ data class LauncherApp(
     val hue: Float,
     val icon: Image? = null,
     val isWork: Boolean = false,
+    /** A sign for the tile instead of the initials, as an SVG path on a grid of 24; only without an [icon]. */
+    val sign: String? = null,
 )
 
 /**
@@ -3259,11 +3266,13 @@ class SampleCatalog(private val suite: Boolean = false) : AppCatalog {
 
     override fun isAbsent(id: String): Boolean = id in onMissingCard
 
-    private fun installed(): List<LauncherApp> = sampleLabels.mapIndexed { i, label ->
-        LauncherApp(id = idOf(label), label = label, hue = (i * 47f) % 360f, icon = icons[idOf(label)])
+    private fun installed(): List<LauncherApp> = sampleLabels.map { label ->
+        LauncherApp(id = idOf(label), label = label, hue = hueOf(label), icon = icons[idOf(label)], sign = sampleSigns[label]?.second)
     } + kpuiApps.filter { it.id != kpuiId(AppJob.Home) && it.id != kpuiId(AppJob.Keyboard) } + workLabels.map { label ->
-        LauncherApp(id = idOf(label) + WORK, label = label, hue = (sampleLabels.indexOf(label) * 47f) % 360f, icon = icons[idOf(label)], isWork = true)
+        LauncherApp(id = idOf(label) + WORK, label = label, hue = hueOf(label), icon = icons[idOf(label)], isWork = true, sign = sampleSigns[label]?.second)
     }
+
+    private fun hueOf(label: String): Float = sampleSigns[label]?.first ?: ((sampleLabels.indexOf(label) * 47f) % 360f)
 
     /** The pictures of the apps by id, where the host has some; without one an app shows its initials. */
     var icons: Map<String, Image> = emptyMap()
@@ -3468,6 +3477,35 @@ class SampleCatalog(private val suite: Boolean = false) : AppCatalog {
             "Phone", "Messages", "Camera", "Browser", "Mail", "Calendar", "Clock", "Calculator",
             "Contacts", "Files", "Gallery", "Maps", "Music", "Notes", "Podcasts", "Recorder",
             "Settings", "Store", "Weather", "Wallet", "Translate", "Fitness", "News", "Terminal",
+        )
+        // A colour and a sign for each made-up app. Initials on colours counted by the list's
+        // order gave two "M" and two "C" on one page, and three greens side by side; here no
+        // two apps share a sign, and those that stand together are far apart in colour.
+        val sampleSigns: Map<String, Pair<Float, String>> = mapOf(
+            "Phone" to (128f to AppIcons.Call),
+            "Messages" to (208f to AppIcons.Chat),
+            "Camera" to (338f to SettingsIcons.Camera),
+            "Browser" to (172f to SettingsIcons.Globe),
+            "Mail" to (222f to "M4 6h16v12H4zM4.5 7l7.5 6 7.5-6"),
+            "Calendar" to (4f to "M5 5.5h14V20H5zM5 10h14M9 3.5v4M15 3.5v4"),
+            "Clock" to (250f to AppIcons.Clock),
+            "Calculator" to (96f to SettingsIcons.Calculator),
+            "Contacts" to (160f to AppIcons.Contacts),
+            "Files" to (40f to FileIcons.Folder),
+            "Gallery" to (318f to AppIcons.Photo),
+            "Maps" to (148f to MapsIcons.Pin),
+            "Music" to (290f to FileIcons.Audio),
+            "Notes" to (52f to SettingsIcons.Note),
+            "Podcasts" to (276f to AppIcons.Mic),
+            "Recorder" to (356f to "M5 10v4M8.5 7v10M12 4.5v15M15.5 8v8M19 10.5v3"),
+            "Settings" to (300f to "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 1 0 4a2 2 0 1 1 0-4M9 15a2 2 0 1 1 0 4a2 2 0 1 1 0-4"),
+            "Store" to (16f to "M5 8.5h14l-1 11.5H6zM9 8.5V7a3 3 0 0 1 6 0v1.5"),
+            "Weather" to (186f to WeatherIcons.Sun),
+            "Wallet" to (112f to "M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 7V6a2 2 0 0 1 2-2h10v3M16 13.5h.1"),
+            "Translate" to (196f to "M4 6.5h9M8.5 4.5v2M11 6.5c-.6 3.5-3 6-6.5 7.5M6.5 9.5c1 2 2.8 3.5 5 4.5M13 20l3.5-9l3.5 9M14.2 17h4.6"),
+            "Fitness" to (346f to AppIcons.Heart),
+            "News" to (70f to "M5 5h11v14H5zM16 9h3v8a2 2 0 0 1-2 2H6M8 9h5M8 12.5h5M8 16h3"),
+            "Terminal" to (236f to "M5 7l5 5l-5 5M12 18h7"),
         )
         /** What the made-up phone calls its app for a job, where that is not the job's name. */
         val phoneLabels = mapOf(AppJob.Home to "Old home screen", AppJob.Keyboard to "Old keyboard", AppJob.Photos to "Gallery")

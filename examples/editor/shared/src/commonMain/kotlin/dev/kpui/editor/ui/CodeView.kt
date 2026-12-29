@@ -196,18 +196,22 @@ class CodeColors(
     companion object {
         // Calm and close to the neutral palettes of kpui's apps: green for keywords, as the
         // apps' accent, and muted hues for the rest, so that code does not look like a fairground.
+        //
+        // Line numbers and comments are read, so they keep 4.5 to 1 against the page (the theme's
+        // window), against the line the caret is on and against a surface, where a popup shows
+        // code; quieter than that and they are hard to read in daylight.
         val Light = CodeColors(
-            text = rgb(0x1F2328), gutter = rgb(0x9AA0A6), keyword = rgb(0x22764A), type = rgb(0x3B5A99),
+            text = rgb(0x1F2328), gutter = rgb(0x666C74), keyword = rgb(0x22764A), type = rgb(0x3B5A99),
             function = rgb(0x1D6382), number = rgb(0x0B6FA8), string = rgb(0x8A5A12), template = rgb(0xB0473A),
-            comment = rgb(0x7E848C), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
+            comment = rgb(0x60666E), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
             property = rgb(0x7A4E9C), parameter = rgb(0x4B5A6A),
             selection = Color(0x3822764A), currentLine = Color(0x08000000), bracket = Color(0x3022764A),
             match = Color(0x45E0A030), occurrence = Color(0x2A3B5A99), indentGuide = Color(0x16000000),
         )
         val Dark = CodeColors(
-            text = rgb(0xD8DCE0), gutter = rgb(0x5F656D), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
+            text = rgb(0xD8DCE0), gutter = rgb(0x8A9099), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
             function = rgb(0x86C3E3), number = rgb(0x7CB9E8), string = rgb(0xD9A866), template = rgb(0xE88A7A),
-            comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
+            comment = rgb(0x969CA5), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
             property = rgb(0xC6A2E0), parameter = rgb(0xB8C4CF),
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
             match = Color(0x50D9A866), occurrence = Color(0x40A3B4E8), indentGuide = Color(0x1CFFFFFF),

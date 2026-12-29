@@ -63,6 +63,11 @@ android {
         release {
             signingConfig = signing
             vcsInfo.include = false
+            // What no app in it reaches goes, as in the released apps: the Matrix library and what
+            // it brings are most of the code here, and little of that is used. Names stay, so a
+            // crash report reads as before. The debug build keeps everything.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
