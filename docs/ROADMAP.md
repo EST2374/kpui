@@ -1766,8 +1766,8 @@ on-screen keyboard work in the gallery's text field.
     a change of the display's scale; the platform's touch slop and long-press time.
   - Left in the host (added 2026-12-27): the kind of field (number, e-mail, password) for the
     on-screen keyboard, through `SDL_StartTextInputWithProperties`; `SystemAppearance.safeArea`
-    and `keyboardHeight`, which `SdlWindow` does not set. Settings that are kept (K7) came on
-    2026-12-27, notifications (K6) on 2026-12-29.
+    and `keyboardHeight`, which `SdlWindow` does not set; settings that are kept (K7) and
+    notifications (K6) on the native desktop.
   - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
     looks for. FuriOS (Debian forky) is close to that; other systems need Flatpak or the
     libraries packed along.
