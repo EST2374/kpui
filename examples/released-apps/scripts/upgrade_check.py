@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 # The scripts import one another; their folders stay without a __pycache__ in the repository.
@@ -295,15 +296,20 @@ def last_release(app, folder):
     """The newest release below this checkout's version, from GitHub."""
     subprocess.run(["git", "-C", release.ROOT, "fetch", "-q", "--tags", "origin"], check=True)
     _, code = release.version_of(app)
-    earlier = [v for v in release.released_versions(app) if release.version_code(v) < code]
-    if not earlier:
-        sys.exit(f"{app} has no release below this checkout's version; give an APK with --old")
-    version = max(earlier, key=release.version_code)
     path = os.path.join(folder, "old.apk")
-    name = f"dev.kpui.{app}_{release.version_code(version)}.apk"
-    print(f"downloading {app} {version} ...", flush=True)
-    urllib.request.urlretrieve(f"{DOWNLOADS}/{app}-v{version}/{name}", path)
-    return path
+    # A tag whose release run failed has no APK; the one before it is what people have.
+    while version := release.last_release(app, below=code):
+        name = f"dev.kpui.{app}_{release.version_code(version)}.apk"
+        print(f"downloading {app} {version} ...", flush=True)
+        try:
+            urllib.request.urlretrieve(f"{DOWNLOADS}/{app}-v{version}/{name}", path)
+            return path
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            print(f"{app}-v{version} has no APK", flush=True)
+            code = release.version_code(version)
+    sys.exit(f"{app} has no release below this checkout's version; give an APK with --old")
 
 
 def new_build(app):
