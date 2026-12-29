@@ -290,6 +290,11 @@ class IsleView(
             if (wide) translate(((STUDIO_WIDE + safe.right) * (1f - t)).px, 0.px) else translate(0.px, (size.height * 0.56f * (1f - t)).px)
         }
         child(studio)
+        // What scrolls out is cut by the panel's edge in the middle of a chip or a slider's
+        // thumb: it goes pale into the panel there instead, which also says that there is more.
+        val ground = theme.palette.window
+        div { absolute(); left(0.px); right(0.px); top((if (wide) safe.top else 0f).px); h(STUDIO_FADE.px); bg(linearGradient(90f, ground, ground.withAlpha(0f))) }
+        div { absolute(); left(0.px); right(0.px); bottom(0.px); h((STUDIO_FADE * 1.5f).px); bg(linearGradient(90f, ground.withAlpha(0f), ground)) }
     }
 
     private fun Div.bar() = navigationBar({
@@ -422,6 +427,8 @@ class IsleView(
     internal companion object {
         const val BAR = 64f
         const val STUDIO_WIDE = 392f
+        /** How far the Studio's content goes pale at the panel's upper edge; half as much again at the lower one. */
+        private const val STUDIO_FADE = 16f
         private const val ROW = 56f
         private val SHADE = rgb(0x0B1A2C).withAlpha(0.45f)
     }

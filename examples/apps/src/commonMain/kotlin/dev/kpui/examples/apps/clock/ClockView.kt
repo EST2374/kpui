@@ -36,6 +36,7 @@ object ClockIcons {
     const val Stopwatch = "M12 7.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM12 14V11M10 3.5h4M12 3.5v4M18 7l1.5-1.5"
     const val Hourglass = "M7 3.5h10M7 20.5h10M8 3.5c0 4 8 5 8 8.5s-8 4.5-8 8.5M16 3.5c0 4-8 5-8 8.5s8 4.5 8 8.5"
     const val Close = "M6 6l12 12M18 6 6 18"
+    const val Chevron = "M9 5l7 7-7 7"
 }
 
 /**
@@ -191,7 +192,9 @@ class ClockView(
             drop(palette.surface, 20f)
             active { bg(palette.surfacePressed) }
             onClick { model.edit(alarm) }
-            val muted = if (alarm.on) palette.text else palette.textMuted
+            // An alarm that is off is still read and tapped: its thin, large time is paler than one
+            // that rings, but not as pale as the line below it.
+            val muted = if (alarm.on) palette.text else palette.textMuted.mix(palette.text, 0.35f)
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(model.timeText(alarm.hour, alarm.minute)) { size(36.px); weight(FontWeight.Light); color(muted) }
@@ -258,7 +261,8 @@ class ClockView(
                 icon(ClockIcons.Close) { size(22.px); stroke(2f) }
             }
             text(if (model.draftIsNew) "New alarm" else "Edit alarm") { flex1(); size(20.px) }
-            button("Save") { id("edit-save"); onClick { pickingMinutes = false; model.saveDraft() } }
+            // The page's one way on: filled, or it reads as switched off beside the bold title.
+            button("Save", ButtonVariant.Primary) { id("edit-save"); onClick { pickingMinutes = false; model.saveDraft() } }
         }
         div {
             id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px); gap(20.px)
@@ -311,6 +315,8 @@ class ClockView(
         onClick { onTap() }
         text(label) { flex1(); size(16.px) }
         text(value) { size(15.px); color(theme.palette.accent); ellipsis() }
+        // It opens a list to choose from.
+        icon(ClockIcons.Chevron) { size(18.px); stroke(2f); color(theme.palette.textMuted); flexNone(); ml(4.px) }
     }
 
     private fun ParentElement.daysRow(alarm: Alarm) = div {
@@ -343,7 +349,7 @@ class ClockView(
         }
         val cities = model.cities
         if (cities.isEmpty()) {
-            text("Add a city with the + to see its time.") { px(20.px); size(15.px); color(palette.textMuted) }
+            text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
             return
         }
         list(count = cities.size, key = { cities[it] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); px(12.px) }) { index ->
@@ -439,11 +445,14 @@ class ClockView(
     private fun Div.stopwatchPage() {
         val palette = theme.palette
         header("Stopwatch")
+        val laps = model.laps
         div {
-            col(); itemsCenter(); pt(24.px); pb(24.px); flexNone()
+            // Without laps the time stands in the middle of the page, as the timer's does; the
+            // first lap moves it up to make room for the list.
+            col(); itemsCenter(); pt(24.px); pb(24.px)
+            if (laps.isEmpty()) { flex1(); justifyCenter() } else flexNone()
             digits(stopwatchText(model.stopwatchTime), 64f, "stopwatch-time")
         }
-        val laps = model.laps
         if (laps.isNotEmpty()) {
             val shown = laps.size + if (model.stopwatchRuns) 1 else 0
             list(count = shown, key = { shown - it }, estimatedHeight = 44.px, block = { id("laps"); flex1(); px(24.px) }) { index ->
@@ -458,8 +467,6 @@ class ClockView(
                     text(stopwatchText(end)) { size(15.px); color(palette.textMuted); tabularNums() }
                 }
             }
-        } else {
-            div { flex1() }
         }
         div {
             row(); gap(16.px); px(24.px); pb(16.px); pt(8.px); flexNone()

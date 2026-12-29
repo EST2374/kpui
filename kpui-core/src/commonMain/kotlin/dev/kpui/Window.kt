@@ -262,6 +262,12 @@ class ElementState internal constructor() {
 /** A time for `Window.wakeView` that every frame has reached: the next one drawn, whenever it comes. */
 internal const val WAKE_WHEN_DRAWN = 1L
 
+/** How far above the system's buttons scrolled content begins to go pale, in logical pixels. */
+internal const val BAR_FADE_RISE = 16f
+
+/** The part of the bar's height from which nothing of the content shows: where the buttons' signs begin. */
+internal const val BAR_FADE_CLOSED = 0.28f
+
 // A frame comes with the screen's next refresh after the time asked for: half a refresh of a
 // fast screen (120 Hz) earlier, so that it is the refresh nearest that time.
 internal const val WAKE_EARLY_NANOS = 4_000_000L
@@ -1831,19 +1837,31 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * Lets scrolled content fade out into [ground], the colour behind it, from [top], where the
-     * system's buttons begin, down to the window's edge: they stay legible over it. Where there
-     * are none, only the line that one swipes along, content shows to the edge as it is.
+     * Lets scrolled content fade out into [ground], the colour behind it, where the system's
+     * buttons are: from [BAR_FADE_RISE] above [top], the bar's upper edge, to nothing but
+     * [ground] where the buttons' signs begin, a good quarter into the bar. A fade that began
+     * at the bar and never closed left half-cut lines to read right at the buttons and a
+     * ghost of them behind the signs. Where there are no buttons, only the line that one
+     * swipes along, content shows to the edge as it is.
      */
     internal fun fadeUnderBar(ground: Color, x: Float, top: Float, width: Float) {
         if (ground.alpha < 0xFF || !SystemAppearance.barHasButtons) return
+        val bar = height - top
+        if (bar <= 0f) return
+        val rise = min(BAR_FADE_RISE, top)
+        val whole = rise + bar
         // Kept: a list draws it in every frame while it scrolls.
-        val veil = veil?.takeIf { ground == veilGround } ?: linearGradient(
-            90f, 0f to ground.withAlpha(0f), 0.35f to ground.withAlpha(0.82f), 1f to ground.withAlpha(0.97f),
-        ).also { veil = it; veilGround = ground }
-        scene.quad(Rect(x, top, width, height - top), Corners.Zero, veil)
+        val veil = veil?.takeIf { ground == veilGround && whole == veilHeight } ?: linearGradient(
+            90f,
+            0f to ground.withAlpha(0f),
+            rise / whole to ground.withAlpha(if (rise > 0f) 0.55f else 0f),
+            (rise + bar * BAR_FADE_CLOSED) / whole to ground,
+            1f to ground,
+        ).also { veil = it; veilGround = ground; veilHeight = whole }
+        scene.quad(Rect(x, top - rise, width, whole), Corners.Zero, veil)
     }
 
+    private var veilHeight = 0f
     private var veil: LinearGradient? = null
     private var veilGround = Color.Transparent
 

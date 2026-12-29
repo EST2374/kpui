@@ -679,7 +679,7 @@ private fun Div.tasksPage(view: CalendarView) {
     val open = model.openTasks
     val done = model.doneTasks
     if (open.isEmpty() && done.isEmpty()) {
-        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. The plus adds one.") else div { flex1() }
+        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. Tap + to add one.") else div { flex1() }
         return
     }
     val today = model.today
@@ -747,6 +747,9 @@ internal fun ParentElement.nothing(path: String, words: String) = div {
 // ---------------------------------------------------------------------------------------------
 
 internal const val HOUR = 56f
+
+/** What an hour's label needs above its line to show whole where the hours begin. */
+private const val HOUR_LABEL_ROOM = 12f
 private const val TIMES = 46f
 
 internal fun Div.hoursPage(view: CalendarView, days: Int) {
@@ -755,7 +758,8 @@ internal fun Div.hoursPage(view: CalendarView, days: Int) {
     val first = if (days == 7) model.weekStart(model.day) else model.day
     if (!view.hoursPlaced) {
         view.hoursPlaced = true
-        view.hours.scrollToY(((WallTime.ofDay(model.now) / 60 - 2).coerceIn(0, 7) * HOUR))
+        // A little above the hour's line: its label stands half over it and would be cut in two.
+        view.hours.scrollToY(((WallTime.ofDay(model.now) / 60 - 2).coerceIn(0, 7) * HOUR - HOUR_LABEL_ROOM).coerceAtLeast(0f))
     }
     // The days, and what takes all of one, above the hours.
     div {

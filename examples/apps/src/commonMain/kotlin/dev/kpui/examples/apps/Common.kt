@@ -62,6 +62,8 @@ object AppIcons {
     /** A call made: an arrow to the upper right. */
     const val Outgoing = "M7 17 17 7M9 7h8v8"
     /** A call declined or blocked: a crossed-out circle. */
+    /** Two rings joined by a line: the tape of an answering machine, the sign of the mailbox. */
+    const val Voicemail = "M6.5 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM17.5 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM6.5 16h11"
     const val Declined = "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM6.5 6.5l11 11"
     const val Backspace = "M8.5 5.5H20v13H8.5L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"
     const val Mic = "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"
@@ -142,6 +144,19 @@ fun ParentElement.searchPill(value: String, placeholder: String, key: String, on
             border(0.px, Color.Transparent)
         }, onChange = onChange)
     }
+
+/**
+ * A row that is swiped sideways and goes pale into [ground] at its right edge, so that what is cut
+ * there reads as "more follows" and not as a fault. The row ends with the fade's width of room:
+ * swiped to its end, the last item stands clear of it. [content] fills and styles the row.
+ */
+fun ParentElement.fadingRow(ground: Color, fade: Float = 32f, content: Div.() -> Unit): Div = div {
+    relative(); flexNone(); minW(0.px); maxW(100.percent)
+    val strip = Div()
+    strip.apply { row(); overflowXScroll(); scrollbars(false); content(); pr(fade.px) }
+    add(strip)
+    div { absolute(); top(0.px); bottom(0.px); right(0.px); w(fade.px); bg(linearGradient(0f, ground.withAlpha(0f), ground)) }
+}
 
 /**
  * [value], a timer, a stopwatch or a call's length, in digits that do not shift as they count.

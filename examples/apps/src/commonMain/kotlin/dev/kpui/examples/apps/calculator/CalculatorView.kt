@@ -273,7 +273,18 @@ class CalculatorView(
         iconButton("convert", AppIcons.Convert, "Converter", active = model.converter.open) { openConverter(!model.converter.open) }
         iconButton("programmer", ProgrammerIcon, "Programmer", active = model.programmer.open) { openProgrammer(!model.programmer.open) }
         // Upright, the scientific keys come on request, as on Samsung's calculator.
-        if (!landscape && !model.programmer.open) iconButton("scientific", ScientificIcon, "Scientific", active = model.scientific) { model.scientific = !model.scientific }
+        // Lit only while its keys show: with the history or the converter open it would say
+        // that two modes are on, and a tap there goes to the scientific keys.
+        val elsewhere = model.historyOpen || model.converter.open
+        if (!landscape && !model.programmer.open) iconButton("scientific", ScientificIcon, "Scientific", active = model.scientific && !elsewhere) {
+            if (elsewhere) {
+                model.historyOpen = false
+                model.converter.open = false
+                model.scientific = true
+            } else {
+                model.scientific = !model.scientific
+            }
+        }
         if ((landscape || model.scientific) && model.degrees && !model.converter.open && !model.programmer.open) {
             text("DEG") { pl(8.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
         }
@@ -396,7 +407,7 @@ class CalculatorView(
         }
         div {
             id("convert-to"); row(); itemsEnd(); gap(10.px)
-            val answer = converter.result
+            val answer = converter.shownResult
             text(if (answer == null) "" else shown(answer)) {
                 grow(); minW(0.px); textEnd(); size(28f.px); weight(FontWeight.Light); color(palette.textMuted)
             }
@@ -520,7 +531,9 @@ class CalculatorView(
         val radius = if (small) 14f else 20f
         drop(radius); bg(fill)
         active { opacity(0.6f) }
-        val disabled = model.programmer.open && !model.programmer.accepts(key.press)
+        // The converter takes digits only: brackets, per cent and the operators would look
+        // ready in the accent's colour and do nothing.
+        val disabled = model.programmer.open && !model.programmer.accepts(key.press) || model.converter.open && !model.converter.accepts(key.press)
         if (disabled) opacity(0.3f)
         onClick {
             when {
@@ -537,7 +550,8 @@ class CalculatorView(
             KeyKind.Equals -> palette.onAccent
             KeyKind.Operator -> palette.accent
             KeyKind.Clear -> palette.danger
-            KeyKind.Function -> palette.textMuted
+            // Small signs such as the cube root: paler than the digits, yet read at a glance.
+            KeyKind.Function -> palette.textMuted.mix(palette.text, 0.4f)
             KeyKind.Digit -> palette.text
         }
         val size = when (key.kind) {

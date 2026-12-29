@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.viewer
 
 import dev.kpui.*
+import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
@@ -86,8 +87,8 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
     }
 
     /** The files and samples in one row that scrolls. */
-    private fun Div.strip() = div {
-        id("strip"); row(); gap(8.px); flexNone(); overflowXScroll()
+    private fun Div.strip() = fadingRow(theme.palette.window) {
+        id("strip"); gap(8.px)
         for (item in model.opened + model.samples) chip(item.name, selected = item === model.selected) { flexNone(); onClick { model.select(item) } }
     }
 

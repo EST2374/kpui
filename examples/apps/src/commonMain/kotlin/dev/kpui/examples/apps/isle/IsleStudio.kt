@@ -16,7 +16,7 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         weather()
         light()
         look()
-        group("What a frame takes", "canvas") { child(frames) }
+        group("What a frame takes") { child(frames) }
         div {
             row(); gap(8.px)
             button("What is this?") { id("open-tour"); flex1(); h(44.px); onClick { model.openTour() } }
@@ -24,15 +24,10 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         }
     }
 
-    /** A card with its name, and at the right the kpui components in it. */
-    private fun Div.group(title: String, parts: String, content: Div.() -> Unit) = card {
+    /** A card with its name. */
+    private fun Div.group(title: String, content: Div.() -> Unit) = card {
         col(); gap(12.px); p(16.px); drop(22f); flexNone()
-        div {
-            row(); itemsBaseline(); gap(8.px)
-            text(title) { size(16.px); weight(FontWeight.Medium) }
-            spacer()
-            caption(parts) { size(11.px) }
-        }
+        text(title) { size(16.px); weight(FontWeight.Medium) }
         content()
     }
 
@@ -54,10 +49,10 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         row(); itemsCenter(); gap(12.px); h(44.px)
         text(name) { w(76.px); flexNone(); size(14.px) }
         slider(value, 0f..most, thumbSize = 20.px, style = { id(key); label(name); flex1(); h(40.px) }, onChange = onChange)
-        caption("${(value / most * 100f).roundToInt()} %") { w(40.px); flexNone(); textEnd() }
+        caption("${(value / most * 100f).roundToInt()}%") { w(40.px); flexNone(); textEnd() }
     }
 
-    private fun Div.hour() = group("Time of day", "timePicker · slider · switch") {
+    private fun Div.hour() = group("Time of day") {
         div {
             row(); itemsCenter(); gap(12.px)
             div {
@@ -79,7 +74,7 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         toggle("follow", "Follow the real clock", model.followClock) { model.followClock = it }
     }
 
-    private fun Div.weather() = group("Weather", "segmentedButton · datePicker") {
+    private fun Div.weather() = group("Weather") {
         div {
             row(); wrap(); gap(8.px)
             for (w in IsleWeather.entries) {
@@ -94,14 +89,14 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         amount("haze", "Haze", model.haze) { model.haze = it }
     }
 
-    private fun Div.light() = group("Light and shadow", "PointLight · CastShadows") {
+    private fun Div.light() = group("Light and shadow") {
         amount("shadow", "Shadows", model.shadow) { model.shadow = it }
         amount("softness", "Softness", model.softness, IsleModel.MAX_SOFTNESS) { model.softness = it }
         toggle("lighthouse", "Lighthouse", model.lighthouse) { model.lighthouse = it }
         toggle("campfire", "Campfire", model.campfire) { model.campfire = it }
     }
 
-    private fun Div.look() = group("Look and motion", "select · checkbox · themes") {
+    private fun Div.look() = group("Look and motion") {
         setting("Accent") {
             for (a in IsleAccent.entries) {
                 div { size(14.px); drop(if (theme.isDark) a.dark else a.light, 5f); if (a != model.accent) opacity(0.45f) }

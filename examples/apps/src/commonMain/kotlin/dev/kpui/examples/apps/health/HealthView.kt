@@ -180,14 +180,17 @@ class HealthView(
 
     private fun Div.glassButton(key: String, path: String, says: String, on: Boolean, onTap: () -> Unit) = div {
         id(key); size(48.px); row(); center(); drop(24f); flexNone(); enabled(on)
-        bg(theme.palette.accent.withAlpha(0.14f))
         role(Role.Button); label(says)
-        whenDisabled { opacity(0.35f) }
         if (on) {
+            bg(theme.palette.accent.withAlpha(0.14f))
             cursorPointer(); onClick { onTap() }
             active { bg(theme.palette.accent.withAlpha(0.28f)) }
+        } else {
+            // Off is neutral and keeps its outline, as the components' disabled buttons: a faded
+            // accent on a dark card was nearly gone.
+            bg(theme.palette.track); border(1.px, theme.palette.border)
         }
-        icon(path) { size(22.px); stroke(2f); color(theme.palette.accent) }
+        icon(path) { size(22.px); stroke(2f); color(if (on) theme.palette.accent else theme.palette.textMuted) }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -253,7 +256,7 @@ class HealthView(
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(weekName(start, steps.weekStart(model.today), model.today)) { size(17.px); weight(FontWeight.Medium) }
-                text("${useName(days.sumOf { model.screen.seconds(it) })} together") { size(13.px); color(palette.textMuted) }
+                text("${useName(days.sumOf { model.screen.seconds(it) })} total") { size(13.px); color(palette.textMuted) }
             }
             arrow("week-before", AppIcons.Back, "The week before", first < start) { model.show(maxOf(model.day - 7, first)) }
             arrow("week-after", HealthIcons.Forward, "The week after", start + 7 <= model.today) { model.show(model.day + 7) }
@@ -318,7 +321,7 @@ class HealthView(
                     model.nav.push(HealthScreen.Steps)
                     if (!model.steps.nav.canPop) model.steps.nav.push(StepsScreen.Settings)
                 }
-                text("Goal, length and counting of the steps") { flex1(); size(16.px) }
+                text("Step goal and tracking") { flex1(); size(16.px) }
                 icon(HealthIcons.Forward) { size(16.px); stroke(2f); color(palette.textMuted) }
             }
             if (HealthCard.Water in model.cards) healthCard("water-settings") {
@@ -337,8 +340,8 @@ class HealthView(
                 text("Everything here is kept on this phone only. kpui sends it nowhere, and uninstalling the app deletes it.") {
                     size(14.px); color(palette.textMuted)
                 }
-                if (model.knowsUse) delete("delete-use", "Delete the screen time", "Every day kpui has written down is gone for good. Android's own record stays.") { model.deleteUse() }
-                delete("delete-water", "Delete the water", "Every glass so far is gone for good.") { model.deleteWater() }
+                if (model.knowsUse) delete("delete-use", "Delete screen time data", "Every day kpui has written down is gone for good. Android's own record stays.") { model.deleteUse() }
+                delete("delete-water", "Delete water log", "Every glass so far is gone for good.") { model.deleteWater() }
             }
         }
     }

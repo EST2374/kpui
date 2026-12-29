@@ -57,7 +57,7 @@ Phone
 - [ ] T3 Becoming the default phone app: the call screen · Depends on: T1, K6, K13
 - [ ] T4 Incoming calls on a locked phone · Depends on: T3, K13
 - [ ] T5 During a call: audio routes, keypad, hold, conference · Depends on: T3 (built; to be tried on a phone)
-- [ ] T6 Voicemail, blocking and two SIMs · Depends on: T3, S6
+- [ ] T6 Voicemail, blocking and two SIMs · Depends on: T3, S6 (built; to be tried on a phone)
 - [ ] T7 Contacts as an app · Depends on: U3, T2
 
 More apps (added 2026-12-10, after the phone app)
@@ -1636,6 +1636,31 @@ Then:
   (`TelephonyManager.getVoiceMailNumber`); visual voicemail is not planned.
 - Blocking shares S6's `BlockedNumberContract`; a `CallScreeningService` can reject calls from
   unknown numbers if the user wants it.
+- Built (2026-12-28), not yet tried on a phone:
+  - **The mailbox.** The `1` of the dial pad carries its sign, and holding it as the first key
+    calls it (`DialModel.callVoicemail`; on Android a call to `voicemail:`, so the app need
+    not know the number, with the SIM's account). A SIM without a mailbox number says so.
+  - **Two SIMs.** With two or more accounts to call with (`PhoneLine.sims`; on Android
+    `TelecomManager.getCallCapablePhoneAccounts`, by subscription id) the pad shows the SIM
+    the call goes with beside the call button, and a tap takes the next. A number called after
+    such a choice keeps its SIM (`DialModel.simFor`, in the app's settings, the number in any
+    of its forms): the calls from the log and from a contact's page go with it too. Else the
+    phone's default calls, else the first. Per contact means per number here: a contact's
+    private and work number can keep different SIMs.
+  - **Blocking.** An open row of the calls has **Block** (asked first) and **Unblock**; the
+    crossed circle over the calls opens "Blocked numbers": the phone's own list
+    (`BlockedNumbers`, shared with the messages), a field to block a number nobody called
+    from, and each number with its contact's name and **Unblock**. Only the default phone app
+    may change the list; any other is told so.
+  - **Turned away without ringing.** Two switches on that page, both off: callers who hide
+    their number, and numbers that are no contact's (`CallScreening`). On Android
+    `CallScreener`, a `CallScreeningService` that Telecom asks while kpui is the default phone
+    app; a call turned away stays in the list of calls, and without the contacts nobody counts
+    as a stranger.
+  - Eight cases in `PhoneLinesTest`, pictures `build/phone/dial-two-sims.png` and
+    `blocked-numbers.png`.
+  - Left: all of it on a phone (a real second SIM, the operator's mailbox, a hidden caller),
+    a SIM chosen for a contact on its page, and the SIM a call came in on in the list of calls.
 
 ### T7 · Contacts as an app
 

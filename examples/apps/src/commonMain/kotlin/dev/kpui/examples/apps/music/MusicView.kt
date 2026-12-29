@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.music
 
 import dev.kpui.*
+import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
@@ -181,9 +182,9 @@ class MusicView(
     }
 
     private fun ParentElement.tabBar(colors: MusicColors) = navigationBar(style = { bg(colors.bar); borderT(0.px); p(0.px) }) {
-        tab(AppIcons.Home, "Home", model.page == Page.Home) { model.open(Page.Home) }
-        tab(AppIcons.Search, "Search", model.page == Page.Search) { model.open(Page.Search) }
-        tab(AppIcons.Library, "Your Library", model.page == Page.Library || model.page is Page.OfPlaylist) {
+        tab(AppIcons.Home, "Home", model.tab == Page.Home) { model.open(Page.Home) }
+        tab(AppIcons.Search, "Search", model.tab == Page.Search) { model.open(Page.Search) }
+        tab(AppIcons.Library, "Your Library", model.tab == Page.Library) {
             model.open(Page.Library)
         }
     }
@@ -247,8 +248,8 @@ class MusicView(
     private fun ParentElement.shelf(colors: MusicColors, title: String, lists: List<Playlist>) = div {
         col(); gap(12.px)
         text(title) { size(22.px); weight(FontWeight.Bold) }
-        div {
-            row(); gap(if (compact) 12.px else 8.px); overflowXScroll(); scrollbars(false)
+        fadingRow(colors.window) {
+            gap(if (compact) 12.px else 8.px)
             for (list in lists) card(colors, list)
         }
     }

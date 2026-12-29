@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
@@ -31,6 +32,7 @@ import dev.kpui.examples.apps.contacts.EditedNumber
 import dev.kpui.examples.apps.contacts.EditorProblem
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 
 /**
  * The call button's green, the same in light and dark: the light theme's kpui green, dark
@@ -137,6 +139,12 @@ class PhoneView(
             contactEditor(editing)
             return@surface
         }
+        if (model.showsBlocked) {
+            blockedPage()
+            said()
+            confirmDialog(confirming, onClose = { confirming = null })
+            return@surface
+        }
         val accountScreen = if (syncing) accountPage else null
         if (accountScreen != null) {
             div {
@@ -183,6 +191,14 @@ class PhoneView(
             }
         }
         if (!model.contactsOnly) tabBar()
+        said()
+        confirmDialog(confirming, onClose = { confirming = null })
+    }
+
+    /** What did not work, over the tabs, for a few seconds. */
+    private fun ParentElement.said() {
+        val said = model.said ?: return
+        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TABS + 16f).px) })
     }
 
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
@@ -194,6 +210,9 @@ class PhoneView(
         if (model.tab == PhoneTab.Contacts && model.showsContacts) {
             if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
             roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
+        }
+        if (model.tab == PhoneTab.Recents && model.blocks) {
+            roundIcon("blocked-numbers", AppIcons.Declined, "Blocked numbers") { model.showsBlocked = true }
         }
     }
 
@@ -285,7 +304,21 @@ class PhoneView(
         // back: where the thumb is.
         div {
             row(); itemsCenter(); px(20.px); pt(12.px); pb(16.px); flexNone()
-            div { flex1() }
+            div {
+                flex1(); minW(0.px); row(); center()
+                // With two SIMs, the one this call goes with; a tap takes the other.
+                val sim = dial.simFor()
+                if (sim != null) {
+                    div {
+                        id("dial-sim"); col(); center(); h(56.px); px(12.px); minW(0.px); cursorPointer()
+                        drop(palette.surface, 16f); active { opacity(0.7f) }
+                        role(Role.Button); label("Calls with ${sim.label}, ${sim.name}. Tap for another SIM.")
+                        onClick { dial.nextSim() }
+                        text(sim.label) { size(14.px); weight(FontWeight.Medium) }
+                        text(sim.name) { size(11.px); color(palette.textMuted); ellipsis(); maxW(84.px) }
+                    }
+                }
+            }
             div {
                 id("dial-call"); w(128.px); h(56.px); row(); center(); gap(8.px); cursorPointer()
                 drop(callFill, 20f); active { opacity(0.8f) }
@@ -317,7 +350,7 @@ class PhoneView(
         // The key acts when the finger goes down, so nothing says that it is a button: a screen
         // reader is told, and presses it by going down and up at once.
         role(Role.Button)
-        label(when (key) { '*' -> "Star"; '#' -> "Hash"; '0' -> "0, hold for plus"; else -> key.toString() })
+        label(when (key) { '*' -> "Star"; '#' -> "Hash"; '0' -> "0, hold for plus"; '1' -> "1, hold for your mailbox"; else -> key.toString() })
         onAccessibilityAction(AccessibilityAction.Default) { dial.press(key); dial.lift() }
         onMouseDown { event ->
             // The tick of the key, as the phone's own dial pad has it (K4); the line plays the tone.
@@ -327,8 +360,10 @@ class PhoneView(
         val digitSize = if (key == '*' || key == '#') 22.px else 24.px
         text(key.toString()) { size(digitSize) }
         val letters = T9.letters(key)
-        // Every key keeps the line of letters, so the digits sit at the same height.
-        text(letters.ifEmpty { " " }) { size(10.px); weight(FontWeight.Medium); color(palette.textMuted) }
+        // Every key keeps the line of letters, so the digits sit at the same height. Under the
+        // 1 the sign of the mailbox, which holding the key calls.
+        if (key == '1') icon(AppIcons.Voicemail) { w(18.px); h(13.px); stroke(1.8f); color(palette.textMuted) }
+        else text(letters.ifEmpty { " " }) { size(10.px); weight(FontWeight.Medium); color(palette.textMuted) }
     }
 
     private fun Div.suggestionRow(suggestion: DialSuggestion, dial: DialModel) {
@@ -349,10 +384,8 @@ class PhoneView(
     private fun ParentElement.contactList(contacts: ContactsModel) {
         val palette = theme.palette
         div {
-            row(); px(16.px); pb(8.px)
-            textField(contacts.query, placeholder = "Search contacts", style = {
-                includeComposition(); id("contact-search"); flex1(); h(40.px); drop(14f); px(14.px)
-            }) { contacts.query = it }
+            px(16.px); pb(8.px); flexNone()
+            searchPill(contacts.query, "Search contacts", "contact-search") { contacts.query = it }
         }
         val shown = contacts.shown
         if (contacts.loaded && shown.isEmpty()) {
@@ -990,11 +1023,96 @@ class PhoneView(
                                 icon(if (person != null) AppIcons.Contacts else AppIcons.Plus) { size(18.px); stroke(2f); color(palette.text) }
                                 text(if (person != null) "Contact" else "Save") { size(14.px); weight(FontWeight.Medium) }
                             }
+                            if (model.blocks) {
+                                val isBlocked = model.isBlocked(call.number)
+                                div {
+                                    id("call-block"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
+                                    drop(palette.window, 14f); active { opacity(0.8f) }
+                                    onClick {
+                                        if (isBlocked) model.unblock(call.number) else confirming = Confirmation(
+                                            "Block ${call.name ?: model.contacts.format(call.number)}?",
+                                            "Calls and messages from this number no longer reach you, in any app. You can undo it under \"Blocked numbers\".",
+                                            "Block",
+                                        ) { model.block(call.number) }
+                                    }
+                                    icon(AppIcons.Declined) { size(18.px); stroke(2f); color(if (isBlocked) palette.text else palette.danger) }
+                                    text(if (isBlocked) "Unblock" else "Block") { size(14.px); weight(FontWeight.Medium); if (!isBlocked) color(palette.danger) }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Blocked numbers and callers turned away (T6)
+    // -----------------------------------------------------------------------------------------
+
+    /** What is typed into "Block a number". */
+    private var blockTyped: String by state("")
+
+    /** The phone's blocked numbers, a field to add one, and which callers are turned away unseen. */
+    private fun ParentElement.blockedPage() = div {
+        val palette = theme.palette
+        id("blocked-page"); col(); flex1(); minH(0.px)
+        onBack { model.showsBlocked = false }
+        topBar("Blocked numbers", onBack = { model.showsBlocked = false })
+        div {
+            id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pb(24.px)
+            if (!model.canBlock) {
+                text("Only the phone's default phone app can block numbers and turn callers away. Make kpui Phone the default phone app, then come back here.") {
+                    size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
+                }
+                return@div
+            }
+            text("Calls and messages from these numbers do not reach you. The list is the phone's own: its messages app uses it too.") {
+                size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
+            }
+            div {
+                row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px)
+                textField(blockTyped, placeholder = "Block a number", style = {
+                    includeComposition(); id("block-number"); flex1(); minW(0.px); h(44.px); drop(14f); px(14.px)
+                }) { blockTyped = it }
+                button("Block", ButtonVariant.Ghost) {
+                    id("block-add")
+                    onClick {
+                        model.block(blockTyped)
+                        blockTyped = ""
+                    }
+                }
+            }
+            val numbers = model.blocked
+            if (numbers.isEmpty()) {
+                text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+            }
+            for ((i, number) in numbers.withIndex()) {
+                val person = model.contacts.contacts.firstOrNull { c -> c.numbers.any { PhoneNumbers.sameAnywhere(it.number, number) } }
+                div {
+                    row(); itemsCenter(); gap(12.px); h(64.px); pl(24.px); pr(12.px)
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text(person?.name ?: model.contacts.format(number)) { size(16.px); ellipsis() }
+                        if (person != null) text(model.contacts.format(number)) { size(13.px); color(palette.textMuted); ellipsis() }
+                    }
+                    button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
+                }
+            }
+            text("Turn away without ringing") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(24.px); pt(24.px); pb(4.px) }
+            screeningRow("reject-hidden", "Callers who hide their number", "They hear that you cannot be reached. The call stays in the list of calls.", model.rejectsHidden) { model.rejectsHidden = it }
+            screeningRow("reject-strangers", "Numbers that are not in your contacts", "Also a doctor or a parcel service calling back: turn it on only when you are sure.", model.rejectsStrangers) { model.rejectsStrangers = it }
+        }
+    }
+
+    private fun ParentElement.screeningRow(key: String, title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
+        row(); itemsCenter(); gap(12.px); px(24.px); py(10.px)
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            text(title) { size(16.px) }
+            text(about) { size(13.px); color(theme.palette.textMuted) }
+        }
+        switch(on, style = { id(key); label(title) }) { onChange(it) }
     }
 
     private fun describe(type: CallType): String = when (type) {
