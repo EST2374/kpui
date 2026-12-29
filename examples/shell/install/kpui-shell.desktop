@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Starts the kpui shell with a desktop that reads ~/.config/autostart (KDE Plasma, COSMIC,
+# Wayfire): copy it there. labwc starts what ~/.config/labwc/autostart says instead. Not for
+# GNOME, which has no wlr-layer-shell.
+# Its keys are set in the desktop's own settings, each as the command kpui-shell msg <command>.
+Type=Application
+Name=kpui shell
+Comment=A bar, a control center, notifications and a wallpaper
+Exec=sh -c 'exec "$HOME/.local/bin/kpui-shell" --wallpaper'
+NotShowIn=GNOME;
+X-GNOME-Autostart-enabled=false
+NoDisplay=true

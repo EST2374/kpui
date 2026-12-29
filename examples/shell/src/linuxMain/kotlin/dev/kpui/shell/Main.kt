@@ -22,6 +22,9 @@ fun main(args: Array<String>) {
         if (panelNamed(command) == null && command !in COMMANDS) return@runBlocking println("One of: ${(PANELS.keys + COMMANDS.keys).joinToString()}")
         if (Bus(system = false).call("dev.kpui.Shell", "/dev/kpui/Shell", "dev.kpui.Shell", "Do", "s", command) == null) println("kpui-shell is not running")
     }
+    // Layers and the lock are Wayland's alone. SDL 3 takes X11 instead, where XWayland is there and
+    // the compositor lacks fifo-v1 and commit-timing-v1 (Sway, labwc, Wayfire): then nothing opens.
+    platform.posix.setenv("SDL_VIDEO_DRIVER", "wayland", 1)
     // _exit and not a return, as at the end.
     if (args.firstOrNull() == "lock") platform.posix._exit(lockSession(args.drop(1)))
     if (args.firstOrNull() == LOCK_SCREEN) platform.posix._exit(showLockScreen(args.drop(1)))

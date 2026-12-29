@@ -5,7 +5,7 @@ a wallpaper on every monitor, as layers of a Wayland compositor, a window switch
 lock screen. One native program, no JVM. What it can do follows noctalia; the look is kpui's own.
 
 - **Left:** the applications (recent ones first, categories, icons, arrows and Enter, and sums
-  such as `12*7`), the wallpapers, the monitors, Hyprland's workspaces (click or turn the wheel)
+  such as `12*7`), the wallpapers, the monitors, the workspaces (click or turn the wheel)
   and the active window's title.
 - **Middle:** the clock with the weather; a click opens a calendar with week numbers and, where
   the kpui Calendar app is used, with what is in it: a dot in its calendar's colour below each day,
@@ -59,10 +59,13 @@ installs it for the user: `~/.local/bin/kpui-shell` runs the shell and starts it
 crash, `kpui-shell stop` ends it. A single thing that fails inside it (a notification it cannot
 read, a service that answers something else) does not end it: it is written into
 `~/.local/state/kpui-shell/faults.log`, which is what to send along with a report, and the rest
-goes on. `install/hyprland.lua` is what Hyprland's configuration needs
-for it: the start with the session and a key for each command. Started with `KPUI_FRAME_LOG=<file>`
-it writes down when each of its surfaces was asked for a picture and drew one, for a widget that
-stands still when it should move.
+goes on. What a compositor's configuration needs for it, the start with the session and a key for
+each command, is in `install/hyprland.lua`, `install/sway.conf` and `install/niri.kdl`; for a
+desktop that starts what `~/.config/autostart` holds (KDE Plasma, COSMIC, Wayfire),
+`install/kpui-shell.desktop` goes there (labwc: the command into `~/.config/labwc/autostart`), and
+its keys are set in the desktop's own settings. `install.sh` says at its end which of them fits
+the desktop it ran in. Started with `KPUI_FRAME_LOG=<file>` it writes down when each of its
+surfaces was asked for a picture and drew one, for a widget that stands still when it should move.
 
 ## Locking
 
@@ -94,13 +97,37 @@ mkdir -p ~/.config/kpui-shell && cp examples/shell/install/noctalia/* ~/.config/
 Another bar can keep running: the compositor puts one below the other. The notifications then go
 to whichever started first, and come here when that one ends or gives them up.
 
+## Compositors
+
+The shell needs a compositor with wlr-layer-shell, which is every Wayland desktop but GNOME's.
+What Wayland has no common words for is asked of each compositor in its own way (`Desktop` in
+`linuxMain`), found by what it puts into the environment; `KPUI_SHELL_DESKTOP` (`hyprland`, `sway`,
+`niri` or `wayland`) chooses instead.
+
+| | Hyprland | Sway | niri | others (KDE Plasma, labwc, river, Wayfire, COSMIC) |
+| --- | --- | --- | --- | --- |
+| Workspaces, window title, dock, window switcher, keyboard layout | its sockets | its IPC | its IPC | not shown |
+| Monitors | written to its configuration | while it runs (`output`) | while it runs (`niri msg output`) | while it runs, with `wlr-randr` |
+| Night light | its colour matrix | gamma curves (wlr-gamma-control) | the same | the same, where there is the protocol (not KDE) |
+| Screens off when idle | `dpms` | `output * power off` | its action | wlr-output-power-management, or `kscreen-doctor` |
+| Log out | its `exit` | its `exit` | its `Quit` | `loginctl terminate-session` |
+
+Applications are started by Hyprland itself, elsewhere in a session of their own (`setsid`), so
+that they outlive the bar. Where the monitors are changed while the compositor runs, they are as
+before once it starts again: what is to stay belongs in its own configuration. niri numbers its
+workspaces on each monitor, and the bar shows those numbers; Sway's workspaces with a name and no
+number are not shown. Locking needs ext-session-lock, which KDE lacks: there `loginctl
+lock-session` asks KDE's own lock screen. Besides Hyprland it was tried in Sway 1.12, niri 26.04,
+labwc 0.20, Wayfire 0.11, KDE Plasma 6.8 and COSMIC 1.12.0; what Sway and niri answer is also read in
+`CompositorsTest`. A compositor started as a window inside another one takes that one's
+environment along, `HYPRLAND_INSTANCE_SIGNATURE` too: there `KPUI_SHELL_DESKTOP` says which it is.
+
 ## What it needs
 
-A compositor with wlr-layer-shell. Workspaces, the window's title, starting applications,
-monitors and night light are Hyprland's. Building takes libsystemd's library (for D-Bus). The
-rest uses the tools a Wayland desktop has, and what is missing is left out: `pactl` (and `parec`, which
+Building takes libsystemd's library (for D-Bus). The rest uses the tools a Wayland desktop has, and what is missing is left out: `pactl` (and `parec`, which
 comes with it, for the sound's bars), `brightnessctl`, `ddcutil` for the brightness of monitors on a cable, `nmcli`, `wl-clipboard`,
-`curl`, `grim`, `slurp` and `satty` for screenshots, `hyprpicker` for colours, and `magick` and `rsvg-convert` for pictures
+`curl`, `grim`, `slurp` and `satty` for screenshots, `hyprpicker` for colours (or else `slurp`, `grim` and `magick`), `wlr-randr` for the
+monitors outside Hyprland, Sway and niri, and `magick` and `rsvg-convert` for pictures
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
 `~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Those of the first 40 wallpapers
@@ -113,8 +140,9 @@ Screenshots go to `Screenshots` there.
   password manager marks as secret is left out.
 - The **weather** is Open-Meteo's, for the time zone's city until another place is named. No
   service is asked where the machine is.
-- **Monitors** are written to `~/.config/hypr/config/monitors.lua` (or `KPUI_SHELL_MONITORS`), of
-  which only the `hl.monitor` blocks change. Unless kept within 15 seconds, the old file comes back.
+- **Monitors** are written, in Hyprland, to `~/.config/hypr/config/monitors.lua` (or
+  `KPUI_SHELL_MONITORS`), of which only the `hl.monitor` blocks change; elsewhere they are changed
+  while the compositor runs. Unless kept within 15 seconds, they are made as they were.
 
 ## How it works
 
@@ -132,7 +160,7 @@ power, `Connections` the network (over D-Bus too; `nmcli` only for what its page
 works out in common code), `Pictures` icons and covers.
 
 A bar runs all day, so it does nothing while nothing happens: what it shows follows what the
-system tells (D-Bus signals, `pactl subscribe`, Hyprland's events, the kernel for the backlight),
+system tells (D-Bus signals, `pactl subscribe`, the compositor's events, the kernel for the backlight),
 and what only a page of the control center shows (the processor's load, a song's position) is
 read while that page is open. A tool such as `pactl` is started for the one thing that changed,
 never just to look: starting one costs more than the bar itself does in seconds. Waiting is done
@@ -147,7 +175,7 @@ is told to wait for garbage instead (`main`).
 Right after the machine started, a service may answer late: systemd starts the one for the power
 profiles only once everything else is up, the network included. So the windows and the
 applications are read on a thread apart from the services, and the profiles by themselves; until
-Hyprland said which monitor is in use, a panel opened with a key is on the first.
+the compositor said which monitor is in use, a panel opened with a key is on the first.
 
 With NVIDIA's driver there is a thread `[vkps] Update` in the process that wakes as often as the
 screen refreshes, for 40 to 120 ms of processor time a minute on a 144 Hz screen (driver 620.85).
