@@ -118,9 +118,9 @@ items marked "maybe" aside), new app features pause for a checkpoint:
   window less what was known to stand around it, and a card that says what is new pushed its last
   week under the tabs. What still takes `windowSize()` means the window: scenes from edge to edge
   (Isle, the photo viewer, the status bar's panel), the launcher's home screen, which the
-  keyboard covers without moving it, and breakpoints. `OwnRoomTest` holds the rest. Left there:
-  the notes' list counts its columns by the window (`pageWidth()` instead), which waits for the
-  branch that moves the list under its title.
+  keyboard covers without moving it, and breakpoints. `OwnRoomTest` holds the rest. The
+  notes' list, which counted its columns by the window, followed once it ran under its title,
+  and with it #573 is done.
 
 Until then, friction is still written into FEEDBACK.md as it comes up, but fixed in the
 framework only where an app cannot go on without it.

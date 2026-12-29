@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.pageHeight
+import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
@@ -187,7 +188,7 @@ class NotesView(
 
     private fun Div.notesList(top: Px) {
         val palette = theme.palette
-        val columns = if (windowSize().width >= 640f && !sideBySide()) 2 else 1
+        val columns = if (pageWidth() >= 640f && !sideBySide()) 2 else 1
         val pinned = model.pinnedNotes
         val others = model.otherNotes
         val entries = ArrayList<Entry>()
