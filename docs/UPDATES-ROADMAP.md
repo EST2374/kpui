@@ -643,8 +643,7 @@ registration is the way that is left.
     WebUSB, WebCrypto and the storage are the browser's.
   - *Built* on 2026-12-29: the page, its tests against what the real `adb` sent, and the same model
     and view as the program's. In Chromium on Linux it put two `.dev` builds onto a Galaxy S24 (Android 17)
-    and connected again by itself after the page was loaded anew. *Left:* the repository's key in `PROJECT_REPOSITORY_KEY` once it is made
-    (`docs/RELEASING.md`), a link to the page from `/apps/` and the guide with the first release, the
+    and connected again by itself after the page was loaded anew. The repository's key is in `PROJECT_REPOSITORY_KEY` since the first release. *Left:* a link to the page from `/apps/` and the guide with the first release, the
     browser's own list of phones tried by hand, and a look at it on Windows and macOS.
 
 ### R13 · The Linux shell through the distributions' package managers

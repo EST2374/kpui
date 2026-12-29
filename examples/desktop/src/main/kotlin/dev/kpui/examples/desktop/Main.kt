@@ -507,8 +507,9 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             }
         }
         "installer" -> run {
-            // The apps of an F-Droid repository whose key is given, or, in a checkout, the debug
-            // build of the released apps, since nothing has been released yet.
+            // The apps of an F-Droid repository whose key is given; in a checkout the debug build
+            // of the released apps, to try a change before it is released; elsewhere (the toolbox
+            // from the application menu) the project's repository, whose key is built in.
             val repo = args.firstOrNull { it.startsWith("--repo=") }?.substringAfter('=')
             val key = args.firstOrNull { it.startsWith("--fingerprint=") }?.substringAfter('=') ?: dev.kpui.examples.apps.installer.PROJECT_REPOSITORY_KEY
             val checkout = dev.kpui.examples.apps.installer.BuildShelf.checkoutAbove(File("."))
