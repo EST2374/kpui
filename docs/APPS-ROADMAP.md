@@ -2197,6 +2197,17 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `EXTRA_SIZE_LIMIT`, and `EXTRA_VIDEO_QUALITY` 0 or a small size as 640 pixels wide at
   1 Mbit/s. Tests in `CameraTest`, screenshot `camera-video-paused`. Left: how photo and video
   look on the S24, and whether the video misses a frame at a photo.
+- The picture fills the screen (the maintainer's wish, 2026-12-30: "Die Kamera app soll keine
+  schwarzen boxen haben, sie soll ganz durchlaufen"). It runs on behind the status bar and the
+  navigation bar and the controls float over it, each on a dark ground that is seen through a
+  little, cut in the shape picked for all apps; the shutter and the round buttons beside it stay
+  round. A light shade lies behind the phone's bars only. The preview keeps its own shape (4:3, or
+  16:9 for videos) and covers the window from its middle, so on a tall phone its sides lie past the
+  screen's edges: `Framing` does the sums, also for a tap, which still focuses where it was meant.
+  The photo is saved whole, a little wider than what one saw. A window so far from the picture's
+  shape that less than half of it would be seen shows it whole. In a low window the controls stand
+  at the picture's ends; on a phone the activity stays upright. Tests in `CameraTest`, screenshot
+  `camera-sideways`.
 
 ### W7 · PDF reader (maybe)
 
