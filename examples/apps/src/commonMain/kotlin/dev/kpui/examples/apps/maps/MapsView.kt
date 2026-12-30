@@ -879,16 +879,15 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.settingsBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
-            div {
+            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { div {
                 id("settings-back"); size(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 role(Role.Button); label("Back")
                 active { bg(palette.surfacePressed) }
                 onClick { model.back() }
                 icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
-            }
-            text("Map settings") { flex1(); size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
-            child(feedback)
+            } }) { text("Map settings") { size(20.px); weight(FontWeight.Medium); role(Role.Heading); ellipsis() } }
+            topActions { child(feedback) }
         }
     }
 

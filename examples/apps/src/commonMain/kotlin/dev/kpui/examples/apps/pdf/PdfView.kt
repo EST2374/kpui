@@ -377,9 +377,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
     // The pages run on under the bar and the status bar (docs/LOOK.md, "The top is the page's").
     private fun Div.pages() = underTop(height = 56.px, bar = {
         div {
-            row(); itemsCenter(); h(56.px); pl(4.px); pr(8.px); gap(4.px); flexNone()
-            barButton("pages-back", AppIcons.Back, "Back") { model.back() }
-            text("Pages") { flex1(); size(20.px); weight(FontWeight.Medium) }
+            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") { size(20.px); weight(FontWeight.Medium) } }
         }
     }) { room -> pageTiles(room) }
 

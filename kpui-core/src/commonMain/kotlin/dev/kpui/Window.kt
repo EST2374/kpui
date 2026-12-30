@@ -79,7 +79,8 @@ interface WindowHost {
 
     /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
-     * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
+     * to `View.performHapticFeedback`, a native program on a Linux phone asks feedbackd; the
+     * desktop and the tests have none and ignore it.
      */
     fun performHaptic(kind: Haptic) {}
 
@@ -3260,6 +3261,25 @@ class Window(private val host: WindowHost, private val root: View) {
         deferred.clear()
         deferred.addAll(deferredFloats)
         deferredFloats.clear()
+    }
+
+    /**
+     * How far down the scroll container is scrolled that this frame painted last under the middle
+     * of [box] ([Div.scrollAway]); 0 where there is none.
+     */
+    internal fun scrolledUnder(box: Rect): Float {
+        // When only a view inside this one scrolls, its picture is not to be copied around that
+        // view: the element that asks has moved too.
+        currentView?.pictureLoose = true
+        val x = box.x + box.width / 2f
+        val y = box.y + box.height / 2f
+        for (k in hitboxes.size - 1 downTo 0) {
+            if (hitboxes.elements[k]?.style?.overflowY != Overflow.Scroll) continue
+            val seen = hitboxes.windowVisibleBounds(k)
+            if (x < seen.left || x >= seen.right || y < seen.top || y >= seen.bottom) continue
+            return snap(states[hitboxes.ids[k]!!]?.scrollY ?: 0f)
+        }
+        return 0f
     }
 
     /**

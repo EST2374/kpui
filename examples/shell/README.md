@@ -154,6 +154,10 @@ environment along, `HYPRLAND_INSTANCE_SIGNATURE` too: there `KPUI_SHELL_DESKTOP`
 
 ## What it needs
 
+For 64-bit ARM it is cross-compiled against the packages the root project fetches, as the native
+gallery is, not against the machine's own: `./gradlew :examples:shell:linkReleaseExecutableLinuxArm64`.
+`install.sh` installs the x86-64 one.
+
 Building takes libsystemd's library (for D-Bus). The rest uses the tools a Wayland desktop has, and what is missing is left out: `pactl` (and `parec`, which
 comes with it, for the sound's bars), `brightnessctl`, `ddcutil` for the brightness of monitors on a cable, `nmcli`, `wl-clipboard`,
 `curl`, `grim`, `slurp` and `satty` for screenshots, `hyprpicker` for colours (or else `slurp`, `grim` and `magick`), `wlr-randr` for the

@@ -3971,18 +3971,19 @@ switch and reading again; none of the names is public API:
 | Advertising ID | nothing (needs the permission for advertising) | `com.google.android.gms.settings.ADS_PRIVACY` |
 | Usage and diagnostics | global `multi_cb`, 1 on, 2 or 0 off | `android.settings.PRIVACY_ADVANCED_SETTINGS` (Google's own page is not exported) |
 | Samsung's diagnostics | system `samsung_errorlog_agree` | `com.samsung.settings.ReportDiagnosticinfo` |
-| Samsung's customization service | whether its app, `com.samsung.android.rubin.app`, is turned off; its switch is not told | `com.samsung.settings.PERSONALIZATION_SERVICES_SETTINGS` |
+| Samsung's customization service | whether its app, `com.samsung.android.rubin.app`, is turned off; its switch is not told | `com.samsung.android.rubin.CS_SETTINGS`, or the page about the app while it is turned off (`com.samsung.settings.PERSONALIZATION_SERVICES_SETTINGS` is Android's own service) |
 | Google's location accuracy | whether the network's location provider is on | `com.google.android.gms.location.settings.LOCATION_ACCURACY` |
 | Wi-Fi and Bluetooth scanning | global `wifi_scan_always_enabled`, `ble_scan_always_enabled` | `android.settings.LOCATION_SCANNING_SETTINGS` |
 | Backup | secure `backup_enabled` | `com.android.settings.action.ACCOUNTS_AND_BACKUP_SETTINGS` |
 | Private DNS | global `private_dns_mode`, `private_dns_specifier` | `com.samsung.android.settings.MORE_CONNECTION_SETTINGS`, `android.settings.WIRELESS_SETTINGS` (its dialog has no page) |
 
-Samsung's names were read over adb on the S24 (2026-12-29), with neither a switch moved nor a page
-opened there.
+On the S24 (One UI 9, 2026-12-30) the page showed what adb read there, Samsung's values among them,
+and every page was opened; no switch was moved. The customization service is turned off on it, so
+its own page was not seen.
 
 - [x] The check on Google's Android
-- [ ] The check on the S24: whether an app may read Samsung's values, and whether each page is the right one;
-  Smart suggestions and Samsung Cloud, which it does not list yet
+- [x] The check on the S24: whether an app may read Samsung's values, and whether each page is the right one
+- [ ] Smart suggestions and Samsung Cloud, which it does not list yet
 - [ ] Offering to disable the app a kpui app has replaced, and the guide to removing system apps
 - [ ] The firewall, or the decision to leave it to NetGuard and RethinkDNS
 

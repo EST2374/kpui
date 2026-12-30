@@ -2248,3 +2248,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (`FileImage`) and a `content://` URI on Android, but nothing for bytes. Workaround: the view
     keeps a map of decoded icons by package. *Would help:* a `BytesImage(key, bytes)` request,
     which `Kpui.images` would keep and drop like the others.
+271. **A second padding takes the first one's place (clock).** The world clock's large time without a
+    city was `div { pt(room); here() }`, and `here` began with `pt(8.px)`: the room for the title was
+    gone without a word, and the time lay under the title and the status bar. Nothing says that a
+    padding was set twice. *Done here:* a box of its own, with a test. *Would help:* a styling
+    function that adds to a padding, or a mark in the inspector for a value set twice.
+272. **A title over the content could not go with it (all apps).** The app's name lies in the bar,
+    over the list, and was to scroll away with it. Putting it into the list instead means another
+    way for a column, a `list`, a grid and a page of an own view, and passing the scroll offset
+    into 18 bars means a `ScrollHandle` in each. *Done:* `scrollAway()` in kpui-core asks for the
+    scroll container under it when it is painted, also one in a view inside the page, whose
+    scrolling alone did not paint the page around it.
