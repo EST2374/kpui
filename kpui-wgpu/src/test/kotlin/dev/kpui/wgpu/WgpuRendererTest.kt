@@ -38,7 +38,6 @@ import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
 import java.io.File
-import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,20 +64,29 @@ class WgpuRendererTest {
 
     private class Difference(val worst: Int, val over: Int, val mean: Double)
 
-    private fun compare(a: IntArray, b: IntArray): Difference {
+    /** How far [gpu] is from [cpu], or from what lies between it and [others]. */
+    private fun compare(cpu: IntArray, gpu: IntArray, others: List<IntArray>): Difference {
         var worst = 0
         var over = 0
         var sum = 0L
-        for (i in a.indices) {
+        for (i in cpu.indices) {
             var d = 0
             for (shift in 0 until 32 step 8) {
-                d = maxOf(d, abs(((a[i] ushr shift) and 0xFF) - ((b[i] ushr shift) and 0xFF)))
+                var low = (cpu[i] ushr shift) and 0xFF
+                var high = low
+                for (other in others) {
+                    val value = (other[i] ushr shift) and 0xFF
+                    low = minOf(low, value)
+                    high = maxOf(high, value)
+                }
+                val drawn = (gpu[i] ushr shift) and 0xFF
+                d = maxOf(d, low - drawn, drawn - high)
             }
             worst = maxOf(worst, d)
             if (d > 2) over++
             sum += d
         }
-        return Difference(worst, over, sum.toDouble() / a.size)
+        return Difference(worst, over, sum.toDouble() / cpu.size)
     }
 
     private fun save(name: String, pixels: IntArray, width: Int, height: Int) {
@@ -92,21 +100,28 @@ class WgpuRendererTest {
      * The GPU against the CPU, within 2 per channel. [edgePixels] may differ by more: GPUs snap
      * the corners of triangles to a fraction of a pixel (a 256th for most), so the centre of a
      * pixel that close to the edge of a triangle can fall on either side of it.
+     *
+     * [oneStepOff] are scenes like this one with a colour one step of 255 off, which a GPU may
+     * well compute for a gradient: what lies between the CPU's pictures of them is right too.
      */
-    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
+    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0, oneStepOff: List<Scene> = emptyList()) {
         val context = context ?: return println("WGPU no adapter: $name skipped")
         val renderer = renderer!!
         val frame = GpuFrame()
+        fun onTheCpu() = IntArray(width * height) { 0xFFFFFFFF.toInt() }.also { CpuRenderer(atlas, images).render(frame, it) }
+        val others = oneStepOff.map { other ->
+            batcher.batch(other, scale, width, height, frame)
+            onTheCpu()
+        }
         batcher.batch(scene, scale, width, height, frame)
-        val cpu = IntArray(width * height) { 0xFFFFFFFF.toInt() }
-        CpuRenderer(atlas, images).render(frame, cpu)
+        val cpu = onTheCpu()
         val gpu = OffscreenTarget(context, width, height).use { target ->
             renderer.render(frame, target.view, clear = floatArrayOf(1f, 1f, 1f, 1f))
             target.read()
         }
         save("$name-cpu", cpu, width, height)
         save("$name-gpu", gpu, width, height)
-        val difference = compare(cpu, gpu)
+        val difference = compare(cpu, gpu, others)
         val mean = "%.4f".format(difference.mean)
         println("WGPU $name: worst ${difference.worst}, ${difference.over} pixels over 2, mean $mean")
         assertTrue(
@@ -159,60 +174,71 @@ class WgpuRendererTest {
         }
     }
 
+    /**
+     * Some modes make a lot of a little: Hue gives what is below the gradient's hue, which is hardly
+     * any near its grey middle, and Color Dodge is steep where it reaches white. One step of the
+     * gradient's colour moves a pixel by up to eleven there. GPUs compute the gradient up to a step
+     * off the CPU's, each in pixels of its own, so what a gradient one step off gives counts as right.
+     */
     @Test
     fun blendedLayers() {
-        // Layers that mix with the one around them, which the shader reads back.
-        val scene = Scene().apply {
-            quad(Rect(0f, 0f, 320f, 250f), Corners.Zero, rgb(0xF0F1F3))
-            // Every mode over stripes and over nothing, a third of them faded, with soft corners.
-            val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
-            pushLayer(1f)
-            for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
-                quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
-            }
-            for (mode in 1..BlendMode.Add.ordinal) {
-                val x = 4f + 39f * ((mode - 1) % 8)
-                val y = 4f + 70f * ((mode - 1) / 8)
-                pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
-                quad(Rect(x, y, 34f, 58f), Corners.all(6f), linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
-                quad(Rect(x + 12f, y, 10f, 58f), Corners.Zero, rgba(0xFFFFFF80))
-                popLayer()
-            }
-            popLayer()
-            // A mode within a group with a mode of its own, and what is drawn after each.
-            pushLayer(1f)
-            quad(Rect(10f, 150f, 200f, 40f), Corners.Zero, rgb(0xF5C542))
-            pushLayer(0.9f, BlendMode.Multiply)
-            quad(Rect(20f, 145f, 100f, 40f), Corners.all(8f), rgb(0x4C9BE8))
-            pushLayer(1f, BlendMode.Difference)
-            quad(Rect(60f, 140f, 100f, 40f), Corners.all(8f), rgb(0xE0672B))
-            popLayer()
-            quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
-            popLayer()
-            quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
-            popLayer()
-            // A group cut by another: what is outside of it goes, and what it half covers goes by half.
-            pushLayer(1f)
-            quad(Rect(250f, 145f, 60f, 45f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
-            pushLayer(1f, BlendMode.Mask)
-            quad(Rect(255f, 150f, 40f, 30f), Corners.all(12f), rgb(0x1B1D21))
-            quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
-            popLayer()
-            popLayer()
-            // The other ways to cut: what is covered goes, and both by how bright it is.
-            for ((i, cut) in listOf(BlendMode.Cut, BlendMode.MaskByBrightness, BlendMode.CutByBrightness).withIndex()) {
-                val x = 10f + 100f * i
-                pushLayer(1f)
-                quad(Rect(x, 205f, 90f, 40f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
-                pushLayer(1f, cut)
-                quad(Rect(x + 5f, 210f, 50f, 30f), Corners.all(12f), rgb(0x4C9BE8))
-                quad(Rect(x + 40f, 215f, 45f, 20f), Corners.Zero, rgba(0xFFFFFF80))
-                popLayer()
-                popLayer()
-            }
-        }
+        val oneStepOff = listOf(-1, 1).flatMap { listOf(blended(red = it), blended(green = it), blended(blue = it)) }
         for (scale in listOf(1f, 1.5f)) {
-            check("blended-layers-$scale", scene, (320 * scale).toInt(), (250 * scale).toInt(), scale)
+            check("blended-layers-$scale", blended(), (320 * scale).toInt(), (250 * scale).toInt(), scale, oneStepOff = oneStepOff)
+        }
+    }
+
+    /** Layers that mix with the one around them, which the shader reads back, their gradients off by some steps of a colour. */
+    private fun blended(red: Int = 0, green: Int = 0, blue: Int = 0): Scene = Scene().apply {
+        val gradient = linearGradient(
+            60f, rgb(0xE0672B + (red shl 16) + (green shl 8) + blue), rgb(0x4C9BE8 + (red shl 16) + (green shl 8) + blue),
+        )
+        quad(Rect(0f, 0f, 320f, 250f), Corners.Zero, rgb(0xF0F1F3))
+        // Every mode over stripes and over nothing, a third of them faded, with soft corners.
+        val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
+        pushLayer(1f)
+        for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
+            quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
+        }
+        for (mode in 1..BlendMode.Add.ordinal) {
+            val x = 4f + 39f * ((mode - 1) % 8)
+            val y = 4f + 70f * ((mode - 1) / 8)
+            pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
+            quad(Rect(x, y, 34f, 58f), Corners.all(6f), gradient)
+            quad(Rect(x + 12f, y, 10f, 58f), Corners.Zero, rgba(0xFFFFFF80))
+            popLayer()
+        }
+        popLayer()
+        // A mode within a group with a mode of its own, and what is drawn after each.
+        pushLayer(1f)
+        quad(Rect(10f, 150f, 200f, 40f), Corners.Zero, rgb(0xF5C542))
+        pushLayer(0.9f, BlendMode.Multiply)
+        quad(Rect(20f, 145f, 100f, 40f), Corners.all(8f), rgb(0x4C9BE8))
+        pushLayer(1f, BlendMode.Difference)
+        quad(Rect(60f, 140f, 100f, 40f), Corners.all(8f), rgb(0xE0672B))
+        popLayer()
+        quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
+        popLayer()
+        quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
+        popLayer()
+        // A group cut by another: what is outside of it goes, and what it half covers goes by half.
+        pushLayer(1f)
+        quad(Rect(250f, 145f, 60f, 45f), Corners.Zero, gradient)
+        pushLayer(1f, BlendMode.Mask)
+        quad(Rect(255f, 150f, 40f, 30f), Corners.all(12f), rgb(0x1B1D21))
+        quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+        popLayer()
+        popLayer()
+        // The other ways to cut: what is covered goes, and both by how bright it is.
+        for ((i, cut) in listOf(BlendMode.Cut, BlendMode.MaskByBrightness, BlendMode.CutByBrightness).withIndex()) {
+            val x = 10f + 100f * i
+            pushLayer(1f)
+            quad(Rect(x, 205f, 90f, 40f), Corners.Zero, gradient)
+            pushLayer(1f, cut)
+            quad(Rect(x + 5f, 210f, 50f, 30f), Corners.all(12f), rgb(0x4C9BE8))
+            quad(Rect(x + 40f, 215f, 45f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+            popLayer()
+            popLayer()
         }
     }
 
