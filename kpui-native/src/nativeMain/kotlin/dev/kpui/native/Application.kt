@@ -183,7 +183,7 @@ internal class EventLoop private constructor() {
         var deadline = Long.MAX_VALUE
         for (window in windows.values) {
             if (window.frameRequested) {
-                val until = window.layerWaitsUntil()
+                val until = window.waitsUntil
                 if (until <= nowMillis()) return 0
                 if (until < deadline) deadline = until
             }

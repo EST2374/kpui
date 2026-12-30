@@ -53,14 +53,6 @@ internal interface LayerSurface {
     /** Whether the compositor took the layer away, as when its screen was unplugged. */
     val closed: Boolean
 
-    /**
-     * Whether a picture was sent that the compositor has not asked the next one after. Set it
-     * before sending one, and take it back if none was sent after all. The driver's queue alone
-     * would take three pictures at once, and Hyprland sometimes holds such a burst for up to a
-     * second, with the loop waiting for it.
-     */
-    var waiting: Boolean
-
     /** Whether the size changed since the last call. */
     fun takeResize(): Boolean
 
@@ -75,6 +67,27 @@ internal interface LayerSurface {
     /** Ends the layer; call it before SDL destroys the window. */
     fun close()
 }
+
+/** The compositor's word on when a window's next picture is due, see [FrameWait]. */
+internal interface FramePacing {
+    /**
+     * Whether a picture was sent that the compositor has not asked the next one after. Set it
+     * before sending one, and take it back if none was sent after all.
+     */
+    var waiting: Boolean
+
+    /** Call it before SDL destroys the window. */
+    fun close()
+}
+
+/**
+ * Whether the compositor says when a window's next picture is due (Wayland), which [framePacing]
+ * then listens to. Elsewhere presenting a frame waits for the display.
+ */
+internal expect fun pacesFrames(): Boolean
+
+/** The pacing of [window], or null where [pacesFrames] is false. */
+internal expect fun framePacing(window: CPointer<cnames.structs.SDL_Window>): FramePacing?
 
 /**
  * Makes [window], whose surface SDL gave no role, a layer of the desktop as [options] say, or
