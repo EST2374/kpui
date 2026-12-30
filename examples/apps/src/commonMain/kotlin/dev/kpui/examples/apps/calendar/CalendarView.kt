@@ -272,7 +272,7 @@ class CalendarView(
     private fun Div.goTo() = div {
         val palette = theme.palette
         val months = model.page == CalendarPage.Month
-        id("go-to"); row(); itemsCenter(); gap(4.px); h(44.px); minW(0.px); px(10.px); ml((-10).px); drop(14f)
+        id("go-to"); row(); itemsCenter(); gap(4.px); h(44.px); minW(0.px); px(10.px); mx((-10).px); drop(14f)
         cursorPointer(); role(Role.Button); label(title() + ", go to another " + if (months) "month" else "day")
         active { bg(palette.surfacePressed) }
         onClick {
@@ -281,7 +281,8 @@ class CalendarView(
             goPart = if (months) DatePart.Months else DatePart.Days
             goingTo = !goingTo
         }
-        text(title()) { minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
+        // As large as "September" may be beside four buttons on a phone.
+        text(title()) { minW(0.px); size(22.px); weight(FontWeight.Medium); ellipsis() }
         icon(CalendarIcons.Open) { size(20.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
         popover(goingTo, onClose = { goingTo = false }, gap = 6f) {
             id("go-to-box"); drop(18f); p(12.px); bg(palette.surface); border(1.px, palette.text.withAlpha(0.12f)); shadowLg()
