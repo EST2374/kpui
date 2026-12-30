@@ -1703,6 +1703,12 @@ class CodeView : View() {
                 goToDeclaration(start)
             })
         }
+        if (findsUsages) {
+            actions.add(TextAction("usages", "Find usages") {
+                toolbarOpen = false
+                findUsages(start)
+            })
+        }
     }
 
     // The caret at [offset] in window coordinates, a line tall, inside the code area's [bounds];
@@ -2076,7 +2082,7 @@ class CodeView : View() {
         closeCompletion()
         launch {
             val found = try {
-                find(name)
+                sayingSo("Looking for $name…", offset) { find(name) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -2092,6 +2098,22 @@ class CodeView : View() {
         hideHover()
         val at = spotAt(head)
         hoverJob = launch { showHover(head, at, null) }
+    }
+
+    // Runs [work], and says [text] at [offset] once that takes a while: a large project on a phone's storage does.
+    private suspend fun <T> sayingSo(text: String, offset: Int, work: suspend () -> T): T {
+        var said: HoverCard? = null
+        val saying = launch {
+            delay(WAIT_MILLIS)
+            note(text, offset)
+            said = hoverCard
+        }
+        try {
+            return work()
+        } finally {
+            saying.cancel()
+            if (said != null && hoverCard === said) hideHover()
+        }
     }
 
     private fun note(text: String, offset: Int) {
@@ -3175,11 +3197,10 @@ class CodeView : View() {
             if (named) {
                 separator()
                 item("Go to declaration", DECLARATION_KEYS, mnemonic = 'd') { goToDeclaration() }
-                val known = language?.capabilities
-                if (known?.implementation == true || hasOwnTypes) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
-                if (known?.typeDefinition == true) command(GoToType, mnemonic = 'y') { goToType() }
-                if (known?.callHierarchy == true && onHierarchy != null) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
-                if ((known?.typeHierarchy == true || hasOwnTypes) && onHierarchy != null) command(ShowTypeHierarchy, mnemonic = 'e') { showTypeHierarchy() }
+                if (findsImplementations) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
+                if (findsTypes) command(GoToType, mnemonic = 'y') { goToType() }
+                if (findsCalls) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
+                if (findsTypeHierarchy) command(ShowTypeHierarchy, mnemonic = 'e') { showTypeHierarchy() }
                 command(FindUsages, mnemonic = 'u') { findUsages() }
                 if (!readOnly && (language != null || RenameLocal.knows(tokenizer))) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
             }
@@ -3746,7 +3767,7 @@ class CodeView : View() {
         val name = document.rope.substring(start, end)
         launch {
             val found = try {
-                lsp.references(offset)
+                sayingSo("Looking for $name…", offset) { lsp.references(offset) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -3856,6 +3877,13 @@ class CodeView : View() {
             lsp?.typeHierarchy(offset)?.firstOrNull() ?: name?.let { ownType(it) }
         }
     }
+
+    // What can be asked about a name in this file: its server knows it, or the project's files are read for it.
+    internal val findsUsages: Boolean get() = language != null || written != null && onUsages != null
+    internal val findsImplementations: Boolean get() = language?.capabilities?.implementation == true || hasOwnTypes
+    internal val findsTypes: Boolean get() = language?.capabilities?.typeDefinition == true
+    internal val findsCalls: Boolean get() = language?.capabilities?.callHierarchy == true && onHierarchy != null
+    internal val findsTypeHierarchy: Boolean get() = (language?.capabilities?.typeHierarchy == true || hasOwnTypes) && onHierarchy != null
 
     // Whether the types of this file's language can be read from the project's files.
     private val hasOwnTypes: Boolean get() = projectTypes != null && TypeHeaders.reads(tokenizer)
@@ -5292,6 +5320,9 @@ class CodeView : View() {
 
         /** How wide the toolbar over a finger's selection gets: a narrow phone's screen. */
         const val TOOLBAR_WIDTH = 344f
+
+        // How long a search may take before the code says that it goes on.
+        const val WAIT_MILLIS = 400L
 
         /** How many characters a block of the text an input method reads has. */
         const val IME_BLOCK = 1024

@@ -3018,11 +3018,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `editorTypePhone` composes at 1.48 ms a frame (95th percentile 1.91 ms) and deletes at
     1.25 ms on the JVM. The manual test steps are in `docs/ARCHITECTURE.md`, "Input methods";
     what was hard in `examples/editor/FEEDBACK.md`, points 37 to 41.
-  - [x] The toolbar over a selected name also offers Rename and, in a project, Go to declaration, as the
+  - [x] The toolbar over a selected name also offers Rename and, in a project, Go to declaration and Find usages, as the
     menu of the right button does, which a finger cannot open; in a second row, since a phone is
     too narrow for one.
-  - [ ] By hand: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a keyboard), and
-    a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test).
+  - [ ] By hand, on a real phone: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a
+    keyboard), and a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test). Nothing else
+    of EM1 is open.
 
 **EM2 · Phone shell.**
 - The editor in full screen, the project tree in a drawer that opens with a swipe from the edge,
@@ -3760,8 +3761,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     Ctrl+B in a place, opens the file.
   - [x] Find and Replace in Files on a phone: over the whole screen, with rows for a finger; a tap opens the match, and
     "Edit in place" is there too. The magnifier's search for a file has a row that looks for the typed text inside the
-    files, since a phone has no Ctrl+Shift+F. Pictures `find-phone-*`. Not done: Find Usages and what else has a tool
-    window under the editors.
+    files, since a phone has no Ctrl+Shift+F. Pictures `find-phone-*`.
+  - [x] Find Usages, implementations, calls, types and problems on a phone: each fills the screen as Find in Files does.
+    A tap opens a place, without calling the keyboard over it, and Back returns to the list where it was scrolled to, so
+    that one can go through the places.
+    Find usages stands in the toolbar over a selected name, the others in the command palette where the file's language
+    or its server knows them, and the drawer counts the problems. A search that takes a while says so at the name.
+    Pictures `places-phone-*`. Not done: the terminal, running and debugging on a phone.
   - [x] 44 more languages: Lua, Ruby, PHP, Swift, Dart, Zig, Scala, Groovy, Haskell, OCaml, F#, Elixir, Erlang, R, Julia,
     Perl, Terraform, Nix, CMake, Protocol Buffers, GraphQL, PowerShell, shaders and others, with their colours, comments,
     folding, indentation, outline and Go to Symbol. Most are data, a `LanguageDescription` in `Languages`, which one tokenizer

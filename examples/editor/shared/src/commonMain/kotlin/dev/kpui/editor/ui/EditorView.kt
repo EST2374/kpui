@@ -388,6 +388,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     // unasked: every one of them would be lost in the file.
     private var damaged = false
     private var revealOnOpen: LspRange? = null
+    private var selectOnOpen = false
     private var offsetOnOpen = -1
     private var lengthOnOpen = 0
     private var historyOnOpen: String? = null
@@ -426,7 +427,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         bookmarksOnOpen = null
         breakpointsOnOpen?.let { code.document.setBreakpoints(it) }
         breakpointsOnOpen = null
-        revealOnOpen?.let { reveal(it) }
+        revealOnOpen?.let { reveal(it, selectOnOpen) }
         revealOnOpen = null
         bookmarkOnOpen?.let { revealBookmark(it) }
         bookmarkOnOpen = null
@@ -610,15 +611,17 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     /**
-     * Puts the caret at the start of [range] and scrolls to it; a file still being read does
-     * it once it is shown.
+     * Puts the caret at the start of [range] and scrolls to it, or selects all of it where it
+     * [selects]; a file still being read does it once it is shown.
      */
-    fun reveal(range: LspRange) {
+    fun reveal(range: LspRange, selects: Boolean = false) {
         if (loading) {
             revealOnOpen = range
+            selectOnOpen = selects
             return
         }
-        code.document.setCaret(code.document.rope.offsetsOf(range).first)
+        val place = code.document.rope.offsetsOf(range)
+        if (selects) code.document.select(place.first, place.last + 1) else code.document.setCaret(place.first)
         code.refresh(reveal = true)
         followCaret()
     }
