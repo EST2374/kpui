@@ -96,7 +96,9 @@ fun main(args: Array<String>) {
         // The "top-" shots are of a phone with a status bar, scrolled down a little, and the
         // "foot-" ones of the same phone, for the bar at the foot.
         val top = name.startsWith("top-") || name.startsWith("foot-")
-        if (top) SystemAppearance.safeArea = Edges(36f, 0f, 48f, 0f)
+        // The camera's picture goes on behind the bars of the phone.
+        val bars = top || name.startsWith("camera")
+        if (bars) SystemAppearance.safeArea = Edges(36f, 0f, 48f, 0f)
         // Each shot runs on a clock of its own, which moves only when the shot says so: what the
         // apps' models wait for comes out the same every run.
         val window = HeadlessWindow(width, height, scale = 2f, clock = VirtualClock()) { view(mode) }
@@ -116,7 +118,7 @@ fun main(args: Array<String>) {
         val file = File(directory, "$name.png")
         window.screenshot(file)
         window.dispose()
-        if (top) SystemAppearance.safeArea = Edges.Zero
+        if (bars) SystemAppearance.safeArea = Edges.Zero
         println("wrote ${file.absolutePath}")
     }
 
@@ -3452,6 +3454,10 @@ private fun appShots(shot: Shot) {
             window.renderFrame()
         }
     }
+    // Held sideways, with the controls at the ends of the picture.
+    shot("camera-sideways", 844, 390, ThemeMode.Dark, {
+        dev.kpui.examples.apps.camera.CameraView(dev.kpui.examples.apps.camera.CameraModel(dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })).also { it.resume() })
+    }) {}
     cameraCode("camera-qr", "https://kpui.dev/docs/getting-started")
     cameraCode("camera-qr-wifi", "WIFI:T:WPA;S:Home network;P:secret;;")
 

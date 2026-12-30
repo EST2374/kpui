@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.KpuiGreen
+import dev.kpui.examples.apps.drop
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -15,9 +16,12 @@ import kotlin.math.sin
 private val White = Color.White
 private val Dim = rgba(255, 255, 255, 0.7f)
 private val Chip = rgba(255, 255, 255, 0.14f)
-private val Shade = rgba(0, 0, 0, 0.45f)
 
-// Under the zoom steps, darker than [Shade]: their small numbers are read outdoors, over a bright picture.
+// The ground of what floats over the picture: a white sign on it has more than 3.5 to 1 over a
+// white wall, and the picture still shows through.
+private val Shade = rgba(0, 0, 0, 0.5f)
+
+// Under small letters and numbers, darker than [Shade]: they are read outdoors, over a bright picture.
 private val StepsShade = rgba(0, 0, 0, 0.6f)
 private val Accent get() = AppLook.color?.dark ?: KpuiGreen.Dark
 
@@ -54,11 +58,14 @@ object CameraIcons {
 }
 
 /**
- * The camera's screen (APPS-ROADMAP.md, W6): the preview, with the grid and its level, the
- * focus ring and its exposure slider, the zoom steps and the self-timer's count over it (K12
- * lets them lie on the picture), settings above it, photo or video and the shutter below. A
- * swipe across the preview changes between photo and video, one up or down turns to the
- * other camera, as on Samsung's.
+ * The camera's screen (APPS-ROADMAP.md, W6): the preview fills the window, behind the phone's
+ * bars too, and everything else floats over it (K12 lets it lie on the picture): the settings at
+ * the top, the zoom steps, photo or video and the shutter at the foot, the grid and its level,
+ * the focus ring and its exposure slider. A swipe across the preview changes between photo and
+ * video, one up or down turns to the other camera, as on Samsung's.
+ *
+ * A window is longer than the camera's picture, which therefore covers it and loses something at
+ * its sides. The photo keeps the whole picture.
  */
 class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
@@ -72,7 +79,6 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     private var dragFromExposure = 0f
 
     override fun render(): Element = surface(themes) {
-        // Black under the system bars; `surface` keeps the camera out of them.
         col(); bg(Color.Black)
         // Nobody touches the phone while it films or counts down, and the screen going dark would
         // send the app away, which ends the video.
@@ -87,42 +93,68 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
 
     private fun Div.camera(ready: CameraState.Ready?) {
         val info = ready?.info
-        // The window less the system's bars, which `surface` leaves free.
-        val size = contentSize()
-        val low = size.height < LOW && size.width > size.height
-        if (!low) topBar(info)
-        // The preview as wide as the screen, as tall as its shape says, leaving room for the
-        // shutter's row below.
-        val aspect = info?.aspect ?: (4f / 3f)
+        val size = windowSize()
+        val safe = SystemAppearance.safeArea
+        val content = contentSize()
+        val low = content.height < LOW && content.width > content.height
         val modes = !model.request
-        val previewHeight = minOf(size.width * aspect, size.height - CONTROLS - TOP_BAR - (if (modes) MODES else 0f)).coerceAtLeast(120f)
-        // Narrower where the height runs out, so that the picture keeps its shape.
-        val width = previewHeight / aspect
-        if (low) {
-            // Everything beside the picture, which lies on its side as the phone does.
-            val height = minOf(size.height - 2 * EDGE, (size.width - SIDE - CONTROLS) / aspect).coerceAtLeast(60f)
-            div {
-                row(); flex1(); minH(0.px); itemsCenter()
+        val aspect = info?.aspect ?: (4f / 3f)
+        // What the controls leave free of the picture, for what is laid over it.
+        val free = if (low) {
+            Edges(safe.top + EDGE, safe.right + CONTROLS, safe.bottom + EDGE, safe.left + SIDE)
+        } else {
+            Edges(safe.top + TOP_BAR + 8f, safe.right, safe.bottom + CONTROLS + (if (modes) MODES else 0f), safe.left)
+        }
+        div {
+            // Out behind the phone's bars, which the surface's padding keeps clear.
+            relative(); flex1(); minH(0.px)
+            mt((-safe.top).px); mr((-safe.right).px); mb((-safe.bottom).px); ml((-safe.left).px)
+            // The picture lies on its side as the phone does.
+            preview(ready, Framing.of(size.width, size.height, if (low) 1 / aspect else aspect), free)
+            barShade(safe.top, atTop = true)
+            barShade(safe.bottom, atTop = false)
+            if (low) {
+                // Everything beside the middle of the picture.
                 div {
-                    col(); itemsCenter(); justifyCenter(); gap(8.px); w(SIDE.px); hFull(); flexNone()
+                    absolute(); left(safe.left.px); top(safe.top.px); h(content.height.px); w(SIDE.px)
+                    col(); itemsCenter(); justifyCenter(); gap(8.px)
                     topBar(info, low = true)
                     if (modes) modeBar(low = true)
                 }
-                div { col(); center(); flex1(); minW(0.px); preview(ready, height * aspect, height) }
-                controls(info, low = true)
+                div { absolute(); right(safe.right.px); top(safe.top.px); h(content.height.px); col(); controls(info, low = true) }
+            } else {
+                div { absolute(); left(safe.left.px); right(safe.right.px); top(safe.top.px); row(); justifyCenter(); topBar(info) }
+                div {
+                    absolute(); left(safe.left.px); right(safe.right.px); bottom(safe.bottom.px); col()
+                    if (modes) modeBar()
+                    controls(info)
+                }
             }
-            return
         }
-        preview(ready, width, previewHeight)
-        if (modes) modeBar()
-        div { flex1() }
-        controls(info)
     }
 
-    /** What the camera sees, with all that lies over it. */
-    private fun Div.preview(ready: CameraState.Ready?, width: Float, previewHeight: Float) {
+    /**
+     * A breath of shade behind one of the phone's bars, [bar] high, whose clock and signs are
+     * white here whatever the camera sees. Long and soft, so that it has no edge.
+     */
+    private fun Div.barShade(bar: Float, atTop: Boolean) {
+        if (bar <= 0f) return
         div {
-            id("preview"); relative(); w(width.px); selfCenter(); h(previewHeight.px); flexNone(); overflowHidden()
+            absolute(); left(0.px); right(0.px); h((bar + SHADE_TAIL).px)
+            if (atTop) top(0.px) else bottom(0.px)
+            val stops = Array(9) { i ->
+                val t = i / 8f
+                val from = if (atTop) t else 1 - t
+                t to Color.Black.withAlpha(BAR_SHADE * (1 - from * from * (3 - 2 * from)))
+            }
+            bg(linearGradient(90f, *stops))
+        }
+    }
+
+    /** What the camera sees, over the whole window, with all that lies on it inside of [free]. */
+    private fun Div.preview(ready: CameraState.Ready?, picture: Framing, free: Edges) {
+        div {
+            id("preview"); absolute(); inset(0.px); overflowHidden()
             onDrag { drag ->
                 if (drag.phase != GesturePhase.End || drag.cancelled) return@onDrag
                 // A short flick counts too, by its speed.
@@ -137,28 +169,30 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             }
             onClick { event ->
                 val b = event.bounds
-                model.focusAt((event.position.x - b.x) / b.width, (event.position.y - b.y) / b.height)
+                model.focusAt((event.position.x - b.x - picture.x) / picture.width, (event.position.y - b.y - picture.y) / picture.height)
             }
             onPinch { event -> if (event.phase == GesturePhase.Move) model.zoomTo(model.zoom * event.scale) }
             platformView(model.hardware.previewKey) {
-                absolute(); inset(0.px)
+                absolute(); left(picture.x.px); top(picture.y.px); w(picture.width.px); h(picture.height.px)
                 // What shows where the platform has no camera: the desktop and the tests.
                 bg(linearGradient(90f, rgb(0x5E7C8A), rgb(0x2F3B2F)))
                 col(); center()
                 if (ready == null) text("Opening the camera…") { color(Dim) }
             }
             if (model.grid) {
-                gridLines(width)
+                gridLines(picture.windowWidth)
                 child(level)
             }
             model.focusPoint?.let { (x, y) ->
+                val ringX = picture.x + x * picture.width
+                val ringY = picture.y + y * picture.height
                 div {
                     id("focus-ring"); absolute(); size(FOCUS_RING.px); roundedFull(); border(1.5f.px, Sun)
-                    left((x * width - FOCUS_RING / 2).px); top((y * previewHeight - FOCUS_RING / 2).px)
+                    left((ringX - FOCUS_RING / 2).px); top((ringY - FOCUS_RING / 2).px)
                 }
-                if (model.canExpose) exposureSlider(x * width, y * previewHeight, width, previewHeight)
+                if (model.canExpose) exposureSlider(ringX, ringY, picture, free)
             }
-            if (model.focusPoint == null && model.exposure != 0f) exposureBadge()
+            if (model.focusPoint == null && model.exposure != 0f) exposureBadge(free)
             model.countdown?.let { left ->
                 div {
                     absolute(); inset(0.px); col(); center()
@@ -167,16 +201,16 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             }
             model.message?.let { said ->
                 div {
-                    absolute(); left(0.px); right(0.px); top(16.px); row(); justifyCenter()
+                    absolute(); left(free.left.px); right(free.right.px); top((free.top + 8).px); row(); justifyCenter()
                     div {
-                        px(16.px); py(8.px); roundedFull(); bg(Shade)
+                        px(16.px); py(8.px); drop(18f); bg(Shade)
                         text(said) { size(14.px); color(White) }
                     }
                 }
             }
             val steps = model.zoomSteps()
-            if (steps.isNotEmpty()) zoomSteps(steps)
-            model.code?.let { codeChip(it, raised = steps.isNotEmpty()) }
+            if (steps.isNotEmpty()) zoomSteps(steps, free)
+            model.code?.let { codeChip(it, free, raised = steps.isNotEmpty()) }
         }
     }
 
@@ -184,11 +218,12 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
      * The exposure beside the focus ring, as on phones' cameras: a sun on a line, dragged up
      * for brighter, down for darker. It sits on the ring's right, or its left near the edge.
      */
-    private fun Div.exposureSlider(ringX: Float, ringY: Float, width: Float, height: Float) {
+    private fun Div.exposureSlider(ringX: Float, ringY: Float, picture: Framing, free: Edges) {
         val info = (model.status as? CameraState.Ready)?.info ?: return
-        val onLeft = ringX + FOCUS_RING / 2 + SLIDER_WIDTH > width
+        val onLeft = ringX + FOCUS_RING / 2 + SLIDER_WIDTH > picture.windowWidth - free.right
         val sliderX = if (onLeft) ringX - FOCUS_RING / 2 - SLIDER_WIDTH else ringX + FOCUS_RING / 2
-        val sliderY = (ringY - SLIDER_HEIGHT / 2).coerceIn(0f, (height - SLIDER_HEIGHT).coerceAtLeast(0f))
+        // Between the controls, also for a ring near one of the window's ends.
+        val sliderY = (ringY - SLIDER_HEIGHT / 2).coerceIn(free.top, (picture.windowHeight - free.bottom - SLIDER_HEIGHT).coerceAtLeast(free.top))
         val range = info.maxExposure - info.minExposure
         // 0 at the bottom, 1 at the top.
         val at = (model.exposure - info.minExposure) / range
@@ -219,10 +254,10 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     }
 
     /** The exposure the slider left, once the ring is gone: a tap gives the camera's own back. */
-    private fun Div.exposureBadge() {
+    private fun Div.exposureBadge(free: Edges) {
         div {
-            id("exposure-reset"); absolute(); left(12.px); top(12.px); row(); itemsCenter(); gap(4.px)
-            px(10.px); py(6.px); roundedFull(); bg(Shade); cursorPointer()
+            id("exposure-reset"); absolute(); left((free.left + 12).px); top((free.top + 8).px); row(); itemsCenter(); gap(4.px)
+            px(10.px); py(6.px); drop(16f); bg(Shade); cursorPointer()
             role(Role.Button); label("Reset exposure")
             onClick { model.exposeTo(0f) }
             icon(CameraIcons.Exposure) { size(16.px); stroke(1.6f); color(Sun) }
@@ -234,30 +269,35 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     private fun Div.modeBar(low: Boolean = false) {
         div {
             if (low) col() else row().h(MODES.px)
-            justifyCenter(); itemsCenter(); gap(8.px); flexNone()
+            justifyCenter(); itemsCenter(); flexNone()
             if (model.recording) return@div
-            for (mode in CaptureMode.entries) {
-                val on = mode == model.mode
-                div {
-                    id("mode-${mode.name.lowercase()}"); h(32.px); px(14.px); row(); center(); roundedFull(); cursorPointer()
-                    role(Role.Button); label(mode.label); selected(on)
-                    if (on) bg(Chip)
-                    onClick { model.switchMode(mode) }
-                    text(mode.label.uppercase()) { size(13.px); weight(FontWeight.SemiBold); color(if (on) Sun else White) }
+            div {
+                if (low) col() else row(); drop(20f)
+                p(4.px); gap(4.px); bg(StepsShade); occlude()
+                for (mode in CaptureMode.entries) {
+                    val on = mode == model.mode
+                    div {
+                        id("mode-${mode.name.lowercase()}"); h(32.px); px(14.px); row(); center(); drop(16f); cursorPointer()
+                        role(Role.Button); label(mode.label); selected(on)
+                        if (on) bg(Chip)
+                        onClick { model.switchMode(mode) }
+                        text(mode.label.uppercase()) { size(13.px); weight(FontWeight.SemiBold); color(if (on) Sun else White) }
+                    }
                 }
             }
         }
     }
 
-    /** The camera's switches in a row, or two by two beside a [low] preview. */
+    /** The camera's switches on one ground over the picture, or two by two at the side of a [low] window. */
     private fun Div.topBar(info: CameraInfo?, low: Boolean = false) {
         div {
             row(); itemsCenter(); flexNone()
-            if (low) wrap().justifyCenter().w((2 * BUTTON).px) else justifyAround().h(TOP_BAR.px).px(16.px)
+            if (low) wrap().justifyCenter().w((2 * BUTTON).px) else justifyAround().flex1().minW(0.px).maxW(TOP_WIDTH.px).h(BUTTON.px).mx(EDGE.px).mt(8.px)
             if (model.recording) {
                 recordingTime()
                 return@div
             }
+            drop(BUTTON / 2f); bg(Shade); occlude()
             val video = model.mode == CaptureMode.Video
             if (info?.hasFlash != false && video) {
                 val on = model.light
@@ -283,7 +323,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         val held = model.paused
         val most = model.limits.seconds
         div {
-            id("recording"); row(); itemsCenter(); gap(8.px); px(14.px); py(6.px); roundedFull(); bg(Shade)
+            id("recording"); row(); itemsCenter(); gap(8.px); px(14.px); py(6.px); drop(16f); bg(Shade)
             if (held) icon(CameraIcons.Pause) { size(14.px); stroke(3f); color(White) } else div { size(10.px); roundedFull(); bg(Record) }
             text(clock(model.recordedSeconds)) { size(16.px); weight(FontWeight.Medium); color(White) }
             if (most != null) text("of ${clock(most)}") { size(14.px); color(Dim) }
@@ -305,11 +345,11 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     }
 
     /** The QR code in the picture: what it holds, and a button that opens or copies it. */
-    private fun Div.codeChip(code: ScannedCode, raised: Boolean) {
+    private fun Div.codeChip(code: ScannedCode, free: Edges, raised: Boolean) {
         div {
-            absolute(); left(16.px); right(16.px); bottom((if (raised) 72 else 16).px); row(); justifyCenter()
+            absolute(); left((free.left + 16).px); right((free.right + 16).px); bottom((free.bottom + if (raised) 64 else 8).px); row(); justifyCenter()
             div {
-                id("code"); row(); itemsCenter(); gap(10.px); pl(14.px); pr(6.px); py(6.px); rounded(20.px); bg(Shade.withAlpha(0.7f))
+                id("code"); row(); itemsCenter(); gap(10.px); pl(14.px); pr(6.px); py(6.px); drop(20f); bg(Shade.withAlpha(0.7f))
                 maxW(420.px); minW(0.px); shrink(); cursorPointer()
                 // The whole chip does what its button says: a thumb that aims at it while the
                 // phone shakes should not have to hit the button.
@@ -321,7 +361,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                     text(code.detail) { size(15.px); color(White); weight(FontWeight.Medium); ellipsis() }
                 }
                 div {
-                    id("use-code"); row(); center(); h(40.px); px(16.px); roundedFull(); bg(Accent); cursorPointer(); flexNone()
+                    id("use-code"); row(); center(); h(40.px); px(16.px); drop(20f); bg(Accent); cursorPointer(); flexNone()
                     role(Role.Button); label(code.action.label)
                     active { opacity(0.85f) }
                     onClick { event -> model.useCode()?.let { event.window.clipboardText = it } }
@@ -353,17 +393,17 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         }
     }
 
-    private fun Div.zoomSteps(steps: List<Float>) {
+    private fun Div.zoomSteps(steps: List<Float>, free: Edges) {
         // The step the zoom is at or past shows the zoom itself: "2.4×".
         val current = steps.lastOrNull { model.zoom >= it - 0.01f } ?: steps.first()
         div {
-            absolute(); left(0.px); right(0.px); bottom(16.px); row(); justifyCenter()
+            absolute(); left(free.left.px); right(free.right.px); bottom((free.bottom + 8).px); row(); justifyCenter()
             div {
-                row(); gap(6.px); p(4.px); roundedFull(); bg(StepsShade)
+                row(); gap(6.px); p(4.px); drop(24f); bg(StepsShade)
                 for (step in steps) {
                     val on = step == current
                     div {
-                        id("zoom-${label(step)}"); size(40.px); roundedFull(); row(); center(); cursorPointer()
+                        id("zoom-${label(step)}"); size(40.px); drop(20f); row(); center(); cursorPointer()
                         role(Role.Button); label("Zoom ${label(step)}")
                         if (on) bg(Chip)
                         onClick { model.zoomTo(step) }
@@ -392,7 +432,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             }
             val last = model.last
             div {
-                id("last-photo"); size(56.px); roundedFull(); overflowHidden(); flexNone(); bg(Chip); cursorPointer(); relative()
+                id("last-photo"); size(56.px); roundedFull(); overflowHidden(); flexNone(); bg(Shade); cursorPointer(); relative()
                 role(Role.Button); label(if (last != null) "Open the last photo" else "Open the gallery")
                 border(2.px, White.withAlpha(0.8f))
                 onClick { model.openLast() }
@@ -409,7 +449,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             }
             shutterButton()
             div {
-                id("switch-camera"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Chip); cursorPointer()
+                id("switch-camera"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Shade); cursorPointer()
                 role(Role.Button); label("Switch camera")
                 if (info?.hasOtherSide != true) opacity(0.3f) else onClick { model.switchSide() }
                 active { bg(White.withAlpha(0.25f)) }
@@ -423,7 +463,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         div {
             size(56.px); flexNone()
             if (!model.canSnap) return@div
-            id("snap"); roundedFull(); row(); center(); border(3.px, White); cursorPointer()
+            id("snap"); roundedFull(); row(); center(); bg(Shade); border(3.px, White); cursorPointer()
             role(Role.Button); label("Take a photo while recording")
             onClick { model.snap() }
             div {
@@ -437,7 +477,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
     private fun Div.pauseButton() {
         val held = model.paused
         div {
-            id("pause-video"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Chip); cursorPointer()
+            id("pause-video"); size(56.px); roundedFull(); row(); center(); flexNone(); bg(Shade); cursorPointer()
             role(Role.Button); label(if (held) "Resume recording" else "Pause recording")
             onClick { model.togglePause() }
             active { bg(White.withAlpha(0.25f)) }
@@ -452,7 +492,8 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         val recording = model.recording
         div {
             id("shutter"); size(80.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-            border(4.px, White)
+            // White on a white wall without it.
+            bg(Shade); border(4.px, White)
             role(Role.Button)
             label(
                 when {
@@ -523,7 +564,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
 
     private fun Div.pill(key: String, title: String, filled: Boolean, onTap: () -> Unit) {
         div {
-            id(key); row(); center(); h(48.px); px(28.px); roundedFull(); cursorPointer()
+            id(key); row(); center(); h(48.px); px(28.px); drop(24f); cursorPointer()
             role(Role.Button)
             bg(if (filled) Accent else Chip)
             active { opacity(0.85f) }
@@ -534,6 +575,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
 
     private companion object {
         const val TOP_BAR = 64f
+        const val TOP_WIDTH = 440f
         const val CONTROLS = 120f
         const val MODES = 44f
         const val BUTTON = 48f
@@ -546,6 +588,10 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         const val SLIDER_WIDTH = 44f
         const val SLIDER_HEIGHT = 150f
         const val SUN = 32f
+
+        // The shade behind the phone's bars: how much black, and how far past them it fades out.
+        const val BAR_SHADE = 0.45f
+        const val SHADE_TAIL = 40f
 
         /** How far a finger moves across the preview for a swipe, and how fast for a flick. */
         const val SWIPE = 60f
@@ -569,6 +615,33 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             val tenths = (zoom * 10).roundToInt()
             return if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
         }
+    }
+}
+
+/**
+ * Where the camera's picture lies in a window [windowWidth] by [windowHeight]: it covers the
+ * window, keeps its shape and has its middle in the window's.
+ */
+internal class Framing private constructor(
+    val windowWidth: Float, val windowHeight: Float,
+    val x: Float, val y: Float, val width: Float, val height: Float,
+) {
+    companion object {
+        /**
+         * [aspect] is the picture's height over its width. A window of quite another shape, wide
+         * where the picture is tall, would show less than half of it: there it is seen whole.
+         */
+        fun of(windowWidth: Float, windowHeight: Float, aspect: Float): Framing {
+            val byWidth = windowWidth
+            val byHeight = windowHeight / aspect
+            val covering = maxOf(byWidth, byHeight)
+            val within = minOf(byWidth, byHeight)
+            val width = if (within < covering * LEAST_SHOWN) within else covering
+            val height = width * aspect
+            return Framing(windowWidth, windowHeight, (windowWidth - width) / 2, (windowHeight - height) / 2, width, height)
+        }
+
+        private const val LEAST_SHOWN = 0.5f
     }
 }
 
