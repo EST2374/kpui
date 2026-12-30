@@ -4,6 +4,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.ThemeMode
 import dev.kpui.examples.apps.ClockDates
 import dev.kpui.examples.apps.notes.FolderNoteStore
+import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.notes.notesThemes
@@ -17,14 +18,18 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import platform.posix.chmod
+import platform.posix.geteuid
 import platform.posix.mkdir
 
 /** The notes app as a program for Linux has it: its views drawn without Skia, its notes on the disk without Java. */
 class NotesTest {
-    private val folder = PosixFolder("/tmp/kpui-notes-${Random.nextLong().toULong()}")
+    private val place = "/tmp/kpui-notes-${Random.nextLong().toULong()}"
+    private val folder = PosixFolder(place)
 
     @AfterTest
     fun clean() {
+        chmod(place, 0x1EDu)
         for (dir in listOf(".trash", "")) {
             for (file in folder.list(dir).orEmpty()) folder.delete(if (dir.isEmpty()) file.name else "$dir/${file.name}")
             folder.delete(dir)
@@ -76,6 +81,22 @@ class NotesTest {
         model.release()
         store.flush()
         host.dispose()
+    }
+
+    @Test
+    fun aNoteTheDiskRefusesIsToldOfAndWrittenLater() = kpuiTest {
+        if (geteuid() == 0u) return@kpuiTest // root may write anywhere
+        folder.write("door.md", "Door".encodeToByteArray())
+        chmod(place, 0x16Du) // r-xr-xr-x
+        val store = FolderNoteStore(folder)
+        store.write(Note("bread.md", "Flour", 1_000))
+        store.flush()
+        assertTrue("not allowed" in store.unsaved.value?.reason.orEmpty(), "${store.unsaved.value}")
+        assertFalse(folder.exists("bread.md"))
+        chmod(place, 0x1EDu) // rwxr-xr-x
+        store.flush()
+        assertEquals(null, store.unsaved.value)
+        assertEquals("Flour", folder.readText("bread.md"))
     }
 
     @Test

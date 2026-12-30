@@ -192,7 +192,7 @@ class NotesView(
         }
         val trashed = model.trashed
         val exported = model.exported
-        if (trashed != null) undoBar(trashed) else if (exported != null) exportBar(exported) else pictureBar(model)
+        if (trashed != null) undoBar(trashed) else if (model.unsaved != null) unsavedBar(model) else if (exported != null) exportBar(exported) else pictureBar(model)
     }
 
     private fun Div.notesList(top: Px) {
@@ -507,7 +507,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         val exported = model.exported
         if (removed != null && !draft.reading) {
             snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(12.px) })
-        } else if (exported != null) exportBar(exported, above = 12f) else pictureBar(model, above = 12f)
+        } else if (model.unsaved != null) unsavedBar(model, above = 12f)
+        else if (exported != null) exportBar(exported, above = 12f) else pictureBar(model, above = 12f)
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
@@ -823,6 +824,22 @@ private fun Div.pictureBar(model: NotesModel, above: Float = 28f) {
     if (problem == null && model.adding == 0) return
     snackbar(if (problem == null) "Adding the picture…" else "The picture was not added", style = { id("picture-bar"); right(96.px); bottom(above.px) }) {
         if (problem != null) text(problem) { size(12.px); color(rgb(0xBBBBBB)); maxLines(4) }
+    }
+}
+
+/** That changes are not on the disk, and why, at the bottom over the list or a note until they are. */
+private fun Div.unsavedBar(model: NotesModel, above: Float = 28f) {
+    val unsaved = model.unsaved ?: return
+    val name = unsaved.names.singleOrNull()
+    val title = (model.notes + model.trash).firstOrNull { it.name == name }?.title.orEmpty()
+    val message = when {
+        model.savingAgain -> "Saving…"
+        name == null -> "${unsaved.names.size} notes are not saved"
+        title.isEmpty() -> "A note is not saved"
+        else -> "$title is not saved"
+    }
+    snackbar(message, action = "Try again", onAction = model::saveAgain, style = { id("unsaved-bar"); right(96.px); bottom(above.px) }) {
+        text("The changes are kept only while the app is open. ${unsaved.reason}") { size(12.px); color(rgb(0xBBBBBB)); maxLines(8) }
     }
 }
 

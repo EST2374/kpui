@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -129,6 +130,45 @@ class NotesModel(
     var trashed: Note? by state(null)
         private set
 
+    /** The changes that are only here and not on the disk, while there are any. */
+    var unsaved: Unsaved? by state(null)
+        private set
+
+    /** Whether the [unsaved] changes are being tried again, asked for by [saveAgain]. */
+    var savingAgain: Boolean by state(false)
+        private set
+
+    private var watchJob: Job? = null
+
+    /** Tries now to save what is [unsaved], as the app does by itself now and then. */
+    fun saveAgain() {
+        if (savingAgain) return
+        savingAgain = true
+        store.retry()
+        launch {
+            // Long enough to see that something was done, when it fails once more.
+            delay(SAVING_AGAIN_MILLIS)
+            savingAgain = false
+        }
+    }
+
+    /** Does [task] once what was changed so far is on the disk ([NoteStore.whenSaved]). */
+    fun whenSaved(task: () -> Unit) = store.whenSaved(task)
+
+    private fun watchStore() {
+        if (watchJob != null) return
+        watchJob = launch {
+            store.unsaved.collectLatest {
+                unsaved = it
+                // Space may have been made since.
+                while (it != null) {
+                    delay(RETRY_MILLIS)
+                    store.retry()
+                }
+            }
+        }
+    }
+
     /** The screens. */
     val nav = Nav<NotesScreen>(NotesScreen.List)
 
@@ -190,7 +230,10 @@ class NotesModel(
      * Reads the notes, once the host is up (its coroutines run on the UI thread). Call it again
      * to read them anew, as after another window of the app changed them.
      */
-    fun start() = load()
+    fun start() {
+        watchStore()
+        load()
+    }
 
     private fun load() {
         launch {
@@ -488,6 +531,7 @@ class NotesModel(
 
     /** Writes what is typed now instead of a moment later: when the app goes to the background. */
     fun saveNow() {
+        if (unsaved != null) store.retry()
         val pending = saveJob ?: return
         pending.cancel()
         save()
@@ -828,6 +872,11 @@ class NotesModel(
 
         /** How long after the last key a note is saved. */
         const val SAVE_DELAY_MILLIS = 800L
+
+        /** How long after a failed save the next try comes by itself. */
+        const val RETRY_MILLIS = 20_000L
+
+        private const val SAVING_AGAIN_MILLIS = 600L
 
         /** How long a move to the trash can be undone. */
         const val UNDO_MILLIS = 5_000L

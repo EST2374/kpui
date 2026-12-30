@@ -35,7 +35,7 @@ class NotesSync(
     private val collection = NotesCollection(model)
 
     /** The sync of the notes; its status shows on the account screen. */
-    val sync = Sync(backend, listOf(collection), store, now, listen = listen)
+    val sync = Sync(backend, listOf(collection), AfterTheNotes(model, store), now, listen = listen)
 
     init {
         model.onLocalChange = { sync.requestSync() }
@@ -50,6 +50,16 @@ class NotesSync(
 
     /** Stops syncing; the account stays signed in. */
     fun release() = sync.release()
+}
+
+/**
+ * The sync's state, written once the notes it speaks of are on the disk. Were it there without them,
+ * the next start would take a note whose file is missing for one that was deleted, and delete it on
+ * the server too. An old state only has the server's notes come again.
+ */
+private class AfterTheNotes(private val model: NotesModel, private val store: SyncStore) : SyncStore {
+    override fun read(): String? = store.read()
+    override fun write(text: String) = model.whenSaved { store.write(text) }
 }
 
 /** The collection `notes` as [NotesModel] keeps it: a file per note, the trash a shelf of its own. */

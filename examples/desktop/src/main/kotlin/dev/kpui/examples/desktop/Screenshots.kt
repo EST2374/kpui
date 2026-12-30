@@ -1941,6 +1941,23 @@ private fun appShots(shot: Shot) {
         ))
     })
 
+    // A note that could not be written, over it and over the list.
+    for ((name, mode, open) in listOf(Triple("notes-unsaved", ThemeMode.Light, true), Triple("notes-unsaved-list-dark", ThemeMode.Dark, false))) {
+        val samples = dev.kpui.examples.apps.notes.SampleNotes
+        val full = object : dev.kpui.examples.apps.notes.NoteStore by dev.kpui.examples.apps.notes.MemoryNoteStore(samples.notes, samples.trash) {
+            override val unsaved = kotlinx.coroutines.flow.MutableStateFlow(
+                dev.kpui.examples.apps.notes.Unsaved(setOf("shopping.md"), dev.kpui.examples.apps.reasonOf(java.io.IOException("No space left on device"))),
+            )
+        }
+        val model = dev.kpui.examples.apps.notes.NotesModel(full)
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            if (open) model.open(model.notes.first { it.name == "shopping.md" })
+            window.advance(1_000)
+        }
+    }
+
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
