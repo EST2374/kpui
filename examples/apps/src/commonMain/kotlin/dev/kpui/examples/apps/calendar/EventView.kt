@@ -252,9 +252,12 @@ private fun ParentElement.switchRow(key: String, words: String, on: Boolean, onC
 private fun ParentElement.whenRow(view: CalendarView, editor: EventEditorModel, words: String, dayPart: Picking, timePart: Picking, day: Long, minute: Int) {
     val model = view.model
     val end = dayPart == Picking.EndDay
+    // With large text the day and the time need the whole line: the words go above them.
+    val stacked = largeText()
+    if (stacked) text(words) { size(16.px); pt(10.px) }
     div {
         row(); itemsCenter(); minH(52.px); gap(4.px)
-        text(words) { flex1(); size(16.px) }
+        if (stacked) wrap() else text(words) { flex1(); size(16.px) }
         value(if (end) "edit-end-day" else "edit-start-day", CalendarText.medium(day, model.thisYear), editor.picking == dayPart) { editor.pick(dayPart) }
         if (!editor.draft.allDay) {
             value(if (end) "edit-end-time" else "edit-start-time", CalendarWords.time(minute, model.is24Hour), editor.picking == timePart) { editor.pick(timePart) }
@@ -285,6 +288,9 @@ private fun ParentElement.dayPicker(model: CalendarModel, editor: EventEditorMod
     }
 }
 
+/** Whether the system's text is so large that a row's words and its value no longer fit beside each other on a phone. */
+private fun largeText(): Boolean = SystemAppearance.fontScale.scale(16f) >= 20f && windowSizeClass() == SizeClass.Compact
+
 // A value that is changed by a tap on it.
 private fun ParentElement.value(key: String, words: String, open: Boolean, onTap: () -> Unit) = div {
     id(key); row(); center(); h(44.px); px(12.px); cursorPointer(); drop(14f); flexNone()
@@ -295,12 +301,13 @@ private fun ParentElement.value(key: String, words: String, open: Boolean, onTap
 }
 
 internal fun <T> ParentElement.chooser(view: CalendarView, key: String, words: String, options: List<T>, selected: T, label: (T) -> String, onChange: (T) -> Unit) = div {
-    row(); itemsCenter(); minH(52.px); gap(12.px)
-    text(words) { flex1(); minW(0.px); size(16.px); ellipsis() }
+    val stacked = largeText()
+    if (stacked) { col(); pt(10.px); pb(8.px); gap(6.px) } else { row(); itemsCenter(); minH(52.px); gap(12.px) }
+    text(words) { if (!stacked) { flex1(); minW(0.px) }; size(16.px); ellipsis() }
     // The options by their number: "Off" is null, which a select takes for nothing chosen.
     select(
         options.indices.toList(), options.indexOf(selected).takeIf { it >= 0 }, view.openSelect == key, { view.openSelect = if (it) key else null },
-        label = { label(options[it]) }, name = words, style = { id("edit-$key"); h(44.px); maxW(216.px) },
+        label = { label(options[it]) }, name = words, style = { id("edit-$key"); minH(44.px); if (stacked) wFull() else maxW(216.px) },
     ) {
         view.openSelect = null
         onChange(options[it])

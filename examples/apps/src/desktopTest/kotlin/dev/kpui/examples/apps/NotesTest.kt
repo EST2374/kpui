@@ -204,8 +204,8 @@ class NotesTest {
             SystemAppearance.keyboardHeight = 240f
             window.renderPng()
             val insert = window.boundsOf("insert")
-            assertTrue(insert.y >= window.boundsOf("note-menu").bottom, "the button ($insert) is below the header")
-            assertTrue(insert.y >= window.boundsOf("note-page").bottom, "and in the bar")
+            assertTrue(window.find { it.key == "note-menu" && it.isVisible }.isEmpty(), "the header makes room for the lines")
+            assertTrue(insert.y >= window.boundsOf("note-page").bottom, "the button ($insert) is in the bar")
             window.click("insert")
             window.renderPng()
             assertTrue(window.shows("Components"))

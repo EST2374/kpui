@@ -384,7 +384,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         if (color != NoteColor.None) bg(tinted(theme, color))
         confirmDialog(asking, onClose = { asking = null })
         // The note runs on under its bar and the status bar, in its own colour (docs/LOOK.md, "The top is the page's").
-        underTop(height = NOTE_BAR.px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
+        underTop(height = titleHeight(NOTE_BAR).px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
             if (draft.reading) readingPage(room) else writingPage(room)
         }
         if (draft.reading) {
@@ -403,7 +403,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun Div.noteBar(color: NoteColor) {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(NOTE_BAR.px); px(12.px); gap(6.px); flexNone()
+            row(); itemsCenter(); h(NOTE_BAR.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
             if (!sideBySide()) topActions { iconButton("note-back", AppIcons.Back, "Back") { model.close() } }
             div { flex1() }
             topActions {
