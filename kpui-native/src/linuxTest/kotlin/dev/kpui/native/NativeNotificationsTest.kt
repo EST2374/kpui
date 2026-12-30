@@ -17,17 +17,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
-import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.toKString
-import platform.posix.SIGTERM
-import platform.posix.X_OK
-import platform.posix.access
-import platform.posix.fgets
-import platform.posix.getenv
-import platform.posix.getpid
-import platform.posix.kill
 import platform.posix.pclose
 import platform.posix.popen
 import platform.posix.usleep
@@ -43,11 +32,11 @@ class NativeNotificationsTest {
     private val lock = SynchronizedObject()
     private val calls = ArrayList<BusMessage>()
     private val responses = ArrayList<NotificationResponse>()
-    private var daemon = 0
+    private var bus: TestBus? = null
 
     @AfterTest
     fun tearDown() {
-        if (daemon > 0) kill(daemon, SIGTERM)
+        bus?.stop()
         popen("rm -rf '${folder.path}'", "r")?.let(::pclose)
     }
 
@@ -61,24 +50,7 @@ class NativeNotificationsTest {
 
     @Test
     fun aNotificationGoesOverTheBusAndAClickComesBack() {
-        if (getenv("PATH")?.toKString().orEmpty().split(':').none { access("$it/dbus-daemon", X_OK) == 0 }) return
-        val path = "/tmp/kpui-bus-${getpid()}"
-        put(
-            "${folder.path}/bus.conf",
-            """
-            <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-            <busconfig><type>session</type><listen>unix:path=$path</listen><auth>EXTERNAL</auth>
-            <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>
-            """.trimIndent().encodeToByteArray(),
-        )
-        val started = popen("dbus-daemon --config-file='${folder.path}/bus.conf' --fork --print-pid=1", "r") ?: error("no shell")
-        val said = memScoped {
-            val buffer = allocArray<ByteVar>(256)
-            fgets(buffer, 256, started)?.toKString().orEmpty().trim()
-        }
-        pclose(started)
-        daemon = said.toIntOrNull() ?: error("dbus-daemon did not start: $said")
-
+        val path = TestBus.start(folder)?.also { bus = it }?.path ?: return
         val connection = assertNotNull(UnixSocket.connect(path))
         val shower = BusClient(connection::write, onCall = { call ->
             synchronized(lock) { calls.add(call) }
@@ -112,7 +84,6 @@ class NativeNotificationsTest {
 
         connection.end()
         worker.requestTermination(processScheduledJobs = true).result
-        popen("rm -f '$path'", "r")?.let(::pclose)
     }
 
     private companion object {

@@ -3,6 +3,7 @@ package dev.kpui.native
 import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Haptic
 import dev.kpui.Modifiers
 import dev.kpui.MouseButton
 import dev.kpui.PickFilesAnswer
@@ -268,6 +269,8 @@ class SdlWindow internal constructor(
         if (at < deadline) deadline = at
         if (!loop.isLoopThread) loop.wake()
     }
+
+    override fun performHaptic(kind: Haptic) = loop.performHaptic(kind)
 
     override fun setCursor(cursor: Cursor) {
         SDL_SetCursor(cursors.getOrPut(cursor) { SDL_CreateSystemCursor(systemCursor(cursor)) })

@@ -42,25 +42,33 @@ internal actual fun systemNotifications(app: String, name: String, icon: String,
     busNotifications(app, name, icon, getenv("DBUS_SESSION_BUS_ADDRESS")?.toKString(), getenv("XDG_RUNTIME_DIR")?.toKString(), respond)
 
 /** The host on the bus at [address], or in the folder [runtime] without one. */
-@OptIn(InternalKpuiApi::class, ObsoleteWorkersApi::class)
+@OptIn(InternalKpuiApi::class)
 @ExperimentalKpuiApi
 internal fun busNotifications(
     app: String, name: String, icon: String, address: String?, runtime: String?, respond: (NotificationResponse) -> Unit,
 ): FreedesktopNotifications? {
-    val paths = BusClient.socketsOf(address, runtime)
-    if (paths.isEmpty()) return null
+    if (BusClient.socketsOf(address, runtime).isEmpty()) return null
     return freedesktopNotifications(
         app, name, icon,
-        connect = { paths.firstNotNullOfOrNull(UnixSocket::connect) },
-        startThread = { listen ->
-            // Not one of kotlinx.coroutines' threads, which wake ten times a second: this one sleeps until the bus says something.
-            val worker = Worker.start(name = "kpui-notifications")
-            val done = worker.execute(TransferMode.SAFE, { listen }) { it() }
-            worker.requestTermination(processScheduledJobs = true);
-            { millis -> waitForMultipleFutures(listOf(done), millis.toInt()) }
-        },
+        connect = { sessionBus(address, runtime) },
+        startThread = { listen -> startListener("kpui-notifications", listen) },
         respond = respond,
     )
+}
+
+/** A connection to the session's bus at [address], or in the folder [runtime] without one; null where there is none. */
+@OptIn(InternalKpuiApi::class)
+internal fun sessionBus(address: String?, runtime: String?): BusSocket? =
+    BusClient.socketsOf(address, runtime).firstNotNullOfOrNull(UnixSocket::connect)
+
+/** Runs [listen] on a thread called [name]; what comes back waits for its end, that many milliseconds at most. */
+@OptIn(ObsoleteWorkersApi::class)
+internal fun startListener(name: String, listen: () -> Unit): (Long) -> Unit {
+    // Not one of kotlinx.coroutines' threads, which wake ten times a second: this one sleeps until the bus says something.
+    val worker = Worker.start(name = name)
+    val done = worker.execute(TransferMode.SAFE, { listen }) { it() }
+    worker.requestTermination(processScheduledJobs = true)
+    return { millis -> waitForMultipleFutures(listOf(done), millis.toInt()) }
 }
 
 /** A connection to the Unix socket of a bus. */

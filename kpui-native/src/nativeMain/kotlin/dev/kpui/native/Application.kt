@@ -2,6 +2,7 @@ package dev.kpui.native
 
 import dev.kpui.Color
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Haptic
 import dev.kpui.Kpui
 import dev.kpui.SystemAppearance
 import dev.kpui.View
@@ -130,6 +131,18 @@ internal class EventLoop private constructor() {
     val screenListeners = ArrayList<() -> Unit>()
     var sessionLock: SessionLock? = null
 
+    private var haptics: SystemHaptics? = null
+    private var hapticsWanted = false
+
+    /** Plays [kind]; the first one looks for what can. */
+    fun performHaptic(kind: Haptic) {
+        if (!hapticsWanted) {
+            hapticsWanted = true
+            haptics = systemHaptics()
+        }
+        haptics?.play(kind)
+    }
+
     val isLoopThread: Boolean get() = SDL_GetCurrentThreadID() == thread
 
     fun register(window: SdlWindow) { windows[window.id] = window }
@@ -216,6 +229,8 @@ internal class EventLoop private constructor() {
 
     fun shutdown() {
         for (window in windows.values.toList()) window.close()
+        haptics?.close()
+        haptics = null
         current = null
         SDL_Quit()
     }

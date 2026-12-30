@@ -55,6 +55,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   it was meant to; wgpu ended it before its first window.
 - `kpui-gpu`: `GlRenderer` draws a `GpuFrame` with OpenGL ES 3.0 or WebGL 2 through a `GlDevice`,
   which gives it the API's calls; `GlslShaders`, its shaders, moved here from `kpui-web`.
+- `kpui-native`: `Window.performHaptic` is felt on Linux phones with feedbackd (Phosh and others),
+  as strong as the phone's theme has it and not at all where the user turned it off. On a desktop
+  nothing happens, as before.
 - `kpui-native`: native programs open their windows through Wayland where there is one, also
   where XWayland runs beside it. SDL 3.4 took X11 there when the compositor lacked fifo-v1 (Sway,
   labwc, Wayfire, Phosh), so text fields could tell an on-screen keyboard nothing. `SDL_VIDEO_DRIVER`
