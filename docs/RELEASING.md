@@ -164,8 +164,9 @@ No version change marks it, so the tag is made by hand, either way:
 - `git tag launcher-v0.1.0` on a commit of `main`, and `git push origin launcher-v0.1.0`.
 
 Check it first with `python3 examples/released-apps/scripts/release.py check launcher-v0.1.0`.
-After the very first release of all, link `https://est2374.github.io/kpui/apps/` from
-`site/index.html`.
+The front page and the guide (`site/index.html`, `site/guide/index.html`) name the apps that are
+out: add the new one there. An app with the `INTERNET` permission also changes the first sentence
+of `examples/released-apps/fdroid/page.html`, which says that none has it.
 
 ### When a run fails
 
