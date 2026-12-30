@@ -484,14 +484,13 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
     was made on 2026-11-28, so the merge requests make sense from June 2027. The project's own
     repository (R3) serves until then, with the same signature, so nobody has to reinstall.
   - An application id that stems from a domain the developer owns is advised, not required.
-    `dev.kpui` stems from `kpui.dev`. Decided on 2026-12-23: the maintainer registers that domain
-    before the first release, since an id cannot change later. Should it be taken already, the ids
-    are looked at once more.
+    `dev.kpui` stems from `kpui.dev`. The maintainer registered that domain on
+    2026-12-30 and keeps it, since an id cannot change later.
   - Reproducible builds have to be there from the first version: an app that starts with F-Droid's
     signature cannot move to the project's.
   - Apps written with the help of AI are not ruled out; whether they get a mark is an open
     question there ([admin issue 641](https://gitlab.com/fdroid/admin/-/work_items/641)).
-- Left: the domain, the wait, and one merge request per app by the maintainer
+- Left: the wait, and one merge request per app by the maintainer
   (docs/RELEASING.md). Not checked: F-Droid's own build
   machine.
 
