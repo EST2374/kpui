@@ -1,0 +1,2 @@
+- Your photos now run up to the top of the screen: no dark box over them, and the buttons and the search field float.
+- Photos and albums fade out softly above the bar at the bottom.
