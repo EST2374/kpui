@@ -282,7 +282,7 @@ class MovingTest {
     @Test
     fun theNotesComeBesideThoseThatAreThere() {
         val old = folder("a.md" to "# Shopping\n\n- [ ] Milk 50 %\n", ".trash/b.md" to "Old", ".a.md.tmp" to "half", "photo.jpg" to "x")
-        val test = Phone(hashMapOf("notes" to mapOf("pinned" to "a.md", "colors" to "a.md\tBlue"))).apply { folders["notes"] = MovedFiles.notes(JavaFolder(old)) }
+        val test = Phone(hashMapOf("notes" to mapOf("pinned" to "a.md", "colors" to "a.md\tBlue", "reading" to "true", "format" to "1"))).apply { folders["notes"] = MovedFiles.notes(JavaFolder(old)) }
         Moving.start(test, null)
         calculator().let { window ->
             Moving.export(window.window)
@@ -292,7 +292,7 @@ class MovingTest {
         host?.dispose()
 
         val new = folder("c.md" to "Written here", changed = 1_800_000_000_000L)
-        val phone = Phone(hashMapOf("notes" to mapOf("pinned" to "c.md"))).apply { folders["notes"] = MovedFiles.notes(JavaFolder(new)) }
+        val phone = Phone(hashMapOf("notes" to mapOf("pinned" to "c.md", "reading" to "false", "format" to "1"))).apply { folders["notes"] = MovedFiles.notes(JavaFolder(new)) }
         Moving.start(phone, "notes")
         val window = window { NotesView(NotesModel(MemoryNoteStore()).apply { start() }) }
         window.screenshot(File("build/moving/notes.png").apply { parentFile.mkdirs() })
@@ -301,7 +301,7 @@ class MovingTest {
         assertEquals(1, phone.restarts, Moving.problem)
         assertEquals(mapOf("a.md" to "# Shopping\n\n- [ ] Milk 50 %\n", ".trash/b.md" to "Old", "c.md" to "Written here"), texts(new))
         assertEquals(1_797_980_400_000L, File(new, "a.md").lastModified(), "the list is sorted by it")
-        assertEquals(mapOf<String, Any>("pinned" to "a.md\nc.md", "colors" to "a.md\tBlue"), phone.read("notes"))
+        assertEquals(mapOf<String, Any>("pinned" to "a.md\nc.md", "colors" to "a.md\tBlue", "reading" to "true", "format" to "1"), phone.read("notes"), "only lists are joined")
     }
 
     @Test

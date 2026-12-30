@@ -356,7 +356,17 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   version or an unreadable one; `ChatCapture` writes its file afresh only when it is of its own
   version and otherwise only adds to it. `FormatsTest` loads the fixtures in
   `examples/apps/src/desktopTest/resources/formats/` (the launcher's versions 1 to 3, the
-  later ones with every kind of line). Left: the other apps' files as they get version lines.
+  later ones with every kind of line).
+- **The notes, the calendar and the maps** (2026-12-30), before their first release. Their settings
+  stores say their version in a value of their own (`format`, `SavedFormat` in `examples/apps`):
+  none means 1, and a store of another version or without a readable one is kept once as a whole
+  (`kept.v7`, `kept.unreadable`) before this version of the app writes into it. What syncing
+  remembers (`SyncState`) said its version already, and is now kept the same way beside its file. The
+  notes themselves (Markdown) and the calendars (iCalendar files in folders, as vdirsyncer keeps
+  them) are other programs' formats too and carry no line of ours. `FormatsTest` loads a store of each
+  app and a folder of notes and of calendars, written by the code of that day.
+- Left: the settings of the calculator, the clock and the photos, which are released without a
+  version (none means 1 there too, once one of them needs a second).
 - **"What's new" built** (2026-12-22): `WhatsNew.kt` in `examples/apps`, one line for the
   calculator, the clock (over the alarms), the photos, the calendar, the maps, the notes and the launcher's settings. The text is the
   English changelog of F-Droid's texts; `examples/released-apps` puts the one of its versionCode into
