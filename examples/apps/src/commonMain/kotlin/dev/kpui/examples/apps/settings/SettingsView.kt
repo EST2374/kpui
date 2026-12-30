@@ -231,12 +231,12 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         underTop(height = (title + SEARCH_ROW).px, bar = {
             div {
                 // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-                row(); itemsCenter(); h(title.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
-                text("Settings") { flex1(); size(24.px); weight(FontWeight.Medium) }
-                child(feedback)
+                row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+                topTitle("Settings")
+                topActions { child(feedback) }
             }
             div {
-                px(16.px); pb(8.px); flexNone()
+                px(12.px); pb(8.px); flexNone()
                 searchPill(model.query, "Search settings", "settings-search") { model.query = it }
             }
         }) { room -> listBody(room) }
@@ -1228,7 +1228,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val app = model.app(id)
         screen(bar = { header(app?.label ?: "App") }, shade = Color.Transparent) { room ->
             appBody(id, room)
-            shadeOnceScrolled(titleHeight().px) { appScroll.scrollY }
+            shadeOnceScrolled { appScroll.scrollY }
         }
     }
 

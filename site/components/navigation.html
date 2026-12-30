@@ -143,7 +143,7 @@
     }
 }</code></pre>
 <p>The back button only calls <code>onBack</code>; the system's back stays with <code>navHost</code>. A screen reader hears the title as a heading and a &quot;Back&quot; button, whose id is <code>back</code> for tests.</p>
-<p><code>underTop(bar = { }) { room -&gt; }</code> puts a screen's bar over its content instead of above it: what the screen shows runs on under the bar and under the phone's status bar, behind a shade of the page's colour that fades out at the bar's foot, so that the clock, the title and the buttons stay legible over it. Give it the bar's height when that is not 60 pixels, a search field under the title included, and a <code>shade</code> when the page's top has a colour of its own. The content's scroll container begins at the window's top and leaves <code>room</code> at its top. <code>topShade(color)</code> is the shade alone, for a bar that floats over a picture or a map.</p>
+<p><code>underTop(bar = { }) { room -&gt; }</code> puts a screen's bar over its content instead of above it: what the screen shows runs on under the bar and under the phone's status bar. The bar has no ground there, and between its parts the content is seen as it is. A <code>topBar</code> knows what to do by itself; a bar of your own is built from three parts. <code>topTitle("Diary")</code> is the name of the app's own page: it goes up with the content and comes back with its top. <code>topHeading(back = { }) { }</code> is the title of a page behind that one, in one pill with the way back, and stays. <code>topActions { }</code> are the buttons, on one ground too: four at the most, the rest goes into a menu. Both are cut in the theme's corner style. <code>floatingEdge()</code> gives a search field beside them the same edge. Any element laid over a scrolling content goes with it as the title does when it says <code>scrollAway()</code>. Behind the status bar lies a shade of the page's colour for the clock and the signs. Give it the bar's height when that is not 60 pixels, a search field under the title included, and a <code>shade</code> when the page's top has a colour of its own. The content's scroll container begins at the window's top and leaves <code>room</code> at its top. <code>topShade(color)</code> is that shade alone, for a bar that you place over a picture or a map.</p>
 <pre class="code"><code class="language-kotlin">class UnderTopSample : View() {
     private val days = List(40) { &quot;Day ${it + 1}&quot; }
 
@@ -169,6 +169,8 @@
     <tr><td><code>topbar.title</code></td><td>the box of its title and subtitle; its text size and weight are the title's</td></tr>
     <tr><td><code>topbar.back</code></td><td>its back button</td></tr>
     <tr><td><code>undertop</code></td><td>the box of the bar that <code>underTop</code> lays over its content</td></tr>
+    <tr><td><code>undertop.heading</code></td><td>the ground of a title that stays, <code>topHeading</code></td></tr>
+    <tr><td><code>undertop.actions</code></td><td>the ground of the buttons, <code>topActions</code></td></tr>
   </tbody>
 </table>
 <p class="next">Next: <a href="../docs/testing.html">Testing</a></p>

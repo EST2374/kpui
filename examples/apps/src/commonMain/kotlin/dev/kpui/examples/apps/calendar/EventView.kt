@@ -46,17 +46,21 @@ private fun Div.eventBar(view: CalendarView) {
     val model = view.model
     val event = model.opened
     div {
-        row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-        iconButton("back", AppIcons.Back, "Back") { view.back() }
+        row(); itemsCenter(); h(60.px); px(12.px); flexNone()
+        topActions { iconButton("back", AppIcons.Back, "Back") { view.back() } }
         div { flex1() }
         // A task is one's own; hardly any calendar would know what to do with it.
-        if (event != null && event.task == null) iconButton("event-share", CalendarIcons.Share, "Share") {
-            if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
-        }
-        if (model.canCopyOpened) iconButton("event-copy", AppIcons.Copy, "Make a copy") { model.copyOpened() }
-        if (event != null && model.canEditOpened) {
-            iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
-            iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
+        val shares = event != null && event.task == null
+        val edits = event != null && model.canEditOpened
+        if (event != null && (shares || edits || model.canCopyOpened)) topActions {
+            if (shares) iconButton("event-share", CalendarIcons.Share, "Share") {
+                if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
+            }
+            if (model.canCopyOpened) iconButton("event-copy", AppIcons.Copy, "Make a copy") { model.copyOpened() }
+            if (edits) {
+                iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
+                iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
+            }
         }
     }
 }
@@ -143,10 +147,9 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) =
 
 private fun Div.editorBar(view: CalendarView, editor: EventEditorModel) {
     div {
-        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(4.px); flexNone()
-        iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() }
+        row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
         val what = editor.kind.label.lowercase()
-        text(if (editor.isNew) "New $what" else "Edit $what") { flex1(); minW(0.px); size(20.px); ellipsis() }
+        topHeading(back = { iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text(if (editor.isNew) "New $what" else "Edit $what") { minW(0.px); size(20.px); ellipsis() } }
         button("Save", ButtonVariant.Primary, enabled = !editor.saving) {
             id("edit-save"); h(44.px)
             onClick {
@@ -414,8 +417,8 @@ internal fun Div.searchPage(view: CalendarView) = underTop(height = HEADER.px, b
 private fun Div.searchBar(view: CalendarView) {
     val model = view.model
     div {
-        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(8.px); flexNone()
-        iconButton("back", AppIcons.Back, "Back") { view.back() }
+        row(); itemsCenter(); h(60.px); px(12.px); gap(8.px); flexNone()
+        topActions { iconButton("back", AppIcons.Back, "Back") { view.back() } }
         textField(model.query, placeholder = if (model.keepsTasks) "Search events, tasks and places" else "Search events and places", style = { includeComposition(); id("search-field"); flex1(); minW(0.px); h(44.px); autoFocus() }) { model.query = it }
     }
 }
@@ -558,9 +561,8 @@ internal fun Div.calendarsPage(view: CalendarView) =
 
 /** The bar of a page that has only a [title] and the way back. */
 internal fun Div.titledBar(view: CalendarView, title: String) = div {
-    row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-    iconButton("back", AppIcons.Back, "Back") { view.back() }
-    text(title) { size(20.px) }
+    row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+    topHeading(back = { iconButton("back", AppIcons.Back, "Back") { view.back() } }) { text(title) { size(20.px); ellipsis() } }
 }
 
 private fun Div.calendarsBody(view: CalendarView, room: Px) {

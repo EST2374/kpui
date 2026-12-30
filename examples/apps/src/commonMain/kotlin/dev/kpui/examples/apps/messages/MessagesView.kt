@@ -234,7 +234,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.searchRow() {
         div {
-            px(16.px); pb(8.px); flexNone()
+            px(12.px); pb(8.px); flexNone()
             searchPill(model.query, "Search messages", "message-search") { model.search(it) }
         }
     }
@@ -825,12 +825,14 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.becomeDefaultScreen() = underTop(height = HEADER.px, bar = {
         div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            div {
-                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(theme.palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            row(); itemsCenter(); h(60.px); px(12.px); flexNone()
+            topActions {
+                div {
+                    id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                    active { bg(theme.palette.surfacePressed) }
+                    onClick { model.nav.pop() }
+                    icon(AppIcons.Back) { size(22.px); stroke(2f) }
+                }
             }
         }
     }) { room -> becomeDefaultBody(room) }

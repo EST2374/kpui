@@ -836,6 +836,8 @@ class NotesTest {
         })
         model.open(model.notes.first { it.name == "talk.md" })
         window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.click("note-menu")
+        window.advance(0)
         window.click("present")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(listOf(true), presenting)

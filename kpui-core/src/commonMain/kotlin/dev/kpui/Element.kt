@@ -127,6 +127,10 @@ abstract class Element {
     }
 }
 
+// Over how many pixels of scrolling an element with [Div.scrollAway] fades out: a title is gone
+// before it reaches the clock in the status bar.
+private const val AWAY = 28f
+
 // What [Element.beginLook] began.
 private const val LOOK_PLAIN = 0
 private const val LOOK_LAYERED = 1
@@ -483,6 +487,9 @@ open class Div : Element(), Styled, ParentElement {
         private set
     private var occluding = false
 
+    // Set by [scrollAway].
+    private var scrollsAway = false
+
     /** Set by [inert]: the element and what is in it take no input. */
     internal var isInert = false
         private set
@@ -641,6 +648,7 @@ open class Div : Element(), Styled, ParentElement {
         if (focusesBeforeSiblings) into.add("focusBeforeSiblings")
         if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
+        if (scrollsAway) into.add("scrollAway")
         if (isInert) into.add("inert")
         if (coversSiblings) into.add("modal")
         if (hasTouchOutset) into.add("touchOutset=$touchOutsetX, $touchOutsetY")
@@ -735,6 +743,16 @@ open class Div : Element(), Styled, ParentElement {
      * window closes.
      */
     fun trackFocus(handle: FocusHandle): Div = apply { focusable = true; focusHandle = handle }
+
+    /**
+     * For what lies over a scrolling content and belongs to its beginning, as the title of a page
+     * over the list it heads: it goes up with the content as if it were the first thing in it,
+     * fades out over its first 28 pixels and is gone, taking no input, until the content is
+     * scrolled back to its top. The content is the scroll container painted before this element
+     * whose visible part lies under it, in this view or another one; where none lies there, or
+     * nothing is scrolled, the element stays as it is.
+     */
+    fun scrollAway(): Div = apply { scrollsAway = true }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
@@ -1612,6 +1630,19 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     override fun paint(origin: Point, cx: Window) {
+        val by = if (scrollsAway) cx.scrolledUnder(boundsAt(origin, cx)) else 0f
+        when {
+            by <= 0f -> paintBox(origin, cx)
+            by >= AWAY -> cx.keepStatesInside(elementId)
+            else -> {
+                cx.scene.pushLayer(1f - by / AWAY)
+                paintBox(Point(origin.x, origin.y - by), cx)
+                cx.scene.popLayer()
+            }
+        }
+    }
+
+    private fun paintBox(origin: Point, cx: Window) {
         val s = node.style
         // Running from the right, the box is the mirror image of what its style says.
         val sides = if (node.rtl) mirrored(s) else s

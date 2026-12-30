@@ -14,9 +14,8 @@ private fun Div.importBar(view: CalendarView, file: CalendarImport) {
     val calendars = model.writable
     val new = file.new.size
     div {
-        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(4.px); flexNone()
-        iconButton("import-cancel", AppIcons.Close, "Cancel") { view.back() }
-        text("Add to calendar") { flex1(); minW(0.px); size(20.px); ellipsis() }
+        row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+        topHeading(back = { iconButton("import-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text("Add to calendar") { minW(0.px); size(20.px); ellipsis() } }
         button(if (new > 1) "Add $new" else "Add", ButtonVariant.Primary, enabled = new > 0 && !file.adding && calendars.isNotEmpty()) {
             id("import-add"); h(44.px)
             onClick { view.openSelect = null; model.importAll() }

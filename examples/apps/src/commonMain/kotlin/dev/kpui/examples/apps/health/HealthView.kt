@@ -53,10 +53,12 @@ class HealthView(
     private fun Div.overview() = underHeader({
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
-            text("Health") { flex1(); size(24.px); weight(FontWeight.Medium) }
-            child(feedback)
-            roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(HealthScreen.Settings) }
+            row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+            topTitle("Health")
+            topActions {
+                child(feedback)
+                roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(HealthScreen.Settings) }
+            }
         }
     }) { room ->
         page("overview", room) {

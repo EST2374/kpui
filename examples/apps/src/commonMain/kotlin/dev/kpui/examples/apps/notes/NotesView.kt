@@ -135,22 +135,23 @@ class NotesView(
         underTop(height = (title + SEARCH_ROW).px, bar = {
             div {
                 // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-                row(); itemsCenter(); h(title.px); pl(20.px); pr(8.px); flexNone(); awayWhileTyping()
-                text("Notes") { size(24.px); weight(FontWeight.Medium) }
-                div { flex1() }
-                child(feedback)
-                if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
-                iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
-                // The menu hangs from its button, so it opens below it.
-                iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
-                    menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                        item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
-                        if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
+                row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+                topTitle("Notes")
+                topActions {
+                    child(feedback)
+                    if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
+                    iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
+                    // The menu hangs from its button, so it opens below it.
+                    iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
+                        menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                            item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                            if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
+                        }
                     }
                 }
             }
             div {
-                px(16.px); pb(8.px); flexNone()
+                px(12.px); pb(8.px); flexNone()
                 searchPill(model.query, "Search notes", "note-search") { model.query = it }
             }
         }) { room ->
@@ -292,12 +293,11 @@ class NotesView(
     private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(TRASH_BAR.px); px(8.px); flexNone(); gap(4.px)
-            if (!sideBySide()) iconButton("trash-back", AppIcons.Back, "Back") { model.back() }
-            text("Trash") { flex1(); size(22.px); if (sideBySide()) pl(12.px) }
-            if (model.trash.isNotEmpty()) {
+            row(); itemsCenter(); h(TRASH_BAR.px); px(12.px); flexNone(); gap(6.px)
+            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") { size(22.px) } }
+            if (model.trash.isNotEmpty()) topActions {
                 div {
-                    id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
+                    id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
                     active { bg(palette.surfacePressed) }
                     onClick {
                         asking = Confirmation(
@@ -403,53 +403,55 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun Div.noteBar(color: NoteColor) {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(NOTE_BAR.px); px(8.px); gap(2.px); flexNone()
-            if (!sideBySide()) iconButton("note-back", AppIcons.Back, "Back") { model.close() }
+            row(); itemsCenter(); h(NOTE_BAR.px); px(12.px); gap(6.px); flexNone()
+            if (!sideBySide()) topActions { iconButton("note-back", AppIcons.Back, "Back") { model.close() } }
             div { flex1() }
-            if (draft.reading) {
-                iconButton("edit-note", NoteIcons.Edit, "Edit") { model.readMode(false) }
-            } else {
-                iconButton("read-note", NoteIcons.Read, "Read") { model.readMode(true) }
-            }
-            iconButton("present", NoteIcons.Present, "Present") { model.present() }
-            val pinned = model.isPinned(draft.name)
-            iconButton("pin", NoteIcons.Pin, if (pinned) "Unpin" else "Pin", active = pinned) { model.togglePin(draft.name) }
-            iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
-            // The menu hangs from its button, so it opens below it.
-            iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
-                menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                    section("Colour")
-                    div {
-                        row(); itemsCenter(); gap(6.px); px(10.px); pb(8.px); pt(2.px)
-                        for (swatch in NoteColor.entries) {
-                            div {
-                                id("color-${swatch.name}"); size(28.px); roundedFull(); flexNone(); cursorPointer()
-                                touchOutset(3.px, 8.px)
-                                label(swatch.label)
-                                bg(tinted(theme, swatch))
-                                when {
-                                    swatch == color -> border(2.px, palette.text)
-                                    swatch == NoteColor.None -> border(1.5.px, palette.border)
-                                }
-                                active { opacity(0.7f) }
-                                onClick {
-                                    model.setColor(draft.name, swatch)
-                                    menuOpen = false
+            topActions {
+                if (draft.reading) {
+                    iconButton("edit-note", NoteIcons.Edit, "Edit") { model.readMode(false) }
+                } else {
+                    iconButton("read-note", NoteIcons.Read, "Read") { model.readMode(true) }
+                }
+                val pinned = model.isPinned(draft.name)
+                iconButton("pin", NoteIcons.Pin, if (pinned) "Unpin" else "Pin", active = pinned) { model.togglePin(draft.name) }
+                iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
+                // The menu hangs from its button, so it opens below it.
+                iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
+                    menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                        section("Colour")
+                        div {
+                            row(); itemsCenter(); gap(6.px); px(10.px); pb(8.px); pt(2.px)
+                            for (swatch in NoteColor.entries) {
+                                div {
+                                    id("color-${swatch.name}"); size(28.px); roundedFull(); flexNone(); cursorPointer()
+                                    touchOutset(3.px, 8.px)
+                                    label(swatch.label)
+                                    bg(tinted(theme, swatch))
+                                    when {
+                                        swatch == color -> border(2.px, palette.text)
+                                        swatch == NoteColor.None -> border(1.5.px, palette.border)
+                                    }
+                                    active { opacity(0.7f) }
+                                    onClick {
+                                        model.setColor(draft.name, swatch)
+                                        menuOpen = false
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (draft.hasItems) {
-                        item("Untick all") { draft.uncheckAll() }
-                        item("Remove ticked items") { draft.removeChecked() }
-                    }
-                    item(if (model.exporting) "Exporting…" else "Export to a folder") {
-                        menuOpen = false
-                        model.export(draft.name)
-                    }.id("note-export")
-                    item("Move to trash") {
-                        menuOpen = false
-                        asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
+                        item("Present") { menuOpen = false; model.present() }.id("present")
+                        if (draft.hasItems) {
+                            item("Untick all") { draft.uncheckAll() }
+                            item("Remove ticked items") { draft.removeChecked() }
+                        }
+                        item(if (model.exporting) "Exporting…" else "Export to a folder") {
+                            menuOpen = false
+                            model.export(draft.name)
+                        }.id("note-export")
+                        item("Move to trash") {
+                            menuOpen = false
+                            asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
+                        }
                     }
                 }
             }

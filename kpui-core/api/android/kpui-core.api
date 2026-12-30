@@ -529,6 +529,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun revealOnShow (Z)Ldev/kpui/Div;
 	public static synthetic fun revealOnShow$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun role (Ldev/kpui/Role;)Ldev/kpui/Div;
+	public final fun scrollAway ()Ldev/kpui/Div;
 	public final fun scrollbars (Z)Ldev/kpui/Div;
 	public final fun selected (Z)Ldev/kpui/Div;
 	public final fun stickToBottom (Z)Ldev/kpui/Div;

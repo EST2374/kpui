@@ -299,7 +299,7 @@ internal class LauncherSettingsView(
         underTop(height = (HEADER + search).px, bar = {
             topBar(page.pack?.label.orEmpty(), onBack = { model.closeSettingsPage() })
             div {
-                h(search.px); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); flexNone(); px(16.px); pt(4.px); pb(8.px)
+                h(search.px); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); flexNone(); px(12.px); pt(4.px); pb(8.px)
                 searchField(page.query, "Search icons", field = { includeComposition() }, style = { id("pictures-search") }) { page.query = it }
             }
         }) { room -> packGrid(page, room) }

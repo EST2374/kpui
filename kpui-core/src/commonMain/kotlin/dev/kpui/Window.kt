@@ -3263,6 +3263,25 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
+     * How far down the scroll container is scrolled that this frame painted last under the middle
+     * of [box] ([Div.scrollAway]); 0 where there is none.
+     */
+    internal fun scrolledUnder(box: Rect): Float {
+        // When only a view inside this one scrolls, its picture is not to be copied around that
+        // view: the element that asks has moved too.
+        currentView?.pictureLoose = true
+        val x = box.x + box.width / 2f
+        val y = box.y + box.height / 2f
+        for (k in hitboxes.size - 1 downTo 0) {
+            if (hitboxes.elements[k]?.style?.overflowY != Overflow.Scroll) continue
+            val seen = hitboxes.windowVisibleBounds(k)
+            if (x < seen.left || x >= seen.right || y < seen.top || y >= seen.bottom) continue
+            return snap(states[hitboxes.ids[k]!!]?.scrollY ?: 0f)
+        }
+        return 0f
+    }
+
+    /**
      * The window's room for floating things ([floating]) in this frame: the window less the
      * system's bars and the keyboard ([SystemAppearance.safeArea]), less every element that keeps
      * clear ([Div.keepClear]) along one of its edges. An element wider than tall counts for the

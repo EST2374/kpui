@@ -4229,6 +4229,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun rangeValue(kotlin/Float, kotlin.ranges/ClosedFloatingPointRange<kotlin/Float>): dev.kpui/Div // dev.kpui/Div.rangeValue|rangeValue(kotlin.Float;kotlin.ranges.ClosedFloatingPointRange<kotlin.Float>){}[0]
     final fun revealOnShow(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.revealOnShow|revealOnShow(kotlin.Boolean){}[0]
     final fun role(dev.kpui/Role): dev.kpui/Div // dev.kpui/Div.role|role(dev.kpui.Role){}[0]
+    final fun scrollAway(): dev.kpui/Div // dev.kpui/Div.scrollAway|scrollAway(){}[0]
     final fun scrollbars(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.scrollbars|scrollbars(kotlin.Boolean){}[0]
     final fun selected(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.selected|selected(kotlin.Boolean){}[0]
     final fun stickToBottom(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.stickToBottom|stickToBottom(kotlin.Boolean){}[0]

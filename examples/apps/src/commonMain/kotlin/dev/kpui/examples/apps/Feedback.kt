@@ -466,6 +466,6 @@ class FeedbackButton(
 
     private companion object {
         /** A speech bubble with a line in it. */
-        const val FeedbackIcon = "M4 5h16v11H9l-5 4zM8 9.5h8M8 12.5h5"
+        const val FeedbackIcon = "M4 6h16v11H9l-5 4zM8 10.5h8M8 13.5h5"
     }
 }
