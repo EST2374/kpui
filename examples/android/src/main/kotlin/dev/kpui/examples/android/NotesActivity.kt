@@ -31,6 +31,7 @@ import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesSync
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -58,7 +59,7 @@ class NotesActivity : Activity() {
 
     private val model by lazy {
         NotesModel(
-            FolderNoteStore(File(filesDir, "notes")),
+            FolderNoteStore(JavaFolder(File(filesDir, "notes"))),
             Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {

@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.launcher
 
+import dev.kpui.examples.apps.MovedLayout
 import dev.kpui.examples.apps.Moving
 
 /** The kpui apps that are released on their own, by the screen the test build has for each. */
@@ -11,9 +12,6 @@ private val RELEASED = mapOf(
     "dev.kpui.examples.android.MapsActivity" to "dev.kpui.maps",
     "dev.kpui.examples.android.NotesActivity" to "dev.kpui.notes",
 )
-
-/** A layout for the released launcher: its [text], and what of the old one is [left] to do by hand. */
-class MovedLayout(val text: String, val left: String?)
 
 /**
  * The test build's layout [text] for the released launcher (UPDATES-ROADMAP.md, R4), or `null`

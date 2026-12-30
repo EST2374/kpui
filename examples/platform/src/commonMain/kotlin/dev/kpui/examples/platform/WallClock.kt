@@ -1,0 +1,16 @@
+package dev.kpui.examples.platform
+
+/** The clock on the wall, where this device is: the time and how far it is from UTC here. */
+interface WallClock {
+    /** Milliseconds since 1970 (UTC). */
+    fun now(): Long
+
+    /** How far the local time at [millis] is ahead of UTC, in milliseconds, summer time included. */
+    fun offset(millis: Long): Long
+
+    /** Whether the user reads the time with twelve hours ("7:02 PM"). */
+    val twelveHours: Boolean
+}
+
+/** The system's clock in the time zone it is set to. */
+expect val systemClock: WallClock

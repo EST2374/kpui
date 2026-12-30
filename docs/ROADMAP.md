@@ -1809,6 +1809,14 @@ on-screen keyboard work in the gallery's text field.
     the calendar and maps last (12 and 14 files).
   - Code asks what a system can do (layer shell, Vulkan, ModemManager), not what it is called;
     what belongs to one desktop, such as Hyprland's sockets, stays in `examples/shell`.
+  - Done 2026-12-30: `examples/platform` with files, work in the background, the wall clock with
+    its offset from UTC, and the feedback form's request (on the JVM only so far), for the JVM,
+    Android, Linux and the browser. The notes use it and nothing of Java's any more: they are in
+    `movedApps` of `examples/apps`, which builds those for `linuxX64` and `linuxArm64` too, and
+    `examples/apps-native` makes the program `kpui-notes` of them. Their sync stays with the JVM
+    until `examples/backend-client` moves.
+  - Next: the weather, which brings HTTP and draws its radar over the maps' tiles; named time
+    zones ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla

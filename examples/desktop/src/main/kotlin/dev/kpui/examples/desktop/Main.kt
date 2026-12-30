@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -211,7 +212,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     }
                 }
             }
-            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates, platform)
+            val model = if (folder != null) NotesModel(FolderNoteStore(JavaFolder(File(folder))), Kpui.settings("notes"), SystemDates, platform)
             else NotesModel(platform = platform)
             // A folder of the user's can sync with their kpui-backend (its roadmap B4); the
             // made-up notes never leave this program.

@@ -1,7 +1,6 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.*
-import dev.kpui.examples.apps.launcher.movedLayout
 
 /**
  * The way from the kpui test build, one APK with every app inside, to the apps of their own
@@ -25,6 +24,9 @@ object Moving : Entity() {
 
         /** What the app of the store [name] keeps in files beside it, or `null` for one that has none. */
         fun files(name: String): MovedFiles? = null
+
+        /** The test build's launcher layout [text] for the released launcher; only the launcher's host has to know. */
+        fun layout(text: String?, installed: (id: String) -> Boolean): MovedLayout? = null
 
         /** Whether the app or the screen with the id [id] (`package` or `package/activity`) is installed. */
         fun installed(id: String): Boolean
@@ -147,7 +149,7 @@ object Moving : Entity() {
                 return@launch
             }
             val before = host.read(store)
-            val (values, left) = adopted(store, saved ?: before, before, host::installed)
+            val (values, left) = adopted(store, saved ?: before, before, host)
             val copy = "$store-before-move"
             if (before.isNotEmpty() && host.read(copy).isEmpty()) host.replace(copy, before)
             host.replace(store, values)
@@ -166,11 +168,11 @@ object Moving : Entity() {
 
     /** What the app of [store] saves of [values] where [before] was, and what its user has to know. */
     private fun adopted(
-        store: String, values: Map<String, Any>, before: Map<String, Any>, installed: (String) -> Boolean,
+        store: String, values: Map<String, Any>, before: Map<String, Any>, host: Host,
     ): Pair<Map<String, Any>, String?> =
         when (store) {
             "launcher" -> {
-                val moved = movedLayout(values["layout"] as? String, installed)
+                val moved = host.layout(values["layout"] as? String, host::installed)
                 if (moved == null) values to null else values + ("layout" to moved.text) to moved.left
             }
             "clock" -> values to "Your alarms are here now. Turn them off in the test build, or each of them rings twice."
@@ -184,6 +186,9 @@ object Moving : Entity() {
             else -> values to null
         }
 }
+
+/** A layout for the released launcher: its [text], and what of the old one is [left] to do by hand. */
+class MovedLayout(val text: String, val left: String?)
 
 /**
  * The text of the test build's export: a version line, a `store` line for each store and under it

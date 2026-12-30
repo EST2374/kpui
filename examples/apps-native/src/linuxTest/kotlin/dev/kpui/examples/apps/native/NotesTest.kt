@@ -1,0 +1,92 @@
+package dev.kpui.examples.apps.native
+
+import dev.kpui.SettingsStore
+import dev.kpui.ThemeMode
+import dev.kpui.examples.apps.ClockDates
+import dev.kpui.examples.apps.notes.FolderNoteStore
+import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.notesThemes
+import dev.kpui.examples.platform.PosixFolder
+import dev.kpui.examples.platform.readText
+import dev.kpui.kpuiTest
+import dev.kpui.native.HeadlessWindow
+import kotlin.random.Random
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import platform.posix.mkdir
+
+/** The notes app as a program for Linux has it: its views drawn without Skia, its notes on the disk without Java. */
+class NotesTest {
+    private val folder = PosixFolder("/tmp/kpui-notes-${Random.nextLong().toULong()}")
+
+    @AfterTest
+    fun clean() {
+        for (dir in listOf(".trash", "")) {
+            for (file in folder.list(dir).orEmpty()) folder.delete(if (dir.isEmpty()) file.name else "$dir/${file.name}")
+            folder.delete(dir)
+        }
+    }
+
+    @Test
+    fun theSamplesAreDrawn() = kpuiTest {
+        for ((name, mode) in listOf("notes" to ThemeMode.Light, "notes-dark" to ThemeMode.Dark)) {
+            val model = NotesModel()
+            val host = HeadlessWindow(420, 780, scale = 2f) { NotesView(model, notesThemes(mode)) }
+            model.start()
+            host.settle()
+            assertTrue(host.shows("Weekend in Salzburg"))
+            picture(host, name)
+            host.clickText("Weekend in Salzburg")
+            host.settle()
+            assertTrue(host.shows("Rain jacket"))
+            picture(host, "$name-open")
+            model.release()
+            host.dispose()
+        }
+    }
+
+    @Test
+    fun aNoteIsWrittenIntoItsFile() = kpuiTest {
+        folder.write("door.md", "# Door code\n\nGarden gate 4711".encodeToByteArray())
+        val store = FolderNoteStore(folder)
+        val model = NotesModel(store, SettingsStore.inMemory(emptyMap()), ClockDates())
+        val host = HeadlessWindow(420, 780) { NotesView(model, notesThemes(ThemeMode.Light)) }
+        model.start()
+        host.settle()
+        host.clickText("Door code")
+        host.settle()
+        model.close()
+
+        model.create("Bread", "Flour")
+        host.settle()
+        assertTrue(host.shows("Flour"))
+        model.close()
+        store.flush()
+        val bread = folder.list().orEmpty().single { it.name.endsWith(".md") && it.name != "door.md" }
+        assertEquals("# Bread\n\nFlour", folder.readText(bread.name))
+
+        model.moveToTrash("door.md")
+        store.flush()
+        assertFalse(folder.exists("door.md"))
+        assertEquals("# Door code\n\nGarden gate 4711", folder.readText(".trash/door.md"))
+        model.release()
+        store.flush()
+        host.dispose()
+    }
+
+    @Test
+    fun argumentsAreFoundByTheirName() {
+        assertEquals("/home/me/my=notes", argument(arrayOf("--other", "--folder=/home/me/my=notes"), "folder"))
+        assertEquals(null, argument(arrayOf("--folder="), "folder"))
+    }
+
+    // For looking at, in examples/apps-native/build/apps/.
+    private fun picture(host: HeadlessWindow, name: String) {
+        mkdir("build/apps", 0x1FFu)
+        assertTrue(host.screenshot("build/apps/$name.png"))
+    }
+}

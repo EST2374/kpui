@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.notes.*
 import dev.kpui.examples.apps.notes.markdown.NoteText
+import dev.kpui.examples.platform.JavaFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.awt.Color as AwtColor
@@ -228,7 +229,7 @@ class NotesPicturesTest {
     fun theFolderKeepsPicturesAndClearsAwayTheOnesNoNoteNames() = runBlocking {
         val dir = Files.createTempDirectory("kpui-notes").toFile()
         try {
-            val store = FolderNoteStore(dir)
+            val store = FolderNoteStore(JavaFolder(dir))
             val kept = store.addPicture(png, "png", 1000)
             val trashed = store.addPicture(png, "png", 1000)
             val gone = store.addPicture(png, "png", 1000)

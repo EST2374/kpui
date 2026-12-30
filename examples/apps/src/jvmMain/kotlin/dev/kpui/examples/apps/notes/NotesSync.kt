@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.notes
 
+import dev.kpui.Div
+import dev.kpui.ParentElement
 import dev.kpui.View
 import dev.kpui.backend.AccountView
 import dev.kpui.backend.Backend
@@ -10,6 +12,7 @@ import dev.kpui.backend.Merged
 import dev.kpui.backend.Sync
 import dev.kpui.backend.SyncStore
 import dev.kpui.backend.SyncedCollection
+import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.notes.markdown.NoteText
 import kotlinx.coroutines.delay
 
@@ -28,7 +31,7 @@ class NotesSync(
     store: SyncStore,
     now: () -> Long = System::currentTimeMillis,
     listen: Boolean = true,
-) {
+) : NotesAccount {
     private val collection = NotesCollection(model)
 
     /** The sync of the notes; its status shows on the account screen. */
@@ -41,8 +44,9 @@ class NotesSync(
         if (model.loaded) sync.start()
     }
 
-    /** The account screen, with the back arrow of the notes' screens. */
-    fun view(onBack: () -> Unit): View = AccountView(backend, sync, title = "Sync", onBack = onBack)
+    override fun view(onBack: () -> Unit): View = AccountView(backend, sync, title = "Sync", onBack = onBack)
+
+    override fun ParentElement.notice(look: Div.() -> Unit) = outdatedNote(sync, look)
 
     /** Stops syncing; the account stays signed in. */
     fun release() = sync.release()

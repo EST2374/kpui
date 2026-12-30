@@ -12,9 +12,9 @@ import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.examples.apps.readingMillis
 import dev.kpui.examples.apps.reasonOf
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -100,7 +100,7 @@ class NotesModel(
     val dates: Dates = SampleDates(),
     private val platform: NotesPlatform = object : NotesPlatform {},
     /** Where an export writes the files; the tests pass `Dispatchers.Unconfined`, which writes at once. */
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = waitingDispatcher,
 ) : Entity() {
     /** The notes, in no particular order; see [pinnedNotes] and [otherNotes]. */
     var notes: List<Note> by state(emptyList())

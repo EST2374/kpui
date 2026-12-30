@@ -154,6 +154,8 @@ tasks.register("verifyLinuxArm64") {
     dependsOn(":examples:native:linkDebugExecutableLinuxArm64", ":benchmarks:linkReleaseExecutableLinuxArm64")
     dependsOn(":examples:editor:native:linkDebugExecutableLinuxArm64")
     dependsOn(":examples:shell:linkDebugExecutableLinuxArm64")
+    // The apps without a JVM: what they need of the system, tried there, and their programs.
+    dependsOn(":examples:platform:linuxArm64Test", ":examples:apps-native:linkNotesDebugExecutableLinuxArm64")
     dependsOn(":kpui-components:compileKotlinLinuxArm64")
     // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
     dependsOn(":examples:desktop:screenshots")
@@ -176,6 +178,10 @@ tasks.register("verify") {
         ":examples:backend-client:desktopTest",
         ":examples:gallery:desktopTest",
         ":examples:apps:desktopTest",
+        ":examples:apps:linuxX64Test",
+        ":examples:platform:desktopTest",
+        ":examples:platform:linuxX64Test",
+        ":examples:apps-native:linuxX64Test",
         // The apps' Android side on Robolectric's Android (docs/ANDROID-TESTING.md).
         ":examples:android-shared:testDebugUnitTest",
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
