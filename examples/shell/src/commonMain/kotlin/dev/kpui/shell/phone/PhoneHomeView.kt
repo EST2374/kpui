@@ -3,6 +3,8 @@ package dev.kpui.shell.phone
 import dev.kpui.*
 import dev.kpui.shell.*
 import kotlin.math.abs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 private const val COLUMNS = 4
 
@@ -17,6 +19,8 @@ private const val ROWS = 3
 class PhoneHomeView(private val phone: PhoneModel, private val look: Themes, screen: String = "") : View() {
     private val page = HomePage(phone, look, screen)
     private val drawer = DrawerView(phone)
+    private val overview = OverviewView(phone)
+    private val splash = PhoneFrontView(phone, look)
     private var upwards: Boolean? = null
 
     override fun render(): Element = themed(look) {
@@ -28,7 +32,8 @@ class PhoneHomeView(private val phone: PhoneModel, private val look: Themes, scr
         div {
             id("phone-home")
             absolute(); inset(0.px); overflowHidden()
-            animate(home.target, PULL_SPRING, home.held, home.speed) { t -> translate(0.px, ((1f - t) * height).px) }
+            val fades = phone.fades
+            animate(home.target, PULL_SPRING, home.held, home.speed) { t -> if (fades) opacity(t) else translate(0.px, ((1f - t) * height).px) }
             onDrag(DragAxis.Vertical) { drag ->
                 if (drag.phase == GesturePhase.Start) upwards = null
                 // Nothing is pulled before the finger went one way: the wrong one would stay there, unseen and over everything.
@@ -50,7 +55,20 @@ class PhoneHomeView(private val phone: PhoneModel, private val look: Themes, scr
                 animate(phone.drawer.target, PULL_SPRING, phone.drawer.held, phone.drawer.speed, from = 0f) { t -> translate(0.px, ((1f - t) * height).px) }
                 child(drawer)
             }
+            over("phone-overview", phone.overview, overview)
+            over("phone-splash", phone.splash, splash)
         }
+    }
+}
+
+/** What comes and goes over the home screen by fading. It keeps the finger from what is below it. */
+private fun Div.over(key: String, pull: Pull, view: View) {
+    if (pull.showing) div {
+        id(key); absolute(); inset(0.px); overflowHidden()
+        animate(pull.target, PULL_SPRING, pull.held, pull.speed, from = 0f) { t -> opacity(t) }
+        onMouseDown { }
+        onDrag { }
+        child(view)
     }
 }
 
@@ -66,6 +84,8 @@ private class HomePage(private val phone: PhoneModel, look: Themes, private val 
         val dock = phone.favourites.take(COLUMNS)
         val apps = phone.favourites.drop(COLUMNS).take(COLUMNS * ROWS)
         div {
+            // The apps that run come over the picture alone.
+            animate(phone.overview.target, PULL_SPRING, phone.overview.held, phone.overview.speed) { t -> opacity(1f - t) }
             absolute(); inset(0.px); col(); pt((PHONE_BAR + 28).px); pb((PHONE_STRIP + 8).px); px(16.px)
             onWallpaper(shell, screen)
             clock()
@@ -165,6 +185,11 @@ class PhoneStripView(private val phone: PhoneModel, private val look: Themes) : 
     /** What the finger pulls: decided as it starts, since the home screen is there from then on. */
     private var pulled: Pull? = null
 
+    /** Waits for the finger to rest, which brings the apps that run. Once they are there it does nothing more: [switched]. */
+    private var resting: Job? = null
+    private var restedAt = 0f
+    private var switched = false
+
     /** How far a finger goes for the whole way. The strip's own surface is too low to tell. */
     var reach = 800f
 
@@ -181,10 +206,14 @@ class PhoneStripView(private val phone: PhoneModel, private val look: Themes) : 
             if (drag.phase == GesturePhase.Start) {
                 pulled = when {
                     phone.shade.showing || phone.drawer.open -> null
-                    home.open -> phone.drawer
-                    else -> home
+                    home.open -> phone.drawer.takeUnless { phone.overview.open || phone.splash.open }
+                    else -> home.also { phone.pullHome() }
                 }
+                switched = false
+                restedAt = 0f
             }
+            if (drag.phase == GesturePhase.End) resting?.cancel()
+            if (switched) return@onDrag
             val pull = pulled
             if (pull == null) {
                 // Over the panel or the list of apps, a swipe goes back to the home screen at once.
@@ -193,11 +222,30 @@ class PhoneStripView(private val phone: PhoneModel, private val look: Themes) : 
             }
             if (drag.cancelled) pull.cancel() else pull.hold(-drag.movedY / reach)
             if (drag.phase == GesturePhase.End && !drag.cancelled) pull.letGo(-drag.velocityY / reach)
+            if (drag.phase == GesturePhase.Move && abs(drag.movedY - restedAt) > REST_WAY) {
+                restedAt = drag.movedY
+                resting?.cancel()
+                // Not where the list of apps is nearly there: a finger that stops then wants that.
+                val share = -drag.movedY / reach
+                if (phone.tellsWindows && share > REST_FROM && (pull === home || share < REST_TO)) resting = launch {
+                    delay(REST_MILLIS)
+                    switched = true
+                    phone.showOverview()
+                }
+            }
         }
         div { w(120.px); h(4.px); roundedFull(); bg((if (picture && home.open) Color.White else palette.text).withAlpha(0.7f)) }
     }
 
     private companion object {
         const val HOME_SWIPE = 24f
+
+        /** A finger that moves less than this in [REST_MILLIS] rests. */
+        const val REST_WAY = 6f
+        const val REST_MILLIS = 260L
+
+        /** How far up it has to be for that, in parts of the screen, and at most over the home screen. */
+        const val REST_FROM = 0.08f
+        const val REST_TO = 0.5f
     }
 }

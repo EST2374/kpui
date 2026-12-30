@@ -72,8 +72,9 @@ surfaces was asked for a picture and drew one, for a widget that stands still wh
 `kpui-shell --phone` is another shell for a small screen, made of the same model: a status bar
 that a finger pulls down for the quick settings, what plays and the notifications, which a swipe
 to the side takes away; a home screen with a dock and, on a swipe up, all the apps; a strip at the
-foot, from which a swipe up leads home; and a lock screen. `kpui-shell phone-demo` shows all of it
-in a window, with made-up apps and nothing behind the switches (PIN 1234, password `kpui`).
+foot, from which a swipe up leads home, or to the apps that run where the finger rests on its way;
+and a lock screen. `kpui-shell phone-demo` shows all of it in a window, with made-up apps and
+nothing behind the switches (PIN 1234, password `kpui`).
 
 ```bash
 ./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo
@@ -87,10 +88,14 @@ in a window, with made-up apps and nothing behind the switches (PIN 1234, passwo
   of Phosh, has no ext-session-lock. Whoever can make the shell crash is in. It shows which apps
   have something to say, not what.
 - It needs a compositor with wlr-layer-shell and was tried in phoc 0.59, not on a phone.
-- `kpui-shell msg` takes `home`, `launcher`, `notifications`, `lock`, `close` and the commands that
-  are not about the desktop's panels.
-- Missing: the apps that run (a list of them, and going back to one that is open instead of
-  starting it again), calls and SMS, turning the screen, a cutout's place in the status bar.
+- `kpui-shell msg` takes `home`, `windows`, `launcher`, `notifications`, `lock`, `close` and the
+  commands that are not about the desktop's panels.
+- The **apps that run** are cards, the one used last first: a tap goes to one, a swipe up closes it.
+  An app that is open is gone back to and not started again, and one that starts shows its icon
+  until its window is there. Which windows are open comes from wlr-foreign-toplevel-management,
+  their pictures from the protocol phoc has for Phosh; elsewhere a card has the app's icon. The
+  pictures are made when the cards are shown and are gone with them.
+- Missing: calls and SMS, turning the screen, a cutout's place in the status bar.
 
 ## Locking
 

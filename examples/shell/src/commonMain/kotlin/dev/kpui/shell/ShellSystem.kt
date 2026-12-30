@@ -190,6 +190,12 @@ interface ShellSystem {
     fun launch(app: App) {}
     fun focusWindow(window: OpenWindow) {}
     fun closeWindow(window: OpenWindow) {}
+
+    /** Whether [ShellModel.windows] can be known at all, which some compositors do not tell. */
+    val tellsWindows: Boolean get() = false
+
+    /** Gives a picture of [window] as it is now, at most [width] by [height] pixels, to [then]; never where there is none to be had. */
+    fun pictureWindow(window: OpenWindow, width: Int, height: Int, then: (Image) -> Unit) {}
     /** Brings [ShellModel.windows] up to date, which costs too much to do all the time while nothing shows them, and then does [then]. */
     fun readWindows(then: () -> Unit) = then()
     fun session(action: SessionAction) {}

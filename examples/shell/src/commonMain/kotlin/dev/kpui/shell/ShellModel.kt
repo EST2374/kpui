@@ -928,6 +928,9 @@ class ShellModel(val system: ShellSystem) : Entity() {
         if (toast != null && id != PAIRING) system.closed(toast, reason)
     }
 
+    /** Called when an app was told that one of its notifications was tapped: it may come to the front now. */
+    var onInvoke: () -> Unit = {}
+
     fun invoke(notice: Notice, action: String) {
         if (notice.id == PAIRING) {
             when (action) {
@@ -938,6 +941,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
             return
         }
         system.invoke(notice, action)
+        onInvoke()
         leave(notice.id, CloseReason.Dismissed)
         close()
     }

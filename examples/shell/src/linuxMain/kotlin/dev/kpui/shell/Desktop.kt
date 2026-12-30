@@ -1,5 +1,6 @@
 package dev.kpui.shell
 
+import dev.kpui.Image
 import dev.kpui.shell.nightlight.screens_power
 import kotlinx.cinterop.*
 import platform.posix.close
@@ -23,6 +24,9 @@ internal open class Desktop(
     /** Whether [follow] tells of anything: otherwise nobody needs a thread for it. */
     open val follows: Boolean get() = false
 
+    /** Whether [windows] can be asked for. */
+    open val tellsWindows: Boolean get() = follows
+
     open fun version(): String? = null
 
     /** Calls [windows] after anything that may change [desk] or [windows], [layout] after the keyboard's layout changed; returns when the compositor ends. */
@@ -42,6 +46,9 @@ internal open class Desktop(
     open fun focusWindow(id: String) {}
 
     open fun closeWindow(id: String) {}
+
+    /** Gives a picture of the window [id], at most [width] by [height] pixels, to [then] on some thread; not at all where the compositor makes none. */
+    open fun pictureWindow(id: String, width: Int, height: Int, then: (Image) -> Unit) {}
 
     /** Switches all the screens on or off: wlr-output-power-management, which KDE lacks; it has a tool of its own. */
     open fun light(on: Boolean) {
@@ -77,9 +84,10 @@ internal open class Desktop(
         /**
          * The desktop this program runs in, by what each compositor puts into the environment of
          * the programs it starts. `KPUI_SHELL_DESKTOP` (hyprland, sway, niri or wayland) chooses
-         * instead, for a test or where the shell is started from somewhere else.
+         * instead, for a test or where the shell is started from somewhere else. With [phone] one
+         * that is none of these is asked for its windows by [Toplevels].
          */
-        fun current(): Desktop {
+        fun current(phone: Boolean = false): Desktop {
             val chosen = environment("KPUI_SHELL_DESKTOP")?.lowercase()
             val runtime = environment("XDG_RUNTIME_DIR")
             val hyprland = environment("HYPRLAND_INSTANCE_SIGNATURE")
@@ -89,7 +97,7 @@ internal open class Desktop(
                 (chosen == null || chosen == "hyprland") && runtime != null && hyprland != null -> Hyprland("$runtime/hypr/$hyprland")
                 (chosen == null || chosen == "sway") && sway != null -> Sway(sway)
                 (chosen == null || chosen == "niri") && niri != null -> Niri(niri)
-                else -> Desktop(environment("XDG_CURRENT_DESKTOP")?.substringBefore(':') ?: "Wayland")
+                else -> (environment("XDG_CURRENT_DESKTOP")?.substringBefore(':') ?: "Wayland").let { if (phone) Toplevels(it) else Desktop(it) }
             }
         }
 

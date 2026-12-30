@@ -2,10 +2,36 @@ package dev.kpui.shell.phone
 
 import dev.kpui.*
 import dev.kpui.shell.*
+import kotlinx.coroutines.delay
+
+/** A system in which an app is a window with nothing in it, open a moment after it was started. */
+open class SampleSystem : Entity(), ShellSystem {
+    internal var shell: ShellModel? = null
+    private var ids = 0
+    override val tellsWindows get() = true
+
+    override fun launch(app: App) {
+        launch {
+            delay(500)
+            put(OpenWindow("${++ids}", app.name.lowercase(), app.name, 0, 0))
+        }
+    }
+
+    override fun focusWindow(window: OpenWindow) = put(window)
+
+    override fun closeWindow(window: OpenWindow) { shell?.run { windows = windows.filter { it.id != window.id } } }
+
+    private fun put(window: OpenWindow) {
+        val shell = shell ?: return
+        val others = shell.windows.filter { it.id != window.id }.sortedBy { it.recent }
+        shell.windows = listOf(window.copy(recent = 0, active = true)) + others.mapIndexed { at, it -> it.copy(recent = at + 1, active = false) }
+    }
+}
 
 /** A phone with made-up apps and notifications, whose system does nothing: to try the shell in a window, and for the tests. */
-fun samplePhone(system: ShellSystem = object : ShellSystem {}): PhoneModel {
+fun samplePhone(system: ShellSystem = SampleSystem()): PhoneModel {
     val shell = ShellModel(system)
+    (system as? SampleSystem)?.shell = shell
     with(shell) {
         clock = ClockTime(2026, 12, 30, 2, 13, 24)
         volume = 0.6f
