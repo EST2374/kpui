@@ -202,6 +202,18 @@ class PhoneSettingsTest {
     }
 
     @Test
+    fun samsungsCustomizationServiceOpensItsOwnPage() {
+        val pages = PhonePrivacy.pages(PrivacyCheck.SamsungCustomization)
+        // Samsung's settings have a page of nearly the same name for Android's service, with a
+        // switch of its own: neither of these may lead there.
+        assertEquals("com.samsung.android.rubin.CS_SETTINGS", pages[0].action)
+        assertEquals(PhonePrivacy.CUSTOMIZATION, pages[0].`package`)
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pages[1].action, "where it can be turned on again")
+        assertEquals("package:${PhonePrivacy.CUSTOMIZATION}", pages[1].dataString)
+        assertEquals(2, pages.size)
+    }
+
+    @Test
     fun onlyWhatAnAppWasAllowedCountsNotWhatItAsksFor() {
         shadowOf(app.packageManager).installPackage(PackageInfo().apply {
             packageName = "org.example.map"
