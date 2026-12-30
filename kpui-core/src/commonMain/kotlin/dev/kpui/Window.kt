@@ -33,7 +33,10 @@ interface WindowHost {
     /** Schedule a call to [Window.draw] soon. Must be callable from any thread. */
     fun requestFrame()
 
-    /** Schedule a call to [Window.draw] in about [delayMillis] milliseconds. */
+    /**
+     * Schedule a call to [Window.draw] in about [delayMillis] milliseconds, also while an earlier
+     * one is still to come: the window asks once for a time.
+     */
     fun requestFrameAfter(delayMillis: Long)
 
     fun setCursor(cursor: Cursor)
@@ -852,7 +855,8 @@ class Window(private val host: WindowHost, private val root: View) {
             if (at > frameTimeNanos && at < next) next = at
         }
         if (next == Long.MAX_VALUE) return
-        // Asked for already, unless that frame has come: hosts keep the earliest request only.
+        // Asked for already, unless that frame has come. So a host must not drop a later time while
+        // an earlier one waits: it is not asked for again.
         if (next >= wakeAskedNanos && wakeAskedNanos > frameTimeNanos + WAKE_SLACK_NANOS) return
         wakeAskedNanos = next
         // Whole milliseconds, rounded up: a timer that fires early brings a frame too soon.

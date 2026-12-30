@@ -105,8 +105,9 @@ class SdlWindow internal constructor(
         private set
 
     /** When [requestFrameAfter] wants the next frame, in [nowMillis]; `Long.MAX_VALUE` if it does not. */
-    internal var deadline = Long.MAX_VALUE
-        private set
+    internal val deadline: Long get() = times.next
+
+    private val times = FrameTimes()
 
     private var closed = false
     private var textInput = false
@@ -279,10 +280,9 @@ class SdlWindow internal constructor(
     }
 
     override fun requestFrameAfter(delayMillis: Long) {
-        // The earliest wins; later ones are asked for again by the frame it causes.
         val at = nowMillis() + delayMillis.coerceAtLeast(0)
-        if (FrameLog.on) FrameLog.note(nowMillis(), title, if (at < deadline) "after $delayMillis" else "after $delayMillis, later than the one asked for")
-        if (at < deadline) deadline = at
+        val first = times.ask(at)
+        if (FrameLog.on) FrameLog.note(nowMillis(), title, if (first) "after $delayMillis" else "after $delayMillis, later than the one asked for")
         if (!loop.isLoopThread) loop.wake()
     }
 
@@ -414,9 +414,8 @@ class SdlWindow internal constructor(
     /** Draws a frame if one was asked for, or the time [requestFrameAfter] named has come. */
     internal fun drawIfWanted(now: Long) {
         if (closed) return
-        if (deadline <= now) {
+        if (times.due(now)) {
             if (FrameLog.on) FrameLog.note(now, title, "due")
-            deadline = Long.MAX_VALUE
             frameRequested = true
         }
         if (!frameRequested) return
