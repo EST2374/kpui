@@ -226,6 +226,224 @@ class PhoneTest {
         assertFalse(phone.locked)
     }
 
+    /** A phone whose windows come and go as they are asked to. */
+    private fun running(vararg apps: String): PhoneModel {
+        val phone = samplePhone(object : SampleSystem() {
+            override fun launch(app: App) { system.launch(app); super.launch(app) }
+            override fun focusWindow(window: OpenWindow) { system.calls.add("focus ${window.title}"); super.focusWindow(window) }
+            override fun closeWindow(window: OpenWindow) { system.calls.add("close ${window.title}"); if (window.title != "Text Editor") super.closeWindow(window) }
+            override fun pictureWindow(window: OpenWindow, width: Int, height: Int, then: (Image) -> Unit) {
+                val tall = if (window.title == "Notes") 40 else 83
+                if (window.title != "Clock") then(Image(40, tall, ByteArray(40 * tall * 4) { if (it % 4 == 3) -1 else (it / 640 * 3 % 200).toByte() }))
+            }
+        })
+        phone.shell.windows = apps.mapIndexed { at, app -> OpenWindow("w$at", app.lowercase(), app, 0, at, at == 0) }
+        return phone
+    }
+
+    private fun PhoneModel.window(mode: ThemeMode = ThemeMode.Dark) =
+        HeadlessWindow(WIDTH, HEIGHT, clock = VirtualClock()) { PhoneScreen(this, shellThemes(mode)) }.also { it.rest() }
+
+    /** A finger from the foot of the screen up to [to], which rests there. */
+    private fun HeadlessWindow.pullAndRest(to: Float) {
+        swipe(Point(180f, HEIGHT - 6f), Point(180f, to), lift = false)
+        advance(400)
+        time += 400
+        window.touchUp(1, 180f, to, time)
+        time += 1_000
+        rest()
+    }
+
+    @Test
+    fun overviewPictures() {
+        for (mode in listOf(ThemeMode.Dark, ThemeMode.Light)) {
+            val name = mode.name.lowercase()
+            val phone = running("Maps", "Notes", "Clock", "Text Editor")
+            val window = phone.window(mode)
+            phone.showOverview()
+            window.rest()
+            window.picture("overview-$name")
+            phone.goHome()
+            window.rest()
+            phone.open(phone.shell.apps.first { it.name == "Weather" })
+            window.advance(300)
+            window.picture("starting-$name")
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun anAppThatRunsIsGoneBackToAndNotStartedAgain() {
+        val phone = running("Maps", "Notes")
+        val window = phone.window()
+        window.click("app-Messages")
+        assertTrue(phone.splash.open)
+        assertTrue(phone.home.open)
+        window.advance(400)
+        assertTrue(phone.home.open, "the app before it would be seen")
+        window.advance(200)
+        assertFalse(phone.home.open)
+        window.rest()
+        assertFalse(phone.splash.showing)
+        assertEquals("Messages", phone.windows.first().title)
+
+        phone.goHome()
+        window.rest()
+        window.click("app-Messages")
+        window.rest()
+        assertFalse(phone.home.showing)
+        phone.goHome()
+        window.rest()
+        phone.open(phone.shell.apps.first { it.name == "Notes" })
+        window.rest()
+        assertFalse(phone.home.showing)
+        assertEquals(listOf("launch messages", "focus Messages", "focus Notes"), system.calls)
+        assertEquals("Notes", phone.front?.name)
+    }
+
+    @Test
+    fun aWindowThatDoesNotSayWhatItIsBelongsToTheAppThatWasStarted() {
+        val phone = running()
+        val window = phone.window()
+        val app = phone.shell.apps.first { it.name == "Mail" }
+        phone.open(app)
+        window.advance(100)
+        phone.shell.windows = listOf(OpenWindow("9", "org.example.odd", "Inbox", 0, 0, true))
+        window.rest()
+        assertFalse(phone.home.showing)
+        assertEquals(app, phone.appOf(phone.windows.first { it.id == "9" }))
+    }
+
+    @Test
+    fun anAppThatNeverComesLeavesTheHomeScreen() {
+        val phone = samplePhone(object : ShellSystem { override val tellsWindows get() = true })
+        val window = phone.window()
+        phone.open(phone.shell.apps.first())
+        window.advance(14_000)
+        assertTrue(phone.splash.open)
+        window.advance(2_000)
+        window.rest()
+        assertFalse(phone.splash.showing)
+        assertTrue(phone.home.open)
+        // And a swipe does not have to wait for that.
+        phone.open(phone.shell.apps.first())
+        window.advance(300)
+        window.swipe(Point(180f, HEIGHT - 6f), Point(180f, 500f))
+        assertFalse(phone.splash.showing)
+        assertFalse(phone.drawer.showing)
+        assertTrue(phone.home.open)
+    }
+
+    @Test
+    fun aFingerThatRestsOnItsWayUpShowsTheAppsThatRun() {
+        val phone = running("Maps", "Notes")
+        val window = phone.window()
+        phone.show(phone.windows.first())
+        window.rest()
+        assertFalse(phone.home.showing)
+        window.pullAndRest(560f)
+        assertTrue(phone.overview.open)
+        assertTrue(phone.home.open)
+        assertTrue(window.shows("Close all"))
+        assertEquals(setOf("w0", "w1"), phone.previews.keys)
+
+        system.calls.clear()
+        window.click("card-w1")
+        window.advance(50)
+        assertEquals(listOf("Notes", "Maps"), phone.windows.map { it.title })
+        assertEquals(listOf("Maps", "Notes"), phone.cards.map { it.title }, "they do not change places under the finger")
+        window.rest()
+        assertEquals(listOf("focus Notes"), system.calls)
+        assertFalse(phone.home.showing)
+        assertFalse(phone.overview.showing)
+        assertTrue(phone.previews.isEmpty(), "nothing is kept of the windows")
+
+        // From the home screen as well, where a swipe that does not rest is the one for all the apps.
+        phone.goHome()
+        window.rest()
+        window.pullAndRest(560f)
+        assertTrue(phone.overview.open)
+        assertFalse(phone.drawer.showing)
+        window.swipe(Point(180f, HEIGHT - 6f), Point(180f, 500f))
+        assertFalse(phone.overview.showing)
+        assertFalse(phone.drawer.showing)
+        assertTrue(phone.home.open)
+        window.swipe(Point(180f, HEIGHT - 6f), Point(180f, 300f))
+        assertTrue(phone.drawer.open)
+        assertFalse(phone.overview.showing)
+    }
+
+    @Test
+    fun aCardGoesUpToClose() {
+        val phone = running("Maps", "Text Editor", "Notes")
+        val window = phone.window()
+        phone.showOverview()
+        window.rest()
+        val card = window.boundsOf("card-w0")
+        window.swipe(Point(180f, card.y + 300f), Point(180f, card.y + 240f))
+        assertEquals(emptyList(), system.calls)
+        window.swipe(Point(180f, card.y + 300f), Point(180f, card.y + 60f))
+        assertEquals(listOf("close Maps"), system.calls)
+        assertEquals(listOf("Text Editor", "Notes"), phone.windows.map { it.title })
+        // One that asks first whether to save is there again after a while.
+        window.click("close-w1")
+        window.advance(500)
+        assertEquals(listOf("Notes"), phone.windows.map { it.title })
+        window.advance(2_500)
+        assertEquals(listOf("Text Editor", "Notes"), phone.windows.map { it.title })
+        assertTrue(phone.overview.open)
+        window.click("close-apps")
+        window.advance(400)
+        window.settle()
+        assertFalse(phone.overview.open)
+        assertTrue(phone.home.open)
+    }
+
+    @Test
+    fun theAppInFrontEndsAndTheHomeScreenComes() {
+        val phone = running("Maps", "Notes")
+        val window = phone.window()
+        phone.show(phone.windows.first())
+        window.rest()
+        assertFalse(phone.home.showing)
+        // One that is not in front ends without a word.
+        phone.shell.windows = phone.shell.windows + OpenWindow("x", "clock", "Clock", 0, 5)
+        phone.shell.windows = phone.shell.windows.filter { it.id != "x" }
+        window.rest()
+        assertFalse(phone.home.showing)
+        phone.shell.windows = listOf(OpenWindow("w1", "notes", "Notes", 0, 0, true))
+        window.rest()
+        assertTrue(phone.home.open)
+    }
+
+    @Test
+    fun aTappedNotificationBringsItsAppToTheFront() {
+        val phone = running("Maps", "Messages")
+        val window = phone.window()
+        // Not by itself: an app that only asks for it stays behind the home screen.
+        phone.shell.windows = phone.shell.windows.map { it.copy(active = it.id == "w1") }
+        window.rest()
+        assertTrue(phone.home.open)
+        phone.shell.windows = phone.shell.windows.map { it.copy(active = it.id == "w0") }
+        phone.shell.invoke(phone.shell.history.first { it.app == "Messages" }, "default")
+        phone.shell.windows = phone.shell.windows.map { it.copy(active = it.id == "w1") }
+        window.rest()
+        assertFalse(phone.home.showing)
+    }
+
+    @Test
+    fun theLockedPhoneShowsNoWindows() {
+        val phone = running("Maps")
+        val window = phone.window()
+        phone.showOverview()
+        window.rest()
+        phone.lockNow()
+        window.rest()
+        assertFalse(phone.overview.showing)
+        phone.showOverview()
+        assertFalse(phone.overview.showing)
+    }
+
     @Test
     fun thePasswordOpensAsWellAsThePin() {
         phone.pin = LockModel("anna", check = { Verdict(false) }, open = phone::unlock)

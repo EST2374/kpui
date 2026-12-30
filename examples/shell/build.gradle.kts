@@ -18,8 +18,8 @@ val wgpuNativeLinuxArm64Directory = rootProject.extra["wgpuNativeLinuxArm64Direc
 kotlin {
     for (target in listOf(linuxX64(), linuxArm64())) target.apply {
         val arm64 = konanTarget == KonanTarget.LINUX_ARM64
-        // D-Bus for notifications, the tray, Bluetooth and power, the protocols of the night light and of idling, and PAM for the lock screen.
-        for (name in listOf("sdbus", "nightlight", "idle", "pam")) compilations.getByName("main").cinterops.create(name) {
+        // D-Bus for notifications, the tray, Bluetooth and power, the protocols of the night light, of idling and of the open windows, and PAM for the lock screen.
+        for (name in listOf("sdbus", "nightlight", "idle", "toplevels", "pam")) compilations.getByName("main").cinterops.create(name) {
             definitionFile.set(project.file("src/nativeInterop/cinterop/$name.def"))
             packageName("dev.kpui.shell.$name")
         }

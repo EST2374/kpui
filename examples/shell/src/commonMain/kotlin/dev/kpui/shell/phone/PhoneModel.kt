@@ -58,6 +58,15 @@ class Pull(open: Boolean = false) : Entity() {
 
     fun hide() { if (showing) settle(false, 0f) }
 
+    /** Takes it away at once, for when nobody sees it. */
+    fun drop() {
+        leaving?.cancel()
+        leaving = null
+        open = false
+        at = -1f
+        showing = false
+    }
+
     private fun appear() {
         leaving?.cancel()
         leaving = null
@@ -134,11 +143,152 @@ class PhoneModel(val shell: ShellModel, locked: Boolean = false) : Entity() {
     var front by state<App?>(null)
         private set
 
+    /** The [front] app over the home screen, from its start until its window is there. */
+    val splash = Pull()
+
+    /** The apps that run, over the home screen. */
+    val overview = Pull()
+
+    /** What the [overview] shows of the windows, by their ids; nothing is kept of them once it is gone. */
+    var previews by state(emptyMap<String, Image>())
+        private set
+
+    /** The windows that were asked to close, and are not shown meanwhile. */
+    private var closing by state(emptySet<String>())
+
+    /** The open windows, the one used last first. */
+    val windows: List<OpenWindow> get() = shell.windows.filter { it.id !in closing }.sortedBy { it.recent }
+
+    /** The windows by their ids as they were when the [overview] was opened. */
+    private var places by state(emptyList<String>())
+
+    /** The windows as the [overview] shows them: each keeps its place there, also when it comes to the front. */
+    val cards: List<OpenWindow> get() = windows.sortedBy { places.indexOf(it.id) }
+
+    /** Whether the home screen fades away over the app that comes, instead of sliding to the foot. */
+    var fades by state(false)
+        private set
+
+    /** Whether there is anything to switch between: not every compositor tells of its windows. */
+    val tellsWindows: Boolean get() = shell.system.tellsWindows
+
+    /** Which app a window belongs to where it was started here: not every window says so itself. */
+    private val started = HashMap<String, App>()
+
+    /** The windows as they were when they changed last, and the one that was in front then. */
+    private var known = emptyList<OpenWindow>()
+    private var inFront: OpenWindow? = null
+
+    /** The window that was asked to come to the front. */
+    private var coming: String? = null
+
+    /** Until when an app that was told of a tap on its notification may come to the front by itself. */
+    private var invited: Job? = null
+    private var waiting: Job? = null
+
+    fun appOf(window: OpenWindow): App? = started[window.id] ?: shell.appOf(window)
+
+    /** Goes to [app] where it is open, or else starts it. */
     fun open(app: App) {
+        windows.firstOrNull { appOf(it) == app }?.let { return show(it) }
         front = app
         shell.launch(app)
         leaveDrawer()
+        if (!tellsWindows) return home.hide()
+        coming = null
+        splash.show()
+        // An app that did not come is given up, and the home screen is there again.
+        wait(START_MILLIS) { splash.hide() }
+    }
+
+    /** Brings [window] to the front, and takes the home screen away once it is there: else the app before it would be seen. */
+    fun show(window: OpenWindow) {
+        front = appOf(window) ?: front
+        shell.system.focusWindow(window)
+        leaveDrawer()
+        if (window.active) return reveal()
+        coming = window.id
+        wait(FOCUS_MILLIS, ::reveal)
+    }
+
+    private fun wait(millis: Long, then: () -> Unit) {
+        waiting?.cancel()
+        waiting = launch { delay(millis); then() }
+    }
+
+    private fun reveal() {
+        waiting?.cancel()
+        invited?.cancel()
+        invited = null
+        coming = null
+        fades = overview.showing || splash.showing
+        shade.hide()
+        leaveDrawer()
         home.hide()
+    }
+
+    /** The home screen as it is by itself. What lay over it while an app came is gone with it. */
+    private fun clearHome() {
+        waiting?.cancel()
+        coming = null
+        fades = false
+        overview.drop()
+        splash.drop()
+    }
+
+    /** A finger begins to pull the home screen over the app in front. */
+    fun pullHome() = clearHome()
+
+    /** Shows the apps that run, over the home screen, which comes with it. */
+    fun showOverview() {
+        if (locked || !tellsWindows) return
+        if (!home.open) clearHome()
+        waiting?.cancel()
+        shade.hide()
+        leaveDrawer()
+        splash.hide()
+        if (!overview.open) places = windows.map { it.id }
+        home.show()
+        overview.show()
+        for (window in windows) shell.system.pictureWindow(window, PREVIEW_WIDTH, PREVIEW_HEIGHT) { image ->
+            if (overview.showing) previews = previews + (window.id to image)
+        }
+    }
+
+    /** Asks [window] to close. One that does not, for there is something to save, is shown again after a while. */
+    fun close(window: OpenWindow) {
+        closing = closing + window.id
+        shell.system.closeWindow(window)
+        if (windows.isEmpty()) overview.hide()
+        launch {
+            delay(CLOSE_MILLIS)
+            closing = closing - window.id
+        }
+    }
+
+    private fun followWindows() {
+        val now = shell.windows
+        if (now === known) return
+        val before = known
+        known = now
+        val ids = now.mapTo(HashSet()) { it.id }
+        started.keys.retainAll(ids)
+        val new = now.firstOrNull { window -> before.none { it.id == window.id } }
+        val active = now.firstOrNull { it.active }
+        val last = inFront
+        if (active != null) inFront = active else if (last != null && last.id !in ids) inFront = null
+        when {
+            splash.open -> (new ?: active?.takeIf { appOf(it) == front })?.let {
+                front?.let { app -> started[it.id] = app }
+                reveal()
+            }
+            coming != null -> if (active?.id == coming) reveal()
+            invited != null && home.open && active != null && active.id != last?.id -> reveal()
+        }
+        if (active != null && !splash.open) front = appOf(active) ?: front
+        // The app in front ended: home, not to whichever window the compositor has below it.
+        if (last != null && last.id !in ids && !home.open && !splash.showing && coming == null && now.none { it.app == last.app }) goHome()
+        if (overview.open && windows.isEmpty()) overview.hide()
     }
 
     fun leaveDrawer() {
@@ -148,14 +298,20 @@ class PhoneModel(val shell: ShellModel, locked: Boolean = false) : Entity() {
 
     /** What a swipe up at the foot of the screen comes to in the end: the home screen and nothing over it. */
     fun goHome() {
+        if (!home.open) clearHome()
+        waiting?.cancel()
+        coming = null
         shade.hide()
         leaveDrawer()
+        overview.hide()
+        splash.hide()
         home.show()
     }
 
     fun lockNow() {
         shade.hide()
         leaveDrawer()
+        overview.hide()
         keypad.hide()
         asksPassword = pin == null
         letters = true
@@ -181,6 +337,13 @@ class PhoneModel(val shell: ShellModel, locked: Boolean = false) : Entity() {
         observe { followToasts() }
         observe(shell) { followToasts() }
         observe(shade) { followToasts() }
+        observe(shell) { followWindows() }
+        observe(home) { if (!home.showing) clearHome() }
+        observe(overview) { if (!overview.showing && previews.isNotEmpty()) previews = emptyMap() }
+        shell.onInvoke = {
+            invited?.cancel()
+            invited = launch { delay(INVITED_MILLIS); invited = null }
+        }
     }
 
     /** While the panel is there it tells of everything itself, and a locked phone tells of nothing. */
@@ -215,5 +378,17 @@ class PhoneModel(val shell: ShellModel, locked: Boolean = false) : Entity() {
 
     private companion object {
         const val SAVER = "power-saver"
+
+        /** How long an app may take to show its first window. */
+        const val START_MILLIS = 15_000L
+
+        /** How long a window may take to come to the front. */
+        const val FOCUS_MILLIS = 600L
+        const val CLOSE_MILLIS = 2_000L
+        const val INVITED_MILLIS = 5_000L
+
+        /** The most pixels a window's picture has: about what its card has on a screen with three to one. */
+        const val PREVIEW_WIDTH = 720
+        const val PREVIEW_HEIGHT = 1600
     }
 }

@@ -7,7 +7,7 @@ import kotlin.math.abs
 /** How far a notification is swiped to go, in parts of the width, or how fast in pixels a second. */
 private const val SWIPE_AWAY = 0.33f
 private const val SWIPE_FLING = 500f
-private val CARD_SPRING = Spring(240)
+internal val CARD_SPRING = Spring(240)
 
 /** The space between the screen's edge and the bar's first and last sign. */
 private const val BAR_SIDE = 18f

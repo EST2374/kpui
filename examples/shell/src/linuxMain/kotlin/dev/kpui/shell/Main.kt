@@ -39,7 +39,7 @@ fun main(args: Array<String>) {
     // The lock screen's process keeps the ten seconds: what was typed there should not stay for long.
     GC.regularGCInterval = 10.minutes
     val look = shellThemes()
-    val system = LinuxShell()
+    val system = LinuxShell(phone = "--phone" in args)
     val model = ShellModel(system)
     // Its screens may all go for a while, as when the monitors are switched off.
     application(quitWithLastWindow = false) {
@@ -102,7 +102,8 @@ private fun act(phone: PhoneModel, command: String) = when (command) {
     "home" -> phone.goHome()
     "notifications" -> phone.shade.show()
     "launcher" -> { phone.goHome(); phone.drawer.show() }
-    "close" -> { phone.shade.hide(); phone.leaveDrawer() }
+    "windows" -> phone.showOverview()
+    "close" -> { phone.shade.hide(); phone.leaveDrawer(); phone.overview.hide() }
     "lock" -> phone.lockNow()
     else -> COMMANDS[command]?.invoke(phone.shell) ?: Unit
 }

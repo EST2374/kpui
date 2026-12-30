@@ -25,8 +25,8 @@ import platform.posix.*
  * only a page of the control center shows is read while that page is open. The model changes on
  * the UI thread, where the waiting is done too; what blocks runs on [Threads].
  */
-internal class LinuxShell : ShellSystem {
-    private val desktop = Desktop.current()
+internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
+    private val desktop = Desktop.current(phone)
     private val pictures = Pictures()
     private val session = Bus(system = false)
     private val machine = Bus(system = true)
@@ -302,6 +302,13 @@ internal class LinuxShell : ShellSystem {
         }
     }
     override fun closeWindow(window: OpenWindow) = later { desktop.closeWindow(window.id) }
+
+    override val tellsWindows get() = desktop.tellsWindows
+
+    override fun pictureWindow(window: OpenWindow, width: Int, height: Int, then: (Image) -> Unit) = later {
+        desktop.pictureWindow(window.id, width, height) { image -> scope.launch { onUi { then(image) } } }
+    }
+
     override fun readWindows(then: () -> Unit) = later {
         readOpenWindows()
         onUi(then)
@@ -418,9 +425,9 @@ internal class LinuxShell : ShellSystem {
     }
 
     private suspend fun readWindows() {
+        // Only the dock shows them all the time, and a phone has to know which app is in front.
+        if (model.dock || phone) readOpenWindows()
         val desk = desktop.desk() ?: return
-        // Only the dock shows them all the time.
-        if (model.dock) readOpenWindows()
         onUi {
             model.workspaces = desk.workspaces
             model.screens = desk.screens
