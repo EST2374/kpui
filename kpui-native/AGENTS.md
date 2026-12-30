@@ -72,6 +72,10 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   protocol is written out there and libwayland-client loaded with `dlopen`, so the module needs
   no Wayland headers and CI's SDL without Wayland still builds it. It can only be tried in a
   compositor with wlr-layer-shell; `examples/shell` is the program that uses all of it.
+- On Wayland every window draws when the compositor asks for the next picture (`FrameWait.kt`,
+  `kpui_pace` in `layershell.def`) and is presented with Mailbox, without vsync of its own. Do
+  not go back to Fifo there: the driver then waits inside "next picture" for a compositor that
+  asks nothing of a window nobody sees, and the UI thread with it. Elsewhere Fifo paces.
 - `ApplicationScope.lockSession` (`SessionLock.kt`) gives such windows the role of ext-session-lock's
   surfaces. The protocol is strict, and a mistake leaves the session locked: nothing may be drawn
   before the first size, a buffer has to be of just that size, and the lock is ended before its

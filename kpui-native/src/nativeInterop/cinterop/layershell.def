@@ -333,9 +333,6 @@ typedef struct kpui_layer {
     int configured;
     int changed;
     int closed;
-    /* The question for the next frame that is still open, and whether its picture was sent. */
-    struct kpui_wl_proxy *frame;
-    int waiting;
     uint32_t width;
     uint32_t height;
 } kpui_layer;
@@ -506,22 +503,44 @@ static void kpui_lock_end(void *display) {
     kpui_wl.roundtrip(display);
 }
 
-static void kpui_layer_frame_done(void *data, struct kpui_wl_proxy *callback, uint32_t time) {
-    kpui_layer *layer = data;
+/* When a surface, an ordinary window's or one with a role of ours, is to get its next picture. */
+typedef struct kpui_pace {
+    struct kpui_wl_proxy *surface;
+    /* The question for the next frame that is still open, and whether its picture was sent. */
+    struct kpui_wl_proxy *frame;
+    int waiting;
+} kpui_pace;
+
+static kpui_pace *kpui_pace_create(void *surface, void (*wake)(void)) {
+    if (!surface || !kpui_wl_load()) return NULL;
+    kpui_layer_wake = wake;
+    kpui_pace *pace = calloc(1, sizeof(kpui_pace));
+    pace->surface = surface;
+    return pace;
+}
+
+static void kpui_pace_done(void *data, struct kpui_wl_proxy *callback, uint32_t time) {
+    kpui_pace *pace = data;
     kpui_wl.destroy(callback);
-    layer->frame = NULL;
-    layer->waiting = 0;
+    pace->frame = NULL;
+    pace->waiting = 0;
     if (kpui_layer_wake) kpui_layer_wake();
 }
-static void (*kpui_layer_frame_listener[])(void) = { (void (*)(void)) kpui_layer_frame_done };
+static void (*kpui_pace_listener[])(void) = { (void (*)(void)) kpui_pace_done };
 
 /* Before a picture is sent: the compositor is to say when it is time for the next. */
-static void kpui_layer_ask_frame(kpui_layer *layer) {
-    layer->waiting = 1;
+static void kpui_pace_ask(kpui_pace *pace) {
+    pace->waiting = 1;
     /* An open question goes with this picture, or was never answered for the last one. */
-    if (layer->frame) return;
-    layer->frame = kpui_wl.marshal(layer->surface, 3, kpui_wl.callback, kpui_wl.get_version(layer->surface), 0, NULL);
-    kpui_wl.add_listener(layer->frame, kpui_layer_frame_listener, layer);
+    if (pace->frame) return;
+    pace->frame = kpui_wl.marshal(pace->surface, 3, kpui_wl.callback, kpui_wl.get_version(pace->surface), 0, NULL);
+    kpui_wl.add_listener(pace->frame, kpui_pace_listener, pace);
+}
+
+/* Before SDL destroys the wl_surface. */
+static void kpui_pace_destroy(kpui_pace *pace) {
+    if (pace->frame) kpui_wl.destroy(pace->frame);
+    free(pace);
 }
 
 /* Whether the compositor gave another size since the last call. */
@@ -533,7 +552,6 @@ static int kpui_layer_take(kpui_layer *layer) {
 
 /* Before SDL destroys the wl_surface. */
 static void kpui_layer_destroy(kpui_layer *layer) {
-    if (layer->frame) kpui_wl.destroy(layer->frame);
     kpui_wl.marshal(layer->layer, layer->lock ? 0 : 7, NULL, kpui_wl.get_version(layer->layer), 1);
     free(layer);
 }

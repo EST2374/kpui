@@ -44,6 +44,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
+- `kpui-native`: a program goes on working while its window cannot be seen. On Wayland an animated
+  window on another workspace, below another one or on a screen that is off stopped the whole UI
+  thread until it was seen again, timers and network answers included. Its frames now wait for the
+  compositor to ask for them, and nothing else does.
 - `kpui-native`: a focused field tells the on-screen keyboard what kind of text it takes, as on
   Android: a password is hidden and sensitive (no suggestions, nothing learnt), a text area
   capitalises sentences and breaks lines, code is neither corrected nor capitalised. SDL passes it
