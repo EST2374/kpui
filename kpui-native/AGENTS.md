@@ -72,6 +72,11 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   protocol is written out there and libwayland-client loaded with `dlopen`, so the module needs
   no Wayland headers and CI's SDL without Wayland still builds it. It can only be tried in a
   compositor with wlr-layer-shell; `examples/shell` is the program that uses all of it.
+- The display's cutouts (`Cutouts.kt`, `xx-cutouts-v1` in `layershell.def`) come from the compositor
+  for maximized and full-screen windows, not for layers. No phone is needed to see them: phoc takes
+  the notch of a real one with `GMOBILE_DT_COMPATIBLES=fairphone,fp5` and
+  `PHOC_DEBUG=cutouts,fake-builtin`, headless with `WLR_BACKENDS=headless`, and squeekboard in it
+  shows what the keyboard leaves.
 - On Wayland every window draws when the compositor asks for the next picture (`FrameWait.kt`,
   `kpui_pace` in `layershell.def`) and is presented with Mailbox, without vsync of its own. Do
   not go back to Fifo there: the driver then waits inside "next picture" for a compositor that

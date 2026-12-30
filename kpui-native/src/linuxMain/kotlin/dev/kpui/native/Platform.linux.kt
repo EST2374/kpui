@@ -78,6 +78,24 @@ internal actual fun desktopScreens(): List<DesktopScreen> {
     }
 }
 
+internal actual fun windowCutouts(window: CPointer<cnames.structs.SDL_Window>): WindowCutouts? {
+    val surface = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null)
+    return WaylandCutouts(kpui_cutouts_create(waylandDisplay() ?: return null, surface, wakeLoop) ?: return null)
+}
+
+/** An xx_cutouts_v1, see layershell.def. */
+private class WaylandCutouts(private val cutouts: CPointer<kpui_cutouts>) : WindowCutouts {
+    override val boxes: List<Rect>
+        get() = List(cutouts.pointed.count) { index ->
+            fun side(at: Int) = cutouts.pointed.boxes[index * 4 + at].toFloat()
+            Rect(side(0), side(1), side(2), side(3))
+        }
+
+    override fun takeChange(): Boolean = kpui_cutouts_take(cutouts) != 0
+
+    override fun close() = kpui_cutouts_destroy(cutouts)
+}
+
 internal actual fun desktopScreensChanged(): Boolean = kpui_screens_take() != 0
 
 internal actual fun beginSessionLock(): Boolean = kpui_lock_begin(waylandDisplay() ?: return false, wakeLoop) != 0

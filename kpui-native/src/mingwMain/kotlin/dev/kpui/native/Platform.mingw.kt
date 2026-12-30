@@ -20,6 +20,7 @@ internal actual fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, op
 internal actual fun pacesFrames(): Boolean = false
 internal actual fun framePacing(window: CPointer<cnames.structs.SDL_Window>): FramePacing? = null
 internal actual fun desktopScreens(): List<DesktopScreen> = emptyList()
+internal actual fun windowCutouts(window: CPointer<cnames.structs.SDL_Window>): WindowCutouts? = null
 internal actual fun desktopScreensChanged(): Boolean = false
 
 // Nor may a program lock the session with a screen of its own.
