@@ -5,12 +5,16 @@ must keep; the Linux shell too (R13). Planned 2026-12-19; what is built is marke
 
 ## Where things stand
 
-As of 2026-12-24, nothing for Android has been released yet, but what a first release needs is
-built (R1 to R3, R5, R6). It waits for the maintainer: the release key as a secret of the
-environment `apps-release`, the key of the project's repository, the domain the ids stem from
-(R10), and the first tag ([RELEASING.md](RELEASING.md)). The launcher, the calculator, the clock and the photos go first,
-each with an id of its own (`dev.kpui.launcher`, ...) and at version 0.1.0; the keyboard has one
-too. In the meantime the development APK is what runs on the maintainer's phone.
+As of 2026-12-30, three apps are out through the project's own F-Droid repository: the calculator
+(0.1.0), the clock and the photos (both 0.1.0 on 2026-12-29 and 0.1.1 a day later, the first
+update and the first release that ran from the merge of its pull request to the repository with
+one approval as the only step by hand). The launcher is next and waits for the move of the
+maintainer's own phone (R4); the calendar, the maps and the notes are built, and when they come
+is not decided. The development APK is still what runs on that phone.
+
+Not every example becomes an app people install: the animation viewer, the music player, the log
+viewer and the database tool are there to try and to measure kpui, and are never released or
+packaged (the maintainer's decision of 2026-12-30).
 
 How it stood when this was planned (2026-12-19), which says why each item is there:
 
@@ -64,18 +68,18 @@ once people other than the maintainer depend on the apps.
 
 - [x] R0 A project debug key, so that builds from every machine install over each other
 - [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: — · built for the first four apps, the calendar, the maps and the notes
-- [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1 · built and automated from the pull request on, the first tag waits for its approval
-- [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2 · built, waits for the first release
+- [x] R2 Signed, reproducible release builds from CI per tag · Depends on: R1
+- [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2 · in use since 2026-12-29; adding it in F-Droid's client on a phone is left
 - [ ] R4 From the test APK to the released apps, without losing anything · Depends on: R1, H11 · built for the first four apps, to be done on the maintainer's phone
 - [ ] R5 Inside the apps: migrations, "What's new", re-arming · Depends on: R1 · begun
-- [ ] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5 · built, runs in CI, first real run with an app's second release
+- [x] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5 · the messages and phone apps get theirs with their release
 - [ ] R7 A beta channel · Depends on: R3
 - [ ] R8 An update check in the launcher (maybe) · Depends on: R3, H11
 - [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4 · built, a look at it on a phone is left
-- [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4 · prepared, waits for the first release and for F-Droid's six months in public
+- [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4 · prepared, waits for F-Droid's six months in public
 - [ ] R11 Google's developer verification: the apps registered before it reaches Europe · Depends on: R1, R2
-- [ ] R12 The apps from a computer, over the cable · Depends on: R3
-- [ ] R13 The Linux shell through the distributions' package managers · Depends on: —
+- [ ] R12 The apps from a computer, over the cable · Depends on: R3 · the web page is out, the program is a prototype
+- [ ] R13 The Linux shell through the distributions' package managers · Depends on: — · put off by the maintainer on 2026-12-30; the toolbox and the editor get packages too when it comes
 
 Work order: R0 at once, it is small and stops the reinstalls between machines. R1 needs the
 maintainer's decisions (below) and comes before any public build, since application ids and
@@ -258,8 +262,11 @@ These cannot be changed once a build is out, so they are made before the first o
     the names of apps it tags their versions on `main`, for a first release.
   - The environment's approval stays: no key is used without the maintainer's click. Every job
     can be run again; the tag is not made twice and a release that is out is left as it is.
-- Left: the first release (`calculator-v0.1.0`, tagged by hand on 2026-12-29); the same APK from
-  two different machines (CI against a local build).
+- **In use** since the first release (`calculator-v0.1.0`, tagged by hand on 2026-12-29); the clock's
+  and the photos' 0.1.1 were tagged and started by the merge of their pull request. Two different
+  machines give the same APK: both were built again from their tag on a laptop (Arch-based, JDK
+  21.0.13) and compared with the released files, which CI had built on Ubuntu. Everything before
+  the signature is the same byte for byte.
 
 ### R3 · The project's own repository
 
@@ -282,9 +289,11 @@ These cannot be changed once a build is out, so they are made before the first o
   - Checked with a key made for it: the index has the four apps with their texts in both
     languages, changelogs and icons, and the page works at phone and desktop width. Without a
     release the site stays as it is, with neither page nor repository.
-- Left: the repository's key (docs/RELEASING.md), the first release, then adding the repository in
-  F-Droid's client on a phone and the link from the site's front page. By the decision of
-  2026-12-28 (above) the page drops Obtainium and the link to the GitHub Releases.
+- **In use** since the first release (2026-12-29): the index has the three released apps with their
+  texts and changelogs, the site's front page and the guide lead to `/apps/`, and by the decision
+  of 2026-12-28 (above) the page names neither Obtainium nor the GitHub Releases. The APKs of the
+  first update were fetched from it again: hashes, versions and certificate are right.
+- Left: adding the repository in F-Droid's client on a phone, and an update through it.
 
 ### R4 · From the test APK to the released apps
 
@@ -372,8 +381,10 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   Android 11 emulator with two trial versions of each app (0.1.0 and 0.1.1): the calculator's
   history, the clock's alarm (armed before anyone opens the app), the access to the photos, the
   launcher's settings, dock and place as the home app all outlive the update, and "What's new"
-  shows until it is closed. The first real run comes with the second release of an app, the first one in CI with it; the messages and
-  phone apps get their part when they are released (an SMS during the update, R5).
+  shows until it is closed.
+- **In use** since 2026-12-30: the clock's and the photos' 0.1.1 were installed over their released
+  0.1.0 in CI, on the pull request and again in the release run, before anything was signed. The
+  messages and phone apps get their part when they are released (an SMS during the update, R5).
 
 ### R7 · A beta channel
 
@@ -480,9 +491,9 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
     signature cannot move to the project's.
   - Apps written with the help of AI are not ruled out; whether they get a mark is an open
     question there ([admin issue 641](https://gitlab.com/fdroid/admin/-/work_items/641)).
-- Left: the domain, a first release of an app (R2), the wait, and one merge request per app by the maintainer
+- Left: the domain, the wait, and one merge request per app by the maintainer
   (docs/RELEASING.md). Not checked: F-Droid's own build
-  machine, and whether two different machines give the same APK (R2).
+  machine.
 
 ### R11 · Google's developer verification
 
@@ -643,8 +654,10 @@ registration is the way that is left.
     WebUSB, WebCrypto and the storage are the browser's.
   - *Built* on 2026-12-29: the page, its tests against what the real `adb` sent, and the same model
     and view as the program's. In Chromium on Linux it put two `.dev` builds onto a Galaxy S24 (Android 17)
-    and connected again by itself after the page was loaded anew. The repository's key is in `PROJECT_REPOSITORY_KEY` since the first release. *Left:* a link to the page from `/apps/` and the guide with the first release, the
-    browser's own list of phones tried by hand, and a look at it on Windows and macOS.
+    and connected again by itself after the page was loaded anew. The repository's key is in
+    `PROJECT_REPOSITORY_KEY` since the first release, and `/apps/` and the guide lead to the page
+    since 2026-12-30. *Left:* the browser's own list of phones tried by hand, and a look at it on
+    Windows and macOS.
 
 ### R13 · The Linux shell through the distributions' package managers
 
