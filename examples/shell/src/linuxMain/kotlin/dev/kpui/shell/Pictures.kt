@@ -4,12 +4,15 @@ import dev.kpui.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import platform.posix.*
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.ref.WeakReference
 
 /**
  * Finds the pictures the views name: files, icons of the system's themes, covers from the web and
  * pixels that came over D-Bus. kpui-native reads PNG; everything else goes through ImageMagick or
  * librsvg into PNG files under ~/.cache/kpui-shell, at the size it is shown.
  */
+@OptIn(ExperimentalNativeApi::class)
 internal class Pictures {
     private val cache = (environment("XDG_CACHE_HOME") ?: "${environment("HOME")}/.cache") + "/kpui-shell"
     private val pixels = LinkedHashMap<String, Image>()
@@ -69,10 +72,25 @@ internal class Pictures {
 
     private inner class Ground(private val path: String) : ImageRequest() {
         override val key: Any get() = "wallpaper:$path"
-        override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) {
-            (if (width <= SMALL_WIDTH && height <= SMALL_HEIGHT) small(path) else fitted(path, width, height, largest = 1))?.let(::decode)
+        override suspend fun load(width: Int, height: Int): Image? {
+            val name = "$path $width $height"
+            grounds[name]?.get()?.let { return it }
+            val image = withContext(Threads.picture()) {
+                (if (width <= SMALL_WIDTH && height <= SMALL_HEIGHT) small(path) else large(path, width, height))?.let(::decode)
+            }
+            if (image != null) {
+                grounds.entries.removeAll { it.value.get() == null }
+                grounds[name] = WeakReference(image)
+            }
+            return image
         }
     }
+
+    /** The wallpapers some surface shows, so that the next one of that size, a phone's lock screen, has it at once. */
+    private val grounds = HashMap<String, WeakReference<Image>>()
+
+    /** For a screen that stands upright only what is seen there: most of a picture is to its left and right. */
+    private fun large(path: String, width: Int, height: Int, runner: String = "") = fitted(path, width, height, largest = 1, runner, cut = height > width)
 
     /** The file with the wallpaper at [path] as the panel shows it, which its colour is found in as well. */
     private fun small(path: String, runner: String = "") = fitted(path, SMALL_WIDTH, SMALL_HEIGHT, largest = 1, runner)
@@ -85,7 +103,7 @@ internal class Pictures {
         // On one processor, and only while nothing else wants it.
         val runner = "MAGICK_THREAD_LIMIT=1 nice -n 19 "
         small(path, runner)
-        for ((width, height) in sizes) fitted(path, width, height, largest = 1, runner)
+        for ((width, height) in sizes) large(path, width, height, runner)
     }
 
     private inner class Web(private val url: String) : ImageRequest() {
@@ -103,9 +121,9 @@ internal class Pictures {
     /**
      * The file to read the picture at [path] from so that it covers [width] by [height] pixels:
      * itself where it is a PNG of up to [largest] times that, or else one that is made of it now or
-     * was before, by a command that begins with [runner].
+     * was before, by a command that begins with [runner]; with [cut] without what is left over.
      */
-    private fun fitted(path: String, width: Int, height: Int, largest: Int = 2, runner: String = ""): String? {
+    private fun fitted(path: String, width: Int, height: Int, largest: Int = 2, runner: String = "", cut: Boolean = false): String? {
         val head = head(path) ?: return null
         // The format is told by the first bytes, never by the name, and named to ImageMagick, which
         // would otherwise follow whatever the file claims to be.
@@ -122,7 +140,7 @@ internal class Pictures {
             // Small enough to be read as it is.
             if (number(16) <= width * largest && number(20) <= height * largest) return path
         }
-        val made = "$cache/${hash("$path ${modified(path)} $width $height")}.png"
+        val made = "$cache/${hash("$path ${modified(path)} $width $height${if (cut) " cut" else ""}")}.png"
         if (!exists(made)) {
             // The same one may be made ahead just now.
             val part = "$made.${pthread_self().toString(16)}.part"
@@ -131,6 +149,7 @@ internal class Pictures {
                 // A JPEG can be read at a part of its size, which is all that a small picture needs. Packing the
                 // result as tightly as it goes took most of the time, for a file that is a fifth smaller.
                 "${runner}magick -define jpeg:size=${width * 2}x${height * 2} $format:${quote("$path[0]")} -resize '${width}x$height^' " +
+                    (if (cut) "-gravity center -extent ${width}x$height " else "") +
                     "-strip -quality 10 png32:${quote(part)}",
             )
             if (done == null || rename(part, made) != 0) return null

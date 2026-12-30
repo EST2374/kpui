@@ -31,7 +31,7 @@ internal class LinuxShell : ShellSystem {
     private val session = Bus(system = false)
     private val machine = Bus(system = true)
     private val home = environment("HOME").orEmpty()
-    private val stateFile = (environment("XDG_STATE_HOME") ?: "$home/.local/state") + "/kpui-shell/settings"
+    private val stateFile = stateDirectory() + "/settings"
     // One per Wayland session, as the shell is: a second session of the same user must not clear the first one's.
     private val clipFolder = "${environment("XDG_RUNTIME_DIR") ?: "/tmp"}/kpui-shell-${environment("WAYLAND_DISPLAY") ?: "wayland-0"}"
     /** The folder kpui Calendar is installed with, and where that program remembers what is switched off in it. */
@@ -337,8 +337,12 @@ internal class LinuxShell : ShellSystem {
     /** Whether the lock screen is up; only the UI thread touches it. */
     private var locking: CompletableDeferred<Boolean>? = null
 
+    /** Locks instead of the lock screen's own process where that cannot work: on a phone, see [PhoneSurfaces]. */
+    var lockItself: (suspend () -> Unit)? = null
+
     /** Starts the lock screen, a process of its own ([lockSession]), and tells whether the session is locked now. */
     private suspend fun lockScreen(): Boolean = withContext(Kpui.uiDispatcher) {
+        lockItself?.let { it(); return@withContext true }
         locking?.let { return@withContext it.await() }
         val locked = CompletableDeferred<Boolean>()
         locking = locked
