@@ -10,6 +10,7 @@ import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
 import dev.kpui.SystemAppearance
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.SavedFormat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -137,6 +138,9 @@ class MapsModel(
     private val language: String = Locale.getDefault().language,
     zone: ZoneId = ZoneId.systemDefault(),
 ) : Entity() {
+    // Before anything below reads them.
+    init { SavedFormat.open(settings, SavedFormat.MAPS) }
+
     /** The screens, [MapsScreen.Map] at the bottom. */
     val nav = Nav(MapsScreen.Map)
 

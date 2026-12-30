@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.notes
 import dev.kpui.Entity
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.SavedFormat
 import dev.kpui.examples.apps.counted
 import dev.kpui.Nav
 import dev.kpui.PickedFile
@@ -102,6 +103,9 @@ class NotesModel(
     /** Where an export writes the files; the tests pass `Dispatchers.Unconfined`, which writes at once. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
+    // Before anything below reads them.
+    init { SavedFormat.open(settings, SavedFormat.NOTES) }
+
     /** The notes, in no particular order; see [pinnedNotes] and [otherNotes]. */
     var notes: List<Note> by state(emptyList())
         private set
@@ -859,6 +863,9 @@ class NotesModel(
         private const val PINNED = "pinned"
         private const val COLORS = "colors"
         private const val READING = "reading"
+
+        /** The keys with a line for each note, which two devices' settings can be joined by. */
+        internal val LINES = setOf(PINNED, COLORS)
     }
 }
 

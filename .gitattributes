@@ -15,3 +15,5 @@
 *.jar binary
 # A PDF finds its parts by their place in the file.
 *.pdf binary
+# Files as an app wrote them, which its tests read again byte for byte.
+examples/apps/src/desktopTest/resources/formats/** -text

@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.launcher.movedLayout
+import dev.kpui.examples.apps.notes.NotesModel
 
 /**
  * The way from the kpui test build, one APK with every app inside, to the apps of their own
@@ -177,7 +178,8 @@ object Moving : Entity() {
             // Which are pinned, and the colours, a line for each: the notes that were here keep theirs.
             "notes" -> before + values.mapValues { (key, value) ->
                 val here = before[key]
-                if (value is String && here is String) (value.lines() + here.lines()).distinct().joinToString("\n") else value
+                if (key == SavedFormat.KEY && here != null) here
+                else if (key in NotesModel.LINES && value is String && here is String) (value.lines() + here.lines()).distinct().joinToString("\n") else value
             } to null
             "calendar" -> values to "Is an event set to ring here? Turn that off in the test build, or it rings twice. " +
                 "If you use a kpui server, sign in to it here again."

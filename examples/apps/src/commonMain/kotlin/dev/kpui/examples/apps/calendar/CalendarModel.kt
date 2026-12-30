@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.SavedFormat
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
 import java.io.IOException
@@ -125,6 +126,9 @@ class CalendarModel(
     /** The public holidays, part of [source] too ([JoinedCalendars.withHolidays]); `null` where they are not offered. */
     private val holidays: HolidayCalendar? = null,
 ) : Entity() {
+    // Before anything below reads them.
+    init { SavedFormat.open(settings, SavedFormat.CALENDAR) }
+
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
 
