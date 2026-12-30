@@ -2,6 +2,7 @@ package dev.kpui.native
 
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.Edges
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Modifiers
 import dev.kpui.MouseButton
@@ -10,6 +11,7 @@ import dev.kpui.PickFilesRequest
 import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.Rect
+import dev.kpui.SystemAppearance
 import dev.kpui.TextKind
 import dev.kpui.View
 import dev.kpui.Window
@@ -125,6 +127,9 @@ class SdlWindow internal constructor(
     /** The focused field's caret as SDL was last told, for input methods' candidate windows. */
     private var inputArea: dev.kpui.Rect? = null
 
+    /** What the display cuts out of the window; null where nobody tells, and for a layer, which no protocol tells yet. */
+    private val cutouts: WindowCutouts?
+
     /** What tells screen readers about the window; null where AccessKit's library is missing. */
     internal val accessibility: WindowAccessibility?
 
@@ -174,6 +179,7 @@ class SdlWindow internal constructor(
         accessibility = windowAccessibility(this, loop.accessibilityType)
         // Shown before the first frame: on Wayland a surface takes no picture before it is a window.
         if (layer == null) SDL_ShowWindow(sdl)
+        cutouts = if (layer == null) windowCutouts(sdl) else null
         drawIfWanted(nowMillis())
     }
 
@@ -187,6 +193,11 @@ class SdlWindow internal constructor(
         if (textInput) SDL_StopTextInput(sdl)
         accessibility?.close()
         window.dispose()
+        cutouts?.close()
+        if (safeAreaOwner === this) {
+            safeAreaOwner = null
+            SystemAppearance.safeArea = Edges.Zero
+        }
         gpu?.close()
         texture?.let { SDL_DestroyTexture(it) }
         renderer?.let { SDL_DestroyRenderer(it) }
@@ -242,8 +253,9 @@ class SdlWindow internal constructor(
         requestFrame()
     }
 
-    /** Takes over the size the compositor gave the layer; the loop calls it after each turn's events. */
+    /** Takes over the size the compositor gave the layer, and what is cut out of a window; the loop calls it after each turn's events. */
     internal fun followLayer() {
+        if (cutouts?.takeChange() == true) requestFrame()
         val layer = layer ?: return
         if (layer.closed) return close()
         if (!layer.takeResize()) return
@@ -427,6 +439,7 @@ class SdlWindow internal constructor(
         val pixelWidth = w.value.coerceAtLeast(1)
         val pixelHeight = h.value.coerceAtLeast(1)
         val scale = scale()
+        updateSafeArea(pixelWidth / scale, pixelHeight / scale)
         val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
         updateTextKind()
         updateInputArea()
@@ -447,6 +460,21 @@ class SdlWindow internal constructor(
         // 0xAARRGGBB in an Int is ARGB8888 in SDL's terms; the pixels are opaque where it counts.
         pixels.usePinned { SDL_UpdateTexture(target, null, it.addressOf(0), pixelWidth * 4) }
         present()
+    }
+
+    /**
+     * Tells the UI what to keep clear of. The safe area is one for the whole program, so of
+     * several windows the one the user works in says it. An on-screen keyboard is no part of it:
+     * Wayland's compositors make the window smaller instead.
+     */
+    private fun updateSafeArea(width: Float, height: Float) {
+        val cutouts = cutouts ?: return
+        if (safeAreaOwner != null && safeAreaOwner !== this && !hasInputFocus) return
+        val toLogical = density() / scale()
+        val boxes = cutouts.boxes.map { Rect(it.x * toLogical, it.y * toLogical, it.width * toLogical, it.height * toLogical) }
+        safeAreaOwner = this
+        val edges = edgesAround(boxes, width, height)
+        if (SystemAppearance.safeArea != edges) SystemAppearance.safeArea = edges
     }
 
     /** Shows the last frame again, as after the window was uncovered. */
@@ -574,6 +602,7 @@ class SdlWindow internal constructor(
             SDL_EVENT_WINDOW_MOVED -> accessibility?.windowMoved()
             SDL_EVENT_WINDOW_FOCUS_GAINED -> {
                 window.setWindowActive(true)
+                if (cutouts != null && safeAreaOwner !== this) requestFrame()
                 accessibility?.windowFocused(true)
             }
             SDL_EVENT_WINDOW_FOCUS_LOST -> {
@@ -717,6 +746,9 @@ class SdlWindow internal constructor(
 
         /** `SDL_MOUSE_TOUCHID`: the touches SDL makes of the mouse. */
         val MOUSE_TOUCH_ID = ULong.MAX_VALUE
+
+        /** The window whose cutouts [SystemAppearance.safeArea] holds. */
+        var safeAreaOwner: SdlWindow? = null
 
         val cursors = HashMap<Cursor, CPointer<cnames.structs.SDL_Cursor>?>()
 

@@ -72,6 +72,11 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   protocol is written out there and libwayland-client loaded with `dlopen`, so the module needs
   no Wayland headers and CI's SDL without Wayland still builds it. It can only be tried in a
   compositor with wlr-layer-shell; `examples/shell` is the program that uses all of it.
+- The display's cutouts (`Cutouts.kt`, `xx-cutouts-v1` in `layershell.def`) come from the compositor
+  for maximized and full-screen windows, not for layers. No phone is needed to see them: phoc takes
+  the notch of a real one with `GMOBILE_DT_COMPATIBLES=fairphone,fp5` and
+  `PHOC_DEBUG=cutouts,fake-builtin`, headless with `WLR_BACKENDS=headless`, and squeekboard in it
+  shows what the keyboard leaves.
 - `ApplicationScope.lockSession` (`SessionLock.kt`) gives such windows the role of ext-session-lock's
   surfaces. The protocol is strict, and a mistake leaves the session locked: nothing may be drawn
   before the first size, a buffer has to be of just that size, and the lock is ended before its

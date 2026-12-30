@@ -53,6 +53,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   asks for it.
 - `kpui-native`: a program on a machine with neither Vulkan nor OpenGL ES 3.0 draws on the CPU, as
   it was meant to; wgpu ended it before its first window.
+- `kpui-native`: `SystemAppearance.safeArea` keeps a window clear of the display's notch or camera
+  hole on Linux phones whose compositor tells of them (`xx-cutouts-v1`, which Phosh's phoc has).
+  The on-screen keyboard is not in it: the compositor makes the window smaller for that.
 - `kpui-gpu`: `GlRenderer` draws a `GpuFrame` with OpenGL ES 3.0 or WebGL 2 through a `GlDevice`,
   which gives it the API's calls; `GlslShaders`, its shaders, moved here from `kpui-web`.
 - `kpui-native`: native programs open their windows through Wayland where there is one, also

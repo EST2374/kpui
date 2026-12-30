@@ -82,6 +82,21 @@ internal interface LayerSurface {
  */
 internal expect fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface?
 
+/** What the display's camera, or a like thing, cuts out of an ordinary window. */
+internal interface WindowCutouts {
+    /** The boxes, in SDL's window coordinates. */
+    val boxes: List<Rect>
+
+    /** Whether [boxes] changed since the last call. */
+    fun takeChange(): Boolean
+
+    /** Call it before SDL destroys the window. */
+    fun close()
+}
+
+/** What is cut out of [window], which has to be shown already; null where the system does not tell. */
+internal expect fun windowCutouts(window: CPointer<cnames.structs.SDL_Window>): WindowCutouts?
+
 /** The screens of the desktop, or none where the system does not tell (Windows, X11). */
 internal expect fun desktopScreens(): List<DesktopScreen>
 
