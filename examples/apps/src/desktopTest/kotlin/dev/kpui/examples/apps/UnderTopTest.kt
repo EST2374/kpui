@@ -2,6 +2,21 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.calculator.CalculatorModel
+import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.camera.CameraModel
+import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.SampleCamera
+import dev.kpui.examples.apps.chat.ChatModel
+import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.clock.ClockModel
+import dev.kpui.examples.apps.clock.ClockTab
+import dev.kpui.examples.apps.clock.ClockView
+import dev.kpui.examples.apps.clock.clockThemes
+import dev.kpui.examples.apps.messages.MessagesModel
+import dev.kpui.examples.apps.messages.MessagesView
+import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.MemoryCalendars
@@ -52,11 +67,13 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The apps' tops (docs/LOOK.md, "The top is the page's"): no bar of its own colour; what a page
- * shows runs on under its title and the phone's status bar, behind a shade of the page's colour.
+ * The apps' tops (docs/LOOK.md, "The top is the page's"): no bar and no shade over what a page
+ * shows. It runs on, open, under the title, the buttons and the search, which float; only the
+ * status bar has a shade behind it.
  * Each app is opened on a phone with a status bar, scrolled, and drawn into
  * `build/under-top/`, light and dark.
  */
@@ -81,8 +98,8 @@ class UnderTopTest {
     /**
      * Checks [window]'s top: [title] on the bar below the status bar, and [first], what the page
      * shows first, below the bar, [bar] high, at rest. Then scrolls the page by [by], so that
-     * what it shows runs under the bar, draws it as [name], and checks that the status bar's strip
-     * is still nearly the [page]'s colour, so that the clock and the signs can be read on it.
+     * what it shows runs under the bar, draws it as [name], and checks that the clock and the signs
+     * can still be read ([checkStrip]).
      */
     private fun checkTop(window: HeadlessWindow, name: String, title: String, page: Color, bar: Float, first: Any? = null, by: Float = 240f) {
         val heading = window.find { it.text == title && it.isVisible }.minByOrNull { it.bounds.y }
@@ -100,7 +117,10 @@ class UnderTopTest {
         }
     }
 
-    /** Draws [window] as [name] and checks that the status bar's strip is nearly the [page]'s colour. */
+    /**
+     * Draws [window] as [name] and checks that the signs of the status bar, dark over a light
+     * [page] and light over a dark one, can be read on whatever is scrolled behind them.
+     */
     private fun checkStrip(window: HeadlessWindow, name: String, page: Color) {
         val png = window.renderPng()
         File(directory, "$name.png").writeBytes(png)
@@ -108,12 +128,23 @@ class UnderTopTest {
         val scale = image.width / 390f
         for (x in listOf(30f, 195f, 360f)) {
             val argb = image.getRGB((x * scale).toInt(), (STATUS_BAR / 2 * scale).toInt())
-            for (shift in listOf(16, 8, 0)) {
-                val got = (argb shr shift) and 0xFF
-                val want = (page.argb shr shift) and 0xFF
-                assertTrue(abs(got - want) <= 24, "$name: the status bar's strip at x $x is the page's colour, ${argb.toUInt().toString(16)} for ${page.argb.toUInt().toString(16)}")
-            }
+            val sign = if (luminance(page.argb) > 0.4) Color.Black else Color.White
+            val contrast = contrast(sign.argb, argb)
+            assertTrue(contrast >= 4.5, "$name: the clock's contrast at x $x is $contrast, on ${argb.toUInt().toString(16)}")
         }
+    }
+
+    private fun contrast(a: Int, b: Int): Double {
+        val (light, dark) = listOf(luminance(a), luminance(b)).sortedDescending()
+        return (light + 0.05) / (dark + 0.05)
+    }
+
+    private fun luminance(argb: Int): Double {
+        fun linear(shift: Int): Double {
+            val c = ((argb shr shift) and 0xFF) / 255.0
+            return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
     }
 
     @Test
@@ -145,6 +176,16 @@ class UnderTopTest {
                 window.settle()
                 window.renderPng()
                 checkTop(window, "files-${mode.name.lowercase()}", "Files", filesThemes(mode).current.palette.window, 112f, first = "recent-all")
+                // The app's name went with the page, and where it was the recent files' pictures
+                // are seen as they are.
+                assertTrue(window.find { it.text == "Files" && it.isVisible && it.bounds.y < STATUS_BAR + 60f }.isEmpty())
+                val image = ImageIO.read(ByteArrayInputStream(window.renderPng()))
+                val seen = window.find { it.text == "Recent files" && it.isVisible }.first().bounds
+                assertTrue(seen.y < STATUS_BAR + 60f, "the page's own heading is where the name was: $seen")
+                val palette = filesThemes(mode).current.palette
+                val strongest = (seen.x.toInt()..seen.right.toInt()).flatMap { x -> (seen.y.toInt()..seen.bottom.toInt()).map { y -> image.getRGB(x * 2, y * 2) } }
+                    .maxOf { contrast(it, palette.window.argb) }
+                assertTrue(strongest > 0.8 * contrast(palette.text.argb, palette.window.argb), "the top is open: nothing dims what lies between its parts, $strongest")
             } finally {
                 root.deleteRecursively()
             }
@@ -354,6 +395,50 @@ class UnderTopTest {
         model.showsBlocked = true
         window.arrive()
         checkTop(window, "phone-blocked", "Blocked numbers", phoneThemes(ThemeMode.Light).current.palette.window, 60f, first = "block-number")
+    }
+
+    @Test
+    fun theWorldClocksTimeStandsBelowTheTitleWithAndWithoutCities() {
+        for (cities in listOf(false, true)) {
+            val model = ClockModel(SettingsStore.inMemory(), SetClockTime(SampleDates.DEC_6_2026_NOON))
+            if (cities) for (city in listOf("Asia/Tokyo", "America/New_York")) model.addCity(city)
+            model.tab = ClockTab.World
+            val window = open { ClockView(model, clockThemes(ThemeMode.Dark)) }
+            window.arrive()
+            File(directory, "clock-world-${if (cities) "cities" else "empty"}.png").writeBytes(window.renderPng())
+            val time = window.find { it.text == model.timeText(model.hourOf(model.now), model.minuteOf(model.now)) && it.isVisible }.maxBy { it.bounds.height }.bounds
+            assertTrue(time.height > 50f, "it is the large time: $time")
+            assertTrue(time.y >= STATUS_BAR + 60f, "the time stands below the title, cities: $cities: $time")
+        }
+    }
+
+    @Test
+    fun theFeedbackButtonStandsOnOneLineWithTheButtonsBesideIt() {
+        val noon = SampleDates.DEC_6_2026_NOON
+        val apps = linkedMapOf<String, () -> View>(
+            "weather" to { WeatherView(WeatherModel(SampleWeather { noon }, clock = { noon }).also { it.add(SampleWeather.PLACES[0]) }, animate = false) },
+            "clock" to { ClockView(ClockModel(SettingsStore.inMemory(), SetClockTime(noon))) },
+            "notes" to { NotesView(NotesModel()) },
+            "calendar" to { CalendarView(CalendarModel(MemoryCalendars.sample(noon / 86_400_000L), nobody, SetClockTime(noon))) },
+            "phone" to { PhoneView(PhoneModel(nobody).apply { tab = PhoneTab.Contacts; resume() }) },
+            "messages" to { MessagesView(MessagesModel(nobody, SampleMessages(), SampleDates()).also { it.resume() }) },
+            "chat" to { ChatView(ChatModel()) },
+            "calculator" to { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) },
+            "camera" to { CameraView(CameraModel(SampleCamera(), SettingsStore.inMemory(), nobody).also { it.resume() }) },
+            "gallery" to { GalleryView(GalleryModel(nobody, SampleMedia(), SampleDates(), kotlin.coroutines.EmptyCoroutineContext).also { it.resume() }) },
+        )
+        for ((name, view) in apps) {
+            val window = open(view)
+            window.arrive()
+            val button = assertNotNull(window.find { it.key == "feedback" && it.isVisible }.firstOrNull(), "$name has a feedback button").bounds
+            val beside = window.find { found ->
+                val b = found.bounds
+                found.key is String && found.key != "feedback" && found.isVisible && b.width in 36f..60f && b.height in 36f..60f &&
+                    abs(b.center.y - button.center.y) < 20f && minOf(abs(b.x - button.right), abs(button.x - b.right)) < 60f
+            }
+            assertTrue(beside.isNotEmpty(), "$name: there are buttons beside the feedback button")
+            for (other in beside) assertEquals(other.bounds.center.y, button.center.y, 0.6f, "$name: the feedback button is on one line with ${other.key}")
+        }
     }
 
     /** Lets a page that slides in arrive. */

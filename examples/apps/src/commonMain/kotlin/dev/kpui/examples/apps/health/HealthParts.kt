@@ -32,9 +32,8 @@ internal fun Div.underHeader(header: Div.() -> Unit, content: Div.(room: Px) -> 
 
 /** The bar on top of a page below the overview: back, its [title], and what [actions] adds. */
 internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> Unit = {}) = div {
-    row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-    roundButton("back", AppIcons.Back, "Back") { back() }
-    text(title) { flex1(); size(20.px); weight(FontWeight.Medium) }
+    row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { size(20.px); weight(FontWeight.Medium); ellipsis() } }
     actions()
 }
 
@@ -48,7 +47,7 @@ internal fun Div.page(key: String, top: Px = 0.px, block: Div.() -> Unit) = div 
 }
 
 internal fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-    id(key); size(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+    id(key); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
     role(Role.Button); label(label)
     active { bg(theme.palette.surfacePressed) }
     onClick { onTap() }

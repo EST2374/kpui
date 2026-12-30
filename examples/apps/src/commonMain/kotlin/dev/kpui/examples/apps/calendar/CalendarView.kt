@@ -240,31 +240,30 @@ class CalendarView(
 
     private fun Div.header() = div {
         // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-        row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+        row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
         if (model.page == CalendarPage.List || model.page == CalendarPage.Tasks) {
-            text(title()) { flex1(); minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
-        } else div {
-            row(); flex1(); minW(0.px)
-            goTo()
-        }
-        // Today's number on a sheet of a calendar, which takes back to it.
-        iconButton("today", null, "Today, " + CalendarText.long(model.today, model.thisYear)) { model.show(model.today) }.apply {
-            div {
-                size(24.px); row(); center(); rounded(4.px); border(1.8.px, theme.palette.text)
-                text(CalendarDate.ofEpochDay(model.today).day.toString()) { size(11.px); weight(FontWeight.SemiBold) }
+            topTitle(title())
+        } else topHeading { goTo() }
+        topActions {
+            // Today's number on a sheet of a calendar, which takes back to it.
+            iconButton("today", null, "Today, " + CalendarText.long(model.today, model.thisYear)) { model.show(model.today) }.apply {
+                div {
+                    size(24.px); row(); center(); rounded(4.px); border(1.8.px, theme.palette.text)
+                    text(CalendarDate.ofEpochDay(model.today).day.toString()) { size(11.px); weight(FontWeight.SemiBold) }
+                }
             }
-        }
-        iconButton("search", AppIcons.Search, "Search") { model.openSearch() }
-        child(feedback)
-        iconButton("more", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
-            menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
-                item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
-                item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
-                if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
-                if (model.offersBirthdays) item("Add birthdays") { menuOpen = false; model.addBirthdays() }.id("menu-birthdays")
-                if (model.holidayCountries.isNotEmpty()) item("Public holidays") { menuOpen = false; model.nav.push(CalendarScreen.Holidays) }.id("menu-holidays")
-                if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
+            iconButton("search", AppIcons.Search, "Search") { model.openSearch() }
+            child(feedback)
+            iconButton("more", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
+                menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                    item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
+                    item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
+                    item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
+                    if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
+                    if (model.offersBirthdays) item("Add birthdays") { menuOpen = false; model.addBirthdays() }.id("menu-birthdays")
+                    if (model.holidayCountries.isNotEmpty()) item("Public holidays") { menuOpen = false; model.nav.push(CalendarScreen.Holidays) }.id("menu-holidays")
+                    if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
+                }
             }
         }
     }

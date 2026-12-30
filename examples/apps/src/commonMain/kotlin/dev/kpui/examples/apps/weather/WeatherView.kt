@@ -262,26 +262,19 @@ class WeatherView(
                 // Behind the status bar the sky's own top colour, fading out below it: at the
                 // page's top it is the sky that is there anyway, and what is scrolled up under
                 // the clock and the signs does not run through them.
-                if (statusBar > 0f) {
-                    val shade = sky.top.mix(Color.Black, 0.16f)
-                    div {
-                        id("weather-status-shade"); absolute(); left(0.px); right(0.px); top(0.px)
-                        h((statusBar + 20f).px)
-                        bg(linearGradient(90f, 0f to shade, statusBar / (statusBar + 20f) to shade.withAlpha(0.9f), 1f to shade.withAlpha(0f)))
-                    }
-                }
+                topShade(sky.top.mix(Color.Black, 0.16f))
                 // The buttons float over the sky and the scene: a bar of its own colour cut the
                 // scene off under the phone's status bar and covered what was scrolled below it.
                 div {
                     id("weather-bar"); absolute(); left(0.px); right(0.px); top(statusBar.px)
-                    row(); itemsCenter(); h(BAR.px); px(8.px)
+                    row(); itemsCenter(); h(BAR.px); px(12.px)
                     // A round ground of the sky's deep tone under each: what scrolls below
                     // them stays apart from the signs.
                     val ground = sky.base.withAlpha(0.6f)
-                    div { rounded(24.px); bg(ground); button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() } }
+                    topActions { bg(ground); button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() } }
                     div { flex1() }
-                    div {
-                        row(); rounded(24.px); bg(ground)
+                    topActions {
+                        bg(ground)
                         child(feedback)
                         button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
                     }
@@ -596,12 +589,13 @@ class WeatherView(
         // The map runs on under the title and the status bar (docs/LOOK.md, "The top is the page's").
         underTop(height = BAR.px, bar = {
             div {
-                row(); itemsCenter(); h(BAR.px); px(8.px); gap(4.px); flexNone()
-                button("radar-back", AppIcons.Back, "Back") { model.back() }
-                div {
-                    col(); flex1(); minW(0.px)
-                    text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
-                    radar.model.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+                row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+                topHeading(back = { button("radar-back", AppIcons.Back, "Back") { model.back() } }) {
+                    div {
+                        col(); minW(0.px)
+                        text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
+                        radar.model.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+                    }
                 }
             }
         }) { child(radar) }
@@ -616,16 +610,15 @@ class WeatherView(
     private fun Div.placesBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(BAR.px); px(8.px); gap(4.px); flexNone(); awayWhileTyping()
-            button("places-back", AppIcons.Back, "Back") { model.back() }
+            row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
             // The page holds the units and the scene's choices too.
-            text("Places and settings") { size(20.px); weight(FontWeight.Medium) }
+            topHeading(back = { button("places-back", AppIcons.Back, "Back") { model.back() } }) { text("Places and settings") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
         }
         div {
-            px(16.px); pb(8.px); flexNone()
+            px(12.px); pb(8.px); flexNone()
             textField(model.query, placeholder = "Find a place", style = {
                 includeComposition(); id("place-search"); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
-                border(0.px, Color.Transparent)
+                floatingEdge()
                 // Without a place yet, looking for one is all there is to do here.
                 if (model.places.isEmpty()) autoFocus()
             }) { model.search(it) }

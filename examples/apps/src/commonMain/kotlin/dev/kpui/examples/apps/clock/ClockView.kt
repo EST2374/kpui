@@ -118,14 +118,16 @@ class ClockView(
     /** A page's title with an optional round button at its end. */
     private fun ParentElement.header(title: String, action: Pair<String, () -> Unit>? = null) = div {
         // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-        row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
-        text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
-        child(feedback)
-        if (action != null) roundButton(action.first, AppIcons.Plus, "Add") { action.second() }
+        row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+        topTitle(title)
+        topActions {
+            child(feedback)
+            if (action != null) roundButton(action.first, AppIcons.Plus, "Add") { action.second() }
+        }
     }
 
     private fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-        id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+        id(key); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
         label(label)
         active { bg(theme.palette.surfacePressed) }
         onClick { onTap() }
@@ -271,15 +273,16 @@ class ClockView(
     private fun Div.editorBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-            div {
-                id("edit-cancel"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
-                label("Cancel")
-                active { bg(palette.surfacePressed) }
-                onClick { leaveEditor() }
-                icon(ClockIcons.Close) { size(22.px); stroke(2f) }
-            }
-            text(if (model.draftIsNew) "New alarm" else "Edit alarm") { flex1(); size(20.px) }
+            row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = {
+                div {
+                    id("edit-cancel"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                    label("Cancel")
+                    active { bg(palette.surfacePressed) }
+                    onClick { leaveEditor() }
+                    icon(ClockIcons.Close) { size(22.px); stroke(2f) }
+                }
+            }) { text(if (model.draftIsNew) "New alarm" else "Edit alarm") { size(20.px); ellipsis() } }
             // The page's one way on: filled, or it reads as switched off beside the bold title.
             button("Save", ButtonVariant.Primary) { id("edit-save"); onClick { pickingMinutes = false; model.saveDraft() } }
         }
@@ -374,7 +377,8 @@ class ClockView(
         }
         val cities = model.cities
         if (cities.isEmpty()) {
-            div { pt(room); here() }
+            // The room is a box of its own: `here` has a padding at its top, which would take its place.
+            div { col(); flexNone(); pt(room); div { here() } }
             text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
             return
         }
@@ -437,13 +441,15 @@ class ClockView(
     private fun Div.cityBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(60.px); px(8.px); gap(8.px); flexNone()
-            div {
-                id("city-back"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
-                label("Back")
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            row(); itemsCenter(); h(60.px); px(12.px); gap(8.px); flexNone()
+            topActions {
+                div {
+                    id("city-back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                    label("Back")
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.nav.pop() }
+                    icon(AppIcons.Back) { size(22.px); stroke(2f) }
+                }
             }
             textField(model.cityQuery, placeholder = "Search a city", style = { id("city-search"); includeComposition(); flex1(); autoFocus() }) { model.cityQuery = it }
         }

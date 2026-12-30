@@ -113,20 +113,19 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun Div.header(chat: Chat) = div {
         val palette = theme.palette
-        row(); itemsCenter(); gap(4.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px); awayWhileTyping()
-        if (compact) tool(AppIcons.Back, "Back", "back") { model.closeChat() }
-        div {
-            id("about-chat"); row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); cursorPointer(); role(Role.Button); keepFocus()
+        row(); itemsCenter(); gap(6.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px); awayWhileTyping()
+        topHeading(back = if (compact) ({ tool(AppIcons.Back, "Back", "back") { model.closeChat() } }) else null) {
+            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); minH(48.px); cursorPointer(); role(Role.Button); keepFocus()
             onClick { model.open(ChatPage.Info) }
             face(model, chat, 40f)
             div {
-                col(); flex1(); minW(0.px); gap(1.px)
+                col(); minW(0.px); gap(1.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 div {
                     row(); itemsCenter(); gap(4.px)
                     when {
                         chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
-                        chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); flex1() }
+                        chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); minW(0.px) }
                         // Nothing about "online": the server does not tell who is there (docs/MESSENGER-ROADMAP.md).
                         chat.private -> {
                             icon(AppIcons.Lock) { size(13.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
@@ -137,15 +136,17 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 }
             }
         }
-        tool(AppIcons.Search, "Search in this chat", "search-chat") {
-            words = ""
-            hit = 0
-            searching = chat.id
-        }
-        val more = tool(AppIcons.MoreVertical, "More", "conversation-menu", filled = true) { moreOpen = !moreOpen }
-        more.menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
-            item(if (chat.group) "About this group" else "About ${chat.firstName}") { model.open(ChatPage.Info) }
-            item(if (chat.muted) "Unmute" else "Mute") { model.setMuted(chat.id, !chat.muted) }
+        topActions {
+            tool(AppIcons.Search, "Search in this chat", "search-chat") {
+                words = ""
+                hit = 0
+                searching = chat.id
+            }
+            val more = tool(AppIcons.MoreVertical, "More", "conversation-menu", filled = true) { moreOpen = !moreOpen }
+            more.menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
+                item(if (chat.group) "About this group" else "About ${chat.firstName}") { model.open(ChatPage.Info) }
+                item(if (chat.muted) "Unmute" else "Mute") { model.setMuted(chat.id, !chat.muted) }
+            }
         }
     }
 
@@ -153,9 +154,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // Render's window: a field's change comes without one.
         val window = Kpui.currentWindow()
         val hits = hits(chat, words)
-        row(); itemsCenter(); gap(2.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px)
+        row(); itemsCenter(); gap(8.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px)
         onBack { searching = null }
-        tool(AppIcons.Back, "Close the search", "close-search") { searching = null }
+        topActions { tool(AppIcons.Back, "Close the search", "close-search") { searching = null } }
         textField(words, placeholder = "Search this chat", style = {
             id("search-words"); autoFocus(); includeComposition(); flex1(); minW(0.px); h(44.px); px(16.px)
             onKeyDown { if (it.key == Keys.Escape) searching = null else it.propagate() }
@@ -166,11 +167,13 @@ internal class ConversationView(private val model: ChatModel) : View() {
             val first = hits(chat, it).firstOrNull()
             if (first != null && window != null) jump(first.id, window)
         }
-        if (words.isNotBlank()) {
-            text(if (hits.isEmpty()) "None" else "${hit + 1} of ${hits.size}") { size(13.px); color(theme.palette.textMuted); flexNone(); px(6.px) }
+        topActions {
+            if (words.isNotBlank()) {
+                text(if (hits.isEmpty()) "None" else "${hit + 1} of ${hits.size}") { size(13.px); color(theme.palette.textMuted); flexNone(); pl(14.px); pr(4.px) }
+            }
+            tool(ChatIcons.Up, "Older", "older") { step(chat, 1, it.window) }
+            tool(ChatIcons.Down, "Newer", "newer") { step(chat, -1, it.window) }
         }
-        tool(ChatIcons.Up, "Older", "older") { step(chat, 1, it.window) }
-        tool(ChatIcons.Down, "Newer", "newer") { step(chat, -1, it.window) }
     }
 
     /** What the search found, newest first. */

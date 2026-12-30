@@ -3492,8 +3492,16 @@ private fun appShots(shot: Shot) {
     }
     toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
     toolbox("toolbox-phone", 390, 800, ThemeMode.Dark)
+    // What floats at the top is cut in the shape the user picked for all apps.
+    for (shape in dev.kpui.examples.apps.AppShape.entries) {
+        look.choose(shape)
+        val name = shape.name.lowercase()
+        files("top-shape-$name-files", 390, 800, ThemeMode.Light)
+        weather("top-shape-$name-weather", ThemeMode.Dark, noon, places = true)
+    }
+    look.reset()
     // Each app on a phone with a status bar, scrolled, light and dark: what it shows runs on
-    // under its title and the status bar behind a shade of the page (docs/LOOK.md, "The top is
+    // under its buttons and the status bar (docs/LOOK.md, "The top is
     // the page's"). `shot` gives every "top-" picture the bar and the scrolling.
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
         val m = mode.name.lowercase()
