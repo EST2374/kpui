@@ -95,6 +95,28 @@ class FindOnAPhoneTest {
         assertTrue(window.has("Commands"))
     }
 
+    /** A finger that begins to scroll on a match presses it as well. */
+    @Test
+    fun scrollingOnAMatchDoesNotOpenIt() {
+        val (ide, window) = open()
+        ide.openFindInFiles()
+        found(ide, window, "price")
+        val row = window.find { it.text?.endsWith("val price: Int)") == true }.single().bounds
+        val x = row.x + 20f
+        val y = row.y + row.height / 2
+        window.window.touchDown(0, x, y, 0)
+        window.renderFrame()
+        for (step in 1..5) window.window.touchMove(0, x, y - step * 12f, step * 16L)
+        window.window.touchUp(0, x, y - 60f, 100)
+        window.renderFrame()
+        assertEquals(BottomTool.Find, ide.bottomTool)
+        assertEquals(cart, ide.files.activePath)
+        window.window.touchDown(0, x, y, 2000)
+        window.window.touchUp(0, x, y, 2060)
+        until(window, "the file") { ide.files.activePath == item }
+        assertNull(ide.bottomTool)
+    }
+
     @Test
     fun aMatchFarOutInALongLineShows() {
         val (ide, window) = open()

@@ -348,6 +348,26 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** What Find usages found last, or `null`. */
     var usages: Usages? by state(null)
 
+    // On a phone, the list that the file in front was opened from: Back returns to it, where it was scrolled to.
+    private class ListBehind(val tool: BottomTool, val path: String, val scroll: Float)
+
+    private var behind: ListBehind? by state(null)
+
+    // Whether a finger opens the place just now. The code does not take the focus then: that would call the keyboard,
+    // which covers half of what is to be read.
+    private var byFinger = false
+
+    private fun byFinger(event: ClickEvent, open: () -> Unit) {
+        byFinger = onPhone && event.pointer == PointerKind.Touch
+        try {
+            open()
+        } finally {
+            byFinger = false
+        }
+    }
+
+    private val placesScroll = ScrollHandle()
+
     /** What is around a function or a type, for the tool window under the editors, once it was asked for. */
     var hierarchy: HierarchyTree? by state(null)
         private set
@@ -872,8 +892,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (bottomTool == BottomTool.Log) hideLog()
         if (bottomTool == BottomTool.History) hideHistory()
         if (bottomTool == BottomTool.Todos) hideTodos()
-        if (bottomTool == BottomTool.Find) bottomTool = null
+        if (bottomTool == BottomTool.Find || bottomTool.listsPlaces) bottomTool = null
     }
+
+    // Whether a phone shows it as a page of its own (`placesPage`).
+    private val BottomTool?.listsPlaces: Boolean
+        get() = this == BottomTool.Problems || this == BottomTool.Usages || this == BottomTool.Hierarchy
 
     // A file that is new to Git has none yet.
     private fun hasHistory(path: String): Boolean {
@@ -1157,6 +1181,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         past?.select(null)
         comparison = null
         if (onPhone) leaveGit()
+        behind = null
         val from = currentPlace()
         // The focus goes with the file in front while the code has it, as in IntelliJ: after
         // Back or a jump to another file the next key is typed there, not lost.
@@ -1252,13 +1277,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      * Opens the file of [location] and puts the caret at it, as going to a declaration in
      * another file does; false when the location is not a file of this project.
      */
-    fun navigate(location: LspLocation): Boolean {
+    fun navigate(location: LspLocation): Boolean = navigate(location, selects = false)
+
+    private fun navigate(location: LspLocation, selects: Boolean): Boolean {
         val path = languages.pathOf(location.uri) ?: return false
         val inProject = path.startsWith(root.trimEnd('/', '\\'))
         if (!inProject) return false
         currentPlace()?.let { history.jumped(it, Place(path)) }
         open(path, record = false)
-        editors[path]?.reveal(location.range)
+        editors[path]?.reveal(location.range, selects)
         return true
     }
 
@@ -1336,7 +1363,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun showUsages(name: String, found: List<LspLocation>, what: String = "usage") {
         launch {
-            val lines = HashMap<LspLocation, String>()
+            val lines = HashMap<LspLocation, Usages.Line>()
             for ((uri, here) in found.groupBy { it.uri }) {
                 val path = languages.pathOf(uri) ?: continue
                 val open = editors[path]?.takeIf { it.path == path && !it.loading }
@@ -1349,12 +1376,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 if (text != null) for (location in here) {
                     val line = location.range.start.line
-                    if (line < text.lineCount) lines[location] = text.line(line).trim()
+                    if (line < text.lineCount) lines[location] = Usages.lineOf(text.line(line))
                 }
             }
             usages = Usages(name, found, lines, what)
-            bottomSelected = null
-            bottomTool = BottomTool.Usages
+            showPlaces(BottomTool.Usages, null)
         }
     }
 
@@ -1363,9 +1389,45 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         askHierarchy = ask
         val tree = HierarchyTree(item, side, ask)
         hierarchy = tree
-        bottomSelected = tree.top
-        bottomTool = BottomTool.Hierarchy
+        showPlaces(BottomTool.Hierarchy, tree.top)
         openHierarchy(tree, tree.top)
+    }
+
+    // Shows a tool window that lists places in the code, with [chosen] selected. A phone gives it the whole
+    // screen, so what else lies over the file there makes room.
+    private fun showPlaces(tool: BottomTool, chosen: Any?) {
+        if (onPhone) {
+            closeCommit()
+            log?.show(null)
+            past?.select(null)
+            drawerOpen = false
+            behind = null
+            if (bottomTool == tool) placesScroll.scrollToY(0f)
+        }
+        bottomSelected = chosen
+        bottomTool = tool
+    }
+
+    // A place in a list was opened, which put the file at [path] in front: a phone shows either the list or the file.
+    private fun leaveList(path: String, open: () -> Unit) {
+        val left = bottomTool?.takeIf { onPhone }?.let { ListBehind(it, path, placesScroll.scrollY) }
+        if (left != null) bottomTool = null
+        open()
+        if (left != null) behind = left
+        if (!byFinger) focusCode()
+    }
+
+    private fun returnToList(list: ListBehind) {
+        behind = null
+        bottomTool = list.tool
+        placesScroll.scrollToY(list.scroll)
+    }
+
+    // Goes to a place that a tool window lists; `false` where it is outside the project.
+    private fun openPlace(location: LspLocation): Boolean {
+        val path = languages.pathOf(location.uri)?.takeIf { it.startsWith(root.trimEnd('/', '\\')) } ?: return false
+        leaveList(path) { navigate(location, selects = byFinger) }
+        return true
     }
 
     private fun openHierarchy(tree: HierarchyTree, node: HierarchyTree.Node) {
@@ -1457,6 +1519,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val from = currentPlace()
         activeGroup = group.coerceIn(0, groupList.lastIndex)
         comparison = null
+        behind = null
         files.activate(index)
         files.activePath?.let { path ->
             selected = path
@@ -2094,15 +2157,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val text = if (!sel.isEmpty) doc.textOf(sel) else doc.wordAt(sel.head).let { (a, b) -> doc.rope.substring(a, b) }
             if (text.isNotBlank() && '\n' !in text) findQuery = findQuery.copy(text = text)
         }
-        if (onPhone) {
-            closeCommit()
-            log?.show(null)
-            past?.select(null)
-            drawerOpen = false
-        }
         findField.focusAnew()
-        bottomTool = BottomTool.Find
-        bottomSelected = null
+        showPlaces(BottomTool.Find, null)
         findInFiles(findQuery)
     }
 
@@ -2188,12 +2244,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editor.show(places)
     }
 
-    // A phone shows either the matches or the file.
-    private fun openFound(path: String, offset: Int, length: Int) {
-        if (onPhone) bottomTool = null
-        openAt(path, offset, length)
-        focusCode()
-    }
+    private fun openFound(path: String, offset: Int, length: Int) = leaveList(path) { openAt(path, offset, length) }
 
     private fun leaveFindPlaces() {
         findPlaces?.show(null)
@@ -2805,10 +2856,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<PullCommits> { exchange(GitExchange.Pull) }
                 onAction<FetchCommits> { exchange(GitExchange.Fetch) }
             }
+            // The menus of a wide window name them all and grey what cannot be asked; a phone's palette only lists what can.
+            val code = activeEditor?.code
+            if (!phone || served != null || languages.problems().isNotEmpty()) onAction<ToggleProblems> { toggleProblems() }
+            if (!phone || code?.findsUsages == true) onAction<FindUsages> { activeEditor?.code?.findUsages() }
+            if (!phone || code?.findsImplementations == true) onAction<GoToImplementation> { activeEditor?.code?.goToImplementation() }
+            if (!phone || code?.findsTypes == true) onAction<GoToType> { activeEditor?.code?.goToType() }
+            if (!phone || code?.findsCalls == true) onAction<ShowCallHierarchy> { activeEditor?.code?.showCallHierarchy() }
+            if (!phone || code?.findsTypeHierarchy == true) onAction<ShowTypeHierarchy> { activeEditor?.code?.showTypeHierarchy() }
             if (!phone) {
                 onAction<SplitRight> { splitRight() }
                 onAction<Unsplit> { unsplit() }
-                onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
                 if (shells != null) {
                     onAction<ToggleTerminal> { toggleTerminal() }
                     onAction<NewTerminal> { openTerminal() }
@@ -2821,11 +2879,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     if (terminals?.stoppable != null) onAction<StopRun> { terminals?.stop() }
                     else debug?.takeIf { it.isAttached && it.state != null }?.let { tool -> onAction<StopRun> { tool.leave() } }
                 }
-                onAction<FindUsages> { activeEditor?.code?.findUsages() }
-                onAction<GoToImplementation> { activeEditor?.code?.goToImplementation() }
-                onAction<GoToType> { activeEditor?.code?.goToType() }
-                onAction<ShowCallHierarchy> { activeEditor?.code?.showCallHierarchy() }
-                onAction<ShowTypeHierarchy> { activeEditor?.code?.showTypeHierarchy() }
             }
         }
     }
@@ -2833,8 +2886,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /**
      * The layout of a phone (EM2): one file in full screen under a bar; the project in a drawer
      * that the bar's button or a swipe from the left edge opens; the open files in a sheet that
-     * the file's name opens; settings in a sheet. What to commit, the log of Git and Find in
-     * Files fill the screen while they are open. No tool windows else and no splits.
+     * the file's name opens; settings in a sheet. What to commit, the log of Git and the lists of
+     * places (Find in Files, usages, calls and types, problems) fill the screen while they are
+     * open; Back returns from a place to its list. No tool windows else and no splits.
      */
     private fun phoneShell(): Div {
         val shown = rows
@@ -2852,7 +2906,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val history = log?.takeIf { committing == null && bottomTool == BottomTool.Log }
             val earlier = past?.takeIf { committing == null && bottomTool == BottomTool.History }
             val toDo = todos?.takeIf { committing == null && bottomTool == BottomTool.Todos }
-            val searching = committing == null && bottomTool == BottomTool.Find
+            val places = bottomTool?.takeIf { it.listsPlaces }
+            val searching = committing == null && (bottomTool == BottomTool.Find || places != null)
             if (committing != null || history != null || earlier != null || toDo != null || searching) div {
                 id("phoneGit")
                 col(); flex1(); minW(0.px); minH(0.px)
@@ -2870,7 +2925,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     child(toDo)
                 } else {
                     onBack { bottomTool = null }
-                    findPanel(this, phone = true)
+                    if (places != null) placesPage(this, places) else findPanel(this, phone = true)
                 }
             } else phoneBar(this, editor, path)
             val own = comparison?.takeIf { committing == null && history == null && earlier == null && toDo == null && !searching }
@@ -2883,6 +2938,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (committing == null && history == null && earlier == null && toDo == null && !searching && own == null) div {
                 id("phoneEditor")
                 col(); flex1(); minW(0.px); minH(0.px)
+                val list = behind?.takeIf { it.path == path }
+                if (list != null) onBack { returnToList(list) }
                 if (editor != null) {
                     child(editor)
                 } else {
@@ -2999,6 +3056,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         button("Log", ButtonVariant.Ghost) { id("drawerLog"); h(44.px); shrink0(); onClick { away { openLog() } } }
                     }
                 }
+            }
+            // Nor one that counts what the language servers found.
+            val problems = problemsSummary(problemFiles())
+            if (problems.isNotEmpty()) div {
+                id("drawerProblems")
+                row(); itemsCenter(); h(44.px); px(8.px); shrink0(); rounded(8.px); cursorPointer()
+                role(Role.Button); label("Show problems: $problems")
+                active { bg(palette.surfacePressed) }
+                text(problems) { maxLines(1); ellipsis(); minW(0.px); textColor(palette.textMuted) }
+                onClick { showPlaces(BottomTool.Problems, null) }
             }
             if (listingProblem != null) {
                 div { p(8.px); text(listingProblem) { color(palette.danger) } }
@@ -3650,8 +3717,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 row(); itemsCenter(); gap(4.px); h(30.px); px(8.px); shrink0()
                 textSize(12.px)
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
-                if (found != null) bottomTab(this, "${found.what.replaceFirstChar { it.uppercase() }}s of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
-                if (tree != null) bottomTab(this, (if (tree.side.isOfTypes) "Types around " else "Calls of ") + tree.root.name, tool == BottomTool.Hierarchy) { bottomTool = BottomTool.Hierarchy }
+                if (found != null) bottomTab(this, titleOf(found), tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
+                if (tree != null) bottomTab(this, titleOf(tree), tool == BottomTool.Hierarchy) { bottomTool = BottomTool.Hierarchy }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
                 if (todos != null) bottomTab(this, "TODO", tool == BottomTool.Todos) { if (tool != BottomTool.Todos) toggleTodos() }
                 if (log != null) bottomTab(this, "Git log", tool == BottomTool.Log) { bottomTool = BottomTool.Log }
@@ -3664,15 +3731,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 val summary = when (tool) {
                     BottomTool.Terminal, BottomTool.Log, BottomTool.History, BottomTool.Debug -> ""
                     BottomTool.Todos -> todos?.summary().orEmpty()
-                    BottomTool.Problems -> {
-                        val all = files.flatMap { it.second }
-                        val errors = all.count { it.severity == Severity.Error }
-                        val warnings = all.count { it.severity == Severity.Warning }
-                        if (all.isEmpty()) "" else "${count(errors, "error")}, ${count(warnings, "warning")} in ${count(files.size, "file")}"
-                    }
-                    BottomTool.Usages -> found?.let { u ->
-                        "${count(u.locations.size, u.what)} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
-                    } ?: ""
+                    BottomTool.Problems -> problemsSummary(files)
+                    BottomTool.Usages -> found?.let { usagesSummary(it) } ?: ""
                     BottomTool.Hierarchy -> tree?.let { hierarchySummary(it) } ?: ""
                     BottomTool.Find -> findSummary()
                 }
@@ -3699,6 +3759,90 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
         }
     }
+
+    private fun titleOf(found: Usages) = "${found.what.replaceFirstChar { it.uppercase() }}s of ${found.name}"
+
+    private fun titleOf(tree: HierarchyTree) = (if (tree.side.isOfTypes) "Types around " else "Calls of ") + tree.root.name
+
+    private fun usagesSummary(found: Usages) =
+        "${count(found.locations.size, found.what)} in ${count(found.locations.map { it.uri }.distinct().size, "file")}"
+
+    private fun problemsSummary(files: List<Pair<String, List<Diagnostic>>>): String {
+        val all = files.flatMap { it.second }
+        val errors = all.count { it.severity == Severity.Error }
+        val warnings = all.count { it.severity == Severity.Warning }
+        return if (all.isEmpty()) "" else "${count(errors, "error")}, ${count(warnings, "warning")} in ${count(files.size, "file")}"
+    }
+
+    private fun toggleProblems() {
+        if (bottomTool == BottomTool.Problems) bottomTool = null else showPlaces(BottomTool.Problems, null)
+    }
+
+    /** What a [tool] window under the editors lists, over the whole of a phone: a tap opens a place, or folds what has more below it. */
+    private fun placesPage(box: Div, tool: BottomTool) {
+        val palette = theme.palette
+        val found = usages
+        val tree = hierarchy
+        val files = if (tool == BottomTool.Problems) problemFiles() else emptyList()
+        box.bg(palette.window)
+        box.div {
+            row(); itemsCenter(); h(56.px); pl(16.px); pr(4.px); gap(4.px); shrink0()
+            div {
+                col(); flex1(); minW(0.px)
+                val title = when (tool) {
+                    BottomTool.Usages -> found?.let { titleOf(it) }
+                    BottomTool.Hierarchy -> tree?.let { titleOf(it) }
+                    else -> null
+                } ?: "Problems"
+                val summary = when (tool) {
+                    BottomTool.Usages -> found?.let { usagesSummary(it) }
+                    BottomTool.Hierarchy -> tree?.let { hierarchySummary(it) }
+                    else -> problemsSummary(files)
+                }.orEmpty()
+                text(title) { medium(); textSize(16.px); maxLines(1); ellipsis() }
+                // There is no status bar that could say why a place does not open.
+                text(codeNote ?: summary) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis() }
+            }
+            button("×", ButtonVariant.Ghost) { id("closePlaces"); label("Close"); size(44.px); textSize(20.px); shrink0(); onClick { bottomTool = null } }
+        }
+        if (tool == BottomTool.Hierarchy && tree != null) box.div {
+            row(); gap(4.px); px(8.px); pb(4.px); shrink0()
+            hierarchySides(this, tree, phone = true)
+        }
+        when (tool) {
+            BottomTool.Usages -> usagesTree(box, found, phone = true)
+            BottomTool.Hierarchy -> tree?.let { hierarchyTree(box, it, phone = true) }
+            else -> problemsTree(box, files, phone = true)
+        }
+    }
+
+    // The tree of a list of places. On a phone its rows are for a finger, one click of a mouse opens a place too, and
+    // it stays where it was scrolled to when Back returns to it.
+    private fun placesTree(
+        box: Div, rows: List<TreeRow>, phone: Boolean, onToggle: (TreeRow) -> Unit, onOpen: (TreeRow) -> Unit,
+        style: Div.() -> Unit = {}, content: Div.(TreeRow) -> Unit,
+    ) {
+        box.tree(
+            rows, bottomSelected,
+            // A finger that begins to scroll on a row selects it as well, so this must not open anything.
+            onSelect = { bottomSelected = it.key },
+            onToggle = onToggle,
+            onOpen = onOpen,
+            rowHeight = placeHeight(phone),
+            style = {
+                flex1()
+                if (phone) trackScroll(placesScroll) else textSize(12.px)
+                style()
+            },
+        ) { row ->
+            if (phone) onClick { event ->
+                if (!row.expandable) byFinger(event) { onOpen(row) } else if (event.pointer == PointerKind.Touch) onToggle(row) else event.propagate()
+            }
+            content(row)
+        }
+    }
+
+    private fun placeHeight(phone: Boolean) = if (phone) 44.px else 24.px
 
     // The shells beside the tool windows' names, and what starts another one.
     private fun terminalTabs(box: Div) {
@@ -4365,7 +4509,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return name to relative.dropLast(name.length).trimEnd('/', '\\')
     }
 
-    private fun problemsTree(box: Div, files: List<Pair<String, List<Diagnostic>>>) {
+    private fun problemsTree(box: Div, files: List<Pair<String, List<Diagnostic>>>, phone: Boolean = false) {
         foldedChanged
         val palette = theme.palette
         val colors = CodeColors.forTheme(theme)
@@ -4379,13 +4523,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             rows += TreeRow(FileRow(uri, found.size), "", 0, expandable = true, expanded = open)
             if (open) for (problem in found) rows += TreeRow(ProblemRow(uri, problem), "", 1)
         }
-        box.tree(
-            rows, bottomSelected,
-            onSelect = { bottomSelected = it.key },
+        placesTree(
+            box, rows, phone,
             onToggle = { toggleFolded((it.key as FileRow).uri) },
-            onOpen = { row -> (row.key as? ProblemRow)?.let { if (navigate(LspLocation(it.uri, it.problem.range))) focusCode() } },
-            rowHeight = 24.px,
-            style = { flex1(); textSize(12.px) },
+            onOpen = { row -> (row.key as? ProblemRow)?.let { openPlace(LspLocation(it.uri, it.problem.range)) } },
         ) { row ->
             when (val key = row.key) {
                 is FileRow -> {
@@ -4397,8 +4538,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 is ProblemRow -> {
                     val problem = key.problem
                     text("●") { color(colors.of(problem.severity)); shrink0() }
-                    text(problem.message.lineSequence().first()) { maxLines(1) }
-                    text("${problem.range.start.line + 1}:${problem.range.start.character + 1}") { textColor(palette.textMuted); shrink0() }
+                    text(problem.message.lineSequence().first()) {
+                        maxLines(1)
+                        if (phone) { ellipsis(); minW(0.px) }
+                    }
+                    text(if (phone) "${problem.range.start.line + 1}" else "${problem.range.start.line + 1}:${problem.range.start.character + 1}") {
+                        textColor(palette.textMuted); shrink0()
+                    }
                 }
             }
         }
@@ -4496,16 +4642,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (open) for (hit in file.hits) rows += TreeRow(FoundRow(file.file.path, hit), "", 1)
         }
         val colors = CodeColors.forTheme(theme)
-        box.tree(
-            rows, bottomSelected,
-            onSelect = { row ->
-                bottomSelected = row.key
-                if (phone) go(row.key)
-            },
+        placesTree(
+            box, rows, phone,
             onToggle = { toggleFolded("find:" + (it.key as FoundFileRow).path) },
             onOpen = { row -> go(row.key) },
-            rowHeight = if (phone) 44.px else 24.px,
-            style = { id("findResults"); flex1(); if (!phone) textSize(12.px); trackFocus(findMatches) },
+            style = { id("findResults"); trackFocus(findMatches) },
         ) { row ->
             when (val key = row.key) {
                 is FoundFileRow -> {
@@ -4518,16 +4659,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 is FoundRow -> {
                     val hit = key.hit
                     text(if (phone) "${hit.line + 1}" else "${hit.line + 1}:${hit.column + 1}") { textColor(palette.textMuted); w((if (phone) 40 else 56).px); shrink0() }
-                    // A phone's row is narrow: of a long line it shows the part with the match.
-                    val cut = if (phone && hit.previewStart + hit.length > PHONE_LINE) (hit.previewStart - PHONE_LEAD).coerceAtLeast(0) else 0
-                    val preview = if (cut > 0) "…" + hit.preview.substring(cut) else hit.preview
-                    val start = if (cut > 0) hit.previewStart - cut + 1 else hit.previewStart
-                    val end = (start + hit.length).coerceAtMost(preview.length)
-                    text(preview) {
-                        fontFamily("monospace"); maxLines(1)
-                        if (phone) { ellipsis(); minW(0.px) }
-                        if (end > start) highlight(start, end, colors.match)
-                    }
+                    codeLine(this, hit.preview, hit.previewStart, hit.length, phone)
                     // What the match becomes, as IntelliJ's preview shows it.
                     if (replacing) text("→ " + ProjectSearch.replacementOf(hit, query, replacement)) {
                         fontFamily("monospace"); maxLines(1); shrink0(); ml(8.px); textColor(palette.textMuted)
@@ -4537,13 +4669,27 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
+    // A line of code in a list, with what was found in it marked. A phone's row is narrow: of a long line it shows the part with the match.
+    private fun codeLine(row: Div, line: String, from: Int, length: Int, phone: Boolean) {
+        val cut = if (phone && from + length > PHONE_LINE) (from - PHONE_LEAD).coerceAtLeast(0) else 0
+        val shown = if (cut > 0) "…" + line.substring(cut) else line
+        val start = if (cut > 0) from - cut + 1 else from
+        val end = (start + length).coerceAtMost(shown.length)
+        val match = CodeColors.forTheme(theme).match
+        row.text(shown) {
+            fontFamily("monospace"); maxLines(1)
+            if (phone) { ellipsis(); minW(0.px) }
+            if (end > start) highlight(start, end, match)
+        }
+    }
+
     private fun findToggle(box: Div, mark: String, name: String, on: Boolean, phone: Boolean, flip: () -> Unit) {
         box.button(mark, if (on) ButtonVariant.Primary else ButtonVariant.Ghost) {
             id("find-$mark"); label(name); h((if (phone) 44 else 26).px); minW((if (phone) 44 else 28).px); shrink0(); keepFocus(); onClick { flip() }
         }
     }
 
-    private fun usagesTree(box: Div, found: Usages?) {
+    private fun usagesTree(box: Div, found: Usages?, phone: Boolean = false) {
         foldedChanged
         val palette = theme.palette
         if (found == null) return
@@ -4555,13 +4701,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 rows += TreeRow(UsageRow(location), "", 1)
             }
         }
-        box.tree(
-            rows, bottomSelected,
-            onSelect = { bottomSelected = it.key },
+        placesTree(
+            box, rows, phone,
             onToggle = { toggleFolded((it.key as FileRow).uri) },
-            onOpen = { row -> (row.key as? UsageRow)?.let { if (navigate(it.location)) focusCode() } },
-            rowHeight = 24.px,
-            style = { flex1(); textSize(12.px) },
+            onOpen = { row -> (row.key as? UsageRow)?.let { openPlace(it.location) } },
         ) { row ->
             when (val key = row.key) {
                 is FileRow -> {
@@ -4572,18 +4715,23 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
                 is UsageRow -> {
                     val start = key.location.range.start
-                    text("${start.line + 1}:${start.character + 1}") { textColor(palette.textMuted); w(56.px); shrink0() }
-                    found.lines[key.location]?.let { text(it) { fontFamily("monospace"); maxLines(1) } }
+                    text(if (phone) "${start.line + 1}" else "${start.line + 1}:${start.character + 1}") { textColor(palette.textMuted); w((if (phone) 40 else 56).px); shrink0() }
+                    found.lines[key.location]?.let { line ->
+                        val end = key.location.range.end
+                        val from = (start.character - line.indent).coerceIn(0, line.text.length)
+                        val length = if (end.line == start.line) end.character - start.character else line.text.length - from
+                        codeLine(this, line.text, from, length, phone)
+                    }
                 }
             }
         }
     }
 
     // Beside the tool windows' names: which way to go.
-    private fun hierarchySides(box: Div, tree: HierarchyTree) {
+    private fun hierarchySides(box: Div, tree: HierarchyTree, phone: Boolean = false) {
         for (side in HierarchySide.entries) if (side.isOfTypes == tree.side.isOfTypes) {
             box.button(side.name, if (tree.side == side) ButtonVariant.Primary else ButtonVariant.Ghost) {
-                id("hierarchy-${side.name}"); h(24.px); keepFocus()
+                id("hierarchy-${side.name}"); h(placeHeight(phone)); keepFocus()
                 onClick { askHierarchy?.let { if (tree.side != side) showHierarchy(tree.root, side, it) } }
             }
         }
@@ -4606,7 +4754,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     /** The functions or types around one, each unfolding to those around it. */
-    private fun hierarchyTree(box: Div, tree: HierarchyTree) {
+    private fun hierarchyTree(box: Div, tree: HierarchyTree, phone: Boolean = false) {
         hierarchyChanged
         val palette = theme.palette
         val rows = tree.rows().map { TreeRow(it, "", it.depth, expandable = it.canOpen, expanded = it.isOpen) }
@@ -4617,9 +4765,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val chosen = bottomSelected as? HierarchyTree.Node
             if (event.key == "f4" && chosen != null) goToStep(chosen) else event.propagate()
         }
-        around.tree(
-            rows, bottomSelected,
-            onSelect = { bottomSelected = it.key },
+        placesTree(
+            around, rows, phone,
             onToggle = { row ->
                 val node = row.key as HierarchyTree.Node
                 if (node.isOpen) {
@@ -4630,8 +4777,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             },
             onOpen = { row -> goToStep(row.key as HierarchyTree.Node) },
-            rowHeight = 24.px,
-            style = { flex1(); textSize(12.px) },
         ) { row ->
             val node = row.key as HierarchyTree.Node
             val times = node.call?.places?.size ?: 0
@@ -4644,7 +4789,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 // A finger's tap on the row unfolds it, so the place takes one of its own.
                 div {
                     shrink0(); cursorPointer(); hover { textColor(palette.accent) }; textColor(palette.textMuted)
-                    onClick { goToStep(node) }
+                    if (phone) { h(placeHeight(true)); row(); itemsCenter(); px(4.px); textColor(palette.accent) }
+                    onClick { event -> byFinger(event) { goToStep(node) } }
                     text("$name:${node.target.range.start.line + 1}")
                 }
                 if (times > 1) text(count(times, "call")) { textColor(palette.textMuted); shrink0() }
@@ -4656,7 +4802,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     private fun goToStep(node: HierarchyTree.Node) {
         val target = node.target
-        if (navigate(target)) focusCode() else note("${target.uri.substringAfterLast('/')} is outside the project")
+        if (!openPlace(target)) note("${target.uri.substringAfterLast('/')} is outside the project")
     }
 
     private fun toggleFolded(uri: String) {
@@ -5750,7 +5896,14 @@ private const val MAX_GENERATE_FILES = 2000
 private const val MAX_IMPORT_FILES = 4000
 
 /** What Find usages found: the [name] looked for, its [locations], the line of code at each, where it could be read, and [what] they are. */
-class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap(), val what: String = "usage")
+class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, Line> = emptyMap(), val what: String = "usage") {
+    /** The [text] of a line without the spaces around it, of which [indent] stood before it. */
+    class Line(val text: String, val indent: Int)
+
+    internal companion object {
+        fun lineOf(line: String) = Line(line.trim(), line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0))
+    }
+}
 
 // The keys of the rows of the tool windows' trees.
 private data class FileRow(val uri: String, val count: Int)
