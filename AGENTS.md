@@ -54,6 +54,8 @@ new contributors.
 | The animation viewer: glTF from Blender, Lottie, GIF and WebP, opened, dropped onto it or its samples | `./gradlew :examples:desktop:runViewer` (`--args=path/to/file.glb`) |
 | Put the viewer into the application menu and make it open `.glb` and `.gltf` files (Linux; `uninstallViewer` takes it out) | `./gradlew :examples:desktop:installViewer` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
+| The same of the apps that need no JVM (`movedApps` in `examples/apps`), on Kotlin/Native, with what they need of a system | `./gradlew :examples:platform:linuxX64Test :examples:apps:linuxX64Test :examples:apps-native:linuxX64Test` |
+| Run the notes without a JVM (made-up ones, or a folder of Markdown files with `-PrunArgs=--folder=<path>`) | `./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery, `?repo=github.com/owner/name` opens a public repository), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
@@ -114,6 +116,9 @@ benchmarks/        frame-cost scenarios and their runner, JVM and native (see be
 examples/gallery/  shared demo view (KMP)
 examples/apps/     the example apps: home-screen launcher, phone, messages, notes, weather, maps, ... and
                    the tools (KMP; FEEDBACK.md)
+examples/platform/  what the apps need of a system (files, work in the background, the clock), an
+                   interface each and an adapter per system; apps move to it off Java's classes (M11)
+examples/apps-native/  the apps that have moved, as Kotlin/Native programs for Linux
 examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; the only module with the Matrix library
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps

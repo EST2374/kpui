@@ -53,9 +53,13 @@ include(":benchmarks")
 // The same scenarios written with Compose Desktop, for comparison (roadmap P1). Not part of verify.
 include(":benchmarks:compose")
 include(":examples:gallery")
+// What the example apps need of a system, with an adapter for each (roadmap M11, part 5).
+include(":examples:platform")
 // The client of kpui-backend (its roadmap B4): contract, sync engine, account screens.
 include(":examples:backend-client")
 include(":examples:apps")
+// The apps that need no JVM, each as a native program for Linux (roadmap M11, part 5).
+include(":examples:apps-native")
 // The chat's server side, apart so that only what talks to a server carries the Matrix library.
 include(":examples:messenger-matrix")
 include(":examples:desktop")

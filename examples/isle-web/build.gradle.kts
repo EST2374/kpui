@@ -20,7 +20,7 @@ val appSources = listOf(
 // and what starts programs.
 val jvmSources = listOf(
     "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "chat/ChatExport.kt",
-    "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
+    "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
     "launcher/ShellRunner.kt",
 )
 
@@ -47,8 +47,12 @@ kotlin {
             kotlin.include(appSources.map { "dev/kpui/examples/apps/$it" })
             // What needs the JVM's files and sockets; No*.kt stand in for what the views name of it.
             kotlin.exclude(jvmSources.map { "dev/kpui/examples/apps/$it" })
+            // The folder of the apps that have moved off Java's classes (examples/platform), over the page's own files.
+            kotlin.srcDir(rootProject.file("examples/platform/src/jvmMain/kotlin"))
+            kotlin.include("dev/kpui/examples/platform/JavaFolder.kt")
             dependencies {
                 implementation(project(":kpui-components"))
+                implementation(project(":examples:platform"))
                 implementation(libs.coroutines.core)
             }
         }

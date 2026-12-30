@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.notesThemes
 import dev.kpui.examples.apps.notes.Shelf
+import dev.kpui.examples.platform.JavaFolder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
@@ -1302,7 +1303,7 @@ class NotesTest {
     fun theFolderStoreKeepsMarkdownFilesAndATrashFolder() = runBlocking {
         val dir = Files.createTempDirectory("kpui-notes").toFile()
         try {
-            val store = FolderNoteStore(dir)
+            val store = FolderNoteStore(JavaFolder(dir))
             store.write(Note("a.md", "# A\n\n- [ ] x", now))
             store.write(Note("b.md", "Plain", now - 1000))
             store.move("b.md", Shelf.Notes, Shelf.Trash, now)

@@ -25,6 +25,7 @@ import dev.kpui.examples.apps.notes.NoteStore
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.Shelf
 import dev.kpui.examples.apps.sync.FolderStore
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.MainScope
@@ -33,7 +34,7 @@ import kotlinx.coroutines.launch
 /** The notes of the page, [SampleNotes] at first; which of them are pinned goes into [settings]. */
 internal fun keptNotes(settings: SettingsStore): NoteStore {
     val folder = File(KeptFiles.FOLDER, "notes")
-    val store = FolderNoteStore(folder)
+    val store = FolderNoteStore(JavaFolder(folder))
     firstTime(folder) {
         // As old as the samples say, counted from today.
         val later = now() - SampleDates.DEC_6_2026_NOON

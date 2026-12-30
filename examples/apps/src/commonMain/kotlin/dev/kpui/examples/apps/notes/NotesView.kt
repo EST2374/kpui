@@ -3,7 +3,6 @@ package dev.kpui.examples.apps.notes
 import dev.kpui.*
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
-import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.FeedbackButton
@@ -24,7 +23,6 @@ import dev.kpui.examples.apps.notes.markdown.*
 /** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
 
-/** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
 
@@ -44,6 +42,7 @@ private const val PAGE_ROOM = 60f + 52f + FAB_CLEARANCE + 40f
 /** The height between the system's bars, or the keyboard: little on a phone on its side that is typed on. */
 private fun freeHeight(): Float = pageHeight()
 
+/** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
@@ -63,6 +62,15 @@ internal fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
     else -> rgb(if (theme.isDark) color.dark else color.light)
 }
 
+/** What the app shows of a sync with an account, where the host has one ([NotesView]); the notes do without. */
+interface NotesAccount {
+    /** The account screen, with the back arrow of the notes' screens. */
+    fun view(onBack: () -> Unit): View
+
+    /** Adds what the user has to know before the sync goes on, if there is anything; [look] changes its box. */
+    fun ParentElement.notice(look: Div.() -> Unit)
+}
+
 /**
  * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
  * note open for writing, and the trash. On a tablet the list stays beside the note.
@@ -71,7 +79,7 @@ class NotesView(
     val model: NotesModel,
     val themes: Themes = notesThemes(),
     /** The sync with kpui-backend, where the host offers it: the list's menu opens its account screen. */
-    private val sync: NotesSync? = null,
+    private val sync: NotesAccount? = null,
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Notes")
@@ -156,7 +164,7 @@ class NotesView(
             }
         }) { room ->
             val top = topNotices(room) {
-                sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
+                sync?.apply { notice { mx(16.px); mb(8.px) } }
                 whatsNew { mx(16.px); mb(8.px) }
                 moving { mx(16.px); mb(8.px) }
             }

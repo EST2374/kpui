@@ -5,13 +5,12 @@ import dev.kpui.ImageRequest
 import dev.kpui.decodeImage
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.NoteText
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.WorkQueue
+import dev.kpui.examples.platform.readText
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /** Where a note's file lies: with the notes, or in the trash. */
 enum class Shelf { Notes, Trash }
@@ -106,101 +105,72 @@ enum class NoteColor(val label: String, val light: Int, val dark: Int) {
 
 /**
  * The notes as files in [folder] (`*.md`, also `*.txt` put there by hand), the trash in its
- * `.trash` folder, their pictures in `pictures`. A file is written next to its place and then renamed, so a crash never leaves
- * half a note. The files' modification time is the note's [Note.modified].
+ * `.trash` folder, their pictures in `pictures`. A crash never leaves half a note ([Folder.write]).
+ * The files' modification time is the note's [Note.modified].
  */
-class FolderNoteStore(private val folder: File) : NoteStore {
-    private val writer = Executors.newSingleThreadExecutor { Thread(it, "kpui-notes").apply { isDaemon = true } }
-    private val dispatcher = writer.asCoroutineDispatcher()
+class FolderNoteStore(private val folder: Folder) : NoteStore {
+    private val writer = WorkQueue("kpui-notes")
 
-    private fun dir(shelf: Shelf) = if (shelf == Shelf.Notes) folder else File(folder, ".trash")
+    private fun path(shelf: Shelf, name: String) = if (shelf == Shelf.Notes) name else "$TRASH/$name"
+
+    private fun dir(shelf: Shelf) = if (shelf == Shelf.Notes) "" else TRASH
 
     // Reading goes through the writer too, so it sees every write queued before it.
-    override suspend fun load(shelf: Shelf): List<Note> = withContext(dispatcher) {
-        val files = dir(shelf).listFiles() ?: return@withContext emptyList()
-        files.filter { it.isFile && (it.name.endsWith(".md") || it.name.endsWith(".txt")) }
-            .mapNotNull { file -> runCatching { Note(file.name, file.readText(), file.lastModified()) }.getOrNull() }
+    override suspend fun load(shelf: Shelf): List<Note> = withContext(writer.dispatcher) {
+        val files = folder.list(dir(shelf)) ?: return@withContext emptyList()
+        files.filter { !it.isFolder && (it.name.endsWith(".md") || it.name.endsWith(".txt")) }
+            .mapNotNull { file -> runCatching { Note(file.name, folder.readText(path(shelf, file.name)), file.modified) }.getOrNull() }
     }
 
     override fun write(note: Note, shelf: Shelf) {
-        writer.execute {
-            val dir = dir(shelf)
-            dir.mkdirs()
-            val temp = File(dir, ".${note.name}.tmp")
-            temp.writeText(note.text)
-            temp.setLastModified(note.modified)
-            val target = File(dir, note.name)
-            if (!temp.renameTo(target)) {
-                target.delete()
-                temp.renameTo(target)
-            }
-        }
+        writer.execute { folder.write(path(shelf, note.name), note.text.encodeToByteArray(), note.modified) }
     }
 
     override fun move(name: String, from: Shelf, to: Shelf, modified: Long) {
-        writer.execute {
-            val source = File(dir(from), name)
-            if (!source.exists()) return@execute
-            val dir = dir(to)
-            dir.mkdirs()
-            val target = File(dir, name)
-            target.delete()
-            if (source.renameTo(target)) target.setLastModified(modified)
-        }
+        writer.execute { folder.move(path(from, name), path(to, name), modified) }
     }
 
     override fun delete(name: String, shelf: Shelf) {
-        writer.execute { File(dir(shelf), name).delete() }
+        writer.execute { folder.delete(path(shelf, name)) }
     }
 
-    override suspend fun addPicture(bytes: ByteArray, extension: String, at: Long): String = withContext(dispatcher) {
-        val dir = File(folder, PICTURES)
-        dir.mkdirs()
-        var file = File(dir, "note-$at.$extension")
+    override suspend fun addPicture(bytes: ByteArray, extension: String, at: Long): String = withContext(writer.dispatcher) {
+        var source = "$PICTURES/note-$at.$extension"
         var n = 1
-        while (file.exists()) file = File(dir, "note-$at-${n++}.$extension")
-        val temp = File(dir, ".${file.name}.tmp")
-        try {
-            temp.writeBytes(bytes)
-            if (!temp.renameTo(file)) throw IOException("${file.name} could not be written")
-        } catch (e: IOException) {
-            temp.delete()
-            throw e
-        }
-        "$PICTURES/${file.name}"
+        while (folder.exists(source)) source = "$PICTURES/note-$at-${n++}.$extension"
+        folder.write(source, bytes)
+        source
     }
 
-    override suspend fun readPicture(source: String): ByteArray? = withContext(dispatcher) {
-        if (!NoteText.isOwnPicture(source)) null else File(folder, source).takeIf { it.isFile }?.readBytes()
+    override suspend fun readPicture(source: String): ByteArray? = withContext(writer.dispatcher) {
+        if (NoteText.isOwnPicture(source) && folder.exists(source)) folder.read(source) else null
     }
 
     override fun sweepPictures(before: Long) {
         writer.execute {
-            val old = File(folder, PICTURES).listFiles().orEmpty()
-                .filter { NoteText.isOwnPicture("$PICTURES/${it.name}") && addedAt(it.name) < before }
+            val old = folder.list(PICTURES).orEmpty().map { "$PICTURES/${it.name}" to it.name }
+                .filter { (source, name) -> NoteText.isOwnPicture(source) && addedAt(name) < before }
             if (old.isEmpty()) return@execute
             val named = HashSet<String>()
             try {
                 for (shelf in Shelf.entries) {
-                    val dir = dir(shelf)
-                    if (!dir.exists()) continue
-                    val files = dir.listFiles() ?: return@execute
-                    for (file in files) if (file.isFile) named += NoteText.pictures(file.readText())
+                    if (!folder.exists(dir(shelf))) continue
+                    val files = folder.list(dir(shelf)) ?: return@execute
+                    for (file in files) if (!file.isFolder) named += NoteText.pictures(folder.readText(path(shelf, file.name)))
                 }
             } catch (e: IOException) {
                 // A note that cannot be read now may name any of them: they stay.
                 return@execute
             }
-            for (file in old) if ("$PICTURES/${file.name}" !in named) file.delete()
+            for ((source, _) in old) if (source !in named) folder.delete(source)
         }
     }
 
-    override fun flush() {
-        writer.submit {}.get(10, TimeUnit.SECONDS)
-    }
+    override fun flush() = writer.flush()
 
     private companion object {
         const val PICTURES = "pictures"
+        const val TRASH = ".trash"
     }
 }
 
