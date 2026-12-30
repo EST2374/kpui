@@ -75,11 +75,14 @@ class StepsView(
     private fun Div.dayScreen() = underHeader({
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(if (onBack == null) 20.px else 8.px); pr(8.px); gap(4.px); flexNone()
-            if (onBack != null) roundButton("steps-back", AppIcons.Back, "Back") { onBack() }
-            text("Steps") { flex1(); size(if (onBack == null) 24.px else 20.px); weight(FontWeight.Medium) }
-            if (onBack == null) child(feedback)
-            if (model.hasSensor) roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(StepsScreen.Settings) }
+            row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+            if (onBack == null) topTitle("Steps") else topHeading(back = { roundButton("steps-back", AppIcons.Back, "Back") { onBack() } }) {
+                text("Steps") { size(20.px); weight(FontWeight.Medium) }
+            }
+            if (onBack == null || model.hasSensor) topActions {
+                if (onBack == null) child(feedback)
+                if (model.hasSensor) roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(StepsScreen.Settings) }
+            }
         }
     }) { room -> dayBody(room) }
 

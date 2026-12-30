@@ -153,6 +153,7 @@ tasks.register("verifyLinuxArm64") {
     dependsOn(":kpui-core:linuxArm64Test", ":kpui-gpu:linuxArm64Test", ":kpui-native:linuxArm64Test")
     dependsOn(":examples:native:linkDebugExecutableLinuxArm64", ":benchmarks:linkReleaseExecutableLinuxArm64")
     dependsOn(":examples:editor:native:linkDebugExecutableLinuxArm64")
+    dependsOn(":examples:shell:linkDebugExecutableLinuxArm64")
     dependsOn(":kpui-components:compileKotlinLinuxArm64")
     // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
     dependsOn(":examples:desktop:screenshots")

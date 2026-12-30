@@ -143,40 +143,42 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (model.selecting) selectionBar() else {
             div {
                 // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-                row(); itemsCenter(); h(60.px); px(20.px); flexNone()
-                text(if (model.tab == GalleryTab.Albums) "Albums" else model.source.folderName ?: "Photos") { flex1(); minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
-                child(feedback)
-                if (model.access.allowed) {
-                    div {
-                        id("open-search")
-                        size(44.px); center(); flexNone(); cursorPointer()
-                        role(Role.Button); label("Search")
-                        onClick { model.openSearch() }
-                        icon(AppIcons.Search) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+                topTitle(if (model.tab == GalleryTab.Albums) "Albums" else model.source.folderName ?: "Photos")
+                topActions {
+                    child(feedback)
+                    if (model.access.allowed) {
+                        div {
+                            id("open-search")
+                            size(44.px); center(); flexNone(); cursorPointer()
+                            role(Role.Button); label("Search")
+                            onClick { model.openSearch() }
+                            icon(AppIcons.Search) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                        }
                     }
-                }
-                if (model.tab == GalleryTab.Albums && model.access.allowed) {
-                    headerButton("new-album", GalleryIcons.Plus, "New album") {
-                        adding = emptyList()
-                        nameAlbum(null)
+                    if (model.tab == GalleryTab.Albums && model.access.allowed) {
+                        headerButton("new-album", GalleryIcons.Plus, "New album") {
+                            adding = emptyList()
+                            nameAlbum(null)
+                        }
                     }
-                }
-                // The trash is under the albums, as the phone's gallery keeps it in its menu.
-                if (model.tab == GalleryTab.Albums && model.source.canTrash) {
-                    div {
-                        id("open-trash")
-                        size(44.px); center(); flexNone(); cursorPointer()
-                        role(Role.Button); label("Trash")
-                        onClick { model.openTrash() }
-                        icon(GalleryIcons.Trash) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                    // The trash is under the albums, as the phone's gallery keeps it in its menu.
+                    if (model.tab == GalleryTab.Albums && model.source.canTrash) {
+                        div {
+                            id("open-trash")
+                            size(44.px); center(); flexNone(); cursorPointer()
+                            role(Role.Button); label("Trash")
+                            onClick { model.openTrash() }
+                            icon(GalleryIcons.Trash) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+                        }
                     }
-                }
-                val others = model.source.others
-                if (others.isNotEmpty()) div {
-                    flexNone()
-                    headerButton("photos-more", GalleryIcons.More, "More") { othersOpen = !othersOpen }
-                    menu(othersOpen, onClose = { othersOpen = false }, placement = Placement.BelowEnd) {
-                        for (place in others) item(place.name) { model.open(place) }
+                    val others = model.source.others
+                    if (others.isNotEmpty()) div {
+                        flexNone()
+                        headerButton("photos-more", GalleryIcons.More, "More") { othersOpen = !othersOpen }
+                        menu(othersOpen, onClose = { othersOpen = false }, placement = Placement.BelowEnd) {
+                            for (place in others) item(place.name) { model.open(place) }
+                        }
                     }
                 }
             }
@@ -218,22 +220,17 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun ParentElement.selectionBar() = div {
         id("selection-bar")
-        row(); itemsCenter(); gap(8.px); h(SELECTION_BAR.px); px(8.px); flexNone()
+        row(); itemsCenter(); gap(6.px); h(SELECTION_BAR.px); px(12.px); flexNone()
         onBack { model.clearSelection() }
-        div {
-            id("selection-close")
-            size(44.px); center(); flexNone(); cursorPointer()
-            role(Role.Button); label("End selecting")
-            onClick { model.clearSelection() }
-            icon(GalleryIcons.Close) { size(22.px); stroke(1.8f); color(theme.palette.text) }
-        }
-        text("${model.selected.size} selected") { flex1(); size(20.px); weight(FontWeight.Medium) }
-        div {
-            id("select-all")
-            h(40.px); px(14.px); center(); flexNone(); cursorPointer()
-            role(Role.Button); label("Select all")
-            onClick { model.toggleAll() }
-            text("All") { size(14.px); weight(FontWeight.Medium); color(theme.palette.accent) }
+        topHeading(back = { headerButton("selection-close", GalleryIcons.Close, "End selecting") { model.clearSelection() } }) { text("${model.selected.size} selected") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+        topActions {
+            div {
+                id("select-all")
+                h(44.px); px(18.px); center(); flexNone(); cursorPointer()
+                role(Role.Button); label("Select all")
+                onClick { model.toggleAll() }
+                text("All") { size(14.px); weight(FontWeight.Medium); color(theme.palette.accent) }
+            }
         }
     }
 
@@ -398,23 +395,18 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val palette = theme.palette
         val items = model.trashed
         div {
-            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(8.px); flexNone()
-            div {
-                id("trash-back")
-                size(44.px); center(); flexNone(); cursorPointer()
-                role(Role.Button); label("Back")
-                onClick { model.back() }
-                icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
+            row(); itemsCenter(); gap(6.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            topHeading(back = { headerButton("trash-back", GalleryIcons.Back, "Back") { model.back() } }) {
+                div {
+                    col(); minW(0.px)
+                    text("Trash") { size(20.px); weight(FontWeight.Medium) }
+                    text(if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items))) { size(12.px); color(palette.textMuted) }
+                }
             }
-            div {
-                col(); flex1(); minW(0.px)
-                text("Trash") { size(20.px); weight(FontWeight.Medium) }
-                text(if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items))) { size(12.px); color(palette.textMuted) }
-            }
-            if (items.isNotEmpty()) {
+            if (items.isNotEmpty()) topActions {
                 div {
                     id("trash-empty")
-                    h(40.px); px(14.px); center(); cursorPointer(); flexNone()
+                    h(44.px); px(18.px); center(); cursorPointer(); flexNone()
                     role(Role.Button); label("Empty the trash")
                     onClick {
                         ask("Empty the trash?", "${countedMedia(items)} ${if (items.size == 1) "is" else "are"} deleted for good. This cannot be undone.") { model.emptyTrash() }
@@ -469,20 +461,15 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun Div.albumBar(album: Album) {
         if (model.selecting) selectionBar() else div {
-            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(8.px); flexNone()
-            div {
-                id("album-back")
-                size(44.px); center(); flexNone(); cursorPointer()
-                role(Role.Button); label("Back")
-                onClick { model.back() }
-                icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+            row(); itemsCenter(); gap(6.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            topHeading(back = { headerButton("album-back", GalleryIcons.Back, "Back") { model.back() } }) {
+                div {
+                    col(); minW(0.px)
+                    text(album.name) { size(20.px); weight(FontWeight.Medium); ellipsis() }
+                    text(albumCount(album)) { size(12.px); color(theme.palette.textMuted) }
+                }
             }
-            div {
-                col(); flex1(); minW(0.px)
-                text(album.name) { size(20.px); weight(FontWeight.Medium); ellipsis() }
-                text(albumCount(album)) { size(12.px); color(theme.palette.textMuted) }
-            }
-            if (album.own) {
+            if (album.own) topActions {
                 headerButton("album-add", GalleryIcons.Plus, "Add photos") { model.pickFor(album) }
                 div {
                     flexNone()
@@ -533,14 +520,15 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val palette = theme.palette
         val count = model.selected.size
         div {
-            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(8.px); flexNone()
-            headerButton("pick-close", GalleryIcons.Close, "Cancel") { model.back() }
-            div {
-                col(); flex1(); minW(0.px)
-                text(if (count == 0) "Choose photos" else "$count selected") { size(20.px); weight(FontWeight.Medium); ellipsis() }
-                text("For ${album.name}") { size(12.px); color(palette.textMuted); ellipsis() }
+            row(); itemsCenter(); gap(6.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            topHeading(back = { headerButton("pick-close", GalleryIcons.Close, "Cancel") { model.back() } }) {
+                div {
+                    col(); minW(0.px)
+                    text(if (count == 0) "Choose photos" else "$count selected") { size(20.px); weight(FontWeight.Medium); ellipsis() }
+                    text("For ${album.name}") { size(12.px); color(palette.textMuted); ellipsis() }
+                }
             }
-            button("Add", ButtonVariant.Primary, enabled = count > 0) { id("pick-add"); flexNone(); mr(8.px); onClick { model.addPicked() } }
+            button("Add", ButtonVariant.Primary, enabled = count > 0) { id("pick-add"); flexNone(); onClick { model.addPicked() } }
         }
     }
 
@@ -649,8 +637,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             searchBar()
             if (chips) foundAlbums()
             if (counted) div {
-                row(); h(countRow().px); px(16.px); flexNone()
-                text(albumCount(Album("found", "Found", model.found))) { size(COUNT_TEXT.px); color(theme.palette.textMuted) }
+                row(); h(countRow().px); px(12.px); flexNone()
+                topHeading {
+                    minH(0.px); px(8.px)
+                    text(albumCount(Album("found", "Found", model.found))) { size(COUNT_TEXT.px); color(theme.palette.textMuted) }
+                }
             }
         }) { room -> searchBody(room) }
         if (counted && model.selecting) selectionActions()
@@ -662,19 +653,13 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.searchBar() {
         val palette = theme.palette
         if (model.selecting) selectionBar() else div {
-            row(); itemsCenter(); gap(4.px); h(ALBUM_BAR.px); pl(8.px); pr(16.px); flexNone()
-            div {
-                id("search-back")
-                size(44.px); center(); flexNone(); cursorPointer()
-                role(Role.Button); label("Back")
-                onClick { model.back() }
-                icon(GalleryIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
-            }
+            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            topActions { headerButton("search-back", GalleryIcons.Back, "Back") { model.back() } }
             // What can be searched by stands in the field, where the eye is, not in a line under it.
             val by = if (model.townNames) "Album, month, year, place or file name" else "Album, month, year or file name"
             textField(model.query, placeholder = by, style = {
                 includeComposition(); id("search-field"); flex1(); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
-                border(0.px, Color.Transparent)
+                floatingEdge()
                 autoFocus()
             }) { model.query = it }
         }
@@ -689,7 +674,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 div {
                     id("search-album-${album.key}")
                     row(); itemsCenter(); gap(6.px); h(36.px); px(14.px); flexNone(); cursorPointer()
-                    drop(palette.surface, 18f)
+                    drop(palette.surface, 18f); floatingEdge()
                     role(Role.Button); label("${album.name}, ${albumCount(album)}")
                     onClick { model.openAlbum(album) }
                     icon(if (album.key.startsWith("place:")) GalleryIcons.Place else GalleryIcons.Albums) {

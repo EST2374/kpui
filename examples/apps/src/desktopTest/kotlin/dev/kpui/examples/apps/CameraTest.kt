@@ -71,9 +71,9 @@ class CameraTest {
         assertEquals("review sample:photo/1", camera.calls.last())
     }
 
-    /** On a window as low as a phone's on its side, the picture keeps its height and nothing leaves the window. */
+    /** On a window as low as a phone's on its side, the controls stand at its sides and nothing leaves the window. */
     @Test
-    fun aLowWindowHasTheControlsBesideThePicture() {
+    fun aLowWindowHasTheControlsAtItsSides() {
         for ((width, height) in listOf(780 to 300, 640 to 280, 568 to 260)) {
             host?.dispose()
             val model = CameraModel(SampleCamera(), SettingsStore.inMemory())
@@ -82,12 +82,16 @@ class CameraTest {
             model.resume()
             window.renderFrame()
             val picture = window.boundsOf("preview")
-            assertTrue(picture.height >= height * 0.8f && picture.width > picture.height, "$picture")
+            assertEquals(Rect(0f, 0f, width.toFloat(), height.toFloat()), picture, "the picture fills the window")
             for (id in listOf("flash", "grid", "sound", "last-photo", "shutter", "switch-camera", "mode-photo", "mode-video")) {
                 val it = window.boundsOf(id)
                 assertTrue(it.x >= 0f && it.y >= 0f && it.right <= width && it.bottom <= height, "$id at $it in $width x $height")
-                assertTrue(it.right <= picture.x || it.x >= picture.right, "$id at $it lies over the picture at $picture")
+                assertTrue(it.right <= width * 0.25f || it.x >= width * 0.75f, "$id at $it leaves the middle of $width x $height free")
             }
+            // The last photo at the top, the shutter in the middle, the other camera at the foot.
+            assertEquals(12f, window.boundsOf("last-photo").y, 0.5f)
+            assertEquals(height / 2f, window.boundsOf("shutter").center.y, 0.5f)
+            assertEquals(height - 12f, window.boundsOf("switch-camera").bottom, 0.5f)
             window.click("mode-video")
             assertEquals(CaptureMode.Video, model.mode)
         }
@@ -197,6 +201,35 @@ class CameraTest {
         assertTrue(window.shows("0.6×"))
     }
 
+    /** Nothing black around the picture: it lies behind the phone's bars, and the controls keep out of them. */
+    @Test
+    fun thePictureFillsTheScreenBehindThePhonesBars() {
+        SystemAppearance.safeArea = Edges(36f, 0f, 48f, 0f)
+        try {
+            val (window, model) = open(SampleCamera())
+            assertEquals(Rect(0f, 0f, 390f, 800f), window.boundsOf("preview"))
+            for (id in listOf("flash", "timer", "grid", "feedback", "last-photo", "shutter", "switch-camera", "mode-photo")) {
+                val it = window.boundsOf(id)
+                assertTrue(it.y >= 36f && it.bottom <= 752f && it.x >= 0f && it.right <= 390f, "$id keeps out of the phone's bars: $it")
+            }
+            // The picture is seen between the controls and at every edge of the window.
+            val image = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+            for ((x, y) in listOf(3 to 100, 386 to 100, 195 to 90, 3 to 640, 386 to 740, 100 to 700, 3 to 797, 3 to 3)) {
+                val argb = image.getRGB(x, y)
+                assertTrue(((argb shr 8) and 0xFF) > 24, "the picture is seen at $x, $y: ${argb.toUInt().toString(16)}")
+            }
+            // Its slider keeps clear of the controls, wherever the ring is.
+            for (y in listOf(0f, 1f)) {
+                model.focusAt(0.5f, y)
+                window.renderFrame()
+                val slider = window.boundsOf("exposure")
+                assertTrue(slider.y >= window.boundsOf("flash").bottom && slider.bottom <= window.boundsOf("mode-photo").y, "$slider")
+            }
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+    }
+
     @Test
     fun aTapFocusesAndTheRingFades() {
         val camera = SampleCamera()
@@ -204,7 +237,10 @@ class CameraTest {
         val preview = window.boundsOf("preview")
         window.click(preview.x + preview.width / 4, preview.y + preview.height / 2)
         val (x, y) = assertNotNull(model.focusPoint)
-        assertEquals(0.25f, x, 0.01f)
+        // The picture, 4:3, is as high as the window, 600 wide, and 105 of it lie past each side.
+        assertEquals((97.5f + 105f) / 600f, x, 0.01f)
+        val slider = window.boundsOf("exposure")
+        assertEquals(97.5f + 36f, slider.x, 0.5f, "the ring, whose slider is at its right, is where the finger was")
         assertEquals(0.5f, y, 0.01f)
         assertEquals("focus", camera.calls.last())
         window.advance(CameraModel.FOCUS_RING_MILLIS + 10)

@@ -82,7 +82,7 @@ internal fun openDrawnWindow(
         }
     }
     if (opened == null) println("kpui: no GPU to draw with; drawing on the CPU")
-    return DrawnWindow(window, opened?.let { WgpuWindowSurface.create(it, atlas, images, transparent) })
+    return DrawnWindow(window, opened?.let { WgpuWindowSurface.create(it, atlas, images, transparent, paced) })
 }
 
 /** Whether there is OpenGL ES 3.0 here and it [fits], tried in a window that nobody sees. */

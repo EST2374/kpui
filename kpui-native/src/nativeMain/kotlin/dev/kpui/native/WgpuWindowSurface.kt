@@ -9,13 +9,14 @@ import kotlinx.cinterop.*
 /**
  * Draws an SDL window's frames with WebGPU, the native counterpart of kpui-wgpu's
  * `WgpuDesktopSurface`: a surface on the window's Wayland surface or X11 window (Linux) or its
- * HWND (Windows), presented in step with the display (vsync).
+ * HWND (Windows), presented in step with the display (vsync), or in step with what paces the window.
  */
 internal class WgpuWindowSurface private constructor(
     private val context: WgpuContext,
     private val surface: WGPUSurface,
     private val format: WGPUTextureFormat,
     private val alphaMode: WGPUCompositeAlphaMode,
+    private val presentMode: WGPUPresentMode,
     atlas: GlyphAtlas,
     images: ImageStore,
 ) : WindowSurface {
@@ -54,7 +55,7 @@ internal class WgpuWindowSurface private constructor(
         configuration.width = width.convert()
         configuration.height = height.convert()
         configuration.alphaMode = alphaMode
-        configuration.presentMode = WGPUPresentMode_Fifo
+        configuration.presentMode = presentMode
         wgpuSurfaceConfigure(surface, configuration.ptr)
         configuredWidth = width
         configuredHeight = height
@@ -95,20 +96,25 @@ internal class WgpuWindowSurface private constructor(
         /**
          * What draws into [opened]'s window, or null if the adapter shows nothing there.
          * A [transparent] one lets the desktop through where the frame does, if the system can.
+         * A [paced] one is drawn into only when the compositor asks ([FrameWait]), so that showing
+         * a frame must not wait for the display once more: with Fifo the loop stood still for as
+         * long as the window could not be seen.
          */
         fun create(
             opened: Opened,
             atlas: GlyphAtlas,
             images: ImageStore,
             transparent: Boolean = false,
+            paced: Boolean = false,
         ): WgpuWindowSurface? {
             val context = opened.context
             val surface = opened.surface
-            val (format, alphaMode) = memScoped {
+            val (format, alphaMode, presentMode) = memScoped {
                 val capabilities = zeroed<WGPUSurfaceCapabilities>()
                 wgpuSurfaceGetCapabilities(surface, context.adapter, capabilities.ptr)
                 val formats = List(capabilities.formatCount.toInt()) { capabilities.formats!![it] }
                 val alphaModes = List(capabilities.alphaModeCount.toInt()) { capabilities.alphaModes!![it] }
+                val presentModes = List(capabilities.presentModeCount.toInt()) { capabilities.presentModes!![it] }
                 wgpuSurfaceCapabilitiesFreeMembers(capabilities.readValue())
                 // No format: the adapter cannot show anything in this window, as OpenGL in a window
                 // of a display it was not opened for. Configuring such a surface ends the program.
@@ -129,9 +135,9 @@ internal class WgpuWindowSurface private constructor(
                     WGPUCompositeAlphaMode_Opaque in alphaModes -> WGPUCompositeAlphaMode_Opaque
                     else -> alphaModes.firstOrNull() ?: WGPUCompositeAlphaMode_Auto
                 }
-                format to alpha
+                Triple(format, alpha, if (paced && WGPUPresentMode_Mailbox in presentModes) WGPUPresentMode_Mailbox else WGPUPresentMode_Fifo)
             }
-            return WgpuWindowSurface(context, surface, format, alphaMode, atlas, images).also { context.checkErrors() }
+            return WgpuWindowSurface(context, surface, format, alphaMode, presentMode, atlas, images).also { context.checkErrors() }
         }
 
         /** The surface of [window] on [instance], or null where SDL does not say what the window is. */

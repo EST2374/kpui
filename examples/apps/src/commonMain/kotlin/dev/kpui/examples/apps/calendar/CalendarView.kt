@@ -240,31 +240,30 @@ class CalendarView(
 
     private fun Div.header() = div {
         // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-        row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+        row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
         if (model.page == CalendarPage.List || model.page == CalendarPage.Tasks) {
-            text(title()) { flex1(); minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
-        } else div {
-            row(); flex1(); minW(0.px)
-            goTo()
-        }
-        // Today's number on a sheet of a calendar, which takes back to it.
-        iconButton("today", null, "Today, " + CalendarText.long(model.today, model.thisYear)) { model.show(model.today) }.apply {
-            div {
-                size(24.px); row(); center(); rounded(4.px); border(1.8.px, theme.palette.text)
-                text(CalendarDate.ofEpochDay(model.today).day.toString()) { size(11.px); weight(FontWeight.SemiBold) }
+            topTitle(title())
+        } else topHeading { goTo() }
+        topActions {
+            // Today's number on a sheet of a calendar, which takes back to it.
+            iconButton("today", null, "Today, " + CalendarText.long(model.today, model.thisYear)) { model.show(model.today) }.apply {
+                div {
+                    size(24.px); row(); center(); rounded(4.px); border(1.8.px, theme.palette.text)
+                    text(CalendarDate.ofEpochDay(model.today).day.toString()) { size(11.px); weight(FontWeight.SemiBold) }
+                }
             }
-        }
-        iconButton("search", AppIcons.Search, "Search") { model.openSearch() }
-        child(feedback)
-        iconButton("more", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
-            menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
-                item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
-                item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
-                if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
-                if (model.offersBirthdays) item("Add birthdays") { menuOpen = false; model.addBirthdays() }.id("menu-birthdays")
-                if (model.holidayCountries.isNotEmpty()) item("Public holidays") { menuOpen = false; model.nav.push(CalendarScreen.Holidays) }.id("menu-holidays")
-                if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
+            iconButton("search", AppIcons.Search, "Search") { model.openSearch() }
+            child(feedback)
+            iconButton("more", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
+                menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                    item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
+                    item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
+                    item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
+                    if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
+                    if (model.offersBirthdays) item("Add birthdays") { menuOpen = false; model.addBirthdays() }.id("menu-birthdays")
+                    if (model.holidayCountries.isNotEmpty()) item("Public holidays") { menuOpen = false; model.nav.push(CalendarScreen.Holidays) }.id("menu-holidays")
+                    if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
+                }
             }
         }
     }
@@ -273,7 +272,7 @@ class CalendarView(
     private fun Div.goTo() = div {
         val palette = theme.palette
         val months = model.page == CalendarPage.Month
-        id("go-to"); row(); itemsCenter(); gap(4.px); h(44.px); minW(0.px); px(10.px); ml((-10).px); drop(14f)
+        id("go-to"); row(); itemsCenter(); gap(4.px); h(44.px); minW(0.px); px(10.px); mx((-10).px); drop(14f)
         cursorPointer(); role(Role.Button); label(title() + ", go to another " + if (months) "month" else "day")
         active { bg(palette.surfacePressed) }
         onClick {
@@ -282,7 +281,8 @@ class CalendarView(
             goPart = if (months) DatePart.Months else DatePart.Days
             goingTo = !goingTo
         }
-        text(title()) { minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
+        // As large as "September" may be beside four buttons on a phone.
+        text(title()) { minW(0.px); size(22.px); weight(FontWeight.Medium); ellipsis() }
         icon(CalendarIcons.Open) { size(20.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
         popover(goingTo, onClose = { goingTo = false }, gap = 6f) {
             id("go-to-box"); drop(18f); p(12.px); bg(palette.surface); border(1.px, palette.text.withAlpha(0.12f)); shadowLg()

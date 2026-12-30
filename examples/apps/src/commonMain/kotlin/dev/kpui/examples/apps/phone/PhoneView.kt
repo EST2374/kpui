@@ -231,15 +231,17 @@ class PhoneView(
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
 
     private fun ParentElement.titleRow(title: String) = div {
-        row(); itemsCenter(); h(HEADER.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
-        text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
-        child(feedback)
-        if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-            if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
-            roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
-        }
-        if (model.tab == PhoneTab.Recents && model.blocks) {
-            roundIcon("blocked-numbers", AppIcons.Declined, "Blocked numbers") { model.showsBlocked = true }
+        row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+        topTitle(title)
+        topActions {
+            child(feedback)
+            if (model.tab == PhoneTab.Contacts && model.showsContacts) {
+                if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+                roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
+            }
+            if (model.tab == PhoneTab.Recents && model.blocks) {
+                roundIcon("blocked-numbers", AppIcons.Declined, "Blocked numbers") { model.showsBlocked = true }
+            }
         }
     }
 
@@ -411,7 +413,7 @@ class PhoneView(
 
     /** The contacts with a search field, under a letter for each new initial. */
     private fun ParentElement.contactSearch(contacts: ContactsModel) = div {
-        px(16.px); pb(8.px); flexNone()
+        px(12.px); pb(8.px); flexNone()
         searchPill(contacts.query, "Search contacts", "contact-search") { contacts.query = it }
     }
 
@@ -585,10 +587,10 @@ class PhoneView(
             // The page runs on under its buttons and the status bar (docs/LOOK.md, "The top is the page's").
             underTop(height = HEADER.px, bar = {
                 div {
-                    row(); itemsCenter(); h(HEADER.px); px(8.px); flexNone()
-                    if (!listBeside()) roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() }
+                    row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone()
+                    if (!listBeside()) topActions { roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() } }
                     div { flex1() }
-                    roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
+                    topActions { roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) } }
                 }
             }, shade = Color.Transparent) { room ->
                 contactRows(contact, room)
@@ -667,9 +669,8 @@ class PhoneView(
             onBack { leave() }
             underTop(height = HEADER.px, bar = {
                 div {
-                    row(); itemsCenter(); gap(4.px); h(60.px); pl(8.px); pr(12.px); flexNone()
-                    roundIcon("editor-close", AppIcons.Close, "Close") { leave() }
-                    text(if (editor.id == null) "New contact" else "Edit contact") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
+                    row(); itemsCenter(); gap(6.px); h(60.px); px(12.px); flexNone()
+                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
                     // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
                     button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
                         id("editor-save"); keepFocus(); px(18.px)
@@ -960,14 +961,14 @@ class PhoneView(
         val palette = theme.palette
         run {
             div {
-                row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px); flexNone()
+                row(); itemsCenter(); gap(8.px); px(12.px); pb(8.px); flexNone()
                 textField(calls.query, placeholder = "Search calls", style = {
                     includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); drop(14f); px(14.px)
                 }) { calls.query = it }
                 div {
                     id("calls-missed"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); flexNone(); cursorPointer()
                     role(Role.Button); label(if (calls.missedOnly) "Show all calls" else "Show missed calls only")
-                    drop(if (calls.missedOnly) palette.danger else palette.surface, 14f)
+                    drop(if (calls.missedOnly) palette.danger else palette.surface, 14f); floatingEdge()
                     active { opacity(0.8f) }
                     onClick { calls.missedOnly = !calls.missedOnly }
                     icon(directionIcon(CallType.Missed)) { size(16.px); stroke(2f); color(if (calls.missedOnly) palette.onDanger else palette.danger) }

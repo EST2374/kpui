@@ -48,6 +48,23 @@ internal actual fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, op
     return WaylandLayer(layer)
 }
 
+internal actual fun pacesFrames(): Boolean = waylandDisplay() != null && kpui_wl_load() != 0
+
+internal actual fun framePacing(window: CPointer<cnames.structs.SDL_Window>): FramePacing? {
+    if (!pacesFrames()) return null
+    val surface = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null)
+    return WaylandPacing(kpui_pace_create(surface, wakeLoop) ?: return null)
+}
+
+/** wl_surface.frame, see layershell.def. */
+private class WaylandPacing(private val pace: CPointer<kpui_pace>) : FramePacing {
+    override var waiting: Boolean
+        get() = pace.pointed.waiting != 0
+        set(value) = if (value) kpui_pace_ask(pace) else pace.pointed.waiting = 0
+
+    override fun close() = kpui_pace_destroy(pace)
+}
+
 internal actual fun desktopScreens(): List<DesktopScreen> {
     if (kpui_desktop_open(waylandDisplay() ?: return emptyList(), wakeLoop) == 0) return emptyList()
     return List(kpui_screen_count) { index ->
@@ -99,10 +116,6 @@ private class WaylandLayer(private val layer: CPointer<kpui_layer>) : LayerSurfa
     override val width: Int get() = layer.pointed.width.toInt()
     override val height: Int get() = layer.pointed.height.toInt()
     override val closed: Boolean get() = layer.pointed.closed != 0
-
-    override var waiting: Boolean
-        get() = layer.pointed.waiting != 0
-        set(value) = if (value) kpui_layer_ask_frame(layer) else layer.pointed.waiting = 0
 
     override fun takeResize(): Boolean = kpui_layer_take(layer) != 0
 

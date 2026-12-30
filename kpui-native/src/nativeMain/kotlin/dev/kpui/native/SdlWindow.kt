@@ -4,6 +4,7 @@ import dev.kpui.Color
 import dev.kpui.Cursor
 import dev.kpui.Edges
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Haptic
 import dev.kpui.Modifiers
 import dev.kpui.MouseButton
 import dev.kpui.PickFilesAnswer
@@ -69,6 +70,7 @@ class SdlWindow internal constructor(
 
     /** The window's place in the desktop, for one that is a layer of it; null for an ordinary window. */
     private val layer: LayerSurface?
+    private val wait: FrameWait
     internal val id: UInt
 
     /** The GPU's way to the window, or null where frames are drawn on the CPU. */
@@ -134,7 +136,7 @@ class SdlWindow internal constructor(
     internal val accessibility: WindowAccessibility?
 
     init {
-        val drawn = openDrawnWindow(atlas, images, transparent = background.alpha < 255, paced = role != null) { openGl ->
+        val drawn = openDrawnWindow(atlas, images, transparent = background.alpha < 255, paced = pacesFrames()) { openGl ->
             if (role == null) {
                 var flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY
                 if (resizable) flags = flags or SDL_WINDOW_RESIZABLE
@@ -157,6 +159,7 @@ class SdlWindow internal constructor(
                 error(it.refused)
             }
         }
+        wait = FrameWait(framePacing(sdl))
         layer?.let { it.takeResize(); SDL_SetWindowSize(sdl, it.width.coerceAtLeast(1), it.height.coerceAtLeast(1)) }
         // SDL counts the size in the screen's coordinates, which on X11 are pixels; a window of
         // 960 logical pixels on a screen scaled by 2 is 1920 of them there.
@@ -170,7 +173,7 @@ class SdlWindow internal constructor(
         } else {
             val made = SDL_CreateRenderer(sdl, null) ?: error("SDL could not make a renderer: ${sdlError()}")
             // Presenting waits for the screen, which paces drawing while something animates.
-            SDL_SetRenderVSync(made, 1)
+            SDL_SetRenderVSync(made, if (pacesFrames()) 0 else 1)
             made
         }
         id = SDL_GetWindowID(sdl)
@@ -201,6 +204,7 @@ class SdlWindow internal constructor(
         gpu?.close()
         texture?.let { SDL_DestroyTexture(it) }
         renderer?.let { SDL_DestroyRenderer(it) }
+        wait.close()
         layer?.close()
         SDL_DestroyWindow(sdl)
         onClosed?.invoke()
@@ -259,6 +263,7 @@ class SdlWindow internal constructor(
         val layer = layer ?: return
         if (layer.closed) return close()
         if (!layer.takeResize()) return
+        wait.seen()
         SDL_SetWindowSize(sdl, layer.width.coerceAtLeast(1), layer.height.coerceAtLeast(1))
         requestFrame()
     }
@@ -280,6 +285,8 @@ class SdlWindow internal constructor(
         if (at < deadline) deadline = at
         if (!loop.isLoopThread) loop.wake()
     }
+
+    override fun performHaptic(kind: Haptic) = loop.performHaptic(kind)
 
     override fun setCursor(cursor: Cursor) {
         SDL_SetCursor(cursors.getOrPut(cursor) { SDL_CreateSystemCursor(systemCursor(cursor)) })
@@ -413,24 +420,22 @@ class SdlWindow internal constructor(
             frameRequested = true
         }
         if (!frameRequested) return
-        if (now < layerWaitsUntil()) {
+        if (now < wait.until) {
             if (FrameLog.on && !saidWaits) { saidWaits = true; FrameLog.note(now, title, "waits") }
             return
         }
         saidWaits = false
         if (FrameLog.on) FrameLog.note(now, title, "draw")
         frameRequested = false
-        layer?.let { it.waiting = true; sentAt = now }
+        wait.sending(now)
         draw()
     }
-
-    private var sentAt = 0L
 
     /** [FrameLog] has it that the frame wanted now waits for the compositor: once is enough. */
     private var saidWaits = false
 
-    /** Until when a wanted frame has to wait for the compositor; 0 if it need not. It may forget to ask. */
-    internal fun layerWaitsUntil(): Long = if (layer?.waiting == true) sentAt + LAYER_WAIT_MILLIS else 0L
+    /** Until when a wanted frame has to wait for the compositor; 0 if it need not. */
+    internal val waitsUntil: Long get() = wait.until
 
     private fun draw() = memScoped {
         val w = alloc<IntVar>()
@@ -448,7 +453,7 @@ class SdlWindow internal constructor(
             // A surface that lost its size gives no texture; it is set up anew and drawn again.
             if (!it.present(frame, clear)) {
                 if (FrameLog.on) FrameLog.note(nowMillis(), title, "lost")
-                layer?.waiting = false
+                wait.lost()
                 requestFrame()
             }
             return@memScoped
@@ -592,6 +597,7 @@ class SdlWindow internal constructor(
 
     internal fun handle(event: SDL_Event) {
         val toLogical = density() / scale()
+        if (event.type in SHOWS_AGAIN) wait.seen()
         when (event.type) {
             SDL_EVENT_WINDOW_CLOSE_REQUESTED -> if (window.closeRequested()) close()
             SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> requestFrame()
@@ -738,8 +744,11 @@ class SdlWindow internal constructor(
         /** Logical pixels scrolled per wheel notch, as on the JVM. */
         const val WHEEL_STEP = 48f
 
-        /** Longer than any screen's frame, short enough not to look stuck. */
-        const val LAYER_WAIT_MILLIS = 200L
+        /** What tells that the window can be seen again, or has to follow a new size. */
+        val SHOWS_AGAIN = setOf(
+            SDL_EVENT_WINDOW_SHOWN, SDL_EVENT_WINDOW_EXPOSED, SDL_EVENT_WINDOW_RESTORED, SDL_EVENT_WINDOW_FOCUS_GAINED,
+            SDL_EVENT_WINDOW_RESIZED, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
+        )
 
         /** `SDL_TOUCH_MOUSEID`: the mouse events SDL makes of a finger. A cast macro, which cinterop leaves out. */
         val TOUCH_MOUSE_ID = UInt.MAX_VALUE

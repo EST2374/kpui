@@ -67,6 +67,31 @@ its keys are set in the desktop's own settings. `install.sh` says at its end whi
 the desktop it ran in. Started with `KPUI_FRAME_LOG=<file>` it writes down when each of its
 surfaces was asked for a picture and drew one, for a widget that stands still when it should move.
 
+## On a phone
+
+`kpui-shell --phone` is another shell for a small screen, made of the same model: a status bar
+that a finger pulls down for the quick settings, what plays and the notifications, which a swipe
+to the side takes away; a home screen with a dock and, on a swipe up, all the apps; a strip at the
+foot, from which a swipe up leads home; and a lock screen. `kpui-shell phone-demo` shows all of it
+in a window, with made-up apps and nothing behind the switches (PIN 1234, password `kpui`).
+
+```bash
+./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo
+```
+
+- It **opens to a PIN, to the password** of the account, or to either. `kpui-shell pin` sets a PIN,
+  `kpui-shell pin off` forgets it; its hash is in `~/.local/state/kpui-shell/pin`, made by
+  libcrypt as the system's passwords are. After five wrong ones in a row each further try has to
+  wait, 30 seconds first and up to an hour. Without a PIN and without PAM a swipe opens it.
+- The lock screen is **no real lock yet**: a surface over the others, since phoc, the compositor
+  of Phosh, has no ext-session-lock. Whoever can make the shell crash is in. It shows which apps
+  have something to say, not what.
+- It needs a compositor with wlr-layer-shell and was tried in phoc 0.59, not on a phone.
+- `kpui-shell msg` takes `home`, `launcher`, `notifications`, `lock`, `close` and the commands that
+  are not about the desktop's panels.
+- Missing: the apps that run (a list of them, and going back to one that is open instead of
+  starting it again), calls and SMS, turning the screen, a cutout's place in the status bar.
+
 ## Locking
 
 `kpui-shell msg lock`, or `kpui-shell lock` when the shell does not run, locks the session
@@ -123,6 +148,10 @@ labwc 0.20, Wayfire 0.11, KDE Plasma 6.8 and COSMIC 1.12.0; what Sway and niri a
 environment along, `HYPRLAND_INSTANCE_SIGNATURE` too: there `KPUI_SHELL_DESKTOP` says which it is.
 
 ## What it needs
+
+For 64-bit ARM it is cross-compiled against the packages the root project fetches, as the native
+gallery is, not against the machine's own: `./gradlew :examples:shell:linkReleaseExecutableLinuxArm64`.
+`install.sh` installs the x86-64 one.
 
 Building takes libsystemd's library (for D-Bus). The rest uses the tools a Wayland desktop has, and what is missing is left out: `pactl` (and `parec`, which
 comes with it, for the sound's bars), `brightnessctl`, `ddcutil` for the brightness of monitors on a cable, `nmcli`, `wl-clipboard`,

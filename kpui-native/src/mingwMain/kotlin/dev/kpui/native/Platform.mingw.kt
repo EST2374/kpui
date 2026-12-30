@@ -13,8 +13,12 @@ internal actual fun windowAccessibility(host: SdlWindow, eventType: UInt): Windo
 
 internal actual val weightTiesGoHeavier: Boolean = true
 
+internal actual fun systemHaptics(): SystemHaptics? = null
+
 // Windows' desktop has no layers a program could put a surface in.
 internal actual fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface? = null
+internal actual fun pacesFrames(): Boolean = false
+internal actual fun framePacing(window: CPointer<cnames.structs.SDL_Window>): FramePacing? = null
 internal actual fun desktopScreens(): List<DesktopScreen> = emptyList()
 internal actual fun windowCutouts(window: CPointer<cnames.structs.SDL_Window>): WindowCutouts? = null
 internal actual fun desktopScreensChanged(): Boolean = false

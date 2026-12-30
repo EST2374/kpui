@@ -2,6 +2,7 @@ package dev.kpui.shell
 
 import dev.kpui.*
 import dev.kpui.native.*
+import dev.kpui.shell.phone.PhoneModel
 import kotlin.math.ceil
 import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
@@ -14,6 +15,9 @@ import kotlinx.coroutines.runBlocking
  * Ctrl+C. `kpui-shell msg <command>` tells the one that runs to do something, for key bindings:
  * a panel's or a page's name opens and closes it, and [COMMANDS] are the others.
  * `kpui-shell lock` locks the session, see [lockSession].
+ *
+ * With `--phone` it is the shell of a phone instead, see [PhoneSurfaces]; `kpui-shell phone-demo`
+ * shows that one in a window. `kpui-shell pin` sets the PIN it opens to beside the password.
  */
 @OptIn(NativeRuntimeApi::class)
 fun main(args: Array<String>) {
@@ -28,6 +32,8 @@ fun main(args: Array<String>) {
     // _exit and not a return, as at the end.
     if (args.firstOrNull() == "lock") platform.posix._exit(lockSession(args.drop(1)))
     if (args.firstOrNull() == LOCK_SCREEN) platform.posix._exit(showLockScreen(args.drop(1)))
+    if (args.firstOrNull() == "pin") platform.posix._exit(setPin(args.drop(1)))
+    if (args.firstOrNull() == "phone-demo") { showPhoneDemo(); platform.posix._exit(0) }
     // Kotlin collects garbage every ten seconds even where nothing made any, which was most of what
     // the shell did while nothing happened. What does make some is collected by its amount, as before.
     // The lock screen's process keeps the ten seconds: what was typed there should not stay for long.
@@ -38,6 +44,13 @@ fun main(args: Array<String>) {
     // Its screens may all go for a while, as when the monitors are switched off.
     application(quitWithLastWindow = false) {
         system.restore(model, look)
+        if ("--phone" in args) {
+            val phone = PhoneModel(model, locked = true)
+            val surfaces = PhoneSurfaces(this, phone, look, system)
+            onScreensChange { surfaces.followScreens() }
+            system.start { act(phone, it) }
+            return@application
+        }
         val surfaces = Surfaces(this, model, look, "--wallpaper" in args)
         onScreensChange { surfaces.followScreens() }
         system.start { act(model, it) }
@@ -83,6 +96,16 @@ private val COMMANDS: Map<String, (ShellModel) -> Unit> = mapOf(
 )
 
 private fun act(model: ShellModel, command: String) { (panelNamed(command) ?: COMMANDS[command])?.invoke(model) }
+
+/** What `kpui-shell msg` can do on a phone, before what it does everywhere. */
+private fun act(phone: PhoneModel, command: String) = when (command) {
+    "home" -> phone.goHome()
+    "notifications" -> phone.shade.show()
+    "launcher" -> { phone.goHome(); phone.drawer.show() }
+    "close" -> { phone.shade.hide(); phone.leaveDrawer() }
+    "lock" -> phone.lockNow()
+    else -> COMMANDS[command]?.invoke(phone.shell) ?: Unit
+}
 
 /** Wider than any screen. */
 private const val WIDE = 100_000f

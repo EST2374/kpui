@@ -11,10 +11,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
   and what is revealed (a caret, a focused control) stays above it.
 - `kpui-components`: `underTop(height, shade, bar) { room -> }` is a screen whose content runs on
-  under its top bar and the phone's status bar instead of ending below them: the bar floats over
-  the content, a shade of the page's colour lies behind both and fades out at the bar's foot, and
-  the content's scroll container leaves `room` at its top. `topShade(color, height)` is that shade
-  alone, for a bar placed over a picture or a map.
+  under its top bar and the phone's status bar instead of ending below them. The bar has no
+  ground: its buttons and a search field float over the content, cut in the theme's corner style,
+  the app's name goes up with the content, and the title of a page behind the first one stays in
+  one pill with the way back. A `topBar` in it does so by itself, a bar built by hand uses
+  `topTitle`, `topHeading { }` and `topActions { }`, and `floatingEdge()` is the edge of what
+  floats. `Div.scrollAway()` lets any element that is laid over a scrolling content go with it
+  like that title. The content's scroll container leaves `room` at its top. Only behind the status
+  bar lies a shade of the page's colour; `topShade(color)` is that shade alone, for a bar placed
+  over a picture or a map.
 - `kpui-core`: `Div.focusBeforeSiblings()` puts what is in an element before what is in the ones
   beside it for Tab and for the focus of a popover that opens, whatever order they are painted in:
   for a bar that floats over the content it heads. `underTop` gives it to its bar.
@@ -44,6 +49,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
+- `kpui-native`: a program goes on working while its window cannot be seen. On Wayland an animated
+  window on another workspace, below another one or on a screen that is off stopped the whole UI
+  thread until it was seen again, timers and network answers included. Its frames now wait for the
+  compositor to ask for them, and nothing else does.
 - `kpui-native`: a focused field tells the on-screen keyboard what kind of text it takes, as on
   Android: a password is hidden and sensitive (no suggestions, nothing learnt), a text area
   capitalises sentences and breaks lines, code is neither corrected nor capitalised. SDL passes it
@@ -58,6 +67,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   The on-screen keyboard is not in it: the compositor makes the window smaller for that.
 - `kpui-gpu`: `GlRenderer` draws a `GpuFrame` with OpenGL ES 3.0 or WebGL 2 through a `GlDevice`,
   which gives it the API's calls; `GlslShaders`, its shaders, moved here from `kpui-web`.
+- `kpui-native`: `Window.performHaptic` is felt on Linux phones with feedbackd (Phosh and others),
+  as strong as the phone's theme has it and not at all where the user turned it off. On a desktop
+  nothing happens, as before.
 - `kpui-native`: native programs open their windows through Wayland where there is one, also
   where XWayland runs beside it. SDL 3.4 took X11 there when the compositor lacked fifo-v1 (Sway,
   labwc, Wayfire, Phosh), so text fields could tell an on-screen keyboard nothing. `SDL_VIDEO_DRIVER`

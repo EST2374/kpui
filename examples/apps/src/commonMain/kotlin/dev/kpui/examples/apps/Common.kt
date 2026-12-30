@@ -133,7 +133,8 @@ fun Div.drop(fill: Color, radius: Float = 14f) {
 
 /**
  * The search of a list at the top of its page: a [searchField], so with a magnifying glass before
- * the words and a button that clears them, 44 px high in the [drop] shape and without a frame.
+ * the words and a button that clears them, 44 px high in the [drop] shape. It floats over the list
+ * ([underTop]), so it has the [floatingEdge] of what does.
  * It takes the word a keyboard is still composing; [key] is the id of the field in it.
  */
 fun ParentElement.searchPill(value: String, placeholder: String, key: String, onChange: (String) -> Unit): Div =
@@ -141,7 +142,7 @@ fun ParentElement.searchPill(value: String, placeholder: String, key: String, on
     themed(theme.copy(metrics = theme.metrics.copy(controlHeight = 44.px))) {
         searchField(value, placeholder, field = {
             includeComposition(); id(key); drop(20f)
-            border(0.px, Color.Transparent)
+            floatingEdge()
         }, onChange = onChange)
     }
 
@@ -205,16 +206,16 @@ fun ParentElement.headGlow(color: Color?, size: Float, middle: Float, scrolled: 
 
 /**
  * The [topShade] of a page that a [headGlow] heads. At rest it is not there, since it would cut
- * the light off under the bar; it comes over the first [SHADE_COMES] pixels that the page is
+ * the light off under the status bar; it comes over the first [SHADE_COMES] pixels that the page is
  * [scrolled], before anything reaches the title. It goes last into the content of an [underTop]
- * that has no shade of its own (`shade = Color.Transparent`) and a bar [height] high.
+ * that has no shade of its own (`shade = Color.Transparent`).
  */
-internal fun ParentElement.shadeOnceScrolled(height: Px = HEADER.px, scrolled: () -> Float) {
+internal fun ParentElement.shadeOnceScrolled(scrolled: () -> Float) {
     val page = theme.palette.window
-    val whole = dev.kpui.topShade(page, height)
+    val whole = dev.kpui.topShade(page)
     canvas({ absolute(); left(0.px); right(0.px); top(0.px); h(whole.style.height as Px) }) {
         val there = (scrolled() / SHADE_COMES).coerceIn(0f, 1f)
-        val shade = if (there == 1f) whole else dev.kpui.topShade(page.withAlpha(there), height)
+        val shade = if (there == 1f) whole else dev.kpui.topShade(page.withAlpha(there))
         if (there > 0f) quad(Rect(0f, 0f, width, this.height), shade.style.background)
     }
 }
