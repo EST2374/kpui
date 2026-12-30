@@ -1,5 +1,6 @@
 package dev.kpui.native
 
+import dev.kpui.Haptic
 import dev.kpui.Rect
 import dev.kpui.native.wgpu.WGPUNativeDisplayHandleType
 import dev.kpui.native.wgpu.WGPUSurfaceDescriptor
@@ -43,6 +44,17 @@ internal expect fun windowAccessibility(host: SdlWindow, eventType: UInt): Windo
  * held against.
  */
 internal expect val weightTiesGoHeavier: Boolean
+
+/** What makes the device vibrate for [dev.kpui.Window.performHaptic]; used from the UI thread. */
+internal interface SystemHaptics {
+    /** Plays [kind], or nothing where the user or the device does not have it so. Never waits. */
+    fun play(kind: Haptic)
+
+    fun close()
+}
+
+/** The device's haptics, or null where this system has none kpui knows. */
+internal expect fun systemHaptics(): SystemHaptics?
 
 /** The desktop's hold on a window with a role of its own: its surface as a layer of the compositor, or a part of the lock screen. */
 internal interface LayerSurface {

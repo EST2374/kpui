@@ -79,7 +79,8 @@ interface WindowHost {
 
     /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
-     * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
+     * to `View.performHapticFeedback`, a native program on a Linux phone asks feedbackd; the
+     * desktop and the tests have none and ignore it.
      */
     fun performHaptic(kind: Haptic) {}
 
