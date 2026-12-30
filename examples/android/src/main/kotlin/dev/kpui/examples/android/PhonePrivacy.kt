@@ -16,7 +16,8 @@ import dev.kpui.examples.apps.settings.PrivacyVerdict
  * What the phone shares, for the privacy page of kpui Settings (ROADMAP.md, X5): read with no
  * permission at all, and changed only on the system's own pages. The names of the settings and of
  * Google's pages are not public API; each was compared with its switch on Android 17 (emulator
- * with Google Play, 2026-12-29); Samsung's were only read on a Galaxy S24 (One UI 9). A phone that has none of them, or keeps one to itself, says so.
+ * with Google Play, 2026-12-29), Samsung's on a Galaxy S24 (One UI 9). A phone that has none of
+ * them, or keeps one to itself, says so.
  */
 internal object PhonePrivacy {
     /** How each check stands that this phone has a switch for. */
@@ -42,8 +43,11 @@ internal object PhonePrivacy {
         PrivacyCheck.AdvertisingId -> listOf(Intent(ADS_PAGE))
         PrivacyCheck.Diagnostics -> listOf(Intent("android.settings.PRIVACY_ADVANCED_SETTINGS"))
         PrivacyCheck.SamsungDiagnostics -> listOf(Intent(SAMSUNG_DIAGNOSTICS))
+        // Not PERSONALIZATION_SERVICES_SETTINGS of Samsung's settings: that is Android's own service,
+        // which keeps what it learns on the phone. A service turned off as a whole has no page but
+        // the one about its app.
         PrivacyCheck.SamsungCustomization -> listOf(
-            Intent("com.samsung.settings.PERSONALIZATION_SERVICES_SETTINGS"),
+            Intent("com.samsung.android.rubin.CS_SETTINGS").setPackage(CUSTOMIZATION),
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", CUSTOMIZATION, null)),
         )
         PrivacyCheck.LocationAccuracy -> listOf(Intent(ACCURACY_PAGE), Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
