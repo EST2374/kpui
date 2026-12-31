@@ -22,6 +22,9 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.notes.MemoryNoteStore
+import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
@@ -131,6 +134,29 @@ class HeldSidewaysTest {
         window.window.textInput("Anna")
         window.settle()
         window.whole("contact-1", bottom = page.bottom - 216f)
+    }
+
+    @Test
+    fun theLineOfANoteThatIsWrittenShowsAboveTheKeyboard() {
+        val model = NotesModel(MemoryNoteStore(), dates = SampleDates())
+        val window = open { NotesView(model) }
+        model.start()
+        model.create()
+        window.settle()
+        keyboard(216f)
+        window.settle()
+        window.window.textInput("Milk\nBread and butter")
+        window.settle()
+        window.press("add-item")
+        val draft = model.draft!!
+        val item = window.find { it.key == "remove-${draft.focused}" && it.isVisible }.single()
+        val bar = window.boundsOf("add-item")
+        assertTrue(item.bounds.top >= page.top && item.bounds.bottom <= bar.top + 0.5f, "the item at ${item.bounds} between the status bar and $bar")
+        assertTrue(window.find { it.key == "note-back" && it.isVisible }.isEmpty(), "the bar over it makes room")
+        keyboard(0f)
+        window.settle()
+        window.whole("note-back")
+        model.release()
     }
 
     @Test

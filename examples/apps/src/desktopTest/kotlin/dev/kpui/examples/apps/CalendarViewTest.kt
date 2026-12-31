@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.calendar.CalendarPage
 import dev.kpui.examples.apps.calendar.CalendarRings
 import dev.kpui.examples.apps.calendar.CalendarScreen
 import dev.kpui.examples.apps.calendar.CalendarSource
+import dev.kpui.examples.apps.calendar.CalendarText
 import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.CustomLead
 import dev.kpui.examples.apps.calendar.LeadUnit
@@ -23,6 +24,7 @@ import dev.kpui.examples.apps.clock.ClockModel
 import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.clock.RecordedClockPlatform
 import dev.kpui.examples.apps.clock.SetClockTime
+import java.io.File
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.sign
@@ -103,6 +105,46 @@ class CalendarViewTest {
         // A layer for each of them, as `opacity` makes it, flickered on a phone while the months
         // were swiped: their colours are paler instead.
         assertEquals(emptyList(), scene.ops.filterIsInstance<DrawOp.PushLayer>().filter { it.opacity < 1f })
+    }
+
+    @Test
+    fun aRowOfDaysHasTheNumberOfTheWeekMostOfItIsIn() {
+        val sunday = CalendarDate(2026, 12, 27).epochDay
+        assertEquals(52, CalendarText.week(sunday), "the last day of its week by ISO 8601")
+        assertEquals(53, CalendarText.weekOfRow(sunday), "with weeks from Sunday on it begins the next")
+        assertEquals(53, CalendarText.weekOfRow(sunday + 1), "from Monday on")
+        assertEquals(53, CalendarText.weekOfRow(sunday - 1), "from Saturday on")
+        assertEquals(1, CalendarText.weekOfRow(sunday + 7))
+    }
+
+    @Test
+    fun largeTextFindsItsRoomInTheEditorAndBesideTheHours() {
+        try {
+            SystemAppearance.fontScale = FontScale { it * 1.5f }
+            val window = window()
+            model.newEvent()
+            window.slide()
+            window.screenshot(File("build/calendar/editor-large-text.png").apply { parentFile.mkdirs() })
+            for (word in listOf("Starts", "Ends", "Notification", "Repeats")) {
+                val box = (window.find { it.text == word }.firstOrNull() ?: error("no $word in ${window.find { it.text != null }.map { it.text }}")).bounds
+                assertTrue(box.height < 40f, "$word on one line, ${box.height} high")
+                // Whole, not with an ellipsis: as wide as the same words with all the room there is.
+                val whole = window.window.text.layout(word, TextStyle(fontSize = 16f), Float.POSITIVE_INFINITY).width
+                assertTrue(box.width >= whole - 1f, "$word is ${box.width} wide of $whole")
+            }
+            for (id in listOf("edit-start-day", "edit-start-time", "edit-end-day", "edit-end-time")) {
+                assertTrue(window.boundsOf(id).right <= 390f, "$id ends at ${window.boundsOf(id).right}")
+            }
+            model.closeEditor()
+            model.openPage(CalendarPage.Week)
+            window.slide()
+            window.screenshot(File("build/calendar/week-large-text.png"))
+            val days = window.boundsOf("hours-${model.weekStart(today)}").left
+            val hour = window.find { it.text == "10:00" || it.text == "10 AM" }.first().bounds
+            assertTrue(hour.left >= 0f && hour.right <= days && hour.height < 30f, "the hour at $hour beside the days from $days")
+        } finally {
+            SystemAppearance.fontScale = FontScale.Unscaled
+        }
     }
 
     @Test

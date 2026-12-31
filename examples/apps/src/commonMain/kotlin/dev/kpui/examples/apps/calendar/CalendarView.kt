@@ -495,7 +495,7 @@ private fun Div.month(model: CalendarModel, first: CalendarDate, look: MonthLook
             if (look.wide) { borderT(1.px); borderColor(palette.border) }
             div {
                 w(WEEK_NUMBERS.px); flexNone(); row(); justifyCenter(); pt(if (low) 4.px else if (look.wide) 9.px else 10.px)
-                text(CalendarText.week(monday).toString()) { size(10.px); color(palette.textMuted) }
+                text(CalendarText.weekOfRow(monday).toString()) { size(10.px); color(palette.textMuted) }
             }
             for (column in 0..6) dayCell(model, monday + column, monday + column in month, look, dots, low)
             if (!dots && (look.titles > 0f || look.moving)) titles(model, monday, month, lines, look)
@@ -783,6 +783,11 @@ internal const val HOUR = 56f
 private const val HOUR_LABEL_ROOM = 12f
 private const val TIMES = 46f
 
+/** The hours' column, as wide as their labels need at the size the system gives small text. */
+private fun timesWidth(): Float = TIMES * hourLabel()
+
+private fun hourLabel(): Float = (SystemAppearance.fontScale.scale(11f) / 11f).coerceAtLeast(1f)
+
 internal fun Div.hoursPage(view: CalendarView, days: Int) {
     val model = view.model
     val palette = theme.palette
@@ -796,9 +801,9 @@ internal fun Div.hoursPage(view: CalendarView, days: Int) {
     div {
         row(); flexNone(); pr(4.px); pb(4.px); borderB(1.px); borderColor(palette.border)
         div {
-            w(TIMES.px); flexNone(); col(); itemsCenter(); pt(4.px)
+            w(timesWidth().px); flexNone(); col(); itemsCenter(); pt(4.px)
             text("Week") { size(10.px); color(palette.textMuted) }
-            text(CalendarText.week(first).toString()) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            text(CalendarText.weekOfRow(model.weekStart(first)).toString()) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
         }
         for (column in 0 until days) {
             val day = first + column
@@ -836,9 +841,9 @@ internal fun Div.hoursPage(view: CalendarView, days: Int) {
         div {
             relative(); row(); h((24 * HOUR).px); flexNone(); pr(4.px)
             div {
-                relative(); w(TIMES.px); hFull(); flexNone()
+                relative(); w(timesWidth().px); hFull(); flexNone()
                 for (hour in 1..23) text(CalendarWords.time(hour * 60, model.is24Hour).let { if (model.is24Hour) it else it.replace(":00", "") }) {
-                    absolute(); right(8.px); top((hour * HOUR - 8f).px); size(11.px); color(palette.textMuted)
+                    absolute(); right(8.px); top((hour * HOUR - 8f * hourLabel()).px); size(11.px); singleLine(); color(palette.textMuted)
                 }
             }
             val page = if (days == 7) (model.weekStart(model.day) - FIRST_WEEK).floorDiv(7L).toInt() else model.day.toInt()

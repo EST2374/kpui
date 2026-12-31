@@ -2,7 +2,7 @@ Notes and checklists, on your phone and nowhere else unless you say so.
 
 • Headings, lists, checklists, tables and pictures, in plain Markdown files
 • Pin what matters, give notes a colour, search all of them
-• Take in text shared from other apps
+• Take in text and pictures shared from other apps
 • Show a note as slides
 • Export to a folder you choose: the files open in any editor
 • What you delete stays in the trash for 30 days
