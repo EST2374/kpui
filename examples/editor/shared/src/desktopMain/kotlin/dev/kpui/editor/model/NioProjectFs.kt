@@ -191,7 +191,10 @@ object NioProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram(
+    override val git: Git = gitWith(emptyMap())
+
+    /** [git] with more in its environment, for tests that have settings of their own for the user. */
+    internal fun gitWith(environment: Map<String, String>): Git = GitProgram(
         remove = { path -> withContext(Dispatchers.IO) { Files.deleteIfExists(Path.of(path)) } },
         read = { path -> if (isFolder(path) == false) read(path) else null },
     ) { call ->
@@ -199,7 +202,7 @@ object NioProjectFs : ProjectFs {
             try {
                 val builder = ProcessBuilder(listOf("git") + call.arguments)
                 if (call.complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
-                builder.environment() += call.environment
+                builder.environment() += environment + call.environment
                 val process = builder.start()
                 // What reads something says nothing before it has all of it.
                 process.outputStream.use { input -> call.input?.let { input.write(it.encodeToByteArray()) } }

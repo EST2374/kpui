@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -16,10 +17,13 @@ import kotlinx.cinterop.toKString
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import platform.posix.getenv
 import platform.posix.mkdir
 import platform.posix.mkdtemp
+import platform.posix.setenv
 import platform.posix.stat
 import platform.posix.system
+import platform.posix.unsetenv
 
 @OptIn(ExperimentalForeignApi::class)
 class PosixProjectFsTest {
@@ -183,6 +187,18 @@ class PosixProjectFsTest {
         checkCommits(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
         assertEquals(0, system("rm -rf '$root' && mkdir '$root'"))
         checkWorktrees(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+    }
+
+    @Test
+    fun startsNoProgramThatARepositoryNames() = runBlocking {
+        val before = listOf("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM").associateWith { getenv(it)?.toKString() }
+        try {
+            setenv("GIT_CONFIG_GLOBAL", "$root/settings", 1)
+            setenv("GIT_CONFIG_SYSTEM", "/dev/null", 1)
+            checkProgramsOfSettings(assertNotNull(PosixProjectFs.git), PosixProjectFs, root, "$root/settings") { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+        } finally {
+            for ((name, value) in before) if (value == null) unsetenv(name) else setenv(name, value, 1)
+        }
     }
 
     @Test
