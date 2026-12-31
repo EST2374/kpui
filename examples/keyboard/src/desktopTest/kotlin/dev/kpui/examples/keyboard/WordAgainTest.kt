@@ -181,7 +181,7 @@ class WordAgainTest {
     fun aFieldThatWantsNoCorrectionsIsLeftAlone() {
         val field = FakeField("haus")
         field.caret = 0
-        model.start(KeyboardField(suggests = false, capitals = Capitals.None), field)
+        model.start(KeyboardField(words = FieldWords.None, capitals = Capitals.None), field)
         field.tapAt(4)
         assertEquals(-1, field.composingStart)
         type("es")

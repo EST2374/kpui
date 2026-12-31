@@ -37,7 +37,7 @@ import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
 import dev.kpui.examples.keyboard.endsWordAt
 import dev.kpui.examples.keyboard.fieldReported
-import dev.kpui.examples.keyboard.offersWords
+import dev.kpui.examples.keyboard.fieldWords
 
 /**
  * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/keyboard`
@@ -184,7 +184,9 @@ class KeyboardService : InputMethodService() {
             else -> Capitals.None
         }
         val learns = kind != FieldKind.Password && options and IME_FLAG_NO_PERSONALIZED_LEARNING == 0
-        return KeyboardField(kind, action, capitals, learns, suggests = offersWords(type))
+        // Asked for by the field itself: a page's search box can have several lines, whose Enter key is no search key.
+        val searches = options and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEARCH
+        return KeyboardField(kind, action, capitals, learns, fieldWords(type, searches))
     }
 
     /** The focused field, through the connection the system gives the keyboard for it. */

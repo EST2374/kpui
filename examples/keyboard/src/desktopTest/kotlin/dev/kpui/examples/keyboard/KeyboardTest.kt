@@ -930,15 +930,62 @@ class KeyboardTest {
     }
 
     @Test
-    fun wordsAreOfferedWhereAFieldAsksForCorrections() {
+    fun aFieldSaysWhatItWantsOfWords() {
+        fun of(type: Int, searches: Boolean = false) = fieldWords(type, searches)
         // As read on a phone, 2026-12-31: Claude's field asks for corrections, Gemini's for those and for no words.
-        assertTrue(offersWords(0x22c001), "Claude")
-        assertTrue(offersWords(0x2ac001), "Gemini")
-        assertTrue(offersWords(0x1), "a plain field")
-        assertFalse(offersWords(0x80001), "one that only wants no words")
-        assertFalse(offersWords(0x880a1), "autocomplete=\"off\" in a web page")
-        assertTrue(offersWords(0x80a1), "any other field in a web page")
-        assertFalse(offersWords(0x80b1) || offersWords(0x8061), "a filter, a person's name")
+        assertEquals(FieldWords.Corrected, of(0x22c001), "Claude")
+        assertEquals(FieldWords.Corrected, of(0x2ac001), "Gemini")
+        assertEquals(FieldWords.Corrected, of(0x1), "a plain field")
+        assertEquals(FieldWords.Corrected, of(0x1, searches = true), "a search that says nothing about words")
+        assertEquals(FieldWords.None, of(0x80001), "one that only wants no words")
+        assertEquals(FieldWords.None, of(0x880a1), "autocomplete=\"off\" in a web page")
+        assertEquals(FieldWords.Corrected, of(0x80a1), "any other field in a web page")
+        // A search that wants no words, as Google's app has it and its page.
+        assertEquals(FieldWords.Offered, of(0x2a0001, searches = true), "Google's app")
+        assertEquals(FieldWords.Offered, of(0xa80a1, searches = true), "Google's page, a box of several lines")
+        for (searches in listOf(false, true)) {
+            assertEquals(FieldWords.None, of(0x800b1, searches), "a filter")
+            assertEquals(FieldWords.None, of(0x80061, searches), "a person's name")
+        }
+    }
+
+    @Test
+    fun aSearchOffersWordsAndLeavesWhatIsTyped() {
+        val search = KeyboardField(action = ActionKey.Search, capitals = Capitals.None, words = FieldWords.Offered)
+        val field = FakeField()
+        startWithWords(field, search)
+        assertTrue(model.hasStrip)
+        type("hsus")
+        val offered = model.suggestions
+        assertTrue(offered.any { it.word.equals("haus", ignoreCase = true) }, "$offered")
+        assertTrue(offered.none { it.corrects }, "nothing a space would put in: $offered")
+        type("  ")
+        assertEquals("hsus  ", field.value, "neither the word nor two spaces are changed")
+        type("hsus")
+        model.pick(model.suggestions.first { it.word.equals("haus", ignoreCase = true) })
+        assertTrue(field.value.endsWith("aus "), field.value)
+        // Nothing of it is kept, not even a word picked as it was typed.
+        repeat(3) { type("kpuix zwei ") }
+        type("kpuiy")
+        model.pick(model.suggestions.first { it.typed })
+        model.finish()
+        assertEquals(emptyList(), model.learnedWords)
+        assertEquals(0, model.learnedPairs)
+        assertEquals(0, model.ownFrequencies)
+        assertEquals(emptyList(), model.ownSlips)
+    }
+
+    @Test
+    fun aSearchShowsNothingOfWhatWasWrittenElsewhere() {
+        val field = FakeField()
+        startWithWords(field, KeyboardField(capitals = Capitals.None))
+        repeat(4) { type("haus zwei ") }
+        type("haus ")
+        assertTrue(model.suggestions.any { it.word == "zwei" }, "${model.suggestions}")
+        val other = FakeField()
+        model.start(KeyboardField(action = ActionKey.Search, capitals = Capitals.None, words = FieldWords.Offered), other)
+        type("haus ")
+        assertTrue(model.suggestions.none { it.word == "zwei" }, "${model.suggestions}")
     }
 
     @Test
@@ -950,7 +997,7 @@ class KeyboardTest {
         startWithWords(field, KeyboardField(kind = FieldKind.Password, capitals = Capitals.None))
         type("hsus")
         assertTrue(model.suggestions.isEmpty())
-        startWithWords(field, KeyboardField(capitals = Capitals.None, suggests = false))
+        startWithWords(field, KeyboardField(capitals = Capitals.None, words = FieldWords.None))
         type("hsus ")
         assertTrue(field.value.endsWith("hsus "), "no correction where the field asked for none")
     }

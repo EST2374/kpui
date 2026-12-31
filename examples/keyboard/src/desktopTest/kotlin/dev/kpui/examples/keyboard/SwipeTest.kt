@@ -361,6 +361,23 @@ class SwipeTest {
     }
 
     @Test
+    fun aSearchTakesDrawnWordsAndKeepsTheTypedOnes() {
+        val search = KeyboardField(action = ActionKey.Search, capitals = Capitals.None, words = FieldWords.Offered)
+        val field = started(field = search)
+        swipe("haus")
+        assertEquals("Haus", field.value)
+        assertTrue(model.suggestions.isNotEmpty())
+        // The word typed before a drawn one ends as it is, though it looks like a slip.
+        val typed = started(field = search)
+        for (c in "hsus") tap("key-$c")
+        swipe("das")
+        assertEquals("hsus das", typed.value)
+        model.finish()
+        assertEquals(0, model.learnedPairs)
+        assertEquals(emptyList(), model.learnedWords)
+    }
+
+    @Test
     fun theTrailShowsInPlaceOfTheLetterWhileTheFingerDraws() {
         started()
         val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }

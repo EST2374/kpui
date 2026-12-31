@@ -98,6 +98,21 @@ enum class ActionKey(val label: String) {
 /** Which capitals the field wants by itself. */
 enum class Capitals { None, Sentences, Words, All }
 
+/** What a field lets the keyboard do with words. */
+enum class FieldWords {
+    /** Nothing: a user name, a filter, a page that wants none. */
+    None,
+
+    /**
+     * Words are offered above the keys and can be drawn, but what was typed stays as it is, and
+     * nothing is learned from it.
+     */
+    Offered,
+
+    /** Words are offered, and a space puts a mistyped one right. */
+    Corrected,
+}
+
 /**
  * A field as the keyboard sees it. [learns] is false for passwords and for fields that say
  * `IME_FLAG_NO_PERSONALIZED_LEARNING`: the keyboard then remembers nothing typed there.
@@ -107,7 +122,7 @@ data class KeyboardField(
     val action: ActionKey = ActionKey.Enter,
     val capitals: Capitals = Capitals.Sentences,
     val learns: Boolean = true,
-    val suggests: Boolean = true,
+    val words: FieldWords = FieldWords.Corrected,
 ) {
     /** Whether the code row shows above the keys, in the suggestions' place. */
     val codeKeys: Boolean get() = kind == FieldKind.Code
@@ -115,21 +130,30 @@ data class KeyboardField(
     /** Whether letters are composed into words (later: suggested and corrected). */
     val composes: Boolean get() = kind == FieldKind.Text || kind == FieldKind.Email || kind == FieldKind.Url
 
-    /** Whether words are suggested and corrected: in text, not in addresses or passwords. */
-    val corrects: Boolean get() = kind == FieldKind.Text && suggests
+    /** Whether words are offered above the keys: in text, not in addresses or passwords. */
+    val offers: Boolean get() = kind == FieldKind.Text && words != FieldWords.None
+
+    /** Whether the keyboard may change by itself what was typed. */
+    val corrects: Boolean get() = kind == FieldKind.Text && words == FieldWords.Corrected
+
+    /** Whether what the user writes is learned here, and what they wrote after the same word before is offered. */
+    val remembers: Boolean get() = learns && corrects
 }
 
 /**
- * Whether a text field of Android's [inputType] is one to offer words in. A field can say no with
- * `NO_SUGGESTIONS`. Gemini's says that and asks for corrections in the same breath, as nobody
- * does who wants to be left alone: words are offered there. In a web page the two together mean
- * something else, `autocomplete="off"`, and there the no counts.
+ * What a text field of Android's [inputType] wants of words; [searches] says that its action key
+ * searches. A field can say no with `NO_SUGGESTIONS`. Gemini's says that and asks for
+ * corrections in the same breath, as nobody does who wants to be left alone: it gets both. In a
+ * web page the two together mean something else, `autocomplete="off"`, and there the no counts.
+ * A search says no because it has suggestions of its own (Google's app, and its page). Words are of
+ * use there as well, but what is looked for may be no word at all, so it stays as typed.
  */
-fun offersWords(inputType: Int): Boolean {
+fun fieldWords(inputType: Int, searches: Boolean): FieldWords {
     val variation = inputType and 0xff0
-    if (variation == VARIATION_FILTER || variation == VARIATION_PERSON_NAME) return false
-    if (inputType and FLAG_NO_SUGGESTIONS == 0) return true
-    return variation != VARIATION_WEB_EDIT_TEXT && inputType and FLAG_AUTO_CORRECT != 0
+    if (variation == VARIATION_FILTER || variation == VARIATION_PERSON_NAME) return FieldWords.None
+    if (inputType and FLAG_NO_SUGGESTIONS == 0) return FieldWords.Corrected
+    if (variation != VARIATION_WEB_EDIT_TEXT && inputType and FLAG_AUTO_CORRECT != 0) return FieldWords.Corrected
+    return if (searches) FieldWords.Offered else FieldWords.None
 }
 
 // `android.text.InputType`, which common code cannot name.
@@ -404,7 +428,7 @@ class KeyboardModel(
         private set
 
     /** Whether there is a row above the keys: the words offered, the code keys, or what was copied. */
-    val hasStrip: Boolean get() = this.field.corrects || this.field.codeKeys || pasteRow
+    val hasStrip: Boolean get() = this.field.offers || this.field.codeKeys || pasteRow
 
     /** The alternates a long press brought up, or `null`. */
     var alternates: Alternates?
@@ -705,7 +729,7 @@ class KeyboardModel(
         emojiQuery = null
         emojiTones = null
         noSuggestions()
-        if (field.corrects) {
+        if (field.offers) {
             loadLanguages()
             raise(now = true)
         }
@@ -721,7 +745,7 @@ class KeyboardModel(
         control = false
         updateAutoShift()
         // What the user often begins with stands there before the first letter. A word the cursor is in waits for a key.
-        if (field.corrects && kept.textBefore(CONTEXT_LOOKBACK).let(::contextOf) == NextWords.START) suggest()
+        if (field.offers && kept.textBefore(CONTEXT_LOOKBACK).let(::contextOf) == NextWords.START) suggest()
     }
 
     /** Something was copied while the keyboard is up, or before it came: offers it. */
@@ -731,7 +755,7 @@ class KeyboardModel(
         copied = now
         if (now == null) return
         // The row stays when it is empty again, so that the keys do not jump under the fingers.
-        if (!field.corrects) pasteRow = true
+        if (!field.offers) pasteRow = true
         forgetCopied = launch {
             delay(Copied.OFFERED_MILLIS - now.ageMillis)
             copied = null
@@ -1350,7 +1374,7 @@ class KeyboardModel(
         val letter = press.typed.length == 1 && press.typed[0].isLetter()
         val hasty = letter && composing.length > 1 && lastLetterAt != NEVER && press.downAt - lastLetterAt < HASTY_MILLIS
         lastLetterAt = if (letter) press.downAt else NEVER
-        if (!letter || !swipes || !field.corrects || emojiQuery != null || layer != Layer.Letters || landing == null) return
+        if (!letter || !swipes || !field.offers || emojiQuery != null || layer != Layer.Letters || landing == null) return
         if (landing.width <= 0f || language !in wordLists || !neighbours.has(press.typed[0].lowercaseChar())) return
         press.from = landing
         press.hasty = hasty
@@ -1426,7 +1450,7 @@ class KeyboardModel(
     private fun lookFor(press: Press, from: Landing, text: String): Look? {
         val spoken = spoken(press.typed.length) ?: return null
         // What the user writes after the word before is likelier than its letters alone say.
-        val previous = if (field.learns) contextOf(if (text.isEmpty() || text.endsWith(" ")) text else "$text ") else null
+        val previous = if (field.remembers) contextOf(if (text.isEmpty() || text.endsWith(" ")) text else "$text ") else null
         val next = if (previous == null) emptyList() else nextWords.after(previous, FOLLOWING).map { it.lowercase() }
         return Look(SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height), spoken, learned.list(), next, refused)
     }
@@ -1523,7 +1547,7 @@ class KeyboardModel(
         }
         // An apostrophe in a word is part of it ("don't", "geht's"), so that the word is offered
         // and corrected whole.
-        val letter = text.all { it.isLetter() } || composing.isNotEmpty() && field.corrects && text.isApostrophe()
+        val letter = text.all { it.isLetter() } || composing.isNotEmpty() && field.offers && text.isApostrophe()
         if (field.composes && letter) {
             if (composing.isEmpty()) joinDue = true
             untouched = false
@@ -1629,7 +1653,7 @@ class KeyboardModel(
 
     /** Keeps that [word], just written, followed the word before it, where the field allows. */
     private fun learnPair(word: String) {
-        if (!field.learns || !field.corrects) return
+        if (!field.remembers) return
         val before = target?.textBefore(word.length + CONTEXT_LOOKBACK) ?: return
         if (!before.endsWith(word)) return
         val previous = contextOf(before.dropLast(word.length)) ?: return
@@ -1637,7 +1661,7 @@ class KeyboardModel(
     }
 
     /** Whether slips are learned from here: not where the field asks for privacy. */
-    private val teaches: Boolean get() = learnsSlips && this.field.learns && this.field.corrects
+    private val teaches: Boolean get() = learnsSlips && this.field.remembers
 
     private fun typedNow() = Typed(composing, landings.toList())
 
@@ -1672,7 +1696,7 @@ class KeyboardModel(
     }
 
     private fun learn(word: String, times: Int) {
-        if (!field.learns || !field.corrects) return
+        if (!field.remembers) return
         if (listWith(word) != null) {
             frequencies.record(word, times)
             raise()
@@ -1905,7 +1929,7 @@ class KeyboardModel(
 
     /** The emoji for the word being typed as a space would write it, or for the word before the caret. */
     private fun emojiForWord(): Emoji? {
-        if (!offersEmoji || !field.corrects || fragment) return null
+        if (!offersEmoji || !field.offers || fragment) return null
         val word = if (composing.isEmpty()) {
             target?.textBefore(CONTEXT_LOOKBACK)?.let(::wordBeforeSpace)
         } else {
@@ -1924,20 +1948,20 @@ class KeyboardModel(
             return
         }
         val typed = composing
-        if (field.corrects) loadLanguages()
-        if (field.corrects && typed.isEmpty()) {
+        if (field.offers) loadLanguages()
+        if (field.offers && typed.isEmpty()) {
             // After a word and a space: what the user wrote after it before, then what is usual
             // there. In a field that asked not to learn, which shows no history either, only that.
             val previous = target?.textBefore(CONTEXT_LOOKBACK)?.let(::contextOf)
             // The strip of an empty field is for what the user often begins with, not for what was begun with once.
             val least = if (previous == NextWords.START) NextWords.OFTEN else 1
-            val own = if (previous == null || !field.learns) emptyList() else nextWords.after(previous, 3, least)
+            val own = if (previous == null || !field.remembers) emptyList() else nextWords.after(previous, 3, least)
             val usual = if (previous == null || own.size >= 3) emptyList() else usualNext { UsualNext.after(previous, it) }
             val next = (own + usual).distinctBy { it.lowercase() }.take(3).map { Suggestion(it) }
             if (next != suggestionsShown) suggestionsShown = next
             return
         }
-        val spoken = if (!field.corrects || typed.isEmpty() || fragment) null else spoken(typed.length)
+        val spoken = if (!field.offers || typed.isEmpty() || fragment) null else spoken(typed.length)
         if (spoken == null) {
             if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
             return
@@ -1966,7 +1990,7 @@ class KeyboardModel(
             val slip = own?.takeIf { it.sure && !list.isUsual(typed) }
             val home = if (elsewhere > list.frequency(typed)) spoken.other ?: list else list
             // A word in place of another, a key beside ("hast di"): what the user wrote after the word before tells.
-            val before = if (open || !field.learns) null else wordBefore(typed)
+            val before = if (open || !field.remembers) null else wordBefore(typed)
             val told = before?.let { nextWords.meant(it, typed, list.isEverywhere(typed) || spoken.other?.isEverywhere(typed) == true, neighbours, landings) }
             val marked = if (known && !open) list.withSharpS(typed) ?: home.withUmlaut(typed) ?: home.capitalFor(typed) else null
             // A noun typed small, or a word without its dots, is a more usual word's slip where the finger was all but
@@ -1995,7 +2019,7 @@ class KeyboardModel(
             val noun = if (known || open || spoken.language != KeyboardLanguage.German) null else list.joinedNoun(typed)
             val best = better ?: (if (two) split.words.takeIf { split.sure } else correction?.word) ?: joined?.takeIf { it.sure }?.word ?: slipped?.word ?: noun
             // A word that stood there before is changed only by who picks another.
-            if (best != null && autoCorrect && !untouched) offer(best, corrects = true)
+            if (best != null && autoCorrect && field.corrects && !untouched) offer(best, corrects = true)
             if (best != null || !known || own != null) offer(typed, isTyped = true)
             if (best != null) offer(best)
             if (own != null) offer(own.meant)
@@ -2024,7 +2048,7 @@ class KeyboardModel(
         // asked not to learn, where it would show their history.
         val previous = wordBefore(typed)
         if (previous != null) {
-            if (field.learns) for (word in nextWords.completions(previous, typed, 2)) offer(word)
+            if (field.remembers) for (word in nextWords.completions(previous, typed, 2)) offer(word)
             for (word in usualNext { UsualNext.completions(previous, typed, it) }.take(2)) offer(word)
         }
         // The word that is meant, whether it was typed with a slip or is not all typed yet: what
@@ -2066,7 +2090,7 @@ class KeyboardModel(
         if (!joinDue) return
         joinDue = false
         val target = target ?: return
-        if (!field.corrects || emojiQuery != null || caretMode) return
+        if (!field.offers || emojiQuery != null || caretMode) return
         val typed = composing
         val before = target.textBefore(CONTEXT_LOOKBACK)
         if (!before.endsWith(typed)) return
@@ -2187,7 +2211,7 @@ class KeyboardModel(
             target.deleteBefore(undone.second.codePointCount() + 1)
             target.commit(undone.first)
             // Also a word the list knows otherwise ("haus" kept against "Haus").
-            if (field.learns && field.corrects) {
+            if (field.remembers) {
                 learned.record(undone.first, 2)
                 // The one it was changed into was not written, nor after the word before it.
                 frequencies.doubt(undone.second, 1)
