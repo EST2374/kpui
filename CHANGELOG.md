@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: an animated WebP with a chunk that says it is larger than the file is refused when it
+  is read, or ends there if it has whole frames before it; a later frame that says so of its picture
+  is left out. Such a file could throw an index error while it was painted.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
