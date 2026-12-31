@@ -18,7 +18,7 @@ val skikoRuntime: String by extra
 // the apps' folders are commonMain, which the compiler keeps free of `java.*`. The other apps lie
 // in the same folder and are compiled as jvmMain, for the JVM's desktop and Android. An app that
 // moves is added here; its few files that need the JVM go to src/jvmMain.
-val movedApps = setOf("notes")
+val movedApps = setOf("notes", "weather")
 val appsFolder = "dev/kpui/examples/apps"
 
 kotlin {

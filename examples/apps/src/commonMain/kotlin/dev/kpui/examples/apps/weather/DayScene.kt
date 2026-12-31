@@ -209,7 +209,7 @@ internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Land
         val y = groundTop * 0.72f - sin(PI.toFloat() * f) * groundTop * 0.5f
         sun(x, y, if (clear) 1f else 0.35f)
     } else if (sky.night > 0.5f) {
-        val f = Math.floorMod(minute - sunset, 1440) / (1440 - dayLength).toFloat()
+        val f = (minute - sunset).mod(1440) / (1440 - dayLength).toFloat()
         val x = w * (0.45f + 0.45f * f)
         val y = groundTop * 0.7f - sin(PI.toFloat() * f) * groundTop * 0.48f
         val veil = if (clear) 1f else 0.3f

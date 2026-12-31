@@ -24,6 +24,8 @@ actual class WorkQueue actual constructor(name: String) {
 
 actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.IO
 
+actual val systemLanguage: String get() = java.util.Locale.getDefault().language
+
 actual val systemClock: WallClock = object : WallClock {
     override fun now(): Long = System.currentTimeMillis()
 

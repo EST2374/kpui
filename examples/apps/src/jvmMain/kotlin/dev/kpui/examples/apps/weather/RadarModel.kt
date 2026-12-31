@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.weather
 
 import dev.kpui.Entity
 import dev.kpui.Image
+import dev.kpui.View
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapDefaults
@@ -33,7 +34,7 @@ class RadarModel(
     tiles: ((onNews: () -> Unit) -> MapTiles)? = null,
     /** Where answers are read, which takes a phone some tenths of a second. */
     private val worker: CoroutineDispatcher = Dispatchers.Default,
-) : Entity() {
+) : Entity(), WeatherRadar {
     /** A radar with one [service]. */
     constructor(
         service: RadarService,
@@ -54,7 +55,7 @@ class RadarModel(
         get() = tiles?.let { it.credit ?: MapDefaults.CREDIT }
 
     /** The place the page is about; `null` before it was opened. */
-    var place: Place? by state(null)
+    override var place: Place? by state(null)
         private set
 
     /** The rain around [place]; `null` until it is there. */
@@ -95,10 +96,10 @@ class RadarModel(
     val service: RadarService? get() = place?.let { RadarService.of(services, it) }
 
     /** Whether the radar has anything to show for [place]. */
-    fun covers(place: Place): Boolean = RadarService.of(services, place) != null
+    override fun covers(place: Place): Boolean = RadarService.of(services, place) != null
 
     /** Shows the rain around [place], fetching it unless what is there is of this place and fresh. */
-    fun open(place: Place) {
+    override fun open(place: Place) {
         // The phone's own place keeps its name while it moves.
         val same = this.place?.let { it.latitude == place.latitude && it.longitude == place.longitude } == true
         if (same && loading) return
@@ -164,10 +165,12 @@ class RadarModel(
     }
 
     /** Stops the run where it is. */
-    fun stop() {
+    override fun stop() {
         running?.cancel()
         playing = false
     }
+
+    override fun view(forecast: () -> Forecast?): View = RadarView(this, forecast)
 
     private val last: Int get() = (rain?.times?.size ?: 1) - 1
 

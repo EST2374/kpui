@@ -1,0 +1,145 @@
+# HTTP with the system's libcurl, which is loaded when the first request is made: nothing of it is
+# needed to build, and a program that asks nothing of a server starts without it. Only what
+# curl/curl.h has kept the same since libcurl 7 is used, so its few numbers are written down here.
+language = C
+package = dev.kpui.examples.platform.c
+linkerOpts.linux = -ldl
+---
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    long status;        // 0 when no answer came
+    int failure;        // libcurl's CURLcode, or -1 when there is no libcurl
+    char *body;
+    size_t size;
+    char *headers;      // those of the last answer, after the redirects
+    size_t headersSize;
+    size_t room, headersRoom, most;
+} KpuiAnswer;
+
+typedef struct KpuiLine { char *data; struct KpuiLine *next; } KpuiLine; // struct curl_slist
+
+static struct {
+    void *(*init)(void);
+    int (*setopt)(void *, int, ...);
+    int (*perform)(void *);
+    int (*getinfo)(void *, int, ...);
+    void (*cleanup)(void *);
+    KpuiLine *(*append)(KpuiLine *, const char *);
+    void (*freeAll)(KpuiLine *);
+    const char *(*strerror)(int);
+    int there;
+} kpuiCurl;
+
+static pthread_once_t kpuiCurlOnce = PTHREAD_ONCE_INIT;
+
+static void kpuiCurlLoad(void) {
+    void *library = dlopen("libcurl.so.4", RTLD_NOW | RTLD_LOCAL);
+    // Debian's and Ubuntu's second build of it, where only that is installed.
+    if (!library) library = dlopen("libcurl-gnutls.so.4", RTLD_NOW | RTLD_LOCAL);
+    if (!library) return;
+    int (*globalInit)(long) = (int (*)(long)) dlsym(library, "curl_global_init");
+    kpuiCurl.init = (void *(*)(void)) dlsym(library, "curl_easy_init");
+    kpuiCurl.setopt = (int (*)(void *, int, ...)) dlsym(library, "curl_easy_setopt");
+    kpuiCurl.perform = (int (*)(void *)) dlsym(library, "curl_easy_perform");
+    kpuiCurl.getinfo = (int (*)(void *, int, ...)) dlsym(library, "curl_easy_getinfo");
+    kpuiCurl.cleanup = (void (*)(void *)) dlsym(library, "curl_easy_cleanup");
+    kpuiCurl.append = (KpuiLine *(*)(KpuiLine *, const char *)) dlsym(library, "curl_slist_append");
+    kpuiCurl.freeAll = (void (*)(KpuiLine *)) dlsym(library, "curl_slist_free_all");
+    kpuiCurl.strerror = (const char *(*)(int)) dlsym(library, "curl_easy_strerror");
+    kpuiCurl.there = globalInit && kpuiCurl.init && kpuiCurl.setopt && kpuiCurl.perform && kpuiCurl.getinfo &&
+        kpuiCurl.cleanup && kpuiCurl.append && kpuiCurl.freeAll && kpuiCurl.strerror &&
+        globalInit(3L /* CURL_GLOBAL_ALL */) == 0;
+}
+
+static int kpuiHasCurl(void) {
+    pthread_once(&kpuiCurlOnce, kpuiCurlLoad);
+    return kpuiCurl.there;
+}
+
+static int kpuiKeep(char **to, size_t *size, size_t *room, const char *from, size_t length) {
+    if (*size + length > *room) {
+        size_t next = (*size + length) * 2;
+        char *grown = (char *) realloc(*to, next);
+        if (!grown) return 0;
+        *to = grown;
+        *room = next;
+    }
+    memcpy(*to + *size, from, length);
+    *size += length;
+    return 1;
+}
+
+// What these return but the length ends the request (CURLE_WRITE_ERROR).
+static size_t kpuiBody(char *from, size_t one, size_t count, void *answer) {
+    KpuiAnswer *a = (KpuiAnswer *) answer;
+    size_t length = one * count;
+    if (a->size + length > a->most) return 0;
+    return kpuiKeep(&a->body, &a->size, &a->room, from, length) ? length : 0;
+}
+
+static size_t kpuiHeader(char *from, size_t one, size_t count, void *answer) {
+    KpuiAnswer *a = (KpuiAnswer *) answer;
+    size_t length = one * count;
+    if (length >= 5 && memcmp(from, "HTTP/", 5) == 0) a->headersSize = 0;
+    return kpuiKeep(&a->headers, &a->headersSize, &a->headersRoom, from, length) ? length : 0;
+}
+
+// Asks `url` and waits for the whole answer. `headers` is lines, each ended by a line feed; `sent`
+// is the body of a POST, or NULL for a GET. `protocols` is a sum of 1 (http) and 2 (https).
+static void kpuiHttp(const char *url, const char *agent, const char *headers, const char *sent, long sentSize,
+                     long protocols, long connectMillis, long totalMillis, size_t most, KpuiAnswer *answer) {
+    memset(answer, 0, sizeof(*answer));
+    answer->most = most;
+    if (!kpuiHasCurl()) { answer->failure = -1; return; }
+    void *curl = kpuiCurl.init();
+    if (!curl) { answer->failure = 27; /* CURLE_OUT_OF_MEMORY */ return; }
+    KpuiLine *lines = NULL;
+    for (const char *line = headers; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t length = end ? (size_t) (end - line) : strlen(line);
+        char *copy = strndup(line, length);
+        if (copy) { lines = kpuiCurl.append(lines, copy); free(copy); }
+        line += length + (end ? 1 : 0);
+    }
+    // First of all, so that an address with another protocol is refused.
+    int refused = kpuiCurl.setopt(curl, 181 /* PROTOCOLS */, protocols);
+    if (!refused) refused = kpuiCurl.setopt(curl, 182 /* REDIR_PROTOCOLS */, protocols);
+    if (refused) {
+        answer->failure = refused;
+    } else {
+        kpuiCurl.setopt(curl, 10002 /* URL */, url);
+        kpuiCurl.setopt(curl, 99 /* NOSIGNAL */, 1L);
+        kpuiCurl.setopt(curl, 10018 /* USERAGENT */, agent);
+        kpuiCurl.setopt(curl, 156 /* CONNECTTIMEOUT_MS */, connectMillis);
+        kpuiCurl.setopt(curl, 155 /* TIMEOUT_MS */, totalMillis);
+        if (lines) kpuiCurl.setopt(curl, 10023 /* HTTPHEADER */, lines);
+        if (sent) {
+            kpuiCurl.setopt(curl, 60 /* POSTFIELDSIZE */, sentSize);
+            kpuiCurl.setopt(curl, 10015 /* POSTFIELDS */, sent);
+        } else {
+            kpuiCurl.setopt(curl, 52 /* FOLLOWLOCATION */, 1L);
+            kpuiCurl.setopt(curl, 68 /* MAXREDIRS */, 5L);
+        }
+        kpuiCurl.setopt(curl, 20011 /* WRITEFUNCTION */, kpuiBody);
+        kpuiCurl.setopt(curl, 10001 /* WRITEDATA */, (void *) answer);
+        kpuiCurl.setopt(curl, 20079 /* HEADERFUNCTION */, kpuiHeader);
+        kpuiCurl.setopt(curl, 10029 /* HEADERDATA */, (void *) answer);
+        answer->failure = kpuiCurl.perform(curl);
+        if (!answer->failure) kpuiCurl.getinfo(curl, 0x200002 /* RESPONSE_CODE */, &answer->status);
+    }
+    kpuiCurl.freeAll(lines);
+    kpuiCurl.cleanup(curl);
+}
+
+static const char *kpuiHttpFailure(int failure) {
+    return kpuiCurl.there ? kpuiCurl.strerror(failure) : "";
+}
+
+static void kpuiHttpFree(KpuiAnswer *answer) {
+    free(answer->body);
+    free(answer->headers);
+}

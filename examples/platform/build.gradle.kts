@@ -20,8 +20,12 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
     }
 
-    linuxX64()
-    linuxArm64()
+    // Requests on Linux go through the system's libcurl, loaded when the first one is made.
+    for (target in listOf(linuxX64(), linuxArm64())) {
+        target.compilations.getByName("main").cinterops.create("http") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/http.def"))
+        }
+    }
 
     // For examples/isle-web, which has a disk of its own in the page's memory (JavaFolder over its File).
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)

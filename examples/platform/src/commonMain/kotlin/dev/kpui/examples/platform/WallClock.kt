@@ -14,3 +14,6 @@ interface WallClock {
 
 /** The system's clock in the time zone it is set to. */
 expect val systemClock: WallClock
+
+/** The language of the user's system, as two or three small letters (ISO 639): "en", "de". */
+expect val systemLanguage: String

@@ -360,7 +360,7 @@ internal fun dayLight(
         strength = min(1f, height * 4f) * veil
         color = rgb(0xFFF2DC).mix(rgb(0xFF9F5E), (1f - min(1f, height * 2.5f))) * strength
     } else {
-        val f = Math.floorMod(minute - sunset, 1440) / (1440 - dayLength).toFloat()
+        val f = (minute - sunset).mod(1440) / (1440 - dayLength).toFloat()
         val height = sin(PI.toFloat() * f)
         direction = Point3D(-cos(PI.toFloat() * f) * 0.9f, height * 0.8f + 0.1f, 0.55f)
         strength = min(1f, height * 4f) * veil * 0.5f
