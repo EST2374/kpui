@@ -46,15 +46,6 @@ class KeyboardPicturesTest {
     }
 
     @Test
-    fun wordsInASearch() {
-        val model = KeyboardModel(background = clock)
-        model.wordLists = words()
-        model.start(KeyboardField(action = ActionKey.Search, capitals = Capitals.None, words = FieldWords.Offered), FakeField())
-        for (c in "wettrr") model.tap(model.rows.flatten().first { it.id == "key-$c" }, 0)
-        picture("keys-search", 388, ThemeMode.Light) { KeyboardView(model, it) }
-    }
-
-    @Test
     fun theKeysAndTheSettings() {
         val field = FakeField()
         val model = KeyboardModel(background = clock)

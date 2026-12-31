@@ -75,7 +75,7 @@ class KeyboardView(
                 // The letters search for an emoji: what was typed and what it found, where the
                 // suggestions are otherwise.
                 div { py((gap / 2f).px); emojiSearch(palette) }
-            } else if (model.field.offers || model.pasteRow) {
+            } else if (model.field.corrects || model.pasteRow) {
                 div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode || model.wiping) opacity(FADED); child(suggestions) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
