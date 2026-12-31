@@ -40,10 +40,10 @@ SDL3 changes the tag and that commit together, in `ci.yml` and `release.yml`.
    git push origin v0.1.0
    ```
 
-3. The workflow runs `verify`, checks that the tag is the version in `gradle.properties`, and
-   uploads. In the Central Portal under "Deployments", look at the deployment (every module,
-   every target, POMs, signatures) and press "Publish". It is on Maven Central within about
-   half an hour.
+3. The workflow checks that the tag is the version in `gradle.properties` and that its commit is on
+   `main`, runs `verify` without a cache of Gradle's from another run, and uploads. In the Central
+   Portal under "Deployments", look at the deployment (every module, every target, POMs,
+   signatures) and press "Publish". It is on Maven Central within about half an hour.
 4. On a branch: set `kpui.version` to the next version with `-SNAPSHOT` (`0.2.0-SNAPSHOT`).
 
 ## Before a release, locally
