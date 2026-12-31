@@ -36,6 +36,7 @@ jobs:
       app: ${{ steps.check.outputs.app }}
       version: ${{ steps.check.outputs.version }}
       code: ${{ steps.check.outputs.code }}
+      sha256: ${{ steps.apk.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -70,7 +71,10 @@ jobs:
         run: ./gradlew :kpui-core:desktopTest :examples:apps:desktopTest --stacktrace
 
       - name: The APK, built twice and compared
-        run: python3 examples/android/scripts/reproducible_check.py --app "${{ steps.check.outputs.app }}" --out unsigned.apk
+        id: apk
+        run: |
+          python3 examples/android/scripts/reproducible_check.py --app "${{ steps.check.outputs.app }}" --out unsigned.apk
+          echo "sha256=$(sha256sum unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -101,6 +105,7 @@ jobs:
       APP: ${{ needs.build.outputs.app }}
       VERSION: ${{ needs.build.outputs.version }}
       CODE: ${{ needs.build.outputs.code }}
+      UNSIGNED_SHA256: ${{ needs.build.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -119,6 +124,11 @@ jobs:
         if: steps.out.outputs.released != 'true'
         with:
           name: unsigned
+
+      # The hash comes from the job `build` itself, not with the artifact it is about.
+      - name: It is the APK that was built
+        if: steps.out.outputs.released != 'true'
+        run: echo "$UNSIGNED_SHA256  unsigned.apk" | sha256sum --check --strict
 
       - name: Sign, and check the signature against the pinned certificate
         if: steps.out.outputs.released != 'true'
