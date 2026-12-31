@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.CalendarDate
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.Mercator
+import dev.kpui.examples.platform.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -675,7 +676,7 @@ class SampleRadar(private val now: () -> Long) : RadarService {
     override fun covers(place: Place): Boolean = GeoSphereRadar.covered(place)
 
     override suspend fun rain(place: Place, worker: CoroutineDispatcher): RadarMap {
-        if (offline) throw java.io.IOException("offline")
+        if (offline) throw IOException("offline")
         fetches++
         val now = now()
         return withContext(worker) { GeoSphereRadar.parse(text(place, now, dry)) }

@@ -37,7 +37,8 @@ abstract class FolderTest(private val folder: Folder) {
     fun writesAndReads() {
         folder.write("a.md", "Grüße, 東京".encodeToByteArray(), modified = 1_765_022_400_250)
         assertEquals("Grüße, 東京", folder.readText("a.md"))
-        assertEquals(listOf(FolderEntry("a.md", isFolder = false, modified = 1_765_022_400_250)), folder.list())
+        assertEquals(listOf(FolderEntry("a.md", isFolder = false, modified = 1_765_022_400_250, size = "Grüße, 東京".encodeToByteArray().size.toLong())), folder.list())
+        assertEquals(folder.list()?.single(), folder.entry("a.md"))
         // Shorter over longer, nothing at all, and more than is read at once.
         folder.write("a.md", "x".encodeToByteArray())
         assertEquals("x", folder.readText("a.md"))
@@ -70,6 +71,17 @@ abstract class FolderTest(private val folder: Folder) {
         assertEquals(1_000_000, assertNotNull(folder.list(".trash")).single().modified)
         assertTrue(folder.move(".trash/a.md", "back/a.md"), "into a folder that was not there")
         assertEquals("new", folder.readText("back/a.md"))
+    }
+
+    @Test
+    fun marksWithoutWriting() {
+        assertFalse(folder.mark("web/a.md", 1_000_000))
+        assertNull(folder.entry("web/a.md"))
+        folder.write("web/a.md", "x".encodeToByteArray())
+        assertTrue(folder.mark("web/a.md", 1_000_000))
+        assertEquals(FolderEntry("a.md", isFolder = false, modified = 1_000_000, size = 1), folder.entry("web/a.md"))
+        assertEquals("x", folder.readText("web/a.md"))
+        assertEquals(true, folder.entry("web")?.isFolder)
     }
 
     @Test

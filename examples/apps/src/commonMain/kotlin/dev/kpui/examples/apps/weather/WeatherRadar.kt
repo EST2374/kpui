@@ -3,8 +3,8 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.*
 
 /**
- * The rain radar as the weather app knows it. `RadarModel`, the only one there is, lies on a map and
- * still needs Java's classes for its tiles, so the app is common code without it (roadmap M11, part 5).
+ * The rain radar as the weather app knows it; [RadarModel] is the only one there is. An app without
+ * one has no way to the radar's page.
  */
 interface WeatherRadar {
     /** The place the radar's page is about; `null` before it was opened. */

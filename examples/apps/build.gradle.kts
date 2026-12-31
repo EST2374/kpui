@@ -21,6 +21,10 @@ val skikoRuntime: String by extra
 val movedApps = setOf("notes", "weather")
 val appsFolder = "dev/kpui/examples/apps"
 
+// Of an app that has not moved, what those that have need of it: the maps' tiles, which lie under
+// the weather's rain.
+val movedFiles = listOf("LegMode", "MapCamera", "MapStyle", "MapTiles", "TileNames", "TilePainter", "VectorTile", "VectorTiles").map { "maps/$it.kt" }
+
 kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -46,6 +50,7 @@ kotlin {
         commonMain {
             kotlin.include("$appsFolder/*.kt")
             kotlin.include(movedApps.map { "$appsFolder/$it/**" })
+            kotlin.include(movedFiles.map { "$appsFolder/$it" })
             dependencies {
                 api(project(":kpui-components"))
                 api(project(":examples:platform"))
@@ -54,11 +59,13 @@ kotlin {
         getByName("jvmMain") {
             val shared = file("src/commonMain/kotlin")
             val moved = movedApps
+            val files = movedFiles
             val depth = appsFolder.count { it == '/' } + 1
             kotlin.srcDir(shared)
             kotlin.exclude { element ->
                 val below = element.relativePath.segments.drop(depth)
-                element.file.startsWith(shared) && !element.isDirectory && (below.size == 1 || below.firstOrNull() in moved)
+                element.file.startsWith(shared) && !element.isDirectory &&
+                    (below.size == 1 || below.firstOrNull() in moved || below.joinToString("/") in files)
             }
             dependencies { api(project(":examples:backend-client")) }
         }

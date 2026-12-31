@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.weather
 
-import java.util.zip.Inflater
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.unpacked
 
 /**
  * A NetCDF 4 file as weather services send them: grids of numbers by their names, packed, a
@@ -472,21 +473,12 @@ private class Hdf5(private val bytes: ByteArray) {
     }
 
     private fun inflated(packed: ByteArray, size: Int): ByteArray {
-        val out = ByteArray(size)
-        val inflater = Inflater()
-        try {
-            inflater.setInput(packed, 0, packed.size)
-            var written = 0
-            while (written < size) {
-                val more = inflater.inflate(out, written, size - written)
-                require(more > 0) { "a chunk that does not unpack" }
-                written += more
-            }
-        } catch (e: java.util.zip.DataFormatException) {
+        val out = try {
+            unpacked(packed, size)
+        } catch (e: IOException) {
             throw IllegalArgumentException("a chunk that does not unpack", e)
-        } finally {
-            inflater.end()
         }
+        require(out.size == size) { "a chunk that does not unpack" }
         return out
     }
 

@@ -12,12 +12,13 @@ import dev.kpui.examples.apps.maps.TileNames
 import dev.kpui.examples.apps.maps.TilePicture
 import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.VectorTiles
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.systemLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 /**
  * The rain radar of the weather app: the [rain] around a place, the moment of it that is shown
@@ -29,7 +30,7 @@ import java.util.Locale
 class RadarModel(
     /** Where the rain comes from, a service for each part of the world; see [RadarService.of]. */
     private val services: List<RadarService>,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = systemClock::now,
     /** The map under the rain; told what to call when it has new names to show. `null` for no map. */
     tiles: ((onNews: () -> Unit) -> MapTiles)? = null,
     /** Where answers are read, which takes a phone some tenths of a second. */
@@ -38,7 +39,7 @@ class RadarModel(
     /** A radar with one [service]. */
     constructor(
         service: RadarService,
-        clock: () -> Long = System::currentTimeMillis,
+        clock: () -> Long = systemClock::now,
         tiles: ((onNews: () -> Unit) -> MapTiles)? = null,
         worker: CoroutineDispatcher = Dispatchers.Default,
     ) : this(listOf(service), clock, tiles, worker)
@@ -228,7 +229,7 @@ class RadarModel(
             http: MapHttp,
             store: TileStore?,
             draw: (TilePicture) -> Image?,
-            language: String = Locale.getDefault().language,
+            language: String = systemLanguage,
         ): (onNews: () -> Unit) -> MapTiles = { onNews ->
             VectorTiles(
                 MapDefaults.VECTOR_TILES, http, store, draw, language = language, onNames = onNews,

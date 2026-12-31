@@ -2,6 +2,7 @@ package dev.kpui.examples.platform
 
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Clock
+import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
@@ -48,6 +49,14 @@ actual class WorkQueue actual constructor(name: String) {
         // Not for ever: this is called as the program ends, and a disk may hang.
         runBlocking { withTimeoutOrNull(10_000) { withContext(dispatcher) {} } }
     }
+}
+
+actual class Lock {
+    private val lock = SynchronizedObject()
+
+    actual fun lock() = lock.lock()
+
+    actual fun unlock() = lock.unlock()
 }
 
 actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.IO

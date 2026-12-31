@@ -14,6 +14,8 @@ data class FolderEntry(
     val isFolder: Boolean,
     /** When it was last changed, in milliseconds since 1970. */
     val modified: Long,
+    /** How many bytes a file has; 0 for a folder. */
+    val size: Long = 0,
 )
 
 /**
@@ -28,6 +30,9 @@ interface Folder {
      * there or cannot be read. Pipes, devices and links that lead nowhere are left out.
      */
     fun list(path: String = ""): List<FolderEntry>?
+
+    /** The file or the folder at [path]; `null` when there is none, as in [list]. */
+    fun entry(path: String): FolderEntry?
 
     /** Whether there is a file or a folder at [path]. */
     fun exists(path: String): Boolean
@@ -48,6 +53,9 @@ interface Folder {
      * changed at [modified], if given.
      */
     fun move(from: String, to: String, modified: Long? = null): Boolean
+
+    /** Marks the file [path] as changed at [modified] without writing it, and says whether it did. */
+    fun mark(path: String, modified: Long): Boolean
 
     /** Deletes the file, or the empty folder, [path] and says whether it did. */
     fun delete(path: String): Boolean
