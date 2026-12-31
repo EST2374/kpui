@@ -241,6 +241,64 @@ class ContactsTest {
     }
 
     @Test
+    fun backFromAContactGoesWhereItWasOpened() {
+        val (window, model) = openPhone(SampleContacts())
+        val jonas = model.contacts.contacts.first { it.id == 2L }
+        // From the calls: back there, with the button and with the system's back.
+        for (back in listOf({ window.click("contact-back") }, { window.window.back(); Unit })) {
+            window.click("tab-recents")
+            window.renderFrame()
+            model.open(jonas)
+            window.renderFrame()
+            assertEquals(PhoneTab.Contacts, model.tab)
+            back()
+            window.renderFrame()
+            assertEquals(PhoneTab.Recents, model.tab)
+            assertNull(model.contactId)
+        }
+        // An edit of it in between changes nothing about that.
+        model.open(jonas)
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        window.click("editor-name")
+        window.window.textInput("!")
+        window.click("editor-save")
+        window.advance(0)
+        model.closeContact()
+        assertEquals(PhoneTab.Recents, model.tab)
+        // The tab of the contacts leads to their list, and one opened there goes back to it.
+        model.open(jonas)
+        window.renderFrame()
+        window.click("tab-contacts")
+        window.renderFrame()
+        assertEquals(PhoneTab.Contacts, model.tab)
+        assertNull(model.contactId)
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-back")
+        assertEquals(PhoneTab.Contacts, model.tab)
+    }
+
+    @Test
+    fun theContactsAppSendsItsFeedbackUnderItsOwnName() {
+        // A computer's contacts are the app's own, and nothing is asked for them.
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = PhoneModel(asker, SampleContacts(), contactsOnly = true).also { it.resume() }
+        val window = HeadlessWindow(460, 760, clock = VirtualClock()) { PhoneView(model) }
+        host = window
+        window.advance(0)
+        window.renderFrame()
+        window.click("feedback")
+        window.advance(300)
+        window.renderFrame()
+        assertTrue(window.shows("Feedback on Contacts"))
+    }
+
+    @Test
     fun whereContactsCannotBeWrittenEditingAndAddingGoThroughThePlatformsEditor() {
         val source = SampleContacts(writes = false)
         val (window, model) = openPhone(source)

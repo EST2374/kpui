@@ -446,6 +446,7 @@ class NotesTest {
         val shared = ArrayList<Pair<String, String>>()
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory(), object : NotesPlatform {
+            override val canShare get() = true
             override fun share(subject: String, text: String) { shared += subject to text }
         })
         model.receive("Recipe from Clara", "Lentils, cumin, lemon.")
@@ -455,6 +456,15 @@ class NotesTest {
         assertEquals(listOf<NotesScreen>(NotesScreen.List, NotesScreen.Open("$now.md")), model.nav.stack)
         window.click("share")
         assertEquals(listOf("Recipe from Clara" to "Recipe from Clara\n\nLentils, cumin, lemon."), shared)
+    }
+
+    @Test
+    fun whereNothingTakesANoteNothingOffersToShareIt() {
+        val (window, _) = open()
+        window.click("note-door-code.md")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.window.find { it.key == "pin" }.isNotEmpty())
+        assertTrue(window.window.find { it.key == "share" }.isEmpty())
     }
 
     @Test

@@ -1988,7 +1988,10 @@ private fun appShots(shot: Shot) {
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
     fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList(), title: String? = null) {
-        val model = dev.kpui.examples.apps.notes.NotesModel()
+        // A phone's, which hands notes to other apps.
+        val model = dev.kpui.examples.apps.notes.NotesModel(platform = object : dev.kpui.examples.apps.notes.NotesPlatform {
+            override val canShare get() = true
+        })
         for ((note, colour) in colours) model.setColor(note, colour)
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
@@ -2225,7 +2228,10 @@ private fun appShots(shot: Shot) {
                     fileSwatch(file.name.hashCode() and 0xFFFF, width, height)
             }
         })
-        val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates())
+        // A phone's, which hands files to other apps.
+        val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates(), platform = object : dev.kpui.examples.apps.files.FilesPlatform {
+            override val canShare get() = true
+        })
         shot(name, width, height, mode, { dev.kpui.examples.apps.files.FilesView(model, dev.kpui.examples.apps.files.filesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -2242,6 +2248,10 @@ private fun appShots(shot: Shot) {
     files("files", 390, 800, ThemeMode.Light)
     files("files-camera", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera") }
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
+    files("files-search-selected", 390, 800, ThemeMode.Light) {
+        it.query = "2026"
+        it.itemsOf(dev.kpui.examples.apps.files.FilesScreen.Home)!!.take(2).forEach { file -> it.toggle(file.path) }
+    }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
     // The camera's folder as a grid, and the details of a folder (W4).

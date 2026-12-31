@@ -94,7 +94,7 @@ class PhoneView(
     private val onShowCall: () -> Unit = {},
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
-    private val feedback = FeedbackButton("Phone")
+    private val feedback = FeedbackButton(if (model.contactsOnly) "Contacts" else "Phone")
 
     // The contact list, moved by the letter bar beside it.
     private val contactScroll = ListHandle()
@@ -267,8 +267,7 @@ class PhoneView(
     private fun ParentElement.tab(key: String, path: String, label: String, page: PhoneTab) =
         navigationItem(label, path, selected = model.tab == page, filled = path == AppIcons.Keypad, style = { id(key) }) {
             // The chosen tab tapped again goes back to its start, as on the phone's own app.
-            if (model.tab == page) model.closeContact()
-            model.tab = page
+            model.show(page)
         }
 
     // -----------------------------------------------------------------------------------------

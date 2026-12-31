@@ -485,6 +485,7 @@ class FilesTest {
             override fun hasAccess() = allowed
             override fun askAccess() { asked++ }
             override fun open(item: FileItem): Boolean { opened += item.path; return item.kind != FileKind.Archive }
+            override val canShare get() = true
             override fun share(items: List<FileItem>) { shared += items.map { it.path } }
         })
         assertTrue(window.shows("See your files"))
@@ -508,6 +509,54 @@ class FilesTest {
         window.click("share")
         assertEquals(listOf(listOf("Download/train-tickets.pdf", "Download/kpui-gallery.apk")), shared)
         assertTrue(model.selected.isEmpty())
+    }
+
+    @Test
+    fun whereNothingTakesFilesNothingOffersToShareThem() {
+        // A computer's window: the files lie on its disk already, and no share sheet opens.
+        val (window, model) = open()
+        model.goTo("Download")
+        window.settle()
+        model.toggle("Download/train-tickets.pdf")
+        window.settle()
+        assertTrue(window.window.find { it.key == "delete" }.isNotEmpty())
+        assertTrue(window.window.find { it.key == "share" }.isEmpty())
+    }
+
+    @Test
+    fun whatTheSearchFindsFromTheStartIsSelectedAsInAnyList() {
+        val (window, model) = open()
+        window.click("file-search")
+        window.window.textInput("train")
+        window.settle()
+        val row = window.window.find { it.key.toString().startsWith("row-") }.first().key.toString()
+        val at = window.boundsOf(row).center
+        window.window.mouseDown(at.x, at.y, MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, MouseButton.Right)
+        window.settle()
+        assertEquals(1, model.selected.size)
+        assertTrue(window.shows("1 selected"))
+        assertTrue(window.window.find { it.key == "delete" }.isNotEmpty())
+        // Back ends the selection and stays, with what was found; the cross does the same.
+        assertTrue(window.window.back())
+        window.settle()
+        assertTrue(model.selected.isEmpty())
+        assertEquals("train", model.query)
+        assertTrue(window.shows("train-tickets.pdf"))
+        model.toggle(row.removePrefix("row-"))
+        window.settle()
+        window.click("end-selection")
+        window.settle()
+        assertTrue(model.selected.isEmpty())
+        assertFalse(window.shows("1 selected"))
+        // Without words there is nothing left of it to see.
+        model.toggle(row.removePrefix("row-"))
+        window.settle()
+        window.click("file-search")
+        repeat(5) { window.window.keyDown(Keys.Backspace) }
+        window.settle()
+        assertTrue(model.selected.isEmpty())
+        assertTrue(window.shows("Recent files"))
     }
 
     @Test

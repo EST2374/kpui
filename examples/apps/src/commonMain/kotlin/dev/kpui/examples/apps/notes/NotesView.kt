@@ -422,7 +422,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 }
                 val pinned = model.isPinned(draft.name)
                 iconButton("pin", NoteIcons.Pin, if (pinned) "Unpin" else "Pin", active = pinned) { model.togglePin(draft.name) }
-                iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
+                if (model.canShare) iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
                 // The menu hangs from its button, so it opens below it.
                 iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
                     menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {

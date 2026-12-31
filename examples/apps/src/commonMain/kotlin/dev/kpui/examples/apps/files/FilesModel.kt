@@ -46,7 +46,10 @@ interface FilesPlatform {
     /** Opens [item] in the app that shows its kind; `false` when there is none. */
     fun open(item: FileItem): Boolean = false
 
-    /** Offers [items] to other apps. */
+    /** Whether files can be handed to other apps; where they cannot, nothing offers it. */
+    val canShare: Boolean get() = false
+
+    /** Offers [items] to other apps, where that can be done ([canShare]). */
     fun share(items: List<FileItem>) {}
 
     /** Where else there are files to show, listed under the storage; what it reads must be `state`. */
@@ -550,6 +553,9 @@ class FilesModel(
             show("Unpacked into ${folder.substringAfterLast('/')}")
         }
     }
+
+    /** Whether the selection can be offered to other apps ([shareSelection]). */
+    val canShare: Boolean get() = platform.canShare
 
     /** Offers the selection to other apps; folders cannot go. */
     fun shareSelection() {

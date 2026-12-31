@@ -85,6 +85,8 @@ class FilesActivity : Activity() {
                     }
                 }
 
+                override val canShare: Boolean get() = true
+
                 override fun share(items: List<FileItem>) {
                     val uris = ArrayList(items.map { FilesProvider.uriOf(this@FilesActivity, it.path) })
                     val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
