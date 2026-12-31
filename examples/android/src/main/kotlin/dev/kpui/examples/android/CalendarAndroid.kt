@@ -17,6 +17,7 @@ import android.util.Log
 import dev.kpui.Kpui
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.examples.android.shared.R
+import dev.kpui.examples.apps.SavedFormat
 import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarNotes
 import dev.kpui.examples.apps.calendar.CalendarPlatform
@@ -41,7 +42,7 @@ object CalendarAlarms {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** What the calendar app keeps for itself: which events ring, and what it shows. */
-    val settings get() = Kpui.settings("calendar")
+    val settings get() = Kpui.settings("calendar").also { SavedFormat.open(it, SavedFormat.CALENDAR) }
 
     /** Hands [alarms] to the clock and waits for changes while there are any. Runs on the main thread. */
     fun ring(context: Context, alarms: List<LinkedAlarm>) {
