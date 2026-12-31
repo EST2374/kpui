@@ -68,7 +68,7 @@ new contributors.
 | The shell of a phone in a window, with made-up apps (PIN 1234) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo` |
 | Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
 | Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
-| Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
+| Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB; whoever has the token can run programs here, and `--new-token` replaces it) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | The apps' Android side on a simulated Android (Robolectric, on the JVM, no emulator; what belongs there and what on a device: `docs/ANDROID-TESTING.md`) | `./gradlew :examples:android-shared:testDebugUnitTest` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`, `calendar`, `maps`, `notes`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |

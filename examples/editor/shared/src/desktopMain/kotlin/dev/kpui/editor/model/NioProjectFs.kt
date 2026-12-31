@@ -143,6 +143,21 @@ object NioProjectFs : ProjectFs {
         }
     }
 
+    override fun leadsOut(folder: String, path: String): Boolean = try {
+        !real(Path.of(path)).startsWith(real(Path.of(folder)))
+    } catch (failure: IOException) {
+        true
+    } catch (failure: InvalidPathException) {
+        true
+    }
+
+    // Where [path] is once every link in it is followed. Of what is not there yet that is known for the
+    // folders before it; a link to nothing is there, and fails, since writing to it makes a file at its end.
+    private fun real(path: Path): Path {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return path.toRealPath()
+        return real(path.parent ?: return path).resolve(path.fileName)
+    }
+
     // java.nio's file system exceptions carry only the path as their message: "/root" in place
     // of the tree says nothing. They are thrown again with what was tried and why it failed.
     private inline fun <T> saying(what: String, path: String, work: () -> T): T = try {

@@ -73,7 +73,7 @@ class RemoteProjectTest {
     }
 
     private fun connect(port: Int, token: String = TOKEN): RemoteProject = runBlocking {
-        RemoteProject.connect({ SocketLspTransport("127.0.0.1", port) }, token, scope)
+        RemoteProject.connect({ SocketLspTransport("127.0.0.1", port) }, token, scope, EditorServer::secureBytes)
     }
 
     // Frames until [done], with time for the network in between; at most five seconds.
@@ -456,6 +456,82 @@ class RemoteProjectTest {
     }
 
     @Test
+    fun aLinkInTheProjectDoesNotLeadThePhoneOutOfIt() {
+        val port = serve()
+        val beside = Files.createTempDirectory("kpui-beside").toFile()
+        try {
+            val secret = File(beside, "secret.txt").apply { writeText("secret") }
+            val root = folder.path
+            for ((name, to) in listOf("out" to beside.path, "file.txt" to secret.path, "nothing.txt" to "${beside.path}/new.txt", "in" to "$root/src")) {
+                Files.createSymbolicLink(File(folder, name).toPath(), File(to).toPath())
+            }
+            val project = connect(port)
+            val fs = project.fs
+            fun refused(what: String, ask: suspend () -> Any?) {
+                val failure = assertFailsWith<LspException>(what) { answer { ask() } }
+                assertTrue("leads out of the project" in failure.message.orEmpty(), "$what: ${failure.message}")
+            }
+            refused("list") { fs.list("$root/out") }
+            refused("read") { fs.read("$root/out/secret.txt") }
+            refused("read a link") { fs.read("$root/file.txt") }
+            refused("read for a search") { fs.readIfText("$root/file.txt") }
+            refused("read bytes") { fs.readBytes("$root/file.txt", 100) }
+            refused("write") { fs.write("$root/out/secret.txt", "changed") }
+            refused("write to a link") { fs.write("$root/file.txt", "changed") }
+            refused("write to a link to nothing") { fs.write("$root/nothing.txt", "new") }
+            refused("make a file") { fs.createFile("$root/out/deep/New.kt") }
+            refused("make a folder") { fs.createFolder("$root/out/deep") }
+            refused("rename there") { fs.rename("$root/README.md", "$root/out/README.md") }
+            refused("rename from there") { fs.rename("$root/out/secret.txt", "$root/secret.txt") }
+            refused("delete") { fs.delete("$root/out/secret.txt") }
+            refused("ask Git") { fs.git!!.beforeConflict("$root/out/secret.txt") }
+            assertEquals(listOf("secret.txt"), beside.list().orEmpty().toList())
+            assertEquals("secret", secret.readText())
+            // A search goes through what it is told of; the folder outside is not in there.
+            assertEquals(listOf("in", "src", "file.txt", "nothing.txt", "README.md"), answer { fs.list(root) }.map { it.name })
+
+            // A link that stays in the project is as good as what it leads to, and a new file as before.
+            answer { fs.write("$root/in/App.kt", "changed") }
+            assertEquals("changed", File(folder, "src/App.kt").readText())
+            answer { fs.createFile("$root/new/deep/New.kt") }
+            assertTrue(File(folder, "new/deep/New.kt").isFile)
+            // The link itself belongs to the project: it can go, and what it led to stays.
+            val trash = NioProjectFs.gio
+            NioProjectFs.gio = null
+            try {
+                answer { fs.rename("$root/file.txt", "$root/other.txt") }
+                answer { fs.delete("$root/other.txt") }
+                answer { fs.delete("$root/out") }
+            } finally {
+                NioProjectFs.gio = trash
+            }
+            assertEquals("secret", secret.readText())
+            assertEquals(false, Files.isSymbolicLink(File(folder, "out").toPath()))
+            project.close()
+        } finally {
+            beside.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aProjectServedThroughALinkIsThatProject() {
+        serve()
+        val link = File(folder.parentFile, folder.name + "-link").toPath()
+        Files.createSymbolicLink(link, folder.toPath())
+        try {
+            server?.close()
+            val port = EditorServer(RemoteHost(link.toString(), NioProjectFs, TOKEN, emptyList(), EditorServer::secureBytes), requestedPort = 0).start().also { server = it }.port
+            val project = connect(port)
+            assertEquals("# App\n", answer { project.fs.read("$link/README.md") })
+            answer { project.fs.write("$link/src/New.kt", "new") }
+            assertEquals("new", File(folder, "src/New.kt").readText())
+            project.close()
+        } finally {
+            Files.delete(link)
+        }
+    }
+
+    @Test
     fun aLanguageServerOnTheDesktopAnswersThePhone() {
         val upper = LanguageServerSpec("Upper", mapOf(".kt" to "kotlin")) { Upper() }
         val project = connect(serve(listOf(upper)))
@@ -476,7 +552,7 @@ class RemoteProjectTest {
         for ((name, theme) in listOf("phone-connect" to Theme.light(), "phone-connect-dark" to Theme.dark())) {
             val form = ConnectView("127.0.0.1:$port", "wrong", { address, token ->
                 val (host, at) = address.split(':')
-                opened += RemoteProject.connect({ SocketLspTransport(host, at.toInt()) }, token, scope)
+                opened += RemoteProject.connect({ SocketLspTransport(host, at.toInt()) }, token, scope, EditorServer::secureBytes)
             }, cancel = {})
             val shown = HeadlessWindow(412, 892, scale = 2f, clock = clock) { Themed(theme, form) }.also { window = it }
             shown.renderFrame()

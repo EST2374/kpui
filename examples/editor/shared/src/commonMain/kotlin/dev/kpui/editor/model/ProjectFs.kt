@@ -115,6 +115,14 @@ interface ProjectFs {
     fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? = null
 
     /**
+     * Whether a link on the way takes [path], which by its text is [folder] or lies in it, to
+     * somewhere outside of [folder]; also of what is not there yet, and `true` where nobody can say.
+     * It asks the disk at once, so the UI does not call it. `false`, as by default, where files
+     * have no links.
+     */
+    fun leadsOut(folder: String, path: String): Boolean = false
+
+    /**
      * Whether every folder of a project can be watched: not where each one is a message to
      * another machine, or where nothing can be watched at all.
      */
