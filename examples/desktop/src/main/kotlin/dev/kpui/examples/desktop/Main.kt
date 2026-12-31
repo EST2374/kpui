@@ -2,6 +2,7 @@ package dev.kpui.examples.desktop
 
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.calculatorSkins
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.SampleCamera
@@ -52,7 +53,7 @@ import kotlin.system.exitProcess
 
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
- * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
+ * `~/Pictures`), `--app=calculator` (in the skin of `--skin=...`, a manifest it follows while it is edited), `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend and remind
  * of their events, for which a timer starts it with `--remind`),
  * `--app=contacts` (an address book in `--folder=...`, which syncs with kpui-backend too),
@@ -169,7 +170,18 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "calculator" -> run {
             val model = CalculatorModel(Kpui.settings("calculator"))
-            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
+            val skins = calculatorSkins(Kpui.settings("calculator"))
+            // `--skin=my-skin.json` shows a designer's manifest and follows it as it is saved (docs/SKINS.md).
+            args.firstOrNull { it.startsWith("--skin=") }?.substringAfter('=')?.let { path ->
+                skins.follow(read = { withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() } }) { check ->
+                    println(if (check.isClean) "$path: ${check.skin?.name} is fine" else "$path:")
+                    check.issues.forEach { println("  $it") }
+                }
+            }
+            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }.whenClosed {
+                skins.release()
+                model.release()
+            }
         }
         "camera" -> run {
             val model = CameraModel(SampleCamera(), Kpui.settings("camera"))

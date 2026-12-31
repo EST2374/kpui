@@ -3550,7 +3550,12 @@ class Window(private val host: WindowHost, private val root: View) {
                 transition.progress = if (inMillis <= 0) 1f else min(1f, transition.progress + elapsed / inMillis)
             }
         }
-        if (transition.progress < 1f) animating = true
+        if (transition.progress < 1f) {
+            animating = true
+            // What slides has its elements in another place in the next frame, though no view
+            // changed: a screen reader would keep those of a frame on the way.
+            if (kind == PopoverMotion.SLIDE) marks++
+        }
         transition.lastNanos = frameTimeNanos
         transition.frame = frame
         transition.outMillis = outMillis
