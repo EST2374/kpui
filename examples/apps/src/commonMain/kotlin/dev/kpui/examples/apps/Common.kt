@@ -321,6 +321,13 @@ internal fun <S : Styled> S.pageColumn(most: Float = 720f, within: Float = pageW
  */
 internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideways()
 
+/**
+ * Whether an app's main pages are switched by a [navigationRail] at the window's side instead of a
+ * bar at its foot: held sideways, where a bar costs a sixth of the height, and from the width of a
+ * tablet or a desktop window on. A phone held upright keeps its bar.
+ */
+internal fun navigationBeside(): Boolean = heldSideways() || pageWidth() >= SIDE_BY_SIDE
+
 /** How wide the list is where it stands beside what is opened from it. */
 internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceIn(NARROW_LIST, LIST_WIDTH)
 
@@ -424,7 +431,7 @@ fun Theme.withAppSnackbars(): Theme = copy(
 )
 
 /**
- * The apps' look for the components' [navigationBar], as style rules on top of the theme: no
+ * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: no
  * bar of its own colour, and the chosen page a drop of the surface colour in the text's colour
  * instead of a tinted icon. A tap on an item leaves the focus where it was, as the apps' own
  * bars did; the Tab key still stops at each, or an app could not be walked without a pointer.
@@ -432,6 +439,8 @@ fun Theme.withAppSnackbars(): Theme = copy(
 fun Theme.withAppNavigation(): Theme = copy(
     styles = styles.extend {
         rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
+        rule("navigationrail") { bg(Color.Transparent); borderR(0.px) }
+        rule("navigationaction") { drop(20f) }
         rule("navigationitem") { textColor(theme.palette.textMuted); keepFocus() }
         rule("navigationitem.selected") {
             drop(16f); bg(theme.palette.surface); textColor(theme.palette.text)

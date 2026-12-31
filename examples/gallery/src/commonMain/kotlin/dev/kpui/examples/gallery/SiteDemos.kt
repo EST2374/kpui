@@ -21,6 +21,7 @@ object SiteDemos {
         "command-palette" to ::CommandPaletteDemo,
         "panes" to ::PanesDemo,
         "navigation" to ::NavigationDemo,
+        "rail" to ::RailDemo,
         "styles" to ::StylesDemo,
         "hero" to ::HeroDemo,
     )
@@ -388,6 +389,40 @@ private class NavigationDemo : View() {
                 }
             }
         }
+    }
+}
+
+private const val INBOX_ICON = "M4 13v6h16v-6l-3-8H7zM4 13h5a3 3 0 0 0 6 0h5"
+private const val SENT_ICON = "M20 4 3 11l7 3 3 7zM20 4l-10 10"
+private const val STAR_ICON = "m12 4 2.5 5.2 5.5.7-4 3.9 1 5.7-5-2.8-5 2.8 1-5.7-4-3.9 5.5-.7z"
+private const val TRASH_ICON = "M5 7h14M10 4h4M7 7l1 13h8l1-13"
+private const val PEN_ICON = "M4 20h4L19 9l-4-4L4 16zM13 7l4 4"
+
+/** A mail app's pages in a rail that its menu button widens, or in a drawer where the page is narrow. */
+private class RailDemo : View() {
+    private var page by state("Inbox")
+    private var expanded by state(false)
+    private var open by state(false)
+
+    override fun render() = surface {
+        row()
+        val narrow = windowSize().width < 480f
+        fun Div.pages() {
+            navigationHeading("Mail")
+            navigationItem("Inbox", INBOX_ICON, page == "Inbox", badge = 24) { page = "Inbox" }
+            navigationItem("Sent", SENT_ICON, page == "Sent") { page = "Sent" }
+            navigationItem("Starred", STAR_ICON, page == "Starred") { page = "Starred" }
+            navigationHeading("Tidy up")
+            navigationItem("Trash", TRASH_ICON, page == "Trash") { page = "Trash" }
+        }
+        if (!narrow) navigationRail(expanded, onExpandedChange = { expanded = it }) { pages() }
+        div {
+            col(); flex1(); minW(0.px); p(4); gap(2)
+            if (narrow) iconButton(Icons.Menu, "Mail") { onClick { open = true } }
+            heading(page, level = 3)
+            caption(if (narrow) "The menu opens the same pages as a drawer." else "The menu button shows the names beside the icons.")
+        }
+        navigationDrawer(open, onClose = { open = false }) { pages() }
     }
 }
 

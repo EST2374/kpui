@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.navigationBeside
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
@@ -43,7 +44,7 @@ object ClockIcons {
 
 /**
  * The clock app's screen (APPS-ROADMAP.md, W1): alarms, the world clock, the stopwatch and the
- * timer, switched by a bar at the bottom; an alarm's editor and the city list over them. What
+ * timer, switched by a bar at the bottom or, on a low or wide window, by a rail at the side; an alarm's editor and the city list over them. What
  * rings covers everything ([RingingView]).
  */
 class ClockView(
@@ -64,22 +65,26 @@ class ClockView(
     // The editor's dial: the minutes rather than the hours.
     private var pickingMinutes by state(false)
 
+    // Whether the rail beside the pages shows its labels beside the icons.
+    private var railExpanded by state(false)
+
     // The city whose menu is open on the world clock.
     private var cityMenu: String? by state(null)
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window); pageColumn()
+        col(); bg(theme.palette.window)
         confirmDialog(asking, onClose = { asking = null })
         val ringing = model.ringing
         if (ringing != null) {
+            pageColumn()
             ringingScreen(model, ringing)
             return@surface
         }
         navHost(model.nav, back = { if (model.nav.top == ClockScreen.EditAlarm) leaveEditor() else model.nav.pop(); true }) { screen ->
             when (screen) {
                 ClockScreen.Pages -> pages()
-                ClockScreen.EditAlarm -> model.draft?.let { editor(it) }
-                ClockScreen.AddCity -> addCity()
+                ClockScreen.EditAlarm -> model.draft?.let { pageColumn(); editor(it) }
+                ClockScreen.AddCity -> { pageColumn(); addCity() }
             }
         }
     }
@@ -94,22 +99,39 @@ class ClockView(
         else asking = discardChanges(if (model.draftIsNew) "The new alarm is not saved yet." else "What you changed is not saved yet.") { leave() }
     }
 
+    /**
+     * The four pages: over a bar at the foot of a phone held upright, and beside a rail wherever the
+     * window is low or wide, where a bar would cost height and be far from the hand.
+     */
     private fun Div.pages() {
+        val beside = navigationBeside()
+        if (beside) {
+            row()
+            // Held sideways there is no height for a button that only widens the rail.
+            val wide = railExpanded && !heldSideways()
+            navigationRail(wide, onExpandedChange = if (heldSideways()) null else { it -> railExpanded = it }) { tabs() }
+        }
         div {
-            col(); flex1(); minH(0.px)
-            when (model.tab) {
-                ClockTab.Alarms -> alarmsPage()
-                ClockTab.World -> worldPage()
-                ClockTab.Stopwatch -> stopwatchPage()
-                ClockTab.Timer -> timerPage()
+            col(); flex1(); minW(0.px); minH(0.px)
+            div {
+                // In the middle of what the rail leaves, as `pageColumn` has it for a whole window.
+                col(); flex1(); minH(0.px); w(100.percent); maxW(720.px); mxAuto()
+                when (model.tab) {
+                    ClockTab.Alarms -> alarmsPage()
+                    ClockTab.World -> worldPage()
+                    ClockTab.Stopwatch -> stopwatchPage()
+                    ClockTab.Timer -> timerPage()
+                }
             }
         }
-        navigationBar {
-            tab("tab-alarms", ClockIcons.Alarm, "Alarms", ClockTab.Alarms)
-            tab("tab-world", ClockIcons.Globe, "World", ClockTab.World)
-            tab("tab-stopwatch", ClockIcons.Stopwatch, "Stopwatch", ClockTab.Stopwatch)
-            tab("tab-timer", ClockIcons.Hourglass, "Timer", ClockTab.Timer)
-        }
+        if (!beside) navigationBar { tabs() }
+    }
+
+    private fun Div.tabs() {
+        tab("tab-alarms", ClockIcons.Alarm, "Alarms", ClockTab.Alarms)
+        tab("tab-world", ClockIcons.Globe, "World", ClockTab.World)
+        tab("tab-stopwatch", ClockIcons.Stopwatch, "Stopwatch", ClockTab.Stopwatch)
+        tab("tab-timer", ClockIcons.Hourglass, "Timer", ClockTab.Timer)
     }
 
     private fun ParentElement.tab(key: String, path: String, label: String, page: ClockTab) =
