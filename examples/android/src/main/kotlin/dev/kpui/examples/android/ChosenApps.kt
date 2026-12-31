@@ -60,7 +60,7 @@ internal object ChosenApps {
     fun refresh(context: Context) {
         val app = context.applicationContext
         background.execute {
-            val there = LAUNCHERS.filter { it != app.packageName && app.packageManager.resolveContentProvider("$it.apps", 0) != null }
+            val there = launchersBeside(app)
             val answers = there.mapNotNull { name -> askOtherApp(app.contentResolver, Uri.parse("content://$name.apps"))?.let { name to it } }.toMap()
             // Installed, but in the middle of its update: what was heard last still holds.
             if (there.isNotEmpty() && answers.isEmpty()) return@execute
@@ -73,6 +73,16 @@ internal object ChosenApps {
                 heard[FROM_OTHERS] = if (others != null) "yes" else null
             }
         }
+    }
+
+    /**
+     * The kpui launchers there are beside [app], by package. A name in the manifest is anybody's to
+     * write, so only one that is signed as this app is counts, as the launcher holds it with those
+     * that ask: its answer decides where an address or a photo opens.
+     */
+    internal fun launchersBeside(app: Context): List<String> = LAUNCHERS.filter { name ->
+        val provider = if (name == app.packageName) null else app.packageManager.resolveContentProvider("$name.apps", 0)
+        provider != null && app.packageManager.checkSignatures(app.packageName, provider.packageName) == PackageManager.SIGNATURE_MATCH
     }
 
     /**
