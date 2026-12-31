@@ -11,12 +11,14 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.Settings
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.ui.IdeView
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -65,6 +67,26 @@ class EditorFolderTest {
         val home = start().home
         assertEquals("/shop", (home.content as IdeView).root)
         assertNull(home.missing)
+    }
+
+    @Test
+    fun theKeyboardThatIsChosenSaysWhetherItHasKeysForCode() {
+        fun choose(id: String) = Settings.Secure.putString(app.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD, id)
+        choose("com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME")
+        val controller = Robolectric.buildActivity(EditorActivity::class.java).create().start()
+        val home = controller.get().home
+        assertFalse(home.codeKeys)
+        choose("dev.kpui.keyboard/dev.kpui.examples.keyboard.android.KeyboardService")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(home.codeKeys, "chosen while the editor is in front")
+        controller.stop()
+        choose("com.samsung.android.honeyboard/.service.HoneyBoardService")
+        shadowOf(Looper.getMainLooper()).idle()
+        controller.start()
+        assertFalse(home.codeKeys, "and while it was not")
+        assertTrue(hasCodeKeys("dev.kpui.keyboard.dev/dev.kpui.examples.keyboard.android.KeyboardService"))
+        assertFalse(hasCodeKeys(null))
+        assertFalse(hasCodeKeys("dev.kpui.keyboards/.A"))
     }
 
     @Test

@@ -142,6 +142,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** What draws PDF files; `null` where nothing does. Set before the file is opened. */
     var pdfs: Pdfs? = null
 
+    /**
+     * Whether the soft keyboard in use has Esc, Tab, Ctrl, the arrows and the brackets itself, as
+     * kpui's has over a field of code: the row under the code leaves them out while it is up.
+     */
+    var keyboardHasCodeKeys: () -> Boolean = { false }
+
     /** The PDF file whose pages show instead of code. */
     internal var pdf: PdfFile? by state(null)
         private set
@@ -1155,7 +1161,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 val asPage = beside
                 if (showsSides) child(sidesView) else if (asPage == null) child(code) else sides(this, asPage)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
-                if (code.wantsExtraKeys) extraKeys(code)
+                // While a keyboard is up that has some of them, without those.
+                if (code.wantsExtraKeys) extraKeys(code, besidesKeyboard = SystemAppearance.keyboardHeight > 0f && keyboardHasCodeKeys())
             }
         }
         return root

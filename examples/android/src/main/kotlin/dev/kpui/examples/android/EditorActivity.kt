@@ -3,9 +3,13 @@ package dev.kpui.examples.android
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
+import android.provider.Settings
 import dev.kpui.*
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
@@ -64,6 +68,7 @@ class EditorActivity : Activity() {
             // A file handed over with a grant, by an app that starts this activity with one.
             home.content = EditorView(SafProjectFs(contentResolver)).also {
                 it.pdfs = AndroidPdfs(cacheDir)
+                it.keyboardHasCodeKeys = { home.codeKeys }
                 it.open(handed.toString())
             }
             return
@@ -129,6 +134,27 @@ class EditorActivity : Activity() {
         show(fs.root, session.relocated(fs.root, ::pathNow), named, recorded)
     }
 
+    // Another keyboard can be chosen at any time, also while the editor is in front.
+    private val keyboardChosen = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = readKeyboard()
+    }
+
+    private fun readKeyboard() {
+        val id = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        home.codeKeys = hasCodeKeys(id)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, keyboardChosen)
+        readKeyboard()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        contentResolver.unregisterContentObserver(keyboardChosen)
+    }
+
     // Another app may have written to the open files; Android's folders do not tell.
     override fun onResume() {
         super.onResume()
@@ -172,6 +198,7 @@ class EditorActivity : Activity() {
     ) {
         val view = IdeView(fs, root, servers)
         view.pdfs = AndroidPdfs(cacheDir)
+        view.keyboardHasCodeKeys = { home.codeKeys }
         view.onOpenFolder = ::pickFolder
         view.onConnect = ::askForComputer
         view.onOpenUrl = ::openInBrowser
@@ -298,6 +325,16 @@ class EditorActivity : Activity() {
     }
 }
 
+/**
+ * Whether the keyboard with this [id], as `Settings.Secure.DEFAULT_INPUT_METHOD` names it, is
+ * kpui's, which has a row of Esc, Tab, Ctrl, the arrows and the brackets over a field of code.
+ * No keyboard says that of itself, so of any other the editor thinks it has none.
+ */
+internal fun hasCodeKeys(id: String?): Boolean {
+    val app = id?.substringBefore('/') ?: return false
+    return app == "dev.kpui.keyboard" || app.startsWith("dev.kpui.keyboard.")
+}
+
 /** The folder of last time, which cannot be opened now; [mayComeBack] is whether the editor still has the right to it. */
 internal data class MissingFolder(val name: String, val mayComeBack: Boolean)
 
@@ -312,6 +349,9 @@ internal class EditorHome(
     private val tryAgain: () -> Unit,
 ) : View() {
     var content: View? by state(null)
+
+    /** Whether the keyboard in use has the keys for code itself ([hasCodeKeys]). */
+    var codeKeys: Boolean by state(false)
 
     /** The folder of last time while it is not there. */
     var missing: MissingFolder? by state(null)

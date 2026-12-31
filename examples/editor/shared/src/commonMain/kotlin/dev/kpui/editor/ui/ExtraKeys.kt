@@ -8,11 +8,14 @@ import dev.kpui.*
  * the code, and the window's safe area, which includes the keyboard, puts it right above that.
  * Every key keeps the focus in the code, so the keyboard stays up; the row scrolls sideways
  * when the screen is narrow.
+ *
+ * With [besidesKeyboard] the keyboard has a row of its own for code, as kpui's has: then only
+ * the keys show that are not in it.
  */
-fun ParentElement.extraKeys(code: CodeView): Div = add(dev.kpui.editor.ui.extraKeys(code))
+fun ParentElement.extraKeys(code: CodeView, besidesKeyboard: Boolean = false): Div = add(dev.kpui.editor.ui.extraKeys(code, besidesKeyboard))
 
 /** Makes the row of [extraKeys] without adding it anywhere. */
-fun extraKeys(code: CodeView): Div {
+fun extraKeys(code: CodeView, besidesKeyboard: Boolean = false): Div {
     val palette = theme.palette
     val latched = code.controlLatched
     val row = Div()
@@ -22,16 +25,21 @@ fun extraKeys(code: CodeView): Div {
         overflowXScroll()
         bg(palette.surface); borderT(1.px); borderColor(palette.border)
         fontFamily("monospace"); textSize(15.px)
-        key(this, "esc", "Esc") { code.pressKey(Keys.Escape) }
-        key(this, "tab", "Tab") { code.pressKey(Keys.Tab) }
-        key(this, "ctrl", "Ctrl", pressed = latched) { code.controlLatched = !code.controlLatched }
-        iconKey(this, "left", ARROW_LEFT) { code.pressKey(Keys.Left) }
-        iconKey(this, "up", ARROW_UP) { code.pressKey(Keys.Up) }
-        iconKey(this, "down", ARROW_DOWN) { code.pressKey(Keys.Down) }
-        iconKey(this, "right", ARROW_RIGHT) { code.pressKey(Keys.Right) }
+        if (!besidesKeyboard) {
+            key(this, "esc", "Esc") { code.pressKey(Keys.Escape) }
+            key(this, "tab", "Tab") { code.pressKey(Keys.Tab) }
+        }
+        // One that is latched stays, to let go of it.
+        if (!besidesKeyboard || latched) key(this, "ctrl", "Ctrl", pressed = latched) { code.controlLatched = !code.controlLatched }
+        if (!besidesKeyboard) {
+            iconKey(this, "left", ARROW_LEFT) { code.pressKey(Keys.Left) }
+            iconKey(this, "up", ARROW_UP) { code.pressKey(Keys.Up) }
+            iconKey(this, "down", ARROW_DOWN) { code.pressKey(Keys.Down) }
+            iconKey(this, "right", ARROW_RIGHT) { code.pressKey(Keys.Right) }
+        }
         iconKey(this, "undo", UNDO) { code.undo() }
         iconKey(this, "redo", REDO) { code.redo() }
-        for (symbol in SYMBOLS) key(this, "key-$symbol", symbol) { code.typeText(symbol) }
+        for (symbol in SYMBOLS) if (!besidesKeyboard || symbol !in BRACKETS) key(this, "key-$symbol", symbol) { code.typeText(symbol) }
     }
     return row
 }
@@ -68,6 +76,9 @@ private fun Div.keyLook(palette: Palette, pressed: Boolean) {
 }
 
 private val SYMBOLS = listOf("{", "}", "(", ")", "[", "]", "<", ">", ";", ":", "=", "\"", "'", "/", "\\", "|", "&", "_", "-", "+", "*", "!", "?", ".", ",", "#", "$", "%", "@", "~", "`", "^")
+
+// The symbols that are in the row of kpui's keyboard as well.
+private const val BRACKETS = "(){}[]"
 
 private const val ARROW_LEFT = "M15 18l-6-6 6-6"
 private const val ARROW_RIGHT = "M9 18l6-6-6-6"
