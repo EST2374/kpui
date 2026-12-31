@@ -5,6 +5,7 @@ import java.io.IOException
 import java.nio.file.Files
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -93,18 +94,20 @@ class NioProjectFsTest {
 
     @Test
     fun thePromptWalksARealDiskWithLinksAndFoldersItMayNotRead() = runBlocking {
-        val home = Files.createTempDirectory("kpui-editor-home")
-        home.resolve("Work/kpui/src").createDirectories()
-        home.resolve("Work/kpui/src/App.kt").writeText("fun main() {}")
-        home.resolve("Work/Über uns 日本").createDirectories()
-        home.resolve(".config").createDirectory()
-        val secret = home.resolve("Work/secret").createDirectory()
+        val folder = Files.createTempDirectory("kpui-editor-home")
+        val home = folder.invariantSeparatorsPathString
+        folder.resolve("Work/kpui/src").createDirectories()
+        folder.resolve("Work/kpui/src/App.kt").writeText("fun main() {}")
+        folder.resolve("Work/Über uns 日本").createDirectories()
+        folder.resolve(".config").createDirectory()
+        val secret = folder.resolve("Work/secret").createDirectory()
         // A link to a folder is a folder, listed under the link's own path; one that points nowhere is no folder.
-        Files.createSymbolicLink(home.resolve("Work/link"), home.resolve("Work/kpui"))
-        Files.createSymbolicLink(home.resolve("Work/dangling"), home.resolve("Work/nowhere"))
+        Files.createSymbolicLink(folder.resolve("Work/link"), folder.resolve("Work/kpui"))
+        Files.createSymbolicLink(folder.resolve("Work/dangling"), folder.resolve("Work/nowhere"))
         secret.toFile().setReadable(false, false)
 
-        val picker = PathPicker(NioProjectFs, PathPicker.Mode.Folder, home.toString(), home.toString())
+        // The home folder as the system writes it, on Windows with backslashes.
+        val picker = PathPicker(NioProjectFs, PathPicker.Mode.Folder, folder.toString(), folder.toString())
         picker.open()
         assertEquals("~/", picker.text)
         assertEquals(listOf("Work"), picker.matches.map { it.name })
@@ -120,13 +123,13 @@ class NioProjectFsTest {
         if (!Files.isReadable(secret)) {
             picker.type("~/Work/secret/")
             picker.settle()
-            assertEquals("Cannot list $secret: permission denied", picker.problem)
+            assertEquals("Cannot list $home/Work/secret: permission denied", picker.problem)
             assertNull(picker.confirm())
         }
         // The folder is deleted while the prompt shows it: going on says so, nothing breaks.
         picker.type("~/Work/kpui/")
         picker.settle()
-        home.resolve("Work/kpui").toFile().deleteRecursively()
+        folder.resolve("Work/kpui").toFile().deleteRecursively()
         picker.type("~/Work/kpui/src/")
         picker.settle()
         assertEquals("Cannot list $home/Work/kpui/src: it is not there", picker.problem)
@@ -135,7 +138,7 @@ class NioProjectFsTest {
         assertEquals(listOf("secret", "Über uns 日本"), picker.matches.map { it.name }, "the link points nowhere now")
 
         secret.toFile().setReadable(true, false)
-        home.toFile().deleteRecursively()
+        folder.toFile().deleteRecursively()
         Unit
     }
 
@@ -182,18 +185,12 @@ class NioProjectFsTest {
     fun asksGitWhatChanged() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor-git").toRealPath()
         try {
-            val shell = { command: String ->
-                val process = ProcessBuilder("sh", "-c", command).directory(root.toFile()).redirectErrorStream(true).start()
-                val said = process.inputStream.bufferedReader().readText()
-                assertEquals(0, process.waitFor(), "$command: $said")
+            for ((name, check) in listOf(
+                "git" to ::checkGit, "commits" to ::checkCommits, "worktrees" to ::checkWorktrees,
+            )) {
+                val folder = Files.createDirectory(root.resolve(name))
+                check(NioProjectFs, folder.invariantSeparatorsPathString) { command -> sh(folder.toFile(), command) }
             }
-            checkGit(NioProjectFs, root.toString(), shell)
-            root.toFile().deleteRecursively()
-            Files.createDirectory(root)
-            checkCommits(NioProjectFs, root.toString(), shell)
-            root.toFile().deleteRecursively()
-            Files.createDirectory(root)
-            checkWorktrees(NioProjectFs, root.toString(), shell)
         } finally {
             root.toFile().deleteRecursively()
         }
@@ -208,7 +205,7 @@ class NioProjectFsTest {
         root.resolve("New.kt").writeText("val x = 1")
         // The service polls on some systems: up to ten seconds.
         val path = seen.poll(10, java.util.concurrent.TimeUnit.SECONDS)
-        assertEquals(root.resolve("New.kt").toString(), path)
+        assertEquals(root.resolve("New.kt").invariantSeparatorsPathString, path)
         watch.close()
         root.toFile().deleteRecursively()
         Unit

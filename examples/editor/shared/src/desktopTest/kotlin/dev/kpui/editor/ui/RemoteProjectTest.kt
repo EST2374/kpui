@@ -20,6 +20,7 @@ import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.SocketLspTransport
+import dev.kpui.editor.model.sh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,7 +69,7 @@ class RemoteProjectTest {
         File(folder, "src").mkdirs()
         File(folder, "src/App.kt").writeText("fun main() {\n    println(\"Hello\")\n}\n")
         File(folder, "README.md").writeText("# App\n")
-        val host = RemoteHost(folder.path, NioProjectFs, TOKEN, servers, EditorServer::secureBytes)
+        val host = RemoteHost(folder.invariantSeparatorsPath, NioProjectFs, TOKEN, servers, EditorServer::secureBytes)
         return EditorServer(host, requestedPort = 0).start().also { server = it }.port
     }
 
@@ -90,11 +91,11 @@ class RemoteProjectTest {
     @Test
     fun aPhoneEditsAProjectOnTheDesktopOverTheNetwork() {
         val project = connect(serve())
-        assertEquals(folder.path, project.root)
+        assertEquals(folder.invariantSeparatorsPath, project.root)
         val ide = IdeView(project.fs, project.root, project.servers)
         val shown = HeadlessWindow(412, 892, clock = clock) { ide }.also { window = it }
         shown.until("the project's tree") { ide.tree.rows.any { it.entry.name == "src" } }
-        val app = File(folder, "src/App.kt").path
+        val app = File(folder, "src/App.kt").invariantSeparatorsPath
         ide.open(app)
         shown.until("the file") { shown.shows("println") }
         val document = ide.editorOf(app)!!.code.document
@@ -108,10 +109,7 @@ class RemoteProjectTest {
     private fun run(command: String) {
         // Long ago, or "1 second ago" becomes two between two questions.
         val dates = "GIT_AUTHOR_DATE='2020-01-02 03:04:05 +0100' GIT_COMMITTER_DATE='2020-01-02 03:04:05 +0100'"
-        val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null $dates; $command")
-            .directory(folder).redirectErrorStream(true).start()
-        val said = process.inputStream.bufferedReader().readText()
-        assertEquals(0, process.waitFor(), "$command: $said")
+        sh(folder, "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null $dates; $command")
     }
 
     // Waits for what a request in the UI's scope answers, whose clock this moves.
@@ -129,13 +127,13 @@ class RemoteProjectTest {
     @Test
     fun gitSaysThePhoneWhatItSaysTheDesktop() {
         val port = serve()
-        run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git add . && git commit -q -m first")
+        run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git config core.autocrlf false && git add . && git commit -q -m first")
         run("printf 'fun main() {\\n    println(1)\\n}\\n' > src/App.kt && git mv README.md 'Read ü.md' && git commit -q -a -m 'second one' -m 'With a body' && git tag v1 && git branch side")
         run("git init -q --bare .git/far && git remote add origin .git/far && git push -q -u origin main && git commit -q --allow-empty -m third && echo x > New.kt && echo '// x' >> src/App.kt")
         val project = connect(port)
         val far = project.fs.git!!
         val near = NioProjectFs.git
-        val root = folder.path
+        val root = folder.invariantSeparatorsPath
         val app = "$root/src/App.kt"
         assertTrue(far.commits)
         assertEquals(1 to "origin", answer { far.files(root) }!!.let { it.ahead to it.remote })
@@ -296,7 +294,7 @@ class RemoteProjectTest {
         // Whoever knows the token may send as much as a file needs, both ways.
         val project = connect(port)
         val large = "// a line of a large file\n".repeat(40_000)
-        val path = File(folder, "src/Large.kt").path
+        val path = File(folder, "src/Large.kt").invariantSeparatorsPath
         val read = scope.async {
             project.fs.write(path, large)
             project.fs.read(path)
@@ -368,7 +366,7 @@ class RemoteProjectTest {
             val project = connect(between.localPort)
             project.patience = Patience(quietMillis = 150)
             silent.set(true)
-            val path = File(folder, "README.md").path
+            val path = File(folder, "README.md").invariantSeparatorsPath
             val written = scope.async { project.fs.write(path, "# After the network came back\n") }
             val end = System.currentTimeMillis() + 10_000
             while (!written.isCompleted && System.currentTimeMillis() < end) {
@@ -413,7 +411,7 @@ class RemoteProjectTest {
     fun filesAreReadFromEveryThreadAtOnce() {
         val port = serve()
         val project = connect(port)
-        val path = File(folder, "src/App.kt").path
+        val path = File(folder, "src/App.kt").invariantSeparatorsPath
         val text = File(path).readText()
         // As the search over a project does, while the window asks too.
         val asked = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -490,7 +488,7 @@ class RemoteProjectTest {
             shown.dispose()
             window = null
         }
-        assertEquals(folder.path, opened.first().root)
+        assertEquals(folder.invariantSeparatorsPath, opened.first().root)
         for (project in opened) project.close()
     }
 
