@@ -1565,6 +1565,41 @@ class TextAreaComponentTest {
     }
 
     @Test
+    fun aSwipeFromTheEdgeCountsOnAPageThatChangesMeanwhile() {
+        val page = object : View() {
+            var seconds by state(0)
+            var swipes = 0
+            override fun render(): Element = surface {
+                relative(); sizeFull()
+                text("Playing for $seconds s")
+                edgeSwipe { swipes++ }
+            }
+        }
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { page }
+        try {
+            phone.renderFrame()
+            val w = phone.window
+            w.touchDown(0, 4f, 300f, 0)
+            for (step in 1..10) {
+                page.seconds++
+                phone.renderFrame()
+                w.touchMove(0, 4f + step * 20f, 300f, step * 16L)
+            }
+            w.touchUp(0, 204f, 300f, 200)
+            assertEquals(1, page.swipes, "once, wherever on the edge it began")
+            // One that goes up as far as to the side is still none.
+            w.touchDown(0, 4f, 300f, 1000)
+            page.seconds++
+            phone.renderFrame()
+            w.touchMove(0, 60f, 200f, 1016)
+            w.touchUp(0, 60f, 200f, 1032)
+            assertEquals(1, page.swipes)
+        } finally {
+            phone.dispose()
+        }
+    }
+
+    @Test
     fun aSwipeFromTheLeftEdgeOpensTheDrawerAndADragClosesIt() {
         val screen = DrawerScreen()
         val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { screen }

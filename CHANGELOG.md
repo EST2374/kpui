@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Div.onPinch` calls the handler of the element as it is shown now, as a drag does. A
+  view that rendered during a pinch went on getting the steps in the handler, and with the
+  bounds, of the frame the pinch began in, so a zoom written as `zoom = shown * event.scale` did
+  not add up.
+- `kpui-components`: `edgeSwipe` opens its drawer also on a page that changes while the finger moves.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a

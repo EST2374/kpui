@@ -662,33 +662,47 @@ fun ParentElement.page(
  * 200 dp of each edge from the system ([Div.systemGestureExclusion]), so the middle 200 dp of the
  * strip open the drawer there and the rest of the edge still goes back.
  */
-fun edgeSwipe(width: Px = 16.px, onSwipe: () -> Unit): Div {
-    val strip = Div()
-    // Where the finger landed, and whether this press has opened the drawer already.
-    var downX = 0f
-    var downY = 0f
-    var done = false
-    strip.apply {
+fun edgeSwipe(width: Px = 16.px, onSwipe: () -> Unit): Div = EdgeSwipe(width, onSwipe)
+
+private class EdgeSwipe(width: Px, private val onSwipe: () -> Unit) : Div() {
+    init {
         id("edgeSwipe")
         absolute(); left(0.px); top(0.px); bottom(0.px); w(width)
         col(); justifyCenter()
         div { w(width); h(EDGE_SWIPE_EXCLUSION); maxH(100.percent); systemGestureExclusion() }
-        onMouseDown { event ->
-            downX = event.position.x
-            downY = event.position.y
-            done = false
-        }
-        onMouseMove { event ->
-            if (!event.isDragging || done) return@onMouseMove
-            val dx = event.position.x - downX
-            if (dx > EDGE_SWIPE_SLOP && dx > abs(event.position.y - downY)) {
-                done = true
-                event.window.holdPress()
-                onSwipe()
-            }
+        onMouseDown(::land)
+        onMouseMove(::move)
+    }
+
+    // Kept with the element's state: what is on the page may change while the finger moves, and
+    // the strip is another element then.
+    private fun swipeOf(event: MouseEvent): SwipeStart =
+        event.window.state(elementId).slot("kpui.edgeSwipe") { SwipeStart() }
+
+    private fun land(event: MouseEvent) {
+        val swipe = swipeOf(event)
+        swipe.x = event.position.x
+        swipe.y = event.position.y
+        swipe.done = false
+    }
+
+    private fun move(event: MouseEvent) {
+        val swipe = swipeOf(event)
+        if (!event.isDragging || swipe.done) return
+        val dx = event.position.x - swipe.x
+        if (dx > EDGE_SWIPE_SLOP && dx > abs(event.position.y - swipe.y)) {
+            swipe.done = true
+            event.window.holdPress()
+            onSwipe()
         }
     }
-    return strip
+
+    /** Where the finger landed, and whether this press has opened the drawer already. */
+    private class SwipeStart {
+        var x = 0f
+        var y = 0f
+        var done = false
+    }
 }
 
 /** Adds an [edgeSwipe] strip to this element. */
