@@ -18,6 +18,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   8192) is refused with an `IllegalArgumentException`, however large its file is. The limit followed
   the file's size alone, and half a megabyte could ask for gigabytes. Skia and Android read their
   pictures themselves and have limits of their own.
+- `kpui-web`: the one colour that a grey or an RGB PNG names as transparent (`tRNS`) is clear, as on
+  every other platform. A PNG of more than 67 million pixels is no picture, and one whose rows are
+  more bits than an `Int` counts no longer throws an index error.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
