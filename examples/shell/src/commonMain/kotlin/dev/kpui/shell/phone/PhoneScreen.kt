@@ -8,7 +8,7 @@ class PhoneFrontView(private val phone: PhoneModel, private val look: Themes, pr
     override fun render(): Element = themed(look) {
         id("phone-front"); sizeFull(); col(); center(); gap(14.px); textColor(theme.palette.text); bg(theme.palette.window)
         val app = phone.front ?: return@themed
-        picture(phone.shell.system, app.icon, app.name, 84f)
+        picture(phone.shell.system, app.icon, PictureKind.Kept, app.name, 84f)
         text(app.name) { size(20.px) }
         if (hint.isNotEmpty()) muted(hint) { px(32.px); textCenter() }
     }

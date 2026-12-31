@@ -164,7 +164,10 @@ comes with it, for the sound's bars), `brightnessctl`, `ddcutil` for the brightn
 monitors outside Hyprland, Sway and niri, and `magick` and `rsvg-convert` for pictures
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
-`~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Those of the first 40 wallpapers
+`~/.local/state/kpui-shell`, shrunk icons and wallpapers in `~/.cache/kpui-shell`, where one that was not
+used for 30 days goes. Nothing of any other picture gets onto the disk: a notification's, a screenshot's or
+a copied one's is made smaller in `$XDG_RUNTIME_DIR` and removed once it is read, and a cover from the web
+stays there for an hour after it was last shown. Only a player's cover is fetched from the web. Those of the first 40 wallpapers
 of a folder are made ahead, one after the other and at the lowest priority; they take some megabytes each. Wallpapers are the
 pictures in the folder chosen in the wallpaper panel; without one, or while it is not there, in
 the folder `KPUI_SHELL_WALLPAPERS` names or `Wallpapers` in the user's pictures folder.

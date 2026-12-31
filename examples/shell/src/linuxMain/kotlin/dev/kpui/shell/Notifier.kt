@@ -150,7 +150,7 @@ internal class Notifier(
         val folder = all["IconThemePath"] as? String ?: ""
         if (name.isNotEmpty()) {
             for (path in listOf("$folder/$name.png", "$folder/$name.svg", "$folder/hicolor/scalable/apps/$name.svg")) if (folder.isNotEmpty() && exists(path)) return path
-            if (pictures.request(name) != null) return name
+            if (pictures.request(name, PictureKind.Passing) != null) return name
         }
         // Sizes to choose from, each (width, height, bytes) in ARGB; the largest shrinks best.
         val image = pixmapOf(all["${which}Pixmap"]) ?: return name
@@ -218,9 +218,10 @@ internal fun noticeOf(id: Int, args: List<Any?>, apps: List<App>, keep: (Image) 
     val named = (args[5] as? List<*>).orEmpty().filterIsInstance<String>().chunked(2).filter { it.size == 2 }.take(MOST_ACTIONS).map { it[0] to it[1].shortened(60) }
     val entry = hints["desktop-entry"] as? String
     val app = apps.find { it.name.equals(name, ignoreCase = true) || entry != null && it.icon.equals(entry, ignoreCase = true) }
-    // A message's own picture beats its application's icon.
+    // A message's own picture beats its application's icon. An address in the web is none: whoever sends
+    // the notification may not be allowed into the network itself, and the shell does not go there for it.
     val icon = pictureOf(hints["image-data"] ?: hints["image_data"] ?: hints["icon_data"])?.let(keep)
-        ?: listOfNotNull(hints["image-path"] as? String, args[2] as? String, app?.icon, entry).firstOrNull { it.isNotEmpty() }.orEmpty()
+        ?: listOfNotNull(hints["image-path"] as? String, args[2] as? String, app?.icon, entry).firstOrNull { it.isNotEmpty() && !isWeb(it) }.orEmpty()
     val urgency = hints["urgency"] as? Int ?: 1
     val timeout = args[7] as? Int ?: -1
     return Notice(
