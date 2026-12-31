@@ -212,7 +212,8 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     }
                 }
             }
-            val model = if (folder != null) NotesModel(FolderNoteStore(JavaFolder(File(folder))), Kpui.settings("notes"), SystemDates, platform)
+            val store = folder?.let { FolderNoteStore(JavaFolder(File(it))) }
+            val model = if (store != null) NotesModel(store, Kpui.settings("notes"), SystemDates, platform)
             else NotesModel(platform = platform)
             // A folder of the user's can sync with their kpui-backend (its roadmap B4); the
             // made-up notes never leave this program.
@@ -220,9 +221,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
             window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
-                // The note being written is saved by it.
+                // The note being written is saved by it, and is on the disk before the program ends.
                 model.release()
                 sync?.release()
+                store?.flush()
             }
         }
         "files" -> run {

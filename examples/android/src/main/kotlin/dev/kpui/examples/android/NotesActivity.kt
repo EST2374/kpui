@@ -59,7 +59,7 @@ class NotesActivity : Activity() {
 
     private val model by lazy {
         NotesModel(
-            FolderNoteStore(JavaFolder(File(filesDir, "notes"))),
+            storeIn(File(filesDir, "notes")),
             Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {
@@ -164,6 +164,14 @@ class NotesActivity : Activity() {
         sync.release()
         model.release()
         super.onDestroy()
+    }
+
+    private companion object {
+        private val stores = HashMap<File, FolderNoteStore>()
+
+        // One for as long as the process lives: it holds what could not be written, which the next
+        // activity shows and tries again.
+        fun storeIn(folder: File) = stores.getOrPut(folder) { FolderNoteStore(JavaFolder(folder)) }
     }
 }
 
