@@ -33,7 +33,7 @@ internal fun Div.underHeader(header: Div.() -> Unit, content: Div.(room: Px) -> 
 /** The bar on top of a page below the overview: back, its [title], and what [actions] adds. */
 internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> Unit = {}) = div {
     row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { ellipsis() } }
     actions()
 }
 

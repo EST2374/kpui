@@ -384,8 +384,11 @@ internal fun Div.topNotices(room: Px, block: Div.() -> Unit): Px {
     return 0.px
 }
 
-/** The default apps' header, 60 px high (docs/LOOK.md). */
+/** The default apps' header, 60 px high (docs/LOOK.md), on the first page and on those behind it. */
 internal const val HEADER = 60f
+
+/** The bar with the tabs at the foot of the default apps (docs/LOOK.md): the chosen one is a block of 48. */
+internal const val TAB_BAR = 56f
 
 // From this width on a list has company.
 private const val SIDE_BY_SIDE = 720f
@@ -431,14 +434,14 @@ fun Theme.withAppSnackbars(): Theme = copy(
 )
 
 /**
- * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: no
- * bar of its own colour, and the chosen page a drop of the surface colour in the text's colour
+ * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: a bar
+ * [TAB_BAR] high and without a colour of its own, and the chosen page a drop of the surface colour in the text's colour
  * instead of a tinted icon. A tap on an item leaves the focus where it was, as the apps' own
  * bars did; the Tab key still stops at each, or an app could not be walked without a pointer.
  */
 fun Theme.withAppNavigation(): Theme = copy(
     styles = styles.extend {
-        rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
+        rule("navigationbar") { h(TAB_BAR.px); bg(Color.Transparent); borderT(0.px) }
         rule("navigationrail") { bg(Color.Transparent); borderR(0.px) }
         rule("navigationaction") { drop(20f) }
         rule("navigationitem") { textColor(theme.palette.textMuted); keepFocus() }

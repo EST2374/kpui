@@ -304,7 +304,7 @@ class ClockView(
                     onClick { leaveEditor() }
                     icon(ClockIcons.Close) { size(22.px); stroke(2f) }
                 }
-            }) { text(if (model.draftIsNew) "New alarm" else "Edit alarm") { size(20.px); ellipsis() } }
+            }) { text(if (model.draftIsNew) "New alarm" else "Edit alarm") { ellipsis() } }
             // The page's one way on: filled, or it reads as switched off beside the bold title.
             button("Save", ButtonVariant.Primary) { id("edit-save"); onClick { pickingMinutes = false; model.saveDraft() } }
         }

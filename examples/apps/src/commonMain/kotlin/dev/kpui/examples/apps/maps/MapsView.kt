@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.whatsNew
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -873,20 +874,20 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun Div.settings() = div {
         id("map-settings"); col(); flex1(); minH(0.px)
-        underTop(height = 56.px, bar = { settingsBar() }) { room -> settingsPage(room) }
+        underTop(height = HEADER.px, bar = { settingsBar() }) { room -> settingsPage(room) }
     }
 
     private fun Div.settingsBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
             topHeading(back = { div {
                 id("settings-back"); size(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 role(Role.Button); label("Back")
                 active { bg(palette.surfacePressed) }
                 onClick { model.back() }
                 icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
-            } }) { text("Map settings") { size(20.px); weight(FontWeight.Medium); role(Role.Heading); ellipsis() } }
+            } }) { text("Map settings") { role(Role.Heading); ellipsis() } }
             topActions { child(feedback) }
         }
     }

@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.loadingBlock
 import dev.kpui.examples.apps.loadingRows
@@ -57,9 +58,8 @@ private fun iconOf(kind: FileKind): Pair<String, Color> = when (kind) {
 /** How many files a row of the grid holds: three, as a gallery shows them on a phone. */
 private const val GRID_COLUMNS = 3
 
-// The bar of a list and of the trash, the row of the path under it and the search field's row
-// under that: together what stays at the top while the list runs under it.
-private const val BAR = 64f
+// The row of the path under the bar of a folder, and the search field's row under that: together
+// what stays at the top while the list runs under it.
 private const val PATH_ROW = 36f
 private const val SEARCH_ROW = 52f
 
@@ -242,9 +242,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     }
 
     /** The places, on the left of a tablet. The search and the menu are with the lists. */
-    private fun Div.placesBeside() = underTop(height = BAR.px, bar = {
+    private fun Div.placesBeside() = underTop(height = HEADER.px, bar = {
         div {
-            row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
             topTitle("Files")
             topActions { child(feedback) }
         }
@@ -261,9 +261,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     /** What a tablet starts with beside the places: the recent files, and the search for all of them. */
     private fun Div.startBeside() {
         val screen = if (model.query.isBlank()) FilesScreen.Recent else FilesScreen.Home
-        underTop(height = (BAR + SEARCH_ROW).px, bar = {
+        underTop(height = (HEADER + SEARCH_ROW).px, bar = {
             if (model.selected.isNotEmpty()) selectionBar(screen) else div {
-                row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+                row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
                 topTitle("Recent files")
                 topActions { moreButton(null) }
             }
@@ -427,7 +427,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun Div.listScreen(screen: FilesScreen) {
         val path = if (screen is FilesScreen.Folder) PATH_ROW else 0f
-        underTop(height = (BAR + path + SEARCH_ROW).px, bar = {
+        underTop(height = (HEADER + path + SEARCH_ROW).px, bar = {
             if (model.selected.isNotEmpty()) selectionBar(screen) else listBar(screen)
             if (screen is FilesScreen.Folder) pathBar(screen.path)
             searchField(when (screen) {
@@ -452,10 +452,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     }
 
     private fun Div.listBar(screen: FilesScreen) = div {
-        row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+        row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
         // Beside the places only a folder in another has a way back, up into that one.
         val back = !sideBySide() || screen is FilesScreen.Folder && screen.path.isNotEmpty()
-        topHeading(back = if (back) ({ iconButton("list-back", AppIcons.Back, "Back") { model.back() } }) else null) { text(titleOf(screen)) { size(22.px); ellipsis() } }
+        topHeading(back = if (back) ({ iconButton("list-back", AppIcons.Back, "Back") { model.back() } }) else null) { text(titleOf(screen)) { ellipsis() } }
         topActions {
             iconButton("sort", FileIcons.Sort, "Sort").apply {
                 onClick { sortOpen = !sortOpen }
@@ -486,9 +486,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun Div.selectionBar(screen: FilesScreen) = div {
         val palette = theme.palette
-        row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+        row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
         val n = model.selected.size
-        topHeading(back = { iconButton("end-selection", AppIcons.Close, "End selection") { model.clearSelection() } }) { text("$n selected") { size(18.px); ellipsis() } }
+        topHeading(back = { iconButton("end-selection", AppIcons.Close, "End selection") { model.clearSelection() } }) { text("$n selected") { ellipsis() } }
         topActions {
             iconButton("select-all", FileIcons.SelectAll, "Select all") { model.selectAll(screen) }
             iconButton("share", FileIcons.Share, "Share") { model.shareSelection() }
@@ -664,13 +664,13 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // The trash
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.trashScreen() = underTop(height = BAR.px, bar = { trashBar() }) { room -> trashList(room) }
+    private fun Div.trashScreen() = underTop(height = HEADER.px, bar = { trashBar() }) { room -> trashList(room) }
 
     private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(BAR.px); px(12.px); flexNone(); gap(6.px)
-            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") { size(22.px) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone(); gap(6.px)
+            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") }
             if (model.trash.isNotEmpty()) topActions {
                 div {
                     id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
@@ -869,6 +869,6 @@ internal fun shortName(name: String, fits: Int): String {
 
 private fun ParentElement.iconButton(key: String, path: String, label: String, filled: Boolean = false, onTap: (() -> Unit)? = null): Div =
     add(dev.kpui.iconButton(path, label, filled = filled) {
-        id(key); size(48.px); p(12.px); keepFocus()
+        id(key); size(44.px); p(10.px); keepFocus()
         if (onTap != null) onClick { onTap() }
     })

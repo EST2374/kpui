@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.pdf
 import dev.kpui.*
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.FeedbackButton
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -375,10 +376,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
     // -----------------------------------------------------------------------------------------
 
     // The pages run on under the bar and the status bar (docs/LOOK.md, "The top is the page's").
-    private fun Div.pages() = underTop(height = 56.px, bar = {
+    private fun Div.pages() = underTop(height = HEADER.px, bar = {
         div {
-            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
-            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") { size(20.px); weight(FontWeight.Medium) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") }
         }
     }) { room -> pageTiles(room) }
 

@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
@@ -65,11 +66,10 @@ private const val LETTER_SLOT = 17f
 private const val LEAST_LETTER_SLOT = 13f
 private const val LETTER_PAD = 6f
 
-/** The tabs at the foot, and the title and the search field above the list of contacts. */
-private const val TABS = 56f
-
 // The search field's row under a list's title: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
+
+/** The title and the search field above the list of contacts. */
 private const val ABOVE_CONTACTS = 108f
 
 /** The dial pad's keys, row by row. */
@@ -225,7 +225,7 @@ class PhoneView(
     /** What did not work, over the tabs, for a few seconds. */
     private fun ParentElement.said() {
         val said = model.said ?: return
-        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TABS + 16f).px) })
+        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TAB_BAR + 16f).px) })
     }
 
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
@@ -256,7 +256,7 @@ class PhoneView(
         content = { content(accessRoom(model.access, room)) },
     )
 
-    private fun ParentElement.tabBar() = navigationBar(style = { h(TABS.px) }) {
+    private fun ParentElement.tabBar() = navigationBar {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
@@ -463,7 +463,7 @@ class PhoneView(
             }
             // A search narrows the list to a few rows: then there is nothing to jump between.
             // Nor where the page is too low for all letters, on a phone held sideways.
-            val room = pageHeight() - (if (model.contactsOnly) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
+            val room = pageHeight() - (if (model.contactsOnly) 0f else TAB_BAR) - ABOVE_CONTACTS - 2 * LETTER_PAD
             val slot = minOf(LETTER_SLOT, room / letters.size)
             if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot).pt(top)
         }
@@ -670,7 +670,7 @@ class PhoneView(
             underTop(height = HEADER.px, bar = {
                 div {
                     row(); itemsCenter(); gap(6.px); h(60.px); px(12.px); flexNone()
-                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { ellipsis() } }
                     // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
                     button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
                         id("editor-save"); keepFocus(); px(18.px)

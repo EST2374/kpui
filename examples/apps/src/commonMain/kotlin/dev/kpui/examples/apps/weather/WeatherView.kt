@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.loadingRows
@@ -38,9 +39,6 @@ private const val HOURS_AREA = 180
 
 // From the card of the hours to the card under it, as between the cards further down.
 private const val CARD_GAP = 12
-
-// How high the row of buttons is that floats over the top of the page.
-private const val BAR = 56
 
 // The search field over the places: 44 px, and 8 px under it.
 private const val SEARCH_ROW = 52f
@@ -267,7 +265,7 @@ class WeatherView(
                 // scene off under the phone's status bar and covered what was scrolled below it.
                 div {
                     id("weather-bar"); absolute(); left(0.px); right(0.px); top(statusBar.px)
-                    row(); itemsCenter(); h(BAR.px); px(12.px)
+                    row(); itemsCenter(); h(HEADER.px); px(12.px)
                     // A round ground of the sky's deep tone under each: what scrolls below
                     // them stays apart from the signs.
                     val ground = sky.base.withAlpha(0.6f)
@@ -333,7 +331,7 @@ class WeatherView(
         // White type over a sky that can be bright: a soft dark shadow behind every line.
         val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
-            id("now"); col(); px(24.px); pt((SystemAppearance.safeArea.top + BAR + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
+            id("now"); col(); px(24.px); pt((SystemAppearance.safeArea.top + HEADER + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
             // idea, in the manner of Samsung's weather); it reaches down behind the hours.
             child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = hoursHeight + CARD_GAP) }) {
@@ -587,14 +585,14 @@ class WeatherView(
     private fun Div.radarScreen() {
         val radar = radar ?: return
         // The map runs on under the title and the status bar (docs/LOOK.md, "The top is the page's").
-        underTop(height = BAR.px, bar = {
+        underTop(height = HEADER.px, bar = {
             div {
-                row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+                row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
                 topHeading(back = { button("radar-back", AppIcons.Back, "Back") { model.back() } }) {
                     div {
                         col(); minW(0.px)
-                        text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
-                        model.radar?.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+                        text(RADAR_TITLE)
+                        model.radar?.place?.let { place -> text(place.name) { size(13.px); weight(FontWeight.Normal); color(theme.palette.textMuted); singleLine() } }
                     }
                 }
             }
@@ -604,15 +602,15 @@ class WeatherView(
     private fun Div.placesScreen() {
         pageColumn()
         // The places run on under the title and the search (docs/LOOK.md, "The top is the page's").
-        underTop(height = (titleHeight(BAR.toFloat()) + SEARCH_ROW).px, bar = { placesBar() }) { room -> placesPage(room) }
+        underTop(height = (titleHeight() + SEARCH_ROW).px, bar = { placesBar() }) { room -> placesPage(room) }
     }
 
     private fun Div.placesBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
             // The page holds the units and the scene's choices too.
-            topHeading(back = { button("places-back", AppIcons.Back, "Back") { model.back() } }) { text("Places and settings") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+            topHeading(back = { button("places-back", AppIcons.Back, "Back") { model.back() } }) { text("Places and settings") { ellipsis() } }
         }
         div {
             px(12.px); pb(8.px); flexNone()

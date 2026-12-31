@@ -94,7 +94,7 @@ class ChatView(
     // -----------------------------------------------------------------------------------------
 
     private fun Div.tabs() {
-        navigationBar(style = { h(64.px); px(12.px) }) {
+        navigationBar(style = { px(12.px) }) {
             for (tab in ChatTab.entries) {
                 navigationItem(tab.label, iconOf(tab), selected = tab == model.tab) { model.show(tab) }
             }

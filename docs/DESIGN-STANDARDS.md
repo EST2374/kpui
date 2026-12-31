@@ -87,7 +87,7 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 ## 3. Sizing, Spacing & Touch Targets
 
 - Base spacing unit: **`4.px`** (`theme.metrics.spacingUnit`). Prefer step overloads (`gap(2)`, `p(4)`) or multiples of 4 px for layout spacing.
-- **Touch targets:** Minimum **`44×44 px`** on phones (standard icon buttons `48×48 px`). Visual geometry may be smaller if the hit box keeps ≥ 44 px.
+- **Touch targets:** Minimum **`44×44 px`** on phones (standard icon buttons `48×48 px`, those in a bar at the top `44×44 px`). Visual geometry may be smaller if the hit box keeps ≥ 44 px.
 - **Control heights:**
   - Desktop: `32.px` (`theme.metrics.controlHeight`)
   - Phone buttons / fields: `40–44.px`
@@ -95,11 +95,11 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
   - Top screen header (default apps): **`60.px`**, with no background of its own: build the
     screen with `underTop` so that its content runs on, open, under the header and the status
     bar. The app's name is a `topTitle`, which goes up with the content; the title of a page
-    behind it a `topHeading` with the way back; the buttons, four at the most, are in
+    behind it a `topHeading` with the way back, which sets the title's size and weight itself; the buttons, four at the most, are in
     `topActions` (`LOOK.md`, "The top is the page's"). The header's
     height goes into `underTop(height = ...)`, a search field under it included, and the
     scroll container gets `pt(room)` and `scrollPadding(top = room)`.
-  - Bottom tab bar (default apps): **`56.px`**, without a line above it; what scrolls above it,
+  - Bottom tab bar (default apps): **`56.px`**, which `withAppNavigation` sets, without a line above it; what scrolls above it,
     or above a message's field, says `fadeFoot()` (`LOOK.md`, "The foot is the page's too").
 - **Never** rely on rigid fixed widths for localized/scalable labels (use `minW(...)` or `flex1()` so large system `fontScale` does not clip text).
 
@@ -109,6 +109,7 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 
 - **Default app scale (`LOOK.md`):**
   - Screen title: `24.px`, `FontWeight.Medium` (no bold uppercase titles)
+  - Title of a page behind the first one: `20.px`, `FontWeight.Medium`, `17.px` with a second line under it in a `topBar`
   - Card / section title: `17–18.px`, `FontWeight.Medium`
   - Body text: `14–15.px`, `FontWeight.Normal`
   - Secondary / metadata / timestamps: `12–13.px`, `palette.textMuted`
