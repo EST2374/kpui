@@ -642,6 +642,21 @@ over the debug build with its data), and the drawer kept as views of their own.
 For comparison, Samsung's One UI launcher on the same phone: drawer p50 5 ms, p90 7 ms, p99
 22 ms, 6 % janky.
 
+Measured again on 2026-12-31 (release build of `1ea9898fa`, Android 17, the phone charging over
+USB; two runs each, all of it in [PERFORMANCE.md](PERFORMANCE.md), "On the phone"):
+
+| | 2026-12-04, release | 2026-12-31 |
+| --- | --- | --- |
+| Swiping home pages | p50 8 ms, p99 23 ms, 2.7 % janky (debug build) | p50 5 ms, p90 6 ms, p99 14–15 ms, 1.8 % janky |
+| Opening and closing the drawer | p50 6–7 ms, p90 10–12 ms, p99 17–19 ms, 9 % janky | p50 6 ms, p90 13–14 ms, p99 15–16 ms, 13 % janky |
+| Scrolling the open drawer | p50 8 ms (debug build) | p50 6 ms, p90 9–10 ms, p99 16–17 ms, 9 % janky |
+| Idle on the home screen, 60 s | 50 ms CPU, 1 frame | 50 ms CPU, 1 frame |
+| Screen off | 80 ms CPU in 60 s, 2 frames | 80 ms CPU in 180 s, no frame |
+| Memory (PSS) | 82 MB, the launcher alone | 164–264 MB, the process now holds every app, the phone and the SMS role |
+
+The cold start was not measured again: the package holds the phone's roles and alarms by now,
+and stopping it by force would take them from the phone in daily use.
+
 What made the drawer cheap: the home screen's and the drawer's contents are views of their own
 that stay in the tree, hidden while they do not show (`display: none` costs no paint), so a
 pull renders only the root that moves them; whatever is fully faded is hidden instead of drawn
