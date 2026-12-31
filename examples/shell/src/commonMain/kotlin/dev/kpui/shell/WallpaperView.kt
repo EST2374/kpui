@@ -172,7 +172,8 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
             row(); itemsCenter(); gap(14.px); px(14.px); drop(20f)
             if (ground != WidgetGround.None) { bg(palette.window.withAlpha(ground.alpha)); border(1.px, palette.border.withAlpha(ground.alpha * 0.8f)) }
             if (which == DesktopWidget.Sound) {
-                child("sound", { SoundView(model) })
+                if (model.soundSaves && media?.playing == true) text("The bars rest to spare the battery") { flex1(); textCenter(); size(13.px); color(if (ground == WidgetGround.None) palette.text else palette.textMuted) }
+                else child("sound", { SoundView(model) })
                 return@div
             }
             // Without a ground only the strongest colour is sure to be seen.

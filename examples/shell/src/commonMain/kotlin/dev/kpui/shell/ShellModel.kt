@@ -411,11 +411,15 @@ class ShellModel(val system: ShellSystem) : Entity() {
      * shows the desktop without a window over it, as for [sceneMoves]. Whoever listens to music
      * does not touch anything for a while, so it goes on until nobody did for minutes ([gone]).
      * Listening keeps the speakers awake and the bars cost a picture of the background each
-     * time, so nothing is listened to that would not be seen.
+     * time, so nothing is listened to that would not be seen. The wish to save power counts only
+     * on the battery ([soundSaves]): plugged in, there is nothing to save it for.
      */
     val soundMoves: Boolean
-        get() = DesktopWidget.Sound in desktop && media?.playing == true && !gone && profile != "power-saver" &&
+        get() = DesktopWidget.Sound in desktop && media?.playing == true && !gone && !soundSaves &&
             (if (screens.size < 2) listOf(activeWorkspace) else screens.map { it.workspace }).any { shown -> (workspaces.find { it.id == shown }?.windows ?: 0) == 0 }
+
+    /** Whether the bars stand still to spare the battery, which the widget says: else they look broken while music plays. */
+    val soundSaves: Boolean get() = profile == "power-saver" && battery?.charging == false
 
     private var listening = false
     private var soundWatch: Subscription? = null
