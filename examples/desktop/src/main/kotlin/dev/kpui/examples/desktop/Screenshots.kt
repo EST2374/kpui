@@ -759,6 +759,16 @@ private fun appShots(shot: Shot) {
         }
     }
     phone("chat-phone-group") { _, model -> model.select("2") }
+    phone("chat-phone-delete") { window, model ->
+        model.select("1")
+        window.renderPng()
+        val mine = model.chats.first { it.id == "1" }.messages.last { it.mine && it.isOut }.id
+        val at = window.boundsOf(mine).center
+        window.window.mouseDown(at.x, at.y, dev.kpui.MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, dev.kpui.MouseButton.Right)
+        window.renderPng()
+        window.click("delete")
+    }
     phone("chat-phone-menu", ThemeMode.Dark) { window, model ->
         model.select("1")
         window.renderPng()
@@ -1610,6 +1620,16 @@ private fun appShots(shot: Shot) {
         m.tab = dev.kpui.examples.apps.clock.ClockTab.World
         listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
     })
+    // One taken off the list, with the way back.
+    clock("clock-world-removed", ThemeMode.Light, { m, _ ->
+        m.tab = dev.kpui.examples.apps.clock.ClockTab.World
+        listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
+    }) { window ->
+        window.click("city-Asia/Tokyo")
+        window.settle()
+        window.clickText("Remove")
+        window.settle()
+    }
     clock("clock-stopwatch-dark", ThemeMode.Dark, { m, t ->
         m.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch
         m.stopwatchToggle()
@@ -2142,6 +2162,7 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    logs("logs-phone-cleared", 390, 800, ThemeMode.Light) { model, _ -> model.clear() }
     // Half of a tiled screen: too narrow for the levels beside the field, so they get a row of their own.
     logs("logs-half", 736, 780, ThemeMode.Light) { model, _ -> model.append(dev.kpui.examples.apps.logs.SampleLogs.text(15_000)) }
     // W11's next steps: a line looked at with its Copy button, pressed once.
@@ -2243,6 +2264,8 @@ private fun appShots(shot: Shot) {
     files("files-camera", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera") }
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
+    // What was just moved to the trash, at once and with the way back.
+    files("files-trashed", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk"); it.deleteSelection() }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
     // The camera's folder as a grid, and the details of a folder (W4).
     files("files-grid", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera"); if (!it.grid) it.toggleGrid() }
@@ -2260,6 +2283,7 @@ private fun appShots(shot: Shot) {
         places: Boolean = false,
         search: String = "",
         units: dev.kpui.examples.apps.weather.WeatherUnits? = null,
+        removed: Boolean = false,
     ) {
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
@@ -2276,6 +2300,7 @@ private fun appShots(shot: Shot) {
                     model.search(search)
                     window.advance(dev.kpui.examples.apps.weather.WeatherModel.SEARCH_DELAY_MILLIS + 10)
                 }
+                if (removed) model.remove(model.places.last())
             }
         }
     }
@@ -2284,6 +2309,7 @@ private fun appShots(shot: Shot) {
     weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
     weather("weather-places", ThemeMode.Light, noon, places = true)
     weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+    weather("weather-place-removed", ThemeMode.Light, noon, places = true, removed = true)
     // Fahrenheit, miles an hour and inches (W5): the page, and the choices under the places.
     val us = dev.kpui.examples.apps.weather.WeatherUnits(
         dev.kpui.examples.apps.weather.TemperatureUnit.Fahrenheit,
@@ -2641,6 +2667,13 @@ private fun appShots(shot: Shot) {
         model.locate()
         window.advance(0)
         model.openSearch()
+    }
+    maps("maps-saved-removed", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        val home = model.savedPlaces.list.first()
+        model.choose(home.place)
+        window.advance(400)
+        model.savedPlaces.remove(home)
     }
     maps("maps-saved-on-map", ThemeMode.Light, zoom = 14f) { model, _ ->
         savePlaces(model)
@@ -3311,12 +3344,22 @@ private fun appShots(shot: Shot) {
         model.video!!.pause()
         model.video!!.seek(12_000, dragging = false)
     }
+    photo("photos-viewer-trashed") { model, _ -> model.trashShown() }
+    photo("photos-trashed") { model, window ->
+        model.back()
+        window.advance(400)
+        model.media.take(3).forEach(model::select)
+        window.renderFrame()
+        window.click("selection-trash")
+    }
     photo("photos-trash") { model, window ->
         repeat(5) {
             model.open(model.media.first())
             model.trashShown()
             window.advance(0)
         }
+        // Past the line that says so.
+        window.advance(5_000)
         model.back()
         model.openTrash()
         window.advance(0)
@@ -3582,6 +3625,8 @@ private fun appShots(shot: Shot) {
                 model.trashShown()
                 window.advance(0)
             }
+            // Past the line that says so.
+            window.advance(5_000)
             model.back()
             model.openTrash()
             window.advance(0)

@@ -5,9 +5,10 @@ import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.saidBar
 
 /** The log viewer's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun logsThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
+fun logsThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
 
 /** The colour a level's mark takes; the calm ones stay grey, so that what matters stands out. */
 internal fun levelColor(level: LogLevel, dark: Boolean): Color = when (level) {
@@ -64,6 +65,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         }
         val selected = model.selected
         if (selected in 0 until model.total) details(model.line(selected))
+        saidBar(model.said)
     }
 
     private fun Div.topBar() = div {

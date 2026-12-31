@@ -55,7 +55,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Photos")
 
-    // What a delete asks before it happens: the phone's gallery asks too.
+    // What deleting for good asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The album whose menu is open and where. The album stays while the menu fades out.
@@ -249,10 +249,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // Out of the album and not deleted, so nothing asks before it: the line that says so has an Undo.
             action("selection-remove", GalleryIcons.TakeOut, "Take out", "Take out of the album") { model.removeFromAlbum(model.selection) }
         }
-        if (model.source.canTrash) action("selection-trash", GalleryIcons.Trash, "Delete") {
-            val items = model.selection
-            ask("Move ${countedMedia(items)} to the trash?", "They stay there for 30 days, then they are deleted for good.", "Move to trash") { model.trashSelected() }
-        }
+        // Nor before this: the trash keeps them, and the line that says so has an Undo too.
+        if (model.source.canTrash) action("selection-trash", GalleryIcons.Trash, "Trash", "Move to trash") { model.trashSelected() }
     }
 
     // Up to five share the width of a phone; [says] is for a screen reader where [label] is short.
@@ -1589,9 +1587,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         barButton("viewer-favourite", AppIcons.Heart, if (item.favorite) "Remove from favourites" else "Add to favourites", filled = item.favorite) { model.toggleFavorite() }
                         if (model.canEdit) barButton("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                         barButton("viewer-share", GalleryIcons.Share, "Share") { model.share() }
-                        if (model.source.canTrash) barButton("viewer-trash", GalleryIcons.Trash, "Move to the trash") {
-                            ask("Move to the trash?", "The ${if (item.video) "video" else "photo"} stays there for 30 days, then it is deleted for good.", "Move to trash") { model.trashShown() }
-                        }
+                        if (model.source.canTrash) barButton("viewer-trash", GalleryIcons.Trash, "Move to trash") { model.trashShown() }
                     }
                     model.canEdit -> pill("viewer-edit", GalleryIcons.Edit, "Edit") { model.edit() }
                 }

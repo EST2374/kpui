@@ -837,6 +837,32 @@ class ToolsTest {
     }
 
     @Test
+    fun aClearedLogComesBackWithUndo() {
+        val model = LogModel("server.log")
+        val window = HeadlessWindow(390, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        model.addLines(listOf("2026-12-18 10:00:00 ERROR a - one", "    at Main.kt:3", "2026-12-18 10:00:01 INFO a - two"))
+        model.showFrom(LogLevel.Warn)
+        window.renderFrame()
+        window.click("clear")
+        window.renderFrame()
+        assertEquals(0, model.total)
+        model.addLines(listOf("2026-12-18 10:00:02 WARN a - three"))
+        window.renderFrame()
+        window.clickText("Undo")
+        window.renderFrame()
+        assertEquals(listOf("one", "    at Main.kt:3", "two", "three"), (0 until model.total).map { model.line(it).message })
+        assertEquals(listOf(0, 1, 3), model.shown.toList(), "through the filter that is set")
+        assertEquals(listOf(1, 1, 1), listOf(LogLevel.Error, LogLevel.Info, LogLevel.Warn).map { model.counts[it.ordinal] })
+        model.addLines(listOf("2026-12-18 10:00:03 WARN a - four"))
+        assertEquals("four", model.line(4).message)
+        // Nothing to clear, nothing to put back.
+        val empty = LogModel("empty.log")
+        empty.clear()
+        assertNull(empty.said.text)
+    }
+
+    @Test
     fun linesThatArriveGoBehindTheRowsShown() {
         val model = LogModel("server.log")
         model.showFrom(LogLevel.Warn)
@@ -1023,11 +1049,25 @@ class ToolsTest {
         window.advance(600)
         assertEquals(listOf("four"), (0 until model.total).map { model.line(it).message })
 
+        // Put back, the lines from before stand before those that came since.
+        assertTrue(window.shows("Log cleared"))
+        window.clickText("Undo")
+        window.renderFrame()
+        assertEquals(listOf("one", "two", "part three", "four"), (0 until model.total).map { model.line(it).message })
+        assertEquals(4, model.shown.size)
+        assertEquals(1, model.counts[LogLevel.Error.ordinal])
+        file.appendText("2026-12-18 10:00:04 INFO d - five\n")
+        window.advance(600)
+        assertEquals("five", model.line(4).message)
+        assertEquals(5, model.line(4).number)
+        model.clear()
+
         // A file that became shorter was rotated, and is read again from its start.
         file.writeText("2026-12-18 11:00:00 WARN e - new\n")
         window.advance(600)
         window.renderFrame()
         assertEquals(listOf("new"), (0 until model.total).map { model.line(it).message })
+        assertNull(model.said.text, "what was cleared before is no part of it")
         assertTrue(window.window.shows("new"))
         model.open("done.log") { "".byteInputStream() }
         window.advance(0)

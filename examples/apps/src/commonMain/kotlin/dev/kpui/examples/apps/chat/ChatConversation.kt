@@ -29,6 +29,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private var ends = ""
     private var ending by state(false)
 
+    // What is asked before a message is gone that nothing brings back.
+    private var asking by state<Confirmation?>(null)
+
     // The message whose menu is open and where its bubble was; whether the menu shows all emoji.
     private var menuOn by state<Pair<String, Rect>?>(null)
     private var allEmoji by state(false)
@@ -80,6 +83,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             confirm(ending, "End this poll?", "Nobody can vote after that, and it can't be opened again.", "End poll", danger = false, onClose = { ending = false }) {
                 model.endPoll(chat.id, ends)
             }
+            confirmDialog(asking, onClose = { asking = null }) { w(340.px) }
         }
     }
 
@@ -694,11 +698,19 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 ending = true
             })
         }
-        if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+        if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) {
+            asking = Confirmation("Delete this message?", "It was not sent, and what you wrote is lost.", "Delete") { model.delete(chat.id, message.id) }
+        })
+        // Without a question: the message would be on its way while one reads it.
         else if (message.state == MessageState.Sending && message.mine) add(Entry("stop", "Don't send", AppIcons.Close, danger = true) { model.delete(chat.id, message.id) })
         else if (message.mine && message.isOut) {
             if (message.text.isNotEmpty() && message.picture == null && message.file == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
-            add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+            add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) {
+                val who = if (chat.group) "Nobody in the group" else "Neither you nor ${chat.firstName}"
+                asking = Confirmation("Delete this message for everyone?", "$who can read it any more, and it cannot be brought back.", "Delete") {
+                    model.delete(chat.id, message.id)
+                }
+            })
         }
     }
 

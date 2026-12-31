@@ -8,7 +8,9 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.saidBar
 import dev.kpui.examples.apps.whatsNew
+import dev.kpui.examples.apps.withAppSnackbars
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -37,10 +39,10 @@ private val darkGround = DarkMap.color(ground)
 fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(mapsAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F3EF), surface = Color.White, text = rgb(0x14181A)))
-    },
+    }.withAppSnackbars(),
     dark = Theme.dark().withAccent(rgb(0x58C48D), onAccent = rgb(0x04210F)).let {
         it.copy(palette = it.palette.copy(window = rgb(0x101213), surface = rgb(0x1E2123)))
-    },
+    }.withAppSnackbars(),
     mode = mode,
 )
 
@@ -586,6 +588,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             searchBar(size)
         }
         savePlaceDialog(model)
+        // Over the card and the credit, which nothing covers, and beside the buttons.
+        saidBar(model.savedPlaces.said) {
+            bottom((lift + SAID_FOOT).px); right(SAID_RIGHT.px)
+            if (wide) { left(auto); w(SAID_WIDTH.px) } else left(12.px)
+        }
     }
 
     // What a new version brings, and the move from the test build, under the search field.
@@ -975,6 +982,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private companion object {
         const val CARD_HEIGHT = MapsModel.PLACE_CARD
+
+        // How far what was just done stands above the credit's foot and left of the buttons, and how wide it is on a wide map.
+        const val SAID_FOOT = 44f
+        const val SAID_RIGHT = 70f
+        const val SAID_WIDTH = 360f
 
         // How wide the search bar is where the map has room beside it.
         const val SEARCH_WIDTH = 456f

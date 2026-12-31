@@ -12,6 +12,7 @@ import dev.kpui.RecordedNotifications
 import dev.kpui.SettingsStore
 import dev.kpui.Nav
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.Said
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.util.TimeZone
@@ -649,10 +650,24 @@ class ClockModel(
         if (nav.top == ClockScreen.AddCity) nav.pop()
     }
 
-    /** Takes [zone] off the world clock. */
+    /** What was just taken off the world clock, and the way back. */
+    val said = Said()
+
+    /** Takes [zone] off the world clock; [said] offers to put it back where it was. */
     fun removeCity(zone: String) {
+        val at = cities.indexOf(zone)
+        if (at < 0) return
         cities = cities - zone
         settings.setLines(CITIES, cities)
+        said.tell("${cityName(zone)} removed") {
+            if (zone !in cities) cities = cities.toMutableList().apply { add(at.coerceAtMost(size), zone) }
+            settings.setLines(CITIES, cities)
+        }
+    }
+
+    override fun release() {
+        said.release()
+        super.release()
     }
 
     // -----------------------------------------------------------------------------------------

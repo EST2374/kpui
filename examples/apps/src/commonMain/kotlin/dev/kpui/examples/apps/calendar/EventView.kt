@@ -12,8 +12,17 @@ import dev.kpui.examples.apps.pageWidth
 // The edges of a page of text and settings: no line grows wider than a hand's width on a desktop.
 internal fun sides(): Px = ((pageWidth() - 640f) / 2f).coerceAtLeast(20f).px
 
-/** Which times of a repeating event are meant: the question, its [scopes], what the answer does and what none does. */
-internal class ScopeQuestion(val title: String, val scopes: List<EditScope>, val cancelled: () -> Unit = {}, val run: (EditScope) -> Unit)
+/**
+ * Which times of a repeating event are meant: the question, its [scopes], what the answer does and what none does.
+ * Where the answer [loses] something for good, the focus starts on "Cancel", as in a `confirmDialog`.
+ */
+internal class ScopeQuestion(
+    val title: String,
+    val scopes: List<EditScope>,
+    val cancelled: () -> Unit = {},
+    val loses: Boolean = false,
+    val run: (EditScope) -> Unit,
+)
 
 internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit) =
     dialog(asking != null, onClose = { close(); asking?.cancelled?.invoke() }, title = asking?.title) {
@@ -31,7 +40,7 @@ internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit
                 id("scope-${scope.name.lowercase()}"); h(44.px)
                 onClick { close(); asking.run(scope) }
             }
-            button("Cancel", ButtonVariant.Ghost) { id("scope-cancel"); h(44.px); onClick { close(); asking.cancelled() } }
+            button("Cancel", ButtonVariant.Ghost) { id("scope-cancel"); h(44.px); if (asking.loses) autoFocus(); onClick { close(); asking.cancelled() } }
         }
     }
 
@@ -134,7 +143,7 @@ private fun askDelete(view: CalendarView, event: EventDraft) {
     if (scopes.isEmpty()) {
         view.asking = Confirmation("Delete this $what?", event.title.ifBlank { "Untitled" }, "Delete") { view.model.deleteOpened(EditScope.All) }
     } else {
-        view.askingScope = ScopeQuestion("Delete which?", scopes) { view.model.deleteOpened(it) }
+        view.askingScope = ScopeQuestion("Delete which?", scopes, loses = true) { view.model.deleteOpened(it) }
     }
 }
 

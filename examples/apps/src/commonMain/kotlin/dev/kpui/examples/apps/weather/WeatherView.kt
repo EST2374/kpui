@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.saidBar
 import dev.kpui.examples.apps.titleHeight
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -95,7 +96,7 @@ internal fun Div.glass(radius: Float = 20f) {
 }
 
 /** The weather's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun weatherThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
+fun weatherThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
 
 /**
  * The paths of the weather's glyphs, outlines on the 24-unit grid of [AppIcons]. The parts of
@@ -176,9 +177,6 @@ class WeatherView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Weather")
 
-    // What a delete asks before it happens.
-    private var asking: Confirmation? by state(null)
-
     // The units the user picked; render reads them, so a change draws the page again.
     private val units: WeatherUnits get() = model.units
 
@@ -220,7 +218,7 @@ class WeatherView(
                 WeatherScreen.Radar -> radarScreen()
             }
         }
-        confirmDialog(asking, onClose = { asking = null })
+        saidBar(model.said)
     }
 
     private fun Div.home() {
@@ -770,9 +768,7 @@ class WeatherView(
                 text(units.degrees(forecast.now.temperature)) { size(26.px); weight(FontWeight.Light); w(56.px); textEnd(); flexNone() }
             }
             if (!place.here) {
-                button("remove-${place.id}", AppIcons.Close, "Remove ${place.name}") {
-                    asking = Confirmation("Remove ${place.name}?", "Its weather is no longer shown.", "Remove") { model.remove(place) }
-                }
+                button("remove-${place.id}", AppIcons.Close, "Remove ${place.name}") { model.remove(place) }
             } else {
                 div { w(44.px); flexNone() }
             }

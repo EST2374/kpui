@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.navigationBeside
 import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.saidBar
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
@@ -25,7 +26,7 @@ import kotlin.math.sin
 
 /** The clock's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes =
-    kpuiThemes(mode, style = { it.withAppNavigation().withClockDial() })
+    kpuiThemes(mode, snackbars = true, style = { it.withAppNavigation().withClockDial() })
 
 /** The time picker's chosen part as a drop, the apps' shape. */
 private fun Theme.withClockDial(): Theme = styled {
@@ -87,6 +88,7 @@ class ClockView(
                 ClockScreen.AddCity -> { pageColumn(); addCity() }
             }
         }
+        saidBar(model.said)
     }
 
     /** Closes the alarm's editor without saving; one with something changed asks first. */
@@ -425,7 +427,12 @@ class ClockView(
         div {
             id("city-$id"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(14.px); cursorPointer()
             drop(palette.surface, 20f)
+            active { bg(palette.surfacePressed) }
+            // There is one thing to do with a city, so a tap offers it as a held finger does, and a
+            // mouse with either button.
+            onClick { cityMenu = id }
             onLongPress { cityMenu = id }
+            onContextMenu { cityMenu = id }
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(ClockModel.cityName(id)) { size(17.px); ellipsis() }

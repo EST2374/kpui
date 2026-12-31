@@ -492,10 +492,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         topActions {
             iconButton("select-all", FileIcons.SelectAll, "Select all") { model.selectAll(screen) }
             iconButton("share", FileIcons.Share, "Share") { model.shareSelection() }
-            if (!model.readOnly) iconButton("delete", FileIcons.Trash, "Delete") {
-                val count = model.selectedItems().size
-                asking = Confirmation("Move ${counted(count, "item")} to the trash?", "Files in the trash are deleted for good after ${FilesModel.TRASH_DAYS} days.", "Move to trash") { model.deleteSelection() }
-            }
+            // Nothing asks before it: the line that says so has an Undo, and the trash keeps them.
+            if (!model.readOnly) iconButton("delete", FileIcons.Trash, "Move to trash") { model.deleteSelection() }
             // Only the details of one file are left where nothing can be changed.
             if (!model.readOnly || n == 1) iconButton("selection-more", AppIcons.MoreVertical, "More", filled = true).apply {
                 onClick { moreOpen = !moreOpen }

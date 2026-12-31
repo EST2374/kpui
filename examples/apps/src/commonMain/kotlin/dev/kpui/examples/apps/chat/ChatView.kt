@@ -34,6 +34,9 @@ class ChatView(
 
     private var menuOpen by state(false)
 
+    // What is asked before an invitation is declined.
+    private var asking by state<Confirmation?>(null)
+
     // For the server that wants to know that it is the user.
     private var password by state("")
 
@@ -81,6 +84,7 @@ class ChatView(
         // Whoever asks to compare does so whatever is open.
         compareDialog(model)
         proofDialog(model, password) { password = it }
+        confirmDialog(asking, onClose = { asking = null }) { w(340.px) }
         model.said?.let { said ->
             // Above the tabs and the composer, which keep clear of what floats.
             snackbar(said, style = {
@@ -212,7 +216,15 @@ class ChatView(
             text(title) { size(15.px); weight(FontWeight.Medium); ellipsis() }
             text(if (invite.group == null) "wants to write to you" else "${person.firstName} asks you to join") { size(13.px); color(theme.palette.textMuted); ellipsis() }
         }
-        tool(AppIcons.Close, "Decline $title", "decline") { model.decline(invite) }
+        tool(AppIcons.Close, "Decline $title", "decline") {
+            // It is gone with that: only who sent it can send another.
+            val group = invite.group
+            asking = Confirmation(
+                if (group == null) "Decline ${person.name}?" else "Decline to join $group?",
+                if (group == null) "${person.firstName} can only write to you after another invitation." else "You can only come in after another invitation.",
+                "Decline",
+            ) { model.decline(invite) }
+        }
         button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(invite) } }
     }
 

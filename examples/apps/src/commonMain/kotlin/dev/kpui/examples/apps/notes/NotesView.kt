@@ -378,9 +378,6 @@ class NotesView(
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
     private var menuOpen by state(false)
 
-    // What a delete asks before it happens.
-    private var asking: Confirmation? by state(null)
-
     // Which toggle lists the reading view has folded; a change renders the note again.
     private val toggles = MdToggles { notify() }
 
@@ -390,7 +387,6 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         // A note's colour tints its page, to read and to write; a plain one keeps the window's.
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
-        confirmDialog(asking, onClose = { asking = null })
         // The note runs on under its bar and the status bar, in its own colour (docs/LOOK.md, "The top is the page's").
         underTop(height = titleHeight(NOTE_BAR).px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
             if (draft.reading) readingPage(room) else writingPage(room)
@@ -458,7 +454,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                         }.id("note-export")
                         item("Move to trash") {
                             menuOpen = false
-                            asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
+                            // Nothing asks before it: the list says so with an Undo, and the trash keeps it.
+                            model.moveToTrash(draft.name)
                         }
                     }
                 }

@@ -20,6 +20,7 @@ import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.PhotoFilter
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.balancedLight
+import dev.kpui.examples.apps.gallery.countedMedia
 import dev.kpui.examples.apps.gallery.shrunk
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.GridRow
@@ -512,12 +513,8 @@ class GalleryTest {
         window.advance(0)
         window.click("viewer-trash")
         window.advance(0)
-        window.click("confirm-action")
-        window.advance(0)
         assertEquals(10_001L, model.viewing?.id)
         window.click("viewer-trash")
-        window.advance(0)
-        window.click("confirm-action")
         window.advance(0)
         assertNull(model.viewing, "no photo of another album takes its place")
         assertEquals(GalleryScreen.Library, model.nav.top, "back at the albums, not on an empty screen")
@@ -578,9 +575,6 @@ class GalleryTest {
         window.advance(0)
         window.click("viewer-trash")
         window.advance(0)
-        assertTrue(window.shows("Move to the trash?"))
-        window.click("confirm-action")
-        window.advance(0)
         assertTrue(model.media.none { it.id == second.id })
         assertEquals(third, model.viewing, "the neighbour takes its place")
         assertEquals(1, model.viewingIndex)
@@ -601,6 +595,46 @@ class GalleryTest {
         assertNull(model.viewing, "nothing left in the trash to show")
         assertTrue(model.media.any { it.id == second.id }, "back in the library")
         assertTrue(window.shows("Nothing in the trash."))
+    }
+
+    @Test
+    fun whatGoesToTheTrashComesBackWithUndo() {
+        val (window, model) = open(editable())
+        val before = model.media
+        // From the viewer, which shows the photo again.
+        val second = model.media[1]
+        model.open(second)
+        window.advance(0)
+        window.click("viewer-trash")
+        window.advance(0)
+        assertTrue(window.shows("1 photo moved to trash"))
+        assertTrue(model.media.none { it.id == second.id })
+        window.clickText("Undo")
+        window.advance(0)
+        assertEquals(before.map { it.id }, model.media.map { it.id })
+        assertEquals(second.id, model.viewing?.id)
+        assertNull(model.notice)
+        model.back()
+
+        // From the grid, several at once.
+        for (item in before.take(3)) model.select(item)
+        window.advance(0)
+        window.click("selection-trash")
+        window.advance(0)
+        assertFalse(model.selecting)
+        assertEquals(before.drop(3).map { it.id }, model.media.map { it.id })
+        assertTrue(window.shows("${countedMedia(before.take(3))} moved to trash"))
+        window.clickText("Undo")
+        window.advance(0)
+        assertEquals(before.map { it.id }, model.media.map { it.id })
+        assertNull(model.viewing, "the grid stays the grid")
+
+        // Refused, where the system asks, nothing is said.
+        (model.source as SampleMedia).confirms = false
+        model.open(second)
+        model.trashShown()
+        window.advance(0)
+        assertNull(model.notice)
     }
 
     @Test
@@ -812,8 +846,6 @@ class GalleryTest {
         for (item in picked) model.select(item)
         window.advance(0)
         window.click("selection-trash")
-        window.advance(0)
-        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.media.none { m -> picked.any { it.id == m.id } })
         model.openTrash()

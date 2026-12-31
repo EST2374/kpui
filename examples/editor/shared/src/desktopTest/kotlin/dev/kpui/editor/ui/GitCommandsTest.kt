@@ -661,8 +661,10 @@ class GitCommandsTest {
         until(window, "the comparison") { window.shows("+4") }
         window.click("rollbackFile")
         pass(window, 400)
-        window.click("rollbackCancel")
+        // The focus starts on "Cancel": Enter alone loses nothing.
+        window.window.keyDown(Keys.Enter)
         pass(window, 400)
+        assertTrue(window.find { it.key == "rollbackYes" }.isEmpty())
         assertTrue(git.rolledBack.isEmpty())
         window.click("rollbackFile")
         pass(window, 400)
@@ -901,6 +903,13 @@ class GitCommandsTest {
         until(window, "the refusal") { picker.refused == "A merge waits to be committed already" }
         picker.close()
         pass(window, 300)
+        window.click("abortMerge")
+        pass(window, 300)
+        // Enter alone gives nothing up.
+        window.window.keyDown(Keys.Enter)
+        pass(window, 300)
+        assertTrue(window.find { it.key == "abortYes" }.isEmpty())
+        assertEquals(listOf("merge fix/cart-total"), git.asked)
         window.click("abortMerge")
         pass(window, 300)
         window.click("abortYes")
@@ -1752,8 +1761,9 @@ class GitCommandsTest {
         assertTrue(window.find { it.text?.startsWith("2 minutes ago") == true }.isNotEmpty())
         window.click("dropStash")
         until(window, "the question") { window.shows("The changes that were put away in it are lost.") }
-        window.click("dropCancel")
+        window.window.keyDown(Keys.Enter)
         pass(window, 400)
+        assertFalse(window.shows("The changes that were put away in it are lost."), "Enter is \"Cancel\"")
         assertEquals(1, git.away.size)
         window.click("dropStash")
         pass(window, 400)

@@ -1081,6 +1081,13 @@ class MapsTest {
         window.settle()
         assertEquals(emptyList(), model.savedPlaces.list)
         assertEquals(emptyList(), opened.settings.lines("savedPlaces"))
+        // Over the card, whose buttons stay in reach, and it comes back from there.
+        assertTrue(window.window.shows("Cottage removed"))
+        assertTrue(window.window.boundsOf("said").bottom <= window.window.boundsOf("place-card").y)
+        window.window.clickText("Undo")
+        window.settle()
+        assertEquals("Cottage", model.savedPlaces.list.single().title)
+        assertEquals("Cottage", SavedPlaces(opened.settings).list.single().title)
     }
 
     @Test

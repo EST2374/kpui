@@ -331,9 +331,8 @@ class NotesTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.click("note-menu")
         window.renderFrame()
+        // At once: the trash keeps it, and the line at the foot puts it back.
         window.clickText("Move to trash")
-        window.renderFrame()
-        window.click("confirm-action")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(NotesScreen.List, model.nav.top)
         assertTrue(window.shows("Door code moved to trash"))

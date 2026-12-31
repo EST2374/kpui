@@ -188,7 +188,7 @@ interface MediaSource {
     /** Moves [items] to the trash, from where the system deletes them after 30 days. */
     suspend fun trash(items: List<MediaItem>): Boolean = false
 
-    /** Takes [items] out of the trash again. */
+    /** Takes [items] out of the trash again: as [trashed] gave them, or as they were when [trash] took them. */
     suspend fun restore(items: List<MediaItem>): Boolean = false
 
     /** Deletes [items] for good, from the trash or not. */

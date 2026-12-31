@@ -216,7 +216,7 @@ class GalleryModel(
         }
     }
 
-    /** Moves the selection to the trash, once the user confirms; selecting ends then. */
+    /** Moves the selection to the trash, once the user confirms where the platform asks; selecting ends then, and [notice] offers the way back. */
     fun trashSelected() {
         val items = selection
         if (items.isEmpty()) return
@@ -224,6 +224,7 @@ class GalleryModel(
             if (source.trash(items)) {
                 selected = emptySet()
                 read()
+                tellTrashed(items)
             }
         }
     }
@@ -477,7 +478,7 @@ class GalleryModel(
     /** The [albums] the user made. */
     val ownAlbums: List<Album> get() = albums.filter { it.own }
 
-    /** What just happened to an own album, for a few seconds: "3 photos added to Trip". */
+    /** What just happened to an own album or went to the trash, for a few seconds: "3 photos added to Trip". */
     var notice: Notice? by state(null)
         private set
 
@@ -883,13 +884,32 @@ class GalleryModel(
 
     /**
      * Moves the photo shown to the trash, once the user confirms where the platform asks; the
-     * viewer then shows its neighbour, the next older one, as the phone's gallery does.
+     * viewer then shows its neighbour, the next older one, as the phone's gallery does. [notice]
+     * offers the way back.
      */
     fun trashShown() {
         val item = viewing ?: return
         if (trashOpen) return
-        change { if (source.trash(listOf(item))) read() }
+        change {
+            if (source.trash(listOf(item))) {
+                read()
+                tellTrashed(listOf(item), shown = item)
+            }
+        }
     }
+
+    // What went to the trash comes back by the notice's Undo. The viewer, where it is still open,
+    // shows [shown] again then, the photo it was on.
+    private fun tellTrashed(items: List<MediaItem>, shown: MediaItem? = null) =
+        tell("${countedMedia(items)} moved to trash") {
+            change {
+                if (source.restore(items)) {
+                    if (shown != null && viewing != null && !trashOpen) showWhenRead = shown.id
+                    if (trashOpen) trashed = source.trashed()
+                    read()
+                }
+            }
+        }
 
     /**
      * Shows the photo at [uri] that another app handed over (G6). It shows at once on its own;
