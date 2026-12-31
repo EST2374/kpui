@@ -12,6 +12,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `50.percent` of its height), follows a finger from one to the next and reports where it was let
   go; with `onDismiss` it is thrown down out of the box, and `open = false` lets it leave. A list
   in it scrolls once the sheet is all the way up.
+- `kpui-core`: a `pager` takes only a drag to the side. A drag up or down that begins on one of
+  its pages now goes to what is around the pager, a sheet or a box with a vertical `onDrag`, which
+  heard nothing of it before; a press on a page also reaches an `onMouseDown` around the pager.
+  The pages no longer move before the press is a drag (8 px with a finger), and they leave that
+  way out instead of following from the first pixel. A `zoomPan` that is zoomed takes its press:
+  no drag around it begins on it until the picture's edge gives the press to the pager.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On

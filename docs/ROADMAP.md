@@ -2230,8 +2230,9 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   a double tap zooms one step about the tap and a second goes back, a drag pans and
   rubber-bands past the edges, and a lift glides the picture back to where its content covers
   the box. At a zoom of 1 the drag belongs to the container around it; zoomed in, it is the
-  viewer's until the picture's edge, where it hands the press to the pager, which adopts it
-  where the finger is and turns the page as its own drag would.
+  viewer's until the picture's edge, where it hands the press to the pager
+  (`Window.handPressOver`), whose drag begins where the finger is and turns the page as any
+  other drag of it would.
 - Paint transforms compose: a zoom inside a pager's page inside a zoom paints right, and
   `Styled.translate(x, y)` moves a single element's paint the same way, without laying it out
   again (the `translate` FEEDBACK and launcher 10 ask for).
