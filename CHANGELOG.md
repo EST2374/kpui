@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
+  page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
+  it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
+  finger pushes aside for one of two `SwipeAction`s, with their colour, icon and name behind it. New
+  style rules `listitem`, `listitem.selected`, `listitem.title`, `listitem.detail`, `listgroup`,
+  `listgroup.title`, `swipeactions` and `swipeaction`.
+- `kpui-core`: `swipeRow(start, end) { }` is the gesture under it, with a `SwipeSide` behind either
+  side: the row follows the finger, leaves when it is let go of far enough or flicked, and its
+  place closes before the action runs.
 - `kpui-components`: `navigationRail(expanded, onExpandedChange, header) { }` switches an app's main
   pages at the side of a wide or low window, with the same `navigationItem`s as a `navigationBar`:
   80 pixels wide with the labels under the icons, or expanded with them beside, gliding between the

@@ -3394,6 +3394,19 @@ final class dev.kpui/Surroundings { // dev.kpui/Surroundings|null[0]
         final fun <get-horizon>(): dev.kpui/Color // dev.kpui/Surroundings.horizon.<get-horizon>|<get-horizon>(){}[0]
 }
 
+final class dev.kpui/SwipeRow : dev.kpui/Div // dev.kpui/SwipeRow|null[0]
+
+final class dev.kpui/SwipeSide { // dev.kpui/SwipeSide|null[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function0<kotlin/Unit>) // dev.kpui/SwipeSide.<init>|<init>(kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
+
+    final val behind // dev.kpui/SwipeSide.behind|{}behind[0]
+        final fun <get-behind>(): kotlin/Function1<dev.kpui/Div, kotlin/Unit> // dev.kpui/SwipeSide.behind.<get-behind>|<get-behind>(){}[0]
+    final val leaves // dev.kpui/SwipeSide.leaves|{}leaves[0]
+        final fun <get-leaves>(): kotlin/Boolean // dev.kpui/SwipeSide.leaves.<get-leaves>|<get-leaves>(){}[0]
+    final val onSwipe // dev.kpui/SwipeSide.onSwipe|{}onSwipe[0]
+        final fun <get-onSwipe>(): kotlin/Function0<kotlin/Unit> // dev.kpui/SwipeSide.onSwipe.<get-onSwipe>|<get-onSwipe>(){}[0]
+}
+
 final class dev.kpui/Terminal : dev.kpui/Entity { // dev.kpui/Terminal|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kpui/Terminal.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 
@@ -4488,6 +4501,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/popover(kotlin/Boolean, kotlin/Funct
 final fun (dev.kpui/ParentElement).dev.kpui/readOnlyText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/readOnlyText|readOnlyText@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer@dev.kpui.ParentElement(){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/standingSheet(kotlin.collections/List<dev.kpui/Length>, kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Unit>, kotlin/Boolean = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Function1<dev.kpui/StandingSheet, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/StandingSheet // dev.kpui/standingSheet|standingSheet@dev.kpui.ParentElement(kotlin.collections.List<dev.kpui.Length>;kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Unit>;kotlin.Boolean;kotlin.Function0<kotlin.Unit>?;kotlin.Function1<dev.kpui.StandingSheet,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/swipeRow(dev.kpui/SwipeSide? = ..., dev.kpui/SwipeSide? = ..., kotlin/Function1<dev.kpui/SwipeRow, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/SwipeRow // dev.kpui/swipeRow|swipeRow@dev.kpui.ParentElement(dev.kpui.SwipeSide?;dev.kpui.SwipeSide?;kotlin.Function1<dev.kpui.SwipeRow,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid@dev.kpui.ParentElement(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
@@ -4694,6 +4708,7 @@ final fun dev.kpui/rgba(kotlin/Long): dev.kpui/Color // dev.kpui/rgba|rgba(kotli
 final fun dev.kpui/settleFrames(dev.kpui/VirtualClock?, kotlin/Long, kotlin/Boolean, kotlin/Function0<kotlin/Boolean>, kotlin/Function0<kotlin/Unit>, kotlin/Function1<kotlin/Long, kotlin/Unit>) // dev.kpui/settleFrames|settleFrames(dev.kpui.VirtualClock?;kotlin.Long;kotlin.Boolean;kotlin.Function0<kotlin.Boolean>;kotlin.Function0<kotlin.Unit>;kotlin.Function1<kotlin.Long,kotlin.Unit>){}[0]
 final fun dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer(){}[0]
 final fun dev.kpui/standingSheet(kotlin.collections/List<dev.kpui/Length>, kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Unit>, kotlin/Boolean = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Function1<dev.kpui/StandingSheet, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/StandingSheet // dev.kpui/standingSheet|standingSheet(kotlin.collections.List<dev.kpui.Length>;kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Unit>;kotlin.Boolean;kotlin.Function0<kotlin.Unit>?;kotlin.Function1<dev.kpui.StandingSheet,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun dev.kpui/swipeRow(dev.kpui/SwipeSide? = ..., dev.kpui/SwipeSide? = ..., kotlin/Function1<dev.kpui/SwipeRow, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/SwipeRow // dev.kpui/swipeRow|swipeRow(dev.kpui.SwipeSide?;dev.kpui.SwipeSide?;kotlin.Function1<dev.kpui.SwipeRow,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
 final fun dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/Text // dev.kpui/text|text(kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]

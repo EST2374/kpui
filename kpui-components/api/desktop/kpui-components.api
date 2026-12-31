@@ -213,6 +213,25 @@ public final class dev/kpui/Icons {
 	public static final field Search Ljava/lang/String;
 }
 
+public final class dev/kpui/ListItemKt {
+	public static final fun listGroup (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun listGroup (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun listGroup$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun listGroup$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun listItem (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun listItem (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun listItem$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun listItem$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun swipeActions (Ldev/kpui/ParentElement;Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/SwipeRow;
+	public static final fun swipeActions (Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/SwipeRow;
+	public static synthetic fun swipeActions$default (Ldev/kpui/ParentElement;Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/SwipeRow;
+	public static synthetic fun swipeActions$default (Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/SwipeRow;
+	public static final fun switchItem (Ldev/kpui/ParentElement;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun switchItem (Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun switchItem$default (Ldev/kpui/ParentElement;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun switchItem$default (Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/MaterialKt {
 	public static final fun material3Theme-JUVb_Fs (IZ)Ldev/kpui/Theme;
 	public static synthetic fun material3Theme-JUVb_Fs$default (IZILjava/lang/Object;)Ldev/kpui/Theme;
@@ -592,6 +611,18 @@ public final class dev/kpui/StyleSheetBuilder {
 	public final fun textArea (Lkotlin/jvm/functions/Function1;)V
 	public final fun textField (Lkotlin/jvm/functions/Function1;)V
 	public final fun tooltip (Lkotlin/jvm/functions/Function1;)V
+}
+
+public final class dev/kpui/SwipeAction {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ZZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ZZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor-pBnECoE ()Ldev/kpui/Color;
+	public final fun getDanger ()Z
+	public final fun getIcon ()Ljava/lang/String;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getLeaves ()Z
+	public final fun getOnColor-pBnECoE ()Ldev/kpui/Color;
+	public final fun getRun ()Lkotlin/jvm/functions/Function0;
 }
 
 public final class dev/kpui/Theme {

@@ -713,7 +713,40 @@ class BadgeSample : View() {
 }
 
 private const val BELL = "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20h4"
+private const val TRASH = "M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"
 private const val HOURGLASS = "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 17M16 3.5c0 5-8 5-8 17"
+
+// --- List items (site/components/lists.html) ----------------------------------------------------
+
+class ListSample : View() {
+    private var vibrates by state(true)
+    private var opened by state("nothing yet")
+
+    override fun render() = surface {
+        col(); gap(4); p(4)
+        listGroup("Sound") {
+            listItem("Ringtone", detail = "Rain on the window", icon = BELL, onClick = { opened = "Ringtone" })
+            switchItem("Vibrate", vibrates, detail = "Also while it rings") { vibrates = it }
+        }
+        caption("Opened: $opened")
+    }
+}
+
+class SwipeSample : View() {
+    private var mails by state(listOf("Anna", "Ben", "Clara"))
+    private var deleted by state<String?>(null)
+
+    override fun render() = surface {
+        col()
+        list(count = mails.size, key = { mails[it] }, block = { flex1() }) { index ->
+            val mail = mails[index]
+            swipeActions(end = SwipeAction("Delete", TRASH, danger = true) { mails = mails - mail; deleted = mail }) {
+                listItem(mail, detail = "See you tomorrow", onClick = {})
+            }
+        }
+        deleted?.let { mail -> snackbar("Mail from $mail deleted", action = "Undo", onAction = { mails = mails + mail; deleted = null }) }
+    }
+}
 
 // --- Slider and progress (site/components/sliders.html) --------------------------------------------
 
