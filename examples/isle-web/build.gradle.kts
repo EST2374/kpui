@@ -10,7 +10,7 @@ plugins {
 
 // What of examples/apps the page is made of: the launchers and the apps.
 val appSources = listOf(
-    "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
+    "*.kt", "isle/**", "launcher/**", "calculator/**", "skin/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
     "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
     "maps/**", "health/**", "steps/**", "installer/**",

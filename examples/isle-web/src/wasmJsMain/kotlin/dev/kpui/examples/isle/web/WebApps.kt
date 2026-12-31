@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.calculatorSkins
 import dev.kpui.examples.apps.calendar.BirthdayCalendar
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
@@ -121,7 +122,7 @@ internal class WebApp(
  */
 internal val webApps: List<WebApp> = listOf(
     WebApp(entry("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxIcons.Calculator, "converter", "math"), "Tools", 265f) {
-        RunningApp(CalculatorView(CalculatorModel(Kpui.settings("calculator"))))
+        Kpui.settings("calculator").let { RunningApp(CalculatorView(CalculatorModel(it), skins = calculatorSkins(it))) }
     },
     WebApp(entry("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxIcons.Weather, "forecast", "rain"), "Tools", 205f) { host ->
         val service = if (host.sample) SampleWeather(::now) else OpenMeteo(::fetchText)

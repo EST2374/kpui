@@ -1537,6 +1537,23 @@ private fun appShots(shot: Shot) {
     calculator("calculator-scientific", 390, 800, ThemeMode.Light, listOf("1", "0", "nCr", "3", "+", "log₂", "6", "4"), scientific = true, group = "More")
     calculator("calculator-scientific-dark", 390, 800, ThemeMode.Dark, listOf("sin⁻¹", "0", ".", "5"), scientific = true, second = true)
     calculator("calculator-programmer", 390, 800, ThemeMode.Light, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
+    // The same calculation in every skin (docs/SKINS.md), and the page they are chosen on.
+    fun skinned(name: String, skin: String, mode: ThemeMode, width: Int = 390, height: Int = 800, prepare: dev.kpui.examples.apps.calculator.CalculatorModel.() -> Unit = {}, interact: (HeadlessWindow) -> Unit = {}) {
+        val model = dev.kpui.examples.apps.calculator.CalculatorModel()
+        for (key in listOf("1", "2", "5", "0", "×", "1", "5", "%")) model.press(key)
+        model.prepare()
+        val skins = dev.kpui.examples.apps.calculator.calculatorSkins()
+        skins.choose(skins.skins.first { it.name == skin })
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English, skins) }, interact)
+    }
+    skinned("calculator-skin-paper", "Paper", ThemeMode.Light)
+    skinned("calculator-skin-paper-dark", "Paper", ThemeMode.Dark)
+    skinned("calculator-skin-pocket", "Pocket", ThemeMode.Light)
+    skinned("calculator-skin-pocket-landscape", "Pocket", ThemeMode.Light, 800, 390)
+    skinned("calculator-skin-pocket-converter", "Pocket", ThemeMode.Light, prepare = { converter.open = true; converter.press("2") })
+    skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
+    skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
+    skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("skin") }
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {

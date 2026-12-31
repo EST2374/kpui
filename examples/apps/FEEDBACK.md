@@ -2259,3 +2259,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     into 18 bars means a `ScrollHandle` in each. *Done:* `scrollAway()` in kpui-core asks for the
     scroll container under it when it is painted, also one in a view inside the page, whose
     scrolling alone did not paint the page around it.
+273. **No public way to measure a contrast (skins).** The validator of skins has to know whether text
+    can be read on its ground. kpui has `Color.luminance()`, but it is internal, so `skin/Skin.kt`
+    works the luminance out of `tone` again. *Would help:* a public `contrast(a, b)`.
+274. **Escape goes to the page under a sheet (calculator).** With nothing focusable in a `sheet`, the
+    focus stays on the page, whose `onKeyDown` gets Escape first: it cleared the calculation and left
+    the sheet open. *Done here:* the sheet's items are focusable and the page asks whether the sheet is
+    open first. *Would help:* an open modal popover takes Escape before the page under it.
+275. **A screen reader looked for a sheet's items where they had been on the way in (every sheet).**
+    The semantics are built again only when a view was marked as changed, and a sheet that slides in
+    moves its elements without that. With a screen reader on, the tree of an early frame stayed: on a
+    phone the lower cards of the calculator's skins had no place at all, so a finger could not find
+    them. *Done:* a popover that slides counts as a change in each of its frames
+    (`SheetSemanticsTest`).

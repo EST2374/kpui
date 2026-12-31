@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a screen reader finds what is in a sheet where it came to rest. The bounds it was
+  told stayed those of a frame on the way in, and what was below the window's edge then had none.
 - `kpui-core`: `fadeFoot(height)` on a scroll container or a list lets what goes on below its foot
   fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
   stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
