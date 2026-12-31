@@ -1,24 +1,28 @@
 package dev.kpui.examples.apps.maps
 
+import dev.kpui.CalendarDate
 import dev.kpui.Color
 import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.decodeImage
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.FolderEntry
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.Lock
+import dev.kpui.examples.platform.hold
+import dev.kpui.examples.platform.readText
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** Where the map's tiles and its search come from unless the settings say otherwise. */
 object MapDefaults {
@@ -27,7 +31,7 @@ object MapDefaults {
      * [usage policy](https://operations.osmfoundation.org/policies/tiles/) asks for exactly
      * this address, for a User-Agent of the app's own, for a cache that keeps to the server's
      * headers, for no tiles the user is not looking at, and for the credit in view at all
-     * times. [WebTiles], [UrlHttp] and the view keep to each of these.
+     * times. [WebTiles], the requests and the view keep to each of these.
      */
     const val TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
@@ -55,7 +59,7 @@ object MapDefaults {
      * while they are typed. Its [usage policy](https://transitous.org/api/) is kept in
      * [Transitous] and [PlaceSuggestions].
      */
-    const val ROUTES = Transitous.SERVER
+    const val ROUTES = "https://api.transitous.org"
 
     /** What the servers' operators see: the app's name and where to reach who makes it. */
     const val USER_AGENT = "kpui-maps-example/1 (+https://github.com/EST2374/kpui)"
@@ -73,63 +77,29 @@ object MapDefaults {
     const val MAX_LEVEL = 19
 }
 
-/** What a web server answered: [headers] by their names in lower case. */
-class HttpAnswer(val status: Int, val body: ByteArray, val headers: Map<String, String> = emptyMap())
+/** What a web server answered. */
+typealias HttpAnswer = dev.kpui.examples.platform.HttpAnswer
 
 /** Fetches [url] with the request [headers] given; throws [IOException] when no answer comes. */
 fun interface MapHttp {
     suspend fun get(url: String, headers: Map<String, String>): HttpAnswer
 }
 
-/**
- * [MapHttp] with the JDK's own client, which Android has as well. Every request names the app
- * in its `User-Agent` ([userAgent]; servers block a library's default). It sends no `Referer`,
- * which is for websites, and leaves the connection's `useCaches` alone: turning that off
- * makes the client add `Cache-Control: no-cache`, which tile servers ask apps not to send.
- */
-class UrlHttp(private val userAgent: String = MapDefaults.USER_AGENT) : MapHttp {
-    override suspend fun get(url: String, headers: Map<String, String>): HttpAnswer = withContext(Dispatchers.IO) {
-        val connection = URI(url).toURL().openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("User-Agent", userAgent)
-            for ((name, value) in headers) connection.setRequestProperty(name, value)
-            val status = connection.responseCode
-            // Read to the end and closed, whatever the answer: the connection then serves the
-            // next tile, instead of a new one being opened for each.
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val read = stream?.use { it.readBytes() } ?: ByteArray(0)
-            val answered = HashMap<String, String>()
-            for ((name, values) in connection.headerFields) {
-                if (name != null && values.isNotEmpty()) answered[name.lowercase(Locale.US)] = values.last()
-            }
-            HttpAnswer(status, if (status in 200..299) read else ByteArray(0), answered)
-        } catch (e: IOException) {
-            connection.disconnect()
-            throw e
-        }
-    }
-}
-
 /** A tile as it was kept: its bytes, until when the server called it fresh, and what to ask again with. */
 class StoredTile(val bytes: ByteArray, val expires: Long, val etag: String?, val lastModified: String?)
 
 /**
- * The tiles kept on disk, under [directory]: a tile seen once is not fetched again while the
+ * The tiles kept on disk, in [folder]: a tile seen once is not fetched again while the
  * server's headers call it fresh, and shows without a connection after that. Each tile is a
  * file with a second one beside it for what the server said about it.
  */
-class TileStore(private val directory: File, private val maxBytes: Long = 96L * 1024 * 1024) {
-    private fun file(name: String) = File(directory, name)
-
+class TileStore(private val folder: Folder, private val maxBytes: Long = MOST_BYTES) {
     fun read(name: String): StoredTile? {
-        val file = file(name)
-        if (!file.isFile) return null
+        if (folder.entry(name)?.isFolder != false) return null
         return try {
-            val about = File(file.path + ABOUT).takeIf { it.isFile }?.readLines() ?: emptyList()
+            val about = about(name)
             StoredTile(
-                file.readBytes(),
+                folder.read(name),
                 about.getOrNull(0)?.toLongOrNull() ?: 0L,
                 about.getOrNull(1)?.takeIf { it.isNotEmpty() },
                 about.getOrNull(2)?.takeIf { it.isNotEmpty() },
@@ -139,18 +109,13 @@ class TileStore(private val directory: File, private val maxBytes: Long = 96L * 
         }
     }
 
+    private fun about(name: String): List<String> =
+        if (folder.exists(name + ABOUT)) folder.readText(name + ABOUT).lines() else emptyList()
+
     /** Keeps [tile] under [name]; a disk that is full or read-only costs the cache, not the map. */
     fun write(name: String, tile: StoredTile) {
         try {
-            val file = file(name)
-            file.parentFile?.mkdirs()
-            // Written beside and moved into place: a reader never finds half a picture.
-            val part = File(file.path + ".part")
-            part.writeBytes(tile.bytes)
-            if (!part.renameTo(file)) {
-                file.delete()
-                part.renameTo(file)
-            }
+            folder.write(name, tile.bytes)
             about(name, tile)
         } catch (e: IOException) {
             // Nothing kept; the tile still shows.
@@ -160,46 +125,56 @@ class TileStore(private val directory: File, private val maxBytes: Long = 96L * 
     /** Notes that the server called what is kept under [name] fresh again, until [tile]'s time. */
     fun about(name: String, tile: StoredTile) {
         try {
-            File(file(name).path + ABOUT).writeText("${tile.expires}\n${tile.etag.orEmpty()}\n${tile.lastModified.orEmpty()}\n")
+            folder.write(name + ABOUT, "${tile.expires}\n${tile.etag.orEmpty()}\n${tile.lastModified.orEmpty()}\n".encodeToByteArray())
         } catch (e: IOException) {
             // The next start asks the server again.
         }
     }
 
     /** How large the tile kept under [name] is, in bytes, without reading it; `null` when none is. */
-    fun size(name: String): Long? = file(name).takeIf { it.isFile }?.length()
+    fun size(name: String): Long? = folder.entry(name)?.takeIf { !it.isFolder }?.size
 
     /** Until when the server called the tile kept under [name] fresh; 0 when nothing says. */
     fun freshUntil(name: String): Long = try {
-        File(file(name).path + ABOUT).takeIf { it.isFile }?.useLines { it.firstOrNull() }?.toLongOrNull() ?: 0L
+        about(name).firstOrNull()?.toLongOrNull() ?: 0L
     } catch (e: IOException) {
         0L
     }
 
     /** Counts what is kept under [name] as written just now, so that [trim] takes others first. */
     fun touch(name: String) {
-        val now = System.currentTimeMillis()
-        file(name).setLastModified(now)
-        File(file(name).path + ABOUT).setLastModified(now)
+        val now = systemClock.now()
+        folder.mark(name, now)
+        folder.mark(name + ABOUT, now)
     }
 
     /**
      * Deletes the tiles written longest ago until three quarters of [maxBytes] are left, when
-     * there are more than that. Walks the whole directory: call it once, off the UI thread.
+     * there are more than that. Walks the whole folder: call it once, off the UI thread.
      */
     fun trim() {
-        val files = directory.walkTopDown().filter { it.isFile }.toList()
-        var total = files.sumOf { it.length() }
+        val files = ArrayList<Pair<String, FolderEntry>>()
+        fun walk(path: String) {
+            for (entry in folder.list(path).orEmpty()) {
+                val below = if (path.isEmpty()) entry.name else "$path/${entry.name}"
+                if (entry.isFolder) walk(below) else files.add(below to entry)
+            }
+        }
+        walk("")
+        var total = files.sumOf { it.second.size }
         if (total <= maxBytes) return
-        for (file in files.sortedBy { it.lastModified() }) {
+        for ((path, entry) in files.sortedBy { it.second.modified }) {
             if (total <= maxBytes * 3 / 4) break
-            total -= file.length()
-            file.delete()
+            total -= entry.size
+            folder.delete(path)
         }
     }
 
-    private companion object {
-        const val ABOUT = ".about"
+    companion object {
+        /** How much is kept unless said otherwise. */
+        const val MOST_BYTES = 96L * 1024 * 1024
+
+        private const val ABOUT = ".about"
     }
 }
 
@@ -320,7 +295,7 @@ class WebTiles(
     private val template: String,
     private val http: MapHttp,
     private val store: TileStore?,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = systemClock::now,
     override val maxLevel: Int = MapDefaults.MAX_LEVEL,
     /**
      * Told what [trouble] says whenever that changed, on the UI thread, when a picture has
@@ -339,7 +314,7 @@ class WebTiles(
     /** The longest a tile counts as fresh, whatever the server says. */
     private val maxFreshMillis: Long = Long.MAX_VALUE,
     // The server's name is part of where a tile is kept: another server's tiles are others.
-    private val folder: String = Integer.toHexString(template.hashCode()),
+    private val folder: String = folderOf(template),
 ) : MapTiles {
     private val gate = Semaphore(PARALLEL)
 
@@ -381,7 +356,7 @@ class WebTiles(
         override suspend fun load(width: Int, height: Int): Image? {
             // A tile has one size; shown larger, it is this picture stretched.
             val dense = hasDense && shown > 0f && width >= shown * DENSE
-            val image = withContext(Dispatchers.IO) {
+            val image = withContext(waitingDispatcher) {
                 bytes(tile, dense)?.let { bytes ->
                     runCatching { if (dark) darken!!(bytes) else decodeImage(bytes) }.getOrNull()
                 }
@@ -436,20 +411,21 @@ class WebTiles(
         return store.size(name)?.also { store.touch(name) } ?: throw IOException("There is no room to save the map")
     }
 
-    // The level asked for last, and since when, in nanoseconds.
+    // The level asked for last, and since when.
+    private val levelLock = Lock()
     private var level = -1
-    private var levelSince = 0L
+    private var levelSince = TimeSource.Monotonic.markNow()
 
     // Waits until the map has stayed on [level] for a moment.
     private suspend fun stay(level: Int) {
-        val now = System.nanoTime()
-        val waited = synchronized(gate) {
+        val now = TimeSource.Monotonic.markNow()
+        val waited = levelLock.hold {
             if (level != this.level) {
                 // The first level is where the map opens: nobody passes through it.
-                levelSince = if (this.level < 0) now - LEVEL_REST_MILLIS * 1_000_000 else now
+                levelSince = if (this.level < 0) now - LEVEL_REST_MILLIS.milliseconds else now
                 this.level = level
             }
-            (now - levelSince) / 1_000_000
+            (now - levelSince).inWholeMilliseconds
         }
         if (waited < LEVEL_REST_MILLIS) delay(LEVEL_REST_MILLIS - waited)
     }
@@ -522,7 +498,7 @@ class WebTiles(
          * it stale at once, so the next look asks again.
          */
         fun freshUntil(answer: HttpAnswer, now: Long): Long {
-            val control = answer.headers["cache-control"]?.lowercase(Locale.US)
+            val control = answer.headers["cache-control"]?.lowercase()
             if (control != null) {
                 val directives = control.split(',').map { it.trim() }
                 if ("no-cache" in directives || "no-store" in directives) return now
@@ -534,14 +510,20 @@ class WebTiles(
             return now + KEEP_MILLIS
         }
 
+        /** The folder in the store for what comes from [address]. */
+        internal fun folderOf(address: String): String = address.hashCode().toUInt().toString(16)
+
         /** The moment an HTTP date names ("Sun, 06 Nov 1994 08:49:37 GMT"); `null` for anything else. */
-        internal fun httpDate(text: String): Long? = try {
-            val format = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
-            format.timeZone = TimeZone.getTimeZone("GMT")
-            format.parse(text.trim())?.time
-        } catch (e: Exception) {
-            null
+        internal fun httpDate(text: String): Long? {
+            val (day, name, year, hour, minute, second) = HTTP_DATE.matchEntire(text.trim())?.destructured ?: return null
+            val month = MONTHS.indexOf(name) + 1
+            if (month == 0 || day.toInt() !in 1..31 || hour.toInt() > 23 || minute.toInt() > 59 || second.toInt() > 60) return null
+            return ((CalendarDate(year.toInt(), month, 1).epochDay + day.toInt() - 1) * 24 + hour.toInt()) * 3_600_000L +
+                minute.toInt() * 60_000L + second.toInt() * 1000L
         }
+
+        private val HTTP_DATE = Regex("""[A-Za-z]{3}, (\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT""")
+        private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
     }
 }
 

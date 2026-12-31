@@ -1,7 +1,10 @@
 package dev.kpui.native
 
+import dev.kpui.Haptic
 import dev.kpui.Rect
+import dev.kpui.native.wgpu.WGPUNativeDisplayHandleType
 import dev.kpui.native.wgpu.WGPUSurfaceDescriptor
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.MemScope
 
@@ -42,6 +45,17 @@ internal expect fun windowAccessibility(host: SdlWindow, eventType: UInt): Windo
  */
 internal expect val weightTiesGoHeavier: Boolean
 
+/** What makes the device vibrate for [dev.kpui.Window.performHaptic]; used from the UI thread. */
+internal interface SystemHaptics {
+    /** Plays [kind], or nothing where the user or the device does not have it so. Never waits. */
+    fun play(kind: Haptic)
+
+    fun close()
+}
+
+/** The device's haptics, or null where this system has none kpui knows. */
+internal expect fun systemHaptics(): SystemHaptics?
+
 /** The desktop's hold on a window with a role of its own: its surface as a layer of the compositor, or a part of the lock screen. */
 internal interface LayerSurface {
     /** The size the compositor gave it last, in SDL's window coordinates. */
@@ -50,14 +64,6 @@ internal interface LayerSurface {
 
     /** Whether the compositor took the layer away, as when its screen was unplugged. */
     val closed: Boolean
-
-    /**
-     * Whether a picture was sent that the compositor has not asked the next one after. Set it
-     * before sending one, and take it back if none was sent after all. The driver's queue alone
-     * would take three pictures at once, and Hyprland sometimes holds such a burst for up to a
-     * second, with the loop waiting for it.
-     */
-    var waiting: Boolean
 
     /** Whether the size changed since the last call. */
     fun takeResize(): Boolean
@@ -74,11 +80,47 @@ internal interface LayerSurface {
     fun close()
 }
 
+/** The compositor's word on when a window's next picture is due, see [FrameWait]. */
+internal interface FramePacing {
+    /**
+     * Whether a picture was sent that the compositor has not asked the next one after. Set it
+     * before sending one, and take it back if none was sent after all.
+     */
+    var waiting: Boolean
+
+    /** Call it before SDL destroys the window. */
+    fun close()
+}
+
+/**
+ * Whether the compositor says when a window's next picture is due (Wayland), which [framePacing]
+ * then listens to. Elsewhere presenting a frame waits for the display.
+ */
+internal expect fun pacesFrames(): Boolean
+
+/** The pacing of [window], or null where [pacesFrames] is false. */
+internal expect fun framePacing(window: CPointer<cnames.structs.SDL_Window>): FramePacing?
+
 /**
  * Makes [window], whose surface SDL gave no role, a layer of the desktop as [options] say, or
  * null where the system or its compositor has none (Windows, X11, GNOME).
  */
 internal expect fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface?
+
+/** What the display's camera, or a like thing, cuts out of an ordinary window. */
+internal interface WindowCutouts {
+    /** The boxes, in SDL's window coordinates. */
+    val boxes: List<Rect>
+
+    /** Whether [boxes] changed since the last call. */
+    fun takeChange(): Boolean
+
+    /** Call it before SDL destroys the window. */
+    fun close()
+}
+
+/** What is cut out of [window], which has to be shown already; null where the system does not tell. */
+internal expect fun windowCutouts(window: CPointer<cnames.structs.SDL_Window>): WindowCutouts?
 
 /** The screens of the desktop, or none where the system does not tell (Windows, X11). */
 internal expect fun desktopScreens(): List<DesktopScreen>
@@ -99,6 +141,15 @@ internal expect fun sessionLockSurface(window: CPointer<cnames.structs.SDL_Windo
 
 /** Opens the session again, once it is [locked][LockState.Locked], and returns when the compositor knows. */
 internal expect fun endSessionLock()
+
+/**
+ * The connection to the window system that a window is on, for [WgpuContext]: a `wl_display` or
+ * an Xlib `Display` with its [screen], as [type] says.
+ */
+internal class WindowDisplay(val type: WGPUNativeDisplayHandleType, val display: COpaquePointer, val screen: Int = 0)
+
+/** The display of [window], or null where a window needs none to be drawn into (Windows). */
+internal expect fun windowDisplay(window: CPointer<cnames.structs.SDL_Window>): WindowDisplay?
 
 /** Whether SDL's video driver gives windows WebGPU can draw on (not the tests' offscreen driver). */
 internal expect fun hasSurfaceSource(): Boolean

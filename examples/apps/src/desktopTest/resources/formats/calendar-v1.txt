@@ -1,0 +1,15 @@
+kpui-move 1
+store calendar
+s birthdays Our%20birthdays%0A#8E44AD%0A540
+s calendar 2
+s calendars -3%0A+4
+s holidays AT%20#B3475E%20720%20Holidays%20in%20Austria%0ADE%20#B3475E%20-%20Holidays%20in%20Germany
+s later 29936770	17@29936760
+s month-large 1
+s notifies true
+s page List
+s reminded 29936160
+s rings 17	10%0Aown:0199aaaa-0000-7000-8000-000000000001	0
+s task-calendar own:personal
+s task-calendar-made own:personal
+s without-phone true

@@ -1,0 +1,38 @@
+// The kpui shell in niri: started with the session, and its commands on keys. An example to copy
+// from into ~/.config/niri/config.kdl: the spawn line at the top level, the binds into the binds
+// block there; the keys are only a suggestion, and those niri binds already have to go there first.
+spawn-sh-at-startup "~/.local/bin/kpui-shell --wallpaper"
+
+// niri's own bar, if one was started with it (waybar), is not needed beside it.
+
+binds {
+    Mod+Space { spawn-sh "~/.local/bin/kpui-shell msg launcher"; }
+    Mod+Period { spawn-sh "~/.local/bin/kpui-shell msg emoji"; }
+    Mod+V { spawn-sh "~/.local/bin/kpui-shell msg clipboard"; }
+    Mod+A { spawn-sh "~/.local/bin/kpui-shell msg notifications"; }
+    Mod+X { spawn-sh "~/.local/bin/kpui-shell msg home"; }
+    Mod+Shift+W { spawn-sh "~/.local/bin/kpui-shell msg wallpapers"; }
+    Mod+Escape { spawn-sh "~/.local/bin/kpui-shell msg session"; }
+    // Letting go of the key takes the window; Tab goes on while the switcher is open.
+    Mod+Tab { spawn-sh "~/.local/bin/kpui-shell msg windows"; }
+    Mod+Shift+Tab { spawn-sh "~/.local/bin/kpui-shell msg windows-back"; }
+    Mod+Comma { spawn-sh "~/.local/bin/kpui-shell msg settings"; }
+    Mod+Shift+C { spawn-sh "~/.local/bin/kpui-shell msg color-picker"; }
+    Mod+L { spawn-sh "~/.local/bin/kpui-shell msg lock"; }
+
+    Print { spawn-sh "~/.local/bin/kpui-shell msg screenshot"; }
+    Shift+Print { spawn-sh "~/.local/bin/kpui-shell msg screenshot-region"; }
+    Mod+S { spawn-sh "~/.local/bin/kpui-shell msg screenshot-copy"; }
+    Mod+Print { spawn-sh "~/.local/bin/kpui-shell msg screenshot-annotate"; }
+
+    // These also work while the screen is locked.
+    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg volume-up"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg volume-down"; }
+    XF86AudioMute allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg volume-mute"; }
+    XF86AudioMicMute allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg mic-mute"; }
+    XF86AudioPlay allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg play-pause"; }
+    XF86AudioNext allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg next"; }
+    XF86AudioPrev allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg previous"; }
+    XF86MonBrightnessUp allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg brightness-up"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn-sh "~/.local/bin/kpui-shell msg brightness-down"; }
+}

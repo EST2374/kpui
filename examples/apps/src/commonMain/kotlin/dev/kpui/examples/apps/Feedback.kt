@@ -1,11 +1,8 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.*
+import dev.kpui.examples.platform.postJson
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * Where the feedback of every app goes (ROADMAP.md "for later", the maintainer's wishes of
@@ -68,7 +65,8 @@ object Feedback {
      * Sends [json] to [address] and gives the answer's status; throws when no answer comes.
      * The tests put their own here; hosts leave it.
      */
-    var post: suspend (address: String, json: String) -> Int = ::postJson
+    var post: suspend (address: String, json: String) -> Int =
+        { address, json -> postJson(address, json, agent = "kpui-feedback/1 (+https://github.com/EST2374/kpui)") }
 
     /** The way a report goes when the sender just presses the form's main button. */
     val way: FeedbackWay get() = if (usableServer(server)) FeedbackWay.Server else FeedbackWay.Mail
@@ -146,25 +144,6 @@ object Feedback {
             throw e
         } catch (e: Exception) {
             "The feedback service did not answer."
-        }
-    }
-
-    // The app's own request: nothing but the report goes along, no cookie and no redirect to
-    // somewhere else.
-    private suspend fun postJson(address: String, json: String): Int = withContext(Dispatchers.IO) {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.instanceFollowRedirects = false
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            connection.setRequestProperty("User-Agent", "kpui-feedback/1 (+https://github.com/EST2374/kpui)")
-            connection.outputStream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            connection.responseCode
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -286,10 +265,15 @@ class FeedbackButton(
             icon(FeedbackIcon) { size(20.px); stroke(1.8f) }
         }
         // Beside the button, not in it: a tap in the form must not reach the button.
-        dialog(open, onClose = { close() }, title = "Feedback on $app") {
-            id("feedback-form")
-            if (sent) thanks() else if (mailed) sendItThere() else form()
+        // On a page of glass, as the weather's over its sky, the surface is a veil and no ground
+        // to write on: there the form takes the app's own light or dark theme.
+        val ask: ParentElement.() -> Unit = {
+            dialog(open, onClose = { close() }, title = "Feedback on $app") {
+                id("feedback-form")
+                if (sent) thanks() else if (mailed) sendItThere() else form()
+            }
         }
+        if (theme.palette.surface.alpha < 0xFF) themed(themes()) { ask() } else ask()
     }
 
     private fun Div.thanks() {
@@ -461,6 +445,6 @@ class FeedbackButton(
 
     private companion object {
         /** A speech bubble with a line in it. */
-        const val FeedbackIcon = "M4 5h16v11H9l-5 4zM8 9.5h8M8 12.5h5"
+        const val FeedbackIcon = "M4 6h16v11H9l-5 4zM8 10.5h8M8 13.5h5"
     }
 }

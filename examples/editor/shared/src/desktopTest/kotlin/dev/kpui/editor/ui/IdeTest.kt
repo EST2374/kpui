@@ -594,6 +594,51 @@ class IdeTest {
     }
 
     @Test
+    fun theToolStripeShowsSignsNotLetters() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        val scene = window.renderFrame()
+        val signs = scene.ops.filterIsInstance<DrawOp.Vector>()
+        for (name in listOf("Project (Alt+1)", "Problems (Alt+6)", "Settings (Ctrl+Alt+S)")) {
+            val button = window.boundsOf(name)
+            assertTrue(button.x < 36f, "$name is in the stripe")
+            assertTrue(window.find { it.text != null && !it.bounds.intersect(button).isEmpty }.isEmpty(), "$name shows no letter")
+            assertEquals(1, signs.count { button.contains(Point(it.x + 1f, it.y + 1f)) }, "$name has one sign")
+            assertTrue(window.window.semantics().find(name) != null, "$name is still what a screen reader hears")
+        }
+        // No two tools share a sign.
+        val inStripe = signs.filter { it.x < 36f && it.y > 40f }
+        assertEquals(inStripe.size, inStripe.map { it.path }.toSet().size)
+    }
+
+    @Test
+    fun lineNumbersAndCommentsCanBeRead() {
+        fun luminance(color: Color): Double {
+            fun part(c: Int) = (c / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+            return 0.2126 * part(color.red) + 0.7152 * part(color.green) + 0.0722 * part(color.blue)
+        }
+        fun contrast(a: Color, b: Color): Double {
+            val (dark, light) = listOf(luminance(a), luminance(b)).sorted()
+            return (light + 0.05) / (dark + 0.05)
+        }
+        for (theme in listOf(Theme.light(), Theme.dark())) {
+            val colors = CodeColors.forTheme(theme)
+            val page = theme.palette.window
+            // The line the caret is on has a wash over the page.
+            val wash = colors.currentLine
+            val line = page.mix(wash.withAlpha(1f), wash.alpha / 255f)
+            val name = if (theme.isDark) "dark" else "light"
+            for ((what, color) in listOf("line numbers" to colors.gutter, "comments" to colors.comment)) {
+                assertTrue(contrast(color, page) >= 4.5, "$what on the page, $name: ${contrast(color, page)}")
+                assertTrue(contrast(color, line) >= 4.5, "$what on the caret's line, $name: ${contrast(color, line)}")
+                assertTrue(contrast(color, theme.palette.surface) >= 4.5, "$what on a popup, $name")
+            }
+            // The numbers stay quieter than the code beside them.
+            assertTrue(contrast(colors.gutter, page) < contrast(colors.comment, page))
+        }
+    }
+
+    @Test
     fun theSettingsChangeTheLookAndTheTabSize() {
         val ide = IdeView(project(), "/work/kpui")
         val window = open(ide)

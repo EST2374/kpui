@@ -4,11 +4,12 @@ A map made from OpenStreetMap, without Google's services and without an account.
 • Routes on foot, by bike, by car and by public transport
 • On the way it shows the next step, and tells you when to get off
 • Departures at a stop
+• Save places, your home and work among them; they stay on your phone
 • Keep routes, and save the map along one before you set out
 • Opens places from other apps, an event's place for one
 
 What it asks of whom: the map comes from OpenFreeMap, the search from Nominatim, and routes, departures and the places suggested while you type from Transitous. They learn which part of the map you look at, what you search for, and where a route begins and ends. All three are free services run by others, and you can enter other servers in the settings, or turn the suggestions off.
 
-Your location is asked for only when you tap its button.
+It asks for your location only when you tap its button or want a route from where you are.
 
 No ads, no tracking.

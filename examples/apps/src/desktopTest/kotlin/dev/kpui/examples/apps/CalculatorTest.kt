@@ -628,6 +628,45 @@ class CalculatorTest {
     }
 
     @Test
+    fun theConverterShowsAResultForNothingTypedAndDimsTheKeysItIgnores() {
+        val converter = ConverterModel()
+        // The pale "0" in the input's place has a result beside it, not an empty row.
+        assertEquals(0.0, converter.shownResult)
+        converter.choose(ConverterCategory.Temperature)
+        assertEquals(32.0, converter.shownResult!!, 1e-9)
+        converter.press("±")
+        assertNull(converter.shownResult, "a lone minus is no number yet")
+        for (key in listOf("7", "0", ".", "±", "C", "⌫")) assertTrue(converter.accepts(key), key)
+        for (key in listOf("()", "%", "÷", "×", "+", "=", "sin")) assertFalse(converter.accepts(key), key)
+
+        val (window, model) = open()
+        window.click("convert")
+        window.renderFrame()
+        val keys = window.boundsOf("key-clear").top
+        assertEquals(2, window.find { it.text == "0" && it.bounds.bottom <= keys }.size, "the input's and the result's")
+        // Brackets and per cent do nothing here, and a tap leaves the input alone.
+        window.click("key-brackets")
+        window.click("key-percent")
+        assertEquals("", model.converter.input)
+    }
+
+    @Test
+    fun onlyTheModeThatShowsIsLit() {
+        val (window, model) = open()
+        window.click("scientific")
+        window.click("history")
+        window.renderFrame()
+        assertTrue(model.historyOpen && model.scientific)
+        // From the history a tap on the scientific keys goes to them instead of switching them off unseen.
+        window.click("scientific")
+        window.renderFrame()
+        assertFalse(model.historyOpen)
+        assertTrue(model.scientific)
+        window.click("scientific")
+        assertFalse(model.scientific)
+    }
+
+    @Test
     fun theConverterOpensFromTheToolsAndTheKeysTypeItsInput() {
         val (window, model) = open()
         window.click("convert")

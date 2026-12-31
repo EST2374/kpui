@@ -93,6 +93,13 @@ data class PhoneState(
     val securityPatch: String? = null,
     /** The build's name: "S928BXXS6EZK1". */
     val build: String? = null,
+    /** The maker's editor for the lock screen and its shortcuts; `null` where there is none kpui knows. */
+    val lockEditor: LockEditor? = null,
+    /**
+     * Whether the side key, pressed twice, starts kpui's launcher, which then opens the
+     * [SideKeyApp] chosen; `null` on a phone whose side key kpui cannot read (not Samsung's).
+     */
+    val sideKeyStartsKpui: Boolean? = null,
 )
 
 /** The headings the settings stand under. */
@@ -108,37 +115,38 @@ enum class SettingsGroup(val title: String) {
 /**
  * The system's settings people change most, each a row of the list and, where kpui can show
  * more of it, a page of its own ([knobs], [PhoneState.facts]). [words] are what else people
- * call it, for the search.
+ * call it, for the search: in English and, until the apps speak other languages, in German,
+ * which is what the people who use them now type ("akku" found nothing).
  */
 enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: String) {
-    Wifi("Wi-Fi", SettingsGroup.Connections, "wlan wifi internet network"),
-    Bluetooth("Bluetooth", SettingsGroup.Connections, "headphones speaker pair"),
-    MobileData("Mobile data", SettingsGroup.Connections, "internet cellular roaming sim"),
-    AirplaneMode("Airplane mode", SettingsGroup.Connections, "flight offline"),
-    Nfc("NFC", SettingsGroup.Connections, "contactless pay"),
-    Location("Location", SettingsGroup.Connections, "gps position"),
-    Sim("SIM cards", SettingsGroup.Connections, "esim operator carrier network apn"),
-    Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm"),
-    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate notification alarm tone"),
-    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence schedule night"),
-    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate font text size"),
-    DarkMode("Dark mode", SettingsGroup.SoundAndDisplay, "theme night display"),
-    Battery("Battery", SettingsGroup.Phone, "power saving charge"),
-    Storage("Storage", SettingsGroup.Phone, "space memory pictures videos files"),
-    Language("Language", SettingsGroup.Phone, "locale region"),
-    Keyboard("Keyboard", SettingsGroup.Phone, "typing input words suggestions learned height ime"),
-    DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24"),
-    Accessibility("Accessibility", SettingsGroup.Phone, "talkback screen reader magnify zoom contrast captions hearing"),
-    About("About phone", SettingsGroup.Phone, "version model patch build"),
-    SoftwareUpdate("Software update", SettingsGroup.Phone, "system update patch firmware"),
-    LockScreen("Lock screen and biometrics", SettingsGroup.Security, "security password pin pattern fingerprint face unlock"),
-    Privacy("Privacy", SettingsGroup.Security, "tracking ads microphone camera dashboard"),
-    Accounts("Accounts", SettingsGroup.Security, "google sync backup sign email"),
-    DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role"),
-    Notifications("Notifications", SettingsGroup.Apps, "alerts kpui"),
-    Permissions("Permissions", SettingsGroup.Apps, "access allow kpui"),
-    AllApps("All apps", SettingsGroup.Apps, "installed uninstall"),
-    Everything("All settings", SettingsGroup.Apps, "system android"),
+    Wifi("Wi-Fi", SettingsGroup.Connections, "wlan wifi internet network netzwerk"),
+    Bluetooth("Bluetooth", SettingsGroup.Connections, "headphones speaker pair kopfhörer lautsprecher koppeln"),
+    MobileData("Mobile data", SettingsGroup.Connections, "internet cellular roaming sim mobile daten mobilfunk"),
+    AirplaneMode("Airplane mode", SettingsGroup.Connections, "flight offline flugmodus flugzeug"),
+    Nfc("NFC", SettingsGroup.Connections, "contactless pay kontaktlos bezahlen"),
+    Location("Location", SettingsGroup.Connections, "gps position standort ort"),
+    Sim("SIM cards", SettingsGroup.Connections, "esim operator carrier network apn anbieter netz karte"),
+    Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm lautstärke laut leise klingeln wecker"),
+    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate notification alarm tone ton töne klingelton stumm vibration vibrieren"),
+    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence schedule night nicht stören ruhe nacht zeitplan"),
+    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate font text size helligkeit bildschirm anzeige drehen schrift schriftgröße"),
+    DarkMode("Dark mode", SettingsGroup.SoundAndDisplay, "theme night display dunkel dunkelmodus nachtmodus"),
+    Battery("Battery", SettingsGroup.Phone, "power saving charge akku batterie strom energie sparen laden"),
+    Storage("Storage", SettingsGroup.Phone, "space memory pictures videos files speicher platz bilder dateien"),
+    Language("Language", SettingsGroup.Phone, "locale region sprache"),
+    Keyboard("Keyboard", SettingsGroup.Phone, "typing input words suggestions learned height ime tastatur tippen eingabe wörter vorschläge"),
+    DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24 datum uhrzeit zeit zeitzone"),
+    Accessibility("Accessibility", SettingsGroup.Phone, "talkback screen reader magnify zoom contrast captions hearing bedienungshilfen barrierefreiheit vorlesen lupe kontrast untertitel hören"),
+    About("About phone", SettingsGroup.Phone, "version model patch build über telefon handy gerät modell"),
+    SoftwareUpdate("Software update", SettingsGroup.Phone, "system update patch firmware aktualisierung aktualisieren"),
+    LockScreen("Lock screen and biometrics", SettingsGroup.Security, "security password pin pattern fingerprint face unlock sperrbildschirm sperre sicherheit passwort muster fingerabdruck gesicht entsperren"),
+    Privacy("Privacy", SettingsGroup.Security, "check tracking ads advertising diagnostics scanning private dns telemetry microphone camera dashboard datenschutz privatsphäre prüfen werbung diagnose standort mikrofon kamera"),
+    Accounts("Accounts", SettingsGroup.Security, "google sync backup sign email konto konten sicherung anmelden"),
+    DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role standard apps startbildschirm telefon"),
+    Notifications("Notifications", SettingsGroup.Apps, "alerts kpui benachrichtigungen mitteilungen"),
+    Permissions("Permissions", SettingsGroup.Apps, "access allow kpui berechtigungen zugriff erlauben"),
+    AllApps("All apps", SettingsGroup.Apps, "installed uninstall alle installiert deinstallieren löschen"),
+    Everything("All settings", SettingsGroup.Apps, "system android einstellungen alle"),
     ;
 
     /** What can be changed on this setting's page, in the order shown. */
@@ -205,6 +213,16 @@ enum class Grant(val title: String, val why: String) {
 
 /** The kind of control a [Knob] is shown as. */
 enum class KnobKind { Switch, Level, Choice }
+
+/**
+ * The maker's editor for the lock screen, where the two shortcuts at the bottom are chosen. kpui
+ * only shows the way there: the lock screen draws them from a store of its own that no other app
+ * reads or writes, so what they open is not said either.
+ *
+ * @param name what the phone calls the app the editor belongs to
+ * @param on whether that app is turned on; without it there is no editor
+ */
+data class LockEditor(val name: String, val on: Boolean)
 
 /** The screen timeouts offered, in milliseconds: what the system's own list offers. */
 val screenTimeouts: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 300_000L, 600_000L)
@@ -294,6 +312,15 @@ interface PhoneSettings {
 
     /** Shows the system's page for [setting]; `false` when this phone has none. */
     fun open(setting: PhoneSetting): Boolean
+
+    /**
+     * Shows the maker's page that leads to its [LockEditor], or where the editor's app is turned
+     * on again while it is off; `false` without one.
+     */
+    fun openLockEditor(): Boolean = false
+
+    /** Shows the maker's page for what the side key does pressed twice; `false` without one. */
+    fun openSideKey(): Boolean = false
 
     /** What has been granted so far. */
     fun grants(): Set<Grant> = emptySet()
@@ -426,6 +453,18 @@ interface PhoneSettings {
 
     /** Removes the schedule with [id]. */
     suspend fun removeSchedule(id: String): Change = Change.Failed
+
+    /**
+     * How each [PrivacyCheck] this phone has stands; those it has not (no Google services, an
+     * old Android) are left out. Read only while the page shows, with no permission of its own.
+     */
+    suspend fun privacy(): List<PrivacyReading> = emptyList()
+
+    /** Shows the page where [check] is switched off, the narrowest there is; `false` without one. */
+    fun openPrivacy(check: PrivacyCheck): Boolean = false
+
+    /** Which of [apps] is allowed what, by label as [apps] are. */
+    suspend fun access(apps: List<InstalledApp>): Map<AccessKind, List<AppAccess>> = emptyMap()
 }
 
 /**
@@ -540,7 +579,7 @@ fun PhoneState.with(knob: Knob, value: Int): PhoneState {
  * what is found there. `null` when the state cannot be read.
  */
 fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
-    PhoneSetting.Volume -> volume?.let { "Ring $it %" }
+    PhoneSetting.Volume -> volume?.let { "Ring $it%" }
     PhoneSetting.Sound -> when (ringer) {
         RingerMode.Sound -> "Rings"
         RingerMode.Vibrate -> "Vibrates"
@@ -550,7 +589,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DoNotDisturb -> quiet?.let { if (it == Quiet.Off) "Off" else it.title } ?: isOn(setting)?.let { if (it) "On" else "Off" }
     PhoneSetting.Brightness -> adaptiveBrightness?.let { if (it) "Adapts to the light" else "Set by hand" }
     PhoneSetting.Battery -> battery?.let { charge ->
-        listOfNotNull("$charge %", charging?.note, "power saving".takeIf { powerSaving == true })
+        listOfNotNull("$charge%", charging?.note, "power saving".takeIf { powerSaving == true })
             .joinToString(" · ")
     }
     PhoneSetting.Storage -> {
@@ -568,8 +607,8 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.Sim -> "Operators and eSIMs"
     PhoneSetting.Accessibility -> "Screen reader, zoom, contrast"
     PhoneSetting.SoftwareUpdate -> "Android's updates and patches"
-    PhoneSetting.LockScreen -> "Password, fingerprint, face"
-    PhoneSetting.Privacy -> "What apps saw and used"
+    PhoneSetting.LockScreen -> if (lockEditor != null) "Password, fingerprint, shortcuts" else "Password, fingerprint, face"
+    PhoneSetting.Privacy -> "What the phone shares, and with whom"
     PhoneSetting.Accounts -> "Sign-ins and what they sync"
     PhoneSetting.AllApps -> "Everything installed"
     PhoneSetting.Everything -> "Android's own settings"
@@ -583,7 +622,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
 fun PhoneState.facts(setting: PhoneSetting): List<Pair<String, String>> {
     val all: List<Pair<String, String?>> = when (setting) {
         PhoneSetting.Battery -> listOf(
-            "Charge" to battery?.let { "$it %" },
+            "Charge" to battery?.let { "$it%" },
             "Charging" to charging?.title,
             "Temperature" to batteryTemperature?.let { "${it / 10}.${kotlin.math.abs(it % 10)} °C" },
             "Health" to batteryHealth,
@@ -640,6 +679,22 @@ class SamplePhoneSettings(
     override fun open(setting: PhoneSetting): Boolean {
         if (setting in missing) return false
         opened.add(setting)
+        return true
+    }
+
+    /** How often the way to the lock screen's editor was asked for. */
+    var lockEditorOpened = 0
+
+    override fun openLockEditor(): Boolean {
+        lockEditorOpened++
+        return true
+    }
+
+    /** How often the side key's page was asked for. */
+    var sideKeyOpened = 0
+
+    override fun openSideKey(): Boolean {
+        sideKeyOpened++
         return true
     }
 
@@ -822,12 +877,44 @@ class SamplePhoneSettings(
         return if (schedulesKept.removeAll { it.id == id }) Change.Done else Change.Failed
     }
 
+    /** What [privacy] answers, the pages asked for, and what each app is allowed. */
+    var shared: List<PrivacyReading> = samplePrivacy
+    val openedChecks = ArrayList<PrivacyCheck>()
+    var allowed: Map<String, Set<String>> = sampleAllowed
+
+    override suspend fun privacy(): List<PrivacyReading> = shared
+
+    override fun openPrivacy(check: PrivacyCheck): Boolean = openedChecks.add(check)
+
+    override suspend fun access(apps: List<InstalledApp>): Map<AccessKind, List<AppAccess>> {
+        val all = apps.map { accessOf(it, allowed[it.id].orEmpty()) }
+        return AccessKind.entries.associateWith { kind -> all.mapNotNull { it[kind] } }
+    }
+
     companion object {
+        /** A phone as it comes: most of it shared, and one thing no app is told. */
+        val samplePrivacy = listOf(
+            PrivacyReading(PrivacyCheck.AdvertisingId, PrivacyVerdict.Unsaid, "Not told to apps"),
+            PrivacyReading.switch(PrivacyCheck.Diagnostics, true),
+            PrivacyReading.switch(PrivacyCheck.LocationAccuracy, true),
+            PrivacyReading.switch(PrivacyCheck.WifiScanning, true),
+            PrivacyReading.switch(PrivacyCheck.BluetoothScanning, false),
+            PrivacyReading.switch(PrivacyCheck.Backup, false),
+            PrivacyReading.privateDns("opportunistic", null),
+        )
+
+        val sampleAllowed = mapOf(
+            "com.example.maps" to setOf("android.permission.ACCESS_FINE_LOCATION", BACKGROUND_LOCATION),
+            "com.whatsapp" to setOf("android.permission.RECORD_AUDIO", "android.permission.CAMERA", "android.permission.READ_CONTACTS"),
+            "de.bahn.navigator" to setOf("android.permission.ACCESS_COARSE_LOCATION"),
+            "dev.kpui.examples.gallery" to setOf("android.permission.CAMERA", "android.permission.READ_CONTACTS"),
+        )
+
         /** The pages with lists on the made-up phone: all of them. */
         private val listed = setOf(
             PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
             PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound, PhoneSetting.MobileData,
-            PhoneSetting.Battery, PhoneSetting.DoNotDisturb,
+            PhoneSetting.Battery, PhoneSetting.DoNotDisturb, PhoneSetting.Privacy,
         )
 
         /** A night every day, and mornings of work that are kept but switched off. */

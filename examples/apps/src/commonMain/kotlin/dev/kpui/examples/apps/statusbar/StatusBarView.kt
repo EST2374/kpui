@@ -117,7 +117,7 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
         val note = live?.also { goingOn = it } ?: goingOn ?: return
         div {
             id("live-pill")
-            role(Role.Button); label("${note.app}, ${note.title}, ${note.live}")
+            role(Role.Button); label("${note.app}, ${note.title}, ${model.liveText(note)}")
             row(); itemsCenter(); h(100.percent); flexNone(); overflowHidden(); cursorPointer()
             animate(if (live != null) 1f else 0f, PILL_MILLIS, Easing.EaseOut, from = 0f) { t ->
                 maxW((LIVE_WIDTH * t).px); opacity(t)
@@ -126,7 +126,7 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
             onClick { if (!pulling) model.live?.let(model::open) }
             pillBox {
                 note.glyph?.let { img(it) { size(13.px); flexNone(); tint() } }
-                text(note.live) { size(12.px); weight(FontWeight.Medium); flexNone() }
+                text(model.liveText(note)) { size(12.px); weight(FontWeight.Medium); flexNone() }
             }
         }
     }
@@ -450,7 +450,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             disc(first)
             div {
                 col(); gap(3.px); flex1(); minW(0.px)
-                text(listOf(first.app, stack.notes.size.toString(), first.age).filter { it.isNotEmpty() }.joinToString(" · ")) {
+                text(listOf(first.app, stack.notes.size.toString(), model.ageOf(first)).filter { it.isNotEmpty() }.joinToString(" · ")) {
                     size(12.px); color(palette.textMuted); ellipsis()
                 }
                 for (note in stack.notes.take(FOLDED_LINES)) div {
@@ -528,7 +528,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                 disc(notification)
                 div {
                     col(); gap(2.px); flex1(); minW(0.px)
-                    text(listOf(notification.app, notification.age).filter { it.isNotEmpty() }.joinToString(" · ")) {
+                    text(listOf(notification.app, model.ageOf(notification)).filter { it.isNotEmpty() }.joinToString(" · ")) {
                         size(12.px); color(palette.textMuted); ellipsis()
                     }
                     if (notification.title.isNotEmpty()) text(notification.title) { size(15.px); weight(FontWeight.Medium); ellipsis() }

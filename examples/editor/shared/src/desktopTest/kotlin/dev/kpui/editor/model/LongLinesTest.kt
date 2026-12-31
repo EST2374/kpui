@@ -22,7 +22,7 @@ class LongLinesTest {
             ConfigTokenizer.Lines, DockerTokenizer, MarkdownTokenizer, AsciiDocTokenizer,
             PhpTokenizer, MakeTokenizer, DiffTokenizer, TexTokenizer,
         ) + Languages.all.map { Languages.of(it) }
-        val pieces = listOf("a", " ", "(", "{", "}", "[", "<", "</", "&", "\"", "'", "`", "/", "/=a ", "\${", "f\"{", "# ", ": ", "a:", "](", "``a", "<a ", "<script>", "- ", "x=", "\\", "*", "'a {", ";a:", "\"#{", "$(", "<<A", "%w[", "s/", "(*", "{-", "\\begin{")
+        val pieces = listOf("a", " ", "(", "{", "}", "[", "<", "</", "&", "\"", "'", "`", "/", "/=a ", "\${", "f\"{", "f\"{\" ", "f\"{x:", "# ", ": ", "a:", "](", "``a", "<a ", "<script>", "- ", "x=", "\\", "*", "'a {", ";a:", "\"#{", "$(", "<<A", "%w[", "s/", "(*", "{-", "\\begin{")
         for (tokenizer in all) for (piece in pieces) {
             val line = piece.repeat(60_000 / piece.length)
             var tokens = Tokens()
@@ -51,8 +51,9 @@ class LongLinesTest {
         val slow = ArrayList<String>()
         for (name in listOf("a.md", "a.adoc")) for (piece in pieces) for (between in listOf("", "\n", "\n\n")) {
             val text = (piece + between).repeat(60_000 / (piece.length + between.length))
-            val took = millis(700) { TextPage.read(name, text) }
-            if (took >= 700) slow.add("$name took $took ms for \"$piece\" + \"${between.replace("\n", "\\n")}\"")
+            // What grows with the square of the length takes many seconds here; a full CI runner took over 700 ms for a good one.
+            val took = millis(2_000) { TextPage.read(name, text) }
+            if (took >= 2_000) slow.add("$name took $took ms for \"$piece\" + \"${between.replace("\n", "\\n")}\"")
         }
         assertEquals(emptyList(), slow)
     }

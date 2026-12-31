@@ -5,13 +5,15 @@ import dev.kpui.ImageRequest
 import dev.kpui.decodeImage
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.NoteText
+import dev.kpui.examples.apps.reasonOf
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.WorkQueue
+import dev.kpui.examples.platform.readText
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /** Where a note's file lies: with the notes, or in the trash. */
 enum class Shelf { Notes, Trash }
@@ -31,13 +33,16 @@ data class Note(val name: String, val text: String, val modified: Long) {
     val isBlank: Boolean get() = text.isBlank()
 }
 
+/** Changes that did not reach the disk: to the notes [names], the last time because of [reason] ([reasonOf]). */
+data class Unsaved(val names: Set<String>, val reason: String)
+
 /**
  * Where the notes are kept (APPS-ROADMAP.md, W3): one Markdown file per note, so that the notes
  * can be read, copied and moved without the app. [FolderNoteStore] keeps them in a folder, on
  * Android in the app's storage; the tests and the desktop preview use [MemoryNoteStore].
  *
  * Reading suspends, writing does not: a write is queued and done in order, off the UI thread,
- * and [flush] waits for all of them.
+ * and [flush] waits for all of them. One that fails is told in [unsaved] and stays queued.
  */
 interface NoteStore {
     /** Every note on [shelf], in no particular order. */
@@ -71,9 +76,23 @@ interface NoteStore {
      */
     fun sweepPictures(before: Long)
 
-    /** Waits until every write so far has reached the disk. */
+    /** The changes that could not be made, for as long as there are any: [load] has them, the disk does not. */
+    val unsaved: StateFlow<Unsaved?> get() = allSaved
+
+    /** Tries the [unsaved] changes once more. A further change to the same note does that too. */
+    fun retry() {}
+
+    /**
+     * Does [task] once every change so far is made: at once, or when the [unsaved] ones are. Only the
+     * last such task is kept. For what says of the notes that they are here ([NotesSync]'s state).
+     */
+    fun whenSaved(task: () -> Unit) = task()
+
+    /** Waits until every write so far has reached the disk, or failed again. */
     fun flush() {}
 }
+
+private val allSaved = MutableStateFlow<Unsaved?>(null)
 
 /** When the picture [name] was added, from its name (`note-1765022400000-1.png`). */
 private fun addedAt(name: String): Long = name.removePrefix("note-").takeWhile { it.isDigit() }.toLongOrNull() ?: Long.MAX_VALUE
@@ -106,101 +125,175 @@ enum class NoteColor(val label: String, val light: Int, val dark: Int) {
 
 /**
  * The notes as files in [folder] (`*.md`, also `*.txt` put there by hand), the trash in its
- * `.trash` folder, their pictures in `pictures`. A file is written next to its place and then renamed, so a crash never leaves
- * half a note. The files' modification time is the note's [Note.modified].
+ * `.trash` folder, their pictures in `pictures`. A crash never leaves half a note ([Folder.write]).
+ * The files' modification time is the note's [Note.modified].
+ *
+ * A change that fails, as on a full disk, is kept and made later ([retry]), and what is done to the
+ * same note after it waits behind it. The other notes go on being saved.
  */
-class FolderNoteStore(private val folder: File) : NoteStore {
-    private val writer = Executors.newSingleThreadExecutor { Thread(it, "kpui-notes").apply { isDaemon = true } }
-    private val dispatcher = writer.asCoroutineDispatcher()
+class FolderNoteStore(private val folder: Folder) : NoteStore {
+    private val writer = WorkQueue("kpui-notes")
 
-    private fun dir(shelf: Shelf) = if (shelf == Shelf.Notes) folder else File(folder, ".trash")
+    // The changes that failed, and those behind them, by the note's name. Only the writer's thread has them.
+    private val waiting = LinkedHashMap<String, ArrayList<Change>>()
+    private var reason = ""
+    private var afterwards: (() -> Unit)? = null
 
-    // Reading goes through the writer too, so it sees every write queued before it.
-    override suspend fun load(shelf: Shelf): List<Note> = withContext(dispatcher) {
-        val files = dir(shelf).listFiles() ?: return@withContext emptyList()
-        files.filter { it.isFile && (it.name.endsWith(".md") || it.name.endsWith(".txt")) }
-            .mapNotNull { file -> runCatching { Note(file.name, file.readText(), file.lastModified()) }.getOrNull() }
+    private val told = MutableStateFlow<Unsaved?>(null)
+    override val unsaved: StateFlow<Unsaved?> get() = told
+
+    private sealed class Change(val name: String) {
+        class Write(val note: Note, val shelf: Shelf) : Change(note.name)
+        class Move(name: String, val from: Shelf, val to: Shelf, val modified: Long) : Change(name)
+        class Delete(name: String, val shelf: Shelf) : Change(name)
     }
 
-    override fun write(note: Note, shelf: Shelf) {
-        writer.execute {
-            val dir = dir(shelf)
-            dir.mkdirs()
-            val temp = File(dir, ".${note.name}.tmp")
-            temp.writeText(note.text)
-            temp.setLastModified(note.modified)
-            val target = File(dir, note.name)
-            if (!temp.renameTo(target)) {
-                target.delete()
-                temp.renameTo(target)
+    private fun change(change: Change) = writer.execute {
+        val changes = waiting.getOrPut(change.name) { ArrayList() }
+        // A file written over or deleted next need not be written first.
+        val last = changes.lastOrNull() as? Change.Write
+        val over = when (change) {
+            is Change.Write -> change.shelf
+            is Change.Delete -> change.shelf
+            is Change.Move -> null
+        }
+        if (last != null && last.shelf == over) changes.removeAt(changes.lastIndex)
+        changes += change
+        makeAll(change.name)
+        settle()
+    }
+
+    // Makes the changes to the note [name] in their order, up to the first that fails.
+    private fun makeAll(name: String) {
+        val changes = waiting[name] ?: return
+        try {
+            while (changes.isNotEmpty()) {
+                make(changes.first())
+                changes.removeAt(0)
+            }
+            waiting.remove(name)
+        } catch (e: Exception) {
+            reason = reasonOf(e)
+        }
+    }
+
+    private fun make(change: Change) {
+        when (change) {
+            is Change.Write -> folder.write(path(change.shelf, change.name), change.note.text.encodeToByteArray(), change.note.modified)
+            // A file that is not there is not what failed: another program may have taken it.
+            is Change.Move -> {
+                val from = path(change.from, change.name)
+                if (!folder.move(from, path(change.to, change.name), change.modified) && folder.exists(from)) throw IOException("a file could not be moved")
+            }
+            is Change.Delete -> {
+                val path = path(change.shelf, change.name)
+                if (!folder.delete(path) && folder.exists(path)) throw IOException("a file could not be deleted")
             }
         }
     }
 
-    override fun move(name: String, from: Shelf, to: Shelf, modified: Long) {
-        writer.execute {
-            val source = File(dir(from), name)
-            if (!source.exists()) return@execute
-            val dir = dir(to)
-            dir.mkdirs()
-            val target = File(dir, name)
-            target.delete()
-            if (source.renameTo(target)) target.setLastModified(modified)
+    private fun makeWaiting() {
+        for (name in waiting.keys.toList()) makeAll(name)
+        settle()
+    }
+
+    // Tells what still waits, and does what waited for the last of it.
+    private fun settle() {
+        told.value = if (waiting.isEmpty()) null else Unsaved(waiting.keys.toSet(), reason)
+        val task = afterwards ?: return
+        if (waiting.isNotEmpty()) return
+        try {
+            task()
+            afterwards = null
+        } catch (e: Exception) {
+            // It is done with the next change, or by the next task in its place.
         }
+    }
+
+    override fun retry() = writer.execute { makeWaiting() }
+
+    override fun whenSaved(task: () -> Unit) = writer.execute {
+        afterwards = task
+        settle()
+    }
+
+    private fun path(shelf: Shelf, name: String) = if (shelf == Shelf.Notes) name else "$TRASH/$name"
+
+    private fun dir(shelf: Shelf) = if (shelf == Shelf.Notes) "" else TRASH
+
+    // Reading goes through the writer too, so it sees every write queued before it.
+    override suspend fun load(shelf: Shelf): List<Note> = withContext(writer.dispatcher) {
+        makeWaiting()
+        if (waiting.isEmpty()) return@withContext files(shelf)
+        // The notes as they are to be, not as an old file has them.
+        val shelves = Shelf.entries.associateWith { on -> files(on).associateByTo(LinkedHashMap()) { it.name } }
+        for (change in waiting.values.flatten()) when (change) {
+            is Change.Write -> shelves.getValue(change.shelf)[change.name] = change.note
+            is Change.Delete -> shelves.getValue(change.shelf).remove(change.name)
+            is Change.Move -> shelves.getValue(change.from).remove(change.name)?.let {
+                shelves.getValue(change.to)[change.name] = it.copy(modified = change.modified)
+            }
+        }
+        shelves.getValue(shelf).values.toList()
+    }
+
+    private fun files(shelf: Shelf): List<Note> =
+        folder.list(dir(shelf)).orEmpty().filter { !it.isFolder && (it.name.endsWith(".md") || it.name.endsWith(".txt")) }
+            .mapNotNull { file -> runCatching { Note(file.name, folder.readText(path(shelf, file.name)), file.modified) }.getOrNull() }
+
+    override fun write(note: Note, shelf: Shelf) {
+        change(Change.Write(note, shelf))
+    }
+
+    override fun move(name: String, from: Shelf, to: Shelf, modified: Long) {
+        change(Change.Move(name, from, to, modified))
     }
 
     override fun delete(name: String, shelf: Shelf) {
-        writer.execute { File(dir(shelf), name).delete() }
+        change(Change.Delete(name, shelf))
     }
 
-    override suspend fun addPicture(bytes: ByteArray, extension: String, at: Long): String = withContext(dispatcher) {
-        val dir = File(folder, PICTURES)
-        dir.mkdirs()
-        var file = File(dir, "note-$at.$extension")
+    override suspend fun addPicture(bytes: ByteArray, extension: String, at: Long): String = withContext(writer.dispatcher) {
+        var source = "$PICTURES/note-$at.$extension"
         var n = 1
-        while (file.exists()) file = File(dir, "note-$at-${n++}.$extension")
-        val temp = File(dir, ".${file.name}.tmp")
-        try {
-            temp.writeBytes(bytes)
-            if (!temp.renameTo(file)) throw IOException("${file.name} could not be written")
-        } catch (e: IOException) {
-            temp.delete()
-            throw e
-        }
-        "$PICTURES/${file.name}"
+        while (folder.exists(source)) source = "$PICTURES/note-$at-${n++}.$extension"
+        folder.write(source, bytes)
+        source
     }
 
-    override suspend fun readPicture(source: String): ByteArray? = withContext(dispatcher) {
-        if (!NoteText.isOwnPicture(source)) null else File(folder, source).takeIf { it.isFile }?.readBytes()
+    override suspend fun readPicture(source: String): ByteArray? = withContext(writer.dispatcher) {
+        if (NoteText.isOwnPicture(source) && folder.exists(source)) folder.read(source) else null
     }
 
     override fun sweepPictures(before: Long) {
         writer.execute {
-            val old = File(folder, PICTURES).listFiles().orEmpty()
-                .filter { NoteText.isOwnPicture("$PICTURES/${it.name}") && addedAt(it.name) < before }
+            val old = folder.list(PICTURES).orEmpty().map { "$PICTURES/${it.name}" to it.name }
+                .filter { (source, name) -> NoteText.isOwnPicture(source) && addedAt(name) < before }
             if (old.isEmpty()) return@execute
             val named = HashSet<String>()
+            for (change in waiting.values.flatten()) if (change is Change.Write) named += NoteText.pictures(change.note.text)
             try {
                 for (shelf in Shelf.entries) {
-                    val dir = dir(shelf)
-                    if (!dir.exists()) continue
-                    val files = dir.listFiles() ?: return@execute
-                    for (file in files) if (file.isFile) named += NoteText.pictures(file.readText())
+                    if (!folder.exists(dir(shelf))) continue
+                    val files = folder.list(dir(shelf)) ?: return@execute
+                    for (file in files) if (!file.isFolder) named += NoteText.pictures(folder.readText(path(shelf, file.name)))
                 }
             } catch (e: IOException) {
                 // A note that cannot be read now may name any of them: they stay.
                 return@execute
             }
-            for (file in old) if ("$PICTURES/${file.name}" !in named) file.delete()
+            for ((source, _) in old) if (source !in named) folder.delete(source)
         }
     }
 
     override fun flush() {
-        writer.submit {}.get(10, TimeUnit.SECONDS)
+        retry()
+        writer.flush()
     }
 
     private companion object {
         const val PICTURES = "pictures"
+        const val TRASH = ".trash"
     }
 }
 

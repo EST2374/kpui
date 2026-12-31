@@ -56,6 +56,55 @@ class ProjectSearchTest {
         assertTrue(limited.truncated)
     }
 
+    // The parts of the lines of [text] in which [name] is found as a name, with the word marked.
+    private suspend fun named(file: String, text: String, name: String = "put"): List<String> =
+        ProjectSearch.named(listOf(FileIndex.File("/p/$file", file)), name, { text }).files.flatMap { it.hits }.map { hit ->
+            val line = text.lines()[hit.line]
+            line.substring(0, hit.column) + "<" + line.substring(hit.column, hit.column + hit.length) + ">" + line.substring(hit.column + hit.length)
+        }
+
+    @Test
+    fun aWordOfACommentsSentenceIsNoName() = runTest {
+        assertEquals(listOf("fun <put>(a: Int) = a", "val b = <put>(1)"), named("A.kt", "/** What can be put into a basket. */\nfun put(a: Int) = a\n// put it there\nval b = put(1)\n/*\n put\n*/\n"))
+        assertEquals(listOf("val a = \"\${<put>(1)}\" // put"), named("A.kt", "val a = \"\${put(1)}\" // put\n"))
+        assertEquals(listOf("<put>(1)"), named("a.py", "# put it there\nput(1)\n"))
+        assertEquals(listOf("int <put>;"), named("A.java", "/** put */\nint put;\n"))
+        // What a comment refers to is one, in each language's way.
+        for (line in listOf("[<put>]", "see [Basket.<put>] for it", "[it][<put>]", "[<put>.size]", "@param <put> how many", "@param[<put>] how many", "@property <put> how many", "@see Basket.<put>")) {
+            assertEquals(listOf("/** $line */"), named("A.kt", "/** ${line.replace("<put>", "put")} */\n"))
+        }
+        for (line in listOf("{@link <put>}", "{@link Basket#<put>(int) it}", "@param <put> how many", "@throws <put> when full")) {
+            assertEquals(listOf(" * $line"), named("A.java", "/**\n * ${line.replace("<put>", "put")}\n */\n"))
+        }
+        for (line in listOf("@param {number} <put> how many", "@param {<put>} a it", "@param {number} [<put>] how many", "{@link <put>}")) {
+            assertEquals(listOf("/** $line */"), named("a.ts", "/** ${line.replace("<put>", "put")} */\n"))
+        }
+        assertEquals(listOf("/// <see cref=\"Basket.<put>\"/>", "/// <param name=\"<put>\">what to put</param>"), named("A.cs", "/// <see cref=\"Basket.put\"/>\n/// <param name=\"put\">what to put</param>\n"))
+        assertEquals(listOf("/// As [`<put>`] does."), named("a.rs", "/// As [`put`] does.\n"))
+        assertEquals(listOf("/// \\param <put> how many"), named("a.cpp", "/// \\param put how many\n"))
+        assertEquals(emptyList(), named("A.kt", "/** @param size what to put, [put it] there */\n// a[put]\n"))
+        // A text is nothing but sentences, and there a name may be meant.
+        assertEquals(listOf("Call <put> to put.", "Call put to <put>."), named("README.md", "Call put to put.\n"))
+    }
+
+    @Test
+    fun theLimitCountsNamesAndNotSentences() = runTest {
+        val text = "// put\n".repeat(20) + "put()\n".repeat(3)
+        val found = ProjectSearch.named(listOf(FileIndex.File("/p/A.kt", "A.kt")), "put", { text }, limit = 2)
+        assertEquals(2, found.count)
+        assertTrue(found.truncated)
+        assertFalse(ProjectSearch.named(listOf(FileIndex.File("/p/A.kt", "A.kt")), "put", { text }, limit = 3).truncated)
+    }
+
+    @Test
+    fun aHugeLineIsReadOnce() = runTest {
+        // Packed JavaScript: with every word looked for from the line's start this took minutes.
+        val packed = "/* a b */" + "a(b);".repeat(60_000)
+        val files = listOf(FileIndex.File("/p/a.min.js", "a.min.js"))
+        assertEquals(60_000, ProjectSearch.named(files, "b", { packed }, limit = 100_000).count)
+        assertEquals(500, ProjectSearch.named(files, "b", { packed }, limit = 500).count)
+    }
+
     @Test
     fun manyFilesAtATimeGiveTheSameAsOneByOne() = runTest {
         val many = (0 until 60).associate { "/p/${it.toString().padStart(2, '0')}.txt" to "one\r\n  two one\n".repeat(it % 3) }

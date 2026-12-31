@@ -71,8 +71,12 @@ class StatusBarTest {
         }
     }
 
+    // The phone's time, which the virtual clock moves: 09:41 on the day the samples are of.
+    private val clock = VirtualClock()
+    private val nineFortyOne = 1_766_310_060_000L
+
     private fun open(mode: ThemeMode = ThemeMode.Dark, height: Int = 844): Pair<StatusBarModel, HeadlessWindow> {
-        val model = StatusBarModel(phone, platform)
+        val model = StatusBarModel(phone, platform, now = { nineFortyOne + clock.nowMillis })
         model.status = BarStatus("09:41", "Mon, 21 December", battery = 78, wifi = 3, mobile = 4)
         model.torch = false
         model.cutout = Cutout(180f, 210f)
@@ -82,7 +86,7 @@ class StatusBarTest {
             BarNotification("b", "Calendar", "Dentist", "Tomorrow, 08:30", "12 min"),
             BarNotification("c", "Files", "Copying 214 photos", "61 %", clearable = false),
         )
-        val window = HeadlessWindow(390, height, scale = 2f, clock = VirtualClock()) { Phone(model, kpuiThemes(mode)) }
+        val window = HeadlessWindow(390, height, scale = 2f, clock = clock) { Phone(model, kpuiThemes(mode)) }
         window.renderPng()
         host = window
         return model to window
@@ -158,6 +162,48 @@ class StatusBarTest {
         model.notifications = before
         window.settle()
         assertFalse(window.shows("2 stops") && window.find { it.key == "live-pill" }.single().bounds.width > 0f)
+    }
+
+    @Test
+    fun aCallCountsBesideTheClockAndInThePanel() {
+        val (model, window) = open()
+        val before = model.notifications
+        // Android counts a call's notification from `when`; the phone app posts it once, when
+        // the call is answered, and its words do not change after.
+        val call = BarNotification(
+            "call", "kpui Phone", "Anna", "Ongoing call", glyph = dot(), clearable = false, actions = listOf("Hang up"),
+            counting = nineFortyOne - 65_000L,
+        )
+        model.notifications = listOf(call) + before
+        window.settle()
+        assertTrue(window.shows("1:05"), "the call's length stands beside the clock")
+        window.advance(1000)
+        window.renderPng()
+        assertTrue(window.shows("1:06"), "and goes on")
+        window.screenshot(File("build/statusbar/call-pill.png"))
+
+        window.advance(60_000)
+        window.renderPng()
+        assertTrue(window.shows("2:06"))
+        model.openPanel()
+        window.settle()
+        assertTrue(window.shows("kpui Phone · 2:06"), "the panel counts it too")
+        window.screenshot(File("build/statusbar/call-panel.png"))
+        model.close()
+        window.settle()
+
+        // A timer counts down, and stands still at 0:00 once it is over.
+        model.notifications = listOf(call.copy(key = "timer", app = "Clock", title = "Timer", text = "", actions = emptyList(), counting = nineFortyOne + clock.nowMillis + 10_000L, countsDown = true)) + before
+        window.settle()
+        assertTrue(window.shows("0:10"))
+        window.advance(4000)
+        window.renderPng()
+        assertTrue(window.shows("0:06"))
+
+        // With nothing that counts, nothing ticks any more.
+        model.notifications = before
+        window.settle()
+        assertTrue(clock.isIdle, "no tick is left once nothing counts")
     }
 
     @Test

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lists and rows · kpui</title>
+  <meta name="description" content="Lists and rows in kpui: Rows of a list or a settings page, and rows to push aside.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html" aria-current="page">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>listItem</code>, <code>switchItem</code>, <code>listGroup</code>, <code>swipeActions</code></p>
+<h1>Lists and rows</h1>
+<p class="lead">A <code>listItem</code> is one row: a title, a line that says more, an icon before them and whatever belongs at the end. <code>switchItem</code> is one that turns something on and off, <code>listGroup</code> puts rows together under a heading, and <code>swipeActions</code> makes a row that a finger pushes aside.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/lists-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/lists-light.png" width="640" height="320" alt="Lists and rows: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="lists" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>For the rows of a settings page, of contacts, mails or files. With thousands of them, build the rows inside a <code>list</code>, which makes only those in sight.</li>
+  <li>A row with one action takes the click as a whole: give it <code>onClick</code>, not a button at its end.</li>
+  <li>For an option that is on or off take <code>switchItem</code>, not a <code>listItem</code> with a switch: a click anywhere on it turns the switch, once.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class ListSample : View() {
+    private var vibrates by state(true)
+    private var opened by state(&quot;nothing yet&quot;)
+
+    override fun render() = surface {
+        col(); gap(4); p(4)
+        listGroup(&quot;Sound&quot;) {
+            listItem(&quot;Ringtone&quot;, detail = &quot;Rain on the window&quot;, icon = BELL, onClick = { opened = &quot;Ringtone&quot; })
+            switchItem(&quot;Vibrate&quot;, vibrates, detail = &quot;Also while it rings&quot;) { vibrates = it }
+        }
+        caption(&quot;Opened: $opened&quot;)
+    }
+}</code></pre>
+
+<h2 id="states">States and input</h2>
+<p>Hover, pressed, focus, selected and disabled. Enter and Space press a focused row; in a <code>switchItem</code> the focus is on the switch. A screen reader hears a button with the title and the line below it, or a switch with the title. The title is cut when it is too long, the line below it wraps, and the row grows with the user's text size.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>title, detail</code></td><td>The two lines; without <code>detail</code> the row has one.</td></tr>
+    <tr><td><code>icon</code> or <code>start</code></td><td>An SVG path, or anything you build: an avatar, a picture, a checkbox.</td></tr>
+    <tr><td><code>end</code></td><td>The block after the call: a value, a button. It keeps its own clicks.</td></tr>
+    <tr><td><code>selected</code></td><td>Marks the row whose page is open beside the list.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="swipe">Rows to push aside</h2>
+<p><code>swipeActions</code> puts one action behind each side of a row: <code>start</code> shows when the row is pushed the way a line of text runs, <code>end</code> when it is pushed against it. What is behind is faint until letting go would do it. Then the row leaves, its place closes and the action runs; with <code>leaves = false</code> the row comes back, as for "Read".</p>
+<pre class="code"><code class="language-kotlin">class SwipeSample : View() {
+    private var mails by state(listOf(&quot;Anna&quot;, &quot;Ben&quot;, &quot;Clara&quot;))
+    private var deleted by state&lt;String?&gt;(null)
+
+    override fun render() = surface {
+        col()
+        list(count = mails.size, key = { mails[it] }, block = { flex1() }) { index -&gt;
+            val mail = mails[index]
+            swipeActions(end = SwipeAction(&quot;Delete&quot;, TRASH, danger = true) { mails = mails - mail; deleted = mail }) {
+                listItem(mail, detail = &quot;See you tomorrow&quot;, onClick = {})
+            }
+        }
+        deleted?.let { mail -&gt; snackbar(&quot;Mail from $mail deleted&quot;, action = &quot;Undo&quot;, onAction = { mails = mails + mail; deleted = null }) }
+    }
+}</code></pre>
+<ul>
+  <li>Give the rows of a list a <code>key</code>, or the next row takes over the state of the one that left.</li>
+  <li>Offer to take it back, as the snackbar does here.</li>
+  <li>No keyboard and no screen reader can push a row aside. Put the same actions into the row's menu or onto the page it opens.</li>
+</ul>
+<p>For something else behind the row there is <code>swipeRow</code>, which <code>swipeActions</code> is built on.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>listitem, listitem.selected</code></td><td>the row, <code>switchItem</code>'s too</td></tr>
+    <tr><td><code>listitem.title, listitem.detail</code></td><td>its two lines</td></tr>
+    <tr><td><code>listgroup, listgroup.title</code></td><td>the box around the rows and its heading</td></tr>
+    <tr><td><code>swipeactions, swipeaction</code></td><td>the row that is pushed, and the coloured ground behind it</td></tr>
+  </tbody>
+</table>
+
+<p class="next">Next: <a href="dialogs.html">Dialog and sheet</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

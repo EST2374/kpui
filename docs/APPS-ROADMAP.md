@@ -56,8 +56,8 @@ Phone
 - [x] T2 Call log and favourites · Depends on: T1
 - [ ] T3 Becoming the default phone app: the call screen · Depends on: T1, K6, K13
 - [ ] T4 Incoming calls on a locked phone · Depends on: T3, K13
-- [ ] T5 During a call: audio routes, keypad, hold, conference · Depends on: T3
-- [ ] T6 Voicemail, blocking and two SIMs · Depends on: T3, S6
+- [ ] T5 During a call: audio routes, keypad, hold, conference · Depends on: T3 (built; to be tried on a phone)
+- [ ] T6 Voicemail, blocking and two SIMs · Depends on: T3, S6 (built; to be tried on a phone)
 - [ ] T7 Contacts as an app · Depends on: U3, T2
 
 More apps (added 2026-12-10, after the phone app)
@@ -107,8 +107,20 @@ items marked "maybe" aside), new app features pause for a checkpoint:
   kpui-components, and the keyboard and the apps ask with it.
   First part of [#573](https://github.com/EST2374/kpui/issues/573) (2026-12-23): `onSizeChange`
   tells an element's size ([ARCHITECTURE.md](ARCHITECTURE.md), "An element's size"); the photo
-  editor's stage and Maps' directions card use it. Left there: the room that bars and the
-  keyboard leave for floating things, and the other apps that still take `windowSize()`.
+  editor's stage and Maps' directions card use it. Second part (2026-12-28, K20 in
+  [ROADMAP.md](ROADMAP.md)): `floating { }` and `keepClear()`, the room that bars and the
+  keyboard leave for floating things; the snackbar floats there, and the calendar, chat, files,
+  gallery, Isle and notes dropped their numbers for it. Left there: the other apps that still
+  take `windowSize()`.
+
+  Third part (2026-12-29): the apps that took `windowSize()` for their own room take
+  `contentSize()` or hear it through `onSizeChange`. The calendar's month was laid out by the
+  window less what was known to stand around it, and a card that says what is new pushed its last
+  week under the tabs. What still takes `windowSize()` means the window: scenes from edge to edge
+  (Isle, the photo viewer, the status bar's panel), the launcher's home screen, which the
+  keyboard covers without moving it, and breakpoints. `OwnRoomTest` holds the rest. The
+  notes' list, which counted its columns by the window, followed once it ran under its title,
+  and with it #573 is done.
 
 Until then, friction is still written into FEEDBACK.md as it comes up, but fixed in the
 framework only where an app cannot go on without it.
@@ -1592,6 +1604,40 @@ Then:
 - A second call: hold and swap, merge into a conference where the network allows it
   (`Call.conference`, `Call.Details.CAPABILITY_MERGE_CONFERENCE`).
 
+- Built ([#200](https://github.com/EST2374/kpui/issues/200)), in common code `phone/Call.kt`
+  and `CallView`, on Android `CallAudio.kt` and `CallService.kt`:
+  - **Where the call is heard.** `CallModel.showAudio` takes the places as `AudioRoute`s. With
+    the phone's own two (or a cable's headphones and the loudspeaker) the speaker button
+    switches between them as before; with a Bluetooth device it carries that device's name and
+    opens a sheet, "Hear the call on", with every place and a tick at the one in use. Android 14
+    and later tell them as `CallEndpoint`s (`requestCallEndpointChange`); before that they are
+    read from the `CallAudioState` (`setAudioRoute`, `requestBluetoothAudio`), where a Bluetooth
+    device has its name only if the app may see nearby devices and is "Bluetooth" otherwise.
+    A place the phone refuses is put right by its next report. The screen goes dark at the ear
+    only while the call is on the earpiece, no longer with headphones.
+  - **A second call.** The screen shows one call and lists the phone's other one in a row under
+    the name (`CallModel.others`, `CallParty`): a ringing second call says "Answering puts Anna
+    on hold" when the phone can hold the first; then "Hold" is "Swap", the held call's row takes
+    it up as well, and its red button ends that call alone. A call being placed is shown before
+    the one it put on hold, which `PhoneCalls.shown` got wrong while there was only one row of
+    buttons. "Add call" opens the phone app while the phone takes one more call
+    (`InCallService.canAddCall`); the phone app then has "Back to the call with …" above every
+    page (`PhoneView`'s `call`).
+  - **A conference.** "Merge" stands where "Add call" was while the two calls can be joined
+    (`getConferenceableCalls`, else `CAPABILITY_MERGE_CONFERENCE`). The joined call is one call,
+    "Conference call", with a row per person and a red button where the network lets one go
+    alone (`CAPABILITY_DISCONNECT_FROM_CONFERENCE`); the calls inside it (`Call.getParent`) are
+    not shown beside it.
+  - **Tones.** A key's tone lasts 180 ms or until the next key; before, it stopped in the moment
+    it started, too short for many a hotline's menu.
+  - The buttons are two rows now (mute, keypad, speaker; add call or merge, hold or swap), and
+    the page takes narrower edges and a smaller picture where its height would not hold them.
+    Nine cases more in `CallTest`, screenshots `phone-call-two`, `phone-call-two-sideways`,
+    `phone-call-routes`, `phone-call-second-ringing`, `phone-call-conference`.
+  - Left: on the S24 with a second phone and Bluetooth headphones (the list, a call taken from
+    the headphones to the phone and back, a second call answered, swapped, merged, a hotline's
+    menu); talking alone with one of a conference (`splitFromConference`); a third call.
+
 ### T6 · Voicemail, blocking and two SIMs
 
 - The phone account to call with (`TelecomManager.getCallCapablePhoneAccounts`), chosen per
@@ -1599,6 +1645,31 @@ Then:
   (`TelephonyManager.getVoiceMailNumber`); visual voicemail is not planned.
 - Blocking shares S6's `BlockedNumberContract`; a `CallScreeningService` can reject calls from
   unknown numbers if the user wants it.
+- Built (2026-12-28), not yet tried on a phone:
+  - **The mailbox.** The `1` of the dial pad carries its sign, and holding it as the first key
+    calls it (`DialModel.callVoicemail`; on Android a call to `voicemail:`, so the app need
+    not know the number, with the SIM's account). A SIM without a mailbox number says so.
+  - **Two SIMs.** With two or more accounts to call with (`PhoneLine.sims`; on Android
+    `TelecomManager.getCallCapablePhoneAccounts`, by subscription id) the pad shows the SIM
+    the call goes with beside the call button, and a tap takes the next. A number called after
+    such a choice keeps its SIM (`DialModel.simFor`, in the app's settings, the number in any
+    of its forms): the calls from the log and from a contact's page go with it too. Else the
+    phone's default calls, else the first. Per contact means per number here: a contact's
+    private and work number can keep different SIMs.
+  - **Blocking.** An open row of the calls has **Block** (asked first) and **Unblock**; the
+    crossed circle over the calls opens "Blocked numbers": the phone's own list
+    (`BlockedNumbers`, shared with the messages), a field to block a number nobody called
+    from, and each number with its contact's name and **Unblock**. Only the default phone app
+    may change the list; any other is told so.
+  - **Turned away without ringing.** Two switches on that page, both off: callers who hide
+    their number, and numbers that are no contact's (`CallScreening`). On Android
+    `CallScreener`, a `CallScreeningService` that Telecom asks while kpui is the default phone
+    app; a call turned away stays in the list of calls, and without the contacts nobody counts
+    as a stranger.
+  - Eight cases in `PhoneLinesTest`, pictures `build/phone/dial-two-sims.png` and
+    `blocked-numbers.png`.
+  - Left: all of it on a phone (a real second SIM, the operator's mailbox, a hidden caller),
+    a SIM chosen for a contact on its page, and the SIM a call came in on in the list of calls.
 
 ### T7 · Contacts as an app
 
@@ -1943,13 +2014,28 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   which covers the world, has given no forecast since 2026 and is for personal and educational
   use. GeoSphere's points lie askew on the map, so `RadarMap` brings them onto a grid of its own
   and draws outlines of six strengths (marching squares), which stay sharp at every zoom. The
-  map is the maps app's (`VectorTiles`, the same tiles on the disk). An answer is two and a
-  half megabytes, which the service does not pack, so it is fetched when the page opens and
-  again after ten minutes, not with the forecasts, and asks for a box rounded to a twentieth of
-  a degree, not for where the phone is. `RadarTest`, screenshots `weather-radar` and
+  map is the maps app's (`VectorTiles`, the same tiles on the disk). The radar is fetched when
+  the page opens and again after ten minutes, not with the forecasts, and asks for a box
+  rounded to a twentieth of a degree, not for where the phone is. `RadarTest`, screenshots `weather-radar` and
   `weather-radar-dark`. Real answers for five towns (2026-12-26, each in under two seconds, and
   the service lets a web page ask) are read and drawn as the made-up ones are; drizzle looked
   like a lake on the light map, so the rain has a thin edge.
+  **Austria's radar, small and patient** (2026-12-27): on a phone with mobile data Graz's radar
+  took 19 seconds and Vienna's did not come in 30. The answer was GeoJSON, two and a half
+  megabytes that the service does not pack; it is asked for a NetCDF file now, the same numbers
+  in some 80 kilobytes. Such a file is an HDF5 file, of which `NetCdf` reads what the NetCDF
+  library of today writes (object headers of version 2, links and attributes in fractal heaps,
+  chunks packed with deflate and shuffled), in Kotlin, so in the browser too, where Java's
+  `Inflater` has a stand-in; a file it cannot read makes the app fetch the GeoJSON instead.
+  The long waits were the service's own: of 72 requests from a data centre on 2026-12-27 every
+  second one hung for seven to twelve seconds, and two of three of those were dropped then,
+  while a request sent in the meantime was answered in a second. So a request without an
+  answer after two seconds gets company, up to five of them, and the first answer counts
+  (`RadarService.firstAnswer`). Twelve Austrian towns, each asked twice both ways: the one
+  request for GeoJSON took 3.5 seconds in the middle and 21.6 at worst, ten of 24 more than
+  five; the new way 0.5 seconds in the middle and 9.1 at worst, two of 24 more than five.
+  `RadarTest` reads the same rain from both formats, as the service sent them. Left: a look
+  on the phone.
   **Germany's radar** (2026-12-26): for places in Germany and a strip around it the rain is the
   Deutscher Wetterdienst's radar composite "RV", two hours ahead in steps of five minutes
   (`DwdRadar`), through [Bright Sky](https://brightsky.dev), which serves the DWD's open data
@@ -2111,6 +2197,17 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `EXTRA_SIZE_LIMIT`, and `EXTRA_VIDEO_QUALITY` 0 or a small size as 640 pixels wide at
   1 Mbit/s. Tests in `CameraTest`, screenshot `camera-video-paused`. Left: how photo and video
   look on the S24, and whether the video misses a frame at a photo.
+- The picture fills the screen (the maintainer's wish, 2026-12-30: "Die Kamera app soll keine
+  schwarzen boxen haben, sie soll ganz durchlaufen"). It runs on behind the status bar and the
+  navigation bar and the controls float over it, each on a dark ground that is seen through a
+  little, cut in the shape picked for all apps; the shutter and the round buttons beside it stay
+  round. A light shade lies behind the phone's bars only. The preview keeps its own shape (4:3, or
+  16:9 for videos) and covers the window from its middle, so on a tall phone its sides lie past the
+  screen's edges: `Framing` does the sums, also for a tap, which still focuses where it was meant.
+  The photo is saved whole, a little wider than what one saw. A window so far from the picture's
+  shape that less than half of it would be seen shows it whole. In a low window the controls stand
+  at the picture's ends; on a phone the activity stays upright. Tests in `CameraTest`, screenshot
+  `camera-sideways`.
 
 ### W7 · PDF reader (maybe)
 
@@ -3325,6 +3422,42 @@ among what replaces Samsung's apps; this builds it.
   everyone who looks on sees. Not in a search, a name or a field that asks not to learn, and forgotten with the rest. What
   it does for slips is small: with thumbs that scatter 12 logical pixels 148 of 1,920 first words came out wrong where there
   were 177, with 9 pixels 49 for 59, and no run had more wrong words than before (`FirstWordsTest`).
+- **Several slips in a long word** (2026-12-27). A correction reached one letter that is wrong, or two of the keys beside
+  hit near their edges. Thumbs in a hurry miss every fifth key, so a long word has three such letters often enough, and it was
+  left as it stood: "schilsrneut", "eogemzlich", "dxhile". Such a word is now looked for by itself (`WordList.slipped`): one as
+  long, from six letters on, in which up to half the letters are those of keys beside, where the fingers landed, taken
+  together, nearer the keys meant than their own keys' middles (0.45 a slip, where a key hit in its middle comes to 0.55).
+  That is what tells it from a word the list lacks, a name or another language's, whose letters are hit where they are:
+  without the places nothing is guessed. Nor where a second word is nearly as likely ("angrnommrm" is "angekommen" or
+  "angenommen"), where only the ending differs, and in what reads as words put together. The 6,600 most usual words of five
+  letters and more, typed twelve times each by thumbs that scatter 9 logical pixels: of 1,532 that were left as typed 529 come
+  out right now, with 12 pixels 6,517 of 11,628, and 15 as another word of the list; of 2,214 words the list lacks that were
+  typed right none is changed. Simulated messages with 12 pixels: 474 of 5,064 words wrong where there were 577, of those
+  with six letters and more 89 for 192; with 9 pixels 121 for 126. A thumb that lands 6 pixels right of and 8 below the keys'
+  middles, before the keyboard knows it, got 32 of 2,000 words wrong where there were 66 (`SeveralSlipsTest`, `OwnSlipsTest`).
+- **The short words of names and titles** (2026-12-27). LatinIME's German list was counted in an encyclopedia: the "di",
+  "de" and "van" of foreign names, the "and", "for" and "one" of English titles and abbreviations ("dt", "hl") are among its
+  most usual words, and a common word is never changed. So "du" with the i beside it stayed "di", "so" stayed "do", "den"
+  stayed "sen", the most frequent mistakes left in simulated messages. 187 such words of two and three letters, picked by
+  hand (`SELDOM` in `keyboard_words.py`), now count as hardly usual: one typed with care stays, one whose letter was hit at
+  the edge to the key of one of the commonest words becomes that one. What is said, however seldom it is written ("na", "ne",
+  "och"), is not among them, nor what differs from a usual word in its dots or a doubled letter, which no finger's place
+  tells ("ha", "sol"). The English list has "Mr" and "St" so. Simulated messages, thumbs that scatter 9 logical pixels:
+  110 of 5,064 German words wrong where there were 121, of mixed ones 41 of 1,104 for 46, of English ones 62 of 2,202 for 64.
+  Of the 30,000 most usual German words typed in the middle of their keys 593 come out as another where there were 591:
+  "viersen" and "maassen", which the list lacks, had only been kept for reading as two words with "sen", and "vieleicht"
+  is put right now. "Gender" and "gendern" are words of today in `EverydayWords` (`WordListTest`).
+- **A noun or a slip** (2026-12-27). A word the list knows was only asked whether it lacks a capital or its dots: "fass"
+  became "Fass", "gabe" became "gäbe", "warze" "Warze". Each is far more often a usual word with one key missed ("dass",
+  "habe", "warte"), and such nouns were a fifth of what simulated messages still got wrong. Where the finger landed within
+  3 logical pixels of the edge to the key that makes the more usual word, a space writes that one (`WordList.beside`); for
+  a noun that is usual itself only one of the commonest words ("mut" for "mit"), and never for a common one ("Ost",
+  "Licht"). In the middle of its keys, and where the place is not known, the noun stays. The same holds for a word that
+  is none and may lack its dots or have an s for its ß: "sas" at the edge to the d is "das", not "saß". Simulated
+  messages, thumbs that scatter 9 logical pixels: 101 of 5,064 German words wrong where there were 110, of English ones 59
+  of 2,202 for 62. Each of the 30,000 most usual German words typed ten times so: 35 typings with a slip come out right
+  that did not, and 3 typed right become another word ("gast", "sir", "abteil"). A wider edge (10 pixels) put right a
+  third more slips and changed nine times as many nouns typed right, and was dropped (`NounOrSlipTest`).
 
 ### W11 · Log viewer and database client
 

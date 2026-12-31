@@ -82,10 +82,9 @@ class ChatView(
         compareDialog(model)
         proofDialog(model, password) { password = it }
         model.said?.let { said ->
+            // Above the tabs and the composer, which keep clear of what floats.
             snackbar(said, style = {
-                val bar = SystemAppearance.safeArea.bottom
-                bottom((bar + if (compact) 84f else 24f).px)
-                if (!compact) { left(24.px); right(24.px); mxAuto(); maxW(420.px) }
+                if (!compact) { left(24.px); right(24.px); bottom(24.px); mxAuto(); maxW(420.px) }
             })
         }
     }
@@ -111,6 +110,12 @@ class ChatView(
     private fun Div.chatsPage(selected: String?) {
         val forwarding = model.asksForChat
         if (forwarding) onBack { model.cancelForwarding() }
+        // The title stays at the top; the search, the filters and the chats run on under it and
+        // the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = 60.px, bar = { chatsBar() }) { room -> chatsList(selected, forwarding, room) }
+    }
+
+    private fun Div.chatsBar() {
         topBar("Chats") {
             child(feedback)
             tool(AppIcons.Edit, "New chat", "new-chat") { model.show(ChatTab.People) }
@@ -120,6 +125,10 @@ class ChatView(
                 if (model.bringsChats) item("Bring old chats along") { model.open(ChatPage.Import) }
             }
         }
+    }
+
+    private fun Div.chatsList(selected: String?, forwarding: Boolean, room: Px) = div {
+        id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); pt(room); pb(8.px); scrollPadding(top = room)
         div {
             px(12.px); pb(10.px); flexNone(); row()
             searchField(
@@ -147,8 +156,7 @@ class ChatView(
                 }
             }
         }
-        div {
-            id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); pb(8.px)
+        run {
             if (model.offline && model.chatsKnown) {
                 div {
                     id("offline"); row(); justifyCenter(); px(20.px); pb(8.px); flexNone()

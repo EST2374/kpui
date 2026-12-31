@@ -412,7 +412,7 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
             for ((index, char) in question.code.withIndex()) text("$char") {
                 size(34.px); weight(FontWeight.Light); lineHeight(1.1f); tabularNums()
                 if (question.code.length == 6 && index == 3) ml(12.px)
-                if (kind == Pairing.Kind.Show && index < question.typed) color(palette.accent)
+                if (kind == Pairing.Kind.Show && index < question.typed) color(palette.accentText)
             }
         }
         val typed = kind == Pairing.Kind.Pin || kind == Pairing.Kind.Number

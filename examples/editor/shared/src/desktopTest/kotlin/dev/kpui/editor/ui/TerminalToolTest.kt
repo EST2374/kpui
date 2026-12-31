@@ -254,7 +254,7 @@ class TerminalToolTest {
         val window = HeadlessWindow(1000, 700, clock = clock) { ide }
         host = window
         pass(window)
-        assertFalse(window.shows(">_"))
+        assertTrue(window.find { it.key == "Terminal (Alt+F12)" }.isEmpty(), "no button in the stripe")
         window.key("f12", "alt")
         assertNull(ide.bottomTool)
     }

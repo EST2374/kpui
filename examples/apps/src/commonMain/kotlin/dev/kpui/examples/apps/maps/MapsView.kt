@@ -872,22 +872,29 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // -----------------------------------------------------------------------------------------
 
     private fun Div.settings() = div {
-        val palette = theme.palette
         id("map-settings"); col(); flex1(); minH(0.px)
+        underTop(height = 56.px, bar = { settingsBar() }) { room -> settingsPage(room) }
+    }
+
+    private fun Div.settingsBar() {
+        val palette = theme.palette
         div {
-            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
-            div {
+            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { div {
                 id("settings-back"); size(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 role(Role.Button); label("Back")
                 active { bg(palette.surfacePressed) }
                 onClick { model.back() }
                 icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
-            }
-            text("Map settings") { flex1(); size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
-            child(feedback)
+            } }) { text("Map settings") { size(20.px); weight(FontWeight.Medium); role(Role.Heading); ellipsis() } }
+            topActions { child(feedback) }
         }
+    }
+
+    private fun Div.settingsPage(room: Px) {
+        val palette = theme.palette
         div {
-            col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pb(24.px); gap(18.px)
+            id("map-settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pt(room); pb(24.px); gap(18.px); scrollPadding(top = room)
             val drawn = model.defaultTiles != MapDefaults.TILES
             section(
                 "Map tiles",

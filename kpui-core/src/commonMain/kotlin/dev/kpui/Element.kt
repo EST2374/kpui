@@ -127,6 +127,10 @@ abstract class Element {
     }
 }
 
+// Over how many pixels of scrolling an element with [Div.scrollAway] fades out: a title is gone
+// before it reaches the clock in the status bar.
+private const val AWAY = 28f
+
 // What [Element.beginLook] began.
 private const val LOOK_PLAIN = 0
 private const val LOOK_LAYERED = 1
@@ -477,9 +481,14 @@ open class Div : Element(), Styled, ParentElement {
     private var animations: ArrayList<AnimatedStyle>? = null
     /** Set by [autoFocus]; a popover that opens moves focus to such an element in it first. */
     internal var autoFocus = false
+    /** Set by [focusBeforeSiblings]. */
+    internal var focusesBeforeSiblings = false
     private var revealsOnShow = false
         private set
     private var occluding = false
+
+    // Set by [scrollAway].
+    private var scrollsAway = false
 
     /** Set by [inert]: the element and what is in it take no input. */
     internal var isInert = false
@@ -550,6 +559,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var showsPopoverOnHover = false
     internal var excludesSystemGestures = false
     internal var keepsScreenOn = false
+    internal var keepsClear = false
 
     /** Set by `provide`: the values this element's subtree sees, linked to those around it. */
     internal var provided: InheritedValues? = null
@@ -635,8 +645,10 @@ open class Div : Element(), Styled, ParentElement {
         if (!enabled) into.add("enabled=false")
         if (focusable) into.add("focusable")
         if (autoFocus) into.add("autoFocus")
+        if (focusesBeforeSiblings) into.add("focusBeforeSiblings")
         if (revealsOnShow) into.add("revealOnShow")
         if (occluding) into.add("occlude")
+        if (scrollsAway) into.add("scrollAway")
         if (isInert) into.add("inert")
         if (coversSiblings) into.add("modal")
         if (hasTouchOutset) into.add("touchOutset=$touchOutsetX, $touchOutsetY")
@@ -678,6 +690,7 @@ open class Div : Element(), Styled, ParentElement {
         for ((name, handler) in handlers) if (handler != null) into.add(name)
         if (excludesSystemGestures) into.add("systemGestureExclusion")
         if (keepsScreenOn) into.add("keepScreenOn")
+        if (keepsClear) into.add("keepClear")
         if (isInputMethodArea) into.add("inputMethodArea")
     }
 
@@ -715,6 +728,14 @@ open class Div : Element(), Styled, ParentElement {
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
 
     /**
+     * What is in this element comes for the keyboard before what is in the elements beside it:
+     * Tab reaches it first, and a [popover] that takes focus gives it to the first element here.
+     * For an element that goes last into its parent because it lies over the others, as a bar
+     * that floats over the content it heads.
+     */
+    fun focusBeforeSiblings(): Div = apply { focusesBeforeSiblings = true }
+
+    /**
      * Connects [handle] to this element, so that code can give it keyboard focus and ask whether
      * it has it ([FocusHandle.focus], [FocusHandle.isFocused]); implies [focusable]. Where
      * [autoFocus] focuses an element once, when it appears, a handle focuses it whenever a
@@ -722,6 +743,16 @@ open class Div : Element(), Styled, ParentElement {
      * window closes.
      */
     fun trackFocus(handle: FocusHandle): Div = apply { focusable = true; focusHandle = handle }
+
+    /**
+     * For what lies over a scrolling content and belongs to its beginning, as the title of a page
+     * over the list it heads: it goes up with the content as if it were the first thing in it,
+     * fades out over its first 28 pixels and is gone, taking no input, until the content is
+     * scrolled back to its top. The content is the scroll container painted before this element
+     * whose visible part lies under it, in this view or another one; where none lies there, or
+     * nothing is scrolled, the element stays as it is.
+     */
+    fun scrollAway(): Div = apply { scrollsAway = true }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
@@ -1173,6 +1204,24 @@ open class Div : Element(), Styled, ParentElement {
     fun keepScreenOn(): Div = apply { keepsScreenOn = true }
 
     /**
+     * Says that what floats ([floating], the components' snackbar) is to stay clear of this
+     * element: a bar along an edge of the window, such as a screen's bottom bar, its tab bar, a
+     * composer at the foot or a rail at a side. The window's room for floating things is what the
+     * system's bars, a camera cutout and the on-screen keyboard leave ([SystemAppearance.safeArea]),
+     * less every such element that lies along one of its edges, as Android's
+     * `View.setPreferKeepClear` keeps its own floating windows off a part of the screen.
+     *
+     * An element wider than tall counts for the top or the bottom edge, a taller one for the left
+     * or the right; it counts when it reaches that edge of the room, and elements that lie one on
+     * another count together, so a row of tabs under a top bar does too. One that lies elsewhere,
+     * in the middle of a screen, changes nothing. What counts is what the clips leave visible of
+     * it, as painted in this frame: a bar that is hidden, on a screen below the top of a
+     * `navHost` or scrolled away, keeps nothing clear. The components' `navigationBar` and
+     * `topBar` say it themselves.
+     */
+    fun keepClear(): Div = apply { keepsClear = true }
+
+    /**
      * Follows the system's back gesture while the user performs it (Android 14's predictive
      * back), so that the screen can move with the finger and show what is below before back
      * happens: [BackGesturePhase.Started], then [BackGesturePhase.Moved] as the finger goes,
@@ -1415,7 +1464,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
-            keepsScreenOn || revealsOnShow || isInert ||
+            keepsScreenOn || keepsClear || revealsOnShow || isInert ||
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
@@ -1581,6 +1630,19 @@ open class Div : Element(), Styled, ParentElement {
     }
 
     override fun paint(origin: Point, cx: Window) {
+        val by = if (scrollsAway) cx.scrolledUnder(boundsAt(origin, cx)) else 0f
+        when {
+            by <= 0f -> paintBox(origin, cx)
+            by >= AWAY -> cx.keepStatesInside(elementId)
+            else -> {
+                cx.scene.pushLayer(1f - by / AWAY)
+                paintBox(Point(origin.x, origin.y - by), cx)
+                cx.scene.popLayer()
+            }
+        }
+    }
+
+    private fun paintBox(origin: Point, cx: Window) {
         val s = node.style
         // Running from the right, the box is the mirror image of what its style says.
         val sides = if (node.rtl) mirrored(s) else s
@@ -1653,6 +1715,7 @@ open class Div : Element(), Styled, ParentElement {
             val inner = bounds.inset(sides.borderWidths)
             cx.pushScrolledClip(Rect(inner.x, inner.y, inner.width, foot - inner.y))
         } else if (clips) {
+            if (scrollsY && s.footFade > 0f) ground = cx.scene.colorAt(bounds.x + bounds.width / 2f, bounds.bottom - 1f)
             val open = when {
                 scrollsX || scrollsY -> bounds
                 // The pages beside the one shown lie where the bars at the sides are.
@@ -1678,7 +1741,11 @@ open class Div : Element(), Styled, ParentElement {
         if (transformed) cx.popPaintTransform()
         paintOverlay(bounds, cx)
         if (values != null) cx.inherited = outerValues
-        if (underBar && scrollY < state!!.maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
+        if (underBar) {
+            if (scrollY < state!!.maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
+        } else if (scrollsY && s.footFade > 0f) {
+            cx.fadeAtFoot(state!!, ground, bounds, s.footFade, state.maxScrollY - scrollY)
+        }
 
         if (clips) cx.popClip()
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.

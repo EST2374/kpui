@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.drop
 
 private const val ROW = 48f
 private const val StarIcon = "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"
@@ -44,7 +45,7 @@ private fun ParentElement.commandRow(
     row(); itemsCenter(); minH(ROW.px); flexNone()
     div {
         id(key); role(Role.Button); label(if (run != null) "$what $command" else "Stop $command")
-        row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); minH(ROW.px); px(10.px); rounded(14.px); cursorPointer()
+        row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); minH(ROW.px); px(10.px); drop(LauncherShape.Card); cursorPointer()
         active { bg(Color.White.withAlpha(0.12f)) }
         onClick { if (run != null) run() else commands.stop() }
         icon(if (run != null) AppIcons.Play else StopIcon) { size(18.px); color(Color.White.withAlpha(0.8f)); flexNone() }
@@ -64,7 +65,7 @@ private fun ParentElement.commandRow(
 
 private fun ParentElement.output(commands: LauncherCommands, run: CommandRun) = div {
     id("command-output")
-    col(); flex1(); minH(0.px); mt(4.px); rounded(18.px); overflowHidden()
+    col(); flex1(); minH(0.px); mt(4.px); drop(LauncherShape.Card); overflowHidden()
     bg(Color.Black.withAlpha(0.4f))
     list(run.lines.size, key = { run.first + it }, estimatedHeight = 18.px, block = { id("command-lines"); flex1(); minH(0.px); p(14.px, 12.px); stickToBottom() }) { index ->
         // A space keeps an empty line's height.
@@ -82,7 +83,7 @@ private fun ParentElement.output(commands: LauncherCommands, run: CommandRun) = 
         }
         text(state) {
             flex1(); minW(0.px); size(13.px)
-            color(if (run.failed || code != null && code != 0) rgb(0xFF8A80) else Color.White.withAlpha(0.7f))
+            color(if (run.failed || code != null && code != 0) LauncherColors.Danger else Color.White.withAlpha(0.7f))
         }
         if (run.lines.isNotEmpty()) div {
             id("command-copy"); role(Role.Button); label("Copy the output")

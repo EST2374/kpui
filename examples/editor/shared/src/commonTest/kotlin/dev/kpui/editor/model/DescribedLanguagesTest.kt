@@ -55,6 +55,16 @@ class DescribedLanguagesTest {
         Outline.of(Rope.of(text), Tokenizer.forFile(name)).map { "  ".repeat(it.depth) + it.kind + " " + it.name }
 
     @Test
+    fun aQuoteEndsOnlyInACharacterThatALinesStateHasRoomFor() {
+        // `%😀a` left a state that needs more bits than a text has for it between its fences.
+        val tokens = Tokens()
+        val state = Languages.of(Languages.Ruby).tokenize("x = %😀a b", 0, tokens)
+        assertEquals(0, state)
+        assertEquals(TokenKind.Operator, tokens.kind(4))
+        assertTrue(Languages.of(Languages.Ruby).tokenize("x = %w[a", 0, tokens) > 0)
+    }
+
+    @Test
     fun lua() {
         holds(
             read(Languages.Lua, "local s = [[a\nb]] .. \"c\\n\" -- d\n--[[ e\nf ]] x = nil\nfunction M.run(a) return #a end"),

@@ -201,8 +201,11 @@ class KeyboardView(
         val offered = model.emojiTones ?: return
         val at = tonesAt ?: return
         val width = TONE * offered.choices.size
-        val most = (windowSize().width - width - 4f).coerceAtLeast(4f)
-        val left = (at.x + at.width / 2f - width / 2f).coerceIn(4f, most)
+        // Beside the camera and the system's buttons, as the keys are.
+        val safe = SystemAppearance.safeArea
+        val least = safe.left + 4f
+        val most = (windowSize().width - safe.right - width - 4f).coerceAtLeast(least)
+        val left = (at.x + at.width / 2f - width / 2f).coerceIn(least, most)
         // Within the keys: the room above them belongs to the app below, touches too.
         val top = (at.y - CELL - 8f).coerceAtLeast(PREVIEW + 2f)
         div {

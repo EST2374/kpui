@@ -26,6 +26,13 @@ enum class Placement {
 
     /** Over the whole window, from edge to edge and under the system's bars: a page of its own. */
     Fill,
+
+    /**
+     * In the window's room for floating things, placed by the box's own insets as an
+     * `absolute()` box is in its container: what the system's bars, the on-screen keyboard and
+     * the elements that [Div.keepClear] leave. A snackbar, a floating button; see [floating].
+     */
+    Floating,
 }
 
 /**
@@ -162,6 +169,8 @@ class Popover internal constructor(
             it.style.width = Fraction(1f)
             it.style.height = Fraction(1f)
         }
+        // Placed by its own insets in the room, as an absolute box is in its container.
+        if (placement == Placement.Floating) it.style.position = Position.Absolute
     }
 
     private val scrim: Div? = if (modal) {
@@ -424,8 +433,8 @@ class Popover internal constructor(
             // A sheet spans the window's width and a drawer its height; everything else is as
             // large as its content.
             if (sideways) style.direction = FlexDirection.Row
-            if (sideways || placement == Placement.Fill) style.height = Fraction(1f)
-            if (placement == Placement.Fill) style.width = Fraction(1f)
+            if (sideways || placement == Placement.Fill || placement == Placement.Floating) style.height = Fraction(1f)
+            if (placement == Placement.Fill || placement == Placement.Floating) style.width = Fraction(1f)
             style.alignItems = if (placement == Placement.Bottom || sideways) Align.Stretch else Align.Start
             root = LayoutNode(style, listOf(boxNode))
             wrapper = root
@@ -621,6 +630,43 @@ fun Div.popoverOnHover(
     return add(popover)
 }
 
+/**
+ * Adds a box that floats over the window, clear of what lies along its edges: a snackbar, a
+ * floating button, a bar of actions for a selection. The window places it in its room for
+ * floating things, which is the window less what the system's bars, a camera cutout and the
+ * on-screen keyboard cover ([SystemAppearance.safeArea]) and less every bar along an edge that
+ * says [Div.keepClear], as a screen's bottom bar, its tabs and a composer at the foot do. In
+ * that room the box is placed by its own insets, as an `absolute()` box is in its container:
+ *
+ * ```
+ * model.copied?.let { count ->
+ *     floating { left(16.px); right(16.px); bottom(16.px); bg(dark); p(12.px); text("$count files copied") }
+ * }
+ * ```
+ *
+ * So it needs no number for the height of a bar or of the keyboard, and stays above them as
+ * they come and go. It shows while it is in the tree, so the model decides when it comes and
+ * goes; it comes in and goes out with a short motion ([Popover.motion]). It is painted above
+ * the tree and below the open popovers, a dialog's scrim covers it, and its hitboxes come before
+ * the tree's: a press on it does not reach what is below. It takes no focus and nothing closes
+ * it; Tab reaches what in it takes focus after the rest of the window. For focus and for events
+ * that bubble it is still inside the element it was added to, as a popover is.
+ *
+ * It is a [Popover] that is always open, with [Placement.Floating]. Where the element it is
+ * added to is hidden by a clip (scrolled out of view), it does not show.
+ */
+fun ParentElement.floating(block: Div.() -> Unit): Popover = add(dev.kpui.floating(block))
+
+/** Makes a [floating] box without adding it anywhere; add it where it belongs. */
+fun floating(block: Div.() -> Unit): Popover {
+    val popover = Popover(
+        open = true, onClose = {}, placement = Placement.Floating, at = null, modal = false, scrimColor = null,
+        takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L, lingerMillis = 0L,
+    )
+    popover.box.apply(block)
+    return popover
+}
+
 /** The slot of an anchor's state that holds its [HeldPopover]. */
 private const val HELD = "kpui.popoverHeld"
 
@@ -780,6 +826,8 @@ internal fun placePopover(
         }
         Placement.Start -> Rect(window.x, window.y, min(width, window.width), window.height)
         Placement.Fill -> window
+        // Placed by the layout of its insets; the window does not ask.
+        Placement.Floating -> Rect(area.x, area.y, width, height)
         Placement.RightStart, Placement.LeftStart -> {
             val right = area.right - (anchor.right + gap)
             val left = (anchor.left - gap) - area.left

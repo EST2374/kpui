@@ -55,6 +55,7 @@ import dev.kpui.examples.apps.gallery.PhotoEdit
 import dev.kpui.examples.apps.gallery.Pixels
 import dev.kpui.examples.apps.gallery.VideoListener
 import dev.kpui.examples.apps.gallery.VideoPlayer
+import dev.kpui.examples.apps.gallery.readStills
 import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.android.KpuiView
 import kotlinx.coroutines.CancellationException
@@ -343,19 +344,17 @@ class AndroidMedia(
             }
             if (largest <= 0) return
             val side = minOf(maxSide, largest)
-            // One picture is the one that is seen; for a strip of them the key frames near will do, which come at once.
-            val which = if (times.size == 1) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-            times.forEachIndexed { i, at ->
-                val pixels = withContext(Dispatchers.IO) {
+            readStills(times, read = { at, exact ->
+                withContext(Dispatchers.IO) {
                     try {
+                        val which = if (exact) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
                         // Not every bitmap it gives can be read pixel by pixel: an HDR video's is copied first.
                         video.getScaledFrameAtTime(at * 1000, which, side, side)?.let { it.copy(Bitmap.Config.ARGB_8888, false) ?: it }?.let(::pixelsOf)
                     } catch (e: RuntimeException) {
                         null
                     }
                 }
-                if (pixels != null) onFrame(i, pixels)
-            }
+            }, onFrame)
         } finally {
             video.release()
         }

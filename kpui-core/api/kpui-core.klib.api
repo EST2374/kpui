@@ -330,6 +330,7 @@ final enum class dev.kpui/Placement : kotlin/Enum<dev.kpui/Placement> { // dev.k
     enum entry Bottom // dev.kpui/Placement.Bottom|null[0]
     enum entry Center // dev.kpui/Placement.Center|null[0]
     enum entry Fill // dev.kpui/Placement.Fill|null[0]
+    enum entry Floating // dev.kpui/Placement.Floating|null[0]
     enum entry LeftStart // dev.kpui/Placement.LeftStart|null[0]
     enum entry RightStart // dev.kpui/Placement.RightStart|null[0]
     enum entry Start // dev.kpui/Placement.Start|null[0]
@@ -498,6 +499,13 @@ abstract interface dev.kpui/Action { // dev.kpui/Action|null[0]
         open fun <get-label>(): kotlin/String // dev.kpui/Action.label.<get-label>|<get-label>(){}[0]
     open val name // dev.kpui/Action.name|{}name[0]
         open fun <get-name>(): kotlin/String // dev.kpui/Action.name.<get-name>|<get-name>(){}[0]
+}
+
+abstract interface dev.kpui/BusSocket { // dev.kpui/BusSocket|null[0]
+    abstract fun close() // dev.kpui/BusSocket.close|close(){}[0]
+    abstract fun end() // dev.kpui/BusSocket.end|end(){}[0]
+    abstract fun read(kotlin/ByteArray): kotlin/Int // dev.kpui/BusSocket.read|read(kotlin.ByteArray){}[0]
+    abstract fun write(kotlin/ByteArray): kotlin/Boolean // dev.kpui/BusSocket.write|write(kotlin.ByteArray){}[0]
 }
 
 abstract interface dev.kpui/FontSystem { // dev.kpui/FontSystem|null[0]
@@ -1037,6 +1045,80 @@ final class dev.kpui/Breakpoints { // dev.kpui/Breakpoints|null[0]
     final fun toString(): kotlin/String // dev.kpui/Breakpoints.toString|toString(){}[0]
 }
 
+final class dev.kpui/BusClient { // dev.kpui/BusClient|null[0]
+    constructor <init>(kotlin/Function1<kotlin/ByteArray, kotlin/Boolean>, kotlin/Function1<dev.kpui/BusMessage, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/BusMessage, kotlin/Pair<kotlin/String, kotlin.collections/List<kotlin/Any?>>?> = ...) // dev.kpui/BusClient.<init>|<init>(kotlin.Function1<kotlin.ByteArray,kotlin.Boolean>;kotlin.Function1<dev.kpui.BusMessage,kotlin.Unit>;kotlin.Function1<dev.kpui.BusMessage,kotlin.Pair<kotlin.String,kotlin.collections.List<kotlin.Any?>>?>){}[0]
+
+    final fun call(kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin/String = ..., kotlin.collections/List<kotlin/Any?> = ..., kotlin/Function1<dev.kpui/BusMessage?, kotlin/Unit>? = ...) // dev.kpui/BusClient.call|call(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.collections.List<kotlin.Any?>;kotlin.Function1<dev.kpui.BusMessage?,kotlin.Unit>?){}[0]
+    final fun emit(kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin.collections/List<kotlin/Any?>) // dev.kpui/BusClient.emit|emit(kotlin.String;kotlin.String;kotlin.String;kotlin.String;kotlin.collections.List<kotlin.Any?>){}[0]
+    final fun end() // dev.kpui/BusClient.end|end(){}[0]
+    final fun match(kotlin/String) // dev.kpui/BusClient.match|match(kotlin.String){}[0]
+    final fun receive(kotlin/ByteArray, kotlin/Int): kotlin/Boolean // dev.kpui/BusClient.receive|receive(kotlin.ByteArray;kotlin.Int){}[0]
+    final fun start() // dev.kpui/BusClient.start|start(){}[0]
+
+    final object Companion { // dev.kpui/BusClient.Companion|null[0]
+        final const val BUS // dev.kpui/BusClient.Companion.BUS|{}BUS[0]
+            final fun <get-BUS>(): kotlin/String // dev.kpui/BusClient.Companion.BUS.<get-BUS>|<get-BUS>(){}[0]
+
+        final fun socketsOf(kotlin/String?, kotlin/String?): kotlin.collections/List<kotlin/String> // dev.kpui/BusClient.Companion.socketsOf|socketsOf(kotlin.String?;kotlin.String?){}[0]
+    }
+}
+
+final class dev.kpui/BusMessage { // dev.kpui/BusMessage|null[0]
+    constructor <init>(kotlin/Int, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/Long = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String = ..., kotlin.collections/List<kotlin/Any?> = ..., kotlin/Long = ..., kotlin/Boolean = ...) // dev.kpui/BusMessage.<init>|<init>(kotlin.Int;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.Long;kotlin.String?;kotlin.String?;kotlin.String;kotlin.collections.List<kotlin.Any?>;kotlin.Long;kotlin.Boolean){}[0]
+
+    final val args // dev.kpui/BusMessage.args|{}args[0]
+        final fun <get-args>(): kotlin.collections/List<kotlin/Any?> // dev.kpui/BusMessage.args.<get-args>|<get-args>(){}[0]
+    final val destination // dev.kpui/BusMessage.destination|{}destination[0]
+        final fun <get-destination>(): kotlin/String? // dev.kpui/BusMessage.destination.<get-destination>|<get-destination>(){}[0]
+    final val error // dev.kpui/BusMessage.error|{}error[0]
+        final fun <get-error>(): kotlin/String? // dev.kpui/BusMessage.error.<get-error>|<get-error>(){}[0]
+    final val face // dev.kpui/BusMessage.face|{}face[0]
+        final fun <get-face>(): kotlin/String? // dev.kpui/BusMessage.face.<get-face>|<get-face>(){}[0]
+    final val member // dev.kpui/BusMessage.member|{}member[0]
+        final fun <get-member>(): kotlin/String? // dev.kpui/BusMessage.member.<get-member>|<get-member>(){}[0]
+    final val path // dev.kpui/BusMessage.path|{}path[0]
+        final fun <get-path>(): kotlin/String? // dev.kpui/BusMessage.path.<get-path>|<get-path>(){}[0]
+    final val replyTo // dev.kpui/BusMessage.replyTo|{}replyTo[0]
+        final fun <get-replyTo>(): kotlin/Long // dev.kpui/BusMessage.replyTo.<get-replyTo>|<get-replyTo>(){}[0]
+    final val sender // dev.kpui/BusMessage.sender|{}sender[0]
+        final fun <get-sender>(): kotlin/String? // dev.kpui/BusMessage.sender.<get-sender>|<get-sender>(){}[0]
+    final val serial // dev.kpui/BusMessage.serial|{}serial[0]
+        final fun <get-serial>(): kotlin/Long // dev.kpui/BusMessage.serial.<get-serial>|<get-serial>(){}[0]
+    final val signature // dev.kpui/BusMessage.signature|{}signature[0]
+        final fun <get-signature>(): kotlin/String // dev.kpui/BusMessage.signature.<get-signature>|<get-signature>(){}[0]
+    final val type // dev.kpui/BusMessage.type|{}type[0]
+        final fun <get-type>(): kotlin/Int // dev.kpui/BusMessage.type.<get-type>|<get-type>(){}[0]
+    final val wantsReply // dev.kpui/BusMessage.wantsReply|{}wantsReply[0]
+        final fun <get-wantsReply>(): kotlin/Boolean // dev.kpui/BusMessage.wantsReply.<get-wantsReply>|<get-wantsReply>(){}[0]
+
+    final fun encode(kotlin/Long): kotlin/ByteArray // dev.kpui/BusMessage.encode|encode(kotlin.Long){}[0]
+    final fun toString(): kotlin/String // dev.kpui/BusMessage.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/BusMessage.Companion|null[0]
+        final const val CALL // dev.kpui/BusMessage.Companion.CALL|{}CALL[0]
+            final fun <get-CALL>(): kotlin/Int // dev.kpui/BusMessage.Companion.CALL.<get-CALL>|<get-CALL>(){}[0]
+        final const val ERROR // dev.kpui/BusMessage.Companion.ERROR|{}ERROR[0]
+            final fun <get-ERROR>(): kotlin/Int // dev.kpui/BusMessage.Companion.ERROR.<get-ERROR>|<get-ERROR>(){}[0]
+        final const val RETURN // dev.kpui/BusMessage.Companion.RETURN|{}RETURN[0]
+            final fun <get-RETURN>(): kotlin/Int // dev.kpui/BusMessage.Companion.RETURN.<get-RETURN>|<get-RETURN>(){}[0]
+        final const val SIGNAL // dev.kpui/BusMessage.Companion.SIGNAL|{}SIGNAL[0]
+            final fun <get-SIGNAL>(): kotlin/Int // dev.kpui/BusMessage.Companion.SIGNAL.<get-SIGNAL>|<get-SIGNAL>(){}[0]
+    }
+}
+
+final class dev.kpui/BusVariant { // dev.kpui/BusVariant|null[0]
+    constructor <init>(kotlin/String, kotlin/Any?) // dev.kpui/BusVariant.<init>|<init>(kotlin.String;kotlin.Any?){}[0]
+
+    final val signature // dev.kpui/BusVariant.signature|{}signature[0]
+        final fun <get-signature>(): kotlin/String // dev.kpui/BusVariant.signature.<get-signature>|<get-signature>(){}[0]
+    final val value // dev.kpui/BusVariant.value|{}value[0]
+        final fun <get-value>(): kotlin/Any? // dev.kpui/BusVariant.value.<get-value>|<get-value>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/BusVariant.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // dev.kpui/BusVariant.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/BusVariant.toString|toString(){}[0]
+}
+
 final class dev.kpui/Camera { // dev.kpui/Camera|null[0]
     constructor <init>(dev.kpui/Point3D, dev.kpui/Point3D = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Point3D = ...) // dev.kpui/Camera.<init>|<init>(dev.kpui.Point3D;dev.kpui.Point3D;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Point3D){}[0]
 
@@ -1470,6 +1552,12 @@ final class dev.kpui/FrameStats { // dev.kpui/FrameStats|null[0]
         final fun <get-trianglesWorkedOut>(): kotlin/Int // dev.kpui/FrameStats.trianglesWorkedOut.<get-trianglesWorkedOut>|<get-trianglesWorkedOut>(){}[0]
     final var viewsRendered // dev.kpui/FrameStats.viewsRendered|{}viewsRendered[0]
         final fun <get-viewsRendered>(): kotlin/Int // dev.kpui/FrameStats.viewsRendered.<get-viewsRendered>|<get-viewsRendered>(){}[0]
+}
+
+final class dev.kpui/FreedesktopNotifications : dev.kpui/NotificationHost { // dev.kpui/FreedesktopNotifications|null[0]
+    final fun cancel(kotlin/String) // dev.kpui/FreedesktopNotifications.cancel|cancel(kotlin.String){}[0]
+    final fun close(kotlin/Boolean = ...) // dev.kpui/FreedesktopNotifications.close|close(kotlin.Boolean){}[0]
+    final fun post(dev.kpui/Notification) // dev.kpui/FreedesktopNotifications.post|post(dev.kpui.Notification){}[0]
 }
 
 final class dev.kpui/GlyphRun { // dev.kpui/GlyphRun|null[0]
@@ -3016,7 +3104,7 @@ final class dev.kpui/StandingSheet : dev.kpui/Div { // dev.kpui/StandingSheet|nu
 }
 
 final class dev.kpui/Style { // dev.kpui/Style|null[0]
-    constructor <init>(dev.kpui/Display = ..., dev.kpui/Position = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/FlexDirection = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Length = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., dev.kpui/Justify = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., dev.kpui/GridTrack = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Color = ..., dev.kpui/Fill? = ..., dev.kpui/Corners = ..., kotlin.collections/List<dev.kpui/BoxShadow> = ..., kotlin/Float = ..., dev.kpui/Overflow = ..., dev.kpui/Overflow = ..., dev.kpui/Cursor? = ..., dev.kpui/Color? = ..., kotlin/Float? = ..., dev.kpui/FontWeight? = ..., kotlin/String? = ..., kotlin/Boolean? = ..., kotlin/Float? = ..., dev.kpui/TextAlign? = ..., kotlin/Boolean? = ..., kotlin/Boolean? = ..., dev.kpui/TextShadow? = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/TextDirection? = ..., kotlin/Float = ..., dev.kpui/Edges = ..., kotlin/Float = ..., kotlin/Boolean? = ..., kotlin/Float = ...) // dev.kpui/Style.<init>|<init>(dev.kpui.Display;dev.kpui.Position;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.FlexDirection;kotlin.Boolean;kotlin.Float;kotlin.Float;dev.kpui.Length;dev.kpui.Align;dev.kpui.Align?;dev.kpui.Justify;dev.kpui.Align;dev.kpui.Align?;kotlin.collections.List<dev.kpui.GridTrack>;kotlin.collections.List<dev.kpui.GridTrack>;dev.kpui.GridTrack;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Color;dev.kpui.Fill?;dev.kpui.Corners;kotlin.collections.List<dev.kpui.BoxShadow>;kotlin.Float;dev.kpui.Overflow;dev.kpui.Overflow;dev.kpui.Cursor?;dev.kpui.Color?;kotlin.Float?;dev.kpui.FontWeight?;kotlin.String?;kotlin.Boolean?;kotlin.Float?;dev.kpui.TextAlign?;kotlin.Boolean?;kotlin.Boolean?;dev.kpui.TextShadow?;kotlin.Float;kotlin.Float;dev.kpui.TextDirection?;kotlin.Float;dev.kpui.Edges;kotlin.Float;kotlin.Boolean?;kotlin.Float){}[0]
+    constructor <init>(dev.kpui/Display = ..., dev.kpui/Position = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/FlexDirection = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Length = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., dev.kpui/Justify = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., dev.kpui/GridTrack = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Color = ..., dev.kpui/Fill? = ..., dev.kpui/Corners = ..., kotlin.collections/List<dev.kpui/BoxShadow> = ..., kotlin/Float = ..., dev.kpui/Overflow = ..., dev.kpui/Overflow = ..., dev.kpui/Cursor? = ..., dev.kpui/Color? = ..., kotlin/Float? = ..., dev.kpui/FontWeight? = ..., kotlin/String? = ..., kotlin/Boolean? = ..., kotlin/Float? = ..., dev.kpui/TextAlign? = ..., kotlin/Boolean? = ..., kotlin/Boolean? = ..., dev.kpui/TextShadow? = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/TextDirection? = ..., kotlin/Float = ..., dev.kpui/Edges = ..., kotlin/Float = ..., kotlin/Boolean? = ..., kotlin/Float = ..., kotlin/Float = ...) // dev.kpui/Style.<init>|<init>(dev.kpui.Display;dev.kpui.Position;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.FlexDirection;kotlin.Boolean;kotlin.Float;kotlin.Float;dev.kpui.Length;dev.kpui.Align;dev.kpui.Align?;dev.kpui.Justify;dev.kpui.Align;dev.kpui.Align?;kotlin.collections.List<dev.kpui.GridTrack>;kotlin.collections.List<dev.kpui.GridTrack>;dev.kpui.GridTrack;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Color;dev.kpui.Fill?;dev.kpui.Corners;kotlin.collections.List<dev.kpui.BoxShadow>;kotlin.Float;dev.kpui.Overflow;dev.kpui.Overflow;dev.kpui.Cursor?;dev.kpui.Color?;kotlin.Float?;dev.kpui.FontWeight?;kotlin.String?;kotlin.Boolean?;kotlin.Float?;dev.kpui.TextAlign?;kotlin.Boolean?;kotlin.Boolean?;dev.kpui.TextShadow?;kotlin.Float;kotlin.Float;dev.kpui.TextDirection?;kotlin.Float;dev.kpui.Edges;kotlin.Float;kotlin.Boolean?;kotlin.Float;kotlin.Float){}[0]
 
     final var alignItems // dev.kpui/Style.alignItems|{}alignItems[0]
         final fun <get-alignItems>(): dev.kpui/Align // dev.kpui/Style.alignItems.<get-alignItems>|<get-alignItems>(){}[0]
@@ -3060,6 +3148,9 @@ final class dev.kpui/Style { // dev.kpui/Style|null[0]
     final var fontWeight // dev.kpui/Style.fontWeight|{}fontWeight[0]
         final fun <get-fontWeight>(): dev.kpui/FontWeight? // dev.kpui/Style.fontWeight.<get-fontWeight>|<get-fontWeight>(){}[0]
         final fun <set-fontWeight>(dev.kpui/FontWeight?) // dev.kpui/Style.fontWeight.<set-fontWeight>|<set-fontWeight>(dev.kpui.FontWeight?){}[0]
+    final var footFade // dev.kpui/Style.footFade|{}footFade[0]
+        final fun <get-footFade>(): kotlin/Float // dev.kpui/Style.footFade.<get-footFade>|<get-footFade>(){}[0]
+        final fun <set-footFade>(kotlin/Float) // dev.kpui/Style.footFade.<set-footFade>|<set-footFade>(kotlin.Float){}[0]
     final var gapX // dev.kpui/Style.gapX|{}gapX[0]
         final fun <get-gapX>(): kotlin/Float // dev.kpui/Style.gapX.<get-gapX>|<get-gapX>(){}[0]
         final fun <set-gapX>(kotlin/Float) // dev.kpui/Style.gapX.<set-gapX>|<set-gapX>(kotlin.Float){}[0]
@@ -3256,10 +3347,11 @@ final class dev.kpui/Style { // dev.kpui/Style|null[0]
     final fun component59(): kotlin/Boolean? // dev.kpui/Style.component59|component59(){}[0]
     final fun component6(): dev.kpui/Length // dev.kpui/Style.component6|component6(){}[0]
     final fun component60(): kotlin/Float // dev.kpui/Style.component60|component60(){}[0]
+    final fun component61(): kotlin/Float // dev.kpui/Style.component61|component61(){}[0]
     final fun component7(): dev.kpui/Length // dev.kpui/Style.component7|component7(){}[0]
     final fun component8(): dev.kpui/Length // dev.kpui/Style.component8|component8(){}[0]
     final fun component9(): dev.kpui/Length // dev.kpui/Style.component9|component9(){}[0]
-    final fun copy(dev.kpui/Display = ..., dev.kpui/Position = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/FlexDirection = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Length = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., dev.kpui/Justify = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., dev.kpui/GridTrack = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Color = ..., dev.kpui/Fill? = ..., dev.kpui/Corners = ..., kotlin.collections/List<dev.kpui/BoxShadow> = ..., kotlin/Float = ..., dev.kpui/Overflow = ..., dev.kpui/Overflow = ..., dev.kpui/Cursor? = ..., dev.kpui/Color? = ..., kotlin/Float? = ..., dev.kpui/FontWeight? = ..., kotlin/String? = ..., kotlin/Boolean? = ..., kotlin/Float? = ..., dev.kpui/TextAlign? = ..., kotlin/Boolean? = ..., kotlin/Boolean? = ..., dev.kpui/TextShadow? = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/TextDirection? = ..., kotlin/Float = ..., dev.kpui/Edges = ..., kotlin/Float = ..., kotlin/Boolean? = ..., kotlin/Float = ...): dev.kpui/Style // dev.kpui/Style.copy|copy(dev.kpui.Display;dev.kpui.Position;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.FlexDirection;kotlin.Boolean;kotlin.Float;kotlin.Float;dev.kpui.Length;dev.kpui.Align;dev.kpui.Align?;dev.kpui.Justify;dev.kpui.Align;dev.kpui.Align?;kotlin.collections.List<dev.kpui.GridTrack>;kotlin.collections.List<dev.kpui.GridTrack>;dev.kpui.GridTrack;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Color;dev.kpui.Fill?;dev.kpui.Corners;kotlin.collections.List<dev.kpui.BoxShadow>;kotlin.Float;dev.kpui.Overflow;dev.kpui.Overflow;dev.kpui.Cursor?;dev.kpui.Color?;kotlin.Float?;dev.kpui.FontWeight?;kotlin.String?;kotlin.Boolean?;kotlin.Float?;dev.kpui.TextAlign?;kotlin.Boolean?;kotlin.Boolean?;dev.kpui.TextShadow?;kotlin.Float;kotlin.Float;dev.kpui.TextDirection?;kotlin.Float;dev.kpui.Edges;kotlin.Float;kotlin.Boolean?;kotlin.Float){}[0]
+    final fun copy(dev.kpui/Display = ..., dev.kpui/Position = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/Length = ..., dev.kpui/FlexDirection = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Length = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., dev.kpui/Justify = ..., dev.kpui/Align = ..., dev.kpui/Align? = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., kotlin.collections/List<dev.kpui/GridTrack> = ..., dev.kpui/GridTrack = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Edges = ..., dev.kpui/Color = ..., dev.kpui/Fill? = ..., dev.kpui/Corners = ..., kotlin.collections/List<dev.kpui/BoxShadow> = ..., kotlin/Float = ..., dev.kpui/Overflow = ..., dev.kpui/Overflow = ..., dev.kpui/Cursor? = ..., dev.kpui/Color? = ..., kotlin/Float? = ..., dev.kpui/FontWeight? = ..., kotlin/String? = ..., kotlin/Boolean? = ..., kotlin/Float? = ..., dev.kpui/TextAlign? = ..., kotlin/Boolean? = ..., kotlin/Boolean? = ..., dev.kpui/TextShadow? = ..., kotlin/Float = ..., kotlin/Float = ..., dev.kpui/TextDirection? = ..., kotlin/Float = ..., dev.kpui/Edges = ..., kotlin/Float = ..., kotlin/Boolean? = ..., kotlin/Float = ..., kotlin/Float = ...): dev.kpui/Style // dev.kpui/Style.copy|copy(dev.kpui.Display;dev.kpui.Position;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.Length;dev.kpui.FlexDirection;kotlin.Boolean;kotlin.Float;kotlin.Float;dev.kpui.Length;dev.kpui.Align;dev.kpui.Align?;dev.kpui.Justify;dev.kpui.Align;dev.kpui.Align?;kotlin.collections.List<dev.kpui.GridTrack>;kotlin.collections.List<dev.kpui.GridTrack>;dev.kpui.GridTrack;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float;kotlin.Float;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Edges;dev.kpui.Color;dev.kpui.Fill?;dev.kpui.Corners;kotlin.collections.List<dev.kpui.BoxShadow>;kotlin.Float;dev.kpui.Overflow;dev.kpui.Overflow;dev.kpui.Cursor?;dev.kpui.Color?;kotlin.Float?;dev.kpui.FontWeight?;kotlin.String?;kotlin.Boolean?;kotlin.Float?;dev.kpui.TextAlign?;kotlin.Boolean?;kotlin.Boolean?;dev.kpui.TextShadow?;kotlin.Float;kotlin.Float;dev.kpui.TextDirection?;kotlin.Float;dev.kpui.Edges;kotlin.Float;kotlin.Boolean?;kotlin.Float;kotlin.Float){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.kpui/Style.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.kpui/Style.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.kpui/Style.toString|toString(){}[0]
@@ -3300,6 +3392,19 @@ final class dev.kpui/Surroundings { // dev.kpui/Surroundings|null[0]
         final fun <get-below>(): dev.kpui/Color // dev.kpui/Surroundings.below.<get-below>|<get-below>(){}[0]
     final val horizon // dev.kpui/Surroundings.horizon|{}horizon[0]
         final fun <get-horizon>(): dev.kpui/Color // dev.kpui/Surroundings.horizon.<get-horizon>|<get-horizon>(){}[0]
+}
+
+final class dev.kpui/SwipeRow : dev.kpui/Div // dev.kpui/SwipeRow|null[0]
+
+final class dev.kpui/SwipeSide { // dev.kpui/SwipeSide|null[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function0<kotlin/Unit>) // dev.kpui/SwipeSide.<init>|<init>(kotlin.Boolean;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function0<kotlin.Unit>){}[0]
+
+    final val behind // dev.kpui/SwipeSide.behind|{}behind[0]
+        final fun <get-behind>(): kotlin/Function1<dev.kpui/Div, kotlin/Unit> // dev.kpui/SwipeSide.behind.<get-behind>|<get-behind>(){}[0]
+    final val leaves // dev.kpui/SwipeSide.leaves|{}leaves[0]
+        final fun <get-leaves>(): kotlin/Boolean // dev.kpui/SwipeSide.leaves.<get-leaves>|<get-leaves>(){}[0]
+    final val onSwipe // dev.kpui/SwipeSide.onSwipe|{}onSwipe[0]
+        final fun <get-onSwipe>(): kotlin/Function0<kotlin/Unit> // dev.kpui/SwipeSide.onSwipe.<get-onSwipe>|<get-onSwipe>(){}[0]
 }
 
 final class dev.kpui/Terminal : dev.kpui/Entity { // dev.kpui/Terminal|null[0]
@@ -4086,6 +4191,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun expanded(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.expanded|expanded(kotlin.Boolean){}[0]
     final fun filesOver(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.filesOver|filesOver(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final fun focus(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.focus|focus(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
+    final fun focusBeforeSiblings(): dev.kpui/Div // dev.kpui/Div.focusBeforeSiblings|focusBeforeSiblings(){}[0]
     final fun focusVisible(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.focusVisible|focusVisible(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final fun focusWithin(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.focusWithin|focusWithin(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]
     final fun focusable(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.focusable|focusable(kotlin.Boolean){}[0]
@@ -4094,6 +4200,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun imeEditable(dev.kpui/ImeEditable): dev.kpui/Div // dev.kpui/Div.imeEditable|imeEditable(dev.kpui.ImeEditable){}[0]
     final fun inert(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.inert|inert(kotlin.Boolean){}[0]
     final fun inputMethodArea(): dev.kpui/Div // dev.kpui/Div.inputMethodArea|inputMethodArea(){}[0]
+    final fun keepClear(): dev.kpui/Div // dev.kpui/Div.keepClear|keepClear(){}[0]
     final fun keepFocus(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.keepFocus|keepFocus(kotlin.Boolean){}[0]
     final fun keepScreenOn(): dev.kpui/Div // dev.kpui/Div.keepScreenOn|keepScreenOn(){}[0]
     final fun keyContext(kotlin/String): dev.kpui/Div // dev.kpui/Div.keyContext|keyContext(kotlin.String){}[0]
@@ -4135,6 +4242,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun rangeValue(kotlin/Float, kotlin.ranges/ClosedFloatingPointRange<kotlin/Float>): dev.kpui/Div // dev.kpui/Div.rangeValue|rangeValue(kotlin.Float;kotlin.ranges.ClosedFloatingPointRange<kotlin.Float>){}[0]
     final fun revealOnShow(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.revealOnShow|revealOnShow(kotlin.Boolean){}[0]
     final fun role(dev.kpui/Role): dev.kpui/Div // dev.kpui/Div.role|role(dev.kpui.Role){}[0]
+    final fun scrollAway(): dev.kpui/Div // dev.kpui/Div.scrollAway|scrollAway(){}[0]
     final fun scrollbars(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.scrollbars|scrollbars(kotlin.Boolean){}[0]
     final fun selected(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.selected|selected(kotlin.Boolean){}[0]
     final fun stickToBottom(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.stickToBottom|stickToBottom(kotlin.Boolean){}[0]
@@ -4325,6 +4433,11 @@ final object dev.kpui/Layout { // dev.kpui/Layout|null[0]
     final fun compute(dev.kpui/LayoutNode, kotlin/Float, kotlin/Float) // dev.kpui/Layout.compute|compute(dev.kpui.LayoutNode;kotlin.Float;kotlin.Float){}[0]
 }
 
+final object dev.kpui/PropertiesText { // dev.kpui/PropertiesText|null[0]
+    final fun decode(kotlin/String): kotlin.collections/Map<kotlin/String, kotlin/String> // dev.kpui/PropertiesText.decode|decode(kotlin.String){}[0]
+    final fun encode(kotlin.collections/Map<kotlin/String, kotlin/String>): kotlin/String // dev.kpui/PropertiesText.encode|encode(kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
+}
+
 final object dev.kpui/SystemAppearance { // dev.kpui/SystemAppearance|null[0]
     final var contentIsDark // dev.kpui/SystemAppearance.contentIsDark|{}contentIsDark[0]
         final fun <get-contentIsDark>(): kotlin/Boolean? // dev.kpui/SystemAppearance.contentIsDark.<get-contentIsDark>|<get-contentIsDark>(){}[0]
@@ -4374,6 +4487,7 @@ final fun (dev.kpui/Div).dev.kpui/popoverOnHover(kotlin/Long = ..., dev.kpui/Pla
 final fun (dev.kpui/PaintScope).dev.kpui/lottie(dev.kpui/Lottie, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ...) // dev.kpui/lottie|lottie@dev.kpui.PaintScope(dev.kpui.Lottie;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/canvas(kotlin/Function1<dev.kpui/Canvas, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/PaintScope, kotlin/Unit>): dev.kpui/Canvas // dev.kpui/canvas|canvas@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Canvas,kotlin.Unit>;kotlin.Function1<dev.kpui.PaintScope,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/div(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/div|div@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/floating(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/floating|floating@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon@dev.kpui.ParentElement(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon@dev.kpui.ParentElement(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/AnimatedImage, kotlin/Boolean = ..., kotlin/Function1<dev.kpui/AnimatedImg, kotlin/Unit> = ...): dev.kpui/AnimatedImg // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.AnimatedImage;kotlin.Boolean;kotlin.Function1<dev.kpui.AnimatedImg,kotlin.Unit>){}[0]
@@ -4387,6 +4501,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/popover(kotlin/Boolean, kotlin/Funct
 final fun (dev.kpui/ParentElement).dev.kpui/readOnlyText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/readOnlyText|readOnlyText@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer@dev.kpui.ParentElement(){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/standingSheet(kotlin.collections/List<dev.kpui/Length>, kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Unit>, kotlin/Boolean = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Function1<dev.kpui/StandingSheet, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/StandingSheet // dev.kpui/standingSheet|standingSheet@dev.kpui.ParentElement(kotlin.collections.List<dev.kpui.Length>;kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Unit>;kotlin.Boolean;kotlin.Function0<kotlin.Unit>?;kotlin.Function1<dev.kpui.StandingSheet,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/swipeRow(dev.kpui/SwipeSide? = ..., dev.kpui/SwipeSide? = ..., kotlin/Function1<dev.kpui/SwipeRow, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/SwipeRow // dev.kpui/swipeRow|swipeRow@dev.kpui.ParentElement(dev.kpui.SwipeSide?;dev.kpui.SwipeSide?;kotlin.Function1<dev.kpui.SwipeRow,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid@dev.kpui.ParentElement(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
@@ -4435,6 +4550,7 @@ final fun <#A: dev.kpui/Styled> (#A).dev.kpui/colSpanFull(): #A // dev.kpui/colS
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/colStart(kotlin/Int): #A // dev.kpui/colStart|colStart@0:0(kotlin.Int){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/cursor(dev.kpui/Cursor): #A // dev.kpui/cursor|cursor@0:0(dev.kpui.Cursor){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/cursorPointer(): #A // dev.kpui/cursorPointer|cursorPointer@0:0(){0§<dev.kpui.Styled>}[0]
+final fun <#A: dev.kpui/Styled> (#A).dev.kpui/fadeFoot(dev.kpui/Px = ...): #A // dev.kpui/fadeFoot|fadeFoot@0:0(dev.kpui.Px){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/flex(): #A // dev.kpui/flex|flex@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/flex1(): #A // dev.kpui/flex1|flex1@0:0(){0§<dev.kpui.Styled>}[0]
 final fun <#A: dev.kpui/Styled> (#A).dev.kpui/flexNone(): #A // dev.kpui/flexNone|flexNone@0:0(){0§<dev.kpui.Styled>}[0]
@@ -4563,6 +4679,8 @@ final fun dev.kpui/contentSize(): dev.kpui/Size // dev.kpui/contentSize|contentS
 final fun dev.kpui/decodeImage(kotlin/ByteArray): dev.kpui/Image // dev.kpui/decodeImage|decodeImage(kotlin.ByteArray){}[0]
 final fun dev.kpui/div(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/div|div(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/filterNameOf(kotlin/String): kotlin/String // dev.kpui/filterNameOf|filterNameOf(kotlin.String){}[0]
+final fun dev.kpui/floating(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/floating|floating(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun dev.kpui/freedesktopNotifications(kotlin/String, kotlin/String, kotlin/String, kotlin/Function0<dev.kpui/BusSocket?>, kotlin/Function1<kotlin/Function0<kotlin/Unit>, kotlin/Function1<kotlin/Long, kotlin/Unit>>, kotlin/Function1<dev.kpui/NotificationResponse, kotlin/Unit>): dev.kpui/FreedesktopNotifications // dev.kpui/freedesktopNotifications|freedesktopNotifications(kotlin.String;kotlin.String;kotlin.String;kotlin.Function0<dev.kpui.BusSocket?>;kotlin.Function1<kotlin.Function0<kotlin.Unit>,kotlin.Function1<kotlin.Long,kotlin.Unit>>;kotlin.Function1<dev.kpui.NotificationResponse,kotlin.Unit>){}[0]
 final fun dev.kpui/hsla(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...): dev.kpui/Color // dev.kpui/hsla|hsla(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 final fun dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
@@ -4590,6 +4708,7 @@ final fun dev.kpui/rgba(kotlin/Long): dev.kpui/Color // dev.kpui/rgba|rgba(kotli
 final fun dev.kpui/settleFrames(dev.kpui/VirtualClock?, kotlin/Long, kotlin/Boolean, kotlin/Function0<kotlin/Boolean>, kotlin/Function0<kotlin/Unit>, kotlin/Function1<kotlin/Long, kotlin/Unit>) // dev.kpui/settleFrames|settleFrames(dev.kpui.VirtualClock?;kotlin.Long;kotlin.Boolean;kotlin.Function0<kotlin.Boolean>;kotlin.Function0<kotlin.Unit>;kotlin.Function1<kotlin.Long,kotlin.Unit>){}[0]
 final fun dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer(){}[0]
 final fun dev.kpui/standingSheet(kotlin.collections/List<dev.kpui/Length>, kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Unit>, kotlin/Boolean = ..., kotlin/Function0<kotlin/Unit>? = ..., kotlin/Function1<dev.kpui/StandingSheet, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/StandingSheet // dev.kpui/standingSheet|standingSheet(kotlin.collections.List<dev.kpui.Length>;kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Unit>;kotlin.Boolean;kotlin.Function0<kotlin.Unit>?;kotlin.Function1<dev.kpui.StandingSheet,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun dev.kpui/swipeRow(dev.kpui/SwipeSide? = ..., dev.kpui/SwipeSide? = ..., kotlin/Function1<dev.kpui/SwipeRow, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/SwipeRow // dev.kpui/swipeRow|swipeRow(dev.kpui.SwipeSide?;dev.kpui.SwipeSide?;kotlin.Function1<dev.kpui.SwipeRow,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
 final fun dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/Text // dev.kpui/text|text(kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]
 final fun dev.kpui/text(kotlin/String, kotlin/Function1<dev.kpui/Text, kotlin/Unit> = ...): dev.kpui/Text // dev.kpui/text|text(kotlin.String;kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]

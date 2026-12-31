@@ -390,7 +390,13 @@ class VirtualList internal constructor(
         var end = i
         var below = y - viewport
         while (end < n && below < cx.roomUnderBar) below += heightOf(end++)
-        build(max(0, start - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
+        // And in the padding at the top, where a list scrolls up under a bar that floats over
+        // it (underTop) and the status bar: the rows above the anchor that fill that much.
+        var first = start
+        var above = mem.anchorOffset
+        val padding = style.padding.top
+        while (first > 0 && above < padding) above += heightOf(--first)
+        build(max(0, first - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
     }
 
     // Puts the anchor where restored says: by its item's key where it has one that was saved,

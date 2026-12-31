@@ -137,6 +137,21 @@ class ToolsTest {
         assertTrue(window.window.shows("No line matches the filter"))
     }
 
+    /** A row that is cut at the window's edge goes pale there, which says that it is swiped. */
+    @Test
+    fun theLevelsGoPaleWhereAPhoneCutsThem() {
+        val model = LogModel("service.log").apply { append(SampleLogs.text(20_000)) }
+        val window = HeadlessWindow(390, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        window.renderFrame()
+        val first = window.window.boundsOf("level-trace")
+        val veils = window.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter {
+            it.fill != null && it.fill !is Color && it.bounds.width == 32f && it.bounds.y <= first.y && it.bounds.bottom >= first.bottom
+        }
+        assertEquals(1, veils.size, "one veil over the row's right end")
+        assertTrue(veils.single().bounds.right <= 390f - 11f, "inside the window: ${veils.single().bounds}")
+    }
+
     @Test
     fun theLevelsStayInsideAWindowOfAnyWidth() {
         // As many lines as the desktop's made-up log has: the counts in the levels have five digits.
@@ -722,6 +737,21 @@ class ToolsTest {
         window.advance(0)
         window.renderFrame()
         assertEquals("dropped.db", model.database.name)
+    }
+
+    @Test
+    fun theFilterFollowsAWordAPhonesKeyboardStillComposes() {
+        val model = LogModel("server.log")
+        model.append("2026-12-18 10:00:00 INFO a - one\n2026-12-18 10:00:01 ERROR b - two\n")
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        window.renderFrame()
+        window.window.click("filter-field")
+        window.renderFrame()
+        // A phone's keyboard composes a word until a space or its tick ends it, and none has.
+        assertTrue(window.window.setComposition("two"))
+        window.renderFrame()
+        assertEquals("two", model.query, "the filter has the word while it is written")
     }
 
     @Test

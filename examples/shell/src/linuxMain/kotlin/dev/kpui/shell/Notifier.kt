@@ -85,7 +85,8 @@ internal class Notifier(
             "u" to listOf(id)
         }
         "CloseNotification" -> (call.args.firstOrNull() as? Long)?.let { id -> onUi { model.leave(id.toInt(), CloseReason.ClosedByApp) }; NOTHING }
-        "GetCapabilities" -> "as" to listOf(listOf("body", "actions", "icon-static", "persistence"))
+        // "body-markup": it is read and left out (plainText), so a program has to write its own "<" as "&lt;".
+        "GetCapabilities" -> "as" to listOf(listOf("body", "body-markup", "actions", "icon-static", "persistence"))
         "GetServerInformation" -> "ssss" to listOf("kpui-shell", "kpui", "0.1", "1.2")
         else -> null
     }

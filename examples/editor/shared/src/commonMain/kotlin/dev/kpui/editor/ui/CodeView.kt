@@ -12,6 +12,7 @@ import dev.kpui.editor.model.Fold
 import dev.kpui.editor.model.Excerpts
 import dev.kpui.editor.model.Folding
 import dev.kpui.editor.model.Highlighter
+import dev.kpui.editor.model.MethodCode
 import dev.kpui.editor.model.Motion
 import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
@@ -30,6 +31,7 @@ import dev.kpui.editor.model.debug.Expressions
 import dev.kpui.editor.model.lineChanges
 import dev.kpui.editor.model.CppCode
 import dev.kpui.editor.model.JavaCode
+import dev.kpui.editor.model.KnownCode
 import dev.kpui.editor.model.KotlinCode
 import dev.kpui.editor.model.KotlinTokenizer
 import dev.kpui.editor.model.CsMember
@@ -39,9 +41,12 @@ import dev.kpui.editor.model.Imports
 import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
+import dev.kpui.editor.model.ExtractMethod
 import dev.kpui.editor.model.ExtractVariable
 import dev.kpui.editor.model.InlineVariable
 import dev.kpui.editor.model.Extraction
+import dev.kpui.editor.model.LocalRename
+import dev.kpui.editor.model.RenameLocal
 import dev.kpui.editor.model.StickyLines
 import dev.kpui.editor.model.SurroundWith
 import dev.kpui.editor.model.Template
@@ -196,18 +201,22 @@ class CodeColors(
     companion object {
         // Calm and close to the neutral palettes of kpui's apps: green for keywords, as the
         // apps' accent, and muted hues for the rest, so that code does not look like a fairground.
+        //
+        // Line numbers and comments are read, so they keep 4.5 to 1 against the page (the theme's
+        // window), against the line the caret is on and against a surface, where a popup shows
+        // code; quieter than that and they are hard to read in daylight.
         val Light = CodeColors(
-            text = rgb(0x1F2328), gutter = rgb(0x9AA0A6), keyword = rgb(0x22764A), type = rgb(0x3B5A99),
+            text = rgb(0x1F2328), gutter = rgb(0x666C74), keyword = rgb(0x22764A), type = rgb(0x3B5A99),
             function = rgb(0x1D6382), number = rgb(0x0B6FA8), string = rgb(0x8A5A12), template = rgb(0xB0473A),
-            comment = rgb(0x7E848C), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
+            comment = rgb(0x60666E), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
             property = rgb(0x7A4E9C), parameter = rgb(0x4B5A6A),
             selection = Color(0x3822764A), currentLine = Color(0x08000000), bracket = Color(0x3022764A),
             match = Color(0x45E0A030), occurrence = Color(0x2A3B5A99), indentGuide = Color(0x16000000),
         )
         val Dark = CodeColors(
-            text = rgb(0xD8DCE0), gutter = rgb(0x5F656D), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
+            text = rgb(0xD8DCE0), gutter = rgb(0x8A9099), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
             function = rgb(0x86C3E3), number = rgb(0x7CB9E8), string = rgb(0xD9A866), template = rgb(0xE88A7A),
-            comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
+            comment = rgb(0x969CA5), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
             property = rgb(0xC6A2E0), parameter = rgb(0xB8C4CF),
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
             match = Color(0x50D9A866), occurrence = Color(0x40A3B4E8), indentGuide = Color(0x1CFFFFFF),
@@ -330,6 +339,12 @@ class CodeView : View() {
 
     /** Whether keys go to the code. */
     val isFocused: Boolean get() = focused
+
+    /**
+     * Whether keys are to go to the code as soon as it shows, set by who asks [focus] for that
+     * before. Where something else comes to show in its place, the keys go there.
+     */
+    internal var awaitsFocus = false
 
     /**
      * The file as a language server sees it (stage E3): hover asks it what the code under the
@@ -655,6 +670,12 @@ class CodeView : View() {
      */
     var written: (suspend (name: String) -> List<LspLocation>)? = null
 
+    /**
+     * The names of the project's other files that call [function][RenameLocal.says] and say its parameter by name,
+     * `boil(size = 3)`: what a rename without a language server would leave behind.
+     */
+    var saying: (suspend (function: String, parameter: String) -> List<String>)? = null
+
     // Where a popup hangs: at the row of the text it belongs to, [x] from the left of the code
     // area before any scrolling. A place in the document, not on screen: the popup follows
     // the text when it scrolls, moves down with its row when an import arrives above, and has
@@ -705,8 +726,9 @@ class CodeView : View() {
     // since: it is asked again as the name goes on, as the protocol wants, until it does.
     private var askAgainAt = -1
 
-    // The rename field: the name's range and where it was asked for.
-    private class Renaming(val at: Spot, val offset: Int, val range: IntRange, val old: String)
+    // The rename field: the name's range and where it was asked for; without a language server what it stands for in this
+    // file is known already ([local]).
+    private class Renaming(val at: Spot, val offset: Int, val range: IntRange, val old: String, val local: LocalRename? = null)
 
     private var renaming: Renaming? by state(null)
 
@@ -775,11 +797,16 @@ class CodeView : View() {
 
     // A live template being filled in: its stops left to visit, where the caret ends, and the
     // length of the text when the caret came to the current stop, so that what is typed in it
-    // moves the stops after it.
-    private class Snippet(val stops: MutableList<IntRange>, var index: Int, var end: Int, var length: Int) {
+    // moves the stops after it. Before the first of them, the caret can stand in several places
+    // at once, [linked], in the order of the text: a name that is typed at all of them.
+    private class Snippet(val stops: MutableList<IntRange>, var index: Int, var end: Int, var length: Int, var linked: List<IntRange> = emptyList()) {
+        /** Where what is being typed in begins. */
+        val start: Int get() = if (linked.isEmpty()) stops[index].first else linked[0].first
+
         /** Follows text of [count] characters that was written before all of it. */
         fun moveBy(count: Int) {
             for (i in stops.indices) stops[i] = (stops[i].first + count)..(stops[i].last + count)
+            linked = linked.map { (it.first + count)..(it.last + count) }
             end += count
             length += count
         }
@@ -815,6 +842,15 @@ class CodeView : View() {
 
     private var highlighter = Highlighter(Rope.Empty, PlainTokenizer)
     private var highlighterFor: Tokenizer = PlainTokenizer
+
+    // Counts the times the colours were asked for anew, so that the view is rendered for it.
+    private var colouredAnew by state(0)
+
+    /** Reads the colours of the whole text anew though the [tokenizer] is the same: what it goes by has changed. */
+    fun colourAnew() {
+        if (highlighterFor === tokenizer) highlighter = Highlighter(document.rope, tokenizer)
+        colouredAnew++
+    }
     internal val scroll = ScrollHandle()
 
     // What the last paint and event saw, for keeping the caret in view and placing the input
@@ -966,6 +1002,7 @@ class CodeView : View() {
             EditCommand.SurroundWith -> showSurroundWith()
             EditCommand.Unwrap -> showUnwrap()
             EditCommand.ExtractVariable -> extractVariable()
+            EditCommand.ExtractMethod -> extractMethod()
             EditCommand.InlineVariable -> inlineVariable()
             EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
@@ -1151,6 +1188,7 @@ class CodeView : View() {
         val doc = document
         track()
         val text = doc.rope
+        colouredAnew
         if (highlighterFor !== tokenizer) {
             highlighter = Highlighter(text, tokenizer)
             highlighterFor = tokenizer
@@ -1567,7 +1605,8 @@ class CodeView : View() {
             if (toolbarOpen && draggedHandle == NO_HANDLE) {
                 popover(true, onClose = { toolbarOpen = false }, placement = Placement.AboveCenter, takesFocus = false, gap = 8f) {
                     id("code-toolbar")
-                    textToolbar(touchActions())
+                    // With what a name offers it is wider than a phone: the rest goes into a second row.
+                    textToolbar(touchActions()) { wrap(); maxW(TOOLBAR_WIDTH.px) }
                 }.id("kpui.code-toolbar").anchorIn { bounds ->
                     val sel = document.primary
                     val rect = (if (sel.isEmpty) caretRect(sel.head, bounds) else selectionRect(sel.start, sel.end, bounds))
@@ -1642,7 +1681,34 @@ class CodeView : View() {
                 refresh()
             })
         }
+        if (!sel.isEmpty) nameActions(sel.start, sel.end, actions)
         return actions
+    }
+
+    // What the menu of the right button offers for a name, which a finger cannot open: only
+    // where the selection from [start] to [end] is one, not a part of it, a keyword or a text.
+    private fun nameActions(start: Int, end: Int, actions: MutableList<TextAction>) {
+        val rope = document.rope
+        val name = nameAt(rope, currentHighlighter(), start, rope.lineOf(start)) ?: return
+        if (end - start != name.length || rope.substring(start, end) != name) return
+        if (!readOnly && (language != null || RenameLocal.knows(tokenizer))) {
+            actions.add(TextAction("rename", "Rename") {
+                toolbarOpen = false
+                startRename(start)
+            })
+        }
+        if (language != null || declared != null) {
+            actions.add(TextAction("declaration", "Go to declaration") {
+                toolbarOpen = false
+                goToDeclaration(start)
+            })
+        }
+        if (findsUsages) {
+            actions.add(TextAction("usages", "Find usages") {
+                toolbarOpen = false
+                findUsages(start)
+            })
+        }
     }
 
     // The caret at [offset] in window coordinates, a line tall, inside the code area's [bounds];
@@ -1801,6 +1867,8 @@ class CodeView : View() {
     // The field for the new name: Enter renames, Escape leaves it.
     private fun renameBox(box: Div, rename: Renaming) {
         val palette = theme.palette
+        val name = newName.trim()
+        val problem = if (name.isEmpty()) null else rename.local?.problem(name)
         box.apply {
             id("rename")
             row(); itemsCenter(); gap(8.px); p(6.px)
@@ -1815,6 +1883,7 @@ class CodeView : View() {
                 id("rename-text"); w(220.px); fontFamily(MONOSPACE); selectAllOnFocus()
                 onSubmit { finishRename() }
             }
+            if (problem != null) text(problem) { textColor(palette.danger); shrink0() }
         }
     }
 
@@ -2013,7 +2082,7 @@ class CodeView : View() {
         closeCompletion()
         launch {
             val found = try {
-                find(name)
+                sayingSo("Looking for $name…", offset) { find(name) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -2029,6 +2098,22 @@ class CodeView : View() {
         hideHover()
         val at = spotAt(head)
         hoverJob = launch { showHover(head, at, null) }
+    }
+
+    // Runs [work], and says [text] at [offset] once that takes a while: a large project on a phone's storage does.
+    private suspend fun <T> sayingSo(text: String, offset: Int, work: suspend () -> T): T {
+        var said: HoverCard? = null
+        val saying = launch {
+            delay(WAIT_MILLIS)
+            note(text, offset)
+            said = hoverCard
+        }
+        try {
+            return work()
+        } finally {
+            saying.cancel()
+            if (said != null && hoverCard === said) hideHover()
+        }
     }
 
     private fun note(text: String, offset: Int) {
@@ -2251,11 +2336,7 @@ class CodeView : View() {
         val delta = doc.rope.length - length
         completion?.let { if (last <= it.start) completion = it.movedBy(delta) }
         snippet?.let { s ->
-            if (last <= s.stops[s.index].first) {
-                for (i in s.stops.indices) s.stops[i] = (s.stops[i].first + delta)..(s.stops[i].last + delta)
-                s.end += delta
-                s.length += delta
-            }
+            if (last <= s.start) s.moveBy(delta)
         }
         val rows = doc.rowOf(doc.primary.head) - row
         if (rows != 0 && last <= doc.primary.head) {
@@ -2605,16 +2686,12 @@ class CodeView : View() {
 
     /**
      * Asks the server whether the name at [offset] can be renamed and opens a field for the new
-     * name there, as Shift+F6 does; a note says why when it cannot.
+     * name there, as Shift+F6 does; a note says why when it cannot. Without a server names that
+     * only a function knows can be ([RenameLocal]).
      */
     fun startRename(offset: Int = document.primary.head) {
-        val lsp = language
-        if (lsp == null) {
-            // Renaming needs to know which places mean the same thing; a search by name does not.
-            if (declared != null) note("Rename needs a language server, and none runs for this file", offset)
-            return
-        }
         if (readOnly) return
+        val lsp = language ?: return renameLocal(offset)
         hideHover()
         closeCompletion()
         launch {
@@ -2638,6 +2715,45 @@ class CodeView : View() {
         }
     }
 
+    private fun renameLocal(offset: Int) {
+        // Renaming needs to know which places mean the same thing; a search by name does not.
+        if (!RenameLocal.knows(tokenizer)) {
+            if (declared != null) note("Rename needs a language server, and none runs for this file", offset)
+            return
+        }
+        hideHover()
+        closeCompletion()
+        val found = RenameLocal(currentHighlighter()).at(offset)
+        val range = found.range
+        val why = found.refusal
+        if (range == null || why != null) return note(why ?: "Cannot rename this", offset)
+        newName = found.name
+        renaming = Renaming(spotAt(range.first), offset, range, found.name, found)
+    }
+
+    // Puts [name] wherever the name of [rename] means the same, unless other files say it too.
+    private fun finishRename(rename: Renaming, local: LocalRename, name: String) {
+        // The field says why, and stays for another one.
+        if (local.problem(name) != null) return
+        renaming = null
+        val doc = document
+        val rope = doc.rope
+        val function = local.function
+        launch {
+            val others = if (function == null) emptyList() else saying?.invoke(function, local.name).orEmpty()
+            if (others.isNotEmpty()) {
+                val where = others.first() + if (others.size > 1) " and ${others.size - 1} more" else ""
+                note("$where calls $function and says ${local.name}: only a language server can rename that", rename.offset)
+                return@launch
+            }
+            // Something was typed while the project was looked through.
+            if (document !== doc || doc.rope !== rope) return@launch note("The file has changed, rename again", doc.primary.head)
+            val edits = local.edits(name)
+            doc.replaceRanges(edits.map { it.start until it.end }, edits.map { it.text })
+            refresh(reveal = true)
+        }
+    }
+
     /** Whether the rename field is open. */
     val renameOpen: Boolean get() = renaming != null
 
@@ -2649,9 +2765,11 @@ class CodeView : View() {
     /** Renames to what the field holds, as Enter in it does: the server's edits, in every file it names. */
     fun finishRename() {
         val rename = renaming ?: return
-        val lsp = language ?: return
         val name = newName.trim()
+        val local = rename.local
+        if (local != null && name.isNotEmpty() && name != rename.old) return finishRename(rename, local, name)
         renaming = null
+        val lsp = language ?: return
         if (name.isEmpty() || name == rename.old) return
         launch {
             val edit = try {
@@ -3079,13 +3197,12 @@ class CodeView : View() {
             if (named) {
                 separator()
                 item("Go to declaration", DECLARATION_KEYS, mnemonic = 'd') { goToDeclaration() }
-                val known = language?.capabilities
-                if (known?.implementation == true || hasOwnTypes) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
-                if (known?.typeDefinition == true) command(GoToType, mnemonic = 'y') { goToType() }
-                if (known?.callHierarchy == true && onHierarchy != null) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
-                if ((known?.typeHierarchy == true || hasOwnTypes) && onHierarchy != null) command(ShowTypeHierarchy, mnemonic = 'e') { showTypeHierarchy() }
+                if (findsImplementations) command(GoToImplementation, mnemonic = 'i') { goToImplementation() }
+                if (findsTypes) command(GoToType, mnemonic = 'y') { goToType() }
+                if (findsCalls) command(ShowCallHierarchy, mnemonic = 'h') { showCallHierarchy() }
+                if (findsTypeHierarchy) command(ShowTypeHierarchy, mnemonic = 'e') { showTypeHierarchy() }
                 command(FindUsages, mnemonic = 'u') { findUsages() }
-                if (!readOnly && language != null) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
+                if (!readOnly && (language != null || RenameLocal.knows(tokenizer))) command(RenameSymbol, "Rename…", mnemonic = 'r') { startRename() }
             }
             if (!readOnly) {
                 separator()
@@ -3094,6 +3211,7 @@ class CodeView : View() {
                 if (unwrappings().isNotEmpty()) edits(EditCommand.Unwrap, mnemonic = 'w')
                 if (ExtractVariable.knows(tokenizer)) {
                     edits(EditCommand.ExtractVariable, mnemonic = 'v')
+                    if (ExtractMethod.knows(tokenizer)) edits(EditCommand.ExtractMethod, mnemonic = 'm')
                     edits(EditCommand.InlineVariable, mnemonic = 'n')
                 }
                 edits(EditCommand.Reformat, mnemonic = 'f')
@@ -3198,6 +3316,65 @@ class CodeView : View() {
         if (count == 1) return make(all = false)
         doc.select(expression.from, expression.until)
         picker = Picker(spotAt(expression.from), "Extract variable", listOf("Replace this one only", "Replace all $count"), null, 0) { picked -> make(all = picked.first() == 1) }
+    }
+
+    /**
+     * Makes a method of the selected lines or the selected expression, or of an expression around the caret, as
+     * Ctrl+Alt+M does in IntelliJ: it is given the variables that the code uses, gives back the one that the lines
+     * below need, and stands behind the method around it. A caret stands in both of its names; Tab and Enter
+     * go on to the types that nobody knows, and then behind the call.
+     */
+    fun extractMethod() {
+        if (readOnly) return
+        hideHover()
+        closeCompletion()
+        val doc = document
+        val caret = doc.primary.head
+        if (!ExtractMethod.knows(tokenizer)) {
+            return note("Extract method does not know this language" + if (language != null) "; ${KeySequence.parse("alt-enter").label()} asks the language server" else "", caret)
+        }
+        val known = KnownDeclarations(inlayHints, if (declared == null) null else HashMap())
+        val extract = ExtractMethod(currentHighlighter(), doc.indentUnit, known)
+        val found = extract.candidates(doc.primary.start, doc.primary.end)
+        when {
+            found.isEmpty() -> note(if (doc.primary.isEmpty) "No expression here" else "Select whole statements or a whole expression", caret)
+            found.size == 1 -> extractMethod(extract, known, found[0])
+            else -> picker = Picker(spotAt(caret), "Expression", found.map { shortened(it.text) }, null, 0) { picked -> extractMethod(extract, known, found[picked.first()]) }
+        }
+    }
+
+    private fun extractMethod(extract: ExtractMethod, known: KnownDeclarations, code: MethodCode) {
+        val doc = document
+        fun make() {
+            val why = extract.refusal(code)
+            if (why != null) return note(why, doc.primary.head)
+            val made = extract.extract(code)
+            doc.replaceRanges(made.edits.map { it.start until it.end }, made.edits.map { it.text })
+            doc.selectRanges(made.names)
+            snippet = Snippet(made.gaps.toMutableList(), 0, made.end, doc.rope.length, made.names.sortedBy { it.first })
+            refresh(reveal = true)
+        }
+        val find = declared
+        if (find == null || extract.questions(code).isEmpty()) return make()
+        val rope = doc.rope
+        launch {
+            // What a property is of can lead to the next question.
+            repeat(QUESTION_ROUNDS) {
+                for (name in extract.questions(code)) known.answers?.set(name, find(name).map { it.doc })
+            }
+            if (document === doc && doc.rope === rope) make()
+        }
+    }
+
+    // What the project's files and the language server's hints say about the code that becomes a method.
+    private class KnownDeclarations(private val hints: InlayHints, val answers: HashMap<String, List<String>>?) : KnownCode {
+        override fun typeOf(offset: Int): String? {
+            val at = hints.indexFrom(offset)
+            if (at >= hints.count || hints.offset(at) != offset || hints.isLeading(at)) return null
+            return hints.label(at).trim().removePrefix(":").trim().takeIf { it.isNotEmpty() && '…' !in it && "..." !in it }
+        }
+
+        override fun declarationsOf(name: String): List<String>? = if (answers == null) emptyList() else answers[name]
     }
 
     /**
@@ -3307,6 +3484,7 @@ class CodeView : View() {
         val s = snippet ?: return false
         val doc = document
         val delta = doc.rope.length - s.length
+        if (s.linked.isNotEmpty()) return leaveLinked(s, delta, back)
         val current = s.stops[s.index]
         val grown = current.first..(current.last + delta)
         val caret = doc.primary.head
@@ -3331,6 +3509,24 @@ class CodeView : View() {
             }
         }
         refresh(reveal = true)
+        return true
+    }
+
+    // From the places that are typed in at once to the first stop behind them.
+    private fun leaveLinked(s: Snippet, delta: Int, back: Boolean): Boolean {
+        val doc = document
+        val places = s.linked
+        val grown = delta / places.size
+        val carets = doc.selections.map { it.head }.sorted()
+        val isLeft = delta % places.size != 0 || carets.size != places.size ||
+            places.indices.any { carets[it] !in places[it].first + it * grown..places[it].last + 1 + (it + 1) * grown }
+        if (isLeft) {
+            snippet = null
+            return false
+        }
+        if (back) return true
+        fun moved(offset: Int) = offset + places.count { it.last < offset } * grown
+        visit(s.stops.map { moved(it.first)..moved(it.last) }, moved(s.end))
         return true
     }
 
@@ -3571,7 +3767,7 @@ class CodeView : View() {
         val name = document.rope.substring(start, end)
         launch {
             val found = try {
-                lsp.references(offset)
+                sayingSo("Looking for $name…", offset) { lsp.references(offset) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -3681,6 +3877,13 @@ class CodeView : View() {
             lsp?.typeHierarchy(offset)?.firstOrNull() ?: name?.let { ownType(it) }
         }
     }
+
+    // What can be asked about a name in this file: its server knows it, or the project's files are read for it.
+    internal val findsUsages: Boolean get() = language != null || written != null && onUsages != null
+    internal val findsImplementations: Boolean get() = language?.capabilities?.implementation == true || hasOwnTypes
+    internal val findsTypes: Boolean get() = language?.capabilities?.typeDefinition == true
+    internal val findsCalls: Boolean get() = language?.capabilities?.callHierarchy == true && onHierarchy != null
+    internal val findsTypeHierarchy: Boolean get() = (language?.capabilities?.typeHierarchy == true || hasOwnTypes) && onHierarchy != null
 
     // Whether the types of this file's language can be read from the project's files.
     private val hasOwnTypes: Boolean get() = projectTypes != null && TypeHeaders.reads(tokenizer)
@@ -3797,13 +4000,18 @@ class CodeView : View() {
             flex1(); overflowXScroll(); itemsStart(); id("code")
             trackScroll(scroll)
             onSizeChange {
+                val shrinks = it.height < listHeight
+                val showed = shrinks && focused && touchedLast && showsCaret(listHeight)
                 listWidth = it.width
                 wrappedIn = it.width
                 listHeight = it.height
+                viewportHeight = it.height
+                if (showed) keepCaretOver(it.height)
             }
             trackFocus(focus)
             onFocusChange {
                 focused = it
+                awaitsFocus = false
                 if (it) onFocus?.invoke()
             }
             onKeyDown { event -> onKey(event) }
@@ -4246,6 +4454,8 @@ class CodeView : View() {
                 // the name being typed there; it takes a proposal only once one was asked
                 // for or picked with the arrows. Enter takes it as everywhere.
                 event.key == Keys.Tab && !word && !shift && snippet != null && !listChosen -> closeCompletion()
+                // A name typed in several places is a new one, so that Enter ends it as well.
+                event.key == Keys.Enter && !word && !shift && snippet?.linked?.isNotEmpty() == true && !listChosen -> closeCompletion()
                 (event.key == Keys.Enter || event.key == Keys.Tab) && !word && !shift -> {
                     accept(open.shown[open.selected], open)
                     return
@@ -4285,7 +4495,10 @@ class CodeView : View() {
             event.key == Keys.End -> doc.move(if (word) Motion.DocumentEnd else Motion.LineEnd, shift)
             event.key == Keys.PageUp -> doc.move(Motion.PageUp, shift, page)
             event.key == Keys.PageDown -> doc.move(Motion.PageDown, shift, page)
-            event.key == Keys.Escape && doc.selections.size > 1 -> doc.singleSelection()
+            event.key == Keys.Escape && doc.selections.size > 1 -> {
+                doc.singleSelection()
+                if (snippet?.linked?.isNotEmpty() == true) snippet = null
+            }
             event.key == Keys.Backspace && editable -> {
                 if (word) doc.deleteWordLeft() else doc.backspace()
                 completion?.let { completion = filtered(it) }
@@ -4318,6 +4531,7 @@ class CodeView : View() {
                 showActions()
                 return
             }
+            event.key == Keys.Enter && editable && !word && !shift && snippet?.linked?.isNotEmpty() == true && nextStop(back = false) -> return
             event.key == Keys.Enter && editable && !word -> doc.newline(languageAtCaret())
             event.key == Keys.Tab && editable && !word && snippet != null && nextStop(back = shift) -> return
             event.key == Keys.Tab && editable && !word && !shift && expandTemplate() -> return
@@ -4451,6 +4665,21 @@ class CodeView : View() {
         if (caret - gutterWidth < x) x = max(0f, caret - gutterWidth - margin)
         else if (caret + 2f > x + viewportWidth) x = caret + 2f + margin - viewportWidth
         if (x != scroll.scrollX || y != scroll.scrollY) scroll.scrollTo(x, y)
+    }
+
+    // Whether the caret's row is in view, at least a part of it, in a code area of this [height].
+    private fun showsCaret(height: Float): Boolean {
+        val top = document.rowOf(document.primary.head) * lineHeight - scroll.scrollY
+        return top < height && top + lineHeight > 0f
+    }
+
+    // The keyboard comes up only once a finger chose a place, and takes the room of it when that
+    // was in the lower half: the row goes up with its handles, or the toolbar over a word would
+    // be behind the keyboard with it. One scrolled out of view before stays there.
+    private fun keepCaretOver(height: Float) {
+        val top = document.rowOf(document.primary.head) * lineHeight
+        val bottom = top + lineHeight + if (touchHandles) HANDLE_SIZE else 0f
+        if (bottom > scroll.scrollY + height) scroll.scrollToY(min(top, bottom - height))
     }
 
     // What a screen reader is given of the code, see [Div.accessibilityText]: a file of 100 000
@@ -4991,11 +5220,12 @@ class CodeView : View() {
         val PASTE_KEYS = KeySequence.parse("primary-v").label()
         /** What reads or changes more than the lines that are shown of a file in [excerpts]. */
         val WHOLE_FILE = setOf(
-            EditCommand.Generate, EditCommand.SurroundWith, EditCommand.Unwrap, EditCommand.ExtractVariable, EditCommand.InlineVariable,
+            EditCommand.Generate, EditCommand.SurroundWith, EditCommand.Unwrap, EditCommand.ExtractVariable, EditCommand.ExtractMethod, EditCommand.InlineVariable,
             EditCommand.OptimizeImports, EditCommand.Fold, EditCommand.FoldAll, EditCommand.Reformat, EditCommand.ShowActions,
             EditCommand.RollbackLines, EditCommand.ToggleBookmark, EditCommand.ToggleBreakpoint, EditCommand.EditBreakpoint,
         )
         val DECLARATION_KEYS = KeySequence.parse("primary-b").label()
+        const val QUESTION_ROUNDS = 4
         const val LINE_SPACING = 1.5f
         const val DIGIT_WIDTH = 0.62f
         const val GUTTER_PADDING = 12f
@@ -5106,6 +5336,12 @@ class CodeView : View() {
         const val END_HANDLE = 3
         val HANDLE_IDS = arrayOf("", "caretHandle", "selectionStart", "selectionEnd")
         const val HANDLE_SIZE = 22f
+
+        /** How wide the toolbar over a finger's selection gets: a narrow phone's screen. */
+        const val TOOLBAR_WIDTH = 344f
+
+        // How long a search may take before the code says that it goes on.
+        const val WAIT_MILLIS = 400L
 
         /** How many characters a block of the text an input method reads has. */
         const val IME_BLOCK = 1024

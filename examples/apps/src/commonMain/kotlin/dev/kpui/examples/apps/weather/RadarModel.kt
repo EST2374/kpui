@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.weather
 
 import dev.kpui.Entity
 import dev.kpui.Image
+import dev.kpui.View
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapDefaults
@@ -11,34 +12,34 @@ import dev.kpui.examples.apps.maps.TileNames
 import dev.kpui.examples.apps.maps.TilePicture
 import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.VectorTiles
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.systemLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /**
  * The rain radar of the weather app: the [rain] around a place, the moment of it that is shown
  * ([step]), and where on the map one looks ([camera]).
  *
- * An answer of a service is a megabyte or more, so the radar is fetched when its page opens
+ * An answer of a service can be a megabyte, so the radar is fetched when its page opens
  * ([open]) and not with the forecasts, and again only when it is older than [STALE_MILLIS].
  */
 class RadarModel(
     /** Where the rain comes from, a service for each part of the world; see [RadarService.of]. */
     private val services: List<RadarService>,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = systemClock::now,
     /** The map under the rain; told what to call when it has new names to show. `null` for no map. */
     tiles: ((onNews: () -> Unit) -> MapTiles)? = null,
     /** Where answers are read, which takes a phone some tenths of a second. */
     private val worker: CoroutineDispatcher = Dispatchers.Default,
-) : Entity() {
+) : Entity(), WeatherRadar {
     /** A radar with one [service]. */
     constructor(
         service: RadarService,
-        clock: () -> Long = System::currentTimeMillis,
+        clock: () -> Long = systemClock::now,
         tiles: ((onNews: () -> Unit) -> MapTiles)? = null,
         worker: CoroutineDispatcher = Dispatchers.Default,
     ) : this(listOf(service), clock, tiles, worker)
@@ -55,7 +56,7 @@ class RadarModel(
         get() = tiles?.let { it.credit ?: MapDefaults.CREDIT }
 
     /** The place the page is about; `null` before it was opened. */
-    var place: Place? by state(null)
+    override var place: Place? by state(null)
         private set
 
     /** The rain around [place]; `null` until it is there. */
@@ -96,10 +97,10 @@ class RadarModel(
     val service: RadarService? get() = place?.let { RadarService.of(services, it) }
 
     /** Whether the radar has anything to show for [place]. */
-    fun covers(place: Place): Boolean = RadarService.of(services, place) != null
+    override fun covers(place: Place): Boolean = RadarService.of(services, place) != null
 
     /** Shows the rain around [place], fetching it unless what is there is of this place and fresh. */
-    fun open(place: Place) {
+    override fun open(place: Place) {
         // The phone's own place keeps its name while it moves.
         val same = this.place?.let { it.latitude == place.latitude && it.longitude == place.longitude } == true
         if (same && loading) return
@@ -125,8 +126,7 @@ class RadarModel(
         failed = false
         fetching = launch {
             try {
-                val text = service.fetch(place)
-                val read = withContext(worker) { service.read(text) }
+                val read = service.rain(place, worker)
                 fetched = clock()
                 rain = read
                 step = 0
@@ -166,10 +166,12 @@ class RadarModel(
     }
 
     /** Stops the run where it is. */
-    fun stop() {
+    override fun stop() {
         running?.cancel()
         playing = false
     }
+
+    override fun view(forecast: () -> Forecast?): View = RadarView(this, forecast)
 
     private val last: Int get() = (rain?.times?.size ?: 1) - 1
 
@@ -227,7 +229,7 @@ class RadarModel(
             http: MapHttp,
             store: TileStore?,
             draw: (TilePicture) -> Image?,
-            language: String = Locale.getDefault().language,
+            language: String = systemLanguage,
         ): (onNews: () -> Unit) -> MapTiles = { onNews ->
             VectorTiles(
                 MapDefaults.VECTOR_TILES, http, store, draw, language = language, onNames = onNews,

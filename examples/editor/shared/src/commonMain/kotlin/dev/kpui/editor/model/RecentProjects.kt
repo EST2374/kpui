@@ -44,6 +44,12 @@ interface EditorStore {
     /** Keeps [text] under [name]; a store that cannot write drops it. */
     fun write(name: String, text: String)
 
+    /**
+     * Where the text under [name] is as a file of its own that the user may open and change, there
+     * or not yet; `null` where the store keeps its texts another way.
+     */
+    fun pathOf(name: String): String? = null
+
     companion object {
         /** The name the recent projects are kept under. */
         const val RECENT = "recent-projects"

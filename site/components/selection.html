@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -166,7 +167,7 @@
 <p>Style selectors: <code>select</code> on the field; the menu takes the menu's (<code>menu</code>, <code>menu.item</code>) and <code>select.option.selected</code> on the chosen option.</p>
 
 <h2 id="navigation-bar">Navigation bar</h2>
-<p><code>navigationBar { }</code> is the bar at the bottom of a phone's screen that switches between an app's three to five main pages. Each <code>navigationItem(label, icon, selected) { }</code> is an icon over a short label; the items share the bar's width, and the selected one is drawn in the accent colour. Which page shows is your state: the bar draws it and calls the item's block on a tap, also on the selected item, so that a second tap can go back to the page's start. The icon is SVG path data on a 24-unit grid, drawn as an outline unless <code>filled</code>. Put the bar last in the screen's column, below the page.</p>
+<p><code>navigationBar { }</code> is the bar at the bottom of a phone's screen that switches between an app's three to five main pages. Each <code>navigationItem(label, icon, selected) { }</code> is an icon over a short label; the items share the bar's width, and the selected one is drawn in the accent colour. Which page shows is your state: the bar draws it and calls the item's block on a tap, also on the selected item, so that a second tap can go back to the page's start. The icon is SVG path data on a 24-unit grid, drawn as an outline unless <code>filled</code>. Put the bar last in the screen's column, below the page. A page that scrolls says <code>fadeFoot()</code> on its scroll container or list, so that what goes on below fades out above the bar instead of being cut.</p>
 <pre class="code"><code class="language-kotlin">class NavigationBarSample : View() {
     private var page by state(&quot;Alarms&quot;)
 
@@ -179,6 +180,7 @@
         }
     }
 }</code></pre>
+<p><code>badge = 24</code> puts a number on the icon's corner. On a wide window the same items go into a <a href="navigation.html#rail">navigation rail</a> or a <a href="navigation.html#navigation-drawer">navigation drawer</a>.</p>
 <p>A screen reader hears a list of tabs. Style selectors: <code>navigationbar</code>, <code>navigationitem</code>, and <code>navigationitem.selected</code> while it is selected.</p>
 
 <h2 id="badge">Badge</h2>

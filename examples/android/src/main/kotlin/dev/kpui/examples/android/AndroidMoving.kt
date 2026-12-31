@@ -8,8 +8,11 @@ import android.content.pm.PackageManager
 import dev.kpui.Window
 import dev.kpui.android.ActivityResultRequest
 import dev.kpui.examples.apps.MovedFiles
+import dev.kpui.examples.apps.MovedLayout
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
+import dev.kpui.examples.apps.launcher.movedLayout
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.Dispatchers
@@ -42,10 +45,12 @@ class AndroidMoving(private val context: Context) : Moving.Host {
 
     // Where NotesActivity and OwnCalendars keep them.
     override fun files(name: String): MovedFiles? = when (name) {
-        "notes" -> MovedFiles.notes(File(context.filesDir, "notes"))
-        "calendar" -> MovedFiles.webCalendars(File(context.filesDir, "calendars/${SubscribedCalendars.FOLDER}"))
+        "notes" -> MovedFiles.notes(JavaFolder(File(context.filesDir, "notes")))
+        "calendar" -> MovedFiles.webCalendars(JavaFolder(File(context.filesDir, "calendars/${SubscribedCalendars.FOLDER}")))
         else -> null
     }
+
+    override fun layout(text: String?, installed: (String) -> Boolean): MovedLayout? = movedLayout(text, installed)
 
     override fun installed(id: String): Boolean = try {
         val screen = ComponentName.unflattenFromString(id)

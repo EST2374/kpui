@@ -17,6 +17,11 @@ enum class Page(val title: String) {
 class ShellModel(val system: ShellSystem) : Entity() {
     var clock by state(ClockTime(1970, 1, 1, 3, 0, 0))
     var workspaces by state(emptyList<Workspace>())
+    /**
+     * Whether workspaces 1 to [SHOWN] can be gone to before they exist, as in Hyprland and Sway;
+     * niri makes them as they are needed, and a desktop that tells none has none to show.
+     */
+    var fixedWorkspaces by state(true)
     var activeWorkspace by state(1)
     var windows by state(emptyList<OpenWindow>())
     /** The keyboard's layout, empty while there is only one. */
@@ -80,6 +85,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var monitors by state(emptyList<Monitor>())
     var monitorRules by state(emptyList<MonitorRule>())
     var monitorTrouble by state("")
+    /** What the monitor panel says about where its changes go, where that is not the compositor's configuration. */
+    var monitorNote by state("")
     /** Seconds left to say that the monitors are fine as they are now; 0 while nobody asks. */
     var confirmSeconds by state(0)
 
@@ -164,20 +171,21 @@ class ShellModel(val system: ShellSystem) : Entity() {
     // Workspaces and applications
     // -----------------------------------------------------------------------------------------
 
-    /** The workspaces to show: the first [SHOWN] always, further ones while they exist. */
+    /** The workspaces to show: the first [SHOWN] always, further ones while they exist; without [fixedWorkspaces] only those. */
     val shownWorkspaces: List<Workspace>
         get() {
-            val known = workspaces.filter { it.id > 0 }.associateBy { it.id }
-            return ((1..SHOWN) + known.keys + activeWorkspace.coerceAtLeast(1)).distinct().sorted()
-                .map { known[it] ?: Workspace(it, 0) }
+            val known = workspaces.filter { it.listed }
+            if (!fixedWorkspaces) return known.sortedBy { it.shown }
+            val missing = ((1..SHOWN) + activeWorkspace.coerceAtLeast(1)).distinct().filter { id -> known.none { it.id == id } }
+            return (known + missing.map { Workspace(it, 0) }).sortedBy { it.shown }
         }
 
     /** The workspaces for the bar on [screen]: those on it, where there are several monitors. */
     fun workspacesOn(screen: String): List<Workspace> {
         val here = screens.find { it.name == screen }?.takeIf { screens.size > 1 } ?: return shownWorkspaces
-        val known = workspaces.filter { it.id > 0 && it.screen == screen }
-        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.id }
-        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.id }
+        val known = workspaces.filter { it.listed && it.screen == screen }
+        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.shown }
+        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.shown }
     }
 
     fun workspaceOn(screen: String): Int = screens.find { it.name == screen }?.workspace ?: activeWorkspace
@@ -360,6 +368,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
         if (desktop.isEmpty()) arranging = false
         if (which.moves) system.watchAway(desktop.keys.any { it.moves })
         if (which == DesktopWidget.Animation && which in desktop) readAnimation()
+        if (which == DesktopWidget.Sound) followSound()
         saveDesktop()
     }
 
@@ -381,6 +390,54 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun sceneMoves(screen: String): Boolean {
         val here = workspaceOn(screen)
         return !away && profile != "power-saver" && (workspaces.find { it.id == here }?.windows ?: 0) == 0
+    }
+
+    /** Nobody touched anything for minutes: whoever listened without looking is gone, too. Known as [away] is. */
+    var gone by state(false)
+
+    /**
+     * The heights of the bars for what the speakers play, each from 0 to 1 and the low sounds first;
+     * null while nobody listens or nothing is heard. Read it only in a view that draws nothing
+     * else: it changes thirty times a second.
+     */
+    var heard by state<FloatArray?>(null)
+        private set
+
+    /** What [ShellSystem.listen] heard; null once that is silence. */
+    fun hear(heights: FloatArray?) { if (listening) heard = heights }
+
+    /**
+     * Whether the widget with the bars follows the sound: while something plays and a screen
+     * shows the desktop without a window over it, as for [sceneMoves]. Whoever listens to music
+     * does not touch anything for a while, so it goes on until nobody did for minutes ([gone]).
+     * Listening keeps the speakers awake and the bars cost a picture of the background each
+     * time, so nothing is listened to that would not be seen. The wish to save power counts only
+     * on the battery ([soundSaves]): plugged in, there is nothing to save it for.
+     */
+    val soundMoves: Boolean
+        get() = DesktopWidget.Sound in desktop && media?.playing == true && !gone && !soundSaves &&
+            (if (screens.size < 2) listOf(activeWorkspace) else screens.map { it.workspace }).any { shown -> (workspaces.find { it.id == shown }?.windows ?: 0) == 0 }
+
+    /** Whether the bars stand still to spare the battery, which the widget says: else they look broken while music plays. */
+    val soundSaves: Boolean get() = profile == "power-saver" && battery?.charging == false
+
+    private var listening = false
+    private var soundWatch: Subscription? = null
+
+    /** Starts and stops listening as [soundMoves] says from now on, or no longer once the widget is gone. To call once the desktop was read, too. */
+    fun followSound() {
+        // Whatever of the many things that decide it changes.
+        if (DesktopWidget.Sound in desktop) { if (soundWatch == null) soundWatch = observe { tuneSound() } }
+        else { soundWatch?.cancel(); soundWatch = null }
+        tuneSound()
+    }
+
+    private fun tuneSound() {
+        val wanted = soundMoves
+        if (wanted == listening) return
+        listening = wanted
+        if (!wanted) heard = null
+        system.listen(wanted)
     }
 
     /** The names of the Lottie files somebody put into [animationFolder], and the one that plays; empty for the one that is built in. */
@@ -875,6 +932,9 @@ class ShellModel(val system: ShellSystem) : Entity() {
         if (toast != null && id != PAIRING) system.closed(toast, reason)
     }
 
+    /** Called when an app was told that one of its notifications was tapped: it may come to the front now. */
+    var onInvoke: () -> Unit = {}
+
     fun invoke(notice: Notice, action: String) {
         if (notice.id == PAIRING) {
             when (action) {
@@ -885,6 +945,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
             return
         }
         system.invoke(notice, action)
+        onInvoke()
         leave(notice.id, CloseReason.Dismissed)
         close()
     }

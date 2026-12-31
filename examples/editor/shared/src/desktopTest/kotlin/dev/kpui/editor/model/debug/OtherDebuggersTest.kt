@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
@@ -63,7 +64,8 @@ class OtherDebuggersTest {
         debugger.conditions = mapOf(shop.asFile to condition)
         val run = async { debugger.run(mapOf(shop.asFile to lines)) }
         work(debugger)
-        assertTrue(run.await(), output.readText())
+        // A program that is held once more than the test expects would wait for good.
+        assertTrue(withTimeoutOrNull(30_000) { run.await() } == true, "it does not end, ${debugger.state} in line ${debugger.frames.firstOrNull()?.line}: " + output.readText())
         assertEquals(DebugState.Ended, debugger.state)
         assertTrue(process.waitFor(10, TimeUnit.SECONDS), "it goes on: " + output.readText())
         assertTrue("Total: 12" in output.readText(), output.readText())

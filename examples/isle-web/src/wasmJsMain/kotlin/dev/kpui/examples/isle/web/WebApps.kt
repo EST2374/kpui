@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.calculatorSkins
 import dev.kpui.examples.apps.calendar.BirthdayCalendar
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
@@ -121,7 +122,7 @@ internal class WebApp(
  */
 internal val webApps: List<WebApp> = listOf(
     WebApp(entry("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxIcons.Calculator, "converter", "math"), "Tools", 265f) {
-        RunningApp(CalculatorView(CalculatorModel(Kpui.settings("calculator"))))
+        Kpui.settings("calculator").let { RunningApp(CalculatorView(CalculatorModel(it), skins = calculatorSkins(it))) }
     },
     WebApp(entry("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxIcons.Weather, "forecast", "rain"), "Tools", 205f) { host ->
         val service = if (host.sample) SampleWeather(::now) else OpenMeteo(::fetchText)
@@ -129,7 +130,7 @@ internal val webApps: List<WebApp> = listOf(
         val radar = if (host.sample) {
             RadarModel(SampleRadar(::now), ::now)
         } else {
-            RadarModel(listOf(DwdRadar(::fetchText, ::now), GeoSphereRadar(::fetchText)), ::now, RadarModel.ground(BrowserHttp, null, ::drawTile))
+            RadarModel(listOf(DwdRadar(::fetchText, ::now), GeoSphereRadar(::fetchBytes)), ::now, RadarModel.ground(BrowserHttp, null, ::drawTile))
         }
         val model = WeatherModel(service, Kpui.settings("weather"), clock = ::now, warningService = warnings, radar = radar)
         RunningApp(WeatherView(model), resume = model::resume, pause = model::pause)
@@ -241,6 +242,17 @@ internal val backupApp = WebApp(entry("backup", "Backup", "What you wrote here, 
     onPage(shown = model::refresh, hidden = {})
     RunningApp(BackupView(model))
 }
+
+/**
+ * Puts the kpui apps onto a phone over the cable. Alone on its page too: only one program can hold a
+ * phone, and in a launcher it would go on holding it behind the others.
+ */
+internal val installerApp = WebApp(entry("installer", "Apps to your phone", "Puts the kpui apps onto an Android phone over the cable", ToolboxIcons.Installer, "install", "android", "usb", "adb", "update"), "Tools", 190f, wide = true) {
+    installerPage()
+}
+
+/** The apps that are pages of their own and in no launcher. */
+internal val pagesAlone = listOf(installerApp, backupApp)
 
 /** The code editor in the list of all apps. It is the site's page beside this one (`examples/editor/web`), where it has the whole window. */
 internal val editorEntry = entry("editor", "Editor", "A code editor, for a folder or a public repository", ToolboxIcons.Editor, "ide", "code", "github", tool = true)

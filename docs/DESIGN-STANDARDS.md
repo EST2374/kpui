@@ -92,8 +92,15 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
   - Desktop: `32.px` (`theme.metrics.controlHeight`)
   - Phone buttons / fields: `40–44.px`
   - Phone dial / keypad keys: `56.px`+
-  - Top screen header (default apps): **`60.px`**
-  - Bottom tab bar (default apps): **`56.px`**
+  - Top screen header (default apps): **`60.px`**, with no background of its own: build the
+    screen with `underTop` so that its content runs on, open, under the header and the status
+    bar. The app's name is a `topTitle`, which goes up with the content; the title of a page
+    behind it a `topHeading` with the way back; the buttons, four at the most, are in
+    `topActions` (`LOOK.md`, "The top is the page's"). The header's
+    height goes into `underTop(height = ...)`, a search field under it included, and the
+    scroll container gets `pt(room)` and `scrollPadding(top = room)`.
+  - Bottom tab bar (default apps): **`56.px`**, without a line above it; what scrolls above it,
+    or above a message's field, says `fadeFoot()` (`LOOK.md`, "The foot is the page's too").
 - **Never** rely on rigid fixed widths for localized/scalable labels (use `minW(...)` or `flex1()` so large system `fontScale` does not clip text).
 
 ---

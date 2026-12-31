@@ -47,7 +47,7 @@ class WeatherActivity : Activity() {
             radar = RadarModel(
                 listOf(
                     DwdRadar({ weatherGet(it, RADAR_TIMEOUT_MILLIS) }, System::currentTimeMillis),
-                    GeoSphereRadar { weatherGet(it, RADAR_TIMEOUT_MILLIS) },
+                    GeoSphereRadar({ weatherBytes(it, 15_000) }),
                 ),
                 tiles = RadarModel.ground(UrlHttp(), MapsHolder.store(this), ::drawTile),
             ),
@@ -140,12 +140,14 @@ internal fun weatherService(): OpenMeteo = OpenMeteo(::weatherGet, Locale.getDef
 /** The warnings beside the forecast: GeoSphere Austria's, for places in Austria. */
 internal fun weatherWarnings(): GeoSphereWarnings = GeoSphereWarnings(::weatherGet)
 
-/** The radar's answer is long, and its service took up to a quarter of a minute to begin with it. */
+/** Germany's radar answers with a megabyte of text. */
 private const val RADAR_TIMEOUT_MILLIS = 30_000
 
 private suspend fun weatherGet(url: String): String = weatherGet(url, 15_000)
 
-private suspend fun weatherGet(url: String, readMillis: Int): String = withContext(Dispatchers.IO) {
+private suspend fun weatherGet(url: String, readMillis: Int): String = weatherBytes(url, readMillis).toString(Charsets.UTF_8)
+
+private suspend fun weatherBytes(url: String, readMillis: Int): ByteArray = withContext(Dispatchers.IO) {
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = 10_000
@@ -153,7 +155,7 @@ private suspend fun weatherGet(url: String, readMillis: Int): String = withConte
         connection.setRequestProperty("User-Agent", "kpui-weather-example")
         val code = connection.responseCode
         if (code !in 200..299) throw java.io.IOException("HTTP $code")
-        connection.inputStream.bufferedReader().use { it.readText() }
+        connection.inputStream.use { it.readBytes() }
     } finally {
         connection.disconnect()
     }

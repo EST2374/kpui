@@ -71,6 +71,12 @@ interface SyncStore {
 
     /** Replaces the state. */
     fun write(text: String)
+
+    /**
+     * Keeps [text], a state this version of the app does not fully understand, beside its own as
+     * [name] (`v2`, `unreadable`) before it is replaced; once for each name.
+     */
+    fun keep(name: String, text: String) {}
 }
 
 /** A [SyncStore] in a file, written beside it and renamed, so a crash leaves the old state whole. */
@@ -86,12 +92,21 @@ class FileSyncStore(private val file: File) : SyncStore {
             temp.renameTo(file)
         }
     }
+
+    override fun keep(name: String, text: String) {
+        val copy = File(file.parentFile, "${file.name}.$name")
+        if (!copy.exists()) copy.writeText(text)
+    }
 }
 
 /** A [SyncStore] in memory. */
 class MemorySyncStore(var text: String? = null) : SyncStore {
     override fun read(): String? = text
     override fun write(text: String) { this.text = text }
+
+    /** What [keep] was given, by name. */
+    val kept: MutableMap<String, String> = LinkedHashMap()
+    override fun keep(name: String, text: String) { kept.getOrPut(name) { text } }
 }
 
 /** Where syncing stands, for the app to show. */
@@ -159,7 +174,11 @@ class Sync(
 
     private val clocks = FieldClocks({ backend.deviceId ?: "0" }, now)
     private val running = Mutex()
-    private var state = SyncState.read(store.read())
+    private var state = store.read().let { text ->
+        // A later version's state, or one cut short, is read as far as it goes and then replaced.
+        if (!text.isNullOrBlank()) SyncState.foreign(text)?.let { store.keep(it, text) }
+        SyncState.read(text)
+    }
     private var loop: Job? = null
     private var events: Job? = null
     private var soon: Job? = null
@@ -651,7 +670,7 @@ internal class SyncState(
 ) {
     fun write(): String = Json.write(
         mapOf(
-            "version" to 1,
+            "version" to VERSION,
             "token" to token,
             "account" to account,
             "again" to again,
@@ -663,6 +682,16 @@ internal class SyncState(
     )
 
     companion object {
+        /** Raised when what is written changes its meaning; [read] has to know the ones before it. */
+        const val VERSION = 1
+
+        /** What to keep [text] as before it is replaced, `v2` or `unreadable`; `null` for a state of this version. */
+        fun foreign(text: String): String? {
+            val m = runCatching { Json.parseObject(text) }.getOrNull() ?: return "unreadable"
+            val version = m.long("version") ?: return "unreadable"
+            return if (version == VERSION.toLong()) null else "v$version"
+        }
+
         @Suppress("UNCHECKED_CAST")
         fun read(text: String?): SyncState {
             if (text.isNullOrBlank()) return SyncState()

@@ -5,7 +5,7 @@
     <!-- The map's tiles, the search and the routes come from servers the user can change. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Where the phone is, to the metre or roughly, as the user allows; asked for only when they
-         tap the button for it. -->
+         tap the button for it or want a route from where they are. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- A journey goes on with another app on screen, says so in a notification, which Android 16

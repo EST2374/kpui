@@ -12,6 +12,7 @@ import dev.kpui.editor.model.FileStyle
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Indentation
 import dev.kpui.editor.model.PageSide
+import dev.kpui.editor.model.TableText
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
@@ -56,6 +57,9 @@ private const val FOLLOW_AGAIN = 200L
 // How long after a key the page beside the text follows, and how wide text and page are at least to be shown together.
 private const val PAGE_DELAY = 120L
 private const val ROOM_FOR_BOTH = 640f
+
+// How many characters of a text are read as a table.
+private const val TABLE_MOST = 48_000_000
 
 /**
  * The editor of stage E1: one file under a bar with its name, whether it has unsaved changes,
@@ -138,6 +142,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** What draws PDF files; `null` where nothing does. Set before the file is opened. */
     var pdfs: Pdfs? = null
 
+    /**
+     * Whether the soft keyboard in use has Esc, Tab, Ctrl, the arrows and the brackets itself, as
+     * kpui's has over a field of code: the row under the code leaves them out while it is up.
+     */
+    var keyboardHasCodeKeys: () -> Boolean = { false }
+
     /** The PDF file whose pages show instead of code. */
     internal var pdf: PdfFile? by state(null)
         private set
@@ -162,8 +172,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     internal var drawing: PictureView? by state(null)
         private set
 
+    /** The values of a CSV or TSV file as a table; `null` for all others. */
+    internal var grid: TableView? by state(null)
+        private set
+
     // What stands beside the text.
-    private val beside: View? get() = page ?: drawing
+    private val beside: View? get() = page ?: drawing ?: grid
 
     /** What is to show of a file with a [page] or a [drawing]; where there is no room for both it is the text. */
     var pageSide: PageSide by state(PageSide.Both)
@@ -192,13 +206,17 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         }
 
     private val front: FocusHandle
-        get() = if (showsSides) sidesView.focus else if (picture != null) pictureView.focus else if (pdf != null) pdfView.focus else (page?.focus ?: drawing?.focus)?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
+        get() = if (showsSides) sidesView.focus else if (picture != null) pictureView.focus else if (pdf != null) pdfView.focus else (page?.focus ?: drawing?.focus ?: grid?.focus)?.takeIf { pageSide == PageSide.Page && !textAsked } ?: code.focus
 
     /** Whether the keyboard is in what shows of the file. */
-    val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true || drawing?.focus?.isFocused == true
+    val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true || drawing?.focus?.isFocused == true || grid?.focus?.isFocused == true
 
     /** Puts the keyboard into what shows of the file. */
-    fun focus() = front.focus()
+    fun focus() {
+        // The file may be read before a frame shows the code, which then never gets the focus.
+        if (loading && front === code.focus) code.awaitsFocus = true
+        front.focus()
+    }
 
     /** The file as its language server sees it, or `null` without one. */
     var language: LspDocument? = null
@@ -278,6 +296,26 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Called after an `.editorconfig` was saved here, which may be about any file. */
     internal var onStyleSaved: (() -> Unit)? = null
 
+    /** Called with the file's path after it was written, for what the project reads from its files. */
+    internal var onSaved: ((path: String) -> Unit)? = null
+
+    /**
+     * Finds the file's language anew, after the languages that the user describes have changed:
+     * another one may read it now, or the same in another way.
+     */
+    internal fun languagesChanged() {
+        val name = fileName ?: return
+        if (isNoText || loading) return
+        val found = Tokenizer.forFile(name, code.document.rope.line(0))
+        if (found !== code.tokenizer) {
+            code.tokenizer = found
+            follow(style)
+        } else {
+            // A text names languages between its fences.
+            code.colourAnew()
+        }
+    }
+
     /** Reads again what the project's `.editorconfig` files say of this file. */
     internal fun readStyle() {
         val files = fs ?: return
@@ -356,6 +394,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     // unasked: every one of them would be lost in the file.
     private var damaged = false
     private var revealOnOpen: LspRange? = null
+    private var selectOnOpen = false
     private var offsetOnOpen = -1
     private var lengthOnOpen = 0
     private var historyOnOpen: String? = null
@@ -364,7 +403,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var breakpointsOnOpen: List<Breakpoint>? = null
 
     private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null, pages: PdfFile? = null, style: FileStyle = FileStyle()) {
-        val inFile = isFocused
+        val inFile = isFocused || code.awaitsFocus
+        code.awaitsFocus = false
         picture = shown
         if (pages == null && pdf != null) pdfView.letGo()
         pdf = pages
@@ -393,7 +433,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         bookmarksOnOpen = null
         breakpointsOnOpen?.let { code.document.setBreakpoints(it) }
         breakpointsOnOpen = null
-        revealOnOpen?.let { reveal(it) }
+        revealOnOpen?.let { reveal(it, selectOnOpen) }
         revealOnOpen = null
         bookmarkOnOpen?.let { revealBookmark(it) }
         bookmarkOnOpen = null
@@ -413,9 +453,25 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         } else {
             drawing = null
         }
+        val table = if (isNoText || !TableText.canRead(name)) null else grid ?: TableView().also { made ->
+            made.onFocus = { code.onFocus?.invoke() }
+            made.onCell = { start, end -> selectValue(start, end) }
+            made.onEnter = {
+                // The text takes the table's place where there is room for one of them only.
+                textAsked = true
+                code.focus.focus()
+            }
+        }
+        grid = table
+        if (table != null) {
+            table.name = name
+            table.show(null)
+            readTable(table, name, rope, edited = false)
+        }
         if (isNoText || !TextPage.canRead(name)) {
             page = null
-            code.onScrolled = null
+            // The table goes along with the text while its rows are those of the file.
+            code.onScrolled = if (table == null) null else { line -> if (line == null) table.showEnd() else table.showOffset(code.document.rope.let { it.lineStart(line.coerceAtMost(it.lineCount - 1)) }) }
             anchorOnOpen = null
             return
         }
@@ -444,6 +500,27 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             anchorOnOpen?.let { view.showAnchor(it) }
             anchorOnOpen = null
         }
+    }
+
+    // The same for a table. Of a very long text only the start is read, up to the end of a line.
+    private fun readTable(view: TableView, name: String, rope: Rope, edited: Boolean) {
+        reading?.cancel()
+        reading = launch {
+            if (edited) delay(PAGE_DELAY)
+            val whole = rope.length <= TABLE_MOST
+            val read = withContext(Dispatchers.Default) {
+                TableText.read(name, if (whole) rope.toString() else rope.substring(0, rope.lineStart(rope.lineOf(TABLE_MOST))), cut = !whole)
+            }
+            view.show(read)
+        }
+    }
+
+    // A value that was chosen in the table is selected in the text, as long as the table is of this text.
+    private fun selectValue(start: Int, end: Int) {
+        val document = code.document
+        if (end > document.rope.length) return
+        document.select(start, end)
+        code.refresh(reveal = true)
     }
 
     // The same for a picture. One that is broken while it is typed stays as it was.
@@ -479,6 +556,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     // Where the text is not to be seen, the page goes to what somebody jumped to.
     private fun followCaret() {
         if (side == PageSide.Page) page?.showLine(code.document.rope.lineOf(code.document.primary.head))
+        if (side != PageSide.Text) grid?.chooseAt(code.document.primary.head)
     }
 
     /** Shows the heading that [anchor] names on the file's page, once it is read. */
@@ -539,15 +617,17 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     /**
-     * Puts the caret at the start of [range] and scrolls to it; a file still being read does
-     * it once it is shown.
+     * Puts the caret at the start of [range] and scrolls to it, or selects all of it where it
+     * [selects]; a file still being read does it once it is shown.
      */
-    fun reveal(range: LspRange) {
+    fun reveal(range: LspRange, selects: Boolean = false) {
         if (loading) {
             revealOnOpen = range
+            selectOnOpen = selects
             return
         }
-        code.document.setCaret(code.document.rope.offsetsOf(range).first)
+        val place = code.document.rope.offsetsOf(range)
+        if (selects) code.document.select(place.first, place.last + 1) else code.document.setCaret(place.first)
         code.refresh(reveal = true)
         followCaret()
     }
@@ -764,6 +844,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             changedOnDisk = false
             error = null
             if (fileName == EditorConfig.NAME) onStyleSaved?.invoke()
+            onSaved?.invoke(target)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -941,6 +1022,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             saveSoon()
             page?.let { readPage(it, fileName.orEmpty(), code.document.rope, edited = true) }
             drawing?.let { readDrawing(it, fileName.orEmpty(), code.document.rope, edited = true) }
+            grid?.let { readTable(it, fileName.orEmpty(), code.document.rope, edited = true) }
         }
     }
 
@@ -1079,7 +1161,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 val asPage = beside
                 if (showsSides) child(sidesView) else if (asPage == null) child(code) else sides(this, asPage)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
-                if (code.wantsExtraKeys) extraKeys(code)
+                // While a keyboard is up that has some of them, without those.
+                if (code.wantsExtraKeys) extraKeys(code, besidesKeyboard = SystemAppearance.keyboardHeight > 0f && keyboardHasCodeKeys())
             }
         }
         return root
@@ -1095,6 +1178,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             view.onOpenUrl = browser()
             view.fontSize = code.fontSize + 2f
         }
+        if (view is TableView) view.fontSize = code.fontSize
         box.div {
             id("pageBar")
             // On the left, since the find bar opens over the right.
@@ -1103,7 +1187,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             for (each in PageSide.entries) {
                 // On a phone there is no room for both.
                 if (phone && each == PageSide.Both) continue
-                button(if (each == PageSide.Page && view !is TextPageView) "Picture" else each.name, ButtonVariant.Ghost) {
+                button(if (each != PageSide.Page || view is TextPageView) each.name else if (view is TableView) "Table" else "Picture", ButtonVariant.Ghost) {
                     id("side:${each.name}"); h(if (phone) 44.px else 22.px); px(if (phone) 14.px else 8.px); shrink0(); keepFocus()
                     if (each == now) bg(palette.selection)
                     onClick { choose(each) }

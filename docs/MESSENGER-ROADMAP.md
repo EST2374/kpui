@@ -357,8 +357,8 @@ Built: `ChatFile` in `examples/apps`, `MatrixFiles`, `Pictures` and `KeptMedia` 
 Built: `ChatNotifier` (what is said) and `PhoneAlerts` (how a message reaches a closed app) in
 `examples/apps`, the server's part in `MatrixChats` (`catchUp`, `pushTo`), and Android's in
 `ServerChats`, `UnifiedPush` and `ChatLink`, in the development APK only. On a computer
-`ComputerAlerts` and `DesktopNotificationHost` in `examples/apps`, and `DesktopChats` in
-`examples/desktop`.
+`ComputerAlerts` in `examples/apps`, and `DesktopChats` in `examples/desktop` on kpui-core's
+`DesktopNotifications` (K6).
 
 - The user chooses on a page of its own, "While the app is closed", and a row above the chats asks
   once. Until then, and with "Not at all", messages wait until the app is opened.
@@ -385,7 +385,8 @@ Built: `ChatNotifier` (what is said) and `PhoneAlerts` (how a message reaches a 
   keyboard: a click opens the chat, "Mark as read" needs no window. On the same page the user chooses
   whether the chat goes on without its window ("At once"); then it runs until they log out, and starting it
   again opens the window of the one that runs. It ends when the server signs the device out. The
-  notifications go through `notify-send`, as the calendar's do, and are gone with the program.
+  notifications go over the desktop's bus (K6; the calendar's still through `notify-send`, since they outlive
+  the program) and are gone with the program.
 - What comes into the open chat while the app is in the background, or its window behind another one, is
   not read (`ChatModel.watched`): the sender sees no ticks, the notification stays, and coming back shows
   the line above the first new one.

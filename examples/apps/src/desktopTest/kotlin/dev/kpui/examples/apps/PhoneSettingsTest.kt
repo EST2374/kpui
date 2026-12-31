@@ -19,7 +19,12 @@ import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.PermissionGroup
 import dev.kpui.examples.apps.settings.Knob
+import dev.kpui.examples.apps.settings.LockEditor
+import dev.kpui.examples.apps.settings.AccessKind
 import dev.kpui.examples.apps.settings.PhoneSetting
+import dev.kpui.examples.apps.settings.PrivacyCheck
+import dev.kpui.examples.apps.settings.PrivacyReading
+import dev.kpui.examples.apps.settings.PrivacyVerdict
 import dev.kpui.examples.apps.settings.PhoneState
 import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.QuietSchedule
@@ -29,6 +34,8 @@ import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
+import dev.kpui.examples.apps.settings.SideKey
+import dev.kpui.examples.apps.settings.SideKeyApp
 import dev.kpui.examples.apps.settings.Tone
 import dev.kpui.examples.apps.settings.ToneKind
 import dev.kpui.examples.apps.settings.Change
@@ -40,6 +47,7 @@ import dev.kpui.examples.apps.settings.formatUse
 import dev.kpui.examples.apps.settings.settingsThemes
 import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -138,10 +146,10 @@ class PhoneSettingsTest {
         for (setting in PhoneSetting.entries) assertTrue(window.shows(setting.title), setting.title)
         assertTrue(window.shows("On"), "the Wi-Fi is on")
         assertTrue(window.shows("Off"), "Bluetooth is off")
-        assertTrue(window.shows("Ring 60 %"))
+        assertTrue(window.shows("Ring 60%"))
         assertTrue(window.shows("Vibrates"))
         assertTrue(window.shows("Adapts to the light"))
-        assertTrue(window.shows("82 % · charging"))
+        assertTrue(window.shows("82% · charging"))
         assertTrue(window.shows("41.3 GB free of 128 GB"))
         assertTrue(window.shows("English (United Kingdom)"))
         assertTrue(window.shows("Europe/Vienna"))
@@ -157,17 +165,17 @@ class PhoneSettingsTest {
         assertFalse(window.shows("Off"))
         assertNull(PhoneState().describe(PhoneSetting.Storage))
         assertNull(PhoneState(storageFree = 5).describe(PhoneSetting.Storage), "half a state is none")
-        assertEquals("30 % · power saving", PhoneState(battery = 30, charging = Charging.No, powerSaving = true).describe(PhoneSetting.Battery))
+        assertEquals("30% · power saving", PhoneState(battery = 30, charging = Charging.No, powerSaving = true).describe(PhoneSetting.Battery))
     }
 
     @Test
     fun aPhoneOnItsChargerIsNotAlwaysCharging() {
         val held = PhoneState(battery = 80, charging = Charging.Paused)
-        assertEquals("80 % · plugged in, not charging", held.describe(PhoneSetting.Battery))
+        assertEquals("80% · plugged in, not charging", held.describe(PhoneSetting.Battery))
         assertEquals("Paused, though plugged in", held.facts(PhoneSetting.Battery).toMap()["Charging"])
-        assertEquals("100 % · full", PhoneState(battery = 100, charging = Charging.Full).describe(PhoneSetting.Battery))
+        assertEquals("100% · full", PhoneState(battery = 100, charging = Charging.Full).describe(PhoneSetting.Battery))
         val unknown = PhoneState(battery = 80)
-        assertEquals("80 %", unknown.describe(PhoneSetting.Battery))
+        assertEquals("80%", unknown.describe(PhoneSetting.Battery))
         assertEquals(listOf("Charge"), unknown.facts(PhoneSetting.Battery).map { it.first }, "no guess")
     }
 
@@ -189,7 +197,7 @@ class PhoneSettingsTest {
         // Nothing of these is kpui's to show: each row opens its page in Android's settings.
         val androids = listOf(
             PhoneSetting.Sim, PhoneSetting.Accessibility, PhoneSetting.SoftwareUpdate,
-            PhoneSetting.LockScreen, PhoneSetting.Privacy, PhoneSetting.Accounts,
+            PhoneSetting.LockScreen, PhoneSetting.Accounts,
         )
         for (setting in androids) {
             assertFalse(model.hasPage(setting), setting.title)
@@ -213,13 +221,13 @@ class PhoneSettingsTest {
     fun theStateIsReadAgainWhenTheAppComesBack() {
         val phone = SamplePhoneSettings()
         val (window, model) = open(phone)
-        assertTrue(window.shows("82 % · charging"))
+        assertTrue(window.shows("82% · charging"))
         // The user turned things over in the system's page and came back.
         phone.now = phone.now.copy(charging = Charging.No, battery = 81, ringer = dev.kpui.examples.apps.settings.RingerMode.Silent)
         model.resume()
         window.settle()
-        assertTrue(window.shows("81 %"))
-        assertFalse(window.shows("82 % · charging"))
+        assertTrue(window.shows("81%"))
+        assertFalse(window.shows("82% · charging"))
         assertTrue(window.shows("Silent"))
     }
 
@@ -269,6 +277,15 @@ class PhoneSettingsTest {
         window.settle()
         assertTrue(window.shows("Wi-Fi"))
         assertFalse(window.shows("Location"))
+
+        // In German too, which the people who use the apps now type, until the apps speak it.
+        model.query = "akku"
+        window.settle()
+        assertTrue(window.shows("Battery"))
+        assertFalse(window.shows("Storage"))
+        model.query = "lautstärke"
+        window.settle()
+        assertTrue(window.shows("Volume"))
 
         model.query = "zzz"
         window.settle()
@@ -425,12 +442,12 @@ class PhoneSettingsTest {
         assertEquals(SettingsScreen.Page(PhoneSetting.Volume), model.nav.top)
         assertTrue(phone.opened.isEmpty(), "nothing opened in the system")
         for (title in listOf("Ring", "Notifications", "Media", "Alarms", "Calls")) assertTrue(window.shows(title), title)
-        assertTrue(window.shows("35 %"), "the media volume")
+        assertTrue(window.shows("35%"), "the media volume")
 
         // A slider moved: the screen follows at once, the phone right after.
         model.change(Knob.MediaVolume, 70)
         window.settle()
-        assertTrue(window.shows("70 %"))
+        assertTrue(window.shows("70%"))
         assertEquals(70, phone.now.mediaVolume)
 
         // The way out is there and says where it goes.
@@ -439,7 +456,7 @@ class PhoneSettingsTest {
         window.click("back")
         window.slideDone()
         assertEquals(SettingsScreen.List, model.nav.top)
-        assertTrue(window.shows("Ring 60 %"))
+        assertTrue(window.shows("Ring 60%"))
     }
 
     @Test
@@ -602,6 +619,64 @@ class PhoneSettingsTest {
     }
 
     @Test
+    fun theWayToTheLockScreensShortcutsIsShownAndNotWhatTheyAre() {
+        // A phone without an editor that kpui knows: the row is Android's page, as before.
+        val without = SamplePhoneSettings()
+        val (first, firstModel) = open(without)
+        assertFalse(firstModel.hasPage(PhoneSetting.LockScreen))
+        first.click("setting-LockScreen")
+        assertEquals(listOf(PhoneSetting.LockScreen), without.opened)
+        host?.dispose()
+
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(lockEditor = LockEditor("Wallpaper and style", on = true), sideKeyStartsKpui = true))
+        val (window, _) = open(phone)
+        window.click("setting-LockScreen")
+        window.slideDone()
+        assertTrue(phone.opened.isEmpty(), "a page of kpui's now")
+        assertTrue(window.shows("Shortcuts at the bottom") && window.shows("Choose them on Samsung's page"))
+        window.click("lock-editor")
+        assertEquals(1, phone.lockEditorOpened)
+        window.screenshot(File("build/settings/lock-shortcuts.png"))
+
+        // With the editor's app turned off, Samsung's page would lead nowhere.
+        phone.changeElsewhere(phone.now.copy(lockEditor = LockEditor("Wallpaper and style", on = false)))
+        window.advance(1000)
+        window.settle()
+        assertFalse(window.shows("Choose them on Samsung's page"))
+        assertTrue(window.shows("Samsung's editor is turned off"))
+        window.click("lock-editor")
+        assertEquals(2, phone.lockEditorOpened)
+        window.screenshot(File("build/settings/lock-shortcuts-off.png"))
+    }
+
+    @Test
+    fun theSideKeyOpensAnAppOfKpuisThroughTheLauncher() {
+        val stores = SettingsModel.memoryStores()
+        // A Samsung phone whose side key does not start kpui yet; without Shizuku too.
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(sideKeyStartsKpui = false))
+        val (window, model) = open(phone, stores)
+        assertTrue(model.hasPage(PhoneSetting.LockScreen), "the side key alone gives the page")
+        window.click("setting-LockScreen")
+        window.slideDone()
+        assertTrue(window.shows("Side key, pressed twice"))
+        assertEquals(SideKeyApp.Camera, model.sideKey, "kpui Camera unless chosen otherwise")
+        window.click("sidekey-setup")
+        assertEquals(1, phone.sideKeyOpened, "Samsung's page, where the key is given to kpui")
+        window.click("sidekey-Notes")
+        window.settle()
+        assertEquals(SideKeyApp.Notes, model.sideKey)
+        assertEquals(SideKeyApp.Notes, SideKey.opens(stores(SideKey.STORE)), "where the launcher reads it")
+        window.screenshot(File("build/settings/side-key.png"))
+
+        // Once the key starts kpui, the page only says what it opens.
+        phone.changeElsewhere(phone.now.copy(sideKeyStartsKpui = true))
+        window.advance(1000)
+        window.settle()
+        assertFalse(window.shows("Let it start kpui"))
+        assertTrue(window.shows("kpui Notes"))
+    }
+
+    @Test
     fun shizukuUnlocksWhatElseOnlyAComputerDoes() {
         val phone = SamplePhoneSettings(shizuku = true, granted = mutableSetOf(Grant.Shell))
         val (window, model) = open(phone)
@@ -671,7 +746,7 @@ class PhoneSettingsTest {
         phone.changeElsewhere(phone.now.copy(volume = 20))
         window.advance(SettingsModel.REFRESH_DELAY_MILLIS + 10)
         window.renderFrame()
-        assertTrue(window.shows("Ring 20 %"))
+        assertTrue(window.shows("Ring 20%"))
         model.pause()
         assertFalse(phone.watched)
         model.resume()
@@ -1359,5 +1434,130 @@ class PhoneSettingsTest {
         assertEquals("Weekends", QuietSchedule(days = QuietSchedule.WEEKEND).daysText)
         assertEquals("Every day · 22:00 to 07:00 the next day", QuietSchedule().summary)
         assertEquals("Weekdays · 09:05 to 17:00", QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 9 * 60 + 5, end = 17 * 60).summary)
+    }
+
+    @Test
+    fun thePrivacyPageSaysWhatIsSharedAndLeadsToEachSwitch() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        assertNull(model.privacy, "nothing is read before the page is asked for")
+        window.click("setting-Privacy")
+        window.slideDone()
+        assertTrue(window.shows("4 of 7 share something"))
+        for (reading in phone.shared) assertTrue(window.shows(reading.check.title), reading.check.title)
+        assertTrue(window.shows("Not told to apps"))
+        assertTrue(window.shows("Automatic"), "private DNS as the phone came")
+        assertTrue(phone.opened.isEmpty(), "the page is kpui's own")
+        window.screenshot(File("build/settings/privacy.png"))
+
+        window.click("check-Diagnostics")
+        window.slideDone()
+        assertTrue(window.shows(PrivacyCheck.Diagnostics.what))
+        assertTrue(window.shows(PrivacyCheck.Diagnostics.without))
+        window.click("check-open")
+        assertEquals(listOf(PrivacyCheck.Diagnostics), phone.openedChecks)
+
+        // Switched off there: back in kpui it says so at once.
+        phone.shared = phone.shared.map { if (it.check == PrivacyCheck.Diagnostics) PrivacyReading.switch(it.check, false) else it }
+        model.pause()
+        model.resume()
+        window.settle()
+        assertEquals(listOf("Now", "Off"), window.find("check-page").mapNotNull { it.text }.filter { it == "Now" || it == "On" || it == "Off" })
+        model.nav.pop()
+        window.slideDone()
+        assertTrue(window.shows("3 of 7 share something"))
+    }
+
+    @Test
+    fun whatNoAppIsToldIsSaidAndNotGuessed() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        model.tap(PhoneSetting.Privacy)
+        window.settle()
+        window.click("check-AdvertisingId")
+        window.slideDone()
+        assertTrue(window.showsStart("Android tells this only to apps with more rights."))
+        window.screenshot(File("build/settings/privacy-check.png"))
+        assertTrue(askedFor.isEmpty(), "and no permission is asked for to find out")
+    }
+
+    @Test
+    fun aPrivateDnsServerIsCopiedForAndroidsDialog() {
+        val (window, model) = open()
+        model.tap(PhoneSetting.Privacy)
+        window.settle()
+        window.click("check-PrivateDns")
+        window.slideDone()
+        window.screenshot(File("build/settings/privacy-dns.png"))
+        window.click("copy-dns.quad9.net")
+        assertEquals("dns.quad9.net", window.window.clipboardText)
+    }
+
+    @Test
+    fun privateDnsIsOnlyClosedWithAServerSomeoneChose() {
+        fun verdict(mode: String?, host: String?) = PrivacyReading.privateDns(mode, host).let { it.verdict to it.says }
+        assertEquals(PrivacyVerdict.Open to "Automatic", verdict(null, null))
+        assertEquals(PrivacyVerdict.Open to "Automatic", verdict("opportunistic", "dns.quad9.net"), "a server kept from before is not used")
+        assertEquals(PrivacyVerdict.Open to "Off", verdict("off", "dns.quad9.net"))
+        assertEquals(PrivacyVerdict.Closed to "dns.quad9.net", verdict("hostname", " DNS.quad9.net. "))
+        assertEquals(PrivacyVerdict.Closed to "dns.example.org", verdict("hostname", "dns.example.org"), "one's own server")
+        assertEquals(PrivacyVerdict.Open to "dns.google", verdict("hostname", "dns.google"), "encrypted, but Google reads it")
+        assertEquals(PrivacyVerdict.Open to "Automatic", verdict("hostname", ""))
+    }
+
+    @Test
+    fun theAppsThatMayUseSomethingAreListedAndTakenBackInAndroid() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        window.click("setting-Privacy")
+        window.slideDone()
+        assertTrue(window.shows("1 app"), "the microphone")
+        window.click("access-Location")
+        window.slideDone()
+        window.screenshot(File("build/settings/privacy-access.png"))
+        assertTrue(window.shows("Also while it is closed"))
+        assertTrue(window.shows("DB Navigator"))
+        assertFalse(window.shows("WhatsApp"))
+        window.click("access-app-de.bahn.navigator")
+        assertEquals(listOf("de.bahn.navigator"), phone.openedApps.map { it.id })
+
+        // Taken back there.
+        phone.allowed = phone.allowed - "de.bahn.navigator" - "com.example.maps"
+        model.pause()
+        model.resume()
+        window.settle()
+        assertTrue(window.shows("No app with an icon may use this."))
+    }
+
+    @Test
+    fun theChecksPagesComeBackWhenAndroidMadeTheActivityAgain() {
+        for (screen in listOf(SettingsScreen.Check(PrivacyCheck.Backup), SettingsScreen.Access(AccessKind.Contacts))) {
+            val (window, model) = open()
+            model.tap(PhoneSetting.Privacy)
+            model.nav.push(screen)
+            window.slideDone()
+            val saver = model.stateSaver()
+            window.dispose()
+
+            val (again, restored) = open()
+            saver.saveInto(restored.stateSaver())
+            restored.resume()
+            again.slideDone()
+            assertEquals(screen, restored.nav.top)
+            assertTrue(again.shows(if (screen is SettingsScreen.Check) "Backup to the cloud" else "WhatsApp"))
+        }
+    }
+
+    @Test
+    fun aPhoneThatSharesNothingFoundSaysSoAndIsFoundByWhatPeopleCallIt() {
+        val phone = SamplePhoneSettings()
+        phone.shared = listOf(PrivacyReading.switch(PrivacyCheck.WifiScanning, false))
+        val (window, model) = open(phone)
+        model.query = "werbung"
+        window.settle()
+        window.click("setting-Privacy")
+        window.slideDone()
+        assertTrue(window.shows("Nothing found that is shared"))
+        assertFalse(window.shows("Advertising ID"), "a phone without Google's services has no such page")
     }
 }

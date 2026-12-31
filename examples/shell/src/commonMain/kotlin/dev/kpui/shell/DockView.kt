@@ -25,12 +25,17 @@ class DockView(private val model: ShellModel, private val look: Themes, private 
     private fun Div.entry(item: DockItem) = div {
         val palette = theme.palette
         val menu = "$screen ${item.name}"
-        id("dock-${item.name}"); relative(); size(44.px); row(); center(); drop(14f); cursorPointer(); role(Role.Button); label(item.name)
+        // The picture stands a little above the middle, whether its program runs or not: the
+        // marks under it then have air on both sides instead of lying on the entry's edge.
+        id("dock-${item.name}"); relative(); size(44.px); row(); center(); pb(MARK_ROOM.px); drop(14f); cursorPointer(); role(Role.Button); label(item.name)
         if (item.windows.any { it.active }) bg(palette.surfacePressed) else hover { bg(palette.surfaceHover) }
         picture(model.system, item.app?.icon ?: item.name, item.name, 32f)
         if (item.windows.isNotEmpty()) div {
-            absolute(); bottom(1.px); left(0.px); right(0.px); row(); justifyCenter(); gap(2.px)
-            repeat(minOf(item.windows.size, 3)) { div { size(4.px); roundedFull(); bg(palette.accent) } }
+            absolute(); bottom(MARK_ROOM.px); left(0.px); right(0.px); row(); justifyCenter(); gap(2.px)
+            // A dot for each window, a bar for the one in front. With more than three windows the
+            // one in front keeps its mark.
+            val shown = item.windows.take(MARKS).let { first -> if (first.any { it.active } || item.windows.none { it.active }) first else first.dropLast(1) + item.windows.first { it.active } }
+            for (window in shown) div { w((if (window.active) ACTIVE_MARK else MARK).px); h(MARK.px); roundedFull(); bg(palette.accent) }
         }
         onClick { if (model.dockMenu != null) model.dockMenu = null else model.press(item) }
         onContextMenu { model.dockMenu = menu }
@@ -45,5 +50,15 @@ class DockView(private val model: ShellModel, private val look: Themes, private 
             }
         }
         if (model.dockMenu == null) tooltip(item.name, placement = Placement.AboveCenter)
+    }
+
+    private companion object {
+        /** How many windows of a program have a mark. */
+        const val MARKS = 3
+        const val MARK = 4f
+        const val ACTIVE_MARK = 10f
+
+        /** Under the marks, and how far the picture is lifted for them. */
+        const val MARK_ROOM = 2f
     }
 }

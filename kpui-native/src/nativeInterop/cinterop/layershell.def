@@ -70,6 +70,7 @@ static int kpui_wl_load(void) {
 enum { KPUI_LAYER_SHELL_VERSION = 4 };
 
 static const struct kpui_wl_interface *kpui_no_types[4];
+static const struct kpui_wl_interface *kpui_cutout_no_types[6];
 static const struct kpui_wl_interface *kpui_get_layer_surface_types[5];
 
 static const struct kpui_wl_message kpui_layer_surface_requests[] = {
@@ -150,6 +151,18 @@ static const struct kpui_wl_interface kpui_lock_manager_interface = {
     "ext_session_lock_manager_v1", 1, 2, kpui_lock_manager_requests, 0, 0,
 };
 
+/* xx-cutouts-v1, still experimental: what the display's camera and its like take of an ordinary window. */
+static const struct kpui_wl_interface *kpui_get_cutouts_types[2];
+static const struct kpui_wl_message kpui_cutouts_requests[] = { { "destroy", "", kpui_no_types }, { "set_unhandled", "a", kpui_no_types } };
+static const struct kpui_wl_message kpui_cutouts_events[] = {
+    { "cutout_box", "iiiiuu", kpui_cutout_no_types }, { "cutout_corner", "uuu", kpui_no_types }, { "configure", "", kpui_no_types },
+};
+static const struct kpui_wl_interface kpui_cutouts_interface = { "xx_cutouts_v1", 1, 2, kpui_cutouts_requests, 3, kpui_cutouts_events };
+static const struct kpui_wl_message kpui_cutouts_manager_requests[] = {
+    { "destroy", "", kpui_no_types }, { "get_cutouts", "no", kpui_get_cutouts_types },
+};
+static const struct kpui_wl_interface kpui_cutouts_manager_interface = { "xx_cutouts_manager_v1", 1, 2, kpui_cutouts_manager_requests, 0, 0 };
+
 /* Called after an event the loop has to look at; see kpui_layer_configure. */
 static void (*kpui_layer_wake)(void);
 
@@ -157,6 +170,7 @@ static void (*kpui_layer_wake)(void);
 static struct kpui_wl_proxy *kpui_layer_shell;
 static struct kpui_wl_proxy *kpui_lock_manager;
 static struct kpui_wl_proxy *kpui_xdg_output_manager;
+static struct kpui_wl_proxy *kpui_cutouts_manager;
 /* One of our own beside SDL's, which it does not give out; it makes the regions. */
 static struct kpui_wl_proxy *kpui_compositor;
 
@@ -262,6 +276,10 @@ static void kpui_registry_global(void *data, struct kpui_wl_proxy *registry, uin
         kpui_lock_manager = kpui_bind(registry, name, &kpui_lock_manager_interface, interface, version, 1);
         return;
     }
+    if (!kpui_cutouts_manager && strcmp(interface, kpui_cutouts_manager_interface.name) == 0) {
+        kpui_cutouts_manager = kpui_bind(registry, name, &kpui_cutouts_manager_interface, interface, version, 1);
+        return;
+    }
     if (!kpui_compositor && strcmp(interface, "wl_compositor") == 0) {
         kpui_compositor = kpui_wl.marshal(registry, 0, kpui_wl.compositor, 1, 0, name, "wl_compositor", 1, NULL);
         return;
@@ -333,9 +351,6 @@ typedef struct kpui_layer {
     int configured;
     int changed;
     int closed;
-    /* The question for the next frame that is still open, and whether its picture was sent. */
-    struct kpui_wl_proxy *frame;
-    int waiting;
     uint32_t width;
     uint32_t height;
 } kpui_layer;
@@ -506,22 +521,44 @@ static void kpui_lock_end(void *display) {
     kpui_wl.roundtrip(display);
 }
 
-static void kpui_layer_frame_done(void *data, struct kpui_wl_proxy *callback, uint32_t time) {
-    kpui_layer *layer = data;
+/* When a surface, an ordinary window's or one with a role of ours, is to get its next picture. */
+typedef struct kpui_pace {
+    struct kpui_wl_proxy *surface;
+    /* The question for the next frame that is still open, and whether its picture was sent. */
+    struct kpui_wl_proxy *frame;
+    int waiting;
+} kpui_pace;
+
+static kpui_pace *kpui_pace_create(void *surface, void (*wake)(void)) {
+    if (!surface || !kpui_wl_load()) return NULL;
+    kpui_layer_wake = wake;
+    kpui_pace *pace = calloc(1, sizeof(kpui_pace));
+    pace->surface = surface;
+    return pace;
+}
+
+static void kpui_pace_done(void *data, struct kpui_wl_proxy *callback, uint32_t time) {
+    kpui_pace *pace = data;
     kpui_wl.destroy(callback);
-    layer->frame = NULL;
-    layer->waiting = 0;
+    pace->frame = NULL;
+    pace->waiting = 0;
     if (kpui_layer_wake) kpui_layer_wake();
 }
-static void (*kpui_layer_frame_listener[])(void) = { (void (*)(void)) kpui_layer_frame_done };
+static void (*kpui_pace_listener[])(void) = { (void (*)(void)) kpui_pace_done };
 
 /* Before a picture is sent: the compositor is to say when it is time for the next. */
-static void kpui_layer_ask_frame(kpui_layer *layer) {
-    layer->waiting = 1;
+static void kpui_pace_ask(kpui_pace *pace) {
+    pace->waiting = 1;
     /* An open question goes with this picture, or was never answered for the last one. */
-    if (layer->frame) return;
-    layer->frame = kpui_wl.marshal(layer->surface, 3, kpui_wl.callback, kpui_wl.get_version(layer->surface), 0, NULL);
-    kpui_wl.add_listener(layer->frame, kpui_layer_frame_listener, layer);
+    if (pace->frame) return;
+    pace->frame = kpui_wl.marshal(pace->surface, 3, kpui_wl.callback, kpui_wl.get_version(pace->surface), 0, NULL);
+    kpui_wl.add_listener(pace->frame, kpui_pace_listener, pace);
+}
+
+/* Before SDL destroys the wl_surface. */
+static void kpui_pace_destroy(kpui_pace *pace) {
+    if (pace->frame) kpui_wl.destroy(pace->frame);
+    free(pace);
 }
 
 /* Whether the compositor gave another size since the last call. */
@@ -533,7 +570,64 @@ static int kpui_layer_take(kpui_layer *layer) {
 
 /* Before SDL destroys the wl_surface. */
 static void kpui_layer_destroy(kpui_layer *layer) {
-    if (layer->frame) kpui_wl.destroy(layer->frame);
     kpui_wl.marshal(layer->layer, layer->lock ? 0 : 7, NULL, kpui_wl.get_version(layer->layer), 1);
     free(layer);
+}
+
+/* The boxes cut out of a window, in its surface's coordinates; more than any phone has. */
+#define KPUI_MOST_CUTOUTS 16
+typedef struct kpui_cutouts {
+    struct kpui_wl_proxy *proxy;
+    /* The sequence that is coming in, and the last whole one. */
+    int32_t next[KPUI_MOST_CUTOUTS * 4];
+    int next_count;
+    int32_t boxes[KPUI_MOST_CUTOUTS * 4];
+    int count;
+    int changed;
+} kpui_cutouts;
+
+static void kpui_cutouts_box(void *data, struct kpui_wl_proxy *proxy, int32_t x, int32_t y, int32_t width, int32_t height, uint32_t type, uint32_t id) {
+    kpui_cutouts *cutouts = data;
+    if (cutouts->next_count == KPUI_MOST_CUTOUTS) return;
+    int32_t box[] = { x, y, width, height };
+    memcpy(cutouts->next + 4 * cutouts->next_count++, box, sizeof box);
+}
+/* A round corner takes no edge of the window: no system leaves room for one. */
+static void kpui_cutouts_corner(void *data, struct kpui_wl_proxy *proxy, uint32_t position, uint32_t radius, uint32_t id) {}
+static void kpui_cutouts_configure(void *data, struct kpui_wl_proxy *proxy) {
+    kpui_cutouts *cutouts = data;
+    size_t size = cutouts->next_count * 4 * sizeof(int32_t);
+    if (cutouts->count != cutouts->next_count || memcmp(cutouts->boxes, cutouts->next, size) != 0) {
+        memcpy(cutouts->boxes, cutouts->next, size);
+        cutouts->count = cutouts->next_count;
+        cutouts->changed = 1;
+        if (kpui_layer_wake) kpui_layer_wake();
+    }
+    cutouts->next_count = 0;
+}
+static void (*kpui_cutouts_listener[])(void) = {
+    (void (*)(void)) kpui_cutouts_box, (void (*)(void)) kpui_cutouts_corner, (void (*)(void)) kpui_cutouts_configure,
+};
+
+/* For a surface that is an xdg_toplevel by now. NULL where the compositor does not tell. */
+static kpui_cutouts *kpui_cutouts_create(void *display, void *surface, void (*wake)(void)) {
+    if (!surface || !kpui_desktop_open(display, wake) || !kpui_cutouts_manager) return NULL;
+    kpui_get_cutouts_types[0] = &kpui_cutouts_interface;
+    kpui_get_cutouts_types[1] = kpui_wl.surface;
+    kpui_cutouts *cutouts = calloc(1, sizeof(kpui_cutouts));
+    cutouts->proxy = kpui_wl.marshal(kpui_cutouts_manager, 1, &kpui_cutouts_interface, 1, 0, NULL, surface);
+    kpui_wl.add_listener(cutouts->proxy, kpui_cutouts_listener, cutouts);
+    return cutouts;
+}
+
+static int kpui_cutouts_take(kpui_cutouts *cutouts) {
+    int changed = cutouts->changed;
+    cutouts->changed = 0;
+    return changed;
+}
+
+/* Before SDL destroys the window: the protocol wants it gone before the toplevel. */
+static void kpui_cutouts_destroy(kpui_cutouts *cutouts) {
+    kpui_wl.marshal(cutouts->proxy, 0, NULL, 1, 1);
+    free(cutouts);
 }

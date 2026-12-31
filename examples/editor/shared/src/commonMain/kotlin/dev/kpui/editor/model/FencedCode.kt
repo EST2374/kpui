@@ -19,6 +19,7 @@ internal object FencedCode {
     private const val LANGUAGE = 31
     private const val DESCRIBED = 31
     private const val DESCRIBED_BITS = 18
+    private const val MOST_DESCRIBED = 1 shl (BITS - DESCRIBED_BITS)
 
     // An order that changes changes nothing: states are not kept in files.
     private val languages: List<Tokenizer> by lazy {
@@ -30,12 +31,14 @@ internal object FencedCode {
         )
     }
 
-    private val described: List<DescribedTokenizer> by lazy { Languages.all.map { Languages.of(it) } }
+    // The user's own languages come and go; a text is read anew when they do.
+    private val described: List<DescribedTokenizer> get() = Languages.numbered
 
     /** A small number, from 1 on, for the language [tokenizer] reads; 1 for one that has none. */
     fun numberOf(tokenizer: Tokenizer): Int {
         val index = if (tokenizer is DescribedTokenizer) described.indexOf(tokenizer) else -1
-        return if (index >= 0) (index shl 5) or DESCRIBED else languages.indexOf(tokenizer).coerceAtLeast(0) + 1
+        // One for which no number is left is not coloured between fences.
+        return if (index in 0 until MOST_DESCRIBED) (index shl 5) or DESCRIBED else languages.indexOf(tokenizer).coerceAtLeast(0) + 1
     }
 
     /** The state in which code in the language of [number] begins. */
@@ -47,7 +50,8 @@ internal object FencedCode {
     /** The language of the code. */
     fun languageOf(state: Int): Tokenizer {
         val number = numberIn(state)
-        return if (number == DESCRIBED) described[(state ushr DESCRIBED_BITS) and ((1 shl (BITS - DESCRIBED_BITS)) - 1)] else languages[number - 1]
+        // A state from before the user's languages changed may name one that is gone.
+        return if (number == DESCRIBED) described.getOrElse((state ushr DESCRIBED_BITS) and (MOST_DESCRIBED - 1)) { PlainTokenizer } else languages[number - 1]
     }
 
     /** The state of that language, with its sign: some count below zero. */

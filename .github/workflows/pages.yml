@@ -27,6 +27,7 @@ on:
       - "examples/gallery/**"
       - "examples/web/**"
       - "examples/apps/src/commonMain/**"
+      - "examples/platform/src/**"
       - "examples/isle-web/**"
       - "examples/editor/shared/src/commonMain/**"
       - "examples/editor/web/**"

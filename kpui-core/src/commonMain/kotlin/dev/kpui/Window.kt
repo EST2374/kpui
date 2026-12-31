@@ -33,7 +33,10 @@ interface WindowHost {
     /** Schedule a call to [Window.draw] soon. Must be callable from any thread. */
     fun requestFrame()
 
-    /** Schedule a call to [Window.draw] in about [delayMillis] milliseconds. */
+    /**
+     * Schedule a call to [Window.draw] in about [delayMillis] milliseconds, also while an earlier
+     * one is still to come: the window asks once for a time.
+     */
     fun requestFrameAfter(delayMillis: Long)
 
     fun setCursor(cursor: Cursor)
@@ -79,7 +82,8 @@ interface WindowHost {
 
     /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
-     * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
+     * to `View.performHapticFeedback`, a native program on a Linux phone asks feedbackd; the
+     * desktop and the tests have none and ignore it.
      */
     fun performHaptic(kind: Haptic) {}
 
@@ -154,6 +158,10 @@ class ElementState internal constructor() {
     /** Whether the scrollbars were drawn in the last paint, and so can be grabbed. */
     internal var scrollbarsShown = false
     internal var lastFrame = 0L
+
+    // The gradient a container's content fades out behind at its foot, and into which colour (Window.fadeAtFoot).
+    internal var footVeil: LinearGradient? = null
+    internal var footGround = Color.Transparent
 
     // The size that Div.onSizeChange was told last; NaN before the first time.
     internal var toldWidth = Float.NaN
@@ -261,6 +269,12 @@ class ElementState internal constructor() {
 
 /** A time for `Window.wakeView` that every frame has reached: the next one drawn, whenever it comes. */
 internal const val WAKE_WHEN_DRAWN = 1L
+
+/** How far above the system's buttons scrolled content begins to go pale, in logical pixels. */
+internal const val BAR_FADE_RISE = 16f
+
+/** The part of the bar's height from which nothing of the content shows: where the buttons' signs begin. */
+internal const val BAR_FADE_CLOSED = 0.28f
 
 // A frame comes with the screen's next refresh after the time asked for: half a refresh of a
 // fast screen (120 Hz) earlier, so that it is the refresh nearest that time.
@@ -841,7 +855,8 @@ class Window(private val host: WindowHost, private val root: View) {
             if (at > frameTimeNanos && at < next) next = at
         }
         if (next == Long.MAX_VALUE) return
-        // Asked for already, unless that frame has come: hosts keep the earliest request only.
+        // Asked for already, unless that frame has come. So a host must not drop a later time while
+        // an earlier one waits: it is not asked for again.
         if (next >= wakeAskedNanos && wakeAskedNanos > frameTimeNanos + WAKE_SLACK_NANOS) return
         wakeAskedNanos = next
         // Whole milliseconds, rounded up: a timer that fires early brings a frame too soon.
@@ -1819,19 +1834,50 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
-     * Lets scrolled content fade out into [ground], the colour behind it, from [top], where the
-     * system's buttons begin, down to the window's edge: they stay legible over it. Where there
-     * are none, only the line that one swipes along, content shows to the edge as it is.
+     * Lets scrolled content fade out into [ground], the colour behind it, where the system's
+     * buttons are: from [BAR_FADE_RISE] above [top], the bar's upper edge, to nothing but
+     * [ground] where the buttons' signs begin, a good quarter into the bar. A fade that began
+     * at the bar and never closed left half-cut lines to read right at the buttons and a
+     * ghost of them behind the signs. Where there are no buttons, only the line that one
+     * swipes along, content shows to the edge as it is.
      */
     internal fun fadeUnderBar(ground: Color, x: Float, top: Float, width: Float) {
         if (ground.alpha < 0xFF || !SystemAppearance.barHasButtons) return
+        val bar = height - top
+        if (bar <= 0f) return
+        val rise = min(BAR_FADE_RISE, top)
+        val whole = rise + bar
         // Kept: a list draws it in every frame while it scrolls.
-        val veil = veil?.takeIf { ground == veilGround } ?: linearGradient(
-            90f, 0f to ground.withAlpha(0f), 0.35f to ground.withAlpha(0.82f), 1f to ground.withAlpha(0.97f),
-        ).also { veil = it; veilGround = ground }
-        scene.quad(Rect(x, top, width, height - top), Corners.Zero, veil)
+        val veil = veil?.takeIf { ground == veilGround && whole == veilHeight } ?: linearGradient(
+            90f,
+            0f to ground.withAlpha(0f),
+            rise / whole to ground.withAlpha(if (rise > 0f) 0.55f else 0f),
+            (rise + bar * BAR_FADE_CLOSED) / whole to ground,
+            1f to ground,
+        ).also { veil = it; veilGround = ground; veilHeight = whole }
+        scene.quad(Rect(x, top - rise, width, whole), Corners.Zero, veil)
     }
 
+    /**
+     * Lets what a container at [bounds] scrolls fade out into [ground], the colour behind it, over
+     * the last [height] of it ([fadeFoot]). [left] is how much of the content is still below: where
+     * that is less the fade is no higher, so that it is closed at the foot as long as something is
+     * cut there, and shrinks away as the last row comes up instead of going at once.
+     */
+    internal fun fadeAtFoot(state: ElementState, ground: Color, bounds: Rect, height: Float, left: Float) {
+        if (ground.alpha < 0xFF || left <= 0f) return
+        val high = min(min(height, left), bounds.height / 2f)
+        // Kept: a list draws it in every frame while it scrolls.
+        val veil = state.footVeil?.takeIf { ground == state.footGround } ?: linearGradient(
+            90f,
+            0f to ground.withAlpha(0f),
+            0.5f to ground.withAlpha(0.55f),
+            1f to ground,
+        ).also { state.footVeil = it; state.footGround = ground }
+        scene.quad(Rect(bounds.x, bounds.bottom - high, bounds.width, high), Corners.Zero, veil)
+    }
+
+    private var veilHeight = 0f
     private var veil: LinearGradient? = null
     private var veilGround = Color.Transparent
 
@@ -2905,11 +2951,26 @@ class Window(private val host: WindowHost, private val root: View) {
             val entry = entries.next()
             val state = entry.value
             if (isInUse(state)) continue
-            if (statesHolders > 0 && heldInside(entry.key)) continue
+            if (statesHolders > 0 && heldInside(entry.key)) {
+                // Only the state waits there, not the view whose elements used it last: that
+                // one was dropped with all its elements, and a state that named it would keep
+                // them for as long as the hidden element lives (a launcher's closed drawer kept
+                // a copy of its pages for every return to the home screen).
+                val owner = state.owner as ViewCache?
+                if (owner != null && !owner.registered) state.owner = null
+                continue
+            }
             entries.remove()
             if (state.holdsInside) statesHolders--
             state.drop()
         }
+    }
+
+    /** How many element states still name a view the window dropped; none after a frame, for tests. */
+    internal fun statesOfDroppedViews(): Int {
+        var count = 0
+        for (state in states.values) if ((state.owner as ViewCache?)?.registered == false) count++
+        return count
     }
 
     private fun isInUse(state: ElementState): Boolean {
@@ -3066,6 +3127,23 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Moves focus to the previous focusable element, as Shift+Tab does. */
     fun focusPrevious() = moveFocus(forward = false)
 
+    // Puts what lies in a [Div.focusBeforeSiblings] of [ids], which are in the order they were
+    // painted in, before what lies beside it.
+    private fun orderForFocus(ids: ArrayList<ElementId>) {
+        for (i in ids.indices) {
+            val id = ids[i]
+            var around: Div? = elementOf(id)?.let { it as? Div ?: it.parent }
+            while (around != null && !around.focusesBeforeSiblings) around = around.parent
+            val leading = around?.idOrNull ?: continue
+            val parent = leading.parent ?: continue
+            val at = ids.indexOfFirst { isInside(it, parent) && !isInside(it, leading) }
+            if (at in 0 until i) {
+                ids.removeAt(i)
+                ids.add(at, id)
+            }
+        }
+    }
+
     private fun moveFocus(forward: Boolean) {
         val candidates = ArrayList<ElementId>()
         // A modal popover, or one that has focus, keeps it.
@@ -3092,6 +3170,10 @@ class Window(private val host: WindowHost, private val root: View) {
             }
         }
         if (candidates.isEmpty()) return
+        // The one painted before the focused element stays the one before it in the new order.
+        val previous = if (before > 0) candidates[before - 1] else null
+        orderForFocus(candidates)
+        if (previous != null) before = candidates.indexOf(previous) + 1
         val index = candidates.indexOfFirst { it == focused }
         val next = when {
             // Focus is on something Tab does not stop at (text that only shows, which a click
@@ -3139,8 +3221,8 @@ class Window(private val host: WindowHost, private val root: View) {
     // Popovers that a press outside closed: focus stays where the press put it.
     private val closedByPress = HashSet<ElementId>()
 
-    /** Whether a popover is open in the frame painted last. */
-    val hasOpenPopover: Boolean get() = openPopovers.isNotEmpty()
+    /** Whether a popover is open in the frame painted last; what [floating] adds does not count. */
+    val hasOpenPopover: Boolean get() = openPopovers.any { it.popover.placement != Placement.Floating }
 
     /** Called by a [Popover] while it is painted: it goes into the overlay pass of this frame. */
     internal fun deferPopover(popover: Popover, anchor: Rect) {
@@ -3151,6 +3233,102 @@ class Window(private val host: WindowHost, private val root: View) {
             return
         }
         deferred.add(DeferredPopover(popover, anchor, currentHitbox, currentClip))
+    }
+
+    // The floating boxes among the popovers deferred in this frame, for [floatsFirst].
+    private val deferredFloats = ArrayList<DeferredPopover>()
+
+    // The visible boxes of the elements that keep clear ([Div.keepClear]), four numbers each,
+    // for [floatingRoom].
+    private var keepClearRects = FloatArray(0)
+
+    /** Moves the floating boxes to the front of what was deferred, so that popovers paint over them. */
+    private fun floatsFirst() {
+        var any = false
+        for (k in deferred.indices) if (deferred[k].popover.placement == Placement.Floating) { any = true; break }
+        if (!any) return
+        deferredFloats.clear()
+        for (k in deferred.indices) if (deferred[k].popover.placement == Placement.Floating) deferredFloats.add(deferred[k])
+        for (k in deferred.indices) if (deferred[k].popover.placement != Placement.Floating) deferredFloats.add(deferred[k])
+        deferred.clear()
+        deferred.addAll(deferredFloats)
+        deferredFloats.clear()
+    }
+
+    /**
+     * How far down the scroll container is scrolled that this frame painted last under the middle
+     * of [box] ([Div.scrollAway]); 0 where there is none.
+     */
+    internal fun scrolledUnder(box: Rect): Float {
+        // When only a view inside this one scrolls, its picture is not to be copied around that
+        // view: the element that asks has moved too.
+        currentView?.pictureLoose = true
+        val x = box.x + box.width / 2f
+        val y = box.y + box.height / 2f
+        for (k in hitboxes.size - 1 downTo 0) {
+            if (hitboxes.elements[k]?.style?.overflowY != Overflow.Scroll) continue
+            val seen = hitboxes.windowVisibleBounds(k)
+            if (x < seen.left || x >= seen.right || y < seen.top || y >= seen.bottom) continue
+            return snap(states[hitboxes.ids[k]!!]?.scrollY ?: 0f)
+        }
+        return 0f
+    }
+
+    /**
+     * The window's room for floating things ([floating]) in this frame: the window less the
+     * system's bars and the keyboard ([SystemAppearance.safeArea]), less every element that keeps
+     * clear ([Div.keepClear]) along one of its edges. An element wider than tall counts for the
+     * top or the bottom, a taller one for a side; one that reaches the room's edge moves it,
+     * which may bring the next one to that edge, so the elements are gone through until none
+     * moves it any more.
+     */
+    internal fun floatingRoom(): Rect {
+        val safe = if (hasSystemBars) SystemAppearance.safeArea else Edges.Zero
+        var top = safe.top
+        var bottom = height - safe.bottom
+        var left = safe.left
+        var right = width - safe.right
+        var count = 0
+        for (k in 0 until hitboxes.size) {
+            if (hitboxes.elements[k]?.keepsClear != true) continue
+            val box = hitboxes.windowVisibleBounds(k)
+            if (box.width <= 0f || box.height <= 0f) continue
+            if (keepClearRects.size < (count + 1) * 4) keepClearRects = keepClearRects.copyOf(max(8, keepClearRects.size * 2))
+            keepClearRects[count * 4] = box.left
+            keepClearRects[count * 4 + 1] = box.top
+            keepClearRects[count * 4 + 2] = box.right
+            keepClearRects[count * 4 + 3] = box.bottom
+            count++
+        }
+        val r = keepClearRects
+        // Each pass moves an edge or ends; bars that lie one on another take a pass each.
+        var moved = count > 0
+        var passes = 0
+        while (moved && passes++ <= count) {
+            moved = false
+            for (k in 0 until count) {
+                val l = r[k * 4]
+                val t = r[k * 4 + 1]
+                val rr = r[k * 4 + 2]
+                val b = r[k * 4 + 3]
+                if (rr - l >= b - t) {
+                    if (b >= bottom - KEEP_CLEAR_SLACK && t < bottom) {
+                        bottom = t
+                        moved = true
+                    } else if (t <= top + KEEP_CLEAR_SLACK && b > top) {
+                        top = b
+                        moved = true
+                    }
+                } else if (l <= left + KEEP_CLEAR_SLACK && rr > left) {
+                    left = rr
+                    moved = true
+                } else if (rr >= right - KEEP_CLEAR_SLACK && l < right) {
+                    right = l
+                    moved = true
+                }
+            }
+        }
+        return Rect(left, top, max(0f, right - left), max(0f, bottom - top))
     }
 
     // The way in and out of every popover that is open or going out and has a motion, by the
@@ -3195,6 +3373,9 @@ class Window(private val host: WindowHost, private val root: View) {
         )
         val sheet = Rect(0f, safe.top + margin, width, max(0f, height - safe.top - margin))
         val preference = SystemAppearance.motion
+        // What floats lies below every popover: a dialog's scrim covers a snackbar.
+        floatsFirst()
+        var room: Rect? = null
         // Grows while popovers inside popovers are deferred.
         var i = 0
         while (i < deferred.size) {
@@ -3202,6 +3383,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (!entry.visible) continue
             val popover = entry.popover
             val id = popover.id ?: continue
+            val floats = popover.placement == Placement.Floating
             currentId = id
             currentHitbox = entry.parentHitbox
             pushTextStyle(popover.inheritedText)
@@ -3210,6 +3392,8 @@ class Window(private val host: WindowHost, private val root: View) {
                 val area = when (popover.placement) {
                     Placement.Bottom -> sheet
                     Placement.Start, Placement.Fill -> window
+                    // Worked out once, from the tree's hitboxes: those of popovers are not bars.
+                    Placement.Floating -> room ?: floatingRoom().also { room = it }
                     else -> anchored
                 }
                 // A popover beside an entry of a popover that is itself beside its anchor goes on
@@ -3229,8 +3413,12 @@ class Window(private val host: WindowHost, private val root: View) {
                     }
                 }
                 var node = popover.layoutBox(this, area, layoutEngine, area.height)
-                var placed = placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
-                if (placed.height < node.height - 0.5f) {
+                var placed = if (floats) {
+                    Rect(area.x + node.x, area.y + node.y, node.width, node.height)
+                } else {
+                    placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
+                }
+                if (!floats && placed.height < node.height - 0.5f) {
                     node = popover.layoutBox(this, area, layoutEngine, placed.height)
                     placed = placePopover(placement, entry.anchor, node.width, node.height, area, window, popover.gap)
                 }
@@ -3350,7 +3538,12 @@ class Window(private val host: WindowHost, private val root: View) {
                 transition.progress = if (inMillis <= 0) 1f else min(1f, transition.progress + elapsed / inMillis)
             }
         }
-        if (transition.progress < 1f) animating = true
+        if (transition.progress < 1f) {
+            animating = true
+            // What slides has its elements in another place in the next frame, though no view
+            // changed: a screen reader would keep those of a frame on the way.
+            if (kind == PopoverMotion.SLIDE) marks++
+        }
         transition.lastNanos = frameTimeNanos
         transition.frame = frame
         transition.outMillis = outMillis
@@ -3373,6 +3566,8 @@ class Window(private val host: WindowHost, private val root: View) {
         var size = node.height
         when (placement) {
             Placement.Center, Placement.Bottom, Placement.Fill -> y = 1f
+            // Out of the edge it is nearer to: a snackbar rises, a box at the top comes down.
+            Placement.Floating -> y = if (placed.y + node.height / 2f >= height / 2f) 1f else -1f
             Placement.Top -> {
                 y = if (slides) -1f else 1f
                 size += placed.y
@@ -3411,6 +3606,10 @@ class Window(private val host: WindowHost, private val root: View) {
             Placement.Bottom -> {
                 transition.originX = middleX
                 transition.originY = placed.y + node.height
+            }
+            Placement.Floating -> {
+                transition.originX = middleX
+                transition.originY = if (middleY >= height / 2f) placed.y + node.height else placed.y
             }
             Placement.Start -> {
                 transition.originX = placed.x
@@ -3604,19 +3803,22 @@ class Window(private val host: WindowHost, private val root: View) {
             // An element in it that asks for focus ([Div.autoFocus]), as a select's menu has
             // the chosen option, before the first one that takes it.
             var target: ElementId? = null
-            var first: ElementId? = null
+            val takers = ArrayList<ElementId>()
             for (k in new.boxFirst until new.boxEnd) {
                 val element = hitboxes.elements[k] ?: continue
                 val id = hitboxes.ids[k] ?: continue
                 if (id != new.boxId && element.focusable && element.enabled && !hitboxes.isInert(k)) {
-                    if (first == null) first = id
+                    takers.add(id)
                     if (element.autoFocus) {
                         target = id
                         break
                     }
                 }
             }
-            if (target == null) target = first
+            if (target == null) {
+                orderForFocus(takers)
+                target = takers.firstOrNull()
+            }
             setFocus(target ?: new.boxId, visible = focusVisible)
         }
     }
@@ -3635,6 +3837,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val current = focused
         for (k in openPopovers.indices.reversed()) {
             val open = openPopovers[k]
+            // What floats holds no focus: Tab goes on from its button to the rest of the window.
+            if (open.popover.placement == Placement.Floating) continue
             if (open.popover.modal || (current != null && isInside(current, open.id))) return open
         }
         return null
@@ -4154,7 +4358,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val containerId = hitboxes.ids[current]!!
             val state = if (scrollsX || scrollsY) states[containerId] else null
             if (state != null) {
-                val viewport = hitboxes.bounds(current).inset(style.borderWidths).inset(style.scrollPadding)
+                val viewport = hitboxes.bounds(current).inset(style.borderWidths).inset(style.coveredEdges)
                 val byY = if (scrollsY) scrollBy(state, vertical = true, revealDelta(top, bottom, viewport.top, viewport.bottom)) else 0f
                 val byX = if (scrollsX) scrollBy(state, vertical = false, revealDelta(left, right, viewport.left, viewport.right)) else 0f
                 // The target moves with the content, and the next container out reveals it there.
@@ -6100,6 +6304,13 @@ class Window(private val host: WindowHost, private val root: View) {
 
         /** Room a popover keeps from the window's edges, in logical pixels. */
         const val POPOVER_MARGIN = 8f
+
+        /**
+         * How far from an edge of the room for floating things an element that keeps clear may
+         * end and still count as lying along it, in logical pixels: a bar laid out at a
+         * fraction of a pixel, or rounded to device pixels, still does.
+         */
+        const val KEEP_CLEAR_SLACK = 1f
 
         /** How long a popover fades at most when the system asks for less motion, see [MotionPreference.Reduced]. */
         const val REDUCED_MOTION_MILLIS = 100

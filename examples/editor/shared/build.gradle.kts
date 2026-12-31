@@ -69,3 +69,16 @@ kotlin {
         }
     }
 }
+
+// On CI every test of the JVM says when it starts, and one that fails says why: a run that hangs
+// is ended from outside there, and the log then tells in which test it was.
+if (System.getenv("CI") != null) {
+    tasks.withType<Test>().configureEach {
+        testLogging {
+            events(org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED, org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
+            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            minGranularity = 2
+            maxGranularity = 3
+        }
+    }
+}

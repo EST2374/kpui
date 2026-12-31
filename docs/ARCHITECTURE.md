@@ -95,6 +95,36 @@ that depends on a size. What has not come to rest by then goes on in the next fr
 hanging this one. The requests for a frame that the handlers' changes make are kept from the
 host meanwhile, so a size that came to rest leaves no frame behind (`SizeChangeTest`).
 
+### The room for floating things
+
+What floats over a screen (a snackbar, a floating button, the bar of actions for a selection)
+must stay clear of what lies along the window's edges: the system's bars, the on-screen keyboard,
+and the app's own bars, a screen's tabs at the foot or a composer above the keyboard. The apps
+worked that out with numbers (`bottom(BAR + safeArea.bottom + 16)`), wrong as soon as a bar
+changed or the keyboard came. `floating { }` puts a box into the window's room for it instead,
+and a bar says `keepClear()`, as Android's `View.setPreferKeepClear` keeps its own floating
+windows off part of the screen; `navigationBar`, `navigationRail` and `topBar` say it
+themselves.
+
+A floating box is a [popover](#popovers-roadmap-i3) that is always open, with
+`Placement.Floating`: deferred while its anchor paints, kept and replayed with its view's cache,
+laid out and painted after the tree, with the hitboxes, motion and focus chain popovers have.
+Before the overlay pass the floating ones are moved in front of the other popovers, so a dialog
+and its scrim lie over a snackbar; they do not count for `hasOpenPopover`, take no focus, and
+do not hold Tab. The room is worked out once a frame, and only when something floats, from the
+frame's hitbox list: an element that keeps clear registers a hitbox, and that list is right for
+views kept from the last frame too, which paint nothing, so a bar in a kept view still counts
+without anything kept for it. It is the window less the safe area (which holds the keyboard),
+less every visible box that keeps clear and reaches an edge of what is left: wider than tall for
+the top and the foot, taller than wide for the sides, gone through again until nothing moves,
+so that tabs under a top bar count with it. A bar in the middle of a screen, a hidden one and
+one on a screen below the top of a `navHost` change nothing. In that room the box is laid out as
+an `absolute()` box in a container of the room's size, so its own insets place it.
+
+Laying the floating boxes out after the tree is what makes it one frame: the bars are where this
+frame put them, so the box follows a bar that comes, goes or rides on the keyboard without a
+frame in between, and nothing renders again for it (`FloatingTest`, `SnackbarTest`).
+
 ### Whether the window is in front
 
 A host tells its window when it gets or loses the system's keyboard focus
@@ -887,8 +917,9 @@ cleared opaque, so the page shows nowhere else.
 Notifications belong to the app, not to a window: `Kpui.notifications` posts them from common
 code, from any thread, also where no window exists (a `BroadcastReceiver` that stores an
 incoming SMS). A `Notification` is a value with an id; posting the id again replaces it. The
-`NotificationHost` (experimental) shows it: `AndroidNotifications` on Android, nothing where no
-host is set, `RecordedNotifications` in tests.
+`NotificationHost` (experimental) shows it: `AndroidNotifications` on Android,
+`FreedesktopNotifications` on a Linux desktop, nothing where no host is set,
+`RecordedNotifications` in tests.
 
 What the user does comes back by channel, not by notification: `onResponse(channel) { }`
 registers one handler per `NotificationChannel` id. A handler is a function of the running
@@ -928,14 +959,36 @@ default SMS and phone apps' channels fixed, so there "Silent" is greyed out and 
 vibration change per conversation; One UI lets "Stumm" through. Pictures (`icon`, `NotificationMessage.senderIcon`) travel as bitmaps; one that
 lives on the GPU is copied first, since it cannot be sent to the system's process.
 
+A Linux desktop is spoken to over the session's D-Bus (`org.freedesktop.Notifications`).
+`BusClient` (`Bus.kt`) is the little of a D-Bus client that this takes, written out in common code:
+signing in, messages, calls and signals. So the JVM and the native desktop share one host, with no
+library and no `notify-send` between them; a platform brings only a Unix socket (`BusSocket`) and a
+thread that waits on it. A program installs it by its name (`DesktopNotifications.install`,
+`NativeNotifications.install`), as it does for its settings.
+
+- Posting never waits, also not for a slow desktop. At most one call per notification is under way;
+  what is posted meanwhile waits for its answer, the last one only, so a progress that counts to a
+  hundred does not send a hundred.
+- The desktop knows a notification by a number it gives with the answer. The host keeps it by the
+  id, to replace and to close it. When whoever shows notifications ends or another one takes over
+  (`NameOwnerChanged`), the numbers are void. While nobody is there, just after signing in for
+  one, the latest 32 posts wait.
+- `GetCapabilities` decides what is sent: buttons, marks of HTML in the text (which is escaped only
+  where they are read), and a field for an answer, KDE's `inline-reply`.
+- A click is good only while the program runs, so closing the host takes its notifications away: at the
+  end of `application` in a native program, in a shutdown hook on the JVM.
+- The bus is read by one thread that sleeps in between. On Kotlin/Native it is a `Worker` and not one of
+  kotlinx.coroutines' threads, which wake ten times a second.
+
 ### Settings and secrets (roadmap K7)
 
 `Kpui.settings` keeps a few values between runs: strings by key, with typed calls on top
 (`int`, `boolean`, `lines`, ...), in stores by name (`Kpui.settings("notes")`). A store reads its
 values once, on first use, keeps them in memory and writes each change at once through the
 `SettingsHost` (experimental): `AndroidSettingsHost` (one `SharedPreferences` file per store
-name, written with `apply`), `FileSettingsHost` on the JVM desktop (a properties file per store,
-written beside itself and moved into place), `MemorySettingsHost` elsewhere and in tests.
+name, written with `apply`), `FileSettingsHost` on the desktop, on the JVM and in native programs
+(a properties file per store, written beside itself and moved into place), `MemorySettingsHost`
+elsewhere and in tests.
 Settings change by a tap or a key, so writing on every change costs nothing worth batching, and
 nothing is lost when the process is killed after it. `Entity.saved(key, initial)` is a `state`
 property backed by a store: read lazily (so an entity made before the host was set finds its
@@ -970,8 +1023,17 @@ A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
 `~/Library/Application Support` or `%APPDATA%`). So does a page, with
 `BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`, and there is
-no place for secrets, since what a script can read, any script of the site can. The native
-desktop keeps settings in memory and has no secrets yet.
+no place for secrets, since what a script can read, any script of the site can.
+
+A native program does the same with kpui-native's `NativeStorage.install("my-app")`. Its
+`FileSettingsHost` and `SecretServiceSecrets` keep to the JVM's folder, files and keyring entries,
+so a program built both ways under one name finds as one what it kept as the other. The
+properties format is written out in common code for that (`PropertiesText`, held against Java's
+`Properties` in `DesktopStorageTest`), and `secret-tool` is started rather than libsecret linked:
+the program then starts on a machine without the library and is cross-compiled without its
+headers. A call to the keyring waits on a thread of its own that ends with it, since
+`Dispatchers.IO` would leave a thread that wakes ten times a second. Windows has the files and no
+place for secrets yet.
 
 ### Actions and key bindings (roadmap A1)
 
@@ -1365,8 +1427,8 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
    row of extra keys sits on top of it. Tap the caret again: Paste and Select all appear.
 2. Type `val x = foo(`: no word is replaced on Space, the line starts small, and `(` gets its
    `)`. Swipe a word: it is typed as it was swiped.
-3. Long-press a word: it is selected with two handles and Cut, Copy, Paste. Drag a handle over
-   the next line; the selection follows it.
+3. Long-press a word: it is selected with two handles and Cut, Copy, Paste; a name also gets
+   Rename and Go to declaration. Drag a handle over the next line; the selection follows it.
 4. Tap Ctrl in the extra keys (it turns blue), then `a` on the keyboard: everything is
    selected, nothing typed, and Ctrl is off again. Tab, Esc, the arrows, undo and redo do what
    they say.
@@ -2124,9 +2186,21 @@ Still to come: a surface for macOS (a `CAMetalLayer`), deferred to roadmap M5b, 
 `WGPUStringView` by value, which Kotlin/Native callbacks cannot; small C functions in `wgpu.def`
 make those requests and wait for the answers. `SdlWindow` puts a surface on the SDL window's
 Wayland surface or X11 window (`WgpuWindowSurface`), shown before the first frame because a
-Wayland surface takes no picture before it is a window. Without an adapter, with SDL's
-offscreen driver or with `KPUI_RENDERER=cpu` it draws with the CPU reference instead, through
-an SDL texture.
+Wayland surface takes no picture before it is a window.
+
+On Linux machines without a usable Vulkan, OpenGL ES 3.0 draws the window (`GlesWindowSurface`). The
+renderer is the browser's for WebGL 2, which is the same API: `GlRenderer` in `kpui-gpu` holds
+all of it, uploads, layers, drop shadows, 3D and draw calls, and asks a `GlDevice` for each step;
+`kpui-web` answers with JavaScript's calls and `kpui-native` with the functions of `gles.def`,
+looked up through SDL at run time, so that nothing links libGLESv2. `openDrawnWindow` chooses for
+the first window and the others follow: WebGPU, unless wgpu found only a software adapter or
+OpenGL ES itself, whose storage buffers the vertex stage of Mali's drivers cannot read; then OpenGL
+ES; then WebGPU in software; then the CPU. SDL has to know before it makes a window that OpenGL
+will draw into it, so a first window that goes to OpenGL ES is made twice, before it is shown or
+given a role; a hidden window tells beforehand what OpenGL ES is worth here. Every window has a
+context of its own, made with its first frame, when its size is known, and current before each.
+Without either API, with SDL's offscreen driver or with `KPUI_RENDERER=cpu` a window draws with the CPU
+reference, through an SDL texture; `KPUI_RENDERER=gles` asks for OpenGL ES.
 
 ### In the browser
 
@@ -2157,7 +2231,7 @@ types, another script) falls back to the browser's own fonts (`BrowserFonts`): a
 the browser resolves for the style, whose glyphs are grapheme clusters, measured and drawn by
 a 2D canvas. Everything above the font system (runs, lines, carets) treats it as any face.
 
-Without WebGPU it draws with WebGL 2 (`WebGlRenderer`): the same frames, atlas uploads and
+Without WebGPU it draws with WebGL 2 (`WebGlRenderer`, a `GlDevice` for `kpui-gpu`'s `GlRenderer`): the same frames, atlas uploads and
 draw calls, with the shaders written again in GLSL ES 3.00 (`GlslShaders.kt`, function for
 function; a change to `Shaders.WGSL` is a change there too, and `RenderersTest` holds both
 against `CpuRenderer`). WebGL 2 has no storage buffers, so each kind of instance is a texture
@@ -2297,12 +2371,17 @@ is behind the bars then is the business of the paint, not of each app:
   stays as it is. A side with a border or a round corner, a line thinner than 8 pixels and
   what a clip keeps out of the bar do not.
 - What scrolls (`overflowYScroll`, `list`, `uniformList`) and ends at the bar at the foot is
-  drawn on behind it and fades there into the colour under it (with gestures, where the bar has
-  no buttons, it does not fade); it scrolls as if it ended at the bar, so its last item comes
+  drawn on behind it and fades there into the colour under it: from 16 pixels above the bar to
+  that colour alone where the buttons' signs begin, a good quarter into the bar, so that no
+  line is left to read between the signs (with gestures, where the bar has no buttons, it does
+  not fade); it scrolls as if it ended at the bar, so its last item comes
   clear of the buttons. The clip that is known inside ends a
   quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
   scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
   is part of the safe area, and nothing is drawn behind it.
+- What scrolls and ends above a bar of the app's own, tabs or the field for a message, is cut
+  there; with `fadeFoot()` it fades into the colour behind it over its last 24 pixels
+  (`Window.fadeAtFoot`), or over as many as are still to come where that is less.
 - A kept picture is no longer right when its view moves along a bar outside of a scroll
   container, or when the window's size or the bars change; both paint it again
   (`movedAlongBars`, `barsMoved`).

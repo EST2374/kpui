@@ -31,6 +31,7 @@ import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesSync
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -58,7 +59,7 @@ class NotesActivity : Activity() {
 
     private val model by lazy {
         NotesModel(
-            FolderNoteStore(File(filesDir, "notes")),
+            storeIn(File(filesDir, "notes")),
             Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {
@@ -163,6 +164,14 @@ class NotesActivity : Activity() {
         sync.release()
         model.release()
         super.onDestroy()
+    }
+
+    private companion object {
+        private val stores = HashMap<File, FolderNoteStore>()
+
+        // One for as long as the process lives: it holds what could not be written, which the next
+        // activity shows and tries again.
+        fun storeIn(folder: File) = stores.getOrPut(folder) { FolderNoteStore(JavaFolder(folder)) }
     }
 }
 

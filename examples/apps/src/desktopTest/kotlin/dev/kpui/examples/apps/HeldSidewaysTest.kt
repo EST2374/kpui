@@ -22,7 +22,11 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.notes.MemoryNoteStore
+import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.phone.CallModel
+import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
 import dev.kpui.examples.apps.phone.PhoneModel
@@ -133,6 +137,29 @@ class HeldSidewaysTest {
     }
 
     @Test
+    fun theLineOfANoteThatIsWrittenShowsAboveTheKeyboard() {
+        val model = NotesModel(MemoryNoteStore(), dates = SampleDates())
+        val window = open { NotesView(model) }
+        model.start()
+        model.create()
+        window.settle()
+        keyboard(216f)
+        window.settle()
+        window.window.textInput("Milk\nBread and butter")
+        window.settle()
+        window.press("add-item")
+        val draft = model.draft!!
+        val item = window.find { it.key == "remove-${draft.focused}" && it.isVisible }.single()
+        val bar = window.boundsOf("add-item")
+        assertTrue(item.bounds.top >= page.top && item.bounds.bottom <= bar.top + 0.5f, "the item at ${item.bounds} between the status bar and $bar")
+        assertTrue(window.find { it.key == "note-back" && it.isVisible }.isEmpty(), "the bar over it makes room")
+        keyboard(0f)
+        window.settle()
+        window.whole("note-back")
+        model.release()
+    }
+
+    @Test
     fun aCallIsAnsweredAndEnded() {
         val model = CallModel(SampleDates())
         val control = SampleCallControl()
@@ -140,13 +167,35 @@ class HeldSidewaysTest {
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Ringing)
         window.settle()
         apart(listOf(window.whole("call-answer"), window.whole("call-decline")))
-        model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active)
+        model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, canAdd = true)
         window.settle()
-        apart(listOf("call-mute", "call-keypad", "call-speaker", "call-hold", "call-hang-up").map { window.whole(it) })
+        apart(listOf("call-mute", "call-keypad", "call-speaker", "call-add", "call-hold", "call-hang-up").map { window.whole(it) })
+        // A second call on hold: its row, and what swaps and joins the two.
+        val other = CallParty(SampleCallControl(), "0660 7654321", "Ben Huber", CallPhase.Holding)
+        model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, others = listOf(other), canMerge = true)
+        window.settle()
+        apart(listOf("call-mute", "call-keypad", "call-speaker", "call-merge", "call-swap", "call-hang-up", "call-other-0").map { window.whole(it) })
+        model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, canAdd = true)
+        window.settle()
         window.press("call-keypad")
         apart("123456789*0#".map { window.whole("tone-$it") } + window.whole("call-keypad-close") + window.whole("call-hang-up"))
         window.press("call-keypad-close")
         window.whole("call-mute")
+    }
+
+    @Test
+    fun theClocksPagesAreSwitchedAtTheSide() {
+        val time = SetClockTime(SampleDates.DEC_6_2026_NOON, TimeZone.getTimeZone("UTC"))
+        val model = ClockModel(SettingsStore.inMemory(), time, RecordedClockPlatform(), RecordedNotifications())
+        val window = open { ClockView(model) }
+        val tabs = listOf("tab-alarms", "tab-world", "tab-stopwatch", "tab-timer").map { window.whole(it) }
+        apart(tabs)
+        // In a rail beside the page, 80 pixels wide from where the camera ends.
+        assertTrue(tabs.all { it.left >= page.left && it.right <= page.left + 80f }, "$tabs")
+        assertTrue(window.find { it.key == "navigation-menu" }.isEmpty(), "there is no height for a menu button")
+        window.press("tab-stopwatch")
+        assertTrue(model.tab == ClockTab.Stopwatch)
+        model.release()
     }
 
     @Test

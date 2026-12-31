@@ -15,9 +15,9 @@ private const val PLACE = 52f
  *
  * [glyph] draws an app's icon; the rows get [width] wide at most.
  */
-internal fun ParentElement.appChoicesPage(choices: AppChoices, width: Float, glyph: ParentElement.(LauncherApp, Px) -> Unit) {
+internal fun ParentElement.appChoicesPage(choices: AppChoices, width: Float, top: Px, glyph: ParentElement.(LauncherApp, Px) -> Unit) {
     div {
-        id("choices-list"); col(); flex1(); minH(0.px); overflowYScroll()
+        id("choices-list"); col(); flex1(); minH(0.px); overflowYScroll(); pt(top); scrollPadding(top = top)
         div {
             col(); flexNone(); w(100.percent); maxW(width.px); selfCenter(); pb(24.px)
             text("Keep the app you have or let kpui do it, one by one. Nothing is uninstalled, so you can always switch back.") {
@@ -120,7 +120,7 @@ private fun ParentElement.appList(choices: AppChoices, glyph: ParentElement.(Lau
     onClose = { choices.stopPicking() },
     style = {
         id("app-list")
-        gap(12.px); px(20.px); roundedT(28.px)
+        gap(12.px); px(20.px); roundedT(LauncherShape.Panel.px)
     },
 ) {
     val job = choices.listed ?: return@sheet
@@ -137,7 +137,7 @@ private fun ParentElement.appList(choices: AppChoices, glyph: ParentElement.(Lau
             val lit = app.id == current?.id
             div {
                 id("pick-${app.id}")
-                row(); itemsCenter(); gap(14.px); px(10.px); minH(60.px); drop(18f); cursorPointer(); flexNone()
+                row(); itemsCenter(); gap(14.px); px(10.px); minH(60.px); drop(LauncherShape.Card); cursorPointer(); flexNone()
                 if (lit) bg(palette.surface.mix(palette.accent, 0.16f)) else active { bg(palette.surfacePressed) }
                 role(Role.RadioButton); checked(lit)
                 onClick { if (lit) choices.stopPicking() else choices.choose(job, app) }
@@ -149,7 +149,7 @@ private fun ParentElement.appList(choices: AppChoices, glyph: ParentElement.(Lau
         if (choices.canGet(job)) {
             div {
                 id("list-get")
-                row(); itemsCenter(); gap(14.px); px(10.px); minH(60.px); drop(18f); cursorPointer(); flexNone()
+                row(); itemsCenter(); gap(14.px); px(10.px); minH(60.px); drop(LauncherShape.Card); cursorPointer(); flexNone()
                 active { bg(palette.surfacePressed) }
                 role(Role.Button)
                 onClick { choices.get(job) }
@@ -159,7 +159,7 @@ private fun ParentElement.appList(choices: AppChoices, glyph: ParentElement.(Lau
         }
     }
     div {
-        col(); gap(6.px); p(14.px, 16.px); drop(18f); bg(palette.surfacePressed); flexNone()
+        col(); gap(6.px); p(14.px, 16.px); drop(LauncherShape.Card); bg(palette.surfacePressed); flexNone()
         text("Good to know") { size(13.px); weight(FontWeight.Medium) }
         text(job.note) { size(14.px); lineHeight(1.4f); color(palette.textMuted) }
         if (job.decider == JobDecider.System) {

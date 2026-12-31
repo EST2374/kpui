@@ -285,6 +285,12 @@ object CalendarText {
         val thursday = day - (CalendarDate.ofEpochDay(day).dayOfWeek - 4)
         return ((thursday - CalendarDate(CalendarDate.ofEpochDay(thursday).year, 1, 1).epochDay) / 7 + 1).toInt()
     }
+
+    /**
+     * The number beside a row of seven days that begins on [first], whatever weekday that is: the
+     * week its Thursday is in. A row from Sunday on has six of its days in the week after that Sunday's.
+     */
+    fun weekOfRow(first: Long): Int = week(first + (4 - CalendarDate.ofEpochDay(first).dayOfWeek).mod(7))
 }
 
 /** The arithmetic of changing a series, which every [CalendarSource] needs the same. */

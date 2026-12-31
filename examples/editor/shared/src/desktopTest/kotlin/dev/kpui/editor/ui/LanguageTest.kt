@@ -713,6 +713,32 @@ class LanguageTest {
     }
 
     @Test
+    fun aPhoneListsTheProblemsFromItsDrawer() {
+        val ide = ide()
+        ide.languages.colourDelayMillis = 0
+        val window = HeadlessWindow(412, 892, clock = clock) { Themed(Theme.light(), ide) }
+        host = window
+        settle(window)
+        ide.open("/work/kpui/src/main/Util.kt")
+        settle(window)
+        publishProblems(window)
+        window.click("Project")
+        window.settle()
+        window.clickText("1 error, 1 warning in 1 file")
+        window.settle()
+        assertEquals(BottomTool.Problems, ide.bottomTool)
+        assertTrue(window.shows("Problems") && window.shows("Unresolved reference 'unknown'"))
+        window.screenshot(File("build/editor/places-phone-problems.png"))
+        window.clickText("Unresolved reference 'unknown'")
+        settle(window, 150)
+        assertEquals(null, ide.bottomTool)
+        assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath)
+        assertTrue(window.window.back())
+        settle(window)
+        assertEquals(BottomTool.Problems, ide.bottomTool)
+    }
+
+    @Test
     fun findUsagesListsThemWithTheirLines() {
         val ide = ide()
         val window = open(ide)

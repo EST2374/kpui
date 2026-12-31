@@ -1,0 +1,75 @@
+name: Apps tag
+
+# Makes the tag of an app's release once a merge to main raises its version, such as
+# calculator-v0.2.0 when examples/released-apps/src/calculator/version.properties goes from 0.1.0
+# to 0.2.0, and starts "Apps release" on that tag (docs/RELEASING.md). That workflow still waits
+# for the maintainer's approval before it signs.
+#
+# A tag pushed with the workflow's own token starts no workflow, so this one starts the release
+# itself, `gh workflow run --ref <tag>`; a start by hand or by dispatch is the one exception. On the
+# tag, the run passes the tag rules of the environment apps-release, as one from a pushed tag does.
+# A reusable workflow or repository_dispatch would run on main, which the environment refuses.
+#
+# Started by hand with the names of apps, it makes the tags of their versions at main as they are:
+# for the first release of an app, which no version change marks, or to start a release again.
+on:
+  push:
+    branches: [main]
+    paths: ["examples/released-apps/src/*/version.properties"]
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: "Apps to release at main as they are, such as: launcher clock"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To push the tags, and to start the release on each.
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag, to see that each version is above the released ones.
+          fetch-depth: 0
+
+      - name: The releases
+        id: raised
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tags=""
+            for app in $APPS; do
+              tags="$tags $app-v$(sed -n 's/^versionName=//p' "examples/released-apps/src/$app/version.properties")"
+            done
+            echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          else
+            # A push that made main anew has no commit before it; then the one below is the base.
+            base="$BEFORE"
+            git cat-file -e "$base^{commit}" 2>/dev/null || base="$GITHUB_SHA^"
+            python3 examples/released-apps/scripts/release.py raised "$base" "$GITHUB_SHA"
+          fi
+        env:
+          APPS: ${{ inputs.apps }}
+          BEFORE: ${{ github.event.before }}
+
+      - name: Tag, and start the release of each
+        run: |
+          for tag in $TAGS; do
+            python3 examples/released-apps/scripts/release.py tag "$tag" "$GITHUB_SHA"
+            gh workflow run apps-release.yml --ref "$tag"
+            echo "- \`$tag\`: [Apps release](https://github.com/$GITHUB_REPOSITORY/actions/workflows/apps-release.yml) waits for the approval of the job \`release\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+        env:
+          TAGS: ${{ steps.raised.outputs.tags }}
+          GH_TOKEN: ${{ github.token }}

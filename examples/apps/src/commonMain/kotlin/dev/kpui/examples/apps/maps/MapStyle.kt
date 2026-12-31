@@ -697,7 +697,7 @@ object MapStyle {
         private val reachY: Float
 
         init {
-            val turn = Math.toRadians(angle.toDouble())
+            val turn = angle * PI / 180.0
             val c = abs(kotlin.math.cos(turn)).toFloat()
             val s = abs(kotlin.math.sin(turn)).toFloat()
             reachX = halfWidth * c + halfHeight * s
@@ -788,7 +788,7 @@ object MapStyle {
         val chord = hypot(dx, dy)
         // A bend between the two: the street leaves a straight name.
         if (chord < wide * 0.94f) return null
-        var angle = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
+        var angle = (atan2(dy, dx) * 180.0 / PI).toFloat()
         // Never upside down.
         if (angle > 90f) angle -= 180f else if (angle < -90f) angle += 180f
         return Candidate(name, road, (start.first + end.first) / 2f, (start.second + end.second) / 2f, angle, bestLength, wide / 2f, size * 0.9f)

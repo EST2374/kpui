@@ -8,6 +8,7 @@ import tempfile
 
 import bedroom
 import cast
+import forest
 import house
 import kitchen
 import kit
@@ -30,6 +31,7 @@ PLACES = {
     "office": (office, "The office"),
     "train": (train, "The train and the town it passes"),
     "park": (park, "The park"),
+    "forest": (forest, "The forest of the weekend"),
     "living": (living, "The living room and its cat"),
 }
 

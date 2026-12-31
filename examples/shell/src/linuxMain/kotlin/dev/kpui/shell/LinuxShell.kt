@@ -13,25 +13,25 @@ import kotlinx.coroutines.channels.Channel
 import platform.posix.*
 
 /**
- * The system behind [ShellModel]: Hyprland over its sockets, D-Bus for notifications, tray,
+ * The system behind [ShellModel]: the compositor ([Desktop]), D-Bus for notifications, tray,
  * media, Bluetooth and power, /proc and /sys, and for the rest the tools a Wayland desktop has
  * (pactl, brightnessctl, nmcli, wl-clipboard). What a machine lacks is left out of the bar.
  * Starting such a tool takes the processor for longer than all the bar does in several seconds, so
  * one is started only when something changed that it alone can tell, never just to look.
  *
  * Nothing is asked again and again while nobody looks: the bar's own state follows what the
- * system tells (D-Bus signals, `pactl subscribe`, Hyprland's events, the kernel for the
+ * system tells (D-Bus signals, `pactl subscribe`, the compositor's events, the kernel for the
  * backlight), with a look every [FALLBACK] milliseconds in case something was missed, and what
  * only a page of the control center shows is read while that page is open. The model changes on
  * the UI thread, where the waiting is done too; what blocks runs on [Threads].
  */
-internal class LinuxShell : ShellSystem {
-    private val hyprland = Hyprland.current()
+internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
+    private val desktop = Desktop.current(phone)
     private val pictures = Pictures()
     private val session = Bus(system = false)
     private val machine = Bus(system = true)
     private val home = environment("HOME").orEmpty()
-    private val stateFile = (environment("XDG_STATE_HOME") ?: "$home/.local/state") + "/kpui-shell/settings"
+    private val stateFile = stateDirectory() + "/settings"
     // One per Wayland session, as the shell is: a second session of the same user must not clear the first one's.
     private val clipFolder = "${environment("XDG_RUNTIME_DIR") ?: "/tmp"}/kpui-shell-${environment("WAYLAND_DISPLAY") ?: "wayland-0"}"
     /** The folder kpui Calendar is installed with, and where that program remembers what is switched off in it. */
@@ -169,11 +169,12 @@ internal class LinuxShell : ShellSystem {
             followFiles(listOfNotNull(backlight?.let { "/sys/class/backlight/$it/actual_brightness" }, keyboard?.let { "/sys/class/leds/$it/brightness_hw_changed" })) { readLight() }
         }
 
-        if (hyprland != null) {
+        model.fixedWorkspaces = desktop.fixedWorkspaces
+        if (desktop.follows) {
             // A change of workspace is several events at once, and one look shows them all.
-            val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows(hyprland) }
-            val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout(hyprland) }
-            Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() else if (name == "activelayout" || name == "configreloaded") readLayout() } }
+            val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows() }
+            val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout() }
+            Threads.forever("kpui-shell-desktop") { desktop.follow(readWindows, readLayout) }
         }
         scope.launch {
             while (true) {
@@ -190,6 +191,7 @@ internal class LinuxShell : ShellSystem {
         setIdle(model.idleLock, model.idleOff)
         watchAway(model.desktop.keys.any { it.moves })
         if (DesktopWidget.Animation in model.desktop) model.readAnimation()
+        model.followSound()
         if (backlight == null) aside { findMonitorLights() }
     }
 
@@ -287,28 +289,35 @@ internal class LinuxShell : ShellSystem {
     // Windows, applications, session
     // -----------------------------------------------------------------------------------------
 
-    override fun focusWorkspace(id: Int) = later { hyprland?.focusWorkspace(id) }
+    override fun focusWorkspace(id: Int) = later { desktop.focusWorkspace(id) }
 
-    // Hyprland starts it, not this program: the app outlives the bar.
-    override fun launch(app: App) = later { hyprland?.run(app.command) }
+    // Started apart from the bar, which it outlives.
+    override fun launch(app: App) = later { desktop.run(app.command) }
 
     override fun focusWindow(window: OpenWindow) {
         scope.launch {
-            // When the switcher's surface goes, Hyprland gives the keyboard back to the window that had it before.
+            // When the switcher's surface goes, the compositor gives the keyboard back to the window that had it before.
             delay(60)
-            later { hyprland?.focusWindow(window.id) }
+            later { desktop.focusWindow(window.id) }
         }
     }
-    override fun closeWindow(window: OpenWindow) = later { hyprland?.closeWindow(window.id) }
+    override fun closeWindow(window: OpenWindow) = later { desktop.closeWindow(window.id) }
+
+    override val tellsWindows get() = desktop.tellsWindows
+
+    override fun pictureWindow(window: OpenWindow, width: Int, height: Int, then: (Image) -> Unit) = later {
+        desktop.pictureWindow(window.id, width, height) { image -> scope.launch { onUi { then(image) } } }
+    }
+
     override fun readWindows(then: () -> Unit) = later {
-        hyprland?.let { readOpenWindows(it, parseJson(it.request("j/activewindow").orEmpty()).at("address") as? String) }
+        readOpenWindows()
         onUi(then)
     }
 
     override fun session(action: SessionAction) = aside {
         when (action) {
             SessionAction.Lock -> lock()
-            SessionAction.LogOut -> hyprland?.exit()
+            SessionAction.LogOut -> desktop.exit()
             SessionAction.Suspend -> output("systemctl suspend")
             SessionAction.Reboot -> output("systemctl reboot")
             SessionAction.ShutDown -> output("systemctl poweroff")
@@ -326,7 +335,7 @@ internal class LinuxShell : ShellSystem {
     private suspend fun lock() {
         if (locker != null) { if (output(locker) != null) return } else {
             if (lockScreen()) return
-            for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { hyprland?.run(locker) ?: output("$locker &"); return }
+            for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { desktop.run(locker); return }
             if (output("loginctl lock-session") != null) return
         }
         onUi { model.notify(Notice(-4, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
@@ -335,8 +344,12 @@ internal class LinuxShell : ShellSystem {
     /** Whether the lock screen is up; only the UI thread touches it. */
     private var locking: CompletableDeferred<Boolean>? = null
 
+    /** Locks instead of the lock screen's own process where that cannot work: on a phone, see [PhoneSurfaces]. */
+    var lockItself: (suspend () -> Unit)? = null
+
     /** Starts the lock screen, a process of its own ([lockSession]), and tells whether the session is locked now. */
     private suspend fun lockScreen(): Boolean = withContext(Kpui.uiDispatcher) {
+        lockItself?.let { it(); return@withContext true }
         locking?.let { return@withContext it.await() }
         val locked = CompletableDeferred<Boolean>()
         locking = locked
@@ -411,51 +424,30 @@ internal class LinuxShell : ShellSystem {
         }
     }
 
-    private suspend fun readWindows(hyprland: Hyprland) {
-        val workspaces = parseJson(hyprland.request("j/workspaces") ?: return) as? List<*> ?: return
-        val monitors = parseJson(hyprland.request("j/monitors") ?: return) as? List<*> ?: return
-        val active = parseJson(hyprland.request("j/activewindow") ?: return)
-        // A web page names its window, and may do so anew many times a second.
-        val title = (active.at("title") as? String ?: "").shortened()
-        // Only the dock shows them all the time.
-        if (model.dock) readOpenWindows(hyprland, active.at("address") as? String)
-        val known = workspaces.map { Workspace(number(it.at("id")), number(it.at("windows")), screen = it.at("monitor") as? String ?: "") }
-        val screens = monitors.map { monitor ->
-            val shown = number(monitor.at("activeWorkspace", "id"))
-            ScreenState(monitor.at("name") as? String ?: "", shown, (workspaces.find { number(it.at("id")) == shown }.at("lastwindowtitle") as? String ?: "").shortened())
-        }
-        val focused = monitors.find { it.at("focused") == true }.at("name") as? String ?: screens.firstOrNull()?.name ?: return
+    private suspend fun readWindows() {
+        // Only the dock shows them all the time, and a phone has to know which app is in front.
+        if (model.dock || phone) readOpenWindows()
+        val desk = desktop.desk() ?: return
         onUi {
-            model.workspaces = known
-            model.screens = screens
-            model.focusedScreen = focused
-            model.activeWorkspace = model.workspaceOn(focused)
-            model.windowTitle = title
+            model.workspaces = desk.workspaces
+            model.screens = desk.screens
+            model.focusedScreen = desk.focused
+            model.activeWorkspace = model.workspaceOn(desk.focused)
+            model.windowTitle = desk.title
         }
     }
 
-    private suspend fun readOpenWindows(hyprland: Hyprland, active: String?) {
-        val all = parseJson(hyprland.request("j/clients") ?: return) as? List<*> ?: return
-        val windows = all.mapNotNull {
-            val id = it.at("address") as? String ?: return@mapNotNull null
-            val app = it.at("class") as? String ?: ""
-            if (it.at("mapped") != true || app.isEmpty()) return@mapNotNull null
-            OpenWindow(id, app, (it.at("title") as? String ?: "").shortened(), number(it.at("workspace", "id")), number(it.at("focusHistoryID")), id == active)
-        }
+    private suspend fun readOpenWindows() {
+        val windows = desktop.windows() ?: return
         onUi { model.windows = windows }
     }
 
-    private suspend fun readLayout(hyprland: Hyprland) {
-        val keyboards = parseJson(hyprland.request("j/devices") ?: return).at("keyboards") as? List<*> ?: return
-        val main = keyboards.find { it.at("main") == true } ?: keyboards.firstOrNull() ?: return
-        val layouts = (main.at("layout") as? String).orEmpty().split(',').map { it.trim() }
-        val shown = if (layouts.size < 2) "" else layouts.getOrNull(number(main.at("active_layout_index"))).orEmpty().uppercase()
+    private suspend fun readLayout() {
+        val shown = desktop.layout() ?: return
         onUi { model.keyboardLayout = shown }
     }
 
-    override fun nextLayout() = later { hyprland?.request("switchxkblayout all next") }
-
-    private fun number(value: Any?) = (value as? Double)?.toInt() ?: 0
+    override fun nextLayout() = later { desktop.nextLayout() }
 
     /** The applications of the system and the user; the user's file wins over one of the same name. */
     private fun readApps(): List<App> {
@@ -650,9 +642,9 @@ internal class LinuxShell : ShellSystem {
             scope.launch {
                 when {
                     // Whatever brought somebody back, they want to see.
-                    !idle -> if (which == SCREENS_OFF) later { hyprland?.light(true) }
+                    !idle -> if (which == SCREENS_OFF) later { desktop.light(true) }
                     model.caffeine -> {}
-                    which == SCREENS_OFF -> later { hyprland?.light(false) }
+                    which == SCREENS_OFF -> later { desktop.light(false) }
                     else -> session(SessionAction.Lock)
                 }
             }
@@ -669,12 +661,17 @@ internal class LinuxShell : ShellSystem {
         watchingAway?.let { idle_stop(it) }
         watchingAway = null
         model.away = false
+        model.gone = false
         if (!on) return
-        whenAway = { away -> scope.launch { if (watchingAway != null) model.away = away } }
-        val watch = idle_open(AWAY_MILLIS, 0, staticCFunction { _, idle -> whenAway(idle != 0) }) ?: return
+        whenAway = { which, away -> scope.launch { if (watchingAway != null) { if (which == GONE) model.gone = away else model.away = away } } }
+        val watch = idle_open(AWAY_MILLIS, GONE_MILLIS, staticCFunction { which, idle -> whenAway(which, idle != 0) }) ?: return
         watchingAway = watch
         aside { idle_run(watch) }
     }
+
+    private val hearing by lazy { Hearing(scope) { model.hear(it) } }
+
+    override fun listen(on: Boolean) = hearing.listen(on)
 
     override fun setDark(dark: Boolean?) {
         if (dark != null) aside { output("gsettings set org.gnome.desktop.interface color-scheme ${if (dark) "prefer-dark" else "prefer-light"}") }
@@ -792,59 +789,93 @@ internal class LinuxShell : ShellSystem {
         scope.launch { then(withContext(Threads.picture()) { folderAt(path, home) }) }
     }
 
-    private val monitorFile = environment("KPUI_SHELL_MONITORS") ?: "$home/.config/hypr/config/monitors.lua"
     private var confirming: Job? = null
+    /** The monitors as they were before the changes that wait to be kept, where the compositor's configuration is not written. */
+    private var monitorsBefore = emptyList<Monitor>()
 
     override fun readMonitors() = later {
-        val live = parseJson(hyprland?.request("j/monitors all") ?: return@later) as? List<*> ?: return@later
-        fun whole(value: Any?) = (value as? Double)?.toInt() ?: 0
-        val monitors = live.map {
-            Monitor(
-                it.at("name") as? String ?: "", it.at("description") as? String ?: "", whole(it.at("width")), whole(it.at("height")),
-                (it.at("refreshRate") as? Double ?: 0.0).toFloat(), whole(it.at("x")), whole(it.at("y")), (it.at("scale") as? Double ?: 1.0).toFloat(),
-                whole(it.at("transform")), it.at("disabled") == true, (it.at("availableModes") as? List<*>).orEmpty().filterIsInstance<String>(),
-            )
+        val monitors = desktop.monitors()
+        val file = desktop.monitorFile
+        if (file == null) return@later onUi {
+            model.monitors = monitors.orEmpty()
+            model.monitorRules = monitors.orEmpty().map(::liveRule)
+            model.monitorNote = "Until ${desktop.name} starts again: what is to stay belongs in its own configuration."
+            model.monitorTrouble = if (monitors == null) "${desktop.name} does not tell of its monitors here (wlr-randr is missing)" else ""
         }
-        val text = readText(monitorFile)
+        val text = readText(file)
         onUi {
-            model.monitors = monitors
+            model.monitors = monitors ?: return@onUi
             model.monitorRules = text?.let { MonitorConfig.parse(it).rules }.orEmpty()
-            model.monitorTrouble = if (text == null) "$monitorFile is not there, so nothing can be changed" else ""
+            model.monitorTrouble = if (text == null) "$file is not there, so nothing can be changed" else ""
         }
     }
 
-    override fun applyMonitors(rules: List<MonitorRule>) = aside {
-        val old = readText(monitorFile) ?: return@aside
-        val new = MonitorConfig.parse(old).write(rules)
-        if (new == old) return@aside
-        if (!writeText("$monitorFile.kpui-old", old) || !writeText(monitorFile, new)) return@aside onUi { model.monitorTrouble = "Could not write $monitorFile" }
-        hyprland?.request("reload")
-        rest(800)
-        readMonitors()
-        scope.launch {
-            confirming?.cancel()
-            confirming = scope.launch {
-                for (left in 15 downTo 1) { model.confirmSeconds = left; delay(1_000) }
-                confirming = null
-                keepMonitors(false)
+    override fun applyMonitors(rules: List<MonitorRule>) {
+        val before = model.monitors
+        aside {
+            val file = desktop.monitorFile
+            if (file == null) {
+                val changes = changedRules(rules, before)
+                if (changes.isEmpty()) return@aside
+                monitorsBefore = before
+                val done = desktop.setMonitors(changes, before)
+                onUi { model.monitorTrouble = if (done) "" else "${desktop.name} did not take every change" }
+            } else {
+                val old = readText(file) ?: return@aside
+                val new = MonitorConfig.parse(old).write(rules)
+                if (new == old) return@aside
+                if (!writeText("$file.kpui-old", old) || !writeText(file, new)) return@aside onUi { model.monitorTrouble = "Could not write $file" }
+                reloadMonitors(endedMirrors(MonitorConfig.parse(old).rules, rules))
+            }
+            rest(800)
+            readMonitors()
+            scope.launch {
+                confirming?.cancel()
+                confirming = scope.launch {
+                    for (left in 15 downTo 1) { model.confirmSeconds = left; delay(1_000) }
+                    confirming = null
+                    keepMonitors(false)
+                }
             }
         }
+    }
+
+    /**
+     * Has the compositor read its configuration again. Hyprland (0.57) does not tell the programs of
+     * a monitor that was a mirror until then, so it would stay without a bar, a background and
+     * windows that know its scale: the [mirrors] go off once in between.
+     */
+    private suspend fun reloadMonitors(mirrors: List<String>) {
+        desktop.reload()
+        if (mirrors.isEmpty()) return
+        rest(500)
+        for (each in mirrors) desktop.switchOff(each)
+        rest(500)
+        desktop.reload()
     }
 
     override fun keepMonitors(keep: Boolean) {
         confirming?.cancel()
         confirming = null
         model.confirmSeconds = 0
+        val now = model.monitors
         if (!keep) aside {
-            rename("$monitorFile.kpui-old", monitorFile)
-            hyprland?.request("reload")
+            val file = desktop.monitorFile
+            if (file == null) desktop.setMonitors(changedRules(monitorsBefore.map(::liveRule), now), now)
+            else {
+                val tried = readText(file)?.let { MonitorConfig.parse(it).rules }.orEmpty()
+                rename("$file.kpui-old", file)
+                reloadMonitors(endedMirrors(tried, readText(file)?.let { MonitorConfig.parse(it).rules }.orEmpty()))
+            }
             rest(800)
             readMonitors()
         }
     }
 
     override fun pickColor() = aside {
-        val color = output("hyprpicker --format=hex")?.trim()?.takeIf { it.isNotEmpty() } ?: return@aside
+        // hyprpicker works in any compositor that lets a program copy the screen; without it, one point taken with slurp and grim.
+        val picked = output("hyprpicker --format=hex") ?: output("at=\$(slurp -p) && grim -g \"\$at\" -t ppm - | magick - -format '#%[hex:p{0,0}]' info:")
+        val color = picked?.trim()?.takeIf { it.isNotEmpty() } ?: return@aside
         feed("wl-copy --type 'text/plain;charset=utf-8'", color.encodeToByteArray())
         onUi { model.notify(Notice(-3, "Colour", color, "Copied")) }
     }
@@ -981,10 +1012,10 @@ internal class LinuxShell : ShellSystem {
         val disk = usedAndSize("/")
         val name = readText("/etc/os-release").orEmpty().lines().firstOrNull { it.startsWith("PRETTY_NAME=") }?.substringAfter('=')?.trim('"')
         val processor = readText("/proc/cpuinfo").orEmpty().lines().firstOrNull { it.startsWith("model name") }?.substringAfter(':')?.trim()?.replace(Regex("\\((R|TM)\\)"), "")
-        val version = parseJson(hyprland?.request("j/version") ?: "").at("version") as? String
+        val version = desktop.version()
         val facts = Facts(
             environment("USER").orEmpty(), firstLine("/proc/sys/kernel/hostname").orEmpty(), duration(seconds),
-            listOfNotNull(name?.let { "System" to it }, "Kernel" to firstLine("/proc/sys/kernel/osrelease").orEmpty(), version?.let { "Hyprland" to it }, processor?.let { "Processor" to it }),
+            listOfNotNull(name?.let { "System" to it }, "Kernel" to firstLine("/proc/sys/kernel/osrelease").orEmpty(), version?.let { desktop.name to it }, processor?.let { "Processor" to it }),
             listOfNotNull(
                 "Load" to firstLine("/proc/loadavg").orEmpty().split(' ').take(3).joinToString(" / "), "Memory" to used("MemTotal", "MemAvailable"),
                 "Swap" to used("SwapTotal", "SwapFree"), disk?.let { (used, size) -> "Disk" to "${(used / 1e9).roundToInt()} / ${(size / 1e9).roundToInt()} GB" },
@@ -1031,6 +1062,10 @@ internal class LinuxShell : ShellSystem {
         /** The second of the two times [idle_open] waits for. */
         const val SCREENS_OFF = 1
         const val AWAY_MILLIS = 30_000
+
+        /** The second of the two times [watchAway] waits for: who listens to music looks at nothing else for a while. */
+        const val GONE = 1
+        const val GONE_MILLIS = 300_000
         const val LOGIN = "org.freedesktop.login1"
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
@@ -1047,12 +1082,6 @@ internal class LinuxShell : ShellSystem {
 
         /** What a shell and setpriv end with when there is no such program. */
         const val NOT_FOUND = 127
-
-        /** The events after which workspaces, the active window or its title may differ. */
-        val WINDOW_EVENTS = setOf(
-            "workspace", "createworkspace", "destroyworkspace", "focusedmon", "activewindow",
-            "openwindow", "closewindow", "movewindow", "windowtitle", "moveworkspace", "monitoradded", "monitorremoved",
-        )
     }
 }
 
@@ -1060,4 +1089,4 @@ internal class LinuxShell : ShellSystem {
 private var whenIdle: (which: Int, idle: Boolean) -> Unit = { _, _ -> }
 
 /** The same for [LinuxShell.watchAway]. */
-private var whenAway: (Boolean) -> Unit = {}
+private var whenAway: (which: Int, away: Boolean) -> Unit = { _, _ -> }
