@@ -119,6 +119,26 @@ data class KeyboardField(
     val corrects: Boolean get() = kind == FieldKind.Text && suggests
 }
 
+/**
+ * Whether a text field of Android's [inputType] is one to offer words in. A field can say no with
+ * `NO_SUGGESTIONS`. Gemini's says that and asks for corrections in the same breath, as nobody
+ * does who wants to be left alone: words are offered there. In a web page the two together mean
+ * something else, `autocomplete="off"`, and there the no counts.
+ */
+fun offersWords(inputType: Int): Boolean {
+    val variation = inputType and 0xff0
+    if (variation == VARIATION_FILTER || variation == VARIATION_PERSON_NAME) return false
+    if (inputType and FLAG_NO_SUGGESTIONS == 0) return true
+    return variation != VARIATION_WEB_EDIT_TEXT && inputType and FLAG_AUTO_CORRECT != 0
+}
+
+// `android.text.InputType`, which common code cannot name.
+private const val VARIATION_PERSON_NAME = 0x60
+private const val VARIATION_WEB_EDIT_TEXT = 0xa0
+private const val VARIATION_FILTER = 0xb0
+private const val FLAG_AUTO_CORRECT = 0x8000
+private const val FLAG_NO_SUGGESTIONS = 0x80000
+
 /** How strongly a key ticks under the finger. */
 enum class KeyTick { Off, Light, Normal, Strong }
 
