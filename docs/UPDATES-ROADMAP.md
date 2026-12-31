@@ -322,8 +322,9 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   (`movedLayout`), so install these first. Android ties widgets and pinned shortcuts to one
   launcher: they leave their places free, and the settings say how many to add again. The clock
   says that both builds ring until the alarms are turned off in the test build.
-- The file is plain text and holds the kids mode's PIN as the launcher's layout does: delete it
-  afterwards.
+- The file is plain text: delete it afterwards, as the row says since 2026-12-31. The kids mode's
+  PIN is left out of it, though the launcher's layout has it; the apps chosen for the mode are
+  there, and it asks for a new PIN whenever it is turned on.
 - Checked on an Android 11 emulator (2026-12-23): exported from the test build, taken over in all
   four apps. The alarm was set with the system, the calculator's history was there, the home
   screen had its clock, dock and settings; the photos had nothing saved and said so.
