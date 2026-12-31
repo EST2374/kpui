@@ -12,7 +12,7 @@ import kotlin.math.abs
  * installed, and from nowhere else. It is told which kind of file it gets and to read nothing
  * but that file: a file that calls itself a video can be a list of other files and addresses.
  */
-internal actual fun videoStill(bytes: ByteArray): VideoStill? {
+internal actual suspend fun videoStill(bytes: ByteArray): VideoStill? {
     val program = VideoTool.program ?: return null
     val format = if (isMp4(bytes)) "mov" else if (isMatroska(bytes)) "matroska" else return null
     val folder = try {

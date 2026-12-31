@@ -41,7 +41,6 @@ import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.ReadyFile
 import io.ktor.client.engine.HttpClientEngine
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
@@ -88,7 +87,9 @@ class MatrixChats(
     private val browser: SignInBrowser? = null,
     private val vault: TokenVault = SecretsVault,
     private val store: ChatStore = NoChatStore,
-    private val engine: HttpClientEngine = OkHttp.create(),
+    private val engine: HttpClientEngine = platformEngine(),
+    /** Whether this is a page in a browser, where [account] can't be signed in and [browser] is the page itself. */
+    override val inPage: Boolean = false,
 ) : ChatBackend {
     private val matrix = MatrixServer(engine)
     private val scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)

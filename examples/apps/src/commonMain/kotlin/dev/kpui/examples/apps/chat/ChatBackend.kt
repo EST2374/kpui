@@ -24,6 +24,13 @@ interface ChatBackend {
     val dates: Dates
 
     /**
+     * Whether the chats are a page in a browser. Such a page has no kpui account for [signIn], so
+     * every way in begins with the name of a server, and a server's own page for signing in takes
+     * this page's place and leads back to it, where elsewhere a browser opens beside the app.
+     */
+    val inPage: Boolean get() = false
+
+    /**
      * Signs in with the kpui account of this device. Throws [NoAccount] when there is none, and
      * [accountView] is where the user gets one. Like the other ways in it returns once
      * [ChatState.signedIn] is set.
