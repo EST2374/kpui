@@ -193,4 +193,26 @@ class PosixProjectFsTest {
         assertEquals("$root/New.kt", withTimeout(5000) { changes.receive() })
         watch.close()
     }
+
+    /** The kernel keeps so many events and no more, as when another branch is checked out. */
+    @Test
+    fun whereEventsWereLostEveryWatchedFileIsReported() = runBlocking {
+        for (path in listOf("src/App.kt", "src/Util.kt", "docs/Guide.md", "other/Notes.md")) {
+            system("mkdir -p '$root/${path.substringBefore('/')}'")
+            PosixProjectFs.write("$root/$path", "")
+        }
+        val src = ArrayList<String>()
+        val docs = ArrayList<String>()
+        val watches = listOf(PosixProjectFs.watch("$root/src") { src += it }!!, PosixProjectFs.watch("$root/docs") { docs += it }!!)
+        // As the kernel writes it: the descriptor -1, which is no folder's, IN_Q_OVERFLOW, and no name.
+        val overflow = ByteArray(16)
+        for (i in 0..3) overflow[i] = -1
+        overflow[5] = 0x40
+        PosixProjectFs.deliver(overflow, overflow.size)
+        assertEquals(listOf("$root/src/App.kt", "$root/src/Util.kt"), src.sorted())
+        assertEquals(listOf("$root/docs/Guide.md"), docs)
+        for (watch in watches) watch.close()
+        PosixProjectFs.deliver(overflow, overflow.size)
+        assertEquals(2, src.size, "nobody watches any more")
+    }
 }
