@@ -2,6 +2,11 @@
 # yarn lockfile v1
 
 
+"@js-joda/core@3.2.0":
+  version "3.2.0"
+  resolved "https://registry.yarnpkg.com/@js-joda/core/-/core-3.2.0.tgz#3e61e21b7b2b8a6be746df1335cf91d70db2a273"
+  integrity sha512-PMqgJ0sw5B7FKb2d5bWYIoxjri+QlW/Pys7+Rw82jSH0QN3rB05jZ/VrrsUdh1w4+i2kw9JOejXGq/KhDOX7Kg==
+
 bidi-js@1.1.0:
   version "1.1.0"
   resolved "https://registry.yarnpkg.com/bidi-js/-/bidi-js-1.1.0.tgz#c92efafe3fce3b9fdd30ba67bdddf0dd4d424af7"
@@ -37,3 +42,13 @@ unicode-trie@^3.0.0:
   integrity sha512-Cy+7EIpopVQ7ZCVZ8dFo1fmTk1lHMNxY62SeEhxsVEmISZEryEGgKSLzz6z6pquJXXopamfpi2AzsDCJ7KmAOA==
   dependencies:
     fflate "^0.8.3"
+
+"vodozemac@https://gitlab.com/api/v4/projects/69401252/packages/generic/libvodozemac/v0.2.0/libvodozemac-web-npm.tar.gz#556ace9bec3f46e506b33765e5052454fb4ed914":
+  version "1.0.0"
+  uid "556ace9bec3f46e506b33765e5052454fb4ed914"
+  resolved "https://gitlab.com/api/v4/projects/69401252/packages/generic/libvodozemac/v0.2.0/libvodozemac-web-npm.tar.gz#556ace9bec3f46e506b33765e5052454fb4ed914"
+
+ws@8.20.1:
+  version "8.20.1"
+  resolved "https://registry.yarnpkg.com/ws/-/ws-8.20.1.tgz#91a9ae2b312ccf98e0a85ec499b48cef45ab0ddb"
+  integrity sha512-It4dO0K5v//JtTXuPkfEOaI3uUN87iYPnqo/ZzqCoG3g8uhA66QUMs/SrM0YK7/NAu+r4LMh/9dq2A7k+rHs+w==

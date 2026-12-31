@@ -621,6 +621,41 @@ web needs what the other platforms do not:
 - Check: sign in on the page, in Chromium and in Firefox, compare the emoji with the phone, read
   the old messages with the recovery key, reload, still signed in.
 
+**Built so far** (`examples/messenger-web`, served with
+`./gradlew :examples:messenger-web:wasmJsBrowserDevelopmentRun`): the chat on a real Matrix
+server in a page of its own. One signs in with the server's name, then with a name and a
+password, or on the server's own page, which takes this page's place and leads back to it
+(`WebSignInBrowser`; a random word in the tab's `sessionStorage` is what the way back has to
+bring, and the server's word leaves the address at once). The session, with the key that says whose
+store it is, and the recovery key are among the page's secrets (`BrowserSecrets` in kpui-web, a WebCrypto key
+that cannot be read out), rooms, messages and the device's keys in IndexedDB (`WebChatStore`),
+one tab at a time. Pictures and video stills are read and written by the browser, files and the
+chats as a ZIP archive are downloads. Played in Chromium against Tuwunel 2.1.1 with two
+accounts: both ways in, encrypted messages and a photo both ways, a second device unlocked with
+the recovery key, a reload, a second tab that waits for the first, the archive, signing out.
+
+**Left:**
+
+- Firefox, Safari and a phone's browser have not opened the page; the emoji were not compared.
+- The project's own server: it has to allow the page's address for its redirect and for
+  requests from another origin, and a kpui account has no way in on the page until then (the page
+  shows only "Sign in" with a server's name).
+- The content security policy, and the page on the project's site: the page is built but not
+  published, and its `index.html` sets no policy yet (`'wasm-unsafe-eval'` is what the program
+  needs; the development build's source maps want more, so it is to be tried on the production
+  build).
+- The databases in IndexedDB are not encrypted: the store's key only says whose they are. What
+  is in them is what the server has as well (encrypted messages) and the device's keys, which
+  whoever has the browser's files can read. To be weighed against wrapping them with the
+  WebCrypto key.
+- Notifications while a tab is open, and voice messages (recording and playing Opus): the page
+  offers neither. "Words in notifications" is still among its settings.
+- Something below the Matrix library listens for the page's `unload`, which Chromium reports as
+  deprecated in its console.
+- A development build is linked whole every time (`kotlin.incremental.wasm=false` in the
+  module's `gradle.properties`): linked from what was kept of the last build, it gave WebAssembly
+  that no browser takes.
+
 ## Not planned
 
 Voice and video calls (MatrixRTC needs WebRTC, which kpui cannot host yet), stories, bots and
