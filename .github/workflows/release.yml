@@ -17,6 +17,11 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # The commit of SDL's tag release-3.4.18. A tag can be moved to other code, and this one is
+      # built and installed with sudo, so the clone is compared with it. It is in the cache's key
+      # too: a build that was kept was made from this commit.
+      SDL_COMMIT: 829a65d769d935c4852f8159e964312c0957260a
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -50,12 +55,17 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/sdl3
-          key: sdl3-release-3.4.18-console-${{ runner.os }}
+          key: sdl3-${{ env.SDL_COMMIT }}-console-${{ runner.os }}
 
       - name: Build SDL3
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch release-3.4.18 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
+          commit=$(git -C "$RUNNER_TEMP/sdl" rev-parse HEAD)
+          if [ "$commit" != "$SDL_COMMIT" ]; then
+            echo "SDL's tag release-3.4.18 is at $commit, not at the pinned $SDL_COMMIT" >&2
+            exit 1
+          fi
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$HOME/sdl3" -DCMAKE_INSTALL_LIBDIR=lib -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
             -DSDL_UNIX_CONSOLE_BUILD=ON

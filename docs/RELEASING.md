@@ -5,6 +5,10 @@ The libraries go to Maven Central as `io.github.est2374:kpui-core`, `kpui-compon
 [the release workflow](../.github/workflows/release.yml), which checks everything and uploads a
 signed deployment to the Central Portal; it is published there by hand.
 
+The workflows name each action by its commit; Dependabot proposes the newer ones once a week. They
+build SDL3 from source and stop when its tag is not at the commit in `SDL_COMMIT`. A new version of
+SDL3 changes the tag and that commit together, in `ci.yml` and `release.yml`.
+
 ## Once: accounts and secrets
 
 1. Sign in at [central.sonatype.com](https://central.sonatype.com) with the GitHub account
