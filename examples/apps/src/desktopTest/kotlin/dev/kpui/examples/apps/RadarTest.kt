@@ -324,7 +324,7 @@ class RadarTest {
         window.renderFrame()
         window.click("open-radar")
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        val shown = model.radar!!
+        val shown = model.radar as RadarModel
         assertEquals(WeatherScreen.Radar, model.nav.top)
         assertEquals(1, radar.fetches)
         assertEquals(12, shown.rain!!.times.size)

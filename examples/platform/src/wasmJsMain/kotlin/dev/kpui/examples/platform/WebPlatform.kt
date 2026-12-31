@@ -3,6 +3,7 @@
 package dev.kpui.examples.platform
 
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
@@ -35,3 +36,10 @@ actual val systemClock: WallClock = object : WallClock {
 private fun minutesToUtc(millis: Double): Double = js("new Date(millis).getTimezoneOffset()")
 
 private fun readsTwelveHours(): Boolean = js("new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 === true")
+
+private fun browserLanguage(): String = js("navigator.language || ''")
+
+actual val systemLanguage: String get() = browserLanguage().substringBefore('-').lowercase().ifEmpty { "en" }
+
+internal actual suspend fun get(address: String, agent: String, headers: Map<String, String>, wait: Duration): HttpAnswer =
+    throw IOException("A page asks through its browser: $address")

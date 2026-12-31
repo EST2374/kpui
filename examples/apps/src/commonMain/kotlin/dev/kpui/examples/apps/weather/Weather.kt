@@ -1,11 +1,12 @@
 package dev.kpui.examples.apps.weather
 
-import java.net.URLEncoder
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.queryEncoded
+import dev.kpui.examples.platform.systemLanguage
 
 /**
  * A place the weather is shown for: one the user found by name, or where the phone is
@@ -122,12 +123,12 @@ data class Forecast(
 
     /** The day of [millis] in this place as one says it at [at]: "today", "tomorrow", else the weekday in full. */
     fun dayWord(millis: Long, at: Long): String {
-        fun day(time: Long): Long = Math.floorDiv(time / 1000 + offset, 86_400L)
+        fun day(time: Long): Long = (time / 1000 + offset).floorDiv(86_400L)
         return when (day(millis) - day(at)) {
             0L -> "today"
             1L -> "tomorrow"
             // 1 January 1970 was a Thursday.
-            else -> WEEKDAYS_IN_FULL[Math.floorMod(day(millis) + 3, 7L).toInt()]
+            else -> WEEKDAYS_IN_FULL[(day(millis) + 3).mod(7L).toInt()]
         }
     }
 
@@ -138,27 +139,27 @@ data class Forecast(
     val today: Day? get() = days.firstOrNull { it.time + DAY > now.time } ?: days.firstOrNull()
 
     /** The hour of the day at [millis] in this place: 0 to 23. */
-    fun hourOf(millis: Long): Int = Math.floorMod((millis / 1000 + offset) / 3600, 24L).toInt()
+    fun hourOf(millis: Long): Int = ((millis / 1000 + offset) / 3600).mod(24L).toInt()
 
     /** The minute of the day (0 to 1439) that [millis] is on this place's clock. */
-    fun minuteOf(millis: Long): Int = Math.floorMod((millis / 1000 + offset) / 60, 24L * 60).toInt()
+    fun minuteOf(millis: Long): Int = ((millis / 1000 + offset) / 60).mod(24L * 60).toInt()
 
     /** [millis] as this place's clock shows it: "07:42". */
     fun clock(millis: Long): String {
-        val minutes = Math.floorMod((millis / 1000 + offset) / 60, 24L * 60).toInt()
+        val minutes = ((millis / 1000 + offset) / 60).mod(24L * 60).toInt()
         return "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
     }
 
     /** Whether [millis] is on a Saturday or a Sunday in this place. */
     fun weekendAt(millis: Long): Boolean =
         // 1 January 1970 was a Thursday, the fourth day of a week that begins on Monday.
-        Math.floorMod(Math.floorDiv(millis / 1000 + offset, 86_400L) + 3, 7L) >= 5
+        ((millis / 1000 + offset).floorDiv(86_400L) + 3).mod(7L) >= 5
 
     /** The weekday of [day] in this place, short: "Mon". */
     fun weekday(day: Day): String {
-        val number = Math.floorDiv(day.time / 1000 + offset + 43_200, 86_400L)
+        val number = (day.time / 1000 + offset + 43_200).floorDiv(86_400L)
         // 1 January 1970 was a Thursday.
-        return WEEKDAYS[Math.floorMod(number + 3, 7L).toInt()]
+        return WEEKDAYS[(number + 3).mod(7L).toInt()]
     }
 
     companion object {
@@ -169,6 +170,9 @@ data class Forecast(
         private val WEEKDAYS_IN_FULL = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     }
 }
+
+/** What the weather's servers are told of the program that asks them: its name and where it comes from. */
+const val WEATHER_AGENT = "kpui-weather-example (+https://github.com/EST2374/kpui)"
 
 /**
  * Where the weather comes from. [fetch] returns the forecast as the service sends it, so the
@@ -193,7 +197,7 @@ interface WeatherService {
  */
 class OpenMeteo(
     private val get: suspend (url: String) -> String,
-    private val language: String = Locale.getDefault().language,
+    private val language: String = systemLanguage,
 ) : WeatherService {
     override val credit: String = "Weather data by Open-Meteo.com (CC BY 4.0)"
 
@@ -202,7 +206,7 @@ class OpenMeteo(
     override suspend fun search(name: String): List<Place> {
         if (name.isBlank()) return emptyList()
         val url = "https://geocoding-api.open-meteo.com/v1/search?name=" +
-            URLEncoder.encode(name.trim(), "UTF-8") + "&count=10&format=json&language=$language"
+            queryEncoded(name.trim()) + "&count=10&format=json&language=$language"
         return readPlaces(get(url))
     }
 
@@ -313,13 +317,13 @@ class SampleWeather(private val now: () -> Long) : WeatherService {
     override val credit: String = "Sample weather, made up"
 
     override suspend fun fetch(place: Place): String {
-        if (offline) throw java.io.IOException("offline")
+        if (offline) throw IOException("offline")
         fetches++
         return forecastText(place, now())
     }
 
     override suspend fun search(name: String): List<Place> {
-        if (offline) throw java.io.IOException("offline")
+        if (offline) throw IOException("offline")
         val wanted = name.trim().lowercase()
         if (wanted.isEmpty()) return emptyList()
         return PLACES.filter { it.name.lowercase().startsWith(wanted) }
@@ -347,23 +351,23 @@ class SampleWeather(private val now: () -> Long) : WeatherService {
             val offset = (place.longitude / 15).roundToInt() * 3600
             val seed = (place.latitude * 7 + place.longitude * 3).roundToInt()
             val nowSeconds = now / 1000
-            val midnight = Math.floorDiv(nowSeconds + offset, 86_400L) * 86_400 - offset
+            val midnight = (nowSeconds + offset).floorDiv(86_400L) * 86_400 - offset
             // Colder to the north, a day's swing of eight degrees, warmest at three.
             val base = 24 - place.latitude * 0.38
             fun temperatureAt(seconds: Long): Double {
-                val hour = Math.floorMod((seconds + offset) / 3600, 24L).toDouble()
-                val dayIndex = Math.floorDiv(seconds - midnight, 86_400L)
+                val hour = ((seconds + offset) / 3600).mod(24L).toDouble()
+                val dayIndex = (seconds - midnight).floorDiv(86_400L)
                 return base + 4 * sin((hour - 9) / 24 * 2 * PI) + 2 * cos((dayIndex + seed) * 1.3)
             }
-            fun codeAt(dayIndex: Long, hour: Int): Int = CODES[Math.floorMod(dayIndex + seed + hour / 8, CODES.size.toLong()).toInt()]
+            fun codeAt(dayIndex: Long, hour: Int): Int = CODES[(dayIndex + seed + hour / 8).mod(CODES.size.toLong()).toInt()]
             fun round(v: Double): Double = (v * 10).roundToInt() / 10.0
             val hourTimes = (0 until 240).map { midnight + it * 3600L }
             val dayTimes = (0 until 10).map { midnight + it * 86_400L }
-            val nowHour = Math.floorMod((nowSeconds + offset) / 3600, 24L).toInt()
+            val nowHour = ((nowSeconds + offset) / 3600).mod(24L).toInt()
             val code = codeAt(0, nowHour)
             val sunrise = { d: Long -> d + 7 * 3600 + 25 * 60 }
             val sunset = { d: Long -> d + 16 * 3600 + 2 * 60 }
-            val day = { s: Long -> val h = Math.floorMod((s + offset) / 3600, 24L); h in 7..15 }
+            val day = { s: Long -> val h = ((s + offset) / 3600).mod(24L); h in 7..15 }
             val temperature = round(temperatureAt(nowSeconds))
             // A shower that is over after an hour and a half, where it is wet now.
             val quarters = rain ?: List(16) { if (WeatherKind.of(code).wet && it < 6) round(0.3 + 0.9 * sin((it + 1) / 7.0 * PI)) else 0.0 }
@@ -372,9 +376,9 @@ class SampleWeather(private val now: () -> Long) : WeatherService {
             return buildString {
                 append("{\"latitude\":${place.latitude},\"longitude\":${place.longitude},\"utc_offset_seconds\":$offset,")
                 append("\"current\":{\"time\":${nowSeconds / 900 * 900},\"temperature_2m\":$temperature,")
-                append("\"apparent_temperature\":${round(temperature - 3.2)},\"relative_humidity_2m\":${70 + Math.floorMod(seed, 25)},")
+                append("\"apparent_temperature\":${round(temperature - 3.2)},\"relative_humidity_2m\":${70 + seed.mod(25)},")
                 append("\"is_day\":${if (day(nowSeconds)) 1 else 0},\"precipitation\":${if (WeatherKind.of(code).wet) 0.4 else 0.0},")
-                append("\"weather_code\":$code,\"wind_speed_10m\":${round(8 + Math.floorMod(seed, 17).toDouble())}},")
+                append("\"weather_code\":$code,\"wind_speed_10m\":${round(8 + seed.mod(17).toDouble())}},")
                 append("\"hourly\":{\"time\":[${hourTimes.joinToString(",")}],")
                 append("\"temperature_2m\":[${hourTimes.joinToString(",") { round(temperatureAt(it)).toString() }}],")
                 append("\"weather_code\":[${hourTimes.mapIndexed { i, _ -> codeAt(i / 24L, i % 24) }.joinToString(",")}],")

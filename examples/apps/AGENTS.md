@@ -49,8 +49,8 @@ The root `AGENTS.md` applies; besides it:
   package (`examples/isle-android`), no home app, nothing shared with the launcher but the
   `AppCatalog` interface.
 - **Off Java's classes** (roadmap M11, part 5). The apps in `movedApps` of the build file, the notes
-  so far, and the files beside the apps' folders are common code: they take what they need of a
-  system from `examples/platform` (files, work in the background, the clock) and are built for Linux
+  and the weather so far, and the files beside the apps' folders are common code: they take what they need of a
+  system from `examples/platform` (files, requests, work in the background, the clock) and are built for Linux
   without a JVM too, where `examples/apps-native` has their programs. The compiler refuses `java.*`
   there; the few files of such an app that need the JVM lie in `src/jvmMain`. To move an app, add it
   to `movedApps`, give `examples/platform` what is missing with an adapter for every system, and

@@ -206,7 +206,7 @@ class WeatherView(
         }
     }
 
-    private val radar = model.radar?.let { RadarView(it) { model.place?.let { place -> model.forecasts[place.id] } } }
+    private val radar = model.radar?.view { model.place?.let { place -> model.forecasts[place.id] } }
 
     private var downX = 0f
     private var downY = 0f
@@ -594,7 +594,7 @@ class WeatherView(
                     div {
                         col(); minW(0.px)
                         text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
-                        radar.model.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+                        model.radar?.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
                     }
                 }
             }

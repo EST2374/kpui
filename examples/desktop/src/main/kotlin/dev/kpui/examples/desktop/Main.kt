@@ -37,12 +37,14 @@ import dev.kpui.examples.apps.weather.RadarModel
 import dev.kpui.examples.apps.weather.SampleRadar
 import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WEATHER_AGENT
 import dev.kpui.examples.apps.weather.WeatherView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
 import dev.kpui.examples.platform.JavaFolder
+import dev.kpui.examples.platform.httpGet
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -275,7 +277,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         "weather" -> run {
             // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
             val sample = "--sample" in args
-            val get: suspend (String) -> String = { url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } }
+            val get: suspend (String) -> String = { url -> httpGet(url, WEATHER_AGENT).textOrThrow() }
             val service = if (sample) SampleWeather(System::currentTimeMillis) else OpenMeteo(get)
             val warnings = if (sample) {
                 dev.kpui.examples.apps.weather.SampleWarnings(System::currentTimeMillis)

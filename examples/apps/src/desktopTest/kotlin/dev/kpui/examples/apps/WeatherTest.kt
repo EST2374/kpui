@@ -536,6 +536,21 @@ class WeatherTest {
         assertEquals("https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=15.44&lat=47.07&lang=en", GeoSphereWarnings.url(graz))
     }
 
+    @Test
+    fun viennasTimeIsThatOfTheZone() {
+        val zone = java.time.ZoneId.of("Europe/Vienna")
+        // Every quarter of an hour of two years, the four changes of the clock among them.
+        var at = java.time.LocalDateTime.of(2026, 1, 1, 0, 0)
+        while (at.year < 2028) {
+            val date = CalendarDate(at.year, at.monthValue, at.dayOfMonth)
+            assertEquals(at.atZone(zone).toInstant().toEpochMilli(), GeoSphereWarnings.viennaMillis(date, at.hour * 60 + at.minute), "$at")
+            at = at.plusMinutes(15)
+        }
+        // A date that is none leaves the warning out.
+        val wrong = "{\"properties\":{\"warnings\":[{\"properties\":{\"begin\":\"31.02.2026 12:00\",\"end\":\"07.07.2026 20:00\"}}]}}"
+        assertEquals(emptyList(), GeoSphereWarnings.parse(wrong))
+    }
+
     // The scene and the next hours fill a phone's screen; the cards are under them.
     private fun HeadlessWindow.toCards() {
         toTop()

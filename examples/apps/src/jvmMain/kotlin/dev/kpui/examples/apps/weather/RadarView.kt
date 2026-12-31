@@ -11,12 +11,6 @@ import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.roundToInt
 
-/** What the radar's page is called, on it and on the way to it. */
-internal const val RADAR_TITLE = "Rain radar"
-
-/** Rings around a point, with a drop in the middle: the radar. */
-internal const val RADAR_ICON = "M12 7.5c1.9 2.3 3 3.9 3 5.4a3 3 0 0 1-6 0c0-1.5 1.1-3.1 3-5.4zM6 6a8.5 8.5 0 0 0 0 12M18 6a8.5 8.5 0 0 1 0 12"
-
 private const val PLAY = "M8 5.5v13l10.5-6.5z"
 private const val PAUSE = "M8.5 5.5v13M15.5 5.5v13"
 
@@ -297,22 +291,5 @@ internal class RadarView(
         const val DOT = 16f
         const val NAME_REACH = 160f
         const val WHEEL_LEVEL = 200f
-    }
-}
-
-/** The way to the radar: a row of glass among the page's cards. */
-internal fun Div.radarRow(open: () -> Unit) {
-    val palette = theme.palette
-    div {
-        id("open-radar"); row(); itemsCenter(); gap(14.px); mx(12.px); mb(12.px); px(16.px); h(64.px); flexNone(); cursorPointer(); glass()
-        role(Role.Button); label(RADAR_TITLE)
-        active { bg(palette.surfacePressed) }
-        onClick { open() }
-        icon(RADAR_ICON) { size(24.px); flexNone(); stroke(1.6f); color(palette.text) }
-        div {
-            col(); flex1(); minW(0.px); gap(1.px)
-            text(RADAR_TITLE) { size(16.px) }
-            text("Where it rains in the next three hours") { size(13.px); color(palette.textMuted) }
-        }
     }
 }

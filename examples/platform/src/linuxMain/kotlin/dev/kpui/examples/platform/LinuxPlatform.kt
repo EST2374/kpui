@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.posix.LC_TIME
+import platform.posix.getenv
 import platform.posix.localtime_r
 import platform.posix.setlocale
 import platform.posix.strftime
@@ -51,7 +52,14 @@ actual class WorkQueue actual constructor(name: String) {
 
 actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.IO
 
-actual suspend fun postJson(address: String, json: String, agent: String): Int = throw IOException("No requests here yet: $address")
+actual val systemLanguage: String by lazy {
+    // As gettext reads it; "C" and "POSIX" are no language.
+    val locale = listOf("LC_ALL", "LC_MESSAGES", "LANG").firstNotNullOfOrNull { name -> getenv(name)?.toKString()?.takeIf { it.isNotEmpty() } }
+    languageOf(locale)
+}
+
+internal fun languageOf(locale: String?): String =
+    locale.orEmpty().takeWhile { it in 'a'..'z' || it in 'A'..'Z' }.lowercase().takeIf { it.length in 2..3 } ?: "en"
 
 actual val systemClock: WallClock = object : WallClock {
     override fun now(): Long = Clock.System.now().toEpochMilliseconds()

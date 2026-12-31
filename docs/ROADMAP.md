@@ -1815,8 +1815,13 @@ on-screen keyboard work in the gallery's text field.
     `movedApps` of `examples/apps`, which builds those for `linuxX64` and `linuxArm64` too, and
     `examples/apps-native` makes the program `kpui-notes` of them. Their sync stays with the JVM
     until `examples/backend-client` moves.
-  - Next: the weather, which brings HTTP and draws its radar over the maps' tiles; named time
-    zones ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
+  - Done 2026-12-31: the weather, as the program `kpui-weather`: forecast, warnings, the search
+    for places and the scenes. `examples/platform` got requests over https, on Linux through the
+    system's libcurl, which is loaded when the first one is made, and the system's language. The
+    rain radar lies in `src/jvmMain` behind `WeatherRadar` and is not in the native program.
+  - Next: the radar and with it the first of the maps, which needs their tiles off Java's files
+    and gzip, and a way to draw a tile without Skia; named time zones
+    ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla

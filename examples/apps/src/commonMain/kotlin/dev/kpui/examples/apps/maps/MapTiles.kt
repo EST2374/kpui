@@ -73,8 +73,8 @@ object MapDefaults {
     const val MAX_LEVEL = 19
 }
 
-/** What a web server answered: [headers] by their names in lower case. */
-class HttpAnswer(val status: Int, val body: ByteArray, val headers: Map<String, String> = emptyMap())
+/** What a web server answered. */
+typealias HttpAnswer = dev.kpui.examples.platform.HttpAnswer
 
 /** Fetches [url] with the request [headers] given; throws [IOException] when no answer comes. */
 fun interface MapHttp {
