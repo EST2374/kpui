@@ -91,7 +91,10 @@ class SkiaRendererKeptTest {
                 "[renderer] a frame of 60 cards: new for each frame $freshBytes B and ${"%.3f".format(freshMillis)} ms, " +
                     "kept $keptBytes B and ${"%.3f".format(keptMillis)} ms",
             )
-            assertTrue(keptBytes * 2 <= freshBytes, "kept $keptBytes B a frame, new for each frame $freshBytes B")
+            // What a new renderer makes for a frame of these cards: its paint, a filter for each
+            // of the three blurs and their boxes, some 5.7 kB. What both allocate beside that
+            // depends on what else ran in this JVM, so the difference is held, not the ratio.
+            assertTrue(freshBytes - keptBytes >= 4_000, "kept $keptBytes B a frame, new for each frame $freshBytes B")
             fresh.close(); kept.close()
         } finally {
             host.dispose()
