@@ -399,18 +399,33 @@ class ViewerTest {
         assertIs<ViewerContent.Still>(model.content)
     }
 
+    private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, bytes) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun whatIsPackedIsUnpackedOnce() {
+        // An archive called a model, in an archive: one that held itself was unpacked without end.
+        val model = model()
+        val window = window(model)
+        val inner = zip("jelly.glb" to File(samples, "jelly.glb").readBytes())
+        for (name in listOf("jelly.glb", "jelly.json")) {
+            model.open(listOf(file("jelly.zip", zip(name to inner))))
+            window.play(300)
+            assertNull(model.content)
+            assertTrue("jelly.zip holds another packed file" in model.failure!!, model.failure)
+        }
+    }
+
     @Test
     fun aPackedLottieAndAZippedModelAreUnpacked() {
-        fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
-            val out = ByteArrayOutputStream()
-            ZipOutputStream(out).use { zip ->
-                for ((name, bytes) in entries) {
-                    zip.putNextEntry(ZipEntry(name))
-                    zip.write(bytes)
-                }
-            }
-            return out.toByteArray()
-        }
         val model = model()
         val window = window(model)
         model.open(listOf(file("heart.lottie", zip("manifest.json" to "{}".encodeToByteArray(), "a/heart.json" to File(samples, "heart.json").readBytes()))))
