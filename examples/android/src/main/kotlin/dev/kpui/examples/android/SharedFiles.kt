@@ -1,8 +1,10 @@
 package dev.kpui.examples.android
 
+import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -19,6 +21,47 @@ fun sharedFiles(intent: Intent): List<Uri> = when {
     intent.action != Intent.ACTION_SEND -> emptyList()
     Build.VERSION.SDK_INT >= 33 -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
     else -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM))
+}
+
+/** The files that [intent] has in its clip data, where some apps put what they share and nothing else. */
+internal fun clippedFiles(intent: Intent): List<Uri> =
+    intent.clipData?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } }.orEmpty()
+
+/**
+ * Those of the [shared] files of [intent] that the app which sent it may hand over; the user is
+ * told when one is left out. [again] says that the intent came to `onNewIntent`.
+ */
+internal fun Activity.givenFiles(intent: Intent, again: Boolean = false, shared: List<Uri> = sharedFiles(intent)): List<Uri> {
+    if (shared.isEmpty()) return shared
+    val given = shared.filter { isGiven(it, senderMayRead(it, again)) }
+    if (given.size < shared.size) tell(this, "A shared file was not taken: the other app has no access to it itself")
+    return given
+}
+
+/**
+ * Whether the app that sent the activity its intent may read [uri] itself, as Android saw it when
+ * the intent was sent; `null` before Android 15, which does not tell.
+ */
+private fun Activity.senderMayRead(uri: Uri, again: Boolean): Boolean? {
+    if (Build.VERSION.SDK_INT < 35) return null
+    // Android refuses to answer for an address that did not come with the intent as one to read,
+    // and for one that this app may not read either: neither was given.
+    return runCatching {
+        val sender = if (again) currentCaller else initialCaller
+        sender?.checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+}
+
+/**
+ * Whether the app that shares [uri] may give it: [senderMayRead] where Android knows whether it
+ * could read the address itself. This app reads messages, contacts and the whole library; what it
+ * was sent and then keeps or sends on must not be more than the sender had. Without Android's
+ * answer the address must at least be another app's ([isGiven]).
+ */
+internal fun Context.isGiven(uri: Uri, senderMayRead: Boolean?): Boolean = when (senderMayRead) {
+    null -> isGiven(uri)
+    // This app's own provider too: one of its apps shares with another, as Files does with the notes.
+    else -> uri.scheme == ContentResolver.SCHEME_CONTENT && senderMayRead
 }
 
 /**
