@@ -7,10 +7,14 @@ class JavaFolder(private val root: File) : Folder {
     private fun at(path: String) = if (path.isEmpty()) root else File(root, path)
 
     override fun list(path: String): List<FolderEntry>? =
-        at(path).listFiles()?.mapNotNull { file ->
-            val isFolder = file.isDirectory
-            if (isFolder || file.isFile) FolderEntry(file.name, isFolder, file.lastModified()) else null
-        }
+        at(path).listFiles()?.mapNotNull(::entry)
+
+    override fun entry(path: String): FolderEntry? = entry(at(path))
+
+    private fun entry(file: File): FolderEntry? {
+        val isFolder = file.isDirectory
+        return if (isFolder || file.isFile) FolderEntry(file.name, isFolder, file.lastModified(), if (isFolder) 0 else file.length()) else null
+    }
 
     override fun exists(path: String): Boolean = at(path).exists()
 
@@ -38,6 +42,8 @@ class JavaFolder(private val root: File) : Folder {
         if (modified != null) target.setLastModified(modified)
         return true
     }
+
+    override fun mark(path: String, modified: Long): Boolean = at(path).setLastModified(modified)
 
     // Windows does not rename onto a file that is there.
     private fun put(source: File, target: File): Boolean = source.renameTo(target) || target.delete() && source.renameTo(target)

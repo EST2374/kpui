@@ -2,6 +2,7 @@ package dev.kpui.examples.platform
 
 import dev.kpui.examples.platform.c.kpuiHasCurl
 import kotlin.test.AfterTest
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -113,6 +114,21 @@ class CurlHttpTest {
         assertEquals("GET /tile?x=1 HTTP/1.1", lines.first())
         assertEquals(setOf("host", "user-agent", "accept", "x-bad"), lines.drop(1).map { it.substringBefore(':').lowercase() }.toSet())
         assertTrue("User-Agent: kpui-test" in lines)
+    }
+
+    @Test
+    fun aPackedAnswerIsUnpackedUnlessTheAskerTakesItItself() {
+        if (kpuiHasCurl() == 0) return
+        // Python's gzip.compress of "kpui " a thousand times. Bright Sky answers 400 without the offer.
+        val packed = Base64.decode("H4sIAAAAAAAC/+3EIREAAAgEsCrU495g6E8K3CaW2a5IkiRJkiRJ+uwAbN8DcYgTAAA=")
+        val server = serve {
+            if (it.contains("Accept-Encoding: gzip", ignoreCase = true)) answer("200 OK", packed, "Content-Encoding: gzip", "ETag: 7") else answer("400 Bad Request", ByteArray(0))
+        }
+        val ask: suspend (Map<String, String>) -> HttpAnswer = { curl("$server/rain", "kpui-test", it, null, 5.seconds, plain = true) }
+        val answer = runBlocking { unpackedAnswer(mapOf("X-One" to "1"), ask) }
+        assertEquals("kpui ".repeat(1000), answer.textOrThrow())
+        assertEquals(setOf("connection", "etag"), answer.headers.keys, "the packed bytes' length and kind are gone")
+        assertContentEquals(packed, runBlocking { unpackedAnswer(mapOf("accept-encoding" to "gzip"), ask) }.body)
     }
 
     @Test

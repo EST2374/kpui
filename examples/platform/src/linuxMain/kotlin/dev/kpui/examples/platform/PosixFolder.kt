@@ -58,6 +58,8 @@ class PosixFolder(root: String) : Folder {
         }
     }
 
+    override fun entry(path: String): FolderEntry? = entry(at(path), path.substringAfterLast('/'))
+
     private fun entry(path: String, name: String): FolderEntry? = memScoped {
         val info = alloc<stat>()
         if (stat(path, info.ptr) != 0) return null
@@ -67,6 +69,7 @@ class PosixFolder(root: String) : Folder {
             name,
             isFolder = kind == S_IFDIR,
             modified = info.st_mtim.tv_sec * 1000 + info.st_mtim.tv_nsec / 1_000_000,
+            size = if (kind == S_IFDIR) 0 else info.st_size,
         )
     }
 
@@ -107,7 +110,7 @@ class PosixFolder(root: String) : Folder {
         makeFolders(at(temp))
         try {
             writeAll(temp, bytes)
-            if (modified != null) mark(at(temp), modified)
+            if (modified != null) mark(temp, modified)
             if (rename(at(temp), at(path)) != 0) throw failure("rename", path)
         } catch (e: IOException) {
             remove(at(temp))
@@ -139,7 +142,7 @@ class PosixFolder(root: String) : Folder {
         if (!exists(from)) return false
         makeFolders(at(to))
         if (rename(at(from), at(to)) != 0) return false
-        if (modified != null) mark(at(to), modified)
+        if (modified != null) mark(to, modified)
         return true
     }
 
@@ -150,16 +153,14 @@ class PosixFolder(root: String) : Folder {
         for (end in 1 until path.length) if (path[end] == '/') mkdir(path.substring(0, end), 0x1FFu) // rwxrwxrwx, less the umask
     }
 
-    private fun mark(path: String, modified: Long) {
-        memScoped {
-            // When it was last read, and when it was changed.
-            val times = allocArray<timeval>(2)
-            for (i in 0 until 2) {
-                times[i].tv_sec = modified.floorDiv(1000L)
-                times[i].tv_usec = modified.mod(1000L) * 1000
-            }
-            utimes(path, times)
+    override fun mark(path: String, modified: Long): Boolean = memScoped {
+        // When it was last read, and when it was changed.
+        val times = allocArray<timeval>(2)
+        for (i in 0 until 2) {
+            times[i].tv_sec = modified.floorDiv(1000L)
+            times[i].tv_usec = modified.mod(1000L) * 1000
         }
+        utimes(at(path), times) == 0
     }
 
     // In Android's words, which the apps recognize ("open failed: No space left on device").

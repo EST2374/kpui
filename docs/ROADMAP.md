@@ -1817,10 +1817,12 @@ on-screen keyboard work in the gallery's text field.
     until `examples/backend-client` moves.
   - Done 2026-12-31: the weather, as the program `kpui-weather`: forecast, warnings, the search
     for places and the scenes. `examples/platform` got requests over https, on Linux through the
-    system's libcurl, which is loaded when the first one is made, and the system's language. The
-    rain radar lies in `src/jvmMain` behind `WeatherRadar` and is not in the native program.
-  - Next: the radar and with it the first of the maps, which needs their tiles off Java's files
-    and gzip, and a way to draw a tile without Skia; named time zones
+    system's libcurl, which is loaded when the first one is made, and the system's language.
+  - Done 2026-12-31: the weather's rain radar, and with it the first of the maps: their vector
+    tiles, the store that keeps them and the look they are drawn in (`movedFiles` in
+    `examples/apps`). `TilePainter` draws a tile in Kotlin alone, close to what Skia draws, but
+    not the streets' names, which the radar never comes near enough for.
+  - Next: the calculator and the clock; named time zones
     ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since

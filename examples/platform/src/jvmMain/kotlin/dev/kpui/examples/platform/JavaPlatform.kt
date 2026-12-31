@@ -22,6 +22,14 @@ actual class WorkQueue actual constructor(name: String) {
     }
 }
 
+actual class Lock {
+    private val lock = java.util.concurrent.locks.ReentrantLock()
+
+    actual fun lock() = lock.lock()
+
+    actual fun unlock() = lock.unlock()
+}
+
 actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.IO
 
 actual val systemLanguage: String get() = java.util.Locale.getDefault().language

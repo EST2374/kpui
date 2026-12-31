@@ -20,6 +20,13 @@ actual class WorkQueue actual constructor(name: String) {
     actual fun flush() {}
 }
 
+/** A page has one thread. */
+actual class Lock {
+    actual fun lock() {}
+
+    actual fun unlock() {}
+}
+
 actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.Default
 
 actual suspend fun postJson(address: String, json: String, agent: String): Int = throw IOException("No requests here yet: $address")
