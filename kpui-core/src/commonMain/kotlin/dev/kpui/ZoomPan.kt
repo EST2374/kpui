@@ -145,6 +145,8 @@ class ZoomPan internal constructor(
     // -----------------------------------------------------------------------------------------
 
     private fun press(event: MouseEvent) {
+        // Only the left button pans, and only it stops a glide.
+        if (event.button != MouseButton.Left) return event.propagate()
         val mem = memoryOf(event.window)
         // The pan follows the finger a window pixel at a window pixel: its steps are taken in
         // the window, not in the (zoomed) content's coordinates.
@@ -212,6 +214,7 @@ class ZoomPan internal constructor(
     }
 
     private fun release(event: MouseEvent) {
+        if (event.button != MouseButton.Left) return event.propagate()
         val mem = memoryOf(event.window)
         if (mem.handedOff) {
             // The edge gave the press away: what took it reports the gesture's end. The picture
@@ -225,7 +228,7 @@ class ZoomPan internal constructor(
         if (!mem.panning) {
             // A mouse's double click, which comes as clicks and not as a double tap. The clicks
             // still go where they go: this is the press's end, not the click.
-            if (event.pointer == PointerKind.Mouse && event.button == MouseButton.Left && event.clickCount == 2) doubleTap(event)
+            if (event.pointer == PointerKind.Mouse && event.clickCount == 2) doubleTap(event)
             event.propagate()
             return
         }

@@ -240,6 +240,9 @@ class Pager internal constructor(
     // -----------------------------------------------------------------------------------------
 
     private fun press(event: MouseEvent) {
+        // Only the left button drags: another one would hold the pages where they are for good, if
+        // it is let go of outside.
+        if (event.button != MouseButton.Left) return event.propagate()
         val mem = memoryOf(event.window)
         mem.dragging = true
         mem.dragX = event.position.x
@@ -292,6 +295,7 @@ class Pager internal constructor(
     }
 
     private fun release(event: MouseEvent) {
+        if (event.button != MouseButton.Left) return event.propagate()
         val mem = memoryOf(event.window)
         if (!mem.dragging) return
         mem.dragging = false

@@ -531,4 +531,21 @@ class ZoomPanTest {
         window.redraw()
         assertEquals(Rect(0f, 0f, 200f, 200f), window.redraw().block(green))
     }
+
+    @Test
+    fun aRightPressDoesNotStopTheGlideOfADoubleClick() {
+        val (window, _, _) = window { _ -> zoomPan(maxZoom = 2f, block = { h(200.px) }, content = blocks()) }
+        fun widthAfter(press: Boolean): Float {
+            window.mouseDown(100f, 100f, clickCount = 2)
+            window.mouseUp(100f, 100f, clickCount = 2)
+            window.redraw(48L)
+            if (press) {
+                window.mouseDown(100f, 100f, MouseButton.Right)
+                window.mouseUp(100f, 100f, MouseButton.Right)
+            }
+            return window.redraw(2_000L).block(red).width
+        }
+        window.redraw()
+        assertEquals(200f, widthAfter(press = true))
+    }
 }
