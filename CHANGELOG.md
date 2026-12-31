@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`, Android: a `KpuiView` that is in no activity, a keyboard's or an overlay's, goes on
+  showing what changes when the last activity of its process is closed. Phones with One UI 9 run no
+  animation callbacks from then on, and its frames waited for one.
 - `kpui-core`: `fadeFoot(height)` on a scroll container or a list lets what goes on below its foot
   fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
   stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
