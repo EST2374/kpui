@@ -99,6 +99,31 @@ class SwipeRowTest {
     }
 
     @Test
+    fun aScreenReaderFindsTheRowAndNothingBehindIt() {
+        val view = object : View() {
+            override fun render(): Element = div {
+                swipeRow(
+                    start = SwipeSide(leaves = false, behind = { text("Read") }) {},
+                    end = SwipeSide(behind = { div { onClick {}; text("Archive") } }) {},
+                ) {
+                    div { id("row"); h(40.px); onClick {}; text("Anna") }
+                }
+            }
+        }
+        val window = Window(FakeHost(), view)
+        window.testNanos = 0L
+        window.draw(200f, 120f, 1f, 0L)
+        fun heard() = window.semantics().let { tree -> tree.nodes.map { it.label } }
+        assertEquals(listOf<String?>("Anna"), heard(), "at rest")
+        // Not while it shows either: only a finger brings it out, and the same is in the row's menu.
+        window.push(20f, -100f, 100)
+        assertEquals(listOf<String?>("Anna"), heard(), "pushed aside")
+        window.lift(20f, -100f, 700)
+        window.run(700, 2_000)
+        assertEquals(listOf<String?>("Anna"), heard(), "in its place again")
+    }
+
+    @Test
     fun letGoOfFarOutItLeavesAndItsPlaceCloses() {
         val view = SwipeRowsView()
         val window = window(view)

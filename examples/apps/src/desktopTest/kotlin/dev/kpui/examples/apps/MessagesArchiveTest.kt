@@ -86,6 +86,7 @@ class MessagesArchiveTest {
             // Until the row is out and its place has closed, not until the offer is over.
             repeat(50) { window.advance(16); window.renderFrame() }
         }
+        assertEquals(null, window.window.semantics().find("Archive"), "what is behind the rows is not read out")
         val place = window.boundsOf("conversation-2")
         push("conversation-2")
         assertEquals(setOf(2L), store.archivedThreads.keys)

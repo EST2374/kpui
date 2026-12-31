@@ -8,7 +8,8 @@ import kotlin.math.min
  * What lies behind one side of a [SwipeRow] and what happens when the row is pushed off it.
  *
  * [behind] builds what shows there while the row is pushed aside: a coloured ground with an icon at
- * its outer edge. [onSwipe] runs when the row was let go of far enough. With [leaves] the row goes on
+ * its outer edge. It is only to look at: it takes no input, and a screen reader does not hear of it.
+ * [onSwipe] runs when the row was let go of far enough. With [leaves] the row goes on
  * out of its place first, the place closes, and only then does [onSwipe] run, which takes the row
  * out of the list; a row that is still there afterwards comes back. Without it the row goes back at
  * once and [onSwipe] runs as the finger lifts: for what only changes the row, as "read".
@@ -270,6 +271,8 @@ class SwipeRow internal constructor(private val start: SwipeSide?, private val e
         init {
             absolute()
             inset(0.px)
+            // Only to look at. A screen reader would find it behind every row, shown or not.
+            inert()
         }
 
         override fun paint(origin: Point, cx: Window) {
