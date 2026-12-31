@@ -222,6 +222,10 @@ class DiskFiles(
      */
     private val pictures: ((File, FileKind) -> ImageRequest?)? = null,
     override val madeUp: Boolean = false,
+    /** How many bytes can still be written on the disk that the folder given is on. */
+    private val room: (File) -> Long = { it.usableSpace },
+    /** The most files and folders a zip may hold to be unpacked. */
+    private val mostEntries: Int = MOST_ENTRIES,
 ) : FileSource {
     private val trashDir = File(root, TRASH)
 
@@ -425,13 +429,22 @@ class DiskFiles(
         val folder = free(archive.parentFile, archive.name.removeSuffix(".zip").removeSuffix(".ZIP").ifEmpty { "archive" })
         if (!folder.mkdir()) throw SaidException("Could not make \"${folder.name}\"")
         val base = folder.canonicalFile
+        // A small zip can unpack to more than the storage holds, and a full one keeps every other
+        // app from writing. Where little is free already, a small archive still may take some.
+        val before = room(folder)
+        val spare = minOf(SPARE_ROOM, before / 2)
+        fun leaveRoom() {
+            if (room(folder) < spare) throw SaidException("\"${archive.name}\" is too large: unpacked, it would leave too little free space")
+        }
         try {
             var entries = 0
+            val buffer = ByteArray(1 shl 16)
             ZipInputStream(archive.inputStream().buffered()).use { zip ->
                 while (true) {
                     coroutineContext.ensureActive()
                     val entry = zip.nextEntry ?: break
-                    entries++
+                    if (++entries > mostEntries) throw SaidException("\"${archive.name}\" holds more than $mostEntries files, too many to unpack")
+                    leaveRoom()
                     val to = File(folder, entry.name).canonicalFile
                     // "Zip slip": a name with ../ in it must not write outside the folder.
                     if (to != base && !to.path.startsWith(base.path + File.separator)) {
@@ -441,7 +454,20 @@ class DiskFiles(
                         to.mkdirs()
                     } else {
                         to.parentFile.mkdirs()
-                        to.outputStream().use { zip.copyTo(it) }
+                        to.outputStream().use { out ->
+                            var unchecked = 0
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val n = zip.read(buffer)
+                                if (n < 0) break
+                                out.write(buffer, 0, n)
+                                unchecked += n
+                                if (unchecked >= CHECKED_EVERY) {
+                                    leaveRoom()
+                                    unchecked = 0
+                                }
+                            }
+                        }
                         if (entry.time > 0) to.setLastModified(entry.time)
                     }
                 }
@@ -478,6 +504,14 @@ class DiskFiles(
     companion object {
         /** The trash's folder at the root. */
         const val TRASH = ".kpui-trash"
+
+        // What unpacking leaves free for everything else on the device.
+        private const val SPARE_ROOM = 500L * 1024 * 1024
+
+        // How much is written between two looks at what is free.
+        private const val CHECKED_EVERY = 4 * 1024 * 1024
+
+        private const val MOST_ENTRIES = 100_000
     }
 }
 

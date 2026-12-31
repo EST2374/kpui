@@ -25,6 +25,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -633,6 +634,52 @@ class FilesTest {
         window.settle()
         assertTrue(model.message!!.contains("no zip file"))
         assertFalse(File(root, "Download/holiday-photos").exists())
+    }
+
+    @Test
+    fun aZipThatWouldFillTheStorageIsNotUnpacked() = runBlocking {
+        val mb = 1024L * 1024
+        val folder = File(root, "Documents/zeros")
+        File(root, "Documents").mkdirs()
+        // 200 MB of zeros pack into some 200 KB. The storage has 100 MB left, less what is unpacked.
+        java.util.zip.ZipOutputStream(File(root, "Documents/zeros.zip").outputStream()).use { out ->
+            out.putNextEntry(java.util.zip.ZipEntry("small.txt"))
+            out.write("first".toByteArray())
+            out.putNextEntry(java.util.zip.ZipEntry("zeros.bin"))
+            val zeros = ByteArray(mb.toInt())
+            repeat(200) { out.write(zeros) }
+            out.closeEntry()
+        }
+        assertTrue(File(root, "Documents/zeros.zip").length() < mb)
+        var least = Long.MAX_VALUE
+        fun left(free: Long): Long = (free - folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }).also { least = minOf(least, it) }
+
+        val full = DiskFiles(root, io = Dispatchers.Unconfined, room = { left(100 * mb) })
+        val said = assertFailsWith<SaidException> { full.extract("Documents/zeros.zip") }
+        assertEquals("\"zeros.zip\" is too large: unpacked, it would leave too little free space.", reasonOf(said))
+        assertTrue(least > 40 * mb, "stopped with ${least / mb} MB left")
+        assertFalse(folder.exists(), "what was unpacked until then is gone")
+        assertTrue(File(root, "Documents/zeros.zip").isFile, "the zip itself stays")
+
+        // The same zip where there is room for it.
+        val roomy = DiskFiles(root, io = Dispatchers.Unconfined, room = { left(1000 * mb) })
+        assertEquals("Documents/zeros", roomy.extract("Documents/zeros.zip"))
+        assertEquals(200 * mb, File(folder, "zeros.bin").length())
+        assertEquals("first", File(folder, "small.txt").readText())
+        assertTrue(folder.deleteRecursively())
+    }
+
+    @Test
+    fun aZipOfTooManyFilesIsNotUnpacked() = runBlocking {
+        File(root, "Documents").mkdirs()
+        java.util.zip.ZipOutputStream(File(root, "Documents/many.zip").outputStream()).use { out ->
+            repeat(12) { out.putNextEntry(java.util.zip.ZipEntry("$it.txt")) }
+        }
+        val said = assertFailsWith<SaidException> { DiskFiles(root, io = Dispatchers.Unconfined, mostEntries = 11).extract("Documents/many.zip") }
+        assertEquals("\"many.zip\" holds more than 11 files, too many to unpack.", reasonOf(said))
+        assertFalse(File(root, "Documents/many").exists())
+        assertEquals("Documents/many", DiskFiles(root, io = Dispatchers.Unconfined, mostEntries = 12).extract("Documents/many.zip"))
+        assertEquals(12, File(root, "Documents/many").list()!!.size)
     }
 
     @Test
