@@ -184,7 +184,9 @@ These cannot be changed once a build is out, so they are made before the first o
   - `src/<app>/AndroidManifest.xml` has only that app's activities and permissions. None of the
     four asks for `INTERNET`; the calculator asks for nothing. `check<App>ReleasePermissions`,
     part of every build, fails when a library brings a permission in or when an activity differs
-    from the one in the development APK's manifest.
+    from the one in the development APK's manifest; since 2026-12-31 also when an app whose store
+    text promises no internet access has `INTERNET` from anywhere, when a permission's
+    `maxSdkVersion` is not the one written, and when a library exports something to other apps.
   - R8 takes out what an app cannot reach (names are kept, so crash reports stay readable): the
     APKs have 260 to 390 KB, and the calculator holds no SMS code.
   - `src/<app>/version.properties` has the app's `versionName` and `versionCode`; the build

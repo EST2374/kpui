@@ -730,13 +730,6 @@
             </intent-filter>
         </activity>
 
-        <!-- A check for picking and sharing files (K5), started with adb; no launcher icon. -->
-        <activity
-            android:name=".FileRequestsActivity"
-            android:label="File requests"
-            android:launchMode="singleTop"
-            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
-            android:exported="true" />
         <activity
             android:name=".FilesActivity"
             android:icon="@mipmap/ic_files"
@@ -918,13 +911,6 @@
                 <data android:scheme="geo" />
             </intent-filter>
         </activity>
-
-        <!-- A check for the pager (K11) and the zoom (K9), started by adb only: no icon. -->
-        <activity
-            android:name=".PagerZoomActivity"
-            android:label="Pager and zoom"
-            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
-            android:exported="true" />
 
         <!-- The tools of the README: this app's own log, and an SQLite database of its own.
              Each also opens a file another app hands over: a text file as a log, an SQLite
