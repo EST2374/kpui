@@ -14,6 +14,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: a glTF file is refused if its meshes, morph targets and animations would take far more
   numbers than it has data for. Where an accessor lies is looked at before its memory is taken, and
   zeros without data and data that many parts share are counted for the whole file.
+- `kpui-core`, native desktop and browser: a JPEG or a WebP of more than 67 million pixels (8192 by
+  8192) is refused with an `IllegalArgumentException`, however large its file is. The limit followed
+  the file's size alone, and half a megabyte could ask for gigabytes. Skia and Android read their
+  pictures themselves and have limits of their own.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
