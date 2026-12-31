@@ -11,12 +11,6 @@ import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.roundToInt
 
-/** What the radar's page is called, on it and on the way to it. */
-internal const val RADAR_TITLE = "Rain radar"
-
-/** Rings around a point, with a drop in the middle: the radar. */
-internal const val RADAR_ICON = "M12 7.5c1.9 2.3 3 3.9 3 5.4a3 3 0 0 1-6 0c0-1.5 1.1-3.1 3-5.4zM6 6a8.5 8.5 0 0 0 0 12M18 6a8.5 8.5 0 0 1 0 12"
-
 private const val PLAY = "M8 5.5v13l10.5-6.5z"
 private const val PAUSE = "M8.5 5.5v13M15.5 5.5v13"
 
@@ -30,7 +24,8 @@ private const val EDGE = 1.5f
 private const val EDGE_BAND = 2
 
 /**
- * The radar's page under its top bar: the map with the rain at one moment, and below it (beside it in
+ * The radar's page, the map up to the screen's top edge under the page's bar, which the weather's
+ * view draws over it: the map with the rain at one moment, and below it (beside it in
  * a low window) what it means for the place, the moments to go through, and the colours. A view of
  * its own, so that a drag of the map renders this and nothing else.
  */
@@ -54,11 +49,17 @@ internal class RadarView(
         flex1(); minH(0.px); minW(0.px)
         val wide = if (beside) size.width - PANEL_WIDTH else size.width
         val high = if (beside) size.height - BAR else size.height - BAR - PANEL
-        map(wide.coerceAtLeast(1f), high.coerceAtLeast(1f))
-        panel(beside)
+        // What of the map lies under the bar and the status bar.
+        val room = SystemAppearance.safeArea.top + BAR
+        map(wide.coerceAtLeast(1f), high.coerceAtLeast(1f), room)
+        panel(beside, room)
     }
 
-    private fun Div.map(wide: Float, high: Float) {
+    // The place is in the middle of what is free of the map, [below] the bar; above that the map
+    // goes on for the [room] of the bar.
+    private fun Div.map(wide: Float, below: Float, room: Float) {
+        // As much below the middle as above it: what is too much there is cut off.
+        val high = below + 2 * room
         val dark = theme.isDark
         val tiles = model.tiles
         val ground = tiles?.palette(dark) ?: if (dark) MapPalette.Dark else MapPalette.Light
@@ -67,9 +68,9 @@ internal class RadarView(
         div {
             id("radar-map"); flex1(); minW(0.px); minH(0.px); relative(); overflowHidden(); bg(ground.land)
             role(Role.Image); label("Map of the rain")
-            gestures()
+            gestures(room)
             div {
-                absolute(); left(50.percent); top(50.percent); size(0.px)
+                absolute(); left(50.percent); top((room + below / 2).px); size(0.px)
                 if (tiles != null) ground(tiles, camera, wide, high, dark)
                 if (rain != null) rain(rain, camera, wide, high, ground)
                 // Read so that names that came are written.
@@ -84,7 +85,7 @@ internal class RadarView(
             }
             if (model.moved) {
                 div {
-                    id("radar-center"); absolute(); right(12.px); top(12.px); size(44.px); row(); center(); cursorPointer()
+                    id("radar-center"); absolute(); right(12.px); top((room + 12f).px); size(44.px); row(); center(); cursorPointer()
                     drop(theme.palette.surface, 14f); shadowMd(); role(Role.Button); label("Back to ${model.place?.name}")
                     active { bg(theme.palette.surfacePressed) }
                     onClick { model.center() }
@@ -191,13 +192,13 @@ internal class RadarView(
         }
     }
 
-    private fun Div.panel(beside: Boolean) {
+    private fun Div.panel(beside: Boolean, room: Float) {
         val palette = theme.palette
         val rain = model.rain
         val forecast = forecast()
         div {
             id("radar-panel"); col(); justifyCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); bg(palette.window)
-            if (beside) w(PANEL_WIDTH.px) else h(PANEL.px)
+            if (beside) { w(PANEL_WIDTH.px); pt((room + 12f).px) } else h(PANEL.px)
             if (rain == null || forecast == null) {
                 div {
                     col(); itemsCenter(); gap(12.px)
@@ -246,7 +247,7 @@ internal class RadarView(
         }
     }
 
-    private fun Div.gestures() {
+    private fun Div.gestures(room: Float) {
         onMouseDown { event ->
             lastX = event.position.x
             lastY = event.position.y
@@ -264,20 +265,20 @@ internal class RadarView(
         onPinch { event ->
             if (event.phase == GesturePhase.Move) {
                 model.panBy(event.panX, event.panY)
-                if (event.scale > 0f) model.zoomBy(log2(event.scale), focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+                if (event.scale > 0f) model.zoomBy(log2(event.scale), focusX(event.position, event.bounds), focusY(event.position, event.bounds, room))
             }
         }
         onScrollWheel(fingers = false) { event ->
-            model.zoomBy(-event.deltaY / WHEEL_LEVEL, focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+            model.zoomBy(-event.deltaY / WHEEL_LEVEL, focusX(event.position, event.bounds), focusY(event.position, event.bounds, room))
         }
     }
 
     private fun focusX(position: Point, bounds: Rect): Float = position.x - bounds.x - bounds.width / 2f
 
-    private fun focusY(position: Point, bounds: Rect): Float = position.y - bounds.y - bounds.height / 2f
+    private fun focusY(position: Point, bounds: Rect, room: Float): Float = position.y - bounds.y - (bounds.height + room) / 2f
 
     private companion object {
-        /** The page's top bar, which the weather's view draws. */
+        /** The page's top bar, which the weather's view draws over the map. */
         const val BAR = 56f
 
         /** How high the panel under the map is, and how wide the one beside it. */
@@ -290,22 +291,5 @@ internal class RadarView(
         const val DOT = 16f
         const val NAME_REACH = 160f
         const val WHEEL_LEVEL = 200f
-    }
-}
-
-/** The way to the radar: a row of glass among the page's cards. */
-internal fun Div.radarRow(open: () -> Unit) {
-    val palette = theme.palette
-    div {
-        id("open-radar"); row(); itemsCenter(); gap(14.px); mx(12.px); mb(12.px); px(16.px); h(64.px); flexNone(); cursorPointer(); glass()
-        role(Role.Button); label(RADAR_TITLE)
-        active { bg(palette.surfacePressed) }
-        onClick { open() }
-        icon(RADAR_ICON) { size(24.px); flexNone(); stroke(1.6f); color(palette.text) }
-        div {
-            col(); flex1(); minW(0.px); gap(1.px)
-            text(RADAR_TITLE) { size(16.px) }
-            text("Where it rains in the next three hours") { size(13.px); color(palette.textMuted) }
-        }
     }
 }

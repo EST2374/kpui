@@ -843,7 +843,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: a `relative()` box inside the surface around the screens and the bars
     (`FilesView`). *Would help:* a sentence in `surface`'s KDoc, or a `safeArea()` box that
     floating bars go into.
-    *Done:* `surface`'s KDoc says so, and where to put what floats.
+    *Done:* `surface`'s KDoc says so, and where to put what floats. Since K20 `floating { }`
+    places what floats clear of the bars and the keyboard, and the files' bars float so.
 88. **A test cannot wait for work off the UI thread.** The files' model reads the disk with
     `withContext(Dispatchers.IO)`; with a `VirtualClock`, `advance` does not wait for it, and
     a test would have to sleep. Workaround: `DiskFiles` takes its dispatcher, and the tests
@@ -1260,8 +1261,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
     showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
     bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has. *Done*
-    without either: a box without a height just before the bar, `div { relative(); snackbar(...) }`,
-    has its bottom where the bar begins. The notes do that, and `snackbar` says it.
+    (K20): the snackbar floats in what the bars that say `keepClear()` and the keyboard leave;
+    the notes' bar under a note says it, and their box without a height before it is gone.
 147. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
     lies below the day's scene, out of sight on a phone, so the most severe warning is also a
     line under the temperature. That line would best scroll the page to the card, but an app
@@ -1643,7 +1644,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
     *Since then:* `SheetDrag` is one `onDrag(DragAxis.Vertical)`, and no button asks whether it
-    was a tap. The sheet with a peek height is still open.
+    was a tap. *Done:* `standingSheet(stops, stop, onStopChange)` in kpui-core (roadmap K19), a
+    sheet that is no dialog and rests at more than one height. The routes' sheet, the journey's
+    and the cards of a place and of a stop are built on it, and `SheetDrag` is gone. New with
+    it: the whole sheet is dragged, not only its header, and a list in it scrolls once the
+    sheet is all the way up.
 197. **A canvas cannot turn anything, and cannot keep a picture (W8).** The vector map needs
     street names along their streets, strokes with round ends and dashes, and some thousands
     of outlines a tile that must not be sent to the scene again in every frame of a drag.
@@ -2178,3 +2183,92 @@ to press, and the `VirtualClock` let a test wait out the long press.
     since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
     `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer
     itself, or a style that says it is not used here.
+261. **`opacity` on a small element costs a layer as large as what clips it (calendar).** The days
+    of the months beside the shown one were pale by `opacity(0.55f)`, a dozen cells a month and
+    three months in the pager. Android's renderer opens each with `saveLayerAlpha(null, …)`, so
+    every cell got a layer of the pager's size, and on the phone the pale days flickered while
+    the months were swiped. Workaround: paler colours (`withAlpha`) on the number, the ring and
+    the dots, and no layer. *Would help:* a layer no larger than the element's box, and no layer
+    at all for an element that paints one thing (a text, an icon, a filled box without children).
+262. **A list that is out of the tree for a moment begins at its top again (photos).** The photo
+    editor takes the place of the grids while it is open, and afterwards the grid of two
+    thousand photos stood at today's. Its `ListHandle` was the view's all the time. Workaround:
+    the grids' box stays in the tree, empty and `hidden()`, under the same id, which keeps the
+    element state below it, as `navHost` does for its covered screens. *Would help:* a handle
+    that keeps where its list was while the list is away, or a way to say "keep this subtree's
+    state" without knowing about the hidden box.
+263. **A box with a width in pixels does not follow the phone's text size (weather).** With
+    Android's font size at "large" the day's name in a column 52 wide broke in two, "To" over
+    "day", and at the largest the hours, 60 wide each, ran into each other; nothing in a test or
+    a picture shows it, since both run at the normal size. Workaround: the view reads
+    `SystemAppearance.fontScale` itself and multiplies its column widths.
+    *Would help:* a length that follows the text's scale (`52.sp` beside `52.px`), and one
+    picture of each app with large text among the screenshots, so that somebody looks at it.
+264. **A text can be cut at its end only (files).** A camera's `20261206_101512.jpg` beside
+    `20261206_101530.jpg` in a card 150 wide: `ellipsis()` shows the same `20261206_10…` twice, and
+    without it the name broke in the middle of the number. A view cannot ask how wide a text is
+    while it renders, so it cannot cut by itself where the name stops fitting. Workaround:
+    `shortName` cuts the middle by a count of letters that fits the card's width in most fonts,
+    and keeps `ellipsis()` for the rest. *Would help:* `ellipsis(keepEnd = n)` or
+    `ellipsisMiddle()` on a single-line text, which the layout cuts by measured width.
+265. **A search field's glass stands by the theme's control height (files, notes).**
+    `searchField(...)` places its glass and its clear button for a field as high as
+    `metrics.controlHeight`; the apps' search pills are 44 high, so a plain `h(44.px)` in `field`
+    left both too high up. Workaround: `searchPill` in `Common.kt` wraps the field in a theme
+    with that height. *Would help:* a `height` parameter, or the glass centred in whatever
+    height the field's block gives.
+266. **A list with top padding leaves that padding empty when scrolled back (every app's top).**
+    With the content running on under the bar, each list got `pt(room)`. Scrolled down and back a
+    little, the rows that belonged in the padding were missing: `list` built only the rows from
+    its anchor on and two above, so a gap the size of the bar opened under it. *Done:* `list`
+    now builds the rows that fill its top padding too (`WindowTest`,
+    `aListScrolledUpIntoItsPaddingHasItsRowsThereToo`).
+267. **Every app wrote its own top (all apps).** Weather reached behind the status bar with
+    `mt(-statusBar)`, laid a gradient over it and floated its buttons; doing that 18 times means
+    18 ways to get the status bar's height, the bar's height and the hit order wrong. *Done:*
+    `underTop(bar = { }) { room -> }` in kpui-components, with `topShade` for a bar over a picture.
+    A screen still has to pass `room` to its list as padding and as `scrollPadding`, and an
+    "allow" page or a notice above the list has to know it too (`accessGate(top = room)`).
+    *Would help:* a list that takes the room from the `underTop` around it by itself.
+268. **The bar of an `underTop` came last for the keyboard (launcher settings, all apps).** It is
+    painted over the content, so it comes after it in the tree, and Tab and the first focus of a
+    popover go by the tree: "Name and icon" opened with its text field focused, which brings a
+    phone's keyboard up, and Tab reached "Back" after everything else. `autoFocus()` on the back
+    button is no way out: it shows the focus ring to a finger too. *Done:*
+    `focusBeforeSiblings()` in kpui-core, which `underTop` gives its bar.
+269. **A glow at a page's head and the shade over it (Chat, Phone).** The shade is the page's
+    colour and not seen at rest, except over a `headGlow`, whose light it cut off under the bar.
+    *Done:* `shadeOnceScrolled` in `Common.kt` lets the shade come with the first 16 pixels of
+    scrolling on such pages.
+
+270. **No picture request for bytes in memory (installer).** The installer gets each app's icon as
+    the PNG's bytes from the repository's index. `img(Image)` wants it decoded, and a view that
+    calls `decodeImage` in `render` decodes every icon again whenever a row changes, which an
+    install does many times a second while its bar moves. `ImageRequest` has a file
+    (`FileImage`) and a `content://` URI on Android, but nothing for bytes. Workaround: the view
+    keeps a map of decoded icons by package. *Would help:* a `BytesImage(key, bytes)` request,
+    which `Kpui.images` would keep and drop like the others.
+271. **A second padding takes the first one's place (clock).** The world clock's large time without a
+    city was `div { pt(room); here() }`, and `here` began with `pt(8.px)`: the room for the title was
+    gone without a word, and the time lay under the title and the status bar. Nothing says that a
+    padding was set twice. *Done here:* a box of its own, with a test. *Would help:* a styling
+    function that adds to a padding, or a mark in the inspector for a value set twice.
+272. **A title over the content could not go with it (all apps).** The app's name lies in the bar,
+    over the list, and was to scroll away with it. Putting it into the list instead means another
+    way for a column, a `list`, a grid and a page of an own view, and passing the scroll offset
+    into 18 bars means a `ScrollHandle` in each. *Done:* `scrollAway()` in kpui-core asks for the
+    scroll container under it when it is painted, also one in a view inside the page, whose
+    scrolling alone did not paint the page around it.
+273. **No public way to measure a contrast (skins).** The validator of skins has to know whether text
+    can be read on its ground. kpui has `Color.luminance()`, but it is internal, so `skin/Skin.kt`
+    works the luminance out of `tone` again. *Would help:* a public `contrast(a, b)`.
+274. **Escape goes to the page under a sheet (calculator).** With nothing focusable in a `sheet`, the
+    focus stays on the page, whose `onKeyDown` gets Escape first: it cleared the calculation and left
+    the sheet open. *Done here:* the sheet's items are focusable and the page asks whether the sheet is
+    open first. *Would help:* an open modal popover takes Escape before the page under it.
+275. **A screen reader looked for a sheet's items where they had been on the way in (every sheet).**
+    The semantics are built again only when a view was marked as changed, and a sheet that slides in
+    moves its elements without that. With a screen reader on, the tree of an early frame stayed: on a
+    phone the lower cards of the calculator's skins had no place at all, so a finger could not find
+    them. *Done:* a popover that slides counts as a change in each of its frames
+    (`SheetSemanticsTest`).

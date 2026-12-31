@@ -156,13 +156,23 @@ class RoleModel(val role: String, private val asker: PlatformAsker) : Entity() {
  * allow it: the system's dialog, or the settings once it was refused for good. In part, the
  * content shows under a bar that offers to allow all. [title] and [why] say what the app does
  * with it, in the user's terms; [instead] adds to that page what works without it.
+ *
+ * Under an [underTop], [top] is the room its bar takes: the page that asks, and the bar about a
+ * part, begin below it, and the content leaves [accessRoom] of it.
  */
+/**
+ * The room at the top that the content of an [accessGate] under an [underTop] leaves: [room]
+ * where it begins at the window's top, none where the bar about a part is above it.
+ */
+fun accessRoom(model: AccessModel, room: Px): Px = if (model.access == Access.Partly) 0.px else room
+
 fun ParentElement.accessGate(
     model: AccessModel,
     title: String,
     why: String,
     icon: String = AppIcons.Lock,
     instead: (Div.() -> Unit)? = null,
+    top: Px = 0.px,
     content: Div.() -> Unit,
 ): Div = div {
     id("access"); col(); flex1(); minH(0.px)
@@ -172,7 +182,7 @@ fun ParentElement.accessGate(
         Access.Granted -> div { col(); flex1(); minH(0.px); content() }
         Access.Partly -> {
             div {
-                id("access-partly")
+                id("access-partly"); mt(top)
                 row(); itemsCenter(); gap(12.px); px(16.px); py(10.px)
                 bg(palette.surface); borderB(1.px); borderColor(palette.border)
                 text("You allowed only some of it.") { flex1(); size(13.px); color(palette.textMuted) }
@@ -182,7 +192,7 @@ fun ParentElement.accessGate(
         }
         Access.Asking, Access.Denied, Access.DeniedForGood -> div {
             id("access-explain")
-            col(); flex1(); center(); gap(14.px); p(32.px)
+            col(); flex1(); center(); gap(14.px); p(32.px); pt((top.value + 32f).px)
             div {
                 size(64.px); roundedFull(); row(); center(); bg(palette.accent.withAlpha(0.14f))
                 icon(icon) { size(30.px); stroke(); color(palette.accent) }

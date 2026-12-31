@@ -3,6 +3,12 @@ package dev.kpui.examples.apps.maps
 import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.examples.apps.weather.Json
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.Lock
+import dev.kpui.examples.platform.RecentMap
+import dev.kpui.examples.platform.hold
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -15,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.IOException
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 
 /**
@@ -41,7 +47,7 @@ class VectorTiles(
     private val http: MapHttp,
     private val store: TileStore?,
     private val draw: (TilePicture) -> Image?,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = systemClock::now,
     private val language: String = "",
     /** Told what [trouble] says whenever that changed, on the UI thread. */
     private val onTrouble: (String?) -> Unit = {},
@@ -81,7 +87,7 @@ class VectorTiles(
     // Where the tiles are and how deep they go, by the TileJSON's last word.
     private class Source(val tiles: WebTiles, val maxZoom: Int, val template: String, val at: Long)
 
-    private val folder: String = Integer.toHexString(address.hashCode())
+    private val folder: String = WebTiles.folderOf(address)
     private val resolving = Mutex()
 
     @Volatile
@@ -90,10 +96,10 @@ class VectorTiles(
     @Volatile
     private var failedAt = Long.MIN_VALUE
 
-    private val lock = Any()
+    private val lock = Lock()
 
     // The vector tiles read last, the newest last; and those on their way, for the pictures that wait for the same one.
-    private val read = LinkedHashMap<TileId, VectorTile>(16, 0.75f, true)
+    private val read = RecentMap<TileId, VectorTile>()
     private val reading = HashMap<TileId, Reading>()
 
     // A vector tile on its way: fetched for all the pictures that need it and for none of them
@@ -195,7 +201,7 @@ class VectorTiles(
             if (current != null && (clock() - current.at < REFRESH_MILLIS || "{z}" in address)) return@withLock current
             // After a failure the old word stands, and none is asked for again at once.
             if (clock() - failedAt in 0 until RETRY_MILLIS) return@withLock current
-            val found = withContext(Dispatchers.IO) { describe(current) }
+            val found = withContext(waitingDispatcher) { describe(current) }
             if (found == null) {
                 failedAt = clock()
                 current
@@ -233,7 +239,7 @@ class VectorTiles(
             if (text == null) text = kept?.bytes
         }
         if (text == null) return null
-        val json = runCatching { Json.parse(String(text, Charsets.UTF_8)) as? Map<*, *> }.getOrNull()
+        val json = runCatching { Json.parse(text.decodeToString()) as? Map<*, *> }.getOrNull()
         val template = ((json?.get("tiles") as? List<*>)?.firstOrNull() as? String)
             ?.takeIf { (it.startsWith("https://") || it.startsWith("http://")) && "{z}" in it && "{x}" in it && "{y}" in it }
         if (template == null) {
@@ -267,14 +273,14 @@ class VectorTiles(
 
     // The vector tile [id], read: from memory, or fetched and read once however many pictures wait for it.
     private suspend fun vectorTile(from: Source, id: TileId): VectorTile? {
-        val shared = synchronized(lock) {
+        val shared = lock.hold {
             read[id]?.let { return it }
             reading.getOrPut(id) { Reading(work.async(start = CoroutineStart.LAZY) { fetch(from, id) }) }.also { it.waiting++ }
         }
         try {
             return shared.tile.await()
         } finally {
-            synchronized(lock) {
+            lock.hold {
                 shared.waiting--
                 if (shared.waiting == 0) {
                     if (reading[id] === shared) reading.remove(id)
@@ -286,11 +292,11 @@ class VectorTiles(
     }
 
     private suspend fun fetch(from: Source, id: TileId): VectorTile? {
-        val bytes = withContext(Dispatchers.IO) { from.tiles.bytes(id) } ?: return null
+        val bytes = withContext(waitingDispatcher) { from.tiles.bytes(id) } ?: return null
         val decoded = VectorTile.decode(bytes, MapStyle.LAYERS)
         val names = MapStyle.labels(decoded, id, language)
         known.putPlaces(id, names)
-        synchronized(lock) {
+        lock.hold {
             read[id] = decoded
             while (read.size > KEPT_TILES) read.remove(read.keys.first())
         }
@@ -310,7 +316,7 @@ class VectorTiles(
      */
     suspend fun keptBytes(ids: List<TileId>, most: Long): Long? {
         val from = source() ?: return null
-        return withContext(Dispatchers.IO) {
+        return withContext(waitingDispatcher) {
             var sum = 0L
             for (id in ids) {
                 if (sum >= most) break
@@ -337,7 +343,7 @@ class VectorTiles(
                     val id = ids[next++]
                     // Not in one statement: the sum would be read before the wait and lose
                     // what the other one adds meanwhile.
-                    val size = withContext(Dispatchers.IO) { from.tiles.keep(id) }
+                    val size = withContext(waitingDispatcher) { from.tiles.keep(id) }
                     bytes += size
                     onKept(++count, bytes)
                 }

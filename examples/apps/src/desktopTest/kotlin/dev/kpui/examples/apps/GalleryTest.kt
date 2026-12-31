@@ -1777,6 +1777,32 @@ class GalleryTest {
         assertEquals(PhotoColour.Blue, tap(0.9f, 0.5f), "where it is seen")
     }
 
+    @Test
+    fun theGridIsWhereItWasAfterTheEditor() {
+        val (window, model) = open(editable())
+        val grid = window.boundsOf("grid")
+        window.window.scroll(grid.center.x, grid.center.y, 0f, 900f)
+        window.advance(400)
+        val photo = model.media.filter { !it.video }.first { item ->
+            runCatching { window.boundsOf("media-${item.id}") }.getOrNull()?.let { it.y > grid.y + 40f && it.bottom < grid.bottom - 40f } == true
+        }
+        val before = window.boundsOf("media-${photo.id}")
+        assertFalse(window.shows("Today"), "the grid is scrolled")
+        window.click("media-${photo.id}")
+        window.advance(0)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        assertNotNull(model.editor)
+        // Left without a change, as the phone had it.
+        model.closeEditor()
+        window.settle()
+        window.click("viewer-back")
+        window.settle()
+        assertNull(model.viewing)
+        assertEquals(before, window.boundsOf("media-${photo.id}"), "the photo is where it was in the grid")
+    }
+
     private fun openEditor(): Triple<HeadlessWindow, GalleryModel, SampleMedia> {
         val source = editable()
         val (window, model) = open(source)

@@ -23,22 +23,31 @@ internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = div 
     id(key); col(); p(16.px); drop(theme.palette.surface, 20f); block()
 }
 
+/**
+ * A page of kpui Health under its [header]: what [content] shows runs on under it and the status
+ * bar (docs/LOOK.md, "The top is the page's"), and leaves the room it gets.
+ */
+internal fun Div.underHeader(header: Div.() -> Unit, content: Div.(room: Px) -> Unit) =
+    underTop(height = 60.px, bar = header, content = content)
+
 /** The bar on top of a page below the overview: back, its [title], and what [actions] adds. */
 internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> Unit = {}) = div {
-    row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-    roundButton("back", AppIcons.Back, "Back") { back() }
-    text(title) { flex1(); size(20.px); weight(FontWeight.Medium) }
+    row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { size(20.px); weight(FontWeight.Medium); ellipsis() } }
     actions()
 }
 
-/** The column under a header, which scrolls and stays as wide as a phone. */
-internal fun Div.page(key: String, block: Div.() -> Unit) = div {
-    id(key); col(); flex1(); minH(0.px); overflowYScroll(); itemsCenter()
+/**
+ * The column under a header, which scrolls and stays as wide as a phone. It begins under the
+ * header and the status bar ([underTop]), and leaves them [top] at rest.
+ */
+internal fun Div.page(key: String, top: Px = 0.px, block: Div.() -> Unit) = div {
+    id(key); col(); flex1(); minH(0.px); overflowYScroll(); itemsCenter(); pt(top); scrollPadding(top = top)
     div { col(); wFull(); maxW(560.px); px(12.px); pb(24.px); gap(8.px); flexNone(); block() }
 }
 
 internal fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-    id(key); size(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+    id(key); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
     role(Role.Button); label(label)
     active { bg(theme.palette.surfacePressed) }
     onClick { onTap() }

@@ -12,6 +12,7 @@ object Icons {
     const val ChevronLeft = "m15 18-6-6 6-6"
     const val ChevronRight = "m9 18 6-6-6-6"
     const val ChevronDown = "m6 9 6 6 6-6"
+    const val Menu = "M4 6h16M4 12h16M4 18h16"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
 
     /** Two sheets, one over the other. */
@@ -19,7 +20,7 @@ object Icons {
 }
 
 /** A stronger shade of a colour for hover and pressed states: darker on light themes, lighter on dark ones. */
-private fun Color.emphasize(amount: Float): Color = if (theme.isDark) lighten(amount) else darken(amount)
+internal fun Color.emphasize(amount: Float): Color = if (theme.isDark) lighten(amount) else darken(amount)
 
 /** The halo focusable components show while their focus should be seen (see `focusVisible`). */
 private fun StyleScope.focusRing(palette: Palette) {
@@ -53,8 +54,9 @@ private fun Div.applySurface() {
  * Its padding is the system's safe area, so content stays clear of status bars and the keyboard
  * on Android; add your own padding on an inner element. The background of an element that ends at
  * one of the bars, a header or a [navigationBar], goes on behind it. An `absolute()` child is
- * placed from the surface's edge, padding or not, as in CSS, and so lies under the bars: put what
- * floats, and what it floats over, into a `relative()` box that fills the surface.
+ * placed from the surface's edge, padding or not, as in CSS, and so lies under the bars: what
+ * floats goes into [floating] instead, which keeps it clear of them, of the keyboard and of the
+ * bars that say [Div.keepClear].
  */
 fun surface(block: Div.() -> Unit = {}): Div {
     val root = Div()

@@ -121,7 +121,7 @@ object Outline {
                 null -> if (!kotlin) csharpMember(kind, word, offset, line, tokens, index)
                 "fun" -> if (kind == TokenKind.Function) {
                     add(word, SymbolKind.Function, offset)
-                    opens = false
+                    if (parentheses == 0) opens = false
                     awaiting = null
                 }
                 "val", "var" -> {
@@ -142,7 +142,7 @@ object Outline {
                     // A namespace's name has dots in it, `Company.Product`: the last part shows.
                     if (waiting == "namespace" && nextIs(line, tokens, index, ".")) return
                     add(word, symbolKind, offset)
-                    opens = if (waiting == "typealias") null else true
+                    if (parentheses == 0) opens = if (waiting == "typealias") null else true
                     awaiting = null
                 }
             }
@@ -181,7 +181,9 @@ object Outline {
                 '{' -> {
                     braces.add(opens == true && listing)
                     if (braces.last()) depth++
-                    opens = null
+                    // One in the header's parentheses is a default's, `class Keymap(block: () -> Unit = {}) {`:
+                    // the body is still to come.
+                    if (parentheses == 0) opens = null
                 }
                 '}' -> if (braces.isNotEmpty()) {
                     if (braces.removeAt(braces.lastIndex)) depth--

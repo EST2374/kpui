@@ -245,8 +245,8 @@ class NotificationResponse(
 }
 
 /**
- * Shows notifications for [Notifications]: on Android `dev.kpui.android.AndroidNotifications`,
- * in tests a [RecordedNotifications]. Hosts are called on any thread; what they post must be
+ * Shows notifications for [Notifications]: on Android `dev.kpui.android.AndroidNotifications`, on a
+ * Linux desktop [FreedesktopNotifications], in tests a [RecordedNotifications]. Hosts are called on any thread; what they post must be
  * safe to post from there.
  */
 @ExperimentalKpuiApi
@@ -274,7 +274,9 @@ interface NotificationHost {
 
 /**
  * The notifications of the whole app: [Kpui.notifications]. A platform host shows them
- * ([host]); where there is none (the desktop, the browser, so far) posting does nothing.
+ * ([host]): on Android by itself, on a Linux desktop once the program has said its name with
+ * `DesktopNotifications.install` (JVM) or `NativeNotifications.install` (native). Where there is
+ * none (Windows, macOS and the browser, so far) posting does nothing.
  *
  * What the user does with one comes back through [onResponse], per channel. A response that
  * arrives before its channel has a handler waits for it: on Android a reply can start the
@@ -325,7 +327,8 @@ class Notifications internal constructor() {
      * [NotificationChannel.id]), replacing the handler it had; `null` removes it. Responses that
      * waited for the channel are handed over at once, in the order they came.
      *
-     * The handler runs on the thread the platform answers on (Android's main thread). After a
+     * The handler runs on the thread the platform answers on (Android's main thread, a desktop
+     * program's UI thread). After a
      * reply the platform shows the notification as busy until the app posts it again (with the
      * reply among its messages, say) or cancels it.
      */

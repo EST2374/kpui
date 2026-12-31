@@ -1,0 +1,319 @@
+# wlr-foreign-toplevel-management: which windows are open, bringing one to the front and closing it;
+# and phosh-private, in which phoc gives a picture of a window. As in idle.def the protocols are
+# written out and libwayland-client loaded at run time, on a connection of its own. All of it
+# belongs to the thread that waits on it: the others ask through a pipe.
+headerFilter = kpui_shell_none
+linkerOpts = -ldl
+
+---
+
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <poll.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#ifndef SYS_memfd_create
+#if defined(__aarch64__)
+#define SYS_memfd_create 279
+#else
+#define SYS_memfd_create 319
+#endif
+#endif
+#include <unistd.h>
+
+struct tops_interface;
+struct tops_message { const char *name; const char *signature; const struct tops_interface **types; };
+struct tops_interface {
+    const char *name; int version;
+    int method_count; const struct tops_message *methods;
+    int event_count; const struct tops_message *events;
+};
+struct tops_proxy;
+struct tops_array { size_t size, alloc; void *data; };
+
+/* What libwayland has itself is found there; these are only looked at once it is loaded. */
+static const struct tops_interface tops_handle_interface, tops_frame_interface;
+static const struct tops_interface *tops_none[6];
+static const struct tops_interface *tops_handle_types[] = { &tops_handle_interface };
+static const struct tops_message tops_handle_requests[] = {
+    { "set_maximized", "", tops_none }, { "unset_maximized", "", tops_none }, { "set_minimized", "", tops_none }, { "unset_minimized", "", tops_none },
+    { "activate", "o", tops_none }, { "close", "", tops_none }, { "set_rectangle", "oiiii", tops_none }, { "destroy", "", tops_none },
+    { "set_fullscreen", "2?o", tops_none }, { "unset_fullscreen", "2", tops_none },
+};
+static const struct tops_message tops_handle_events[] = {
+    { "title", "s", tops_none }, { "app_id", "s", tops_none }, { "output_enter", "o", tops_none }, { "output_leave", "o", tops_none },
+    { "state", "a", tops_none }, { "done", "", tops_none }, { "closed", "", tops_none }, { "parent", "3?o", tops_handle_types },
+};
+static const struct tops_interface tops_handle_interface = { "zwlr_foreign_toplevel_handle_v1", 3, 10, tops_handle_requests, 8, tops_handle_events };
+static const struct tops_message tops_manager_requests[] = { { "stop", "", tops_none } };
+static const struct tops_message tops_manager_events[] = { { "toplevel", "n", tops_handle_types }, { "finished", "", tops_none } };
+static const struct tops_interface tops_manager_interface = { "zwlr_foreign_toplevel_manager_v1", 3, 1, tops_manager_requests, 2, tops_manager_events };
+
+static const struct tops_message tops_frame_requests[] = { { "copy", "o", tops_none }, { "destroy", "", tops_none }, { "copy_with_damage", "2o", tops_none } };
+static const struct tops_message tops_frame_events[] = {
+    { "buffer", "uuuu", tops_none }, { "flags", "u", tops_none }, { "ready", "uuu", tops_none }, { "failed", "", tops_none },
+    { "damage", "2uuuu", tops_none }, { "linux_dmabuf", "3uuu", tops_none }, { "buffer_done", "3", tops_none },
+};
+static const struct tops_interface tops_frame_interface = { "zwlr_screencopy_frame_v1", 3, 3, tops_frame_requests, 7, tops_frame_events };
+static const struct tops_interface *tops_thumbnail_types[] = { &tops_frame_interface, &tops_handle_interface, NULL, NULL };
+/* The first two are never called: they keep the place of the third. */
+static const struct tops_message tops_phosh_requests[] = {
+    { "rotate_display", "ou", tops_none }, { "get_xdg_switcher", "2n", tops_none }, { "get_thumbnail", "4nouu", tops_thumbnail_types },
+};
+static const struct tops_interface tops_phosh_interface = { "phosh_private", 4, 3, tops_phosh_requests, 0, NULL };
+
+enum { TOPS_ACTIVATE, TOPS_CLOSE, TOPS_PICTURE };
+struct tops_order { int what; unsigned id; int width, height; };
+
+/** An open window. It is listed once the compositor has told all about it. */
+struct tops_window {
+    struct tops_window *next;
+    struct tops *all;
+    struct tops_proxy *handle;
+    unsigned id;
+    char *title, *app;
+    int active, dialog, known;
+    /** Which activation it was, counted up: the highest is the window used last. */
+    unsigned used;
+};
+
+struct tops {
+    int wake[2];
+    void (*changed)(struct tops *);
+    void (*pictured)(unsigned id, const unsigned char *pixels, int width, int height, int stride);
+    struct tops_proxy *manager, *seat, *shm, *phosh;
+    struct tops_window *windows;
+    unsigned ids, uses;
+    int dirty, picturing;
+};
+
+/** A picture of a window on its way. */
+struct tops_shot {
+    struct tops *all;
+    struct tops_proxy *frame, *buffer;
+    unsigned id;
+    void *pixels;
+    int width, height, stride;
+};
+
+static struct {
+    void *library;
+    void *(*connect)(const char *);
+    void (*disconnect)(void *);
+    int (*roundtrip)(void *);
+    int (*dispatch)(void *);
+    int (*flush)(void *);
+    int (*fd)(void *);
+    struct tops_proxy *(*marshal)(struct tops_proxy *, uint32_t, const struct tops_interface *, uint32_t, uint32_t, ...);
+    int (*listen)(struct tops_proxy *, void (**)(void), void *);
+    uint32_t (*version)(struct tops_proxy *);
+    const struct tops_interface *registry, *seat, *shm, *pool, *buffer;
+} tops;
+
+static int tops_load(void) {
+    if (tops.library) return 1;
+    void *library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!library) return 0;
+    *(void **) &tops.connect = dlsym(library, "wl_display_connect");
+    *(void **) &tops.disconnect = dlsym(library, "wl_display_disconnect");
+    *(void **) &tops.roundtrip = dlsym(library, "wl_display_roundtrip");
+    *(void **) &tops.dispatch = dlsym(library, "wl_display_dispatch");
+    *(void **) &tops.flush = dlsym(library, "wl_display_flush");
+    *(void **) &tops.fd = dlsym(library, "wl_display_get_fd");
+    *(void **) &tops.marshal = dlsym(library, "wl_proxy_marshal_flags");
+    *(void **) &tops.listen = dlsym(library, "wl_proxy_add_listener");
+    *(void **) &tops.version = dlsym(library, "wl_proxy_get_version");
+    tops.registry = dlsym(library, "wl_registry_interface");
+    tops.seat = dlsym(library, "wl_seat_interface");
+    tops.shm = dlsym(library, "wl_shm_interface");
+    tops.pool = dlsym(library, "wl_shm_pool_interface");
+    tops.buffer = dlsym(library, "wl_buffer_interface");
+    if (!tops.connect || !tops.marshal || !tops.version || !tops.seat || !tops.shm || !tops.pool || !tops.buffer) return 0;
+    tops.library = library;
+    return 1;
+}
+
+#define TOPS_DESTROY 1 /* WL_MARSHAL_FLAG_DESTROY */
+
+static void tops_forget(struct tops_window *window) {
+    for (struct tops_window **at = &window->all->windows; *at; at = &(*at)->next) if (*at == window) { *at = window->next; break; }
+    free(window->title);
+    free(window->app);
+    free(window);
+}
+
+static void tops_title(void *data, struct tops_proxy *handle, const char *title) { struct tops_window *window = data; free(window->title); window->title = strdup(title); }
+static void tops_app(void *data, struct tops_proxy *handle, const char *app) { struct tops_window *window = data; free(window->app); window->app = strdup(app); }
+static void tops_output(void *data, struct tops_proxy *handle, struct tops_proxy *output) {}
+static void tops_state(void *data, struct tops_proxy *handle, struct tops_array *states) {
+    struct tops_window *window = data;
+    int active = 0;
+    for (size_t i = 0; i < states->size / sizeof(uint32_t); i++) if (((uint32_t *) states->data)[i] == 2) active = 1;
+    if (active && !window->active) window->used = ++window->all->uses;
+    window->active = active;
+}
+static void tops_done(void *data, struct tops_proxy *handle) { struct tops_window *window = data; window->known = 1; window->all->dirty = 1; }
+static void tops_closed(void *data, struct tops_proxy *handle) {
+    struct tops_window *window = data;
+    window->all->dirty = 1;
+    tops.marshal(handle, 7, NULL, tops.version(handle), TOPS_DESTROY);
+    tops_forget(window);
+}
+static void tops_parent(void *data, struct tops_proxy *handle, struct tops_proxy *parent) { ((struct tops_window *) data)->dialog = parent != NULL; }
+static void (*tops_handle_listener[])(void) = {
+    (void (*)(void)) tops_title, (void (*)(void)) tops_app, (void (*)(void)) tops_output, (void (*)(void)) tops_output,
+    (void (*)(void)) tops_state, (void (*)(void)) tops_done, (void (*)(void)) tops_closed, (void (*)(void)) tops_parent,
+};
+
+static void tops_opened(void *data, struct tops_proxy *manager, struct tops_proxy *handle) {
+    struct tops *all = data;
+    struct tops_window *window = calloc(1, sizeof(struct tops_window));
+    if (!window) return;
+    window->all = all;
+    window->handle = handle;
+    window->id = ++all->ids;
+    window->next = all->windows;
+    all->windows = window;
+    tops.listen(handle, tops_handle_listener, window);
+}
+static void tops_finished(void *data, struct tops_proxy *manager) {}
+static void (*tops_manager_listener[])(void) = { (void (*)(void)) tops_opened, (void (*)(void)) tops_finished };
+
+static void tops_global(void *data, struct tops_proxy *registry, uint32_t name, const char *interface, uint32_t version) {
+    struct tops *all = data;
+    if (!strcmp(interface, tops_manager_interface.name)) {
+        uint32_t spoken = version < 3 ? version : 3;
+        all->manager = tops.marshal(registry, 0, &tops_manager_interface, spoken, 0, name, interface, spoken, NULL);
+        /* At once: the windows that are open are told of right after. */
+        tops.listen(all->manager, tops_manager_listener, all);
+    } else if (!strcmp(interface, "wl_seat") && !all->seat) all->seat = tops.marshal(registry, 0, tops.seat, 1, 0, name, interface, 1, NULL);
+    else if (!strcmp(interface, "wl_shm") && !all->shm) all->shm = tops.marshal(registry, 0, tops.shm, 1, 0, name, interface, 1, NULL);
+    else if (!strcmp(interface, tops_phosh_interface.name) && version >= 4 && all->picturing) all->phosh = tops.marshal(registry, 0, &tops_phosh_interface, 4, 0, name, interface, 4, NULL);
+}
+static void tops_global_remove(void *data, struct tops_proxy *registry, uint32_t name) {}
+static void (*tops_registry_listener[])(void) = { (void (*)(void)) tops_global, (void (*)(void)) tops_global_remove };
+
+static void tops_number(void *data, struct tops_proxy *proxy, uint32_t number) {}
+static void (*tops_number_listener[])(void) = { (void (*)(void)) tops_number, NULL };
+
+static void tops_shot_end(struct tops_shot *shot) {
+    if (shot->buffer) tops.marshal(shot->buffer, 0, NULL, 1, TOPS_DESTROY);
+    if (shot->pixels) munmap(shot->pixels, (size_t) shot->stride * shot->height);
+    tops.marshal(shot->frame, 1, NULL, tops.version(shot->frame), TOPS_DESTROY);
+    free(shot);
+}
+static void tops_shot_buffer(void *data, struct tops_proxy *frame, uint32_t format, uint32_t width, uint32_t height, uint32_t stride) {
+    struct tops_shot *shot = data;
+    /* ARGB8888, and nothing larger than a screen: phoc gives no other. */
+    if (shot->buffer) return;
+    if (format != 0 || !width || !height || width > 8192 || height > 8192 || stride != width * 4) { tops_shot_end(shot); return; }
+    size_t size = (size_t) stride * height;
+    /* By its number: the C library Kotlin/Native builds against has no memfd_create yet. */
+    int fd = syscall(SYS_memfd_create, "kpui-shell-window", 1 /* MFD_CLOEXEC */);
+    void *pixels = fd < 0 || ftruncate(fd, size) ? MAP_FAILED : mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (pixels != MAP_FAILED) {
+        shot->pixels = pixels;
+        shot->width = width;
+        shot->height = height;
+        shot->stride = stride;
+        struct tops_proxy *pool = tops.marshal(shot->all->shm, 0, tops.pool, 1, 0, NULL, fd, (int32_t) size);
+        shot->buffer = tops.marshal(pool, 0, tops.buffer, 1, 0, NULL, 0, (int32_t) width, (int32_t) height, (int32_t) stride, format);
+        tops.marshal(pool, 1, NULL, 1, TOPS_DESTROY);
+        tops.marshal(frame, 0, NULL, tops.version(frame), 0, shot->buffer);
+    } else tops_shot_end(shot);
+    if (fd >= 0) close(fd);
+}
+static void tops_shot_ready(void *data, struct tops_proxy *frame, uint32_t high, uint32_t low, uint32_t nanos) {
+    struct tops_shot *shot = data;
+    if (shot->pixels) shot->all->pictured(shot->id, shot->pixels, shot->width, shot->height, shot->stride);
+    tops_shot_end(shot);
+}
+static void tops_shot_failed(void *data, struct tops_proxy *frame) { tops_shot_end(data); }
+static void tops_shot_other(void *data, struct tops_proxy *frame) {}
+static void (*tops_shot_listener[])(void) = {
+    (void (*)(void)) tops_shot_buffer, (void (*)(void)) tops_number, (void (*)(void)) tops_shot_ready, (void (*)(void)) tops_shot_failed,
+    (void (*)(void)) tops_shot_other, (void (*)(void)) tops_shot_other, (void (*)(void)) tops_shot_other,
+};
+
+static void tops_do(struct tops *all, const struct tops_order *order) {
+    struct tops_window *window = all->windows;
+    while (window && window->id != order->id) window = window->next;
+    if (!window) return;
+    uint32_t version = tops.version(window->handle);
+    if (order->what == TOPS_ACTIVATE && all->seat) {
+        tops.marshal(window->handle, 3, NULL, version, 0);
+        tops.marshal(window->handle, 4, NULL, version, 0, all->seat);
+    } else if (order->what == TOPS_CLOSE) tops.marshal(window->handle, 5, NULL, version, 0);
+    else if (order->what == TOPS_PICTURE && all->phosh && all->shm) {
+        struct tops_shot *shot = calloc(1, sizeof(struct tops_shot));
+        if (!shot) return;
+        shot->all = all;
+        shot->id = window->id;
+        shot->frame = tops.marshal(all->phosh, 2, &tops_frame_interface, 4, 0, NULL, window->handle, (uint32_t) order->width, (uint32_t) order->height);
+        tops.listen(shot->frame, tops_shot_listener, shot);
+    }
+}
+
+/**
+ * changed is called when windows opened, closed or changed, pictured with a window's picture: blue,
+ * green, red and alpha, multiplied by it, which are gone when it returns. Both on tops_run's thread.
+ */
+static struct tops *tops_open(void (*changed)(struct tops *), void (*pictured)(unsigned, const unsigned char *, int, int, int)) {
+    struct tops *all = calloc(1, sizeof(struct tops));
+    if (!all || pipe(all->wake)) { free(all); return NULL; }
+    all->changed = changed;
+    all->pictured = pictured;
+    return all;
+}
+
+/**
+ * Keeps its thread until the connection ends; with pictures only where they are wanted, since phoc
+ * gives them to a single program and ends the connection of a second. 0 where the compositor tells
+ * of no windows, 1 where it did.
+ */
+static int tops_run(struct tops *all, int pictures) {
+    void *display = tops_load() ? tops.connect(NULL) : NULL;
+    if (!display) return 0;
+    all->manager = all->seat = all->shm = all->phosh = NULL;
+    all->picturing = pictures;
+    struct tops_proxy *registry = tops.marshal(display, 1, tops.registry, 1, 0, NULL);
+    tops.listen(registry, tops_registry_listener, all);
+    tops.roundtrip(display);
+    int told = all->manager != NULL;
+    if (told) {
+        if (all->seat) tops.listen(all->seat, tops_number_listener, NULL);
+        if (all->shm) tops.listen(all->shm, tops_number_listener, NULL);
+        struct pollfd fds[2] = { { tops.fd(display), POLLIN, 0 }, { all->wake[0], POLLIN, 0 } };
+        int alive = tops.roundtrip(display) >= 0;
+        /* Also of there being none yet. */
+        all->dirty = 1;
+        while (alive) {
+            if (all->dirty) { all->dirty = 0; all->changed(all); }
+            tops.flush(display);
+            if (poll(fds, 2, -1) < 0) continue;
+            struct tops_order order;
+            if (fds[1].revents && read(all->wake[0], &order, sizeof order) == sizeof order) tops_do(all, &order);
+            if (fds[0].revents) alive = tops.dispatch(display) >= 0;
+        }
+    }
+    while (all->windows) tops_forget(all->windows);
+    tops.disconnect(display);
+    return told;
+}
+
+/** Asks for something to be done with the window id, from any thread. */
+static void tops_ask(struct tops *all, int what, unsigned id, int width, int height) {
+    struct tops_order order = { what, id, width, height };
+    if (write(all->wake[1], &order, sizeof order) < 0) return;
+}
+
+/** The pixels of a picture as kpui has them: red, green, blue and alpha, row after row. */
+static void tops_turn(unsigned char *to, const unsigned char *from, int width, int height, int stride) {
+    for (int y = 0; y < height; y++) {
+        const unsigned char *row = from + (size_t) y * stride;
+        for (int x = 0; x < width; x++, to += 4, row += 4) { to[0] = row[2]; to[1] = row[1]; to[2] = row[0]; to[3] = row[3]; }
+    }
+}

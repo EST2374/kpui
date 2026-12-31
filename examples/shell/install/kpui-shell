@@ -30,7 +30,12 @@ end_all() {
 compositor_gone() {
     case "$WAYLAND_DISPLAY" in /*) socket="$WAYLAND_DISPLAY" ;; *) socket="$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-0}" ;; esac
     [ ! -S "$socket" ] && return 0
-    [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && has hyprctl && ! hyprctl version >/dev/null 2>&1
+    # A compositor that has a socket of its own answers on it while it runs.
+    if [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && has hyprctl; then ! hyprctl version >/dev/null 2>&1
+    elif [ -n "$SWAYSOCK" ] && has swaymsg; then ! swaymsg -t get_version >/dev/null 2>&1
+    elif [ -n "$NIRI_SOCKET" ] && has niri; then ! niri msg version >/dev/null 2>&1
+    else return 1
+    fi
 }
 
 case "$1" in

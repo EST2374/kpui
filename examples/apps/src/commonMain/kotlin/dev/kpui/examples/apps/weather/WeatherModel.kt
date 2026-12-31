@@ -9,6 +9,7 @@ import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import dev.kpui.examples.platform.systemClock
 
 /** The weather app's screens: a place's weather, and the list of places with the search. */
 sealed class WeatherScreen {
@@ -62,11 +63,11 @@ class WeatherModel(
     private val settings: SettingsStore = SettingsStore.inMemory(),
     private val platform: WeatherPlatform = WeatherPlatform { null },
     private val asker: PlatformAsker? = null,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = systemClock::now,
     /** Where the warnings come from; Open-Meteo has none. */
     val warningService: WarningService = WarningService.None,
     /** The rain radar, offered for the places it covers; `null` for none. */
-    val radar: RadarModel? = null,
+    val radar: WeatherRadar? = null,
 ) : Entity() {
     /** The screens, [WeatherScreen.Home] at the bottom. */
     val nav = Nav<WeatherScreen>(WeatherScreen.Home)

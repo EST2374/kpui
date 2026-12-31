@@ -34,7 +34,12 @@ class PosixDebuggersTest {
 
     @AfterTest
     fun clean() {
-        system("pkill -f '$folder' ; rm -rf '$folder'")
+        // A program that no debugger reached waits on, and its command names the port, not the folder.
+        // One shell each, and brackets: pkill would end the shell that calls it, whose command holds
+        // these words too, before that shell came to the rest.
+        system("pkill -f '127.0.0.1[:]$port'")
+        system("pkill -f 'kpui-debug[-]${folder.substringAfterLast('-')}'")
+        system("rm -rf '$folder'")
     }
 
     private fun debug(name: String, source: String, command: String, evaluated: String) = runBlocking {
@@ -42,6 +47,8 @@ class PosixDebuggersTest {
         val start = DebugCommands.of(command)!!
         val own = start.command.replace("127.0.0.1:${DebugCommands.PORT}", "127.0.0.1:$port")
         files.write("$folder/start.sh", "cd '$folder'\n$own\n")
+        // The shell makes the file of what the program says, but not before this test first reads it.
+        files.write("$folder/output.txt", "")
         system("sh '$folder/start.sh' > '$folder/output.txt' 2>&1 &")
         val begin = TimeSource.Monotonic.markNow()
         suspend fun until(what: String, done: suspend () -> Boolean) {

@@ -49,6 +49,13 @@ class WgpuSurfaceFactory : DesktopSurfaceFactory {
             return null
         }
         val context = shared ?: return null
+        // Without Vulkan wgpu's adapter is OpenGL, which shows something only in windows of the
+        // display its instance was opened for. This instance knows none: the X11 connection is
+        // each surface's own.
+        if (NativeOs.current == NativeOs.Linux && context.backend.startsWith("OpenGL")) {
+            System.err.println("kpui: no Vulkan here, and ${context.adapterName} (${context.backend}) cannot draw into the window")
+            return null
+        }
         return WgpuDesktopSurface(context, window, background)
     }
 
@@ -161,16 +168,29 @@ class WgpuDesktopSurface internal constructor(
             val capabilities = Structs.SurfaceCapabilities.allocate(scope)
             lib.surfaceGetCapabilities.invoke(surface, context.adapter, capabilities)
             val formats = list(capabilities, "formatCount", "formats")
+            val alphaModes = list(capabilities, "alphaModeCount", "alphaModes")
+            lib.surfaceCapabilitiesFreeMembers.invoke(capabilities)
+            // No format: the adapter cannot show anything in this window, as OpenGL on a machine
+            // without Vulkan, whose instance does not know the window's display. Configuring such
+            // a surface ends the JVM.
+            if (formats.isEmpty()) {
+                lib.surfaceRelease.invoke(surface)
+                surface = MemorySegment.NULL
+                System.err.println(
+                    "kpui: ${context.adapterName} (${context.backend}) cannot draw into this window; " +
+                        "run without KPUI_RENDERER=gpu, which draws with Skia",
+                )
+                failed = true
+                return false
+            }
             // Without conversion to sRGB, as the Skia renderer blends: the same pixels.
             format = when {
                 Enums.TextureFormat_BGRA8Unorm in formats -> Enums.TextureFormat_BGRA8Unorm
                 Enums.TextureFormat_RGBA8Unorm in formats -> Enums.TextureFormat_RGBA8Unorm
-                else -> formats.firstOrNull() ?: Enums.TextureFormat_BGRA8Unorm
+                else -> formats.first()
             }
-            val alphaModes = list(capabilities, "alphaModeCount", "alphaModes")
             alphaMode = if (Enums.CompositeAlphaMode_Opaque in alphaModes) Enums.CompositeAlphaMode_Opaque
             else alphaModes.firstOrNull() ?: Enums.CompositeAlphaMode_Auto
-            lib.surfaceCapabilitiesFreeMembers.invoke(capabilities)
         }
         renderer = WgpuRenderer(context, atlas, format, images)
         context.checkErrors()

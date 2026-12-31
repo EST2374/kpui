@@ -13,7 +13,6 @@ import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
-import dev.kpui.examples.apps.launcher.MovedLayout
 import dev.kpui.examples.apps.launcher.OwnIcon
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WidgetSpot
@@ -27,6 +26,7 @@ import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.util.TimeZone
 import kotlin.test.AfterTest
@@ -50,6 +50,7 @@ class MovingTest {
         }
         val folders = HashMap<String, MovedFiles>()
         override fun files(name: String) = folders[name]
+        override fun layout(text: String?, installed: (String) -> Boolean) = movedLayout(text, installed)
         override fun installed(id: String) = id in apps
         override suspend fun save(window: Window, name: String, text: String): Boolean {
             if (!cancelled) file = text
@@ -281,7 +282,7 @@ class MovingTest {
     @Test
     fun theNotesComeBesideThoseThatAreThere() {
         val old = folder("a.md" to "# Shopping\n\n- [ ] Milk 50 %\n", ".trash/b.md" to "Old", ".a.md.tmp" to "half", "photo.jpg" to "x")
-        val test = Phone(hashMapOf("notes" to mapOf("pinned" to "a.md", "colors" to "a.md\tBlue"))).apply { folders["notes"] = MovedFiles.notes(old) }
+        val test = Phone(hashMapOf("notes" to mapOf("pinned" to "a.md", "colors" to "a.md\tBlue", "reading" to "true", "format" to "1"))).apply { folders["notes"] = MovedFiles.notes(JavaFolder(old)) }
         Moving.start(test, null)
         calculator().let { window ->
             Moving.export(window.window)
@@ -291,7 +292,7 @@ class MovingTest {
         host?.dispose()
 
         val new = folder("c.md" to "Written here", changed = 1_800_000_000_000L)
-        val phone = Phone(hashMapOf("notes" to mapOf("pinned" to "c.md"))).apply { folders["notes"] = MovedFiles.notes(new) }
+        val phone = Phone(hashMapOf("notes" to mapOf("pinned" to "c.md", "reading" to "false", "format" to "1"))).apply { folders["notes"] = MovedFiles.notes(JavaFolder(new)) }
         Moving.start(phone, "notes")
         val window = window { NotesView(NotesModel(MemoryNoteStore()).apply { start() }) }
         window.screenshot(File("build/moving/notes.png").apply { parentFile.mkdirs() })
@@ -300,18 +301,18 @@ class MovingTest {
         assertEquals(1, phone.restarts, Moving.problem)
         assertEquals(mapOf("a.md" to "# Shopping\n\n- [ ] Milk 50 %\n", ".trash/b.md" to "Old", "c.md" to "Written here"), texts(new))
         assertEquals(1_797_980_400_000L, File(new, "a.md").lastModified(), "the list is sorted by it")
-        assertEquals(mapOf<String, Any>("pinned" to "a.md\nc.md", "colors" to "a.md\tBlue"), phone.read("notes"))
+        assertEquals(mapOf<String, Any>("pinned" to "a.md\nc.md", "colors" to "a.md\tBlue", "reading" to "true", "format" to "1"), phone.read("notes"), "only lists are joined")
     }
 
     @Test
     fun theCalendarTakesTheCalendarsFromTheWeb() {
         val old = folder("k1/calendar.ics" to "BEGIN:VCALENDAR", "k1/address" to "https://example.org/a.ics", "k1/.calendar.ics.tmp" to "half")
         val new = folder()
-        val phone = Phone(HashMap()).apply { folders["calendar"] = MovedFiles.webCalendars(new) }
+        val phone = Phone(HashMap()).apply { folders["calendar"] = MovedFiles.webCalendars(JavaFolder(new)) }
         Moving.start(phone, "calendar")
         val window = window { CalendarView(CalendarModel(MemoryCalendars.sample(18_000), Allowing, SetClockTime(1_797_980_400_000L, TimeZone.getTimeZone("Europe/Vienna")))) }
         window.screenshot(File("build/moving/calendar.png").apply { parentFile.mkdirs() })
-        window.pick(MoveFile.write(mapOf("calendar-files" to MovedFiles.webCalendars(old).read())))
+        window.pick(MoveFile.write(mapOf("calendar-files" to MovedFiles.webCalendars(JavaFolder(old)).read())))
         assertEquals(1, phone.restarts, Moving.problem)
         assertEquals(mapOf("k1/calendar.ics" to "BEGIN:VCALENDAR", "k1/address" to "https://example.org/a.ics"), texts(new))
         assertTrue("rings twice" in phone.read("moving")["note"] as String)
@@ -330,9 +331,9 @@ class MovingTest {
     @Test
     fun noFileOfAnExportLeavesItsFolder() {
         val root = folder("keep.md" to "mine")
-        val notes = MovedFiles.notes(File(root, "notes"))
+        val notes = MovedFiles.notes(JavaFolder(File(root, "notes")))
         notes.add(mapOf("../keep.md" to "theirs", "a/../../keep.md" to "theirs", "/x.md" to "x", "sub/x.md" to "x", ".trash/../x.md" to "x", "x.sh" to "x", "ok.md" to "ok"))
-        MovedFiles.webCalendars(File(root, "web")).add(mapOf("../address" to "x", "a/../address" to "x", "address" to "x"))
+        MovedFiles.webCalendars(JavaFolder(File(root, "web"))).add(mapOf("../address" to "x", "a/../address" to "x", "address" to "x"))
         assertEquals(mapOf("keep.md" to "mine", "notes/ok.md" to "ok"), texts(root))
     }
 

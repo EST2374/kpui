@@ -24,6 +24,20 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
+    // The tests in src/test run on the JVM against Robolectric's Android (docs/ANDROID-TESTING.md):
+    // what the apps ask of intents, alarms, providers and SIMs, in seconds and without an
+    // emulator. Robolectric reads the manifest and the resources as an APK would hold them.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                // Where Maven Central refuses (a shared address in the cloud), another mirror of it:
+                // -Pkpui.robolectricRepo=https://... ; Robolectric fetches Android's classes itself.
+                providers.gradleProperty("kpui.robolectricRepo").orNull?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
+            }
+        }
+    }
 }
 
 androidComponents {
@@ -41,4 +55,8 @@ dependencies {
     implementation(libs.zxing.core)
     // The shell's rights for kpui Settings (SETTINGS-ROADMAP.md, SE5), where the user has Shizuku.
     implementation(libs.shizuku.api)
+
+    testImplementation(kotlin("test-junit"))
+    testImplementation(libs.robolectric)
+    testImplementation(libs.coroutines.test)
 }

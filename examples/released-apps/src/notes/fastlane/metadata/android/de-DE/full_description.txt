@@ -2,7 +2,7 @@ Notizen und Checklisten, auf deinem Telefon und sonst nirgends, solange du es ni
 
 • Überschriften, Listen, Checklisten, Tabellen und Bilder, in einfachen Markdown-Dateien
 • Wichtiges anheften, Notizen eine Farbe geben, alle durchsuchen
-• Übernimmt Text, den du aus anderen Apps teilst
+• Übernimmt Text und Bilder, die du aus anderen Apps teilst
 • Zeigt eine Notiz als Folien
 • Export in einen Ordner deiner Wahl: Die Dateien öffnet jeder Editor
 • Was du löschst, bleibt 30 Tage im Papierkorb

@@ -17,6 +17,7 @@ import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.DrawerOrder
 import dev.kpui.examples.apps.launcher.DropSlot
 import dev.kpui.examples.apps.launcher.HomeCell
+import dev.kpui.examples.apps.launcher.IconShape
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
@@ -126,6 +127,67 @@ class LauncherTest {
     private fun centerOf(id: String): Point {
         val b = window.boundsOf(id)
         return Point(b.x + b.width / 2, b.y + b.height / 2)
+    }
+
+    @Test
+    fun theMadeUpAppsHaveSignsAndColoursOfTheirOwn() {
+        val apps = catalog.apps()
+        assertTrue(apps.all { it.sign != null }, "each has a sign")
+        assertEquals(apps.size, apps.map { it.sign }.toSet().size, "no two share one")
+
+        // What stands side by side or one above the other is far apart in colour.
+        val shown = apps.mapNotNull { app -> window.find { it.key == app.id }.firstOrNull()?.let { app to it.bounds } }
+        assertTrue(shown.size >= 12, "the home screen and the dock: ${shown.size}")
+        fun apart(a: Float, b: Float) = kotlin.math.abs(a - b).let { minOf(it, 360f - it) }
+        for ((a, at) in shown) for ((b, other) in shown) {
+            if (a === b) continue
+            val beside = kotlin.math.abs(at.y - other.y) < 4f && kotlin.math.abs(at.x - other.x) < at.width * 1.5f
+            val above = kotlin.math.abs(at.x - other.x) < 4f && kotlin.math.abs(at.y - other.y) < at.height * 1.5f
+            if (beside || above) assertTrue(apart(a.hue, b.hue) >= 30f, "${a.label} and ${b.label} are neighbours")
+        }
+
+        // The tiles show the signs: no initial is left on one, and each has its drawing.
+        val ops = host.renderFrame().ops
+        val drawn = ops.filterIsInstance<DrawOp.Vector>().filter { it.stroke != null }
+        for ((app, at) in shown) {
+            assertTrue(window.find { it.text == app.label.take(1) && !it.bounds.intersect(at).isEmpty }.isEmpty(), "${app.label} shows a letter")
+            assertTrue(drawn.any { at.contains(Point(it.x + 1f, it.y + 1f)) }, "${app.label} has no sign")
+        }
+
+        // A white sign stands 3:1 against the brightest of its tile, the yellow and green ones too.
+        // The sign is in the middle half, so the ring around it is the tile alone.
+        val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(host.renderPng()))
+        val scale = picture.width / 390f
+        val quads = ops.filterIsInstance<DrawOp.Quad>()
+        fun tileOf(at: Rect) = quads.first { it.fill != null && it.bounds.width == it.bounds.height && it.bounds.width > 40f && at.contains(it.bounds.center) }.bounds
+        fun luminance(argb: Int): Double {
+            fun channel(shift: Int) = ((argb shr shift and 0xFF) / 255.0).let { if (it <= 0.04045) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        for ((app, at) in shown) {
+            val tile = tileOf(at)
+            var brightest = 0.0
+            for (step in 0 until 40) {
+                // Along the tile's diagonal from its bright corner, outside the sign and inside the round corner.
+                val along = 0.16f + 0.08f * step / 40f
+                val x = ((tile.x + tile.width * along) * scale).toInt()
+                val y = ((tile.bottom - tile.height * along) * scale).toInt()
+                brightest = maxOf(brightest, luminance(picture.getRGB(x, y)))
+            }
+            val contrast = 1.05 / (brightest + 0.05)
+            assertTrue(contrast >= 3.0, "${app.label}'s sign on its tile: $contrast")
+        }
+
+        // A tile takes a little of the drop: its top right corner is half as round as the others.
+        val mail = shown.first { it.first.label == "Mail" }.second
+        fun tile() = host.renderFrame().ops.filterIsInstance<DrawOp.Quad>().first { it.fill != null && it.bounds.width == it.bounds.height && it.bounds.width > 40f && mail.contains(it.bounds.center) }
+        val cut = tile().radii
+        assertEquals(cut.topLeft, cut.bottomRight)
+        assertEquals(cut.topLeft / 2f, cut.topRight, 0.01f)
+        // A shape the user picked stays as picked.
+        model.changeSettings { it.copy(iconShape = IconShape.Round) }
+        val round = tile().radii
+        assertEquals(round.topLeft, round.topRight)
     }
 
     @Test

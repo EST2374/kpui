@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.awayWhileTyping
@@ -10,6 +13,7 @@ import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.files.formatSize
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
@@ -17,6 +21,9 @@ import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.sideBySide
+
+// The search field's row under the list's title: the 44 px field and 8 px under it.
+private const val SEARCH_ROW = 52f
 
 /** The settings' accent: a slate blue. */
 private val settingsAccent = rgb(0x4A6FA5)
@@ -82,6 +89,10 @@ private val violet = rgb(0x9C5BD6)
 private val green = rgb(0x2E8B57)
 private val grey = rgb(0x7D8590)
 private val amber = rgb(0xD08A2E)
+
+// Amber and green as words: dark or light enough to read on a card.
+private val Theme.sharedText: Color get() = if (isDark) rgb(0xE5AE5C) else rgb(0x8F5A10)
+private val Theme.closedText: Color get() = if (isDark) rgb(0x7CC79A) else rgb(0x23704A)
 
 // The pages whose list of apps follows their facts.
 private val appListsLast = setOf(PhoneSetting.Storage, PhoneSetting.MobileData, PhoneSetting.Battery)
@@ -203,33 +214,38 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.App -> appPage(screen.id)
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
                 is SettingsScreen.Schedule -> schedulePage()
-                SettingsScreen.Look -> {
-                    header("Shape and colour", first = true)
-                    shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") }
-                    if (shell == null || shell.picksItself) div { lookPage() }
+                is SettingsScreen.Check -> screen(bar = { header(screen.check.title) }) { room -> checkBody(screen.check, room) }
+                is SettingsScreen.Access -> screen(bar = { header(screen.kind.title) }) { room -> accessBody(screen.kind, room) }
+                SettingsScreen.Look -> screen(bar = { header("Shape and colour", first = true) }) { room ->
+                    val top = topNotices(room) { shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") } }
+                    if (shell == null || shell.picksItself) div { col(); flex1(); minH(0.px); lookPage(top = top) }
                 }
             }
         }
     }
 
     private fun Div.list() {
-        val palette = theme.palette
+        // The title and the search stay at the top, the settings run on under them and the
+        // status bar (docs/LOOK.md, "The top is the page's").
+        val title = titleHeight()
+        underTop(height = (title + SEARCH_ROW).px, bar = {
+            div {
+                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+                row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+                topTitle("Settings")
+                topActions { child(feedback) }
+            }
+            div {
+                px(12.px); pb(8.px); flexNone()
+                searchPill(model.query, "Search settings", "settings-search") { model.query = it }
+            }
+        }) { room -> listBody(room) }
+    }
+
+    private fun Div.listBody(room: Px) {
+        val top = topNotices(room) { missingNote() }
         div {
-            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone(); awayWhileTyping()
-            text("Settings") { flex1(); size(24.px); weight(FontWeight.Medium) }
-            child(feedback)
-        }
-        div {
-            px(16.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Search settings", style = {
-                includeComposition(); id("settings-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-                border(0.px, Color.Transparent)
-            }) { model.query = it }
-        }
-        missingNote()
-        div {
-            id("settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            id("settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt(top); pb(24.px); scrollPadding(top = top)
             val matches = model.matches
             if (matches != null) results(matches) else everything()
         }
@@ -254,15 +270,26 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         topBar(title, onBack = if (first && sideBySide()) null else ({ model.nav.pop() }))
     }
 
+    /**
+     * A page under its [bar]: what [content] shows runs on under it and the status bar
+     * (docs/LOOK.md, "The top is the page's"); its scroll container leaves the room it gets.
+     */
+    private fun Div.screen(bar: Div.() -> Unit, shade: Color? = null, content: Div.(room: Px) -> Unit) =
+        underTop(height = titleHeight().px, shade = shade, bar = bar, content = content)
+
+    /** A [note] alone on a page, below its bar. */
+    private fun Div.noteBelow(room: Px, key: String, words: String) = div { col(); flexNone(); pt(room); note(key, words) }
+
     /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
-    private fun Div.page(setting: PhoneSetting) {
+    private fun Div.page(setting: PhoneSetting) = screen(bar = { header(setting.title, first = true) }) { room -> pageBody(setting, room) }
+
+    private fun Div.pageBody(setting: PhoneSetting, room: Px) {
         val palette = theme.palette
         val state = model.phone
-        header(setting.title, first = true)
         // Beside the list it stands there.
-        if (!sideBySide()) missingNote()
+        val top = topNotices(room) { if (!sideBySide()) missingNote() }
         div {
-            id("page-${setting.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("page-${setting.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt((top.value + 4f).px); scrollPadding(top = top)
             val knobs = model.knobs(setting)
             // One note per grant the page waits for, above what it unlocks.
             val waiting = knobs.mapNotNull { (model.control(it) as? Control.After)?.grant }.distinct()
@@ -294,6 +321,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             for (knob in choices) {
                 heading(knob.title)
                 card { choiceRows(knob, state) }
+            }
+            if (setting == PhoneSetting.LockScreen) {
+                state.lockEditor?.let { editor -> lockShortcuts(editor) }
+                state.sideKeyStartsKpui?.let { starts -> sideKey(starts) }
             }
             // The lists of apps (the biggest, the busiest, those using data) follow the page's
             // facts; the other lists lead.
@@ -360,7 +391,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 div {
                     row(); itemsCenter()
                     text(knob.title) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
-                    if (value != null) text("$value %") { size(13.px); color(palette.textMuted) }
+                    if (value != null) text("$value%") { size(13.px); color(palette.textMuted) }
                 }
                 slider((value ?: 0).toFloat(), 0f..100f, step = 1f, enabled = here, style = { id("slider-${knob.name}") }) {
                     model.change(knob, it.toInt())
@@ -384,6 +415,69 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 }
                 text(choice) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
                 radio(value == index, enabled = here) { model.change(knob, index) }
+            }
+        }
+    }
+
+    /**
+     * The way to the shortcuts at the bottom of the lock screen. Only the maker's editor changes
+     * them, and only it knows what they are, so this says how and not what.
+     */
+    private fun ParentElement.lockShortcuts(editor: LockEditor) {
+        heading("Shortcuts at the bottom")
+        if (editor.on) {
+            makersPage(
+                "lock-editor", "Choose them on Samsung's page",
+                "Tap Edit lock screen at its end, then a shortcut, and choose kpui Phone or kpui Camera. " +
+                    "Unlike Samsung's camera, they open only once the phone is unlocked.",
+            ) { model.openLockEditor() }
+        } else {
+            makersPage(
+                "lock-editor", "Samsung's editor is turned off",
+                "The shortcuts can only be changed with Samsung's app \"${editor.name}\". Turn it on there, then come back here.",
+            ) { model.openLockEditor() }
+        }
+    }
+
+    /** A tinted row that leads to a page of the phone's maker, and says what to do there. */
+    private fun ParentElement.makersPage(key: String, title: String, what: String, open: () -> Unit) {
+        val palette = theme.palette
+        div {
+            id(key); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+            flexNone(); cursorPointer(); drop(20f); bg(palette.accent.withAlpha(0.12f))
+            active { bg(palette.accent.withAlpha(0.2f)) }
+            onClick { open() }
+            div {
+                col(); flex1(); minW(0.px)
+                text(title) { size(15.px) }
+                text(what) { size(12.px); color(palette.textMuted); lineHeight(1.35f) }
+            }
+            outsideIcon()
+        }
+    }
+
+    /**
+     * What the side key opens pressed twice: an app of kpui's, through the launcher, once the
+     * maker's page has the key start it ([SideKeyApp]).
+     */
+    private fun ParentElement.sideKey(startsKpui: Boolean) {
+        val palette = theme.palette
+        heading("Side key, pressed twice")
+        if (!startsKpui) {
+            makersPage("sidekey-setup", "Let it start kpui", "On Samsung's page choose Apps, then kpui Launcher. It opens what is chosen here.") {
+                model.openSideKey()
+            }
+        }
+        card {
+            for (app in SideKeyApp.entries) {
+                div {
+                    id("sidekey-${app.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px); bg(palette.surface)
+                    cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.choose(app) }
+                    text(app.title) { flex1(); size(15.px) }
+                    radio(model.sideKey == app) { model.choose(app) }
+                }
             }
         }
     }
@@ -442,7 +536,127 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             PhoneSetting.AllApps -> appList()
             PhoneSetting.Sound -> toneRows()
             PhoneSetting.DoNotDisturb -> scheduleList()
+            PhoneSetting.Privacy -> privacyList()
             else -> {}
+        }
+    }
+
+    // What the phone shares and which apps may know what, each leading to a page of its own.
+    private fun Div.privacyList() {
+        val palette = theme.palette
+        val readings = model.privacy
+        if (readings == null) {
+            note("privacy-reading", "Reading what the phone shares.")
+            return
+        }
+        if (readings.isNotEmpty()) {
+            text(privacySummary(readings)) { px(24.px); size(20.px); weight(FontWeight.Medium); flexNone() }
+            text("kpui looks only while this page is open. It keeps nothing of it and sends it nowhere.") {
+                px(24.px); pt(4.px); size(13.px); color(palette.textMuted); lineHeight(1.35f)
+            }
+            heading("What the phone shares")
+            card {
+                for (reading in readings) {
+                    listRow("check-${reading.check.name}", reading.check.title, null, onTap = { model.nav.push(SettingsScreen.Check(reading.check)) }) {
+                        verdict(reading)
+                        chevron()
+                    }
+                }
+            }
+        }
+        val access = model.access ?: return
+        heading("Which apps may use")
+        card {
+            for (kind in AccessKind.entries) {
+                val count = access[kind].orEmpty().size
+                val words = if (count == 0) "No app" else if (count == 1) "1 app" else "$count apps"
+                listRow("access-${kind.name}", kind.title, null, onTap = { model.nav.push(SettingsScreen.Access(kind)) }) {
+                    text(words) { size(13.px); color(palette.textMuted); flexNone() }
+                    chevron()
+                }
+            }
+        }
+        text("Apps without an icon, such as Google Play services, are not counted: Android hides them from kpui.") {
+            px(24.px); pt(8.px); size(12.px); color(palette.textMuted); lineHeight(1.35f)
+        }
+    }
+
+    private fun privacySummary(readings: List<PrivacyReading>): String {
+        val open = readings.count { it.verdict == PrivacyVerdict.Open }
+        return if (open == 0) "Nothing found that is shared" else "$open of ${readings.size} share something"
+    }
+
+    private fun Div.verdict(reading: PrivacyReading) = text(reading.says) {
+        // As wide as it needs, but a server's long name leaves the title its room.
+        maxW(170.px); size(13.px); ellipsis()
+        color(when (reading.verdict) {
+            PrivacyVerdict.Open -> theme.sharedText
+            PrivacyVerdict.Closed -> theme.closedText
+            PrivacyVerdict.Unsaid -> theme.palette.textMuted
+        })
+    }
+
+    private fun Div.chevron() = icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) }
+
+    /** What [check] shares, what changes without it, and the way to its switch. */
+    private fun Div.checkBody(check: PrivacyCheck, room: Px) {
+        val palette = theme.palette
+        val reading = model.privacy?.firstOrNull { it.check == check }
+        div {
+            id("check-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt((room.value + 4f).px); pb(24.px); scrollPadding(top = room)
+            text(check.what) { px(24.px); pb(16.px); size(15.px); lineHeight(1.4f) }
+            if (reading != null) card { listRow("check-state", "Now", null, onTap = null) { verdict(reading) } }
+            if (reading?.verdict == PrivacyVerdict.Unsaid) {
+                text("Android tells this only to apps with more rights. kpui does not ask for them just to look; the page below shows it.") {
+                    px(24.px); pt(8.px); size(12.px); color(palette.textMuted); lineHeight(1.35f)
+                }
+            }
+            heading(if (check == PrivacyCheck.PrivateDns) "With one of your choice" else "Without it")
+            text(check.without) { px(24.px); size(15.px); lineHeight(1.4f) }
+            heading("On Android's page")
+            text(check.where) { px(24.px); pb(16.px); size(15.px); lineHeight(1.4f) }
+            if (check == PrivacyCheck.PrivateDns) {
+                card {
+                    for (provider in DnsProvider.european) {
+                        listRow("dns-${provider.host}", provider.name, "${provider.host}\n${provider.detail}", onTap = null) {
+                            button("Copy", ButtonVariant.Ghost) { id("copy-${provider.host}"); onClick { it.window.clipboardText = provider.host } }
+                        }
+                    }
+                }
+                div { h(16.px); flexNone() }
+            }
+            card { listRow("check-open", "Open Android's page", null, onTap = { model.openCheck(check) }) { outsideIcon() } }
+        }
+    }
+
+    /** The apps that are allowed [kind], each leading to its page in Android, where it is taken back. */
+    private fun Div.accessBody(kind: AccessKind, room: Px) {
+        val palette = theme.palette
+        val apps = model.access?.get(kind)
+        if (apps.isNullOrEmpty()) {
+            noteBelow(room, "access-none", if (apps == null) "Reading what the apps may use." else "No app with an icon may use this.")
+            return
+        }
+        div {
+            id("access-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt((room.value + 4f).px); pb(24.px); scrollPadding(top = room)
+            text("Tap an app, then Permissions, to take it back.") { px(24.px); pb(12.px); size(13.px); color(palette.textMuted) }
+            card {
+                // Those that may always come first: they are the ones to think about.
+                for ((app, always) in apps.sortedByDescending { it.always }) {
+                    div {
+                        id("access-app-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.openApp(app) }
+                        appIcon(app, 36)
+                        div {
+                            col(); flex1(); minW(0.px)
+                            text(app.label) { size(15.px); ellipsis() }
+                            if (always) text("Also while it is closed") { size(12.px); color(theme.sharedText) }
+                        }
+                        outsideIcon()
+                    }
+                }
+            }
         }
     }
 
@@ -504,16 +718,21 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     /** One schedule to change: its name, days, start and end on a dial, and what it lets through. */
     private fun Div.schedulePage() {
+        val draft = model.draft
+        val new = draft == null || draft.id.isEmpty()
+        screen(bar = { topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() }) }) { room -> scheduleBody(room) }
+    }
+
+    private fun Div.scheduleBody(room: Px) {
         val palette = theme.palette
         val draft = model.draft
         val new = draft == null || draft.id.isEmpty()
-        topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() })
         if (draft == null) {
-            note("schedule-reading", "Reading the schedule.")
+            noteBelow(room, "schedule-reading", "Reading the schedule.")
             return
         }
         div {
-            id("schedule"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("schedule"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt((room.value + 4f).px); scrollPadding(top = room)
             if (model.scheduleRefused) {
                 text("Android did not take this schedule.") { px(24.px); pb(8.px); size(13.px); color(palette.danger) }
             }
@@ -586,11 +805,12 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun toneTitle(tone: Tone): String = if (tone.id == Tone.SILENT) "Silent" else tone.title
 
     /** The sounds for [kind]: a tap plays one and sets it, as the system's own list does. */
-    private fun Div.tonesPage(kind: ToneKind) {
+    private fun Div.tonesPage(kind: ToneKind) = screen(bar = { topBar(kind.title, onBack = { model.closeTones() }) }) { room -> tonesBody(kind, room) }
+
+    private fun Div.tonesBody(kind: ToneKind, room: Px) {
         val palette = theme.palette
-        topBar(kind.title, onBack = { model.closeTones() })
         div {
-            id("tones-${kind.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            id("tones-${kind.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt((room.value + 4f).px); scrollPadding(top = room)
             val change = model.toneChange
             if (change is Change.Needs) {
                 note("tones-needs", "The sound played, but Android lets kpui set it only with ${change.grant.title.lowercase()}.", "Allow it") {
@@ -1005,17 +1225,24 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     /** One app of the all-apps page: what can be read about it, and what can be done with it. */
     private fun Div.appPage(id: String) {
+        val app = model.app(id)
+        screen(bar = { header(app?.label ?: "App") }, shade = Color.Transparent) { room ->
+            appBody(id, room)
+            shadeOnceScrolled { appScroll.scrollY }
+        }
+    }
+
+    private fun Div.appBody(id: String, room: Px) {
         val palette = theme.palette
         val app = model.app(id)
-        relative()
-        headGlow(app?.icon?.mainColor, size = 64f, middle = 60f + 4f + 32f) { appScroll.scrollY }
-        header(app?.label ?: "App")
+        // Behind the app's icon, which now begins under the bar, and goes up under it as the page does.
+        headGlow(app?.icon?.mainColor, size = 64f, middle = room.value + 4f + 32f) { appScroll.scrollY }
         if (app == null) {
-            note("app-gone", "This app is no longer on the phone.")
+            noteBelow(room, "app-gone", "This app is no longer on the phone.")
             return
         }
         div {
-            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(appScroll); pb(24.px); pt(4.px)
+            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(appScroll); pb(24.px); pt((room.value + 4f).px); scrollPadding(top = room)
             div {
                 col(); itemsCenter(); gap(8.px); pb(16.px); flexNone()
                 appIcon(app, 64)
@@ -1051,11 +1278,12 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     /** What [grant] allows, and the page (or the command) that gives it. */
-    private fun Div.unlock(grant: Grant) {
+    private fun Div.unlock(grant: Grant) = screen(bar = { header(grant.title) }) { room -> unlockBody(grant, room) }
+
+    private fun Div.unlockBody(grant: Grant, room: Px) {
         val palette = theme.palette
-        header(grant.title)
         div {
-            id("unlock-${grant.name}"); col(); flex1(); minH(0.px); overflowYScroll(); gap(16.px); px(24.px); pt(8.px); pb(24.px)
+            id("unlock-${grant.name}"); col(); flex1(); minH(0.px); overflowYScroll(); gap(16.px); px(24.px); pt((room.value + 8f).px); pb(24.px); scrollPadding(top = room)
             text(grant.why) { size(15.px); lineHeight(1.4f) }
             if (grant in model.grants) {
                 text("Granted. What it allows works here now.") { size(15.px); color(green) }
@@ -1098,11 +1326,11 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             for (role in model.roles) roleRow(role)
             settingRow(PhoneSetting.DefaultApps)
         }
+        // The look is every app's, the switches are one app's each: a card of its own says so.
+        heading("Appearance")
+        card { lookRow() }
         heading("kpui apps")
-        card {
-            lookRow()
-            for (switch in model.switches) switchRow(switch)
-        }
+        card { for (switch in model.switches) switchRow(switch) }
         heading(SettingsGroup.Apps.title)
         card {
             for (setting in PhoneSetting.entries) {
@@ -1183,7 +1411,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun ParentElement.lookRow() = entry(
         key = "look",
         icon = SettingsIcons.Look,
-        tint = violet,
+        // The sign wears the colour it sets.
+        tint = theme.palette.accent,
         on = null,
         title = "Shape and colour",
         detail = lookSummary(),

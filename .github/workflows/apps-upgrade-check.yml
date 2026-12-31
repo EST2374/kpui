@@ -1,0 +1,99 @@
+name: Apps upgrade check
+
+# Installs the new build of each app over its last release on an Android emulator and checks what
+# is left: the data, the roles, the alarms, the access to the photos, "What's new"
+# (examples/released-apps/scripts/upgrade_check.py; docs/UPDATES-ROADMAP.md, R6). CI runs it on a
+# pull request that raises an app's version, and "Apps release" before it signs, on the very APK it
+# signs. An app without an earlier release has nothing to be installed over and passes.
+#
+# The emulator is Android 11, on which the check was written; no key is in reach here.
+on:
+  workflow_call:
+    inputs:
+      apps:
+        description: "The apps, as a JSON list: [\"calculator\"]"
+        type: string
+        required: true
+      artifact:
+        description: "An artifact of the calling run with the unsigned APK of the one app, unsigned.apk; without it the app is built"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.apps) }}
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag: the last release is the newest one below the version.
+          fetch-depth: 0
+
+      - name: The release it is installed over
+        id: previous
+        run: python3 examples/released-apps/scripts/release.py previous "$APP"
+
+      - uses: actions/setup-java@v4
+        if: steps.previous.outputs.version != ''
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.previous.outputs.version != '' && inputs.artifact == ''
+        with:
+          cache-read-only: true
+
+      - name: The new build
+        if: steps.previous.outputs.version != '' && inputs.artifact == ''
+        run: |
+          ./gradlew ":examples:released-apps:assemble${APP^}Release" --stacktrace
+          echo "NEW_APK=$(ls examples/released-apps/build/outputs/apk/$APP/release/*.apk)" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        if: steps.previous.outputs.version != '' && inputs.artifact != ''
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/new
+
+      - name: The APK of the calling run
+        if: steps.previous.outputs.version != '' && inputs.artifact != ''
+        run: echo "NEW_APK=$RUNNER_TEMP/new/unsigned.apk" >> "$GITHUB_ENV"
+
+      - name: KVM for the emulator
+        if: steps.previous.outputs.version != ''
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Pinned to the commit of v2.38.0: it runs next to the APK that is about to be signed.
+      - name: Installed over the last release, on an emulator
+        if: steps.previous.outputs.version != ''
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 examples/released-apps/scripts/upgrade_check.py "$APP" --new "$NEW_APK"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.previous.outputs.version != ''
+        with:
+          name: upgrade-check-${{ matrix.app }}
+          path: examples/released-apps/build/upgrade-check/
+          if-no-files-found: ignore

@@ -259,9 +259,8 @@ private const val DOT_GAP = 10f
 internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private val directions get() = model.directions
 
-    // The sheet along the bottom on a phone, a view of its own: while a finger drags it, it
+    // The sheet along the bottom on a phone, a view of its own: when it goes up or down, it
     // renders again and the rest of the directions does not.
-    private val drag = SheetDrag()
     private val sheet = RoutesSheet()
 
     /** How tall the card with the ends is: about, until it was laid out. */
@@ -530,31 +529,26 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     }
 
     /**
-     * The routes' sheet on a phone, along the bottom: dragged by its handle and header, it goes
-     * down to its header ([Directions.collapsed]) and no further, so that a drag never throws a
-     * route away: only the cross and back close the directions. Pulled on below its header it
-     * gives a little and comes back; a tap on the header or a drag up brings it up again. It
-     * moves by translation, so that the list inside keeps its layout while it does.
+     * The routes' sheet on a phone, along the bottom, a `standingSheet` with two stops: all of it,
+     * and its handle and header ([Directions.collapsed]). A drag takes it down to its header and
+     * no further, so that it never throws a route away: only the cross and back close the
+     * directions. A tap on the header or a drag up brings it up again.
      */
     private inner class RoutesSheet : View() {
-        override fun render(): Element = div {
-            val height = mapBox().height
-            val full = sheetHeight(height)
-            val rest = if (directions.collapsed) full - PEEK else 0f
-            val offset = sheetOffset(full, rest + drag.pull)
-            absolute(); left(0.px); right(0.px); bottom(0.px); h(full.px); col()
-            // Under the finger at once; glides to where it was let go, and slides up when it
-            // appears. On a box with nothing of its own to paint: an animated translation moves
-            // an element's children but not its own background (FEEDBACK.md, 186).
-            animate(offset, SNAP, held = drag.dragging, velocity = drag.speed, from = offset + 24f) { y -> translate(0.px, y.px) }
-            animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
-            div { sheet(full, rest) }
-        }
+        override fun render(): Element = standingSheet(
+            stops = listOf(PEEK.px, 100.percent),
+            stop = if (directions.collapsed) 0 else 1,
+            onStopChange = { if (it == 0) directions.collapse() else directions.expand() },
+            block = {
+                h(sheetHeight(mapBox().height).px)
+                animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
+            },
+        ) { sheet() }
 
-        private fun Div.sheet(full: Float, rest: Float) {
+        private fun Div.sheet() {
             val palette = theme.palette
             val collapsed = directions.collapsed
-            id("routes-sheet"); flex1(); minH(0.px); col()
+            id("routes-sheet")
             rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
             val chosen = directions.chosen?.let(directions.options::getOrNull)
             div {
@@ -567,28 +561,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 role(Role.Button); label(if (collapsed) spoken(words, "show") else words)
                 // How many were found is said when they are there: the search takes a while.
                 if (chosen == null) liveRegion()
-                drag.dragZone(this) { pull, velocity ->
-                    // Below its header the sheet gives only a little, whatever the finger's speed.
-                    if (rest + pull > full - PEEK) drag.stand()
-                    letGo(full, rest + pull, velocity)
-                }
                 onClick { if (directions.collapsed) directions.expand() }
                 div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); mb(2.px); bg(palette.borderStrong) }
                 if (chosen != null) detailsHeader(chosen) else listHeader()
             }
             if (chosen != null) details(chosen) else list()
-        }
-
-        // Where the finger let the sheet go, [at] pixels below its top: up, or down to its
-        // header. A flick goes the way it went; else the nearer of the two. However far down
-        // and however fast, the header stays: the route on the map is not a drag's to discard.
-        private fun letGo(full: Float, at: Float, velocity: Float) {
-            when {
-                velocity > SheetDrag.FLING -> directions.collapse()
-                velocity < -SheetDrag.FLING -> directions.expand()
-                at > (full - PEEK) / 2f -> directions.collapse()
-                else -> directions.expand()
-            }
         }
     }
 
@@ -823,7 +800,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         id("route-offline"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(44.px); borderB(1.px); borderColor(palette.border)
         animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
         val words = when {
-            saving -> "Saving the map · ${(offline.share * 100).roundToInt()} % · ${OfflineMap.size(offline.bytes)}"
+            saving -> "Saving the map · ${(offline.share * 100).roundToInt()}% · ${OfflineMap.size(offline.bytes)}"
             trouble != null -> trouble
             !offline.available -> "Route saved, its map needs a connection"
             offline.state != OfflineState.Kept -> "Route saved, its map not all"
@@ -1042,21 +1019,6 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         /** How tall the sheet is when it is down to its handle and header. */
         const val PEEK = 72f
 
-        /** How far the sheet gives when it is pulled on below its header, at the most. */
-        const val GIVE = 20f
-
-        /**
-         * How far below its place a sheet [full] pixels tall is drawn when a finger has it [at]
-         * pixels down: with the finger down to its header ([peek] tall), then less and less of the way, and
-         * never more than [GIVE] past it, so that its header stays on the map.
-         */
-        fun sheetOffset(full: Float, at: Float, peek: Float = PEEK): Float {
-            val lowest = full - peek
-            if (at <= lowest) return at.coerceAtLeast(0f)
-            val past = at - lowest
-            return lowest + GIVE * past / (past + 3f * GIVE)
-        }
-
         /** About how tall the card with the ends is, before it is laid out the first time. */
         private const val TOP_CARD = 196f
 
@@ -1070,7 +1032,6 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         internal fun warnInk(): Color = if (theme.isDark) rgb(0xF0B860) else rgb(0x8F5200)
 
         private const val PANEL_IN = 200
-        private val SNAP = Spring(300)
         /** How much of what lies behind the traveller still shows. */
         const val PASSED = 0.5f
 

@@ -1,0 +1,2 @@
+- Deine Fotos reichen jetzt bis zum oberen Bildschirmrand: keine dunkle Fläche mehr darüber, Knöpfe und Suchfeld schweben.
+- Fotos und Alben laufen über der Leiste unten weich aus.

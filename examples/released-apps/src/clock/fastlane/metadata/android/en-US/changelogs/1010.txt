@@ -1,0 +1,3 @@
+- World clock: the large time at the top is no longer hidden behind the title.
+- The top of every page is open: no dark box over what you scroll, and the buttons float over it.
+- Lists fade out softly above the bar at the bottom.

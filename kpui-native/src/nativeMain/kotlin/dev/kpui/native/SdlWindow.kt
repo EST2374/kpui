@@ -2,7 +2,9 @@ package dev.kpui.native
 
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.Edges
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Haptic
 import dev.kpui.Modifiers
 import dev.kpui.MouseButton
 import dev.kpui.PickFilesAnswer
@@ -10,6 +12,8 @@ import dev.kpui.PickFilesRequest
 import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.Rect
+import dev.kpui.SystemAppearance
+import dev.kpui.TextKind
 import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
@@ -26,7 +30,6 @@ import kotlinx.cinterop.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
-import platform.posix.getenv
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -37,9 +40,10 @@ import kotlin.math.roundToInt
  * `DesktopWindow` does with AWT on the JVM. Open one with [ApplicationScope.window].
  *
  * Frames are drawn with WebGPU ([WgpuRenderer]) into a surface on the window's Wayland surface
- * or X11 window. Where there is no WebGPU adapter, with SDL's offscreen driver (tests), or with
- * `KPUI_RENDERER=cpu`, they are drawn on the CPU with the pipelines' reference ([CpuRenderer])
- * and shown as one texture through SDL's renderer, which is far slower.
+ * or X11 window, and on Linux machines without a usable Vulkan with OpenGL ES 3.0. Where there is
+ * neither, with SDL's offscreen driver (tests), or with `KPUI_RENDERER=cpu`, they are drawn on the
+ * CPU with the pipelines' reference ([CpuRenderer]) and shown as one texture through SDL's
+ * renderer, which is far slower. `KPUI_RENDERER=gles` asks for OpenGL ES.
  *
  * Sizes and positions given to the [Window] are logical pixels: SDL's window coordinates times
  * the window's pixel density, divided by the scale of its display. Where the density is the
@@ -66,10 +70,11 @@ class SdlWindow internal constructor(
 
     /** The window's place in the desktop, for one that is a layer of it; null for an ordinary window. */
     private val layer: LayerSurface?
+    private val wait: FrameWait
     internal val id: UInt
 
     /** The GPU's way to the window, or null where frames are drawn on the CPU. */
-    private val gpu: WgpuWindowSurface?
+    private val gpu: WindowSurface?
 
     /** SDL's renderer, which shows the CPU's frames; null when the GPU draws. */
     private val renderer: CPointer<cnames.structs.SDL_Renderer>?
@@ -100,11 +105,15 @@ class SdlWindow internal constructor(
         private set
 
     /** When [requestFrameAfter] wants the next frame, in [nowMillis]; `Long.MAX_VALUE` if it does not. */
-    internal var deadline = Long.MAX_VALUE
-        private set
+    internal val deadline: Long get() = times.next
+
+    private val times = FrameTimes()
 
     private var closed = false
     private var textInput = false
+
+    /** The kind of text SDL's text input was started for, while it is on; the keyboard is told again when it changes. */
+    private var textKind: TextKind? = null
 
     /** Called once the window is closed, by [close] or by the desktop, as when a [layer][LayerOptions]'s screen was unplugged. */
     var onClosed: (() -> Unit)? = null
@@ -121,24 +130,37 @@ class SdlWindow internal constructor(
     /** The focused field's caret as SDL was last told, for input methods' candidate windows. */
     private var inputArea: dev.kpui.Rect? = null
 
+    /** What the display cuts out of the window; null where nobody tells, and for a layer, which no protocol tells yet. */
+    private val cutouts: WindowCutouts?
+
     /** What tells screen readers about the window; null where AccessKit's library is missing. */
     internal val accessibility: WindowAccessibility?
 
     init {
-        sdl = if (role == null) {
-            val flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY or (if (resizable) SDL_WINDOW_RESIZABLE else 0uL)
-            SDL_CreateWindow(title, width, height, flags)
-        } else {
-            createBareWindow(title, width, height)
+        val drawn = openDrawnWindow(atlas, images, transparent = background.alpha < 255, paced = pacesFrames()) { openGl ->
+            if (role == null) {
+                var flags = SDL_WINDOW_HIDDEN or SDL_WINDOW_HIGH_PIXEL_DENSITY
+                if (resizable) flags = flags or SDL_WINDOW_RESIZABLE
+                if (openGl) flags = flags or SDL_WINDOW_OPENGL
+                // OpenGL gets its picture's alpha channel from the window, WebGPU from its surface.
+                if (openGl && background.alpha < 255) flags = flags or SDL_WINDOW_TRANSPARENT
+                SDL_CreateWindow(title, width, height, flags)
+            } else {
+                createBareWindow(title, width, height, openGl)
+            }
         } ?: error("SDL could not open a window: ${sdlError()}")
+        sdl = drawn.window
+        gpu = drawn.surface
         // Shown first: SDL commits an empty surface to show it, which would take a layer down again.
         if (role != null) SDL_ShowWindow(sdl)
         layer = role?.let {
             it.take(sdl) ?: run {
+                gpu?.close()
                 SDL_DestroyWindow(sdl)
                 error(it.refused)
             }
         }
+        wait = FrameWait(framePacing(sdl))
         layer?.let { it.takeResize(); SDL_SetWindowSize(sdl, it.width.coerceAtLeast(1), it.height.coerceAtLeast(1)) }
         // SDL counts the size in the screen's coordinates, which on X11 are pixels; a window of
         // 960 logical pixels on a screen scaled by 2 is 1920 of them there.
@@ -147,13 +169,12 @@ class SdlWindow internal constructor(
             SDL_SetWindowSize(sdl, (width * factor).roundToInt(), (height * factor).roundToInt())
             SDL_SetWindowPosition(sdl, SDL_WINDOWPOS_CENTERED.toInt(), SDL_WINDOWPOS_CENTERED.toInt())
         }
-        gpu = if (getenv("KPUI_RENDERER")?.toKString() == "cpu") null else WgpuWindowSurface.create(sdl, atlas, images, transparent = background.alpha < 255)
         renderer = if (gpu != null) {
             null
         } else {
             val made = SDL_CreateRenderer(sdl, null) ?: error("SDL could not make a renderer: ${sdlError()}")
             // Presenting waits for the screen, which paces drawing while something animates.
-            SDL_SetRenderVSync(made, 1)
+            SDL_SetRenderVSync(made, if (pacesFrames()) 0 else 1)
             made
         }
         id = SDL_GetWindowID(sdl)
@@ -162,6 +183,7 @@ class SdlWindow internal constructor(
         accessibility = windowAccessibility(this, loop.accessibilityType)
         // Shown before the first frame: on Wayland a surface takes no picture before it is a window.
         if (layer == null) SDL_ShowWindow(sdl)
+        cutouts = if (layer == null) windowCutouts(sdl) else null
         drawIfWanted(nowMillis())
     }
 
@@ -175,22 +197,29 @@ class SdlWindow internal constructor(
         if (textInput) SDL_StopTextInput(sdl)
         accessibility?.close()
         window.dispose()
+        cutouts?.close()
+        if (safeAreaOwner === this) {
+            safeAreaOwner = null
+            SystemAppearance.safeArea = Edges.Zero
+        }
         gpu?.close()
         texture?.let { SDL_DestroyTexture(it) }
         renderer?.let { SDL_DestroyRenderer(it) }
+        wait.close()
         layer?.close()
         SDL_DestroyWindow(sdl)
         onClosed?.invoke()
     }
 
     // SDL leaves the surface without a role, which [role] gives it.
-    private fun createBareWindow(title: String, width: Int, height: Int): CPointer<cnames.structs.SDL_Window>? {
+    private fun createBareWindow(title: String, width: Int, height: Int, openGl: Boolean): CPointer<cnames.structs.SDL_Window>? {
         val properties = SDL_CreateProperties()
         SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title)
         SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width.toLong())
         SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height.toLong())
         SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true)
         SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, background.alpha < 255)
+        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, openGl)
         SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM_BOOLEAN, true)
         return SDL_CreateWindowWithProperties(properties).also { SDL_DestroyProperties(properties) }
     }
@@ -229,11 +258,13 @@ class SdlWindow internal constructor(
         requestFrame()
     }
 
-    /** Takes over the size the compositor gave the layer; the loop calls it after each turn's events. */
+    /** Takes over the size the compositor gave the layer, and what is cut out of a window; the loop calls it after each turn's events. */
     internal fun followLayer() {
+        if (cutouts?.takeChange() == true) requestFrame()
         val layer = layer ?: return
         if (layer.closed) return close()
         if (!layer.takeResize()) return
+        wait.seen()
         SDL_SetWindowSize(sdl, layer.width.coerceAtLeast(1), layer.height.coerceAtLeast(1))
         requestFrame()
     }
@@ -243,16 +274,19 @@ class SdlWindow internal constructor(
     // -----------------------------------------------------------------------------------------
 
     override fun requestFrame() {
+        if (FrameLog.on && !frameRequested) FrameLog.note(nowMillis(), title, "ask")
         frameRequested = true
         if (!loop.isLoopThread) loop.wake()
     }
 
     override fun requestFrameAfter(delayMillis: Long) {
-        // The earliest wins; later ones are asked for again by the frame it causes.
         val at = nowMillis() + delayMillis.coerceAtLeast(0)
-        if (at < deadline) deadline = at
+        val first = times.ask(at)
+        if (FrameLog.on) FrameLog.note(nowMillis(), title, if (first) "after $delayMillis" else "after $delayMillis, later than the one asked for")
         if (!loop.isLoopThread) loop.wake()
     }
+
+    override fun performHaptic(kind: Haptic) = loop.performHaptic(kind)
 
     override fun setCursor(cursor: Cursor) {
         SDL_SetCursor(cursors.getOrPut(cursor) { SDL_CreateSystemCursor(systemCursor(cursor)) })
@@ -262,7 +296,30 @@ class SdlWindow internal constructor(
         if (active == textInput) return
         textInput = active
         inputArea = null
-        if (active) SDL_StartTextInput(sdl) else SDL_StopTextInput(sdl)
+        if (active) startTextInput() else {
+            textKind = null
+            SDL_StopTextInput(sdl)
+        }
+    }
+
+    private fun startTextInput() {
+        val kind = window.focusedTextKind ?: TextKind.Line
+        textKind = kind
+        startTextInput(sdl, kind)
+    }
+
+    /**
+     * Tells the keyboard again when the focus went from one field to another of a different kind
+     * (a name, then a password), or a field changed its kind. SDL's Wayland driver sends a new
+     * content type only when the text input is turned on, so it is turned off and on again.
+     */
+    private fun updateTextKind() {
+        if (!textInput) return
+        val kind = window.focusedTextKind ?: return
+        if (kind == textKind) return
+        SDL_StopTextInput(sdl)
+        startTextInput()
+        inputArea = null
     }
 
     // The window inserted what was composed; SDL drops it from the input method (and the
@@ -357,20 +414,27 @@ class SdlWindow internal constructor(
     /** Draws a frame if one was asked for, or the time [requestFrameAfter] named has come. */
     internal fun drawIfWanted(now: Long) {
         if (closed) return
-        if (deadline <= now) {
-            deadline = Long.MAX_VALUE
+        if (times.due(now)) {
+            if (FrameLog.on) FrameLog.note(now, title, "due")
             frameRequested = true
         }
-        if (!frameRequested || now < layerWaitsUntil()) return
+        if (!frameRequested) return
+        if (now < wait.until) {
+            if (FrameLog.on && !saidWaits) { saidWaits = true; FrameLog.note(now, title, "waits") }
+            return
+        }
+        saidWaits = false
+        if (FrameLog.on) FrameLog.note(now, title, "draw")
         frameRequested = false
-        layer?.let { it.waiting = true; sentAt = now }
+        wait.sending(now)
         draw()
     }
 
-    private var sentAt = 0L
+    /** [FrameLog] has it that the frame wanted now waits for the compositor: once is enough. */
+    private var saidWaits = false
 
-    /** Until when a wanted frame has to wait for the compositor; 0 if it need not. It may forget to ask. */
-    internal fun layerWaitsUntil(): Long = if (layer?.waiting == true) sentAt + LAYER_WAIT_MILLIS else 0L
+    /** Until when a wanted frame has to wait for the compositor; 0 if it need not. */
+    internal val waitsUntil: Long get() = wait.until
 
     private fun draw() = memScoped {
         val w = alloc<IntVar>()
@@ -379,13 +443,16 @@ class SdlWindow internal constructor(
         val pixelWidth = w.value.coerceAtLeast(1)
         val pixelHeight = h.value.coerceAtLeast(1)
         val scale = scale()
+        updateSafeArea(pixelWidth / scale, pixelHeight / scale)
         val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
+        updateTextKind()
         updateInputArea()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         gpu?.let {
             // A surface that lost its size gives no texture; it is set up anew and drawn again.
             if (!it.present(frame, clear)) {
-                layer?.waiting = false
+                if (FrameLog.on) FrameLog.note(nowMillis(), title, "lost")
+                wait.lost()
                 requestFrame()
             }
             return@memScoped
@@ -397,6 +464,21 @@ class SdlWindow internal constructor(
         // 0xAARRGGBB in an Int is ARGB8888 in SDL's terms; the pixels are opaque where it counts.
         pixels.usePinned { SDL_UpdateTexture(target, null, it.addressOf(0), pixelWidth * 4) }
         present()
+    }
+
+    /**
+     * Tells the UI what to keep clear of. The safe area is one for the whole program, so of
+     * several windows the one the user works in says it. An on-screen keyboard is no part of it:
+     * Wayland's compositors make the window smaller instead.
+     */
+    private fun updateSafeArea(width: Float, height: Float) {
+        val cutouts = cutouts ?: return
+        if (safeAreaOwner != null && safeAreaOwner !== this && !hasInputFocus) return
+        val toLogical = density() / scale()
+        val boxes = cutouts.boxes.map { Rect(it.x * toLogical, it.y * toLogical, it.width * toLogical, it.height * toLogical) }
+        safeAreaOwner = this
+        val edges = edgesAround(boxes, width, height)
+        if (SystemAppearance.safeArea != edges) SystemAppearance.safeArea = edges
     }
 
     /** Shows the last frame again, as after the window was uncovered. */
@@ -412,6 +494,9 @@ class SdlWindow internal constructor(
     /** Whether SDL's text input is on for the window: an on-screen keyboard's cue. For tests. */
     internal fun sdlTextInputActive(): Boolean = SDL_TextInputActive(sdl)
 
+    /** The kind of text SDL's text input was last started for, null while it is off. For tests. */
+    internal fun sdlTextKind(): TextKind? = textKind
+
     /** Resizes the window, in SDL's window coordinates, as a Wayland compositor would. For tests. */
     internal fun sdlResize(width: Int, height: Int) {
         SDL_SetWindowSize(sdl, width, height)
@@ -424,6 +509,9 @@ class SdlWindow internal constructor(
         SDL_GetTextInputArea(sdl, area.ptr, cursor.ptr)
         listOf(area.x, area.y, area.w, area.h)
     }
+
+    /** The pixels at [places] of the last frame, drawn once more into the window's OpenGL ES back buffer. For tests. */
+    internal fun glesPixels(vararg places: Pair<Int, Int>): List<Int> = (gpu as GlesWindowSurface).pixels(frame, clear, places)
 
     /**
      * The colour SDL's renderer shows at the window pixel ([x], [y]) for the last frame, as
@@ -508,6 +596,7 @@ class SdlWindow internal constructor(
 
     internal fun handle(event: SDL_Event) {
         val toLogical = density() / scale()
+        if (event.type in SHOWS_AGAIN) wait.seen()
         when (event.type) {
             SDL_EVENT_WINDOW_CLOSE_REQUESTED -> if (window.closeRequested()) close()
             SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> requestFrame()
@@ -518,6 +607,7 @@ class SdlWindow internal constructor(
             SDL_EVENT_WINDOW_MOVED -> accessibility?.windowMoved()
             SDL_EVENT_WINDOW_FOCUS_GAINED -> {
                 window.setWindowActive(true)
+                if (cutouts != null && safeAreaOwner !== this) requestFrame()
                 accessibility?.windowFocused(true)
             }
             SDL_EVENT_WINDOW_FOCUS_LOST -> {
@@ -653,14 +743,20 @@ class SdlWindow internal constructor(
         /** Logical pixels scrolled per wheel notch, as on the JVM. */
         const val WHEEL_STEP = 48f
 
-        /** Longer than any screen's frame, short enough not to look stuck. */
-        const val LAYER_WAIT_MILLIS = 200L
+        /** What tells that the window can be seen again, or has to follow a new size. */
+        val SHOWS_AGAIN = setOf(
+            SDL_EVENT_WINDOW_SHOWN, SDL_EVENT_WINDOW_EXPOSED, SDL_EVENT_WINDOW_RESTORED, SDL_EVENT_WINDOW_FOCUS_GAINED,
+            SDL_EVENT_WINDOW_RESIZED, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
+        )
 
         /** `SDL_TOUCH_MOUSEID`: the mouse events SDL makes of a finger. A cast macro, which cinterop leaves out. */
         val TOUCH_MOUSE_ID = UInt.MAX_VALUE
 
         /** `SDL_MOUSE_TOUCHID`: the touches SDL makes of the mouse. */
         val MOUSE_TOUCH_ID = ULong.MAX_VALUE
+
+        /** The window whose cutouts [SystemAppearance.safeArea] holds. */
+        var safeAreaOwner: SdlWindow? = null
 
         val cursors = HashMap<Cursor, CPointer<cnames.structs.SDL_Cursor>?>()
 

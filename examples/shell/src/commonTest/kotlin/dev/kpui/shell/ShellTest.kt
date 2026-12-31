@@ -114,6 +114,28 @@ class ShellTest {
     }
 
     @Test
+    fun theBatteryTakesTheShapeOfEverythingElse() {
+        val look = shellThemes(ThemeMode.Dark)
+        val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+        fun battery(shape: ShellShape): List<Int> {
+            model.chooseShape(shape, look)
+            look.dark = look.dark.copy(motion = Motion.None)
+            val pixels = window.render()
+            // The gauge's body, 24 by 12 at the left of its button, which is 26 high with 6 on each side.
+            val button = window.boundsOf("battery")
+            val scale = pixels.width / 1536f
+            val left = ((button.x + 6f) * scale).toInt()
+            val top = ((button.y + 7f) * scale).toInt()
+            return (top until top + (12 * scale).toInt()).flatMap { y -> (left until left + (24 * scale).toInt()).map { x -> pixels.argb[y * pixels.width + x] } }
+        }
+        val drawn = ShellShape.entries.associateWith(::battery)
+        // Material 3 is a pill too; the other five differ from each other.
+        val shapes = ShellShape.entries - ShellShape.Material
+        assertEquals(shapes.size, shapes.map { drawn.getValue(it) }.distinct().size)
+        window.dispose()
+    }
+
+    @Test
     fun theBarShowsWhatItIsToldTo() {
         val look = shellThemes(ThemeMode.Dark)
         look.dark = look.dark.copy(motion = Motion.None)
@@ -199,6 +221,35 @@ class ShellTest {
             toasts.picture("toasts-$name")
             toasts.dispose()
         }
+    }
+
+    /** The whole of it in one picture, as sharp as the project's site shows it: bar, control center and dock. */
+    @Test
+    fun aPictureOfTheWholeDesktop() {
+        val look = shellThemes(ThemeMode.Dark)
+        look.dark = look.dark.copy(motion = Motion.None)
+        model.windows = listOf(
+            OpenWindow("a", "firefox", "kpui", 2, 0, active = true), OpenWindow("b", "files", "Home", 2, 1),
+            OpenWindow("c", "alacritty", "One", 1, 2), OpenWindow("d", "alacritty", "Two", 3, 3),
+        )
+        model.toggleDock()
+        class Whole : View() {
+            private val wallpaper = WallpaperView(model, look)
+            private val bar = BarView(model, look)
+            private val dock = DockView(model, look)
+            override fun render() = div {
+                sizeFull(); relative()
+                div { absolute(); inset(0.px); child(wallpaper) }
+                div { absolute(); left(0.px); right(0.px); bottom(0.px); h(DOCK_SURFACE.px); child(dock) }
+                div { absolute(); inset(0.px); child(bar) }
+            }
+        }
+        val window = HeadlessWindow(1536, 720, scale = 2f) { Whole() }
+        model.clearNotices()
+        model.toggle(Page.Home, "status")
+        window.picture("desktop-whole")
+        assertEquals(listOf("Firefox", "Files", "Alacritty"), model.docked.map { it.name })
+        window.dispose()
     }
 
     @Test
@@ -751,6 +802,17 @@ class ShellTest {
         assertTrue("    scale   = 1.5,\n    special = \"x\",\n})\nother()" in written, written)
         assertEquals(config.rules, MonitorConfig.parse(config.write(config.rules)).rules)
         assertEquals("-- none\n\nhl.monitor({\n    output = \"A\",\n})\n", MonitorConfig.parse("-- none\n").write(listOf(MonitorRule(mapOf("output" to "A")))))
+    }
+
+    @Test
+    fun knowsWhichMonitorsStopMirroring() {
+        val before = MonitorConfig.parse(MONITORS).rules
+        fun with(key: String, value: String?) = before.map { if (it.output == "HDMI-A-1") it.with(key, value) else it }
+        assertEquals(listOf("HDMI-A-1"), endedMirrors(before, with("mirror", null)))
+        assertEquals(listOf("HDMI-A-1"), endedMirrors(before, before.drop(1)))
+        assertEquals(emptyList(), endedMirrors(before, with("scale", "1")))
+        assertEquals(emptyList(), endedMirrors(before, with("mirror", null).map { if (it.output == "HDMI-A-1") it.with("disabled", "true") else it }))
+        assertEquals(emptyList(), endedMirrors(with("mirror", null), before))
     }
 
     @Test

@@ -19,6 +19,9 @@ internal object WeatherModels {
     /** The lawn, mottled: each corner of its grid a little lighter, yellower or deeper, so the grass is not one flat green. */
     val lawn = lawn(rgb(0x5F9876), rgb(0x86B377), rgb(0x377359))
 
+    /** The forest's floor: moss, with old needles and leaves here and there. */
+    val forestFloor by lazy { lawn(rgb(0x4E8160), rgb(0x86A86A), rgb(0x6A5A44)) }
+
     /** The same under snow, with a blue hollow here and there. */
     val snowyLawn by lazy { lawn(Snow, Snow.mix(Color.White, 0.3f), rgb(0xA9BCD8)) }
 
@@ -86,6 +89,10 @@ internal object WeatherModels {
     val parkFront = outside { ParkModels.front }
     val park = outside { ParkModels.park }
     val parkLamp by model { ParkModels.lamp }
+
+    val forestWay = outside(depth = 0.6f) { ForestModels.way }
+    val forestFront = outside { ForestModels.front }
+    val forest = outside { ForestModels.forest }
 
     private val people = arrayOf(
         PersonModels({ MilaModels.runner }, { MilaModels.reader }, { MilaModels.sleeper }, { MilaModels.riser }, { MilaModels.worker }),

@@ -22,6 +22,11 @@ package dev.kpui
  * the caller's. A screen reader hears the title as a heading and a "Back" button. The back
  * button's id is `back`, for tests and for a [StyleSheet].
  *
+ * In an [underTop] the bar has no ground: the back button, the title and the actions float over
+ * the content one by one, each on its own ([topHeading], [topActions]).
+ *
+ * What floats ([floating]) stays clear of it: it says [Div.keepClear].
+ *
  * Style rules: `topbar` on the whole, `topbar.title` on the box of the title and subtitle
  * (its text size and weight are the title's), `topbar.back` on the back button.
  */
@@ -57,27 +62,33 @@ private fun buildTopBar(
     val bar = Div()
     bar.apply {
         row(); itemsCenter(); flexNone(); h(BAR_HEIGHT.px); gap(4.px)
+        // Over the content of an [underTop] the bar has no ground, and its parts float.
+        val floats = TopGround.current
+        // What floats at the top of the screen stays below it; [underTop] says it for its bar.
+        if (!floats) keepClear()
         // A main page's title starts where the page's content does; a back button sits nearer
         // the edge, where the thumb finds it.
-        if (onBack != null) px(8.px) else { pl(20.px); pr(8.px) }
-        if (onBack != null) {
-            val back = iconButton(Icons.ChevronLeft, "Back") {
+        if (floats) { px(12.px); gap(6.px) } else if (onBack != null) px(8.px) else { pl(20.px); pr(8.px) }
+        val back = if (onBack != null) {
+            iconButton(Icons.ChevronLeft, "Back") {
                 id("back")
                 size(BACK_SIZE.px); p(10.px)
                 onClick { onBack() }
             }
+        } else {
+            null
+        }
+        if (back != null) {
             current.styles.apply(back, "topbar.back")
+            if (!floats) add(back)
         }
         // Not inside the title's box: a picture keeps its size while a long title shrinks.
         val before = Div()
         before.leading()
-        if (before.children.isNotEmpty()) {
-            before.apply { row(); itemsCenter(); flexNone(); pr(6.px) }
-            add(before)
-        }
+        if (before.children.isNotEmpty()) before.apply { row(); itemsCenter(); flexNone(); pr(if (floats) 10.px else 6.px) }
         val heading = Div()
         heading.apply {
-            col(); flex1(); minW(0.px)
+            col(); minW(0.px)
             // The size and weight are the box's, so that the `topbar.title` rule sets them.
             textSize(
                 when {
@@ -95,12 +106,36 @@ private fun buildTopBar(
             }
             current.styles.apply(this, "topbar.title")
         }
-        add(heading)
+        if (!floats) {
+            if (before.children.isNotEmpty()) add(before)
+            add(heading.flex1())
+        } else if (title.isEmpty() && before.children.isEmpty()) {
+            // The way back alone, and the room between it and the buttons.
+            if (back != null) topActions { add(back) }
+            div { flex1() }
+        } else if (back == null) {
+            // An app's own page: its name belongs to the page and goes with it.
+            topTitle {
+                if (before.children.isNotEmpty()) add(before)
+                add(heading)
+            }
+        } else {
+            topHeading(back = { add(back) }) {
+                if (before.children.isNotEmpty()) add(before)
+                add(heading)
+            }
+        }
         val end = Div()
         end.actions()
         if (end.children.isNotEmpty()) {
-            end.apply { row(); itemsCenter(); flexNone(); gap(4.px) }
-            add(end)
+            if (floats) {
+                // Adding a button here takes it out of `end`, so the list is a copy.
+                val buttons = end.children.toList()
+                topActions { for (button in buttons) add(button) }
+            } else {
+                end.apply { row(); itemsCenter(); flexNone(); gap(4.px) }
+                add(end)
+            }
         }
         current.styles.apply(this, "topbar")
         style()

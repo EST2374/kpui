@@ -2,8 +2,18 @@ package dev.kpui.shell
 
 import dev.kpui.*
 
-/** [screen] is the name of the monitor it is on, empty while nobody knows. */
-data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "")
+/**
+ * [screen] is the name of the monitor it is on, empty while nobody knows. [id] is what the
+ * compositor focuses it by, [shown] the number the bar shows, which differ where workspaces are
+ * numbered anew on each monitor (niri) or have a name in place of a number ([named], in
+ * Hyprland); those have an [id] below zero, as the hidden ones (scratchpads) do.
+ */
+data class Workspace(
+    val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "", val shown: Int = id, val named: Boolean = false,
+) {
+    /** Whether it is one to go to, and so in the bar. */
+    val listed: Boolean get() = id > 0 || named
+}
 
 /** A monitor by its connector's name, with the workspace it shows and the title of the window last used there. */
 data class ScreenState(val name: String, val workspace: Int, val title: String = "")
@@ -186,6 +196,12 @@ interface ShellSystem {
     fun launch(app: App) {}
     fun focusWindow(window: OpenWindow) {}
     fun closeWindow(window: OpenWindow) {}
+
+    /** Whether [ShellModel.windows] can be known at all, which some compositors do not tell. */
+    val tellsWindows: Boolean get() = false
+
+    /** Gives a picture of [window] as it is now, at most [width] by [height] pixels, to [then]; never where there is none to be had. */
+    fun pictureWindow(window: OpenWindow, width: Int, height: Int, then: (Image) -> Unit) {}
     /** Brings [ShellModel.windows] up to date, which costs too much to do all the time while nothing shows them, and then does [then]. */
     fun readWindows(then: () -> Unit) = then()
     fun session(action: SessionAction) {}
@@ -210,8 +226,13 @@ interface ShellSystem {
     fun setNightLight(on: Boolean, kelvin: Int) {}
     /** Locks, and switches the screens off, after so many minutes without a key or the pointer; 0 is never. */
     fun setIdle(lock: Int, off: Int) {}
-    /** Says in [ShellModel.away] whether somebody is there, or stops looking. */
+    /** Says in [ShellModel.away] and [ShellModel.gone] whether somebody is there, or stops looking. */
     fun watchAway(on: Boolean) {}
+    /**
+     * Listens to what the speakers play and gives it to [ShellModel.hear] as the heights of
+     * [Spectrum.BARS] bars, some thirty times a second while there is something to hear; or stops that.
+     */
+    fun listen(on: Boolean) {}
     /** Tells the applications too whether the desktop is dark; null leaves that as it is. */
     fun setDark(dark: Boolean?) {}
     fun nextLayout() {}

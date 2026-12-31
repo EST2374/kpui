@@ -31,21 +31,18 @@ class ProcessLspTransport(
         // Blocking reads on threads of their own, so that a server that writes a lot of logs
         // never waits for the editor.
         Thread({
-            val decoder = ContentLengthFraming.Decoder()
+            val output = ServerOutput(messages, words)
             val buffer = ByteArray(64 * 1024)
             try {
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
-                    for (message in decoder.feed(buffer, 0, count)) messages.trySend(message)
+                    output.feed(buffer, count)
                 }
             } catch (closed: IOException) {
                 // The process ended.
-            } catch (malformed: IllegalArgumentException) {
-                // It writes something else here than messages.
             } finally {
-                words.stray = decoder.rest()
-                messages.close()
+                output.end()
             }
         }, "lsp-out ${command.first()}").apply { isDaemon = true }.start()
         Thread({

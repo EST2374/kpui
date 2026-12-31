@@ -3,12 +3,14 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
 import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.pageWidth
 
 // The edges of a page of text and settings: no line grows wider than a hand's width on a desktop.
-internal fun sides(): Px = ((windowSize().width - 640f) / 2f).coerceAtLeast(20f).px
+internal fun sides(): Px = ((pageWidth() - 640f) / 2f).coerceAtLeast(20f).px
 
 /** Which times of a repeating event are meant: the question, its [scopes], what the answer does and what none does. */
 internal class ScopeQuestion(val title: String, val scopes: List<EditScope>, val cancelled: () -> Unit = {}, val run: (EditScope) -> Unit)
@@ -37,28 +39,39 @@ internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit
 // The page of one event
 // ---------------------------------------------------------------------------------------------
 
-internal fun Div.eventPage(view: CalendarView) {
+// The calendar's pages run on under their bars and the status bar (docs/LOOK.md, "The top is the page's").
+internal fun Div.eventPage(view: CalendarView) = underTop(height = HEADER.px, bar = { eventBar(view) }) { room -> eventBody(view, room) }
+
+private fun Div.eventBar(view: CalendarView) {
     val model = view.model
-    val palette = theme.palette
     val event = model.opened
     div {
-        row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-        iconButton("back", AppIcons.Back, "Back") { view.back() }
+        row(); itemsCenter(); h(60.px); px(12.px); flexNone()
+        topActions { iconButton("back", AppIcons.Back, "Back") { view.back() } }
         div { flex1() }
         // A task is one's own; hardly any calendar would know what to do with it.
-        if (event != null && event.task == null) iconButton("event-share", CalendarIcons.Share, "Share") {
-            if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
-        }
-        if (model.canCopyOpened) iconButton("event-copy", AppIcons.Copy, "Make a copy") { model.copyOpened() }
-        if (event != null && model.canEditOpened) {
-            iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
-            iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
+        val shares = event != null && event.task == null
+        val edits = event != null && model.canEditOpened
+        if (event != null && (shares || edits || model.canCopyOpened)) topActions {
+            if (shares) iconButton("event-share", CalendarIcons.Share, "Share") {
+                if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
+            }
+            if (model.canCopyOpened) iconButton("event-copy", AppIcons.Copy, "Make a copy") { model.copyOpened() }
+            if (edits) {
+                iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
+                iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
+            }
         }
     }
-    if (event == null) return
+}
+
+private fun Div.eventBody(view: CalendarView, room: Px) {
+    val model = view.model
+    val palette = theme.palette
+    val event = model.opened ?: return
     val shown = CalendarEvent(event.id.orEmpty(), event.calendar, event.title, event.start, event.end, event.allDay, event.location, event.color, task = event.task)
     div {
-        id("event"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pb(24.px); gap(4.px)
+        id("event"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(room); pb(24.px); gap(4.px); scrollPadding(top = room)
         div {
             row(); gap(14.px); pb(12.px)
             div { size(14.px); mt(11.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(shown))) }
@@ -129,15 +142,14 @@ private fun askDelete(view: CalendarView, event: EventDraft) {
 // The editor
 // ---------------------------------------------------------------------------------------------
 
-internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
-    val model = view.model
-    val palette = theme.palette
-    val draft = editor.draft
+internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) =
+    underTop(height = HEADER.px, bar = { editorBar(view, editor) }) { room -> editorBody(view, editor, room) }
+
+private fun Div.editorBar(view: CalendarView, editor: EventEditorModel) {
     div {
-        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(4.px); flexNone()
-        iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() }
+        row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
         val what = editor.kind.label.lowercase()
-        text(if (editor.isNew) "New $what" else "Edit $what") { flex1(); minW(0.px); size(20.px); ellipsis() }
+        topHeading(back = { iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text(if (editor.isNew) "New $what" else "Edit $what") { minW(0.px); size(20.px); ellipsis() } }
         button("Save", ButtonVariant.Primary, enabled = !editor.saving) {
             id("edit-save"); h(44.px)
             onClick {
@@ -147,8 +159,14 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
             }
         }
     }
+}
+
+private fun Div.editorBody(view: CalendarView, editor: EventEditorModel, room: Px) {
+    val model = view.model
+    val palette = theme.palette
+    val draft = editor.draft
     div {
-        id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
+        id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
         editor.problem?.let { text(it) { size(14.px); color(palette.danger) } }
         if (editor.isNew) segmentedButton(
             editor.kinds, editor.kind, label = { it.label },
@@ -234,9 +252,12 @@ private fun ParentElement.switchRow(key: String, words: String, on: Boolean, onC
 private fun ParentElement.whenRow(view: CalendarView, editor: EventEditorModel, words: String, dayPart: Picking, timePart: Picking, day: Long, minute: Int) {
     val model = view.model
     val end = dayPart == Picking.EndDay
+    // With large text the day and the time need the whole line: the words go above them.
+    val stacked = largeText()
+    if (stacked) text(words) { size(16.px); pt(10.px) }
     div {
         row(); itemsCenter(); minH(52.px); gap(4.px)
-        text(words) { flex1(); size(16.px) }
+        if (stacked) wrap() else text(words) { flex1(); size(16.px) }
         value(if (end) "edit-end-day" else "edit-start-day", CalendarText.medium(day, model.thisYear), editor.picking == dayPart) { editor.pick(dayPart) }
         if (!editor.draft.allDay) {
             value(if (end) "edit-end-time" else "edit-start-time", CalendarWords.time(minute, model.is24Hour), editor.picking == timePart) { editor.pick(timePart) }
@@ -267,6 +288,9 @@ private fun ParentElement.dayPicker(model: CalendarModel, editor: EventEditorMod
     }
 }
 
+/** Whether the system's text is so large that a row's words and its value no longer fit beside each other on a phone. */
+private fun largeText(): Boolean = SystemAppearance.fontScale.scale(16f) >= 20f && windowSizeClass() == SizeClass.Compact
+
 // A value that is changed by a tap on it.
 private fun ParentElement.value(key: String, words: String, open: Boolean, onTap: () -> Unit) = div {
     id(key); row(); center(); h(44.px); px(12.px); cursorPointer(); drop(14f); flexNone()
@@ -277,12 +301,13 @@ private fun ParentElement.value(key: String, words: String, open: Boolean, onTap
 }
 
 internal fun <T> ParentElement.chooser(view: CalendarView, key: String, words: String, options: List<T>, selected: T, label: (T) -> String, onChange: (T) -> Unit) = div {
-    row(); itemsCenter(); minH(52.px); gap(12.px)
-    text(words) { flex1(); minW(0.px); size(16.px); ellipsis() }
+    val stacked = largeText()
+    if (stacked) { col(); pt(10.px); pb(8.px); gap(6.px) } else { row(); itemsCenter(); minH(52.px); gap(12.px) }
+    text(words) { if (!stacked) { flex1(); minW(0.px) }; size(16.px); ellipsis() }
     // The options by their number: "Off" is null, which a select takes for nothing chosen.
     select(
         options.indices.toList(), options.indexOf(selected).takeIf { it >= 0 }, view.openSelect == key, { view.openSelect = if (it) key else null },
-        label = { label(options[it]) }, name = words, style = { id("edit-$key"); h(44.px); maxW(216.px) },
+        label = { label(options[it]) }, name = words, style = { id("edit-$key"); minH(44.px); if (stacked) wFull() else maxW(216.px) },
     ) {
         view.openSelect = null
         onChange(options[it])
@@ -394,18 +419,24 @@ internal fun ParentElement.stepper(key: String, words: String, shown: String, co
 // The search
 // ---------------------------------------------------------------------------------------------
 
-internal fun Div.searchPage(view: CalendarView) {
+internal fun Div.searchPage(view: CalendarView) = underTop(height = HEADER.px, bar = { searchBar(view) }) { room -> searchBody(view, room) }
+
+private fun Div.searchBar(view: CalendarView) {
     val model = view.model
     div {
-        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(8.px); flexNone()
-        iconButton("back", AppIcons.Back, "Back") { view.back() }
+        row(); itemsCenter(); h(60.px); px(12.px); gap(8.px); flexNone()
+        topActions { iconButton("back", AppIcons.Back, "Back") { view.back() } }
         textField(model.query, placeholder = if (model.keepsTasks) "Search events, tasks and places" else "Search events and places", style = { includeComposition(); id("search-field"); flex1(); minW(0.px); h(44.px); autoFocus() }) { model.query = it }
     }
+}
+
+private fun Div.searchBody(view: CalendarView, room: Px) {
+    val model = view.model
     val hits = model.hits
     when {
         model.query.isBlank() -> nothing(AppIcons.Search, "Finds what was in the last year and what comes in the next two.")
         hits.isEmpty() -> nothing(AppIcons.Search, "No event matches.")
-        else -> list(count = hits.size, key = { hits[it].let { event -> "${event.id}-${event.start}" } }, estimatedHeight = 70.px, block = { id("hits"); flex1(); px(12.px); pt(4.px); pb(24.px) }) { index ->
+        else -> list(count = hits.size, key = { hits[it].let { event -> "${event.id}-${event.start}" } }, estimatedHeight = 70.px, block = { id("hits"); flex1(); px(12.px); pt((room.value + 4f).px); pb(24.px); scrollPadding(top = room) }) { index ->
             val event = hits[index]
             eventRow(model, event, event.firstDay, taskTime(model, event))
         }
@@ -532,16 +563,20 @@ private fun CalendarOrigin.words(model: CalendarModel): String {
     return "$server · " + if (failed) "not updated since $time" else time
 }
 
-internal fun Div.calendarsPage(view: CalendarView) {
+internal fun Div.calendarsPage(view: CalendarView) =
+    underTop(height = HEADER.px, bar = { titledBar(view, "Calendars") }) { room -> calendarsBody(view, room) }
+
+/** The bar of a page that has only a [title] and the way back. */
+internal fun Div.titledBar(view: CalendarView, title: String) = div {
+    row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+    topHeading(back = { iconButton("back", AppIcons.Back, "Back") { view.back() } }) { text(title) { size(20.px); ellipsis() } }
+}
+
+private fun Div.calendarsBody(view: CalendarView, room: Px) {
     val model = view.model
     val palette = theme.palette
     div {
-        row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-        iconButton("back", AppIcons.Back, "Back") { view.back() }
-        text("Calendars") { size(20.px) }
-    }
-    div {
-        id("calendars"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
+        id("calendars"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
         for ((account, calendars) in model.calendars.groupBy { it.account }) {
             if (account.isNotBlank()) text(account) { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
             group {

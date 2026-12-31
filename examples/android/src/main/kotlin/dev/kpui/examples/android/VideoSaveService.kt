@@ -146,7 +146,7 @@ class VideoSaveService : Service() {
             return Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_video_save)
                 .setContentTitle("Saving the video")
-                .setContentText("$percent %")
+                .setContentText("$percent%")
                 .setProgress(100, percent, false)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

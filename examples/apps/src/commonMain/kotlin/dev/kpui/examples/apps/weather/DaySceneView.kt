@@ -17,9 +17,11 @@ class DayScene(
     private val model: WeatherModel,
     private val placeId: String,
     private val still: Boolean = false,
-    /** How far up from its bottom the ground lies: room for what the page lays over it. */
-    private val under: Float = 0f,
+    under: Float = 0f,
 ) : View() {
+    /** How far up from its bottom the ground lies: room for what the page lays over it. */
+    var under: Float by state(under)
+
     /** The moment shown; the weather's view moves it on by the minute. */
     var at: Long by state(0L)
 
@@ -46,7 +48,7 @@ class DayScene(
         val today = forecast.today
         val sunrise = today?.let { forecast.minuteOf(it.sunrise) } ?: (6 * 60)
         val sunset = today?.let { forecast.minuteOf(it.sunset) } ?: (18 * 60)
-        drawDay(stage, model.personAt(placeId), land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under)
+        drawDay(stage, model.personAt(placeId), land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under, weekend = forecast.weekendAt(at))
     }
 
     companion object {

@@ -425,6 +425,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.SurroundWith -> "Surround with…"
             EditCommand.Unwrap -> "Unwrap or remove…"
             EditCommand.ExtractVariable -> "Extract variable…"
+            EditCommand.ExtractMethod -> "Extract method…"
             EditCommand.InlineVariable -> "Inline variable"
             EditCommand.OptimizeImports -> "Optimize Imports"
             EditCommand.ExtendSelection -> "Extend selection"
@@ -548,6 +549,7 @@ object IdeKeys {
             bind("primary-alt-t", EditAction(EditCommand.SurroundWith))
             bind("primary-shift-delete", EditAction(EditCommand.Unwrap))
             bind("primary-alt-v", EditAction(EditCommand.ExtractVariable))
+            bind("primary-alt-m", EditAction(EditCommand.ExtractMethod))
             bind("primary-alt-n", EditAction(EditCommand.InlineVariable))
             bind("primary-alt-o", EditAction(EditCommand.OptimizeImports))
             bind("primary-w", EditAction(EditCommand.ExtendSelection))

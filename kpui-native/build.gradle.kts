@@ -125,6 +125,11 @@ kotlin {
             packageName("dev.kpui.native.sdl")
             compilerOpts(headers(target, listOf("sdl3"), local = true))
         }
+        // The renderer where there is no usable Vulkan: OpenGL ES 3.0, loaded at run time (roadmap M11, part 4).
+        compilations.getByName("main").cinterops.create("gles") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/gles.def"))
+            packageName("dev.kpui.native.gles")
+        }
         // Windows that are part of the desktop, a bar or a wallpaper: wlr-layer-shell (LayerWindow.kt).
         compilations.getByName("main").cinterops.create("layershell") {
             definitionFile.set(project.file("src/nativeInterop/cinterop/layershell.def"))
@@ -156,6 +161,10 @@ kotlin {
             packageName("dev.kpui.native.sdl")
             compilerOpts(mingwHeaders(listOf("sdl3")))
         }
+        compilations.getByName("main").cinterops.create("gles") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/gles.def"))
+            packageName("dev.kpui.native.gles")
+        }
         binaries.all {
             // wgpu-native's Windows release is built with MSVC; the MinGW linker takes its import library.
             linkerOpts("-L${mingwPrefix.resolve("lib")}", wgpuNativeDirectory.resolve("lib/wgpu_native.dll.lib").path)
@@ -168,6 +177,8 @@ kotlin {
         commonMain.dependencies {
             api(project(":kpui-core"))
             api(project(":kpui-gpu"))
+            // Named although kotlinx.coroutines brings it along, as in kpui-core: the settings' lock.
+            implementation(libs.atomicfu)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

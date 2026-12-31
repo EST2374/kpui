@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.view.WindowManager
 import dev.kpui.Subscription
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.phone.AudioRouteKind
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
 
@@ -48,8 +49,9 @@ class CallActivity : Activity() {
 
     private fun follow() {
         val model = PhoneCalls.model
-        // At the ear only while talking through the earpiece; on the speaker the screen stays.
-        val atEar = model.control != null && !model.speaker &&
+        // At the ear only while talking through the earpiece; on the speaker, with headphones
+        // or in a car the phone is looked at, and its screen stays.
+        val atEar = model.control != null && model.route?.kind == AudioRouteKind.Earpiece &&
             (model.phase == CallPhase.Active || model.phase == CallPhase.Dialing)
         proximity?.let { if (atEar && !it.isHeld) it.acquire() else if (!atEar && it.isHeld) it.release() }
         if (model.control == null) {
@@ -59,6 +61,16 @@ class CallActivity : Activity() {
             // Answering from the screen asks the keyguard to go only once the call is taken.
             main.removeCallbacks(close)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CallNotifier.screenInFront(this, true)
+    }
+
+    override fun onPause() {
+        CallNotifier.screenInFront(this, false)
+        super.onPause()
     }
 
     override fun onDestroy() {

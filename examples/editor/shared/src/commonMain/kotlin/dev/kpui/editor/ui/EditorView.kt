@@ -142,6 +142,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** What draws PDF files; `null` where nothing does. Set before the file is opened. */
     var pdfs: Pdfs? = null
 
+    /**
+     * Whether the soft keyboard in use has Esc, Tab, Ctrl, the arrows and the brackets itself, as
+     * kpui's has over a field of code: the row under the code leaves them out while it is up.
+     */
+    var keyboardHasCodeKeys: () -> Boolean = { false }
+
     /** The PDF file whose pages show instead of code. */
     internal var pdf: PdfFile? by state(null)
         private set
@@ -206,7 +212,11 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     val isFocused: Boolean get() = front.isFocused || page?.focus?.isFocused == true || drawing?.focus?.isFocused == true || grid?.focus?.isFocused == true
 
     /** Puts the keyboard into what shows of the file. */
-    fun focus() = front.focus()
+    fun focus() {
+        // The file may be read before a frame shows the code, which then never gets the focus.
+        if (loading && front === code.focus) code.awaitsFocus = true
+        front.focus()
+    }
 
     /** The file as its language server sees it, or `null` without one. */
     var language: LspDocument? = null
@@ -384,6 +394,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     // unasked: every one of them would be lost in the file.
     private var damaged = false
     private var revealOnOpen: LspRange? = null
+    private var selectOnOpen = false
     private var offsetOnOpen = -1
     private var lengthOnOpen = 0
     private var historyOnOpen: String? = null
@@ -392,7 +403,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var breakpointsOnOpen: List<Breakpoint>? = null
 
     private fun show(name: String, rope: Rope, from: String?, shown: Picture? = null, pages: PdfFile? = null, style: FileStyle = FileStyle()) {
-        val inFile = isFocused
+        val inFile = isFocused || code.awaitsFocus
+        code.awaitsFocus = false
         picture = shown
         if (pages == null && pdf != null) pdfView.letGo()
         pdf = pages
@@ -421,7 +433,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         bookmarksOnOpen = null
         breakpointsOnOpen?.let { code.document.setBreakpoints(it) }
         breakpointsOnOpen = null
-        revealOnOpen?.let { reveal(it) }
+        revealOnOpen?.let { reveal(it, selectOnOpen) }
         revealOnOpen = null
         bookmarkOnOpen?.let { revealBookmark(it) }
         bookmarkOnOpen = null
@@ -605,15 +617,17 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     /**
-     * Puts the caret at the start of [range] and scrolls to it; a file still being read does
-     * it once it is shown.
+     * Puts the caret at the start of [range] and scrolls to it, or selects all of it where it
+     * [selects]; a file still being read does it once it is shown.
      */
-    fun reveal(range: LspRange) {
+    fun reveal(range: LspRange, selects: Boolean = false) {
         if (loading) {
             revealOnOpen = range
+            selectOnOpen = selects
             return
         }
-        code.document.setCaret(code.document.rope.offsetsOf(range).first)
+        val place = code.document.rope.offsetsOf(range)
+        if (selects) code.document.select(place.first, place.last + 1) else code.document.setCaret(place.first)
         code.refresh(reveal = true)
         followCaret()
     }
@@ -1147,7 +1161,8 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 val asPage = beside
                 if (showsSides) child(sidesView) else if (asPage == null) child(code) else sides(this, asPage)
                 // On a phone, over the soft keyboard: the keys it lacks for code (EM1).
-                if (code.wantsExtraKeys) extraKeys(code)
+                // While a keyboard is up that has some of them, without those.
+                if (code.wantsExtraKeys) extraKeys(code, besidesKeyboard = SystemAppearance.keyboardHeight > 0f && keyboardHasCodeKeys())
             }
         }
         return root

@@ -1,0 +1,94 @@
+package dev.kpui.examples.platform
+
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.time.Clock
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.toKString
+import kotlinx.cinterop.value
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import platform.posix.LC_TIME
+import platform.posix.getenv
+import platform.posix.localtime_r
+import platform.posix.setlocale
+import platform.posix.strftime
+import platform.posix.time_tVar
+import platform.posix.tm
+import platform.posix.tzset
+
+actual open class IOException actual constructor(message: String?, cause: Throwable?) : Exception(message, cause) {
+    actual constructor(message: String?) : this(message, null)
+}
+
+@OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+actual class WorkQueue actual constructor(name: String) {
+    actual val dispatcher: CoroutineDispatcher = newSingleThreadContext(name)
+
+    actual fun execute(task: () -> Unit) = dispatcher.dispatch(EmptyCoroutineContext, Runnable {
+        // Said as Java's threads say it. Left to the thread here, it would end the program.
+        try {
+            task()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    })
+
+    actual fun flush() {
+        // Not for ever: this is called as the program ends, and a disk may hang.
+        runBlocking { withTimeoutOrNull(10_000) { withContext(dispatcher) {} } }
+    }
+}
+
+actual class Lock {
+    private val lock = SynchronizedObject()
+
+    actual fun lock() = lock.lock()
+
+    actual fun unlock() = lock.unlock()
+}
+
+actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.IO
+
+actual val systemLanguage: String by lazy {
+    // As gettext reads it; "C" and "POSIX" are no language.
+    val locale = listOf("LC_ALL", "LC_MESSAGES", "LANG").firstNotNullOfOrNull { name -> getenv(name)?.toKString()?.takeIf { it.isNotEmpty() } }
+    languageOf(locale)
+}
+
+internal fun languageOf(locale: String?): String =
+    locale.orEmpty().takeWhile { it in 'a'..'z' || it in 'A'..'Z' }.lowercase().takeIf { it.length in 2..3 } ?: "en"
+
+actual val systemClock: WallClock = object : WallClock {
+    override fun now(): Long = Clock.System.now().toEpochMilliseconds()
+
+    override fun offset(millis: Long): Long = memScoped {
+        // localtime_r need not look whether the zone was changed since the program started.
+        tzset()
+        val at = alloc<time_tVar> { value = millis.floorDiv(1000L) }
+        val local = alloc<tm>()
+        if (localtime_r(at.ptr, local.ptr) == null) 0L else local.tm_gmtoff * 1000L
+    }
+
+    override val twelveHours: Boolean by lazy {
+        // A program starts in the "C" locale, whatever the user's is.
+        setlocale(LC_TIME, "")
+        memScoped {
+            val evening = alloc<tm> { tm_hour = 19 }
+            val text = allocArray<ByteVar>(64)
+            strftime(text, 64.convert(), "%X", evening.ptr)
+            "19" !in text.toKString()
+        }
+    }
+}

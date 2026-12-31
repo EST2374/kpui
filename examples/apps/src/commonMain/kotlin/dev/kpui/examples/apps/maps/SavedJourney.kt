@@ -44,7 +44,8 @@ internal class SavedJourney(
         mapOf("line" to place.line(), "kind" to place.kind.name)
 
     companion object {
-        // Raised when what is written changes its meaning: an older app's journey is then let go.
+        // Raised when what is written changes its meaning. [read] has to know the versions before it
+        // then: the saved routes are written this way too, and nobody wants to lose those.
         private const val VERSION = 1
 
         /** Reads what [write] wrote; `null` for anything else, an older version's journey included. */

@@ -39,6 +39,7 @@ new contributors.
 | Film the island at the top of the site's start page into `site/images/island/` (needs ffmpeg, takes about a quarter of an hour; `-Pat=0,5` writes only the frames at those seconds) | `./gradlew :examples:desktop:siteIsland` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
+| The calculator in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
 | Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
 | The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
 | The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |
@@ -46,10 +47,17 @@ new contributors.
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
+| Put the kpui apps onto a phone over the cable (prototype of R12 in `docs/UPDATES-ROADMAP.md`): this checkout's debug build of the released apps after `:examples:released-apps:assembleDebug`, or an F-Droid repository's with `--args="--app=installer --repo=<url> --fingerprint=<sha256>"` | `./gradlew :examples:desktop:runInstaller` |
+| The same as a web page, `?app=installer` of `examples/isle-web`, which speaks ADB to the phone itself over WebUSB (Chrome, Edge); on `localhost` with `&repo=<url>&fingerprint=<sha256>` from another F-Droid repository, and with `adb kill-server` first | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
+| That protocol against a real `adbd`, over the TCP port of an emulator (console port plus one), without `adb` in between | `KPUI_ADB_SOCKET=localhost:5555 KPUI_ADB_APK=path/to.apk ./gradlew :examples:apps:desktopTest --tests '*AdbProtocolTest'` |
+| Its test on a device, which installs the `.dev` builds there | `KPUI_INSTALLER_SERIAL=emulator-5554 ./gradlew :examples:apps:desktopTest --tests '*InstallerDeviceTest'` |
 | Put the toolbox, the calendar, the contacts and the notes into the desktop's application menu (Linux; the user's own files in `~/.local/share/kpui/`, which `uninstallToolbox` leaves; the calendar then reminds of events while it is closed) | `./gradlew :examples:desktop:installToolbox` |
 | The animation viewer: glTF from Blender, Lottie, GIF and WebP, opened, dropped onto it or its samples | `./gradlew :examples:desktop:runViewer` (`--args=path/to/file.glb`) |
 | Put the viewer into the application menu and make it open `.glb` and `.gltf` files (Linux; `uninstallViewer` takes it out) | `./gradlew :examples:desktop:installViewer` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
+| The same of the apps that need no JVM (`movedApps` in `examples/apps`), on Kotlin/Native, with what they need of a system | `./gradlew :examples:platform:linuxX64Test :examples:apps:linuxX64Test :examples:apps-native:linuxX64Test` |
+| Run the notes without a JVM (made-up ones, or a folder of Markdown files with `-PrunArgs=--folder=<path>`) | `./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64` |
+| Run the weather without a JVM (needs the system's libcurl; made-up weather with `-PrunArgs=--sample`) | `./gradlew :examples:apps-native:runWeatherReleaseExecutableLinuxX64` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery, `?repo=github.com/owner/name` opens a public repository), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
@@ -57,14 +65,18 @@ new contributors.
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
 | Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
+| The shell of a phone in a window, with made-up apps (PIN 1234) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo` |
 | Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
 | Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
+| The apps' Android side on a simulated Android (Robolectric, on the JVM, no emulator; what belongs there and what on a device: `docs/ANDROID-TESTING.md`) | `./gradlew :examples:android-shared:testDebugUnitTest` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`, `calendar`, `maps`, `notes`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |
 | Whether two builds give the same APKs (R2), all of them or one | `python3 examples/android/scripts/reproducible_check.py` (`--app clock`) |
 | Write a released app's recipe for F-Droid's main repository from its tag (R10) | `python3 examples/released-apps/scripts/fdroiddata.py clock-v1.0.0` |
 | Install one of them to try it, beside its release (`dev.kpui.clock.dev`) | `./gradlew :examples:released-apps:installClockDebug` |
+| Prepare a release of an app: branch, version, changelog drafts; then commit, push and open the pull request (merging it tags and starts the release) | `python3 examples/released-apps/scripts/release.py bump calculator minor`, then `release.py pr` |
+| Tests of the release scripts | `python3 -B -m unittest discover -s examples/released-apps/scripts -p 'test_*.py'` |
 | Install a released app's new build over its last release on an emulator and check what is left (R6) | `python3 examples/released-apps/scripts/upgrade_check.py clock` (`--old`, `--new` for two APKs) |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
 | Which settings pages and keys a phone gives kpui Settings (SE0; `--write` writes each key once and puts it back) | `python3 examples/android/scripts/settings_measure.py --serial <serial>` |
@@ -106,11 +118,15 @@ benchmarks/        frame-cost scenarios and their runner, JVM and native (see be
 examples/gallery/  shared demo view (KMP)
 examples/apps/     the example apps: home-screen launcher, phone, messages, notes, weather, maps, ... and
                    the tools (KMP; FEEDBACK.md)
+examples/platform/  what the apps need of a system (files, requests, work in the background, the clock), an
+                   interface each and an adapter per system; apps move to it off Java's classes (M11)
+examples/apps-native/  the apps that have moved, as Kotlin/Native programs for Linux
 examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; the only module with the Matrix library
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps
 examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
-                   for that app and for the released ones
+                   for that app and for the released ones; its src/test holds the tests of that Kotlin on a
+                   simulated Android (Robolectric)
 examples/status-bar-teller/  tells kpui's own status bar the colour of the app in front, in every APK
 examples/released-apps/  the apps people install, one APK and id each (`dev.kpui.<app>`): a product
                    flavor per app, with its manifest, version and store texts in src/<app>/
@@ -139,8 +155,10 @@ docs/              ARCHITECTURE.md, ROADMAP.md,
                    LAUNCHER-ROADMAP.md, SETTINGS-ROADMAP.md, MESSENGER-ROADMAP.md,
                    UPDATES-ROADMAP.md, LOOK.md (the apps' look, rules in DESIGN-STANDARDS.md, the
                    finished fixes in DESIGN-ROADMAP.md),
+                   SKINS.md (skins for the apps as JSON, the calculator first),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
-                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
+                   RELEASING.md, ANDROID-TESTING.md (which check of the apps' Android side goes
+                   where: simulated, emulator, phone), WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
 site/              the project site (static HTML; guide/ is for the apps' users, in plain words). The
@@ -238,6 +256,8 @@ Tests alone are not enough for UI work. After any change that can affect pixels:
    (light, dark, phone width, keyboard interaction).
 3. For Android-facing changes, build the APK; when an emulator or device is available, install
    it and check with `adb exec-out screencap -p`.
+   What the Android side asks of the system (intents, alarms, providers, permissions) gets a
+   test on the simulated Android first, `./gradlew :examples:android-shared:testDebugUnitTest`.
 
 Add or extend a test for every behaviour change: layout in `LayoutTest`, input/state in
 `WindowTest`, components in `ComponentsTest` (drives a `HeadlessWindow`). Find what to click by
@@ -329,7 +349,7 @@ Most gaps below have an issue; the smaller ones carry the labels `good first iss
 
 The GPU renderer's windows on macOS (M5b); native windows on macOS and what Windows still lacks
 (M6, part 6); iOS; Safari, which nobody has checked (M10 left it out); screen readers on Windows
-and macOS, and a real one in the browser (M8); settings that native desktop programs keep (K7).
+and macOS, and a real one in the browser (M8); the keyrings of Windows and macOS (K7).
 The larger items have milestones with designs and acceptance criteria in
 `docs/ROADMAP.md` (the input gaps in its input track). The end goal that ties them together is a
 code editor in the style of an IntelliJ-like IDE, built on kpui, on the desktop and on Android

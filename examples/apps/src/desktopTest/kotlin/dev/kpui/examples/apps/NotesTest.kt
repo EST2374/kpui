@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.notesThemes
 import dev.kpui.examples.apps.notes.Shelf
+import dev.kpui.examples.platform.JavaFolder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
@@ -95,6 +96,31 @@ class NotesTest {
         window.resize(800, 390)
         window.advance(100)
         assertTrue(window.shows("Pinned"))
+    }
+
+    @Test
+    fun aCardSaysHowManyItemsItLeavesOut() {
+        val (window, _) = open()
+        // Five things to buy, two ticked; the card shows the first four, one of them ticked.
+        assertTrue(window.shows("2/5"))
+        assertTrue(window.shows("+1 more, done"), "the fifth, which is ticked")
+        // A list that is shown whole says nothing more: the weekend's three items.
+        assertTrue(window.shows("1/3"))
+        val trip = window.boundsOf("note-trip.md")
+        assertTrue(window.find { it.text?.startsWith("+") == true }.none { it.bounds.y in trip.y..trip.bottom })
+    }
+
+    @Test
+    fun theLastNoteScrollsClearOfTheButton() {
+        val (window, model) = open()
+        window.renderFrame()
+        assertTrue(window.window.scroll(195f, 400f, 0f, 5000f), "the list scrolls")
+        window.renderFrame()
+        val last = window.boundsOf("note-${model.otherNotes.last().name}")
+        val button = window.boundsOf("new-note")
+        assertTrue(last.bottom <= button.y, "the last card ($last) ends above the button ($button)")
+        java.io.File("build/notes").mkdirs()
+        window.screenshot(java.io.File("build/notes/list-end.png"))
     }
 
     @Test
@@ -179,8 +205,8 @@ class NotesTest {
             SystemAppearance.keyboardHeight = 240f
             window.renderPng()
             val insert = window.boundsOf("insert")
-            assertTrue(insert.y >= window.boundsOf("note-menu").bottom, "the button ($insert) is below the header")
-            assertTrue(insert.y >= window.boundsOf("note-page").bottom, "and in the bar")
+            assertTrue(window.find { it.key == "note-menu" && it.isVisible }.isEmpty(), "the header makes room for the lines")
+            assertTrue(insert.y >= window.boundsOf("note-page").bottom, "the button ($insert) is in the bar")
             window.click("insert")
             window.renderPng()
             assertTrue(window.shows("Components"))
@@ -811,6 +837,8 @@ class NotesTest {
         })
         model.open(model.notes.first { it.name == "talk.md" })
         window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.click("note-menu")
+        window.advance(0)
         window.click("present")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(listOf(true), presenting)
@@ -1275,7 +1303,7 @@ class NotesTest {
     fun theFolderStoreKeepsMarkdownFilesAndATrashFolder() = runBlocking {
         val dir = Files.createTempDirectory("kpui-notes").toFile()
         try {
-            val store = FolderNoteStore(dir)
+            val store = FolderNoteStore(JavaFolder(dir))
             store.write(Note("a.md", "# A\n\n- [ ] x", now))
             store.write(Note("b.md", "Plain", now - 1000))
             store.move("b.md", Shelf.Notes, Shelf.Trash, now)

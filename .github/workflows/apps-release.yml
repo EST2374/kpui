@@ -1,19 +1,22 @@
 name: Apps release
 
-# Releases one of the apps in examples/released-apps when its tag is pushed, such as
-# launcher-v1.2.0 (docs/UPDATES-ROADMAP.md, R2; the steps for the maintainer are in
-# docs/RELEASING.md). Started by hand, it goes as far as the unsigned APK: a rehearsal.
+# Releases one of the apps in examples/released-apps on its tag, such as launcher-v1.2.0
+# (docs/UPDATES-ROADMAP.md, R2; the steps for the maintainer are in docs/RELEASING.md). "Apps tag"
+# makes the tag when a merge raises the app's version and starts this workflow on it; a tag pushed
+# by hand starts it too. Started by hand on a branch with the name of a tag, it goes as far as the
+# unsigned APK and the upgrade check, and signs nothing: a dry run of this workflow.
 #
-# The key is only in the second job, which runs apksigner and nothing of the build: Gradle's
-# plugins and the dependencies never run where it can be read.
+# The key is only in the last job, which runs apksigner and nothing of the build: Gradle's
+# plugins and the dependencies never run where it can be read. Every job can be run again: a
+# release that is out already is left as it is.
 on:
   push:
     tags: ["launcher-v*", "calculator-v*", "clock-v*", "photos-v*", "calendar-v*", "maps-v*", "notes-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "The release to rehearse, such as launcher-v1.2.0 (no tag is needed)"
-        required: true
+        description: "Started on a branch: the release to try without signing, such as launcher-v1.2.0. On a tag: leave it empty"
+        required: false
 
 permissions:
   contents: read
@@ -23,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
 jobs:
   build:
@@ -45,7 +48,7 @@ jobs:
 
       # What is released has been through review and CI. A tag on another commit is refused.
       - name: The commit is on main
-        if: github.event_name == 'push'
+        if: github.ref_type == 'tag'
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
       - uses: actions/setup-java@v4
@@ -75,9 +78,17 @@ jobs:
           path: unsigned.apk
           if-no-files-found: error
 
-  release:
+  # The new APK installed over the last release on an emulator, before anything is signed.
+  upgrade:
     needs: build
-    if: github.event_name == 'push'
+    uses: ./.github/workflows/apps-upgrade-check.yml
+    with:
+      apps: '["${{ needs.build.outputs.app }}"]'
+      artifact: unsigned
+
+  release:
+    needs: [build, upgrade]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The key is a secret of this environment, which can ask the maintainer before each run.
@@ -93,17 +104,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Run again after the release was made, the job leaves the APK that is out as it is.
+      - name: Released already?
+        id: out
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME is released already; only the site is published again" >> "$GITHUB_STEP_SUMMARY"
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - uses: actions/download-artifact@v4
+        if: steps.out.outputs.released != 'true'
         with:
           name: unsigned
 
       - name: Sign, and check the signature against the pinned certificate
+        if: steps.out.outputs.released != 'true'
         run: python3 examples/released-apps/scripts/release.py sign "$APP" unsigned.apk "dev.kpui.${APP}_${CODE}.apk"
         env:
           ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
           ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
 
       - name: GitHub Release
+        if: steps.out.outputs.released != 'true'
         run: |
           apk="dev.kpui.${APP}_${CODE}.apk"
           sha256sum "$apk" > "$apk.sha256"

@@ -76,7 +76,8 @@ class TabletTest {
         model.requestAlarm(7, 0, label = "School", skipUi = true)
         val window = open(1280, 800) { ClockView(model) }
         val on = window.find { it.key.toString().endsWith("-on") }.single().bounds
-        assertTrue(on.right < 640f + 360f && on.left > 640f, "$on")
+        // Of what the rail of 80 pixels leaves.
+        assertTrue(on.right < 680f + 360f && on.left > 680f, "$on")
         // The background fills the window on both sides of it.
         val picture = ImageIO.read(window.renderPng().inputStream())
         assertEquals(picture.getRGB(640, 400), picture.getRGB(4, 400))

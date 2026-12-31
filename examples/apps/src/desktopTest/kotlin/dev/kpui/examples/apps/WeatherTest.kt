@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.weather.WeatherWidgetLook
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.Activity
 import dev.kpui.examples.apps.weather.SceneEffect
 import dev.kpui.examples.apps.weather.ScenePerson
 import dev.kpui.examples.apps.weather.WeatherKind
@@ -40,6 +41,9 @@ class WeatherTest {
     private val staleReads = ArrayList<StaleRead>()
     private var host: HeadlessWindow? = null
     private var now = SampleDates.DEC_6_2026_NOON
+
+    // The samples' day is a Sunday, when the scene's people have the day off; the next is a working day.
+    private val MONDAY_NOON = SampleDates.DEC_6_2026_NOON + 86_400_000L
     private val service = SampleWeather { now }
     private val vienna = SampleWeather.PLACES[0]
     private val lisbon = SampleWeather.PLACES[4]
@@ -155,17 +159,92 @@ class WeatherTest {
 
     @Test
     fun theScenesPersonFollowsTheDay() {
-        fun at(h: Int, m: Int = 0) = dev.kpui.examples.apps.weather.Activity.at(h * 60 + m)
+        fun at(h: Int, m: Int = 0, weekend: Boolean = false) = Activity.at(h * 60 + m, weekend)
 
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Sleep, at(3))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.WakeUp, at(6, 45))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Breakfast, at(7, 30))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.ToWork, at(8, 10))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Work, at(13))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Home, at(17, 20))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Sport, at(18, 30))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Read, at(21))
-        assertEquals(dev.kpui.examples.apps.weather.Activity.Sleep, at(23, 30), "and round again")
+        assertEquals(Activity.Sleep, at(3))
+        assertEquals(Activity.WakeUp, at(6, 45))
+        assertEquals(Activity.Breakfast, at(7, 30))
+        assertEquals(Activity.ToWork, at(8, 10))
+        assertEquals(Activity.Work, at(13))
+        assertEquals(Activity.Home, at(17, 20))
+        assertEquals(Activity.Sport, at(18, 30))
+        assertEquals(Activity.Read, at(21))
+        assertEquals(Activity.Sleep, at(23, 30), "and round again")
+
+        // At the weekend nobody goes to work: a longer night, then out into the forest.
+        assertEquals(Activity.Sleep, at(7, 30, weekend = true))
+        assertEquals(Activity.WakeUp, at(8, 10, weekend = true))
+        assertEquals(Activity.Breakfast, at(9, 30, weekend = true))
+        assertEquals(Activity.Outing, at(10, weekend = true))
+        assertEquals(Activity.Outing, at(13, weekend = true))
+        assertEquals(Activity.Read, at(18, 30, weekend = true))
+        assertEquals(Activity.Sleep, at(23, 30, weekend = true))
+        for (minute in 0 until 24 * 60) {
+            val day = Activity.at(minute, weekend = true)
+            assertTrue(day != Activity.ToWork && day != Activity.Work && day != Activity.Home, "at minute $minute: $day")
+        }
+    }
+
+    @Test
+    fun theWeekendIsTheDayOfThePlace() {
+        val vienna = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
+        val hour = 3_600_000L
+        assertTrue(vienna.weekendAt(SampleDates.DEC_6_2026_NOON), "a Sunday")
+        assertTrue(vienna.weekendAt(SampleDates.DEC_6_2026_NOON - 86_400_000L), "a Saturday")
+        assertFalse(vienna.weekendAt(MONDAY_NOON))
+        assertFalse(vienna.weekendAt(SampleDates.DEC_6_2026_NOON - 2 * 86_400_000L), "a Friday")
+        // Half past eleven on Sunday night in Vienna, and half past twelve, which is Monday
+        // there and still Sunday in Greenwich.
+        assertTrue(vienna.weekendAt(SampleDates.DEC_6_2026_NOON + 10 * hour + hour / 2))
+        assertFalse(vienna.weekendAt(SampleDates.DEC_6_2026_NOON + 11 * hour + hour / 2))
+    }
+
+    /** On Sunday afternoon two of them walk through the forest, in every weather (build/weather/weekend). */
+    @Test
+    @OptIn(InternalKpuiApi::class)
+    fun atTheWeekendTheyWalkInTheForest() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/weekend").also { it.mkdirs() }
+        fun picture(name: String): ByteArray {
+            window.renderFrame()
+            val picture = window.renderPng()
+            java.io.File(folder, "$name.png").writeBytes(picture)
+            return picture
+        }
+        fun green(): Int = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { op ->
+            (0 until op.count * 3).sumOf { k -> Color(op.colors[k]).let { maxOf(0, it.green - maxOf(it.red, it.blue)) } }
+        }
+        for (hour in listOf(-2, 1, 2)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            val pictures = ScenePerson.entries.map { person ->
+                model.usePerson(person)
+                picture("at${13 + hour}-${person.name.lowercase()}").contentHashCode()
+            }
+            assertEquals(pictures.size, pictures.toSet().size, "at ${13 + hour} o'clock everyone walks with somebody else")
+            val triangles = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
+            assertTrue(triangles > 5_000, "the forest at ${13 + hour} o'clock: $triangles triangles")
+        }
+        for (effect in SceneEffect.entries) {
+            model.sceneEffect = effect
+            picture("at15-${effect.name.lowercase()}")
+        }
+        model.sceneEffect = SceneEffect.Cloudy
+        window.renderFrame()
+        val overcast = green()
+        model.sceneEffect = SceneEffect.Snow
+        window.renderFrame()
+        assertTrue(green() < overcast * 0.8f, "snow lies in the forest too")
+        model.sceneEffect = SceneEffect.Auto
+        // The same hour on Monday is at work.
+        val sunday = picture("sunday-at15")
+        now = MONDAY_NOON + 3 * 3_600_000L
+        model.refresh()
+        window.advance(60_000)
+        assertFalse(sunday.contentEquals(picture("monday-at15")), "Monday afternoon is at work")
     }
 
     @Test
@@ -178,7 +257,7 @@ class WeatherTest {
         val costs = ArrayList<Long>()
         window.window.onFrameStats = { costs.add(it.paintNanos) }
         for (hour in listOf(-10, -6, -5, -4, 0, 4, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             // A few frames, the scene's paint measured once the JIT has warmed up.
@@ -223,7 +302,7 @@ class WeatherTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         val folder = java.io.File("build/weather/people").also { it.mkdirs() }
         for (hour in listOf(-10, -6, -5, 0, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             val pictures = ScenePerson.entries.map { person ->
@@ -245,7 +324,7 @@ class WeatherTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         val folder = java.io.File("build/weather/snow").also { it.mkdirs() }
         for (hour in listOf(-5, 0, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             // How much greener than red what the 3D scene draws is, in all.
@@ -309,7 +388,7 @@ class WeatherTest {
         val folder = java.io.File("build/weather/scenes")
         folder.mkdirs()
         for (hour in listOf(-10, -5, 0, 5, 8)) {
-            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            now = MONDAY_NOON + hour * 3_600_000L
             model.refresh()
             window.advance(60_000)
             for (effect in SceneEffect.entries) {
@@ -457,6 +536,21 @@ class WeatherTest {
         assertEquals("https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=15.44&lat=47.07&lang=en", GeoSphereWarnings.url(graz))
     }
 
+    @Test
+    fun viennasTimeIsThatOfTheZone() {
+        val zone = java.time.ZoneId.of("Europe/Vienna")
+        // Every quarter of an hour of two years, the four changes of the clock among them.
+        var at = java.time.LocalDateTime.of(2026, 1, 1, 0, 0)
+        while (at.year < 2028) {
+            val date = CalendarDate(at.year, at.monthValue, at.dayOfMonth)
+            assertEquals(at.atZone(zone).toInstant().toEpochMilli(), GeoSphereWarnings.viennaMillis(date, at.hour * 60 + at.minute), "$at")
+            at = at.plusMinutes(15)
+        }
+        // A date that is none leaves the warning out.
+        val wrong = "{\"properties\":{\"warnings\":[{\"properties\":{\"begin\":\"31.02.2026 12:00\",\"end\":\"07.07.2026 20:00\"}}]}}"
+        assertEquals(emptyList(), GeoSphereWarnings.parse(wrong))
+    }
+
     // The scene and the next hours fill a phone's screen; the cards are under them.
     private fun HeadlessWindow.toCards() {
         toTop()
@@ -482,6 +576,90 @@ class WeatherTest {
     }
 
     @Test
+    fun theChanceOfRainIsOnTheHoursCardHoweverLongItsTitle() {
+        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 01:00 tomorrow."
+        // takes two lines: the card was as high as with one, and cut off its last line.
+        var twoLines = 0
+        for (place in SampleWeather.PLACES) {
+            val model = WeatherModel(SampleWeather { now }, clock = { now })
+            val window = HeadlessWindow(320, 800, clock = VirtualClock()) { WeatherView(model, animate = false) }
+            try {
+                model.add(place)
+                window.advance(Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                // What is found is the title's first line: one that ends within the sentence has a second.
+                if (window.find { it.text?.contains(". Low ") == true }.single().text?.trimEnd()?.endsWith(".") == false) twoLines++
+                val row = window.boundsOf("hours-row")
+                val chances = window.find { it.text?.endsWith("%") == true && it.bounds.y < row.bottom + 40f && it.bounds.x in 0f..320f }
+                assertTrue(chances.isNotEmpty(), "${place.name}'s hours have their chance of rain")
+                for (chance in chances) assertTrue(chance.bounds.bottom <= row.bottom + 0.5f, "in ${place.name} the chance of rain is on the card: ${chance.bounds} in $row")
+            } finally {
+                window.dispose()
+                model.release()
+            }
+        }
+        assertTrue(twoLines > 0, "a place's title takes two lines")
+    }
+
+    @Test
+    fun theHoursAndTheDaysHaveRoomForLargerText() {
+        // On a phone set to larger text the hours keep their last line, the chance of rain, do
+        // not run into each other, and a day of the ten stays on one line. Tall enough for the
+        // cards under the hours to be seen too.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        // From the hours' last line to the title of the card under them: the room under the
+        // line, the space between the cards, and the next card's own.
+        fun check(what: String): Float {
+            window.advance(0)
+            window.renderFrame()
+            val chances = window.find { it.text?.endsWith("%") == true && it.text!!.length <= 4 }.take(6)
+            val next = window.find { it.text == "10 days" }.single()
+            assertEquals(6, chances.size, what)
+            for (chance in chances) {
+                assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
+                assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
+            }
+            return next.bounds.top
+        }
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            val designed = check("as designed")
+            // As linear as Android was, and as Android 14 and later scale `sp`: small text by the
+            // whole factor, large text less, a 100 px word not at all.
+            val curves = listOf(1.15f, 1.3f, 1.5f, 2f).flatMap { larger ->
+                listOf(
+                    "text $larger times as large" to FontScale { it * larger },
+                    "text $larger times as large below 20 px only" to FontScale { size ->
+                        if (size <= 20f) size * larger else size + (100f - size) / 80f * 20f * (larger - 1f)
+                    },
+                )
+            }
+            for ((what, curve) in curves) {
+                SystemAppearance.fontScale = curve
+                window.window.refresh()
+                assertTrue(check(what) > designed, "the page makes room")
+                // The hours stay apart, and "Today" on one line as the days after it.
+                val now = window.find { it.text == "Now" }.single().bounds
+                val next = window.find { it.text == "14:00" }.first().bounds
+                assertTrue(now.right < next.left, "$what: Now ends at ${now.right}, 14:00 begins at ${next.left}")
+                val day = window.find { it.text == "Mon" }.first().bounds.height
+                assertEquals(day, window.find { it.text == "Today" }.single().bounds.height, what)
+                // A chance of rain is smaller text than the day's name: on one line it is lower.
+                val chance = window.find { it.text == "72%" }.first().bounds.height
+                assertTrue(chance < day, "$what: a day's chance of rain on one line, $chance high beside $day")
+            }
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.window.refresh()
+            assertEquals(designed, check("as designed again"))
+        } finally {
+            SystemAppearance.fontScale = FontScale.Unscaled
+            window.dispose()
+        }
+    }
+
+    @Test
     fun theCardsOfThePageAreOneSet() {
         // Tall enough for the whole page: the hours over the scene, the days and the details
         // under it.
@@ -497,11 +675,11 @@ class WeatherTest {
             }
             // Every card is the same pane of glass, so each has the same fine bright edge, 12 px
             // from the page's: down the page, the stretches where that column is brighter than
-            // the page beside it are the cards' straight left edges, between their round corners.
+            // the pane beside it are the cards' straight left edges, between their round corners.
             val edges = ArrayList<IntRange>()
             var from = -1
             for (y in 0 until picture.height) {
-                val edge = light(12, y) - light(9, y) > 12
+                val edge = light(12, y) - light(15, y) > 12
                 if (edge && from < 0) from = y
                 if (!edge && from >= 0) {
                     if (y - from >= 16) edges.add(from until y)
@@ -511,7 +689,8 @@ class WeatherTest {
             assertEquals(5, edges.size, "the hours, the days and three rows of details: $edges")
             // Corners of the same size and the same space between the cards.
             val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
-            assertTrue(between.all { it == between[0] }, "the same space between all of them: $between of $edges")
+            // To a pixel: where a corner's arc leaves the column is rounded to one.
+            assertTrue(between.all { kotlin.math.abs(it - between[0]) <= 1 }, "the same space between all of them: $between of $edges")
             // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
             assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
             java.io.File("build/weather").mkdirs()
@@ -543,6 +722,55 @@ class WeatherTest {
             } finally {
                 window.dispose()
             }
+        }
+    }
+
+    @Test
+    fun theQuietTypeOverTheSkyAndOnTheGlassCanBeRead() {
+        // Small white type over a sky by day and on a pane over the light meadow: 4.5:1 (WCAG
+        // AA), measured in the picture, under every sky the scene can be given.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        fun channel(value: Double): Double = (value / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+        fun luminance(rgb: DoubleArray) = 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            java.io.File("build/weather").mkdirs()
+            for (effect in listOf(SceneEffect.Auto, SceneEffect.Clear, SceneEffect.Cloudy, SceneEffect.Rain, SceneEffect.Snow)) {
+                model.sceneEffect = effect
+                val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+                window.screenshot(java.io.File("build/weather/type-${effect.name.lowercase()}.png"))
+                // What the type lies on: the picture just beside its box, left and right of it.
+                fun contrast(box: Rect): Double {
+                    val ground = DoubleArray(3)
+                    var count = 0
+                    for (y in box.top.toInt() until box.bottom.toInt()) {
+                        for (x in (box.left.toInt() - 6 until box.left.toInt() - 2) + (box.right.toInt() + 2 until box.right.toInt() + 6)) {
+                            val color = java.awt.Color(picture.getRGB(x, y))
+                            ground[0] += color.red.toDouble(); ground[1] += color.green.toDouble(); ground[2] += color.blue.toDouble()
+                            count++
+                        }
+                    }
+                    for (i in 0 until 3) ground[i] /= count
+                    val alpha = dev.kpui.examples.apps.weather.GLASS_MUTED.toDouble()
+                    val type = DoubleArray(3) { ground[it] + (255.0 - ground[it]) * alpha }
+                    return (luminance(type) + 0.05) / (luminance(ground) + 0.05)
+                }
+                val quiet = mapOf(
+                    "when it was updated" to window.find { it.text?.startsWith("Updated") == true }.single(),
+                    "what the hours bring" to window.find { it.text?.contains(". Low ") == true }.single(),
+                    "an hour" to window.find { it.text?.matches(Regex("\\d\\d:00")) == true }.first(),
+                    "a chance of rain" to window.find { it.text?.endsWith("%") == true }.first(),
+                    "the days' title" to window.find { it.text == "10 days" }.single(),
+                )
+                for ((what, found) in quiet) {
+                    val ratio = contrast(found.bounds)
+                    assertTrue(ratio >= 4.5, "$what (${found.text}) under ${effect.label}: ${"%.2f".format(ratio)}:1")
+                }
+            }
+        } finally {
+            window.dispose()
         }
     }
 
@@ -846,5 +1074,56 @@ class WeatherTest {
         window.advance(0)
         assertNotNull(model.forecasts[vienna.id])
         assertFalse(window.shows("Try again"))
+    }
+
+    @Test
+    fun theSkyReachesBehindTheStatusBarAndTheButtonsFloatOverIt() {
+        SystemAppearance.safeArea = Edges(24f, 0f, 48f, 0f)
+        try {
+            val (window, model) = open()
+            model.add(SampleWeather.PLACES[0])
+            window.advance(0)
+            window.renderFrame()
+            val now = window.boundsOf("now")!!
+            assertEquals(0f, now.y, "the scene starts at the window's top, under the status bar")
+            val refresh = window.boundsOf("refresh")!!
+            assertTrue(refresh.y >= 24f, "the buttons are below the status bar: ${refresh.y}")
+            val name = window.find { it.text == SampleWeather.PLACES[0].name }.first()
+            assertTrue(name.bounds.y >= refresh.y + refresh.height, "the place's name is below the buttons")
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+    }
+
+    /** The weather's cards are glass over the sky; a form to write in must not be, or the page shows through its text. */
+    @Test
+    fun theFeedbackFormIsNotGlass() {
+        val (window, model) = open()
+        model.add(SampleWeather.PLACES[0])
+        window.advance(0)
+        window.click("feedback")
+        window.settle()
+        window.renderFrame()
+        val send = window.boundsOf("feedback-send")!!
+        val under = window.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter {
+            it.bounds.width < 390f && it.bounds.x <= send.x && it.bounds.right >= send.right &&
+                it.bounds.y <= send.y && it.bounds.bottom >= send.bottom && it.bounds.height > 200f
+        }
+        assertTrue(under.any { (it.fill as? Color)?.alpha == 0xFF }, "the form's ground is opaque: ${under.map { it.fill }}")
+    }
+
+    /** The parts of one unit are one control: each says whether it is the one picked. */
+    @Test
+    fun theUnitsAreOneControlEach() {
+        val (window, model) = open()
+        model.add(SampleWeather.PLACES[0])
+        window.advance(0)
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.renderFrame()
+        val celsius = window.boundsOf("unit-Celsius")!!
+        val fahrenheit = window.boundsOf("unit-Fahrenheit")!!
+        assertEquals(celsius.y, fahrenheit.y, "side by side")
+        assertEquals(celsius.right, fahrenheit.x, 0.5f, "with nothing between them")
     }
 }

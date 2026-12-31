@@ -101,6 +101,12 @@ in parallel on branches of their own.
    the messenger loses none of their contacts. From there on the apps also aim at privacy
    (added 2026-12-14): as little data as possible to Samsung and Google, the rest to EU or
    self-hosted services, as far as a stock phone allows (X4 to X6).
+7. **Phones without Google, and Linux phones (added 2026-12-27).** The same apps on Android
+   without Google's services (X6) and on Linux phones (M11). In this order: the small repairs
+   named in both items and a check on a phone with GrapheneOS or /e/OS; then FuriOS as the
+   first Linux phone, since it is a Debian with Phosh; Ubuntu Touch and Sailfish OS last. The
+   repairs need no phone and can start at any time, the abort without Vulkan (M11, part 2)
+   first, because a Linux computer can meet it too.
 
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
@@ -1496,7 +1502,7 @@ findings:
 - **The same renderer a third time.** `WebGlRenderer` takes the same `GpuFrame`s, uploads the
   same atlas rectangles and makes one instanced draw call per draw command, as `WebGpuRenderer`
   does. Its shaders are the WGSL ones written again in GLSL ES 3.00, function for function
-  (`GlslShaders.kt` in `kpui-web`, until a second OpenGL back end wants them in `kpui-gpu`).
+  (`GlslShaders.kt`, since M11 part 4 in `kpui-gpu` with the renderer itself, `GlRenderer`).
 - **What WebGL 2 lacks.** No storage buffers: the instances go into textures of four floats a
   texel, 1024 texels wide, which the shaders read with `texelFetch`, as GPUI's WebGL shaders do
   ([GPUI-REFERENCE.md](GPUI-REFERENCE.md)); float textures need no extension to be read this
@@ -1655,6 +1661,14 @@ ARM64 in every distribution named above.
   neither, such as the original PinePhone's Mali-400, uses the CPU reference
   (`KPUI_RENDERER=cpu` chosen automatically, as without an adapter today). Which devices get
   which path is measured and listed, not assumed.
+  Found on 2026-12-27: OpenGL ES through wgpu is no way out on Mali. kpui's shaders read their
+  instances from a storage buffer in the vertex stage, which
+  [Arm's OpenGL ES drivers do not offer](https://community.arm.com/support-forums/f/graphics-gaming-and-vr-forum/52064/do-you-have-a-plan-to-support-ssbo-at-vertex-shader-on-opengl-es),
+  while Vulkan does. And the CPU is for emergencies only: a gallery page takes it 390 to 710 ms
+  in the browser (PERFORMANCE.md). Hence part 4, which draws there with OpenGL ES 3.0.
+- **Phones with Android's drivers.** FuriOS, Ubuntu Touch and Sailfish OS run on the vendor's
+  Android kernel and reach its GPU driver through libhybris, not through Mesa. What such a
+  driver offers a Wayland window has to be measured on each phone.
 - **Phones (part 3).** A phone's Linux is a Wayland session (Phosh, Plasma Mobile, Sxmo) and
   needs from the SDL host what Android's host already does: touch through I4's common
   `Window.touchDown/Move/Up` (SDL's `SDL_EVENT_FINGER_*`; SDL's synthesised mouse events give
@@ -1715,6 +1729,20 @@ on-screen keyboard work in the gallery's text field.
   tarball. The JVM gallery on the same board as a side check (Skiko ships a `linux-arm64`
   runtime, which `gradle/skiko-runtime.gradle.kts` already picks; `kpui-wgpu` needs the
   `aarch64` archive from part 1).
+  - First, without a phone (small): a Wayland window on a machine without Vulkan. `WgpuContext`
+    asks for its instance and adapter without naming the window, gets an OpenGL ES adapter that
+    cannot draw into it, and `WgpuWindowSurface` configures the surface although it lists no
+    format. A C program with the same calls and the same wgpu-native aborts there (2026-12-27,
+    Mesa's software drivers; kpui itself was not run). To do: create the surface first, give
+    the instance the Wayland display and the adapter request the surface, and take a surface
+    without formats or a refused device as "no GPU", so that the CPU draws. `kpui-wgpu`'s
+    `WgpuDesktopSurface` assumes a format in the same way and is checked with it.
+  - The measurement that decides the order of parts 4 and 5: does wgpu-native open a window on
+    a FuriLabs FLX1s (Mali-G68)? A project on its sister model reports
+    [Vulkan 1.1 without a render node](https://github.com/x-vlad-x/sorrel). If it does, part 5
+    comes first; if not, part 4.
+  - An easier first phone is one with an Adreno GPU, a mainline kernel and Mesa, such as a
+    Fairphone 5: touch, keyboard and window can be checked there before Mali is solved.
 - [ ] Part 3, phone input: touch, on-screen keyboard, insets and rotation in the SDL host, after
   I4 has moved touch handling into common code. Then a package (Flatpak or the distribution's),
   decided with the maintainer.
@@ -1736,6 +1764,77 @@ on-screen keyboard work in the gallery's text field.
     keyboard's exclusive zone as the compositor's resize; rotation and fractional scale drawing
     at the new size and scale, and whether the screen reader's tree needs its scale again after
     a change of the display's scale; the platform's touch slop and long-press time.
+  - Left in the host (added 2026-12-27): the kind of field for the on-screen keyboard is told
+    since 2026-12-29: `TextKind` through `SDL_StartTextInputWithProperties` (`TextInputKind.kt`,
+    as Android's `KpuiInputConnection` chooses), started again when the focus goes to a field of
+    another kind, since SDL's Wayland driver sends the content type only when text input comes
+    on; a number or an e-mail kind waits for `TextKind` to have one. Whether squeekboard and
+    Maliit follow it is checked on a phone, as above. `SystemAppearance.safeArea`
+    and `keyboardHeight`, which `SdlWindow` does not set. Settings that are kept (K7)
+    and notifications (K6) landed on 2026-12-27 and 2026-12-29.
+  - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
+    looks for. FuriOS (Debian forky) is close to that; other systems need Flatpak or the
+    libraries packed along.
+- [x] Part 4, a renderer for OpenGL ES 3.0 (added 2026-12-27, landed 2026-12-29): for GPUs without
+  a usable Vulkan.
+  - **One renderer for both OpenGLs.** WebGL 2 is OpenGL ES 3.0 with other words, so not only the
+    shaders (`GlslShaders`) moved from `kpui-web` to `kpui-gpu` but the whole renderer
+    (`GlRenderer`). A `GlDevice` gives it the API's calls: `WebGlDevice` in the browser,
+    `GlesDevice` on Kotlin/Native, whose functions `gles.def` looks up through SDL at run time.
+  - **The order at start-up** (`openDrawnWindow`): a GPU through Vulkan; else OpenGL ES; else
+    Vulkan in software (lavapipe, which phones have installed beside a GPU it does not know);
+    else the CPU. wgpu's own way through OpenGL ES is not taken any more. `KPUI_RENDERER=gles`
+    asks for OpenGL ES. A machine with neither API got no window at all: wgpu ends a program that
+    asks it for a surface then, so it is asked for its adapters first.
+  - **A context comes with the first frame.** Mesa takes a window's buffer when its context is
+    made, and a Wayland layer is one pixel large until the compositor gave it a size: the
+    shell's wallpaper made before that stayed black until its screen changed size.
+  - **Checked** on an Intel GPU with Mesa: every scene of the WebGPU renderer's test against the
+    CPU (a row more pixels differs on the edges of triangles, OpenGL counting rows from the
+    bottom), again with Mesa held to 3.0 and on the CPU; the gallery and the shell's layers in a
+    nested sway and under Xwayland, resized, pixel for pixel as Vulkan draws them. The gallery at
+    2200 × 1520 costs 2.3 to 2.7 ms a frame, with Vulkan 2.9 to 3.5, on the CPU 780 to 970 (a busy
+    machine). Not checked: a Mali, an Adreno, a Raspberry Pi and vendor drivers through libhybris;
+    that is part 3's check on a phone. On Windows windows without Vulkan and D3D12 stay with wgpu.
+- [ ] Part 5, the example apps as native programs (added 2026-12-27; medium per group of apps):
+  `examples/apps` builds for the JVM and Android only, and over fifty files of its `commonMain` use
+  `java.*`. `examples/isle-web` and `examples/shell` therefore compile the same files again with
+  stand-ins for Java's classes, each with its own.
+  - A module `examples/platform` with small interfaces for what the apps need from a system
+    (files, time and time zones, HTTP, location, notifications, secrets) and one adapter per
+    system. Until an app has moved, the stand-ins live in one place.
+  - `examples/apps` and `examples/keyboard` get `linuxX64` and `linuxArm64`, later `wasmJs`, so
+    that the compiler keeps `java.*` out of common code.
+  - App by app: notes and weather first (one and two files), then the calculator and the clock;
+    the calendar and maps last (12 and 14 files).
+  - Code asks what a system can do (layer shell, Vulkan, ModemManager), not what it is called;
+    what belongs to one desktop, such as Hyprland's sockets, stays in `examples/shell`.
+  - Done 2026-12-30: `examples/platform` with files, work in the background, the wall clock with
+    its offset from UTC, and the feedback form's request (on the JVM only so far), for the JVM,
+    Android, Linux and the browser. The notes use it and nothing of Java's any more: they are in
+    `movedApps` of `examples/apps`, which builds those for `linuxX64` and `linuxArm64` too, and
+    `examples/apps-native` makes the program `kpui-notes` of them. Their sync stays with the JVM
+    until `examples/backend-client` moves.
+  - Done 2026-12-31: the weather, as the program `kpui-weather`: forecast, warnings, the search
+    for places and the scenes. `examples/platform` got requests over https, on Linux through the
+    system's libcurl, which is loaded when the first one is made, and the system's language.
+  - Done 2026-12-31: the weather's rain radar, and with it the first of the maps: their vector
+    tiles, the store that keeps them and the look they are drawn in (`movedFiles` in
+    `examples/apps`). `TilePainter` draws a tile in Kotlin alone, close to what Skia draws, but
+    not the streets' names, which the radar never comes near enough for.
+  - Next: the calculator and the clock; named time zones
+    ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
+- [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
+  Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
+  [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
+  Phone's Mali needs part 4 unless its Vulkan works; until then the APK can be tried in its
+  Android support. On Ubuntu Touch
+  [Wayland is still limited](https://forums.ubports.com/topic/12474/changes-in-ubuntu-touch-24.04-2.0-for-app-developers)
+  and Ubuntu 24.04 has no SDL3 package, so the package brings its libraries.
+- Later, each a project of its own (large) and started only when the maintainer decides: kpui's
+  keyboard as a Wayland input method (`input-method-v2`), phone calls and SMS through
+  ModemManager or oFono, and the launcher on Phosh. On these systems kpui offers single apps
+  first and does not replace the system's own shell.
 
 ### Layout track (independent)
 
@@ -1979,8 +2078,8 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K2 Platform views
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
-- [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
-- [x] K7 Secrets and a key-value store for settings (the native desktop open, and the keyrings of Windows and macOS) ([#225](https://github.com/EST2374/kpui/issues/225))
+- [x] K6 System notifications (Windows, macOS and the browser open) ([#224](https://github.com/EST2374/kpui/issues/224))
+- [x] K7 Secrets and a key-value store for settings (the keyrings of Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
@@ -1988,6 +2087,8 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
 - [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+- [x] K19 A sheet that stays open over what it lies on
+- [x] K20 The room for what floats ([#573](https://github.com/EST2374/kpui/issues/573))
 
 **K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
 27 and 56 to 58).
@@ -2016,6 +2117,60 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
   editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
   of a field, which a view's `onMouseDown` still replaces.
+
+**K19 · A sheet that stays open over what it lies on** (for the maps; `examples/apps/FEEDBACK.md` 196).
+- A popover's `sheet` is a dialog: a scrim, the focus inside, closed by a tap beside it. The
+  maps' sheets are not. The list of routes and the card of a place lie over the map and leave
+  it usable, rest at more than one height, and are thrown down or kept. The maps followed the
+  finger by hand for each of them (`SheetDrag`), four times.
+- **Done** (2026-12-27). `standingSheet(stops, stop, onStopChange) { … }` in `kpui-core`, beside
+  the pager, whose way of painting its content elsewhere it shares (`pushChildTransform`): a
+  drag costs no layout. It lies along the foot of the `relative()` box it is in, as tall as
+  what it holds unless it is given a height.
+- A stop is how much of the sheet shows where it rests: pixels (a header's height) or a part
+  of its own height. The stop is controlled state, as a pager's page is: a release reports the
+  one it decided on, the nearest, or after a flick the next one that way, and a caller that
+  refuses sees the sheet go back. A stop set from outside takes it there on a `Spring`.
+- Past its last stop it gives 20 px at the most. With `onDismiss` it goes on down instead and
+  asks to be closed; `open = false` lets it leave below the edge, where nothing of it is
+  painted and what it holds keeps its state, and `true` brings it up. It comes up that way
+  when it first shows, unless the system asks for less motion.
+- A list in it scrolls, but a finger moving up raises the sheet first while it can rise, and
+  one moving down lowers it once the list is at its top, as the sheets of map apps do. This
+  is the one place where an element around a list comes before it; without it a list in a
+  sheet at half its height took every finger (`Window.canScroll`).
+- The maps' four sheets are built on it and `SheetDrag` is gone. `StandingSheetTest` has 22
+  cases: the stops, coming up, the drag without a jump, the nearest stop and the flick, a
+  refused report, the ends that give, the throw and its refusal, closing from outside, a
+  button that is not pressed, the list and the sheet taking turns, and the mouse.
+- Not done: the keyboard (its caller gives the header an `onClick`), a wheel over the header,
+  and a stop named after the header's own height, which the maps do not need since they
+  know theirs.
+
+**K20 · The room for what floats** (C2 of the apps' roadmap; `examples/apps/FEEDBACK.md` 87 and 146).
+- A snackbar, an undo bar, a paste bar and a notice float over a screen and must stay clear of
+  the system's bars, the keyboard and the app's own bars at the foot. Eight apps worked that
+  out with numbers, `bottom(BAR + safeArea.bottom + 16)`, or with a `relative()` box without a
+  height just before their bar. The numbers were wrong as soon as a bar changed its height or
+  the keyboard came, and a picture showed it where a test would not.
+- **Done** (2026-12-28). `floating { }` in `kpui-core` adds a box that the window places in its
+  room for floating things by the box's own insets, and `Div.keepClear()` (after Android's
+  `View.setPreferKeepClear`) makes a bar one of those that the room leaves out. The room is the
+  window less the safe area, keyboard included, less the visible bars that keep clear and lie
+  along one of its edges; it comes from the frame's hitboxes, so bars in views kept from the
+  last frame count, and the box is laid out after the tree, so it follows a bar in the same
+  frame ([ARCHITECTURE.md](ARCHITECTURE.md), "The room for floating things").
+- It is a popover that is always open (`Placement.Floating`), below every other one: a
+  dialog's scrim covers it. It takes no focus, holds no Tab, is closed by nothing but its
+  caller, and comes in and goes out with motion.
+- `navigationBar` and `topBar` keep clear, and the floating `snackbar` floats in the room. The
+  calendar, chat, files, gallery, Isle and notes lost their numbers and their boxes for it; the
+  chat's composer, the notes' bar under a note and the photo viewer's bar keep clear.
+  `FloatingTest` (ten cases: the bars, the keyboard, sides and tops, a hidden bar, a kept view,
+  presses, Tab, a dialog over it, the motion) and `SnackbarTest`.
+- Not done: what floats does not move out of the way of another floating box (a snackbar and a
+  floating button side by side say `right(96.px)`), and floating boxes inside a page popover
+  stay clear of the bars of the tree under the page as well.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from
@@ -2241,9 +2396,17 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   declined from the notification, and hung up from the ongoing one, beside a build of `main`.
   The name of the roadmap's sketch, `Kpui.notify`, became `Kpui.notifications.post`, next to
   `Kpui.images`, since `notify()` already redraws an entity.
-- Not done: the desktop (`org.freedesktop.Notifications` needs a D-Bus client on the JVM and
-  on Kotlin/Native; posting does nothing there so far), the browser (the Notifications API)
-  and group summaries. Pictures and conversations came with S5 (2026-12-14):
+- **The Linux desktop followed** (2026-12-29), on the JVM and in native programs from one
+  implementation: `FreedesktopNotifications` over a small D-Bus client in common code (`Bus.kt`),
+  installed with `DesktopNotifications.install(app, name)` or `NativeNotifications.install`.
+  Buttons and clicks come back as responses, a conversation shows its messages and its picture, a
+  reply has its field where the desktop offers one (KDE's `inline-reply`). Nine cases in `BusTest`,
+  fifteen in `FreedesktopNotificationsTest` with a made-up desktop, and on a real `dbus-daemon` of
+  the tests' own three in `DesktopNotificationsTest` and one in `NativeNotificationsTest`. The
+  messenger dropped its own host, which started `notify-send` once per notification.
+- Not done: Windows, macOS and the browser (the Notifications API), group summaries, and raising
+  the window after a click on Wayland, which takes the desktop's activation token
+  (`ActivationToken`, not read yet). KDE's field was tried with messages only, not on a KDE desktop. Pictures and conversations came with S5 (2026-12-14):
   `NotificationMessage.senderIcon`, and `NotificationStyle.Conversation`'s `key` and `icon`,
   which make it a conversation of its own in Android's shade and settings (a long-lived
   shortcut); a reply was tried on the emulator there.
@@ -2280,7 +2443,15 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   `Kpui.secrets`, again after a force-stop.
 - The browser followed: `BrowserStorage.install(app)` keeps the settings in the page's
   `localStorage` (`LocalStorageSettingsHost`); it has no place for secrets.
-- Not done: the native desktop (files, and libsecret through cinterop), the Keychain and the Credential Manager with
+- The native desktop followed (2026-12-27): `NativeStorage.install(app)` in kpui-native keeps the
+  settings in the JVM's files (`FileSettingsHost`; the properties format in common code,
+  `PropertiesText`, held against Java's own class with 300 made-up files in each direction) and the
+  secrets in the JVM's keyring entries (`SecretServiceSecrets`). It starts `secret-tool` as the JVM
+  does instead of linking libsecret, which this item first named: a program then starts where
+  the library is missing, and the ARM64 sysroot needs no further packages. Six cases in
+  `NativeStorageTest`, four in `SecretServiceSecretsTest`, one of them against a GNOME Keyring on
+  a D-Bus of the test's own. Windows gets the files (`%APPDATA%`), compiled there only.
+- Not done: the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
   over SSH too, where no keyring is unlocked.
 
@@ -2862,8 +3033,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `editorTypePhone` composes at 1.48 ms a frame (95th percentile 1.91 ms) and deletes at
     1.25 ms on the JVM. The manual test steps are in `docs/ARCHITECTURE.md`, "Input methods";
     what was hard in `examples/editor/FEEDBACK.md`, points 37 to 41.
-  - [ ] By hand: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a keyboard), and
-    a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test).
+  - [x] The toolbar over a selected name also offers Rename and, in a project, Go to declaration and Find usages, as the
+    menu of the right button does, which a finger cannot open; in a second row, since a phone is
+    too narrow for one.
+  - [x] The keyboard does not cover what a finger chose: when it comes up, the row of the caret or of the selected word
+    goes up over it, with the handles and the toolbar, and typing in the last row in view scrolls. Where kpui's own
+    keyboard is up, whose row over a field of code has Esc, Tab, Ctrl, the arrows and the brackets, the editor's row leaves
+    these out (`EditorView.keyboardHasCodeKeys`; Android says which keyboard is chosen).
+  - [ ] By hand, on a real phone: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a
+    keyboard), and a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test). Nothing else
+    of EM1 is open.
 
 **EM2 · Phone shell.**
 - The editor in full screen, the project tree in a drawer that opens with a swipe from the edge,
@@ -2886,6 +3065,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     persistable permission and opens it again on the next start; on pause it saves every
     changed file and writes the open files with their carets (`IdeSession`), which come back
     after the process was killed.
+  - [x] A folder that is gone at the next start is said by its name, with "Open folder" and "Try again",
+    where there was an editor without files before. It is kept until another one is chosen, since a
+    provider does not say whether a folder was deleted or its memory card is out of the phone. Android 17
+    takes the right to a deleted folder back; then there is nothing to try again.
   - [x] Checked on the Galaxy S24 Ultra: a folder opened through the picker, a file opened from
     the drawer by tapping, edited with Samsung Keyboard and saved when the editor went to the
     background; the open files came back in a new activity. With 3 buttons the whole edge
@@ -3187,9 +3370,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     this file's first, and on to the next of the same name when pressed on
     one; Ctrl+Q and the pointer show the declaration's line and the comment above it
     (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
-    every place the name is written as a whole word, in the Usages tool window. They go by
+    every place the name is written as a whole word, in the Usages tool window, but not where
+    a comment only has the word in a sentence (`[put]` and `@param put` count). They go by
     the name alone, which a server does better, so a server's answers take their place where
-    one runs. Rename says that it needs a server: a search by name cannot tell which places
+    one runs. Rename needs one for what other files know, since a search by name cannot tell which places
     mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
@@ -3549,13 +3733,29 @@ renderer. It is where the input track and M7's Android part get their acceptance
     block; a caret in each of its names lets the user name it. For the nine languages with postfix
     templates, from their tokens. Where the variable would need braces first, or a loop works the
     value out each time, it says so. Tried at 2,763 places of real code: the parsers of Kotlin, Go,
-    Rust, Python, JavaScript and Java accept what it wrote. Not done: Extract Method.
+    Rust, Python, JavaScript and Java accept what it wrote.
     Pictures `extract-*`, `extracted-*`.
+  - [x] Extract Method (Ctrl+Alt+M, `ExtractMethod`): the selected statements, or an expression, become a method
+    behind the one around them, and a call stands in their place. It is given the variables that the code uses and gives
+    back what the lines below need, up to three values. For Kotlin, Java, C#, JavaScript, TypeScript, Go and Python, from
+    their tokens (`CodeShape`, `LocalNames`, `ValueTypes`). Types come from the text, the project's declarations and the
+    language server's hints. The caret stands in both names; Tab goes on to each type that nobody knows. Where a `return`,
+    a `break` or a value would mean something else, it says so instead. Tried at about 4,500 places of real
+    code: the compilers of Go and Python accept 99 % of what it wrote, Kotlin's 97 %. Not done: C, C++ and Rust,
+    and calling the method from other places with the same code. Pictures `extract-method-*`.
   - [x] Inline Variable (Ctrl+Alt+N, `InlineVariable`): the way back from Extract Variable, in the same
     languages. The value stands where the variable was, in parentheses where it needs them and in the
     `${ }` of strings too, and the declaration goes; from one of several uses for that one alone as well.
     It refuses where the variable, or something its value is made of, gets another value in between, and
     says so first where a call would be made several times. Pictures `inline-*`.
+  - [x] Rename without a language server (Shift+F6, `RenameLocal`): parameters, variables and functions that only a
+    function knows, in the languages of Extract Method, by where the brackets and declarations say that a name is known.
+    It changes them in strings, in `@param` of the comment and in the calls of this file that say a parameter's name, and
+    writes `{ size: cups }` where the name was a field's too. The field says at once when the new name means something else
+    already; where another file says the parameter's name, or others know it, it leaves it alone. Tried with 24,000 names
+    in real code: the compilers of Kotlin, Java, C#, Go and Python and TypeScript's own service find the same meanings
+    as before. Not done: names that a whole file or class knows, and C, C++ and Rust.
+    Pictures `ide-rename-offline*`.
   - [x] Long lines go on below (IntelliJ's soft wrap, `WrapRows`): by default in Markdown, AsciiDoc and
     plain text, for all other files by a setting, for one file by "Wrap long lines" in the View menu. A
     line breaks behind a space and goes on as far in as it begins, behind the sign of a list. Rows
@@ -3578,7 +3778,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     lines around them, file under file, in one text (`Excerpts`, `PlacesEditor`). Several carets,
     undo and the rest go across the files; each change goes to the file's own editor, which saves
     it, and what changes there comes back. The files' names cannot be changed; a click on one, or
-    Ctrl+B in a place, opens the file. Phones have no Find in Files yet.
+    Ctrl+B in a place, opens the file.
+  - [x] Find and Replace in Files on a phone: over the whole screen, with rows for a finger; a tap opens the match, and
+    "Edit in place" is there too. The magnifier's search for a file has a row that looks for the typed text inside the
+    files, since a phone has no Ctrl+Shift+F. Pictures `find-phone-*`.
+  - [x] Find Usages, implementations, calls, types and problems on a phone: each fills the screen as Find in Files does.
+    A tap opens a place, without calling the keyboard over it, and Back returns to the list where it was scrolled to, so
+    that one can go through the places.
+    Find usages stands in the toolbar over a selected name, the others in the command palette where the file's language
+    or its server knows them, and the drawer counts the problems. A search that takes a while says so at the name.
+    Pictures `places-phone-*`. Not done: the terminal, running and debugging on a phone.
   - [x] 44 more languages: Lua, Ruby, PHP, Swift, Dart, Zig, Scala, Groovy, Haskell, OCaml, F#, Elixir, Erlang, R, Julia,
     Perl, Terraform, Nix, CMake, Protocol Buffers, GraphQL, PowerShell, shaders and others, with their colours, comments,
     folding, indentation, outline and Go to Symbol. Most are data, a `LanguageDescription` in `Languages`, which one tokenizer
@@ -3699,7 +3908,8 @@ Play Services, no Firebase), the metadata and screenshots in the repository (fas
 and a signed release per tag. Until F-Droid has accepted them, a repository of the project's own
 that F-Droid's client can add. Each app is its own package, so a person installs only the ones
 they want. How updates reach people, and what an update must keep, is planned in
-[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R11).
+[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R13): at first only through F-Droid (decided
+2026-12-28), and from a computer over the cable on phones that Google's check would stop (R12).
 
 **X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
 day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,
@@ -3785,6 +3995,39 @@ location accuracy, backup to Samsung Cloud or Google Drive. What kpui can do:
 - Checked on the maintainer's Galaxy S24 (One UI) and on a Pixel; Samsung's switches move
   between One UI versions, so each line names the version it was checked on.
 
+The check, first part (2026-12-29): "Privacy" in kpui Settings is a page of its own
+(`PrivacyCheck.kt`, Android's side in `PhonePrivacy.kt`). It says how many of the phone's switches
+share something and lists them, each with what goes out, what changes without it, and the way to
+the switch; private DNS comes with three European servers to copy. Below stand the apps that may
+use the location, the microphone, the camera and the contacts, those that know the location while
+closed first. It is private by design: it asks for no permission, not the one for advertising nor
+the one that shows every app; it reads only while the page shows, and keeps and sends nothing.
+What Android does not tell an app is said as such.
+
+What an ordinary app may read, measured on Android 17 (emulator with Google Play) by moving each
+switch and reading again; none of the names is public API:
+
+| Switch | Read from | Page |
+| --- | --- | --- |
+| Advertising ID | nothing (needs the permission for advertising) | `com.google.android.gms.settings.ADS_PRIVACY` |
+| Usage and diagnostics | global `multi_cb`, 1 on, 2 or 0 off | `android.settings.PRIVACY_ADVANCED_SETTINGS` (Google's own page is not exported) |
+| Samsung's diagnostics | system `samsung_errorlog_agree` | `com.samsung.settings.ReportDiagnosticinfo` |
+| Samsung's customization service | whether its app, `com.samsung.android.rubin.app`, is turned off; its switch is not told | `com.samsung.android.rubin.CS_SETTINGS`, or the page about the app while it is turned off (`com.samsung.settings.PERSONALIZATION_SERVICES_SETTINGS` is Android's own service) |
+| Google's location accuracy | whether the network's location provider is on | `com.google.android.gms.location.settings.LOCATION_ACCURACY` |
+| Wi-Fi and Bluetooth scanning | global `wifi_scan_always_enabled`, `ble_scan_always_enabled` | `android.settings.LOCATION_SCANNING_SETTINGS` |
+| Backup | secure `backup_enabled` | `com.android.settings.action.ACCOUNTS_AND_BACKUP_SETTINGS` |
+| Private DNS | global `private_dns_mode`, `private_dns_specifier` | `com.samsung.android.settings.MORE_CONNECTION_SETTINGS`, `android.settings.WIRELESS_SETTINGS` (its dialog has no page) |
+
+On the S24 (One UI 9, 2026-12-30) the page showed what adb read there, Samsung's values among them,
+and every page was opened; no switch was moved. The customization service is turned off on it, so
+its own page was not seen.
+
+- [x] The check on Google's Android
+- [x] The check on the S24: whether an app may read Samsung's values, and whether each page is the right one
+- [ ] Smart suggestions and Samsung Cloud, which it does not list yet
+- [ ] Offering to disable the app a kpui app has replaced, and the guide to removing system apps
+- [ ] The firewall, or the decision to leave it to NetGuard and RethinkDNS
+
 **X6 · Complete on phones without Google's services.** On /e/OS, LineageOS (without GApps) and
 GrapheneOS (without sandboxed Play) every kpui app works fully: no crash when Play Services are
 missing, push through UnifiedPush, location from the system (no fused location provider), maps,
@@ -3793,6 +4036,27 @@ the docs lists which phones can run such a system: Pixels and many older or mid-
 can; recent Samsung phones mostly cannot, since their bootloaders are locked in many regions
 and unlocking trips Knox for good, so on them X5 is as far as it goes. Checked on an emulator
 image without Google APIs and, when one is at hand, a real phone with /e/OS or GrapheneOS.
+
+What a reading of the code found (2026-12-27, no phone was tried): nothing stands in the way on
+GrapheneOS, /e/OS (Fairphone), ShiftOS-L or Volla OS. No app calls a Google library, `<queries>`
+is set without `QUERY_ALL_PACKAGES`, no code is loaded at run time, and the framework and the
+released apps carry no native code. Left, each small unless it says otherwise:
+
+- [ ] The check on a phone: GrapheneOS with memory tagging (MTE) on, and /e/OS. Launcher,
+  keyboard, clock, notes, weather, photos; navigation by gestures; an app ended in the
+  background.
+- [ ] Storage Scopes and Contact Scopes: an app believes it has the permission and sees only
+  what the user picked, so Files, the database viewer and Contacts look empty. They say so and
+  offer the system's picker.
+- [ ] Weather's location: `WeatherActivity` asks one source and waits; when the network's
+  location gives nothing, it goes on to GPS.
+- [ ] Notification access: after the system disconnects `BadgeListener` or
+  `ChatNotificationListener`, they ask for it again (`requestRebind`).
+- [ ] State after the process ended: find with "Don't keep activities" what is really lost in the
+  activities that register no `keepState`, and keep it (small to medium).
+- [ ] The messenger's native libraries (SQLCipher and vodozemac, with C4) under MTE and
+  hardened_malloc. The apps that are released one by one stay without native code.
+- [ ] Android's private space in the launcher, which people on these systems use (medium).
 
 ## Performance expectations
 

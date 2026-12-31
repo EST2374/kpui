@@ -480,6 +480,41 @@ class SyncTest {
     }
 
     @Test
+    fun aStateOfAnotherVersionIsKeptBeforeItIsWrittenOver() {
+        server.addUser("anna", "secret-password")
+        val phone = device("Phone")
+        signIn(phone)
+        phone.syncNow()
+        fun startedWith(text: String?): MemorySyncStore {
+            val store = MemorySyncStore(text)
+            val sync = Sync(phone.backend, listOf(phone.collection), store, listen = false)
+            runBlocking { sync.syncNow() }
+            sync.release()
+            return store
+        }
+        val own = startedWith(null)
+        assertTrue(own.kept.isEmpty(), "a first start has nothing to keep")
+        assertTrue(startedWith(own.text).kept.isEmpty(), "nor has a state of this version")
+
+        val newer = own.text!!.replace("\"version\":1", "\"version\":4,\"shelves\":3")
+        assertTrue("shelves" in newer, own.text)
+        assertEquals(mapOf("v4" to newer), startedWith(newer).kept)
+        assertEquals(mapOf("unreadable" to "{\"version\":1,\"tok"), startedWith("{\"version\":1,\"tok").kept, "one that was cut short")
+
+        val file = File.createTempFile("kpui-sync", ".json").apply { writeText(newer) }
+        val copy = File(file.parentFile, "${file.name}.v4")
+        try {
+            val store = FileSyncStore(file)
+            store.keep("v4", newer)
+            store.keep("v4", "later")
+            assertEquals(newer, copy.readText(), "the first one stays")
+        } finally {
+            file.delete()
+            copy.delete()
+        }
+    }
+
+    @Test
     fun aPasswordForAnotherProgramIsMadeShownOnceAndDeleted() {
         val account = server.addUser("anna", "secret-password")
         val laptop = device("Laptop")

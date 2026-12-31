@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html" aria-current="page">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -168,12 +169,12 @@
 <p>Style selector: <code>page</code> for its box.</p>
 
 <h2 id="snackbar">Snackbar</h2>
-<p>A short message about what just happened, at the bottom of the screen, with at most one action: “Note moved to trash · Undo”. Unlike a dialog it asks for nothing and blocks nothing beside itself. It shows while it is in the tree, so the model decides when it comes and how long it stays (a coroutine that clears the message after a few seconds). It floats 16 pixels above the bottom of the nearest positioned box, such as a screen of <code>navHost</code>; <code>floating = false</code> lays it out where it is added. To keep it above a bar of your own at the bottom, add it just before that bar inside <code>div { relative() }</code>: the box has no height, and its bottom is the bar's top.</p>
+<p>A short message about what just happened, at the bottom of the screen, with at most one action: “Note moved to trash · Undo”. Unlike a dialog it asks for nothing and blocks nothing beside itself. It shows while it is in the tree, so the model decides when it comes and how long it stays (a coroutine that clears the message after a few seconds). It floats over the window, 16 pixels above what the system's bars, the on-screen keyboard and the bars along the screen's edges leave: above a <code>navigationBar</code> or the keyboard without a number for their height. A bar of your own says so with <code>keepClear()</code>, as a composer or a toolbar at the foot does; <code>floating { }</code> places anything else in the same room by its insets, such as a floating button. <code>floating = false</code> lays the snackbar out where it is added.</p>
 <pre class="code"><code class="language-kotlin">class SnackbarSample : View() {
     private var trashed by state&lt;String?&gt;(null)
 
     override fun render() = surface {
-        col(); relative(); p(4)
+        col(); p(4)
         button(&quot;Move to trash&quot;) { onClick { trashed = &quot;Shopping list&quot; } }
         trashed?.let { name -&gt;
             snackbar(&quot;$name moved to trash&quot;, action = &quot;Undo&quot;, onAction = { trashed = null })

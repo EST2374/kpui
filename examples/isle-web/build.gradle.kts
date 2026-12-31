@@ -10,18 +10,18 @@ plugins {
 
 // What of examples/apps the page is made of: the launchers and the apps.
 val appSources = listOf(
-    "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
+    "*.kt", "isle/**", "launcher/**", "calculator/**", "skin/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
     "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
-    "maps/**", "health/**", "steps/**",
+    "maps/**", "health/**", "steps/**", "installer/**",
 )
 
 // Of these apps, what keeps contacts, calendars and notes in step with a server, contacts with a phone's, chats in a file,
 // and what starts programs.
 val jvmSources = listOf(
     "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "chat/ChatExport.kt",
-    "notes/NotesSync.kt", "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
-    "launcher/ShellRunner.kt",
+    "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
+    "launcher/ShellRunner.kt", "notes/NotesSync.kt",
 )
 
 kotlin {
@@ -43,12 +43,18 @@ kotlin {
             // the few classes of Java's library they use in src/commonMain/kotlin/java, and in
             // their packages what the JVM brings into a file unasked (JavaLang.kt).
             kotlin.srcDir(rootProject.file("examples/apps/src/commonMain/kotlin"))
+            // What of the apps that have moved off Java's classes still needs them.
+            kotlin.srcDir(rootProject.file("examples/apps/src/jvmMain/kotlin"))
             kotlin.include("java/**", "kotlinx/**", "dev/kpui/backend/**", "dev/kpui/examples/apps/sync/FolderStore.kt", "dev/kpui/examples/apps/sync/JavaLang.kt")
             kotlin.include(appSources.map { "dev/kpui/examples/apps/$it" })
             // What needs the JVM's files and sockets; No*.kt stand in for what the views name of it.
             kotlin.exclude(jvmSources.map { "dev/kpui/examples/apps/$it" })
+            // The folder of the apps that have moved off Java's classes (examples/platform), over the page's own files.
+            kotlin.srcDir(rootProject.file("examples/platform/src/jvmMain/kotlin"))
+            kotlin.include("dev/kpui/examples/platform/JavaFolder.kt")
             dependencies {
                 implementation(project(":kpui-components"))
+                implementation(project(":examples:platform"))
                 implementation(libs.coroutines.core)
             }
         }
@@ -58,9 +64,13 @@ kotlin {
             implementation(project(":examples:gallery"))
             implementation(libs.coroutines.core)
         }
-        wasmJsTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(libs.coroutines.test)
+        wasmJsTest {
+            // The checks of the installer against what was written down of `adb` and of a repository, which the JVM runs too.
+            kotlin.srcDir(rootProject.file("examples/apps/src/recordedTest/kotlin"))
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.coroutines.test)
+            }
         }
     }
 }
@@ -70,7 +80,9 @@ kotlin {
 extra["kpuiShownSources"] = rootProject.layout.projectDirectory.dir("examples/gallery/src/commonMain")
     .asFileTree.matching { include("**/*.kt") } +
     rootProject.layout.projectDirectory.dir("examples/apps/src/commonMain/kotlin")
-        .asFileTree.matching { include(appSources.map { "dev/kpui/examples/apps/$it" }) }
+        .asFileTree.matching { include(appSources.map { "dev/kpui/examples/apps/$it" }) } +
+    rootProject.layout.projectDirectory.dir("examples/apps/src/jvmMain/kotlin")
+        .asFileTree.matching { include("dev/kpui/examples/apps/weather/**") }
 apply(from = rootProject.file("gradle/web-fonts.gradle.kts"))
 
 kotlin.sourceSets.named("wasmJsMain") { resources.srcDir(tasks.named("collectFonts")) }

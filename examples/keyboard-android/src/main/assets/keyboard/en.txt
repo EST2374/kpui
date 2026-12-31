@@ -95408,7 +95408,7 @@ MPRP	62
 MPRS	55
 MPs	25
 MPV	76
-Mr	129
+Mr	75
 Mr's	1
 MRA	72
 MRE	58
@@ -138707,8 +138707,8 @@ SSSI	85
 SSSIs	68
 SST	85
 SSW	72
-St	144
 st	83
+St	75
 stab	92
 stabbed	103
 stabber	18

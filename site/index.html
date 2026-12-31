@@ -191,7 +191,8 @@
           <p class="sub">More than twenty apps are written the way an app developer would use kpui. In the
             browser each one runs with made-up calls, photos and files, and with notes, contacts and a
             calendar that stay there. Once opened, they start without a network, and they can be
-            installed. On Android they take over the system's roles: home screen, phone, SMS, camera.</p>
+            installed. On Android they take over the system's roles: home screen, phone, SMS, camera.
+            The first ones are out: <a href="apps/">get them through F-Droid</a>.</p>
         </div>
         <div class="fan show">
           <figure style="--n:-2">
@@ -231,20 +232,23 @@
           </figure>
         </div>
         <ul class="open" aria-label="More apps to try in the browser">
-          <li><a href="try/?app=isle">Isle</a></li>
           <li><a href="try/?app=phone">Phone</a></li>
           <li><a href="try/?app=contacts">Contacts</a></li>
           <li><a href="try/?app=messages">Messages</a></li>
-          <li><a href="try/?app=chat">Chat</a></li>
           <li><a href="try/?app=calendar">Calendar</a></li>
           <li><a href="try/?app=clock">Clock</a></li>
           <li><a href="try/?app=maps">Maps</a></li>
           <li><a href="try/?app=health">Health</a></li>
           <li><a href="try/?app=photos">Photos</a></li>
           <li><a href="try/?app=camera">Camera</a></li>
-          <li><a href="try/?app=music">Music</a></li>
           <li><a href="try/?app=pdf">PDF reader</a></li>
           <li><a href="try/?app=settings">Settings</a></li>
+        </ul>
+        <p class="note">Demos and tools that test kpui itself, never released as apps:</p>
+        <ul class="open demos" aria-label="Demos and test tools to try in the browser">
+          <li><a href="try/?app=isle">Isle</a></li>
+          <li><a href="try/?app=chat">Chat</a></li>
+          <li><a href="try/?app=music">Music</a></li>
           <li><a href="try/?app=viewer">Animation viewer</a></li>
           <li><a href="try/?app=logs">Log viewer</a></li>
           <li><a href="try/?app=database">Database</a></li>
@@ -270,6 +274,19 @@
         </div>
         <div class="frame show" style="--late: 0.12s"><img src="images/apps/editor-dark.png" width="2200" height="1400" loading="lazy"
           alt="The kpui editor: a project's files, a view's source, and below it where a word was found."></div>
+      </div>
+    </section>
+
+    <section class="room shell" id="shell">
+      <div class="wrap">
+        <div class="head mid show">
+          <h2>A desktop's own bar, too</h2>
+          <p class="sub">The kpui shell is a bar, a control center, notifications, a dock, a window switcher
+            and a lock screen for Linux, drawn as layers of a Wayland compositor: one native program,
+            no JVM. <a href="https://github.com/EST2374/kpui/tree/main/examples/shell">What it can do and how to install it.</a></p>
+        </div>
+        <div class="frame show" style="--late: 0.12s"><img src="images/apps/shell-dark.png" width="2200" height="1031" loading="lazy"
+          alt="The kpui shell: a bar along the top with workspaces, the clock and the system's state, the control center open below it, and a dock at the bottom."></div>
       </div>
     </section>
 

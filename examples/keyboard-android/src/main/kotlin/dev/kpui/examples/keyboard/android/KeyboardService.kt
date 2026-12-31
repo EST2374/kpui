@@ -37,6 +37,7 @@ import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
 import dev.kpui.examples.keyboard.endsWordAt
 import dev.kpui.examples.keyboard.fieldReported
+import dev.kpui.examples.keyboard.offersWords
 
 /**
  * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/keyboard`
@@ -183,9 +184,7 @@ class KeyboardService : InputMethodService() {
             else -> Capitals.None
         }
         val learns = kind != FieldKind.Password && options and IME_FLAG_NO_PERSONALIZED_LEARNING == 0
-        val suggests = type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 &&
-            variation != InputType.TYPE_TEXT_VARIATION_FILTER && variation != InputType.TYPE_TEXT_VARIATION_PERSON_NAME
-        return KeyboardField(kind, action, capitals, learns, suggests)
+        return KeyboardField(kind, action, capitals, learns, suggests = offersWords(type))
     }
 
     /** The focused field, through the connection the system gives the keyboard for it. */

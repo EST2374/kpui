@@ -8,6 +8,21 @@ import kotlin.math.roundToInt
 /** The corners of the shell's surfaces: kpui's drop, every corner rounded but the top right one, or the [ShellShape] chosen instead. */
 fun <S : Styled> S.drop(radius: Float): S = corners(radius.px)
 
+/**
+ * [drop] for something small, such as the battery's gauge. The theme cuts its sharp corner to
+ * [Metrics.dropCorner] at most, which is as round as the others at a few pixels; here it is
+ * half of [radius], as the gauge was drawn before the shapes, so that a drop or a leaf still reads as one.
+ */
+fun <S : Styled> S.smallDrop(radius: Float): S {
+    val round = radius.px
+    val sharp = (radius / 2f).px
+    return when (theme.metrics.cornerStyle) {
+        CornerStyle.Drop -> rounded(round, sharp, round, round)
+        CornerStyle.Leaf -> rounded(round, sharp, round, sharp)
+        else -> corners(round)
+    }
+}
+
 /** A box on a panel for what belongs together. */
 fun ParentElement.box(title: String? = null, block: Div.() -> Unit): Div = div {
     col(); gap(8.px); p(12.px); drop(14f); bg(theme.palette.surface); minW(0.px)

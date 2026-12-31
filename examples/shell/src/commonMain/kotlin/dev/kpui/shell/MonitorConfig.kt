@@ -15,6 +15,8 @@ data class Monitor(
     val transform: Int,
     val disabled: Boolean,
     val modes: List<String>,
+    /** [modes] with the rates as exactly as the compositor tells them, which is how it wants them back; Hyprland finds the nearest itself. */
+    val exactModes: List<String> = modes,
 ) {
     /** The sizes it can show, largest first, each with its rates, fastest first. */
     val sizes: List<Pair<String, List<String>>>
@@ -40,6 +42,13 @@ fun ruleOf(monitor: Monitor): MonitorRule = MonitorRule(
         "scale" to number(monitor.scale),
     ),
 )
+
+/** The monitors that mirror another one by the rules [before] and show something of their own by those [after]. */
+fun endedMirrors(before: List<MonitorRule>, after: List<MonitorRule>): List<String> {
+    fun mirrors(rule: MonitorRule) = rule.fields["mirror"].orEmpty().let { it.isNotEmpty() && it != "none" }
+    val ones = before.filter(::mirrors).map { it.output }.filter { it.isNotEmpty() }
+    return ones.filter { name -> after.none { it.output == name && (mirrors(it) || it.fields["disabled"] == "true") } }
+}
 
 /** "120.00": how Hyprland writes rates. */
 fun fixed(rate: Float): String {

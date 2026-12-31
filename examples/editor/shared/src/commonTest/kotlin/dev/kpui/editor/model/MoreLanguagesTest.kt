@@ -115,6 +115,35 @@ class MoreLanguagesTest {
         assertTrue(state(PythonTokenizer, "'''") != state(PythonTokenizer, "\"\"\""))
     }
 
+    // Since Python 3.12 a value in a string is code of any kind, also with the quotes of the string around it.
+    @Test
+    fun pythonStringsInTheValuesOfStrings() {
+        val values = listOf(
+            "{x[\"a\"]}", "{\", \".join(a)}", "{x[\"}\"]}", "{x[\"{\"]}", "{f\"{x}\"}", "{f\"{f\"{f\"{1 + 1}\"}\"}\"}", "{f\" {a}\\n\" if a else \"\"}",
+            "{f'{x[\"}\"]}'}", "{rf\"\\{x}\"}", "{f\"{{\"}", "{\"\"\"}\"\"\"}", "{ {\"a\": {1}}[\"a\"]}", "{x[1:2]!r:>{w[\"}\"]}}", "{x:'>4}", "{x:%H:%M}", "{(lambda a: \"}\")(1)}",
+        )
+        for (value in values) {
+            assertEquals(
+                listOf("f\"a " to String, value to Template, " b\"" to String, "+" to Operator, "c" to Identifier),
+                read(PythonTokenizer, "f\"a $value b\" + c"), value,
+            )
+        }
+        // From Python's own dataclasses.py.
+        val line = "self.src.append(f'{f' {decorator}\\n' if decorator else ''} def {name}({args}):\\n{body}')"
+        assertEquals(listOf("{body}" to Template, "'" to String, ")" to Punctuation), read(PythonTokenizer, line).takeLast(3).map { (word, kind) -> word.removePrefix("\\n") to kind })
+        assertTrue("{f' {decorator}\\n' if decorator else ''}" to Template in read(PythonTokenizer, line))
+        // A backslash keeps no brace from being one.
+        assertEquals(listOf("rf'\\" to String, "{{" to Template, "'" to String, "+" to Operator, "'}'" to String), read(PythonTokenizer, "rf'\\{{' + '}'"))
+        // Where a value does not end, the string still does.
+        for (open in listOf("{", "{x[", "{x:>4")) {
+            assertEquals(listOf("f\"a $open\"" to String, "+" to Operator, "c" to Identifier), read(PythonTokenizer, "f\"a $open\" + c"), open)
+        }
+        // Over several lines the string goes on behind a value with quotes in it.
+        val text = "f\"\"\"a\n{x[\"a\"]} {f\"{x[\"}\"]}\"}\n\"\"\" + c"
+        assertEquals(listOf("{f\"{x[\"}\"]}\"}" to Template, "\"\"\"" to String, "+" to Operator, "c" to Identifier), read(PythonTokenizer, text).takeLast(4))
+        assertEquals(0, state(PythonTokenizer, text))
+    }
+
     @Test
     fun rust() {
         val code = "#[derive(Debug)]\npub struct Cup<'a> { name: &'a str }\nfn fill(c: char) -> u8 {\n    println!(\"a\\n{}\", b'x'); // b\n    let n = r#type.0 != 1..2_u8 && 'a' == '\\'' && s.parse::<i32>().await; Vec::<u8>::new()\n}"

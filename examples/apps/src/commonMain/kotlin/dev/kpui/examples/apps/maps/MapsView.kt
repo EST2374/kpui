@@ -493,14 +493,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private var carded: MapPlace? = null
     private var leaving: Job? = null
 
-    // A finger threw the card away: it leaves downwards.
-    private var cardThrown = false
-
-    // A finger on the place's card: dragged down far enough, it takes the card away.
-    private val cardDrag = SheetDrag()
-
     // What the card of a stop shows.
-    private val board = DeparturesPanel(model, cardDrag, ::throwCard)
+    private val board = DeparturesPanel(model)
 
     // And what the search's panel last showed, for the same reason.
     private class Paneled(
@@ -830,17 +824,16 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         }
         val beside = DirectionsPanels.beside(map.width, map.height)
         val high = if (beside && showsDepartures(place)) MapsModel.stopCardBeside(map.height) else cardHeight(place, map.height)
-        // The card slides on a box of its own: an animated translation moves an element's
-        // children but not its own background (FEEDBACK.md, 186).
-        div {
-            absolute(); bottom(0.px); h(high.px); col()
-            if (beside) { left(12.px); w(DirectionsPanels.column(map.width).px) } else { left(0.px); right(0.px) }
-            animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
-            // Under the finger at once; let go of short it comes back to where it rests, else it
-            // goes on down as it fades.
-            if (open) cardThrown = false
-            val rest = if (cardThrown) high else cardDrag.pull.coerceAtLeast(0f)
-            animate(rest, CARD_SPRING, held = cardDrag.dragging, velocity = cardDrag.speed) { y -> bottom((-y).px) }
+        // A sheet with one place to rest: a finger throws it down, and closed it leaves that way.
+        standingSheet(
+            stops = listOf(100.percent), stop = 0, onStopChange = {},
+            open = open, onDismiss = { model.closePlace() },
+            block = {
+                h(high.px)
+                if (beside) { left(12.px); right(auto); w(DirectionsPanels.column(map.width).px) }
+                animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t) }
+            },
+        ) {
             if (showsDepartures(place)) with(board) { card(place, open) } else placeCardBody(place, open)
         }
     }
@@ -849,40 +842,29 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun cardHeight(place: MapPlace?, mapHeight: Float) = if (showsDepartures(place)) MapsModel.stopCard(mapHeight) else CARD_HEIGHT
 
-    private fun throwCard() {
-        cardThrown = true
-        model.closePlace()
-    }
-
+    // Makes the sheet's box the card of [place].
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
+        id("place-card"); gap(4.px)
+        p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
+        // Its handle says that it can be dragged away.
+        div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
         div {
-            id("place-card"); flex1(); col(); gap(4.px)
-            p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
-            if (open) {
-                cardDrag.dragZone(this) { pull, velocity ->
-                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) throwCard()
-                }
-            }
-            // Its handle says that it can be dragged away.
-            div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
+            row(); itemsCenter(); gap(8.px)
             div {
-                row(); itemsCenter(); gap(8.px)
-                div {
-                    flex1(); minW(0.px); liveRegion()
-                    text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
-                }
-                if (open) placeStar(model, place)
-                if (open) placeClose(model)
+                flex1(); minW(0.px); liveRegion()
+                text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
             }
-            val saved = model.savedPlaces.of(place)?.title?.takeIf { it != place.name }
-            val detail = listOfNotNull(saved, place.detail.ifEmpty { null }).joinToString(" · ")
-            if (detail.isNotEmpty()) text(detail) { size(13.px); color(palette.textMuted); ellipsis() }
-            // A place with a name also says where it is; a pin's detail already does.
-            if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) text(place.point.label()) { size(12.px); color(palette.textMuted) }
-            div { flex1() }
-            if (open) placeButtons(model, place)
+            if (open) placeStar(model, place)
+            if (open) placeClose(model)
         }
+        val saved = model.savedPlaces.of(place)?.title?.takeIf { it != place.name }
+        val detail = listOfNotNull(saved, place.detail.ifEmpty { null }).joinToString(" · ")
+        if (detail.isNotEmpty()) text(detail) { size(13.px); color(palette.textMuted); ellipsis() }
+        // A place with a name also says where it is; a pin's detail already does.
+        if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) text(place.point.label()) { size(12.px); color(palette.textMuted) }
+        div { flex1() }
+        if (open) placeButtons(model, place)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -890,22 +872,29 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // -----------------------------------------------------------------------------------------
 
     private fun Div.settings() = div {
-        val palette = theme.palette
         id("map-settings"); col(); flex1(); minH(0.px)
+        underTop(height = 56.px, bar = { settingsBar() }) { room -> settingsPage(room) }
+    }
+
+    private fun Div.settingsBar() {
+        val palette = theme.palette
         div {
-            row(); itemsCenter(); h(56.px); px(8.px); gap(4.px); flexNone()
-            div {
+            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { div {
                 id("settings-back"); size(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 role(Role.Button); label("Back")
                 active { bg(palette.surfacePressed) }
                 onClick { model.back() }
                 icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
-            }
-            text("Map settings") { flex1(); size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
-            child(feedback)
+            } }) { text("Map settings") { size(20.px); weight(FontWeight.Medium); role(Role.Heading); ellipsis() } }
+            topActions { child(feedback) }
         }
+    }
+
+    private fun Div.settingsPage(room: Px) {
+        val palette = theme.palette
         div {
-            col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pb(24.px); gap(18.px)
+            id("map-settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pt(room); pb(24.px); gap(18.px); scrollPadding(top = room)
             val drawn = model.defaultTiles != MapDefaults.TILES
             section(
                 "Map tiles",
@@ -990,9 +979,6 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // How wide the search bar is where the map has room beside it.
         const val SEARCH_WIDTH = 456f
 
-        // How much of its height the card is dragged down to go.
-        const val CARD_AWAY = 0.35f
-
         // The height the column of buttons and the credit needs: with the zoom, and with the
         // crosshair alone; its padding and room to spare included.
         const val ALL_BUTTONS = 214f
@@ -1005,9 +991,6 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
         const val CARD_IN = 200
         const val CARD_OUT = 150
-
-        /** Takes the card back when a finger lets go of it, or on down. */
-        val CARD_SPRING = Spring(270)
         const val PANEL_IN = 150
         const val PANEL_OUT = 100
     }

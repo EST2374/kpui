@@ -2,6 +2,7 @@ package dev.kpui.examples.desktop
 
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.calculatorSkins
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.SampleCamera
@@ -37,11 +38,14 @@ import dev.kpui.examples.apps.weather.RadarModel
 import dev.kpui.examples.apps.weather.SampleRadar
 import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WEATHER_AGENT
 import dev.kpui.examples.apps.weather.WeatherView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
+import dev.kpui.examples.platform.JavaFolder
+import dev.kpui.examples.platform.httpGet
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -49,7 +53,7 @@ import kotlin.system.exitProcess
 
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
- * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
+ * `~/Pictures`), `--app=calculator` (in the skin of `--skin=...`, a manifest it follows while it is edited), `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend and remind
  * of their events, for which a timer starts it with `--remind`),
  * `--app=contacts` (an address book in `--folder=...`, which syncs with kpui-backend too),
@@ -60,6 +64,8 @@ import kotlin.system.exitProcess
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
  * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
+ * `--app=installer` puts the kpui apps onto a phone over the cable (R12): this checkout's debug build of
+ * the released apps, or with `--repo=... --fingerprint=...` an F-Droid repository's;
  * `--app=editor` the code editor of examples/editor on the folder of `--folder=...`;
  * `--app=toolbox` shows them all on one page and opens each in a window of its own (Toolbox.kt);
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -164,7 +170,18 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "calculator" -> run {
             val model = CalculatorModel(Kpui.settings("calculator"))
-            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
+            val skins = calculatorSkins(Kpui.settings("calculator"))
+            // `--skin=my-skin.json` shows a designer's manifest and follows it as it is saved (docs/SKINS.md).
+            args.firstOrNull { it.startsWith("--skin=") }?.substringAfter('=')?.let { path ->
+                skins.follow(read = { withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() } }) { check ->
+                    println(if (check.isClean) "$path: ${check.skin?.name} is fine" else "$path:")
+                    check.issues.forEach { println("  $it") }
+                }
+            }
+            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }.whenClosed {
+                skins.release()
+                model.release()
+            }
         }
         "camera" -> run {
             val model = CameraModel(SampleCamera(), Kpui.settings("camera"))
@@ -209,7 +226,8 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     }
                 }
             }
-            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates, platform)
+            val store = folder?.let { FolderNoteStore(JavaFolder(File(it))) }
+            val model = if (store != null) NotesModel(store, Kpui.settings("notes"), SystemDates, platform)
             else NotesModel(platform = platform)
             // A folder of the user's can sync with their kpui-backend (its roadmap B4); the
             // made-up notes never leave this program.
@@ -217,9 +235,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
             window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
-                // The note being written is saved by it.
+                // The note being written is saved by it, and is on the disk before the program ends.
                 model.release()
                 sync?.release()
+                store?.flush()
             }
         }
         "files" -> run {
@@ -270,7 +289,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         "weather" -> run {
             // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
             val sample = "--sample" in args
-            val get: suspend (String) -> String = { url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } }
+            val get: suspend (String) -> String = { url -> httpGet(url, WEATHER_AGENT).textOrThrow() }
             val service = if (sample) SampleWeather(System::currentTimeMillis) else OpenMeteo(get)
             val warnings = if (sample) {
                 dev.kpui.examples.apps.weather.SampleWarnings(System::currentTimeMillis)
@@ -282,7 +301,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             } else {
                 val store = dev.kpui.examples.apps.maps.TileStore(File(System.getProperty("user.home"), ".cache/kpui-maps/tiles"))
                 RadarModel(
-                    listOf(DwdRadar(get, System::currentTimeMillis), GeoSphereRadar(get)),
+                    listOf(
+                        DwdRadar(get, System::currentTimeMillis),
+                        GeoSphereRadar({ url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readBytes() } }),
+                    ),
                     tiles = RadarModel.ground(dev.kpui.examples.apps.maps.UrlHttp(), store, ::drawTile),
                 )
             }
@@ -500,6 +522,22 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 model.pause()
                 model.release()
             }
+        }
+        "installer" -> run {
+            // The apps of an F-Droid repository whose key is given; in a checkout the debug build
+            // of the released apps, to try a change before it is released; elsewhere (the toolbox
+            // from the application menu) the project's repository, whose key is built in.
+            val repo = args.firstOrNull { it.startsWith("--repo=") }?.substringAfter('=')
+            val key = args.firstOrNull { it.startsWith("--fingerprint=") }?.substringAfter('=') ?: dev.kpui.examples.apps.installer.PROJECT_REPOSITORY_KEY
+            val checkout = dev.kpui.examples.apps.installer.BuildShelf.checkoutAbove(File("."))
+            val shelf = when {
+                repo != null -> dev.kpui.examples.apps.installer.FdroidShelf(repo, key)
+                checkout != null -> dev.kpui.examples.apps.installer.BuildShelf(checkout)
+                else -> dev.kpui.examples.apps.installer.FdroidShelf(dev.kpui.examples.apps.installer.PROJECT_REPOSITORY, key)
+            }
+            val model = dev.kpui.examples.apps.installer.InstallerModel(shelf, dev.kpui.examples.apps.installer.AdbBridge())
+            window(title = "kpui apps for your phone", width = 1040, height = 720) { dev.kpui.examples.apps.installer.InstallerView(model) }
+                .also { model.start() }.whenClosed { model.release() }
         }
         "viewer" -> run {
             // The files and folders named on the command line, as a file manager's "Open with"

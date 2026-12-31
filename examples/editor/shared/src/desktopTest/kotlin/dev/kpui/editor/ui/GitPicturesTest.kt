@@ -135,7 +135,8 @@ class GitPicturesTest {
         until(window, "the one that is gone") { window.shows("Deleted") }
         assertEquals(40f, window.pictures().single().width)
         window.clickText("new.png")
-        until(window, "the new one") { window.shows("New") }
+        // Exactly that: the list of files says "New files" all along.
+        until(window, "the new one") { window.find { it.text == "New" }.isNotEmpty() }
         assertEquals(24f, window.pictures().single().width)
         window.clickText("large.png")
         until(window, "one of Git LFS") { window.shows("A text is here in its place, as Git LFS leaves one") }

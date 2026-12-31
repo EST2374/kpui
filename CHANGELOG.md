@@ -6,6 +6,130 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
+  page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
+  it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
+  finger pushes aside for one of two `SwipeAction`s, with their colour, icon and name behind it. New
+  style rules `listitem`, `listitem.selected`, `listitem.title`, `listitem.detail`, `listgroup`,
+  `listgroup.title`, `swipeactions` and `swipeaction`.
+- `kpui-core`: `swipeRow(start, end) { }` is the gesture under it, with a `SwipeSide` behind either
+  side: the row follows the finger, leaves when it is let go of far enough or flicked, and its
+  place closes before the action runs.
+- `kpui-components`: `navigationRail(expanded, onExpandedChange, header) { }` switches an app's main
+  pages at the side of a wide or low window, with the same `navigationItem`s as a `navigationBar`:
+  80 pixels wide with the labels under the icons, or expanded with them beside, gliding between the
+  two. `navigationDrawer(open, onClose) { }` shows them in a `drawer` that closes when one is chosen.
+  `navigationHeading` names a group of them, `navigationAction` is the rail's main button, and
+  `navigationItem` takes a number, `badge`. New style rules `navigationrail`, `navigationdrawer`,
+  `navigationheading` and `navigationaction`; new icon `Icons.Menu`.
+- `kpui-core`: `fadeFoot(height)` on a scroll container or a list lets what goes on below its foot
+  fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
+  stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
+  and what is revealed (a caret, a focused control) stays above it.
+- `kpui-core`, Android: a `KpuiView` that is in no activity, a keyboard's or an overlay's, goes on
+  showing what changes when the last activity of its process is closed. Phones with One UI 9 run no
+  animation callbacks from then on, and its frames waited for one.
+- `kpui-components`: `underTop(height, shade, bar) { room -> }` is a screen whose content runs on
+  under its top bar and the phone's status bar instead of ending below them. The bar has no
+  ground: its buttons and a search field float over the content, cut in the theme's corner style,
+  the app's name goes up with the content, and the title of a page behind the first one stays in
+  one pill with the way back. A `topBar` in it does so by itself, a bar built by hand uses
+  `topTitle`, `topHeading { }` and `topActions { }`, and `floatingEdge()` is the edge of what
+  floats. `Div.scrollAway()` lets any element that is laid over a scrolling content go with it
+  like that title. The content's scroll container leaves `room` at its top. Only behind the status
+  bar lies a shade of the page's colour; `topShade(color)` is that shade alone, for a bar placed
+  over a picture or a map.
+- `kpui-core`: a screen reader finds what is in a sheet where it came to rest. The bounds it was
+  told stayed those of a frame on the way in, and what was below the window's edge then had none.
+- `kpui-core`: `Div.focusBeforeSiblings()` puts what is in an element before what is in the ones
+  beside it for Tab and for the focus of a popover that opens, whatever order they are painted in:
+  for a bar that floats over the content it heads. `underTop` gives it to its bar.
+- `kpui-core`: a `list` or a `uniformList` with padding at its top builds the rows that are
+  scrolled up into it, not only the few above its first row: under a bar that floats over the list
+  they are seen.
+- `kpui-core`: `floating { }` adds a box that floats over the window in what the system's bars,
+  the on-screen keyboard and the bars along its edges leave, placed there by its own insets
+  (`left(16.px); right(16.px); bottom(16.px)`). A bar says `Div.keepClear()` to be one of them; an
+  element wider than tall counts for the top or the foot, a taller one for a side. It is a popover
+  that is always open, with the new `Placement.Floating`: painted above the tree and below the
+  other popovers, it takes no focus, holds no Tab and does not count for `Window.hasOpenPopover`.
+- `kpui-components`: the floating `snackbar` floats in that room: above a `navigationBar`, a
+  screen's own bar that keeps clear and the keyboard, without a number for their height, where it
+  floated in the nearest positioned box before. It comes in and goes out with the new
+  `Motion.floating` instead of only fading in. `navigationBar` and `topBar` keep clear.
+  A caller that moved it by a bar's height, `bottom(64.px)`, drops that number.
+- `kpui-core`: what scrolls on behind the system's three buttons fades out sooner and wholly: from
+  16 pixels above the bar to the page's colour alone where the buttons' signs begin. The fade
+  began at the bar and never closed, so half-cut lines stood right at the buttons and a ghost of
+  the content behind their signs (seen on a Galaxy S24 Ultra).
+- `kpui-core`, `kpui-native`: `Kpui.notifications` are shown on a Linux desktop, over D-Bus by
+  whatever shows notifications there, once the program has said who it is:
+  `DesktopNotifications.install("my-app", "My App")` on the JVM, `NativeNotifications.install` in a
+  native program. Clicks and buttons come back to `onResponse`, a conversation shows its messages and
+  its picture, a reply has a field where the desktop offers one. `FreedesktopNotifications` is the host
+  (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
+- `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
+  windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
+- `kpui-core` (desktop), `kpui-native`: a drawing that moves by itself (`nextFrame` with a time,
+  a `scene3d`, a Lottie file) no longer stands still now and then until something else brings a
+  frame. A frame that came for something else just before the time the window had asked for made
+  the host drop the time asked for next.
+- `kpui-native`: a program goes on working while its window cannot be seen. On Wayland an animated
+  window on another workspace, below another one or on a screen that is off stopped the whole UI
+  thread until it was seen again, timers and network answers included. Its frames now wait for the
+  compositor to ask for them, and nothing else does.
+- `kpui-native`: a focused field tells the on-screen keyboard what kind of text it takes, as on
+  Android: a password is hidden and sensitive (no suggestions, nothing learnt), a text area
+  capitalises sentences and breaks lines, code is neither corrected nor capitalised. SDL passes it
+  to Wayland's text-input-v3, where squeekboard and Maliit read it.
+- `kpui-native`: on Linux machines without a usable Vulkan windows are drawn with OpenGL ES 3.0
+  instead of on the CPU, among them phones whose drivers wgpu cannot use. `KPUI_RENDERER=gles`
+  asks for it.
+- `kpui-native`: a program on a machine with neither Vulkan nor OpenGL ES 3.0 draws on the CPU, as
+  it was meant to; wgpu ended it before its first window.
+- `kpui-native`: `SystemAppearance.safeArea` keeps a window clear of the display's notch or camera
+  hole on Linux phones whose compositor tells of them (`xx-cutouts-v1`, which Phosh's phoc has).
+  The on-screen keyboard is not in it: the compositor makes the window smaller for that.
+- `kpui-gpu`: `GlRenderer` draws a `GpuFrame` with OpenGL ES 3.0 or WebGL 2 through a `GlDevice`,
+  which gives it the API's calls; `GlslShaders`, its shaders, moved here from `kpui-web`.
+- `kpui-native`: `Window.performHaptic` is felt on Linux phones with feedbackd (Phosh and others),
+  as strong as the phone's theme has it and not at all where the user turned it off. On a desktop
+  nothing happens, as before.
+- `kpui-native`: native programs open their windows through Wayland where there is one, also
+  where XWayland runs beside it. SDL 3.4 took X11 there when the compositor lacked fifo-v1 (Sway,
+  labwc, Wayfire, Phosh), so text fields could tell an on-screen keyboard nothing. `SDL_VIDEO_DRIVER`
+  in the environment still decides.
+- `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the
+  grey of `border` (1.1:1 between them), so a switch that is off, the rest of a slider and an empty
+  progress bar looked like outlines. It now stands out from a surface at 1.8:1, a hairline at 1.4:1.
+  The light theme is unchanged.
+- `kpui-core`: `standingSheet(stops, stop, onStopChange) { }` is a sheet that stays open at the foot
+  of the box it is in and leaves the rest of it usable, as a map's list of routes or a player's
+  "now playing": no scrim, no focus of its own. It rests at one of its stops (`72.px` of it,
+  `50.percent` of its height), follows a finger from one to the next and reports where it was let
+  go; with `onDismiss` it is thrown down out of the box, and `open = false` lets it leave. A list
+  in it scrolls once the sheet is all the way up.
+- `kpui-native`: native programs keep their settings and secrets. `NativeStorage.install("my-app")`
+  at the start puts `Kpui.settings` into `~/.config/my-app/` (`%APPDATA%` on Windows) and, on
+  Linux, `Kpui.secrets` into the user's keyring through `secret-tool`. Folder, files and keyring
+  entries are those of `DesktopStorage.install` on the JVM, so a program built both ways under one
+  name shares them. Until now a native program forgot its settings when it ended and had no place
+  for secrets. New, experimental: `FileSettingsHost` and `SecretServiceSecrets` in
+  `dev.kpui.native`.
+- `kpui-native`: a window under Wayland or X11 on a machine without Vulkan no longer ends the
+  program. wgpu found an OpenGL adapter there that could not draw into the window, and setting up
+  the surface aborted. The first window now opens the device for its own display and with its
+  surface, so such a machine draws with OpenGL. Where no adapter can show anything in the window,
+  or its driver has no storage buffers for vertex shaders (OpenGL ES before 3.1, Arm's driver for
+  Mali), the window is drawn on the CPU and a line says why. `WgpuContext.open()` returns `null`
+  for an adapter that gives no device instead of throwing.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
+  the window appears; the window is drawn with Skia and a line says why.
+- `kpui-core`: a hidden element no longer keeps the views that were inside it. A view in a `hidden()`
+  element that is built again under another `id` left its element state behind, and that state held
+  the view's old elements for as long as the hidden element lived. A launcher with a closed drawer
+  grew by a copy of the drawer's pages with every return to the home screen, until Android ended it
+  for lack of memory after two days.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On
@@ -227,6 +351,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   snows, snow lies on the roofs, the trees and the ground.
 - The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- The weather has room for larger text: with the phone's font size set up, the hours no longer
+  run into each other, a day of the ten stays on one line, and the scene keeps its ground above
+  the hours' card however high that gets.
 - The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
   smooth lines instead of teeth, and nobody sinks into a seat.
 - The weather's people have hands with a thumb and four fingers, and fists where they run,
@@ -242,6 +369,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   says when it rains at the place itself. In Austria the rain is GeoSphere Austria's, three
   hours in quarters of an hour; in Germany the Deutscher Wetterdienst's, two hours in steps of
   five minutes, through Bright Sky.
+- The weather's rain radar for Austria loads in half a second where it took three and a half, and no
+  longer waits out a request that its service leaves hanging: it fetches 80 kilobytes instead
+  of two and a half megabytes, and asks again after two seconds without an answer.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a

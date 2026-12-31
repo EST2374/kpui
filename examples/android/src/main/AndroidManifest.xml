@@ -128,6 +128,10 @@
         </intent>
         <!-- Shizuku: kpui Settings offers what needs a shell only where it is installed. -->
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Samsung's editor for the lock screen: kpui Settings shows the way to it, and says when it is turned off. -->
+        <package android:name="com.samsung.android.app.dressroom" />
+        <!-- Samsung's customization service: kpui Settings' privacy page says whether it is turned off. -->
+        <package android:name="com.samsung.android.rubin.app" />
         <!-- Icon packs, for the launcher's choice of icons. -->
         <intent>
             <action android:name="org.adw.launcher.THEMES" />
@@ -313,6 +317,15 @@
             <meta-data android:name="android.telecom.IN_CALL_SERVICE_RINGING" android:value="false" />
             <intent-filter>
                 <action android:name="android.telecom.InCallService" />
+            </intent-filter>
+        </service>
+        <!-- Telecom asks it about every incoming call while kpui is the default phone app (T6). -->
+        <service
+            android:name=".CallScreener"
+            android:permission="android.permission.BIND_SCREENING_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
         <service

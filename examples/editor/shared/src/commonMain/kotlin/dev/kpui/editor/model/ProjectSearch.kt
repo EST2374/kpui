@@ -1,5 +1,7 @@
 package dev.kpui.editor.model
 
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -59,6 +61,66 @@ object ProjectSearch {
         val (found, truncated) = find(files, read, limit) { _, text, most -> hitsIn(text, query, most) }
         return ProjectSearchResult(query, found, truncated)
     }
+
+    /**
+     * Where [files] say [name], a word of the code, for Find Usages without a language server:
+     * as [search] finds it, but not in the sentences of a comment, where "put" is no call of
+     * `put`. What a comment refers to counts: `[put]`, `@param put`, `{@link Basket#put}`.
+     */
+    suspend fun named(files: List<FileIndex.File>, name: String, read: suspend (String) -> String?, limit: Int = 2000): ProjectSearchResult {
+        val query = SearchQuery(name, matchCase = true, wholeWord = true)
+        val (found, truncated) = find(files, read, limit) { file, text, most ->
+            if (name in text) hitsIn(text, query, most, namesIn(text, PathText.name(file.path))) else emptyList()
+        }
+        return ProjectSearchResult(query, found, truncated)
+    }
+
+    // Whether a word, asked for from the top on by its line and where it is in it, is a name; `null` where every one may be.
+    private fun namesIn(text: String, fileName: String): ((line: Int, start: Int, end: Int) -> Boolean)? {
+        val rope = Rope.of(text)
+        val tokenizer = Tokenizer.forFile(fileName, rope.line(0))
+        if (tokenizer === PlainTokenizer) return null
+        val highlighter = Highlighter(rope, tokenizer)
+        val tokens = Tokens()
+        var tokensOf = -1
+        var content = ""
+        // Goes along with the words: a page of packed JavaScript has a hundred thousand of them in one line.
+        var token = 0
+        return { line, start, end ->
+            if (line != tokensOf) {
+                content = highlighter.tokens(line, tokens)
+                tokensOf = line
+                token = 0
+            }
+            while (token < tokens.count && tokens.end(token) <= start) token++
+            token == tokens.count || tokens.kind(token) != TokenKind.Comment || refersTo(content, start, end)
+        }
+    }
+
+    // Whether the word from [start] to [end] in the comment on this [line] is a reference of the documentation, not a word of a sentence.
+    private fun refersTo(line: String, start: Int, end: Int): Boolean {
+        var from = start
+        while (from > 0 && isOfPath(line[from - 1])) from--
+        var until = end
+        while (until < line.length && (isOfPath(line[until]) || line[until] == '(' || line[until] == ')')) until++
+        // `[put]`, `[Basket.put]`, and Rust's `[`put`]`; but not the index of a line of code that was commented out.
+        val inBrackets = from > 0 && line[from - 1] == '[' && until < line.length && line[until] == ']'
+        if (inBrackets && (from < 2 || !Scan.isWord(line[from - 2]))) return true
+        return DOC_TAG.containsMatchIn(line.substring(max(0, from - MOST_BEFORE), from))
+    }
+
+    // How much of a line before a name is read for the tag it may belong to.
+    private const val MOST_BEFORE = 200
+
+    private fun isOfPath(c: Char): Boolean = Scan.isWord(c) || c == '.' || c == '#' || c == ':' || c == '`'
+
+    // What stands right before a name that a tag of the documentation is about: `@param `, `@param[`,
+    // JavaScript's `@param {Item} ` and in those braces, Java's `{@link `, C#'s `cref="`.
+    private val DOC_TAG = Regex(
+        "[@\\\\](?:param|tparam|typeParam|template|property|prop|see|link|linkplain|linkcode|throws|exception|sample|ref|extends|implements|augments|memberof|callback|typedef)" +
+            "(?:\\[|\\s+(?:\\{[^}]*\\}\\s*)?[<\\[]?)$" +
+            "|@\\w+\\s+\\{[^}]*$|(?:cref|name)=\"[^\"]*$",
+    )
 
     /**
      * What [hitsIn] finds in the texts of [files], at most [limit] in all, and whether there is
@@ -124,20 +186,24 @@ object ProjectSearch {
         return text?.takeIf { !looksBinary(it) }
     }
 
-    private fun hitsIn(text: String, query: SearchQuery, limit: Int): List<ProjectHit> {
-        val ranges = query.findAll(text, limit)
+    // At most [limit] matches; with [counts] only those it takes, which it is asked by their line and where they are in it.
+    private fun hitsIn(text: String, query: SearchQuery, limit: Int, counts: ((line: Int, start: Int, end: Int) -> Boolean)? = null): List<ProjectHit> {
+        val ranges = query.findAll(text, if (counts == null) limit else Int.MAX_VALUE)
         if (ranges.isEmpty()) return emptyList()
-        val hits = ArrayList<ProjectHit>(ranges.size)
+        val hits = ArrayList<ProjectHit>(min(limit, ranges.size))
         var line = 0
         var start = 0
+        // Looked for once a line, not once a match: packed code has a hundred thousand of them in one line.
+        var end = text.indexOf('\n')
         for (range in ranges) {
-            while (true) {
-                val end = text.indexOf('\n', start)
-                if (end < 0 || end >= range.first) break
+            while (end in 0 until range.first) {
                 start = end + 1
                 line++
+                end = text.indexOf('\n', start)
             }
+            if (counts != null && !counts(line, range.first - start, range.last + 1 - start)) continue
             hits.add(hitAt(text, line, start, range.first, range.last + 1 - range.first))
+            if (hits.size == limit) break
         }
         return hits
     }

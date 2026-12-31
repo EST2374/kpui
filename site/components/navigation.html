@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -63,7 +64,7 @@
       </ul>
     </nav>
     <main class="docs-main">
-<p class="eyebrow">Component · <code>Nav</code>, <code>navHost</code>, <code>topBar</code>, <code>drawer</code>, <code>edgeSwipe</code></p>
+<p class="eyebrow">Component · <code>Nav</code>, <code>navHost</code>, <code>topBar</code>, <code>underTop</code>, <code>drawer</code>, <code>edgeSwipe</code>, <code>navigationRail</code>, <code>navigationDrawer</code></p>
 <h1>Navigation and drawer</h1>
 <p class="lead">An app with more than one screen keeps them in a <code>Nav</code>, a stack of plain values, and shows the top one with <code>navHost</code>, which slides a new screen in and an old one out and answers the system's back. A drawer slides in from the left edge with places to go, opened by a button or by a swipe from the window's edge.</p>
 <figure class="demo">
@@ -78,7 +79,7 @@
 <h2 id="use">When to use</h2>
 <ul>
   <li><code>Nav</code> and <code>navHost</code> for screens the user goes into and back out of: a list and one of its items, settings and a page of them.</li>
-  <li>A drawer for places the user switches between now and then, such as folders or a project's files on a phone. For three to five main pages that are used all the time, the <a href="selection.html#navigation-bar">navigation bar</a> keeps them in sight; on a wide screen, a side pane (<a href="panes.html">split pane</a>) does.</li>
+  <li>A drawer for places the user switches between now and then, such as folders or a project's files on a phone. For three to five main pages that are used all the time, the <a href="selection.html#navigation-bar">navigation bar</a> keeps them in sight; on a wide screen, a <a href="#rail">navigation rail</a> does.</li>
   <li><code>edgeSwipe</code> beside a drawer, so that a finger can open it from the left edge as in other phone apps.</li>
 </ul>
 
@@ -143,6 +144,70 @@
     }
 }</code></pre>
 <p>The back button only calls <code>onBack</code>; the system's back stays with <code>navHost</code>. A screen reader hears the title as a heading and a &quot;Back&quot; button, whose id is <code>back</code> for tests.</p>
+<p><code>underTop(bar = { }) { room -&gt; }</code> puts a screen's bar over its content instead of above it: what the screen shows runs on under the bar and under the phone's status bar. The bar has no ground there, and between its parts the content is seen as it is. A <code>topBar</code> knows what to do by itself; a bar of your own is built from three parts. <code>topTitle("Diary")</code> is the name of the app's own page: it goes up with the content and comes back with its top. <code>topHeading(back = { }) { }</code> is the title of a page behind that one, in one pill with the way back, and stays. <code>topActions { }</code> are the buttons, on one ground too: four at the most, the rest goes into a menu. Both are cut in the theme's corner style. <code>floatingEdge()</code> gives a search field beside them the same edge. Any element laid over a scrolling content goes with it as the title does when it says <code>scrollAway()</code>. Behind the status bar lies a shade of the page's colour for the clock and the signs. Give it the bar's height when that is not 60 pixels, a search field under the title included, and a <code>shade</code> when the page's top has a colour of its own. The content's scroll container begins at the window's top and leaves <code>room</code> at its top. <code>topShade(color)</code> is that shade alone, for a bar that you place over a picture or a map.</p>
+<pre class="code"><code class="language-kotlin">class UnderTopSample : View() {
+    private val days = List(40) { &quot;Day ${it + 1}&quot; }
+
+    override fun render() = surface {
+        col()
+        underTop(bar = { topBar(&quot;Diary&quot;) }) { room -&gt;
+            list(count = days.size, block = { flex1(); pt(room); scrollPadding(top = room) }) { i -&gt;
+                text(days[i]) { px(20.px); py(12.px) }
+            }
+        }
+    }
+}</code></pre>
+
+<h2 id="rail">Navigation rail</h2>
+<figure class="demo">
+  <picture>
+    <source srcset="images/rail-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/rail-light.png" width="640" height="320" alt="A narrow navigation rail beside a page">
+  </picture>
+  <canvas data-kpui-demo="rail" aria-label="Interactive demo of the navigation rail"></canvas>
+  <figcaption>The menu button widens the rail.</figcaption>
+</figure>
+<p><code>navigationRail { }</code> is the strip at the side of a wide window, or of a phone held sideways, where a bar at the foot would cost height. It takes the same <code>navigationItem</code>s as the <a href="selection.html#navigation-bar">navigation bar</a>, so an app describes its pages once and shows them where there is room. Narrow, it is 80 pixels wide with each label under its icon; <code>expanded</code>, 240 pixels with the label beside it, and it glides from one to the other. With <code>onExpandedChange</code> it starts with a menu button that asks for the other form, and <code>header</code> has room for what the app is opened for most, a <code>navigationAction</code>.</p>
+<pre class="code"><code class="language-kotlin">class RailSample : View() {
+    private var page by state(&quot;Inbox&quot;)
+    private var expanded by state(false)
+
+    private fun Div.pages() {
+        navigationHeading(&quot;Mail&quot;)
+        navigationItem(&quot;Inbox&quot;, BELL, selected = page == &quot;Inbox&quot;, badge = 24) { page = &quot;Inbox&quot; }
+        navigationItem(&quot;Later&quot;, HOURGLASS, selected = page == &quot;Later&quot;) { page = &quot;Later&quot; }
+    }
+
+    override fun render() = surface {
+        val phone = windowSizeClass() == SizeClass.Compact
+        if (phone) col() else row()
+        if (!phone) {
+            navigationRail(expanded, onExpandedChange = { expanded = it }, header = {
+                navigationAction(&quot;Write&quot;, Icons.Plus) { page = &quot;New mail&quot; }
+            }) { pages() }
+        }
+        div { col(); flex1(); minW(0.px); center(); text(&quot;The $page page&quot;) }
+        if (phone) navigationBar { pages() }
+    }
+}</code></pre>
+<p><code>badge</code> is how much waits on a page: on the icon's corner in a bar and a narrow rail, the plain number at the end of the line elsewhere. A <code>navigationHeading</code> names a group; a narrow rail draws a line in its place and a bar leaves it out. Up, Down, Home and End move the focus from item to item, Tab goes on to the page, and the items scroll when the window is too low for them. A screen reader hears a list of tabs, each with its number. In a right-to-left interface the rail is at the right.</p>
+
+<h2 id="navigation-drawer">Navigation drawer</h2>
+<p><code>navigationDrawer(open, onClose) { }</code> is a <code>drawer</code> with the same content, for a window too narrow to keep all of it in sight. Choosing an item calls its block and closes the drawer. On a wide window an expanded rail keeps the same pages beside the page.</p>
+<pre class="code"><code class="language-kotlin">class NavigationDrawerSample : View() {
+    private var page by state(&quot;Inbox&quot;)
+    private var open by state(false)
+
+    override fun render() = surface {
+        col()
+        topBar(page, leading = { iconButton(Icons.Menu, &quot;Folders&quot;) { onClick { open = true } } })
+        navigationDrawer(open, onClose = { open = false }) {
+            navigationHeading(&quot;Mail&quot;)
+            navigationItem(&quot;Inbox&quot;, BELL, selected = page == &quot;Inbox&quot;, badge = 24) { page = &quot;Inbox&quot; }
+            navigationItem(&quot;Later&quot;, HOURGLASS, selected = page == &quot;Later&quot;) { page = &quot;Later&quot; }
+        }
+    }
+}</code></pre>
 
 <h2 id="styles">Style selectors</h2>
 <p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
@@ -152,9 +217,17 @@
     <tr><td><code>navhost</code></td><td>the host</td></tr>
     <tr><td><code>navhost.screen</code></td><td>the box around each screen, which moves and casts the shadow</td></tr>
     <tr><td><code>drawer</code></td><td>the drawer's box</td></tr>
+    <tr><td><code>navigationrail</code></td><td>the rail</td></tr>
+    <tr><td><code>navigationdrawer</code></td><td>the box of a navigation drawer, after <code>drawer</code></td></tr>
+    <tr><td><code>navigationitem</code>, <code>navigationitem.selected</code></td><td>an item, wherever it is</td></tr>
+    <tr><td><code>navigationheading</code></td><td>a group's heading</td></tr>
+    <tr><td><code>navigationaction</code></td><td>the action in a rail's header</td></tr>
     <tr><td><code>topbar</code></td><td>the top bar</td></tr>
     <tr><td><code>topbar.title</code></td><td>the box of its title and subtitle; its text size and weight are the title's</td></tr>
     <tr><td><code>topbar.back</code></td><td>its back button</td></tr>
+    <tr><td><code>undertop</code></td><td>the box of the bar that <code>underTop</code> lays over its content</td></tr>
+    <tr><td><code>undertop.heading</code></td><td>the ground of a title that stays, <code>topHeading</code></td></tr>
+    <tr><td><code>undertop.actions</code></td><td>the ground of the buttons, <code>topActions</code></td></tr>
   </tbody>
 </table>
 <p class="next">Next: <a href="../docs/testing.html">Testing</a></p>

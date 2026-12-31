@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.headColor
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.shadeOnceScrolled
 
 /** The people to write to: who is here already, and the contacts who could be invited. */
 internal class PeopleView(private val model: ChatModel) : View() {
@@ -15,79 +16,81 @@ internal class PeopleView(private val model: ChatModel) : View() {
 
     override fun render(): Element = div {
         col(); flex1(); minH(0.px)
-        topBar("People")
-        div {
-            row(); px(12.px); pb(10.px); flexNone()
-            searchField(query, placeholder = "Name, @address or a group's link", field = { includeComposition() }, style = { flex1(); minW(0.px) }) {
-                query = it
-                model.lookFor(it)
-            }
-        }
-        div {
-            id("people-list"); col(); flex1(); minH(0.px); overflowYScroll(); pb(8.px)
-            val writes = model.peopleHere("").isNotEmpty()
-            if (query.isBlank() && (writes || model.inviteLink.isNotEmpty())) {
+        // The page runs on under its title and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(bar = { topBar("People") }) { room ->
+            div {
+                id("people-list"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); pt(room); pb(8.px); scrollPadding(top = room)
                 div {
-                    row(); gap(8.px); px(12.px); flexNone()
-                    if (writes) tile("New group", ChatIcons.People, "new-group") {
-                        groupName = ""
-                        model.dropGroupPicture()
-                        picker.begin()
-                        grouping = true
-                    }
-                    if (model.inviteLink.isNotEmpty()) tile("Invite link", AppIcons.Copy, "invite-link") {
-                        it.window.clipboardText = model.inviteLink
-                        model.say("Link copied. It works once, for seven days.")
+                    row(); px(12.px); pb(10.px); flexNone()
+                    searchField(query, placeholder = "Name, @address or a group's link", field = { includeComposition() }, style = { flex1(); minW(0.px) }) {
+                        query = it
+                        model.lookFor(it)
                     }
                 }
-            }
-            val link = model.isGroupLink(query)
-            if (link) {
-                section("A group's link")
-                settingRow(ChatIcons.People, "Join this group", "Or ask to, where somebody has to let you in", "group-link") {
-                    button("Join", ButtonVariant.Primary) {
-                        id("join-group"); h(44.px)
-                        onClick {
-                            model.joinGroup(query)
-                            query = ""
+                val writes = model.peopleHere("").isNotEmpty()
+                if (query.isBlank() && (writes || model.inviteLink.isNotEmpty())) {
+                    div {
+                        row(); gap(8.px); px(12.px); flexNone()
+                        if (writes) tile("New group", ChatIcons.People, "new-group") {
+                            groupName = ""
+                            model.dropGroupPicture()
+                            picker.begin()
+                            grouping = true
+                        }
+                        if (model.inviteLink.isNotEmpty()) tile("Invite link", AppIcons.Copy, "invite-link") {
+                            it.window.clipboardText = model.inviteLink
+                            model.say("Link copied. It works once, for seven days.")
                         }
                     }
                 }
-            }
-            val here = model.peopleHere(query)
-            val contacts = model.contacts(query)
-            if (here.isNotEmpty()) section("Already here")
-            for (person in here) {
-                personRow(model, person, person.address) {
-                    id("person-${person.address}"); cursorPointer(); role(Role.Button); focusable()
-                    hover { bg(theme.palette.text.withAlpha(0.04f)) }
-                    active { bg(theme.palette.text.withAlpha(0.08f)) }
-                    onClick { model.write(person) }
+                val link = model.isGroupLink(query)
+                if (link) {
+                    section("A group's link")
+                    settingRow(ChatIcons.People, "Join this group", "Or ask to, where somebody has to let you in", "group-link") {
+                        button("Join", ButtonVariant.Primary) {
+                            id("join-group"); h(44.px)
+                            onClick {
+                                model.joinGroup(query)
+                                query = ""
+                            }
+                        }
+                    }
                 }
-            }
-            if (contacts.isNotEmpty()) section("From your contacts")
-            for (person in contacts) {
-                val asked = person.name in model.invited
-                personRow(model, person, person.address) {
-                    button(if (asked) "Invited" else "Invite", enabled = !asked) { id("invite-${person.name}"); h(44.px); onClick { model.invite(person) } }
+                val here = model.peopleHere(query)
+                val contacts = model.contacts(query)
+                if (here.isNotEmpty()) section("Already here")
+                for (person in here) {
+                    personRow(model, person, person.address) {
+                        id("person-${person.address}"); cursorPointer(); role(Role.Button); focusable()
+                        hover { bg(theme.palette.text.withAlpha(0.04f)) }
+                        active { bg(theme.palette.text.withAlpha(0.08f)) }
+                        onClick { model.write(person) }
+                    }
                 }
-            }
-            val found = model.found
-            if (found.isNotEmpty()) section("On your server")
-            for (person in found) {
-                personRow(model, person, person.address) {
-                    id("found-${person.address}"); cursorPointer(); role(Role.Button); focusable()
-                    hover { bg(theme.palette.text.withAlpha(0.04f)) }
-                    active { bg(theme.palette.text.withAlpha(0.08f)) }
-                    onClick { model.write(person) }
+                if (contacts.isNotEmpty()) section("From your contacts")
+                for (person in contacts) {
+                    val asked = person.name in model.invited
+                    personRow(model, person, person.address) {
+                        button(if (asked) "Invited" else "Invite", enabled = !asked) { id("invite-${person.name}"); h(44.px); onClick { model.invite(person) } }
+                    }
                 }
-            }
-            if (here.isEmpty() && contacts.isEmpty() && found.isEmpty() && !link) {
-                div {
-                    p(24.px); row(); justifyCenter(); flexNone()
-                    val whoElse = if (model.inviteLink.isEmpty()) "" else " Whoever isn't here yet can come with an invite link."
-                    text((if (query.isBlank()) "Nobody here yet." else "Nobody by that name.") + whoElse) {
-                        size(14.px); color(theme.palette.textMuted); textCenter()
+                val found = model.found
+                if (found.isNotEmpty()) section("On your server")
+                for (person in found) {
+                    personRow(model, person, person.address) {
+                        id("found-${person.address}"); cursorPointer(); role(Role.Button); focusable()
+                        hover { bg(theme.palette.text.withAlpha(0.04f)) }
+                        active { bg(theme.palette.text.withAlpha(0.08f)) }
+                        onClick { model.write(person) }
+                    }
+                }
+                if (here.isEmpty() && contacts.isEmpty() && found.isEmpty() && !link) {
+                    div {
+                        p(24.px); row(); justifyCenter(); flexNone()
+                        val whoElse = if (model.inviteLink.isEmpty()) "" else " Whoever isn't here yet can come with an invite link."
+                        text((if (query.isBlank()) "Nobody here yet." else "Nobody by that name.") + whoElse) {
+                            size(14.px); color(theme.palette.textMuted); textCenter()
+                        }
                     }
                 }
             }
@@ -177,54 +180,56 @@ internal class YouView(private val model: ChatModel) : View() {
 
     override fun render(): Element = div {
         col(); flex1(); minH(0.px)
-        topBar("You")
-        div {
-            id("you-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(12.px)
+        // The page runs on under its title and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(bar = { topBar("You") }) { room ->
             div {
-                row(); itemsCenter(); gap(16.px); px(20.px); py(4.px); flexNone()
-                face(model, model.me, 64f)
+                id("you-page"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); pt(room); pb(12.px); scrollPadding(top = room)
                 div {
-                    col(); flex1(); minW(0.px); gap(2.px)
-                    text(model.me.name) { size(18.px); weight(FontWeight.Medium); ellipsis() }
-                    text(model.me.address) { size(14.px); color(theme.palette.textMuted); ellipsis() }
+                    row(); itemsCenter(); gap(16.px); px(20.px); py(4.px); flexNone()
+                    face(model, model.me, 64f)
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text(model.me.name) { size(18.px); weight(FontWeight.Medium); ellipsis() }
+                        text(model.me.address) { size(14.px); color(theme.palette.textMuted); ellipsis() }
+                    }
+                    tool(AppIcons.Edit, "Change your name and picture", "rename") {
+                        name = model.me.name
+                        renaming = true
+                    }
                 }
-                tool(AppIcons.Edit, "Change your name and picture", "rename") {
-                    name = model.me.name
-                    renaming = true
+                section("Safety")
+                sheetOfRows {
+                    if (model.recoveryKey.isNotEmpty()) settingRow(ChatIcons.Key, "Recovery key", "Opens old messages on a new device", "recovery", onClick = { model.open(ChatPage.Recovery) }) { forth() }
+                    val others = model.devices.size
+                    settingRow(
+                        ChatIcons.Phone, "Devices", if (others == 0) "Only this one" else if (others == 1) "This one and one more" else "This one and $others more",
+                        "devices", onClick = { model.lookAtDevices(); model.open(ChatPage.Devices) },
+                    ) { forth() }
+                    settingRow(ChatIcons.Server, "Server", model.server, "server", onClick = { model.lookAtServer(); model.open(ChatPage.Server) }) { forth() }
                 }
-            }
-            section("Safety")
-            sheetOfRows {
-                if (model.recoveryKey.isNotEmpty()) settingRow(ChatIcons.Key, "Recovery key", "Opens old messages on a new device", "recovery", onClick = { model.open(ChatPage.Recovery) }) { forth() }
-                val others = model.devices.size
-                settingRow(
-                    ChatIcons.Phone, "Devices", if (others == 0) "Only this one" else if (others == 1) "This one and one more" else "This one and $others more",
-                    "devices", onClick = { model.lookAtDevices(); model.open(ChatPage.Devices) },
-                ) { forth() }
-                settingRow(ChatIcons.Server, "Server", model.server, "server", onClick = { model.lookAtServer(); model.open(ChatPage.Server) }) { forth() }
-            }
-            section("What others see")
-            sheetOfRows {
-                switchRow(AppIcons.DoubleCheck, "Read ticks", "Others see when you have read", "read-ticks", model.readTicks) { model.readTicks = it }
-                switchRow(AppIcons.Edit, "Typing", "Others see that you are writing", "typing", model.showsTyping) { model.showsTyping = it }
-            }
-            section("Chats")
-            sheetOfRows {
-                if (model.bringsChats) settingRow(ChatIcons.Import, "Bring old chats along", "From WhatsApp", "import", onClick = { model.open(ChatPage.Import) }) { forth() }
-                model.alerts?.let { alerts ->
-                    settingRow(AppIcons.Chat, "While the ${alerts.closed} is closed", alerts.line, "alerts", onClick = { model.open(ChatPage.Alerts) }) { forth() }
+                section("What others see")
+                sheetOfRows {
+                    switchRow(AppIcons.DoubleCheck, "Read ticks", "Others see when you have read", "read-ticks", model.readTicks) { model.readTicks = it }
+                    switchRow(AppIcons.Edit, "Typing", "Others see that you are writing", "typing", model.showsTyping) { model.showsTyping = it }
                 }
-                if (model.exports) {
-                    val running = model.exported
-                    if (running == null) settingRow(ChatIcons.Import, "Save your chats", "All of them, as a file", "export", onClick = { saving = true }) { forth() }
-                    else settingRow(ChatIcons.Import, "Saving your chats", running, "export") { button("Cancel") { id("export-cancel"); h(44.px); onClick { model.cancelExport() } } }
+                section("Chats")
+                sheetOfRows {
+                    if (model.bringsChats) settingRow(ChatIcons.Import, "Bring old chats along", "From WhatsApp", "import", onClick = { model.open(ChatPage.Import) }) { forth() }
+                    model.alerts?.let { alerts ->
+                        settingRow(AppIcons.Chat, "While the ${alerts.closed} is closed", alerts.line, "alerts", onClick = { model.open(ChatPage.Alerts) }) { forth() }
+                    }
+                    if (model.exports) {
+                        val running = model.exported
+                        if (running == null) settingRow(ChatIcons.Import, "Save your chats", "All of them, as a file", "export", onClick = { saving = true }) { forth() }
+                        else settingRow(ChatIcons.Import, "Saving your chats", running, "export") { button("Cancel") { id("export-cancel"); h(44.px); onClick { model.cancelExport() } } }
+                    }
+                    switchRow(ChatIcons.Bell, "Words in notifications", "Otherwise only that someone wrote", "previews", model.previews) { model.previews = it }
                 }
-                switchRow(ChatIcons.Bell, "Words in notifications", "Otherwise only that someone wrote", "previews", model.previews) { model.previews = it }
-            }
-            div { h(12.px); flexNone() }
-            sheetOfRows {
-                settingRow(ChatIcons.Leave, "Sign out", "", "sign-out", danger = true, onClick = { leaving = true })
-                settingRow(ChatIcons.Trash, "Delete account", "", "delete-account", danger = true, onClick = { deleting = true })
+                div { h(12.px); flexNone() }
+                sheetOfRows {
+                    settingRow(ChatIcons.Leave, "Sign out", "", "sign-out", danger = true, onClick = { leaving = true })
+                    settingRow(ChatIcons.Trash, "Delete account", "", "delete-account", danger = true, onClick = { deleting = true })
+                }
             }
         }
         profileDialog(model, renaming, null, name, onName = { name = it }, onClose = { renaming = false })
@@ -317,10 +322,11 @@ internal class PageView(private val model: ChatModel) : View() {
     }
 
     private fun Div.page(title: String, content: Div.() -> Unit) {
-        topBar(title, onBack = { model.closePage() })
-        div {
-            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll()
-            div { col(); wFull(); maxW(PAGE.px); mxAuto(); minH(Fraction(1f)); pb(16.px); content() }
+        underTop(bar = { topBar(title, onBack = { model.closePage() }) }) { room ->
+            div {
+                id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
+                div { col(); wFull(); maxW(PAGE.px); mxAuto(); minH(Fraction(1f)); pb(16.px); content() }
+            }
         }
     }
 
@@ -329,17 +335,24 @@ internal class PageView(private val model: ChatModel) : View() {
     // -----------------------------------------------------------------------------------------
 
     private fun Div.info(chat: Chat) {
-        val palette = theme.palette
-        relative()
-        headGlow(headColor(null, chat.hue), size = 104f, middle = 112f) { infoScroll.scrollY }
-        topBar("", onBack = { model.closePage() }) {
-            if (chat.rights?.change == true) tool(AppIcons.Edit, "Change the name and picture", "change-group") {
-                name = chat.name
-                changing = true
+        underTop(bar = {
+            topBar("", onBack = { model.closePage() }) {
+                if (chat.rights?.change == true) tool(AppIcons.Edit, "Change the name and picture", "change-group") {
+                    name = chat.name
+                    changing = true
+                }
             }
+        }, shade = Color.Transparent) { room ->
+            infoBody(chat, room)
+            shadeOnceScrolled { infoScroll.scrollY }
         }
+    }
+
+    private fun Div.infoBody(chat: Chat, room: Px) {
+        val palette = theme.palette
+        headGlow(headColor(null, chat.hue), size = 104f, middle = room.value + 52f) { infoScroll.scrollY }
         div {
-            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(infoScroll)
+            id("page-content"); col(); flex1(); minH(0.px); overflowYScroll(); trackScroll(infoScroll); pt(room); scrollPadding(top = room)
             div {
                 col(); wFull(); maxW(PAGE.px); mxAuto(); pb(16.px)
                 div {

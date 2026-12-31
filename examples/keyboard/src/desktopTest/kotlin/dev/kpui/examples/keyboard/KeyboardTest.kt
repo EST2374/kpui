@@ -930,6 +930,18 @@ class KeyboardTest {
     }
 
     @Test
+    fun wordsAreOfferedWhereAFieldAsksForCorrections() {
+        // As read on a phone, 2026-12-31: Claude's field asks for corrections, Gemini's for those and for no words.
+        assertTrue(offersWords(0x22c001), "Claude")
+        assertTrue(offersWords(0x2ac001), "Gemini")
+        assertTrue(offersWords(0x1), "a plain field")
+        assertFalse(offersWords(0x80001), "one that only wants no words")
+        assertFalse(offersWords(0x880a1), "autocomplete=\"off\" in a web page")
+        assertTrue(offersWords(0x80a1), "any other field in a web page")
+        assertFalse(offersWords(0x80b1) || offersWords(0x8061), "a filter, a person's name")
+    }
+
+    @Test
     fun passwordsAndAddressesGetNoSuggestions() {
         val field = FakeField()
         startWithWords(field, KeyboardField(kind = FieldKind.Email, capitals = Capitals.None))

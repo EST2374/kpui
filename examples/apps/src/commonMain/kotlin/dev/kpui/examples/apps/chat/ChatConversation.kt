@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
 import dev.kpui.examples.apps.gallery.PhotoZoom
 import dev.kpui.examples.apps.gallery.fitted
+import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.topNotices
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -62,9 +64,14 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 }
                 onFilesOver { filesOver = it }
             }
-            if (searching == chat.id) searchBar(chat) else header(chat)
-            if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat)
-            timeline(chat)
+            val looking = searching == chat.id
+            // The messages run on under the header and the status bar (docs/LOOK.md, "The top is the page's").
+            underTop(
+                height = (if (looking) HEADER_HEIGHT.toFloat() else titleHeight(HEADER_HEIGHT.toFloat())).px,
+                bar = { if (looking) searchBar(chat) else header(chat) },
+            ) { room ->
+                timeline(chat, topNotices(room) { if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat) })
+            }
             composerBar(chat)
             if (takesFiles(chat)) dropHint(chat)
             messageMenu(chat)
@@ -106,20 +113,19 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun Div.header(chat: Chat) = div {
         val palette = theme.palette
-        row(); itemsCenter(); gap(4.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px); awayWhileTyping()
-        if (compact) tool(AppIcons.Back, "Back", "back") { model.closeChat() }
-        div {
-            id("about-chat"); row(); itemsCenter(); gap(12.px); flex1(); minW(0.px); cursorPointer(); role(Role.Button); keepFocus()
+        row(); itemsCenter(); gap(6.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px); awayWhileTyping()
+        topHeading(back = if (compact) ({ tool(AppIcons.Back, "Back", "back") { model.closeChat() } }) else null) {
+            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); minH(48.px); cursorPointer(); role(Role.Button); keepFocus()
             onClick { model.open(ChatPage.Info) }
             face(model, chat, 40f)
             div {
-                col(); flex1(); minW(0.px); gap(1.px)
+                col(); minW(0.px); gap(1.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 div {
                     row(); itemsCenter(); gap(4.px)
                     when {
                         chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
-                        chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); flex1() }
+                        chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); minW(0.px) }
                         // Nothing about "online": the server does not tell who is there (docs/MESSENGER-ROADMAP.md).
                         chat.private -> {
                             icon(AppIcons.Lock) { size(13.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
@@ -130,15 +136,17 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 }
             }
         }
-        tool(AppIcons.Search, "Search in this chat", "search-chat") {
-            words = ""
-            hit = 0
-            searching = chat.id
-        }
-        val more = tool(AppIcons.MoreVertical, "More", "conversation-menu", filled = true) { moreOpen = !moreOpen }
-        more.menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
-            item(if (chat.group) "About this group" else "About ${chat.firstName}") { model.open(ChatPage.Info) }
-            item(if (chat.muted) "Unmute" else "Mute") { model.setMuted(chat.id, !chat.muted) }
+        topActions {
+            tool(AppIcons.Search, "Search in this chat", "search-chat") {
+                words = ""
+                hit = 0
+                searching = chat.id
+            }
+            val more = tool(AppIcons.MoreVertical, "More", "conversation-menu", filled = true) { moreOpen = !moreOpen }
+            more.menu(moreOpen, onClose = { moreOpen = false }, placement = Placement.BelowEnd) {
+                item(if (chat.group) "About this group" else "About ${chat.firstName}") { model.open(ChatPage.Info) }
+                item(if (chat.muted) "Unmute" else "Mute") { model.setMuted(chat.id, !chat.muted) }
+            }
         }
     }
 
@@ -146,9 +154,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // Render's window: a field's change comes without one.
         val window = Kpui.currentWindow()
         val hits = hits(chat, words)
-        row(); itemsCenter(); gap(2.px); h(HEADER_HEIGHT.px); flexNone(); pl(if (compact) 6.px else 20.px); pr(8.px)
+        row(); itemsCenter(); gap(8.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px)
         onBack { searching = null }
-        tool(AppIcons.Back, "Close the search", "close-search") { searching = null }
+        topActions { tool(AppIcons.Back, "Close the search", "close-search") { searching = null } }
         textField(words, placeholder = "Search this chat", style = {
             id("search-words"); autoFocus(); includeComposition(); flex1(); minW(0.px); h(44.px); px(16.px)
             onKeyDown { if (it.key == Keys.Escape) searching = null else it.propagate() }
@@ -159,11 +167,13 @@ internal class ConversationView(private val model: ChatModel) : View() {
             val first = hits(chat, it).firstOrNull()
             if (first != null && window != null) jump(first.id, window)
         }
-        if (words.isNotBlank()) {
-            text(if (hits.isEmpty()) "None" else "${hit + 1} of ${hits.size}") { size(13.px); color(theme.palette.textMuted); flexNone(); px(6.px) }
+        topActions {
+            if (words.isNotBlank()) {
+                text(if (hits.isEmpty()) "None" else "${hit + 1} of ${hits.size}") { size(13.px); color(theme.palette.textMuted); flexNone(); pl(14.px); pr(4.px) }
+            }
+            tool(ChatIcons.Up, "Older", "older") { step(chat, 1, it.window) }
+            tool(ChatIcons.Down, "Newer", "newer") { step(chat, -1, it.window) }
         }
-        tool(ChatIcons.Up, "Older", "older") { step(chat, 1, it.window) }
-        tool(ChatIcons.Down, "Newer", "newer") { step(chat, -1, it.window) }
     }
 
     /** What the search found, newest first. */
@@ -244,7 +254,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     // The rows as last laid out, for the way to a message.
     private var laidOut: List<Row> = emptyList()
 
-    private fun Div.timeline(chat: Chat) = div {
+    private fun Div.timeline(chat: Chat, top: Px) = div {
         flex1(); relative(); minH(0.px); minW(0.px)
         val actions = BubbleActions(
             menu = { message, bounds ->
@@ -262,7 +272,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // stays there as messages arrive or the soft keyboard opens. A short conversation sits
         // above the composer.
         list(count = rows.size, key = { rows[it].key }, estimatedHeight = 52.px, handle = messages, block = {
-            id("messages-${chat.id}"); absolute(); inset(0.px); pt(12.px); pb(6.px); fillFromBottom(); stickToBottom()
+            id("messages-${chat.id}"); absolute(); inset(0.px); pt((top.value + 12f).px); pb(6.px); scrollPadding(top = top); fillFromBottom(); stickToBottom(); fadeFoot()
         }) { index ->
             // Before the first one is in sight, so that nobody waits for older ones.
             if (index < OLDER_AHEAD) model.loadOlder(chat.id)
@@ -379,6 +389,8 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.composerBar(chat: Chat) = div {
         val palette = theme.palette
         id("composer-bar")
+        // A snackbar floats above it.
+        keepClear()
         col(); flexNone(); wFull(); maxW(COLUMN.px); mxAuto(); px(if (compact) 10.px else 22.px); pt(4.px); pb(10.px); gap(6.px)
         onKeyDown { event ->
             when {
@@ -625,7 +637,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.messageMenu(chat: Chat) {
         val (id, bounds) = menuOn ?: (null to Rect.Zero)
         val message = id?.let { model.message(chat.id, it) }
-        val size = windowSize()
+        val room = contentSize()
         val safe = SystemAppearance.safeArea
         val scrim = Color.Black.withAlpha(if (theme.isDark) 0.62f else 0.42f)
         popover(message != null, onClose = { menuOn = null }, placement = Placement.Center, modal = true, scrimColor = scrim) {
@@ -634,12 +646,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
             // The popover keeps this far from the window's edges, so its corner is here.
             val left = safe.left + EDGE
             val top = safe.top + EDGE
-            val height = size.height - safe.vertical - 2 * EDGE
-            val width = size.width - safe.horizontal - 2 * EDGE
+            val height = room.height - 2 * EDGE
+            val width = room.width - 2 * EDGE
             val entries = entries(chat, message)
             val below = if (allEmoji) EMOJI_HEIGHT else entries.size * CONTROL + 16f
-            val room = height - EMOJI_BAR - below - 2 * GAP
-            val shown = minOf(bounds.height, room)
+            val shown = minOf(bounds.height, height - EMOJI_BAR - below - 2 * GAP)
             val y = (bounds.y - top - EMOJI_BAR - GAP).coerceIn(0f, maxOf(0f, height - EMOJI_BAR - shown - below - 2 * GAP))
             id("message-menu"); relative(); w(width.px); h(height.px)
             onClick { menuOn = null }
@@ -736,11 +747,10 @@ internal class ConversationView(private val model: ChatModel) : View() {
     /** A picture as large as the window has room for. Two taps, two fingers or the wheel bring it closer. */
     private fun Div.pictureViewer(chat: Chat) {
         val message = viewing
-        val size = windowSize()
-        val safe = SystemAppearance.safeArea
+        val room = contentSize()
         popover(message != null, onClose = { viewing = null }, placement = Placement.Center, modal = true, scrimColor = Color.Black.withAlpha(0.94f)) {
             if (message == null) return@popover
-            val stage = Size(size.width - safe.horizontal - 2 * EDGE, size.height - safe.vertical - 2 * EDGE - VIEWER_FOOT - (if (message.text.isEmpty()) 0f else VIEWER_WORDS))
+            val stage = Size(room.width - 2 * EDGE, room.height - 2 * EDGE - VIEWER_FOOT - (if (message.text.isEmpty()) 0f else VIEWER_WORDS))
             val sample = message.picture
             val fit = if (sample != null) fitted(5, 3, stage) else fitted(message.file?.width ?: 0, message.file?.height ?: 0, stage)
             // Where a pointer is, from the middle of the stage.

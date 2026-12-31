@@ -207,9 +207,29 @@ public final class dev/kpui/Icons {
 	public static final field Close Ljava/lang/String;
 	public static final field Copy Ljava/lang/String;
 	public static final field INSTANCE Ldev/kpui/Icons;
+	public static final field Menu Ljava/lang/String;
 	public static final field Minus Ljava/lang/String;
 	public static final field Plus Ljava/lang/String;
 	public static final field Search Ljava/lang/String;
+}
+
+public final class dev/kpui/ListItemKt {
+	public static final fun listGroup (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun listGroup (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun listGroup$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun listGroup$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun listItem (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun listItem (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun listItem$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun listItem$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun swipeActions (Ldev/kpui/ParentElement;Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/SwipeRow;
+	public static final fun swipeActions (Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/SwipeRow;
+	public static synthetic fun swipeActions$default (Ldev/kpui/ParentElement;Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/SwipeRow;
+	public static synthetic fun swipeActions$default (Ldev/kpui/SwipeAction;Ldev/kpui/SwipeAction;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/SwipeRow;
+	public static final fun switchItem (Ldev/kpui/ParentElement;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun switchItem (Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun switchItem$default (Ldev/kpui/ParentElement;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun switchItem$default (Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/MaterialKt {
@@ -267,17 +287,19 @@ public final class dev/kpui/Metrics {
 public final class dev/kpui/Motion {
 	public static final field Companion Ldev/kpui/Motion$Companion;
 	public fun <init> ()V
-	public fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)V
-	public synthetic fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)V
+	public synthetic fun <init> (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ldev/kpui/PopoverMotion;
 	public final fun component2 ()Ldev/kpui/PopoverMotion;
 	public final fun component3 ()Ldev/kpui/PopoverMotion;
 	public final fun component4 ()Ldev/kpui/PopoverMotion;
 	public final fun component5 ()Ldev/kpui/PopoverMotion;
-	public final fun copy (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)Ldev/kpui/Motion;
-	public static synthetic fun copy$default (Ldev/kpui/Motion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILjava/lang/Object;)Ldev/kpui/Motion;
+	public final fun component6 ()Ldev/kpui/PopoverMotion;
+	public final fun copy (Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;)Ldev/kpui/Motion;
+	public static synthetic fun copy$default (Ldev/kpui/Motion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;Ldev/kpui/PopoverMotion;ILjava/lang/Object;)Ldev/kpui/Motion;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDialog ()Ldev/kpui/PopoverMotion;
+	public final fun getFloating ()Ldev/kpui/PopoverMotion;
 	public final fun getMenu ()Ldev/kpui/PopoverMotion;
 	public final fun getPage ()Ldev/kpui/PopoverMotion;
 	public final fun getSheet ()Ldev/kpui/PopoverMotion;
@@ -316,10 +338,10 @@ public final class dev/kpui/NavigationBarKt {
 	public static final fun navigationBar (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun navigationBar$default (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun navigationBar$default (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
-	public static final fun navigationItem (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
-	public static final fun navigationItem (Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
-	public static synthetic fun navigationItem$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
-	public static synthetic fun navigationItem$default (Ljava/lang/String;Ljava/lang/String;ZZZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun navigationItem (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static final fun navigationItem (Ljava/lang/String;Ljava/lang/String;ZZZLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static synthetic fun navigationItem$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZZZLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun navigationItem$default (Ljava/lang/String;Ljava/lang/String;ZZZLjava/lang/Integer;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/NavigationKt {
@@ -327,6 +349,25 @@ public final class dev/kpui/NavigationKt {
 	public static final fun navHost (Ldev/kpui/ParentElement;Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
 	public static synthetic fun navHost$default (Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static synthetic fun navHost$default (Ldev/kpui/ParentElement;Ldev/kpui/Nav;Ljava/lang/String;Lkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/NavigationRailKt {
+	public static final fun navigationAction (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static final fun navigationAction (Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
+	public static synthetic fun navigationAction$default (Ldev/kpui/ParentElement;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun navigationAction$default (Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun navigationDrawer (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static final fun navigationDrawer (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static synthetic fun navigationDrawer$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static synthetic fun navigationDrawer$default (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static final fun navigationHeading (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun navigationHeading (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun navigationHeading$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun navigationHeading$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun navigationRail (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun navigationRail (ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun navigationRail$default (Ldev/kpui/ParentElement;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun navigationRail$default (ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/Palette {
@@ -572,6 +613,18 @@ public final class dev/kpui/StyleSheetBuilder {
 	public final fun tooltip (Lkotlin/jvm/functions/Function1;)V
 }
 
+public final class dev/kpui/SwipeAction {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ZZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ZZLdev/kpui/Color;Ldev/kpui/Color;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getColor-pBnECoE ()Ldev/kpui/Color;
+	public final fun getDanger ()Z
+	public final fun getIcon ()Ljava/lang/String;
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getLeaves ()Z
+	public final fun getOnColor-pBnECoE ()Ldev/kpui/Color;
+	public final fun getRun ()Lkotlin/jvm/functions/Function0;
+}
+
 public final class dev/kpui/Theme {
 	public static final field Companion Ldev/kpui/Theme$Companion;
 	public fun <init> (Ljava/lang/String;ZLdev/kpui/Palette;Ldev/kpui/Metrics;Ldev/kpui/StyleSheet;Ldev/kpui/Motion;)V
@@ -695,5 +748,20 @@ public final class dev/kpui/TreeRow {
 	public final fun getKey ()Ljava/lang/Object;
 	public final fun getLabel ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/UnderTopKt {
+	public static final fun floatingEdge (Ldev/kpui/Styled;)Ldev/kpui/Styled;
+	public static final fun topActions (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun topHeading (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun topHeading$default (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun topShade-GKXrQ6I (Ldev/kpui/ParentElement;I)Ldev/kpui/Div;
+	public static final fun topShade-pUXEatA (I)Ldev/kpui/Div;
+	public static final fun topTitle (Ldev/kpui/ParentElement;Ljava/lang/String;)Ldev/kpui/Div;
+	public static final fun topTitle (Ldev/kpui/ParentElement;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun underTop-ecW2MCA (Ldev/kpui/ParentElement;FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun underTop-ecW2MCA$default (Ldev/kpui/ParentElement;FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun underTop-uch1mes (FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Div;
+	public static synthetic fun underTop-uch1mes$default (FLdev/kpui/Color;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 

@@ -53,7 +53,8 @@ What people are used to, not a brand colour:
   with `#0A1F14` on it in dark ones (`KpuiGreen` and `kpuiThemes()` in the apps' `Common.kt`;
   the first green, `#2E8B57`, stayed under 4.5:1 for text). In the phone app it marks calling
   (the call button, outgoing calls); other apps may pick another calm accent, never a loud one.
-- The chosen tab is a neutral raised block in the drop shape, not a coloured one.
+- The chosen tab is a neutral raised block in the drop shape, not a coloured one, in the bar at a
+  phone's foot and in the rail that takes its place on a low or wide window (`navigationBeside()`).
 - Red only for what is wrong or missed (`palette.danger`).
 
 ### The user's own shape and colour
@@ -103,6 +104,69 @@ fading into the dark window is the look wanted.
 - Only once per screen, for the one large thing at its head; never for items in lists.
 - It scrolls away with the thing it belongs to, and lies under the top bar, which has no
   background of its own.
+
+### The top is the page's
+
+No app has a bar at its top, neither one of a colour of its own nor a shade that dims what passes
+below it. The top is open, as the weather's is: what the page shows runs on up under the phone's
+status bar as it is, and only what one needs at any place of the page floats over it, each part on
+its own: the buttons, the search field, on a page behind the first one its title.
+
+- `underTop` (`kpui-components`) builds it: the screen reaches up behind the status bar, the bar
+  lies over the content, and the content's scroll container begins at the window's top and
+  leaves the room of both at rest (`pt(room)`). A `topBar` in it has its parts float by itself; a
+  bar built by hand uses `topTitle`, `topHeading { }` and `topActions { }`.
+- The name of an app ("Files", "Notes") belongs to its page: `topTitle` stands at the top left at
+  rest, goes up with what is scrolled and fades out before it reaches the clock. It says where one
+  is when the app opens; after that the content does. Nothing passes behind it, so it has no
+  ground and no words ever lie over others.
+- The title of a page behind the first one stays (`topHeading`), since there one wants to see
+  which album, person or folder is open: in one pill with the way back, not beside it, so that the
+  two read as one thing.
+- The buttons stand together on one ground (`topActions`), the search field below on another. Both
+  and a title that stays are cut in the shape the user picked, the drop unless told otherwise
+  ("The user's own shape and colour"). Every such ground, called a pill here whatever its corners,
+  has the surface colour, opaque, since words that shine through would mix with its own, and an
+  edge (`floatingEdge()`): a hairline, on a light page a little stronger and with a soft low
+  shadow, since the cards that pass below are white too. All of it stands 12 px from the window's
+  edges. The one filled button of an editor ("Save") needs no pill around it.
+- Four buttons are the most in a pill, the menu included; what is rarer goes into the menu. A menu
+  is there only where it holds something.
+- A search field stands in the bar where searching is how one gets about in the app (files, notes,
+  messages, contacts, settings). Where one looks through the page itself first (a calendar,
+  photos, a document), search is a button that opens a page with the field in the bar.
+- Only behind the status bar lies a shade, of the page's own colour or of what heads the page (the
+  sky of the weather, black behind a photo), so that the clock and the signs can be read: 80 % of
+  it at the window's edge, about 70 % behind the clock (4.5 to 1 at the least, over black or
+  white), and gone 44 px below the status bar. It is one long fade, eased at both ends. A nearly
+  opaque one that ended within 20 px lay over a picture like a strip of fog. The Android host
+  reads the colour there and gives the status bar light or dark signs to match. A screen whose bar
+  is placed by itself, over a picture or a map, lays `topShade` there.
+- What says something once (what's new, a missing permission) begins below the bar and stays;
+  what belongs to the page (a line above a list, the time above the cities) scrolls with it.
+- The pages behind an app's first screen have the same top: an event, an editor, a trash, a
+  search, the settings. On a page with a colour of its own, as a coloured note, the shade has that
+  colour. A search keeps its field, and what narrows it, in the bar; what it found runs on under
+  both.
+- A page whose content does not scroll from its top (a month, a dial pad, a framed log) keeps its
+  bar on the page's colour; that is the same look standing still. A camera has no page: its
+  picture fills the whole screen, and what works it floats over the picture.
+- The room of the bar is a padding, and an element has one: a second `pt` on it takes the room
+  away. The clock's large time lay under its title that way; what has a padding of its own goes
+  into a box of its own.
+- Buttons beside each other stand on one line by their middle, also where one is smaller
+  (`itemsCenter()`, which `topActions` has). A sign is drawn around the middle of its grid of 24.
+- The foot is the page's too. What scrolls to the window's foot runs on behind the system's three
+  buttons and fades into the page's colour, from 16 px above them to that colour alone where their
+  signs begin; with gestures it shows to the edge. `overflowYScroll` and the lists do this by
+  themselves: a page only has to end at the bar, without a border, a round corner or a box of
+  another colour around what scrolls.
+- Above a bar of the app's own that stays (tabs, a message's field, the actions for chosen photos)
+  what scrolls ends there, and does not run on behind it: the bar has no colour of its own, and
+  its signs would stand on what passes below them. It fades into the page's colour over the last
+  24 px instead of being cut: `fadeFoot()` on the scroll container or the list. The fade is there
+  only while something is below, so the last row stands whole. Such a bar needs no line above it.
+  Where the bar goes (the keyboard is up, the app has no tabs) the rule above takes over by itself.
 
 ## Motion: nothing just pops up
 
@@ -173,7 +237,7 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   place from its first frame; on its way out it is a picture that takes no input.
 - What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):
   `animate(target, Spring(), held = dragging, velocity = speed)` for an app's own panels, and
-  kpui's sheets, drawers and pagers by themselves. It never swings past its target, turns
+  kpui's sheets, drawers, pagers and standing sheets by themselves. It never swings past its target, turns
   round without a jerk when the target changes, and is on its way in the first frame after the
   finger lifted. A spring's time runs until it is a thousandth from its target, so one of
   320 ms looks as quick as an ease-out of 240 ms: take about four thirds of the times above.
@@ -206,6 +270,16 @@ The four directions were drawn as phone screens first (design canvas, not in the
 
 Avoided on purpose in all of them: purple-blue gradients, frosted glass, soft drop shadows,
 rounded cards with a coloured left border, emoji as icons.
+
+### The site is two looks, on purpose
+
+The project's site keeps to that list everywhere but on its start page. The guides, the
+components' pages and the guide to the apps (`site/style.css`) are flat as the apps are:
+hairlines, no shadow, no blur behind the header, the accent only as a colour of words, and every
+colour of words at 4.5:1 or more against each ground it stands on. The start page
+(`site/landing.css`) is an advertisement, a night on Isle's island: its bar is frosted over the
+film and what can be pressed glows in the hour's colours. That is the web's way of lifting
+things and stays there; it is no model for an app's screen.
 
 ## Where it stands
 

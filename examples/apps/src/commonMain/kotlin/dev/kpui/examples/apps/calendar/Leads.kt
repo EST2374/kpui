@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.pageWidth
 
 /** What a time before an event is counted in: [minutes] each, and [most] of them to choose from. */
 enum class LeadUnit(val one: String, val many: String, val minutes: Int, val most: Int) {
@@ -95,7 +96,7 @@ internal fun Div.notificationRows(view: CalendarView, editor: EventEditorModel) 
 internal fun ParentElement.customLeadDialog(lead: CustomLead?, close: () -> Unit) = dialog(
     lead != null, onClose = close, title = lead?.title,
     // Its own width, not the least of a dialog: at that the line with the days would be as high as if it had no room.
-    style = { w((windowSize().width - 16f).coerceAtMost(332f).px) },
+    style = { w((pageWidth() - 16f).coerceAtMost(332f).px) },
 ) {
     if (lead == null) return@dialog
     if (lead.allDay) {
