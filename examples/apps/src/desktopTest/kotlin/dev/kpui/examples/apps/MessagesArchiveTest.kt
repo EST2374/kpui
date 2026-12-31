@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesScreen
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.SampleMessages
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,12 +30,18 @@ class MessagesArchiveTest {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
         }, store, SampleDates())
-        window = HeadlessWindow(390, 800, clock = VirtualClock()) { MessagesView(model) }
+        window = HeadlessWindow(390, 800, scale = 2f, clock = VirtualClock()) { MessagesView(model) }
         host = window
         model.resume()
         window.advance(0)
         window.renderFrame()
         return window to model
+    }
+
+    /** For looking at, in `examples/apps/build/messages/`. */
+    private fun HeadlessWindow.picture(name: String) {
+        File("build/messages").mkdirs()
+        File("build/messages/$name.png").writeBytes(renderPng())
     }
 
     private fun HeadlessWindow.slide() {
@@ -63,6 +70,43 @@ class MessagesArchiveTest {
         assertEquals(setOf(2L), store.archivedThreads.keys)
         assertEquals(before, store.messages(2))
         assertTrue(store.conversations().any { it.id == 2L })
+    }
+
+    @Test
+    fun aRowPushedAsideIsArchivedAndCanBeTakenBack() {
+        val store = SampleMessages()
+        val (window, model) = open(store)
+        fun push(id: String) {
+            val row = window.boundsOf(id)
+            val y = row.y + row.height / 2f
+            window.window.mouseDown(300f, y)
+            for (x in 280 downTo 80 step 40) { window.window.mouseMove(x.toFloat(), y); window.renderFrame() }
+            window.picture("$id-pushed-${model.nav.top}")
+            window.window.mouseUp(80f, y)
+            // Until the row is out and its place has closed, not until the offer is over.
+            repeat(50) { window.advance(16); window.renderFrame() }
+        }
+        val place = window.boundsOf("conversation-2")
+        push("conversation-2")
+        assertEquals(setOf(2L), store.archivedThreads.keys)
+        assertEquals(MessagesScreen.Conversations, model.nav.top, "a swipe is no tap")
+        assertTrue(window.shows("Jonas Anders archived"))
+        window.picture("archived")
+        assertTrue(window.find { it.key.toString().startsWith("conversation-") && it.bounds.y == place.y }.isNotEmpty(), "the next one has moved up")
+        window.clickText("Undo")
+        window.settle()
+        assertEquals(emptySet(), store.archivedThreads.keys)
+        assertEquals(place, window.boundsOf("conversation-2"))
+
+        push("conversation-2")
+        window.advance(6_000)
+        window.renderFrame()
+        assertFalse(window.shows("Undo"), "the offer goes by itself")
+        model.showArchived()
+        window.settle()
+        push("conversation-2")
+        assertEquals(emptySet(), store.archivedThreads.keys)
+        assertEquals(emptyList(), model.archivedConversations)
     }
 
     @Test

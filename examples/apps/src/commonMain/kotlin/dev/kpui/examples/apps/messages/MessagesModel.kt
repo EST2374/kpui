@@ -967,6 +967,29 @@ class MessagesModel(
         launch { store.markArchived(conversation.id, null) }
     }
 
+    /** The conversation that a swipe has just archived, for as long as one tap takes that back. */
+    var justArchived: Conversation? by state(null)
+        private set
+    private var forgetsArchived: Job? = null
+
+    /** Archives [conversation], which was pushed out of the list, and offers for [UNDO_MILLIS] to take it back. */
+    fun archiveSwiped(conversation: Conversation) {
+        archive(conversation)
+        justArchived = conversation
+        forgetsArchived?.cancel()
+        forgetsArchived = launch {
+            delay(UNDO_MILLIS)
+            justArchived = null
+        }
+    }
+
+    /** Brings back what [archiveSwiped] took out of the list. */
+    fun undoArchive() {
+        forgetsArchived?.cancel()
+        justArchived?.let(::unarchive)
+        justArchived = null
+    }
+
     /** Shows the archived conversations. */
     fun showArchived() {
         showScreen(MessagesScreen.Archived)
@@ -1447,6 +1470,8 @@ class MessagesModel(
     }
 
     private companion object {
+        /** How long a tap brings back a conversation that a swipe archived. */
+        const val UNDO_MILLIS = 6_000L
         const val PICTURE_SIDE = 720
         const val PICTURES_KEPT = 40
 

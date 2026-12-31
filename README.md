@@ -131,6 +131,7 @@ the app in the background.
 - Text: `heading`, `caption`, `textField`, `textArea`, `searchField`, `selectableText`.
 - Around the content: `surface`, `card`, `divider`, `badge`, `progressBar`, `progressCircle`,
   `splitPane`, `tree`, `snackbar`.
+- Lists: `listItem`, `switchItem`, `listGroup`, `swipeActions` for rows to push aside.
 - Getting around: `topBar`, `navigationBar`, `navigationRail`, `navigationDrawer`,
   `tabBar`, `drawer`, and `Nav` with `navHost` for screens with a back stack.
 - On popovers, which are drawn above the page, placed against their anchor and come and go with

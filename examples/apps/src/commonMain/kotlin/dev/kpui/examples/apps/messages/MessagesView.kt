@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.files.FileIcons
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
@@ -254,7 +255,13 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         list(count = conversations.size, key = { conversations[it].id }, estimatedHeight = 76.px,
             block = { id("conversations"); flex1(); pt(top); scrollPadding(top = top) }) { index ->
-            conversationRow(conversations[index])
+            val conversation = conversations[index]
+            // Either way, as nobody remembers which. The conversation's menu archives it too.
+            val archive = SwipeAction("Archive", FileIcons.Archive) { model.archiveSwiped(conversation) }
+            swipeActions(start = archive, end = archive) { div { conversationRow(conversation) } }
+        }
+        model.justArchived?.let { conversation ->
+            snackbar("${conversation.title} archived", action = "Undo", onAction = model::undoArchive)
         }
     }
 
@@ -1063,7 +1070,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 return@underTop
             }
             list(count = archived.size, key = { archived[it].id }, estimatedHeight = 76.px, block = { id("archived"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
-                conversationRow(archived[index])
+                val conversation = archived[index]
+                val back = SwipeAction("Unarchive", AppIcons.Chat) { model.unarchive(conversation) }
+                swipeActions(start = back, end = back) { div { conversationRow(conversation) } }
             }
         }
     }

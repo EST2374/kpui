@@ -16,6 +16,7 @@ object SiteDemos {
         "sliders" to ::SlidersDemo,
         "text-field" to ::TextFieldDemo,
         "containers" to ::ContainersDemo,
+        "lists" to ::ListsDemo,
         "dialogs" to ::DialogsDemo,
         "menus" to ::MenusDemo,
         "command-palette" to ::CommandPaletteDemo,
@@ -145,6 +146,38 @@ private class ContainersDemo : View() {
                 caption("Right")
             }
         }
+    }
+}
+
+/** Rows of a settings page over mails that are pushed aside; one pushed out comes back after the last. */
+private class ListsDemo : View() {
+    private var vibrates by state(true)
+    private var mails by state(listOf("Anna", "Ben"))
+    private var said by state("Push a mail to the left or to the right")
+
+    override fun render() = demoPage {
+        div {
+            col(); gap(3); w(380.px); maxW(100.percent)
+            listGroup {
+                listItem("Ringtone", detail = "Rain on the window", icon = BELL, onClick = { said = "Opened the ringtones" })
+                switchItem("Vibrate", vibrates, detail = "Also while it rings", icon = PHONE) { vibrates = it }
+            }
+            div {
+                col()
+                for (mail in mails) swipeActions(
+                    start = SwipeAction("Read", CHECK, leaves = false) { said = "Read $mail's mail" },
+                    end = SwipeAction("Delete", TRASH, danger = true) { said = "Deleted $mail's mail"; mails = mails - mail + mail },
+                ) { listItem(mail, detail = "See you tomorrow", onClick = { said = "Opened $mail's mail" }) }.id(mail)
+            }
+        }
+        caption(said)
+    }
+
+    private companion object {
+        const val BELL = "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20h4"
+        const val PHONE = "M8 3h8v18H8zM4 9v6M20 9v6"
+        const val CHECK = "M5 12.5l4.5 4.5L19 7.5"
+        const val TRASH = "M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"
     }
 }
 
