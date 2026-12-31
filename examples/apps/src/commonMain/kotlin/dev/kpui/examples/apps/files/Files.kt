@@ -349,11 +349,39 @@ class DiskFiles(
         val to = File(trashDir, id)
         val folder = from.isDirectory
         val size = if (folder) from.walkTopDown().filter { it.isFile }.sumOf { it.length() } else from.length()
-        if (!from.renameTo(to)) {
-            if (!from.copyRecursively(to) || !from.deleteRecursively()) throw SaidException("Could not delete \"${from.name}\"")
+        // First of all where it came from: the trash shows only what has this, so a file moved there
+        // before a full storage refuses it would be in no place the user can see.
+        val info = File(trashDir, "$id.info")
+        try {
+            info.writeText("$now\n$folder\n$size\n$path\n")
+        } catch (e: IOException) {
+            info.delete()
+            throw SaidException("\"${from.name}\" was not deleted, because the trash does not take it. If the storage is full, empty the trash first", e)
         }
-        File(trashDir, "$id.info").writeText("$now\n$folder\n$size\n$path\n")
+        if (!from.renameTo(to)) moveByCopy(from, to, info)
         TrashedFile(id, path, folder, size, now)
+    }
+
+    // Into the trash on another storage, where a rename fails. A failure leaves the file where it was
+    // and nothing in the trash, or, once some of a folder is gone from its place, all of it there.
+    private fun moveByCopy(from: File, to: File, info: File) {
+        fun takeBack() {
+            to.deleteRecursively()
+            info.delete()
+        }
+        val copied = try {
+            from.copyRecursively(to)
+        } catch (e: Exception) {
+            takeBack()
+            throw e
+        }
+        if (copied && (from.deleteRecursively() || !from.exists())) return
+        // What is in the trash and no longer in its place has its only copy there.
+        if (copied && to.walkTopDown().any { !File(from, it.relativeTo(to).path).exists() }) {
+            throw SaidException("Some of \"${from.name}\" could not be deleted. All of it is in the trash")
+        }
+        takeBack()
+        throw SaidException("Could not delete \"${from.name}\"")
     }
 
     override suspend fun trashed(): List<TrashedFile> = withContext(io) {

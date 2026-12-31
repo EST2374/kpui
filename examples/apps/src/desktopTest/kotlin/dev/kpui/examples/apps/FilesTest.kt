@@ -25,6 +25,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -665,5 +666,86 @@ class FilesTest {
         assertFails { runBlocking { source.transfer("trip", "into", move = false) } }
         assertEquals(emptyList(), File(root, "into").list()!!.toList())
         assertTrue(File(from, "a.txt").exists(), "what was to be copied stays")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A trash that cannot take a file
+    // -----------------------------------------------------------------------------------------
+
+    private val trashDir get() = File(root, ".kpui-trash")
+
+    @Test
+    fun aFileTheTrashCannotRecordStaysWhereItIs() = runBlocking {
+        val file = File(root, "letter.txt").apply { writeText("Dear Anna") }
+        // Every record it could write is refused, as on a full storage, where a rename still works.
+        for (n in 0..9999) File(trashDir, "$now-${"letter.txt".hashCode().toUInt()}-$n.info/x").mkdirs()
+        val source = DiskFiles(root)
+        val e = assertFailsWith<SaidException> { source.trash("letter.txt", now) }
+        assertTrue("was not deleted" in e.message!!, e.message)
+        assertEquals("Dear Anna", file.readText())
+        assertEquals(emptyList(), source.trashed())
+        assertEquals(emptyList(), trashDir.list()!!.filter { !it.endsWith(".info") })
+    }
+
+    // A folder that may not be written into cannot be moved to another one, which stands in for a
+    // trash on another storage: it is copied, and then deleted as far as that goes.
+    private fun lockedFolder(): File? {
+        if (System.getProperty("os.name") != "Linux" || System.getProperty("user.name") == "root") return null
+        return File(root, "Trip").apply {
+            File(this, "Photos").mkdirs()
+            File(this, "Photos/beach.jpg").writeText("beach")
+            File(this, "plan.txt").writeText("plan")
+        }
+    }
+
+    @Test
+    fun aFolderDeletedOnlyInPartIsWholeInTheTrash() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            val e = assertFailsWith<SaidException> { source.trash("Trip", now) }
+            assertTrue("is in the trash" in e.message!!, e.message)
+            assertFalse(File(folder, "Photos/beach.jpg").exists(), "this one could be deleted")
+            val trashed = source.trashed().single()
+            assertEquals("Trip", trashed.from)
+            assertEquals("beach", File(trashDir, "${trashed.id}/Photos/beach.jpg").readText())
+            assertEquals("plan", File(trashDir, "${trashed.id}/plan.txt").readText())
+        } finally {
+            folder.setWritable(true)
+        }
+    }
+
+    @Test
+    fun aFolderThatCannotBeDeletedIsNotInTheTrashToo() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        File(folder, "Photos").setWritable(false)
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            assertFailsWith<SaidException> { source.trash("Trip", now) }
+            assertEquals("beach", File(folder, "Photos/beach.jpg").readText())
+            assertEquals("plan", File(folder, "plan.txt").readText())
+            assertEquals(emptyList(), trashDir.list()!!.toList(), "no copy and no record is left")
+        } finally {
+            folder.setWritable(true)
+            File(folder, "Photos").setWritable(true)
+        }
+    }
+
+    @Test
+    fun halfACopyIsNotLeftInTheTrash() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        File(folder, "Photos/beach.jpg").setReadable(false)
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            assertFails { source.trash("Trip", now) }
+            assertTrue(File(folder, "Photos/beach.jpg").exists())
+            assertEquals("plan", File(folder, "plan.txt").readText())
+            assertEquals(emptyList(), trashDir.list()!!.toList())
+        } finally {
+            folder.setWritable(true)
+        }
     }
 }
