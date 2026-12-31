@@ -250,7 +250,7 @@ class StepsView(
                     size(14.px); color(palette.textMuted)
                 }
                 button("Delete all steps", ButtonVariant.Ghost) {
-                    id("delete"); h(44.px); selfStart(); mt(8.px); textColor(palette.danger)
+                    id("delete"); selfStart(); mt(8.px); textColor(palette.danger)
                     onClick {
                         asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.", "Delete") { model.deleteAll() }
                     }

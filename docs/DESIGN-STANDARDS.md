@@ -90,7 +90,9 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 - **Touch targets:** Minimum **`44×44 px`** on phones (standard icon buttons `48×48 px`). Visual geometry may be smaller if the hit box keeps ≥ 44 px.
 - **Control heights:**
   - Desktop: `32.px` (`theme.metrics.controlHeight`)
-  - Phone buttons / fields: `40–44.px`
+  - Phone buttons, fields and menu rows: `44.px`. The apps' themes (`AppThemes`) set it by themselves
+    while the window is as large as a phone's, so do not write a height at the call: it would hold on
+    the desktop too. Chips stay at `36.px` and a choice of few at `40.px`, with a touch area of 44.
   - Phone dial / keypad keys: `56.px`+
   - Top screen header (default apps): **`60.px`**, with no background of its own: build the
     screen with `underTop` so that its content runs on, open, under the header and the status

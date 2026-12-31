@@ -85,7 +85,7 @@ internal fun ParentElement.notice(key: String, says: String, action: String, onT
     id(key); row(); itemsCenter(); gap(8.px); pl(16.px); pr(8.px); py(6.px)
     drop(theme.palette.surface, 20f)
     text(says) { flex1(); size(14.px); color(theme.palette.textMuted) }
-    button(action, ButtonVariant.Ghost) { id("$key-action"); h(44.px); onClick { onTap() } }
+    button(action, ButtonVariant.Ghost) { id("$key-action"); onClick { onTap() } }
 }
 
 /** A bar for each of the 24 [values] of a day, and the hours below. [says] is a value in words. */

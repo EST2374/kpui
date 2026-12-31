@@ -189,7 +189,7 @@ class ChatView(
         row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
         icon(AppIcons.Lock) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         text("Your messages can't be read on this device yet") { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
-        button("Unlock", ButtonVariant.Primary) { id("unlock"); h(44.px); px(14.px); flexNone(); onClick { model.showUnlocking() } }
+        button("Unlock", ButtonVariant.Primary) { id("unlock"); px(14.px); flexNone(); onClick { model.showUnlocking() } }
     }
 
     /** The user has never said whether, and how, messages should reach them while the app is closed. */
@@ -198,7 +198,7 @@ class ChatView(
         row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
         icon(ChatIcons.Bell) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         text(WAITING) { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
-        button("Change") { id("change-alerts"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Alerts) } }
+        button("Change") { id("change-alerts"); px(14.px); flexNone(); onClick { model.open(ChatPage.Alerts) } }
     }
 
     private fun ParentElement.invite(invite: Invite) = div {
@@ -213,7 +213,7 @@ class ChatView(
             text(if (invite.group == null) "wants to write to you" else "${person.firstName} asks you to join") { size(13.px); color(theme.palette.textMuted); ellipsis() }
         }
         tool(AppIcons.Close, "Decline $title", "decline") { model.decline(invite) }
-        button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(invite) } }
+        button("Accept", ButtonVariant.Primary) { id("accept"); px(14.px); onClick { model.accept(invite) } }
     }
 
     /** A group that has not said yet whether the user may come in. */

@@ -186,7 +186,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             if (line.source.isNotEmpty()) text(line.source) { size(12.px); color(palette.textMuted) }
             div { flex1() }
             text(line.time) { size(12.px); color(palette.textMuted) }
-            copyButton(line.raw, variant = ButtonVariant.Ghost, key = index) { id("line-copy"); h(30.px) }
+            copyButton(line.raw, variant = ButtonVariant.Ghost, key = index) { id("line-copy") }
         }
         div {
             overflowYScroll(); minH(0.px)

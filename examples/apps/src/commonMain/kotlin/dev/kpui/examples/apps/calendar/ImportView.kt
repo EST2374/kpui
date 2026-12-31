@@ -17,7 +17,7 @@ private fun Div.importBar(view: CalendarView, file: CalendarImport) {
         row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
         topHeading(back = { iconButton("import-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text("Add to calendar") { minW(0.px); size(20.px); ellipsis() } }
         button(if (new > 1) "Add $new" else "Add", ButtonVariant.Primary, enabled = new > 0 && !file.adding && calendars.isNotEmpty()) {
-            id("import-add"); h(44.px)
+            id("import-add")
             onClick { view.openSelect = null; model.importAll() }
         }
     }

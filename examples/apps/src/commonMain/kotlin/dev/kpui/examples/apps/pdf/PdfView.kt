@@ -199,7 +199,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         div {
             row(); gap(8.px); itemsCenter(); w(100.percent); maxW(320.px)
             textField(password, placeholder = "Password", style = {
-                password(); flex1(); minW(0.px); h(44.px)
+                password(); flex1(); minW(0.px)
                 onSubmit { unlock() }
             }) { password = it }
             button("Open", ButtonVariant.Primary, enabled = password.isNotEmpty()) { id("unlock"); onClick { unlock() } }

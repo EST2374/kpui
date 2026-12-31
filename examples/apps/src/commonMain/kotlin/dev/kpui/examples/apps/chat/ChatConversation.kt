@@ -89,7 +89,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         icon(ChatIcons.People) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         val first = chat.knocking.first()
         text(if (chat.knocking.size == 1) "${first.name} wants to join" else "${chat.knocking.size} people want to join") { size(15.px); flex1(); minW(0.px); ellipsis() }
-        button("Answer") { id("answer-knocking"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
+        button("Answer") { id("answer-knocking"); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
     }
 
     /** Whether files dropped on the window go beside the draft of [chat]. */
@@ -592,9 +592,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.pollDialog(chat: Chat) = dialog(pollFor == chat.id, onClose = { pollFor = null }, title = "Ask ${if (chat.group) "the group" else chat.firstName}", style = { w(360.px) }) {
         id("poll-form")
         val page = theme.palette.window
-        textField(question, placeholder = "Question", style = { id("poll-question"); autoFocus(); h(CONTROL.px); px(16.px); bg(page) }) { question = it }
+        textField(question, placeholder = "Question", style = { id("poll-question"); autoFocus(); px(16.px); bg(page) }) { question = it }
         for ((index, answer) in answers.withIndex()) {
-            textField(answer, placeholder = "Answer ${index + 1}", style = { id("poll-answer-$index"); h(CONTROL.px); px(16.px); bg(page) }) { text ->
+            textField(answer, placeholder = "Answer ${index + 1}", style = { id("poll-answer-$index"); px(16.px); bg(page) }) { text ->
                 answers = answers.mapIndexed { i, old -> if (i == index) text else old }
             }
         }

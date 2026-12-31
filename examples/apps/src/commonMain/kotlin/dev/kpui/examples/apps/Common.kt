@@ -388,7 +388,7 @@ internal fun Div.topNotices(room: Px, block: Div.() -> Unit): Px {
 internal const val HEADER = 60f
 
 // From this width on a list has company.
-private const val SIDE_BY_SIDE = 720f
+internal const val SIDE_BY_SIDE = 720f
 
 private const val LIST_WIDTH = 400f
 
@@ -396,7 +396,7 @@ private const val LIST_WIDTH = 400f
 private const val NARROW_LIST = 360f
 
 // Lower than any phone held upright and higher than any held sideways.
-private const val LOW_PAGE = 480f
+internal const val LOW_PAGE = 480f
 
 // A title, a field and two rows of what it finds.
 private const val TYPING_PAGE = 240f

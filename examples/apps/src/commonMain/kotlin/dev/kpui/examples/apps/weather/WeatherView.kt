@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.forWindow
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageColumn
@@ -58,7 +59,7 @@ private const val TYPE_SHADE = 56f
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
  * whatever the window's light or dark theme, with the user's colour and shape ([AppLook]).
  */
-internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
+internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().forWindow().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
     it.copy(
         palette = it.palette.copy(
             window = sky.base,

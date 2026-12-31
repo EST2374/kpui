@@ -783,7 +783,7 @@ class PhoneView(
         div {
             row(); itemsCenter(); gap(4.px)
             textField(email.address, placeholder = "E-mail", style = {
-                id("editor-email-${email.key}"); includeComposition(); flex1(); minW(0.px); h(44.px); px(12.px); textSize(16.px)
+                id("editor-email-${email.key}"); includeComposition(); flex1(); minW(0.px); px(12.px); textSize(16.px)
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == email.key) autoFocus()
             }) { editor.setEmail(email.key, it) }
@@ -854,7 +854,7 @@ class PhoneView(
         div {
             row(); itemsCenter(); gap(4.px)
             textField(number.number, placeholder = "Number", style = {
-                id("editor-number-${number.key}"); includeComposition(); flex1(); minW(0.px); h(44.px); px(12.px); textSize(16.px)
+                id("editor-number-${number.key}"); includeComposition(); flex1(); minW(0.px); px(12.px); textSize(16.px)
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == number.key) autoFocus()
             }) { editor.setNumber(number.key, it) }
@@ -1133,7 +1133,7 @@ class PhoneView(
             div {
                 row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px)
                 textField(blockTyped, placeholder = "Block a number", style = {
-                    includeComposition(); id("block-number"); flex1(); minW(0.px); h(44.px); drop(14f); px(14.px)
+                    includeComposition(); id("block-number"); flex1(); minW(0.px); drop(14f); px(14.px)
                 }) { blockTyped = it }
                 button("Block", ButtonVariant.Ghost) {
                     id("block-add")

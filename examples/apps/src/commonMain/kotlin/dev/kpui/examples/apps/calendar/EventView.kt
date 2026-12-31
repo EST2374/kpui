@@ -31,7 +31,7 @@ internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit
                 id("scope-${scope.name.lowercase()}"); h(44.px)
                 onClick { close(); asking.run(scope) }
             }
-            button("Cancel", ButtonVariant.Ghost) { id("scope-cancel"); h(44.px); onClick { close(); asking.cancelled() } }
+            button("Cancel", ButtonVariant.Ghost) { id("scope-cancel"); onClick { close(); asking.cancelled() } }
         }
     }
 
@@ -90,7 +90,7 @@ private fun Div.eventBody(view: CalendarView, room: Px) {
             if (model.canEditOpened) div {
                 row(); pb(8.px)
                 button(if (task.done != null) "Not done yet" else "Mark as done", if (task.done != null) ButtonVariant.Default else ButtonVariant.Primary) {
-                    id("task-tick"); h(44.px); onClick { model.tickOpened() }
+                    id("task-tick"); onClick { model.tickOpened() }
                 }
             }
         }
@@ -151,7 +151,7 @@ private fun Div.editorBar(view: CalendarView, editor: EventEditorModel) {
         val what = editor.kind.label.lowercase()
         topHeading(back = { iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text(if (editor.isNew) "New $what" else "Edit $what") { minW(0.px); size(20.px); ellipsis() } }
         button("Save", ButtonVariant.Primary, enabled = !editor.saving) {
-            id("edit-save"); h(44.px)
+            id("edit-save")
             onClick {
                 view.openSelect = null
                 val scopes = editor.scopes
@@ -170,10 +170,10 @@ private fun Div.editorBody(view: CalendarView, editor: EventEditorModel, room: P
         editor.problem?.let { text(it) { size(14.px); color(palette.danger) } }
         if (editor.isNew) segmentedButton(
             editor.kinds, editor.kind, label = { it.label },
-            style = { id("edit-kind"); h(44.px) },
+            style = { id("edit-kind") },
         ) { editor.make(it) }
         textField(draft.title, placeholder = if (editor.reminder) "What to do" else "Title", style = {
-            id("edit-title"); h(48.px)
+            id("edit-title")
             // One that is filled in already, a copy, has other things to change first.
             if (editor.isNew && editor.original.title.isEmpty()) autoFocus()
             onSubmit { editor.take() }
@@ -205,7 +205,7 @@ private fun Div.editorBody(view: CalendarView, editor: EventEditorModel, room: P
             }
             colorRows(model, editor)
         }
-        textField(draft.location, placeholder = "Place", style = { id("edit-place"); h(48.px) }) { editor.setLocation(it) }
+        textField(draft.location, placeholder = "Place", style = { id("edit-place") }) { editor.setLocation(it) }
         textArea(draft.notes, placeholder = "Notes", minLines = 3, style = { id("edit-notes") }) { editor.setNotes(it) }
     }
 }
@@ -473,7 +473,7 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
             view.model.saveCalendar(naming.calendar?.id, naming.name, naming.color)
             naming.calendar?.let { old -> if (old.from != null && old.from.leads != naming.leads) view.model.remindOf(old.id, naming.leads) }
         }
-        textField(naming.name, placeholder = "Name", style = { includeComposition(); id("calendar-name"); h(44.px); autoFocus(); onSubmit { save() } }) { naming.name = it.take(200) }
+        textField(naming.name, placeholder = "Name", style = { includeComposition(); id("calendar-name"); autoFocus(); onSubmit { save() } }) { naming.name = it.take(200) }
         div {
             row(); wrap(); gap(8.px)
             // Its own colour stays to be chosen when another program gave it one that is not among these.
@@ -527,7 +527,7 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
 internal fun ParentElement.allowPhone(model: CalendarModel) {
     val access = model.access
     button(if (access.access == Access.DeniedForGood) "Settings" else "Allow", ButtonVariant.Ghost, enabled = access.access != Access.Asking) {
-        id("allow-phone"); h(44.px); flexNone(); onClick { access.request() }
+        id("allow-phone"); flexNone(); onClick { access.request() }
     }
 }
 
@@ -539,7 +539,7 @@ internal fun ParentElement.subscribeDialog(model: CalendarModel) {
         val palette = theme.palette
         text("Paste the link that a school, a club or a city gives for its calendar. It often ends in .ics. What changes there shows up here by itself.") { size(14.px); color(palette.textMuted) }
         textField(asked.address, placeholder = "https://…", style = {
-            includeComposition(); id("subscribe-address"); h(44.px); label("Address"); autoFocus(); onSubmit { model.subscribe() }
+            includeComposition(); id("subscribe-address"); label("Address"); autoFocus(); onSubmit { model.subscribe() }
         }) { asked.address = it; asked.problem = null }
         asked.problem?.let { text(it) { size(14.px); color(palette.danger) } }
         div {
@@ -594,7 +594,7 @@ private fun Div.calendarsBody(view: CalendarView, room: Px) {
                         if (from != null) text(from.words(model)) { size(13.px); color(if (from.failed) palette.danger else palette.textMuted) }
                         else if (!info.writable) text("Only to read") { size(13.px); color(palette.textMuted) }
                     }
-                    if (model.lacksContacts && JoinedCalendars.isBirthdays(info.id)) button("Allow", ButtonVariant.Ghost) { id("allow-contacts"); h(44.px); flexNone(); onClick { model.addBirthdays() } }
+                    if (model.lacksContacts && JoinedCalendars.isBirthdays(info.id)) button("Allow", ButtonVariant.Ghost) { id("allow-contacts"); flexNone(); onClick { model.addBirthdays() } }
                     switch(model.shows(info), style = { id("show-${info.id}"); label(info.name) }) { model.show(info, it) }
                 }
             }
@@ -611,10 +611,10 @@ private fun Div.calendarsBody(view: CalendarView, room: Px) {
         }
         if (model.makesCalendars || model.subscribes || model.offersBirthdays || model.holidayCountries.isNotEmpty()) div {
             row(); wrap(); gap(8.px)
-            if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); onClick { view.naming = CalendarNaming(null) } }
-            if (model.subscribes) button("Add from the web") { id("subscribe"); h(44.px); onClick { model.askSubscribe() } }
-            if (model.offersBirthdays) button("Add birthdays") { id("add-birthdays"); h(44.px); onClick { model.addBirthdays() } }
-            if (model.holidayCountries.isNotEmpty()) button("Public holidays") { id("holidays"); h(44.px); onClick { model.nav.push(CalendarScreen.Holidays) } }
+            if (model.makesCalendars) button("New calendar") { id("new-calendar"); onClick { view.naming = CalendarNaming(null) } }
+            if (model.subscribes) button("Add from the web") { id("subscribe"); onClick { model.askSubscribe() } }
+            if (model.offersBirthdays) button("Add birthdays") { id("add-birthdays"); onClick { model.addBirthdays() } }
+            if (model.holidayCountries.isNotEmpty()) button("Public holidays") { id("holidays"); onClick { model.nav.push(CalendarScreen.Holidays) } }
         }
         if (model.platform.canNotify || model.platform.reminds) group {
             switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }

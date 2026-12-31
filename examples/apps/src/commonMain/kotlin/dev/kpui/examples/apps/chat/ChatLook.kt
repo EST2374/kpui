@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppShape
+import dev.kpui.examples.apps.FINGER_CONTROL
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
@@ -19,8 +20,7 @@ fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, sn
 private val isMaterial: Boolean get() = AppLook.shape == AppShape.Material
 
 private fun Theme.withChatControls(): Theme = copy(
-    // Everything a finger presses is as tall as it needs; a switch that is off is a grey that shows.
-    metrics = metrics.copy(controlHeight = CONTROL.px),
+    // A switch that is off is a grey that shows.
     palette = palette.copy(track = if (isDark) rgb(0x6A6A6A) else rgb(0x8A8D88)),
     // Sizes hold for every look; what follows an `if (!isMaterial)` is the suite's own.
     styles = styles.extend {
@@ -129,8 +129,8 @@ internal fun <S : Styled> S.bubbleCorners(mine: Boolean, first: Boolean, radius:
 /** A little closer to the text's colour, which is how a control answers the pointer in light and dark. */
 private fun Color.towardsText(amount: Float = 0.06f): Color = mix(theme.palette.text, amount)
 
-/** The height of what a finger presses. */
-internal const val CONTROL = 48
+/** The height of a row of a menu here, as [FINGER_CONTROL] is that of the components. */
+internal const val CONTROL = 44
 
 /** The colours of the messenger that the [theme] has no name for. */
 internal class ChatColors(
