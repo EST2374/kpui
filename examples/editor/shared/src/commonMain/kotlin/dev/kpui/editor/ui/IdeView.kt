@@ -79,6 +79,7 @@ import dev.kpui.editor.model.WebAddresses
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.StateEnd
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.TextChange
@@ -567,7 +568,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    /** Writes every open file that has changes, as a phone does when the editor goes to the background. */
+    /**
+     * Writes every open file that has changes because somebody asked for it, as [EditorView.save]
+     * does: also over what another program wrote, and in UTF-8 where the file was in something else.
+     * Where nobody asked, as when the editor goes to the background, it is [saveAllUnasked].
+     */
     fun saveAll() {
         for (editor in editors.values) if (editor.isModified) editor.save()
     }
@@ -578,6 +583,22 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun saveAllUnasked() {
         for (editor in editors.values) editor.saveUnasked()
+    }
+
+    /**
+     * Saves as [saveAllUnasked] does where the editor may not come back to its open files: a phone
+     * calls this when it goes to the background, where the system may end it, and before another
+     * folder takes the project's place. The text of a file that could not be written goes into the
+     * local history, where the project has one, so that it is not lost with the editor.
+     */
+    fun saveBeforeLeaving() {
+        saveAllUnasked()
+        val history = fs.history ?: return
+        for (editor in editors.values.filter { it.isModified }) launch {
+            while (editor.isSaving) delay(FILES_WAIT_MILLIS)
+            val path = editor.path
+            if (path != null && editor.isModified) history.keep(path, StateEnd.Replaced) { editor.code.document.rope.toString() }
+        }
     }
 
     /**
@@ -1478,20 +1499,32 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     /**
-     * Closes the tab at [index] of [group], saving its file first when it has changes. A file
-     * that waits for an answer because it changed on disk as well comes to the front instead:
-     * closing it would lose one of the two.
+     * Closes the tab at [index] of [group], once its file is saved when it has changes. Closing is
+     * not asking to save: a file that cannot be written, is not UTF-8 or changed on disk as well
+     * comes to the front instead and says why, since closing it would lose what is in the tab.
      */
     fun close(index: Int, group: Int = activeGroup) {
         val files = groupList.getOrNull(group) ?: return
         val path = files.paths.getOrNull(index) ?: return
         val editor = editors[path]
-        if (editor != null && editor.isModified && editor.changedOnDisk) {
-            activate(index, group)
-            return
+        if (editor != null && editor.isModified && editor.changedOnDisk) return stays(index, group)
+        // Text that was only shown has nowhere to be saved.
+        if (editor == null || !editor.isModified || editor.path == null) return drop(index, group)
+        launch {
+            editor.saveUnasked()
+            while (editor.isSaving) delay(FILES_WAIT_MILLIS)
+            // Other tabs may have come and gone meanwhile, and this one with them.
+            val holder = groupList.indexOfFirst { path in it.paths }
+            if (holder < 0 || editors[path] !== editor) return@launch
+            val at = groupList[holder].paths.indexOf(path)
+            if (editor.isModified) stays(at, holder) else drop(at, holder)
         }
-        if (editor != null && editor.isModified) editor.save()
-        drop(index, group)
+    }
+
+    // Shows a tab that could not be closed. On a phone the list with its cross lies over what it says.
+    private fun stays(index: Int, group: Int) {
+        activate(index, group)
+        switcherOpen = false
     }
 
     // Takes the tab away with its editor; what was not saved goes with it.
@@ -1959,7 +1992,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     editor.code.change(moved.changes(file.path, editor.code.document.rope))
                 } else {
                     // Read again: it may have changed since, and what is written is the whole file.
-                    var rope = Rope.of(fs.read(path))
+                    val before = fs.readRope(path)
+                    if (before.isDamaged) error("it is not UTF-8")
+                    var rope = before.rope
                     for (change in moved.changes(file.path, rope).reversed()) rope = rope.replace(change.start, change.end, change.text)
                     fs.write(path, rope.toString())
                 }
@@ -2272,7 +2307,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /**
      * Replaces every match of [findQuery] in the project with [replaceWith]: in an open file
      * in its editor, as one step that undo takes back, and in any other file on disk, as
-     * IntelliJ does. Looks again afterwards, so the list shows what is left.
+     * IntelliJ does. A file that is not open and not UTF-8 stays as it is and is named. Looks
+     * again afterwards, so the list shows what is left.
      */
     fun replaceAllInFiles() {
         val query = findQuery
@@ -2290,15 +2326,23 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             var matches = 0
             var changed = 0
+            val spared = ArrayList<String>()
             for (file in result.files) {
                 val editor = editors[file.file.path]?.takeIf { !it.loading && it.path == file.file.path }
                 val count = if (editor != null) {
                     Search.replaceAll(editor.code.document, query, replacement).also { editor.code.refresh() }
                 } else {
                     try {
-                        val (text, count) = ProjectSearch.replaceIn(fs.read(file.file.path), query, replacement)
-                        if (count > 0) fs.write(file.file.path, text)
-                        count
+                        val before = fs.readRope(file.file.path)
+                        if (before.isDamaged) {
+                            // Written back, every character that could not be read would be lost.
+                            spared += file.file.relative
+                            0
+                        } else {
+                            val (text, count) = ProjectSearch.replaceIn(before.rope.toString(), query, replacement)
+                            if (count > 0) fs.write(file.file.path, text)
+                            count
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -2310,8 +2354,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (count > 0) changed++
             }
             findInFiles(query)
-            replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}"
+            replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}" + notUtf8(spared)
         }
+    }
+
+    // What is said of the files that were left alone: the first few by name, there may be hundreds.
+    private fun notUtf8(files: List<String>): String {
+        if (files.isEmpty()) return ""
+        val more = files.size - SPARED_NAMED
+        return ". Not UTF-8 and left as ${if (files.size == 1) "it is" else "they are"}: " + files.take(SPARED_NAMED).joinToString() + if (more > 0) " and $more more" else ""
     }
 
     // The texts of the open files as they are now, for a search on another thread.
@@ -2945,6 +2996,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 val list = behind?.takeIf { it.path == path }
                 if (list != null) onBack { returnToList(list) }
                 if (editor != null) {
+                    editor.notSaved?.takeIf { editor.isModified }?.let { notSaved(this, editor, it) }
                     child(editor)
                 } else {
                     val palette = theme.palette
@@ -2979,6 +3031,29 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             serverDialog(this)
         }
         return root
+    }
+
+    // Why the file in front is not saved, and what can be done about it: a phone has no status bar
+    // that says so, and maybe no Ctrl+S.
+    private fun notSaved(box: Div, editor: EditorView, why: String) {
+        val palette = theme.palette
+        box.div {
+            id("notSaved")
+            col(); shrink0(); pt(8.px); px(12.px)
+            bg(palette.window); borderB(1.px); borderColor(palette.border)
+            text(why) { textColor(palette.danger); textSize(13.px) }
+            div {
+                row(); justifyEnd(); gap(4.px)
+                fun answer(key: String, name: String, take: () -> Unit) =
+                    button(name, ButtonVariant.Ghost) { id(key); h(44.px); keepFocus(); onClick { take() } }
+                if (editor.changedOnDisk) {
+                    answer("keepMine", "Keep mine") { editor.save() }
+                    answer("loadFromDisk", "Load from disk") { editor.reload() }
+                } else {
+                    answer("saveAnyway", "Save") { editor.save() }
+                }
+            }
+        }
     }
 
     /** The bar over a phone's editor: the project, the file in front (which switches files), search and commands. */
@@ -5864,6 +5939,9 @@ enum class BottomTool { Problems, Usages, Hierarchy, Find, Todos, Log, History, 
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L
+
+/** How many files that Replace in Files left alone are named. */
+private const val SPARED_NAMED = 3
 
 // How long files wait for what a language server says of their new names. TypeScript's reads the whole project for it.
 private const val SERVER_WAIT_MILLIS = 10_000L
