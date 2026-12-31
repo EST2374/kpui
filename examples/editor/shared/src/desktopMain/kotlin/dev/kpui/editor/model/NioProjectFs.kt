@@ -197,7 +197,7 @@ object NioProjectFs : ProjectFs {
     ) { call ->
         withContext(Dispatchers.IO) {
             try {
-                val builder = ProcessBuilder(listOf("git") + call.arguments)
+                val builder = ProcessBuilder(listOf("git") + ProcessArguments.of(call.arguments))
                 if (call.complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
                 builder.environment() += call.environment
                 val process = builder.start()
