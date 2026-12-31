@@ -5,9 +5,15 @@ import dev.kpui.*
 /**
  * [screen] is the name of the monitor it is on, empty while nobody knows. [id] is what the
  * compositor focuses it by, [shown] the number the bar shows, which differ where workspaces are
- * numbered anew on each monitor (niri).
+ * numbered anew on each monitor (niri) or have a name in place of a number ([named], in
+ * Hyprland); those have an [id] below zero, as the hidden ones (scratchpads) do.
  */
-data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "", val shown: Int = id)
+data class Workspace(
+    val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "", val shown: Int = id, val named: Boolean = false,
+) {
+    /** Whether it is one to go to, and so in the bar. */
+    val listed: Boolean get() = id > 0 || named
+}
 
 /** A monitor by its connector's name, with the workspace it shows and the title of the window last used there. */
 data class ScreenState(val name: String, val workspace: Int, val title: String = "")

@@ -20,6 +20,46 @@ class CompositorsTest {
         assertEquals("DE", hyprlandLayout(parseJson("""{"keyboards":[{"main":true,"layout":"us, de","active_layout_index":1}]}""")))
     }
 
+    // As Hyprland 0.57.2 answers with a rule `workspace = "name:gaming"` and a scratchpad in use: only numbers have an id.
+    @Test
+    fun hyprlandsWorkspacesWithNames() {
+        val space = """{"address":"gaming","type":"normal","name":"gaming"}"""
+        val desk = hyprlandDesk(
+            parseJson(
+                """
+                [{"address":"1","id":1,"name":"1","windows":2,"monitor":"eDP-1","lastwindowtitle":"Editor"},
+                 {"address":"gaming","type":"normal","name":"gaming","windows":1,"monitor":"eDP-1","lastwindowtitle":"Celeste"},
+                 {"address":"special:notes","type":"special","name":"special:notes","windows":1,"monitor":"eDP-1","lastwindowtitle":"Notes"},
+                 {"address":"special","type":"special","name":"special","windows":1,"monitor":"eDP-1","lastwindowtitle":"Files"}]
+                """,
+            ),
+            parseJson("""[{"name":"eDP-1","focused":true,"activeWorkspace":$space}]"""),
+            parseJson("""{"title":"Celeste","address":"0xa"}"""),
+        )!!
+        // It has the first number after the five that are always there.
+        assertEquals(listOf(1, 6), desk.workspaces.filter { it.listed }.map { it.shown })
+        val gaming = hyprlandId(parseJson(space))
+        assertTrue(gaming < 0)
+        assertEquals(gaming, desk.workspaces.single { it.named }.id)
+        assertEquals(listOf(ScreenState("eDP-1", gaming, "Celeste")), desk.screens)
+        val window = """{"address":"0xa","mapped":true,"class":"steam_app_504230","title":"Celeste","workspace":$space,"focusHistoryID":0}"""
+        assertEquals(gaming, hyprlandWindows(parseJson("[$window]"), "0xa")!!.single().workspace)
+        // Before 0.57 they had one, below zero.
+        val before = hyprlandDesk(
+            parseJson("""[{"id":-1337,"name":"gaming","windows":1,"monitor":"eDP-1"},{"id":-98,"name":"special:notes","windows":1,"monitor":"eDP-1"}]"""),
+            parseJson("""[{"name":"eDP-1","focused":true,"activeWorkspace":{"id":-1337,"name":"gaming"}}]"""),
+            parseJson("{}"),
+        )!!
+        assertEquals(listOf(-1337 to 6), before.workspaces.filter { it.listed }.map { it.id to it.shown })
+        // Numbers that exist keep theirs, and several names follow one another.
+        val many = hyprlandDesk(
+            parseJson("""[{"name":"music","monitor":"eDP-1"},{"id":7,"name":"7","monitor":"eDP-1"},{"name":"gaming","monitor":"eDP-1"}]"""),
+            parseJson("""[{"name":"eDP-1","focused":true,"activeWorkspace":{"id":7,"name":"7"}}]"""),
+            parseJson("{}"),
+        )!!
+        assertEquals(listOf(9, 7, 8), many.workspaces.map { it.shown })
+    }
+
     // Sway's tree, cut down to what is read: two outputs, a workspace with a split and a floating window, an empty one.
     private val swayTree = parseJson(
         """

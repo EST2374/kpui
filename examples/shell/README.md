@@ -5,8 +5,8 @@ a wallpaper on every monitor, as layers of a Wayland compositor, a window switch
 lock screen. One native program, no JVM. What it can do follows noctalia; the look is kpui's own.
 
 - **Left:** the applications (recent ones first, categories, icons, arrows and Enter, and sums
-  such as `12*7`), the wallpapers, the monitors, the workspaces (click or turn the wheel)
-  and the active window's title.
+  such as `12*7`), the wallpapers, the monitors, the workspaces (click or turn the wheel;
+  in Hyprland those with a name, too, which get the next free number) and the active window's title.
 - **Middle:** the clock with the weather; a click opens a calendar with week numbers and, where
   the kpui Calendar app is used, with what is in it: a dot in its calendar's colour below each day,
   and a list of the day chosen and the ones after it.

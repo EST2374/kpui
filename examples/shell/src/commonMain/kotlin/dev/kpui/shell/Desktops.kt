@@ -38,16 +38,37 @@ private fun modesOf(list: List<*>, hertz: (Any?) -> Double): Pair<List<String>, 
 // Hyprland: hyprctl's j/ requests
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * What the shell tells Hyprland's [workspace] apart by: its number. One with a name only
+ * ("gaming") has none since 0.57, nor has a scratchpad; before, Hyprland gave them numbers below
+ * zero. Without one it gets such a number here, always the same for the same name.
+ */
+fun hyprlandId(workspace: Any?): Int {
+    (workspace.at("id") as? Double)?.let { return it.toInt() }
+    val name = text(workspace.at("name"))
+    return name.toIntOrNull() ?: if (name.isEmpty()) 0 else -1 - (name.hashCode() and 0x3fffffff)
+}
+
+/** Whether a workspace called [name] is a scratchpad, which lies over the others. */
+private fun isSpecial(name: String) = name == "special" || name.startsWith("special:")
+
 /** `j/workspaces`, `j/monitors` and `j/activewindow`. */
 fun hyprlandDesk(workspaces: Any?, monitors: Any?, active: Any?): Desk? {
     val all = workspaces as? List<*> ?: return null
     val screens = (monitors as? List<*> ?: return null).map { monitor ->
-        val shown = whole(monitor.at("activeWorkspace", "id"))
-        ScreenState(text(monitor.at("name")), shown, text(all.find { whole(it.at("id")) == shown }.at("lastwindowtitle")).shortened())
+        val shown = hyprlandId(monitor.at("activeWorkspace"))
+        ScreenState(text(monitor.at("name")), shown, text(all.find { hyprlandId(it) == shown }.at("lastwindowtitle")).shortened())
     }
     val focused = monitors.find { it.at("focused") == true }.at("name") as? String ?: screens.firstOrNull()?.name ?: return null
+    // One with a name only ("gaming") gets the next free number in the bar, behind those that can be gone to by theirs.
+    val last = maxOf(ShellModel.SHOWN, all.maxOfOrNull(::hyprlandId) ?: 0)
+    val names = all.filter { hyprlandId(it) < 0 }.map { text(it.at("name")) }.filterNot(::isSpecial).sorted()
     return Desk(
-        all.map { Workspace(whole(it.at("id")), whole(it.at("windows")), screen = text(it.at("monitor"))) },
+        all.map {
+            val id = hyprlandId(it)
+            val place = if (id < 0) names.indexOf(text(it.at("name"))) else -1
+            Workspace(id, whole(it.at("windows")), screen = text(it.at("monitor")), shown = if (place >= 0) last + 1 + place else id, named = place >= 0)
+        },
         screens, focused, text(active.at("title")).shortened(),
     )
 }
@@ -57,7 +78,7 @@ fun hyprlandWindows(clients: Any?, active: String?): List<OpenWindow>? = (client
     val id = it.at("address") as? String ?: return@mapNotNull null
     val app = text(it.at("class"))
     if (it.at("mapped") != true || app.isEmpty()) return@mapNotNull null
-    OpenWindow(id, app, text(it.at("title")).shortened(), whole(it.at("workspace", "id")), whole(it.at("focusHistoryID")), id == active)
+    OpenWindow(id, app, text(it.at("title")).shortened(), hyprlandId(it.at("workspace")), whole(it.at("focusHistoryID")), id == active)
 }
 
 /** `j/devices`: the short name of the main keyboard's layout, empty while it has only one. */
@@ -101,7 +122,7 @@ private fun swayWorkspaces(tree: Any?): List<Pair<Any?, List<Any?>>> = byFocus(t
     byFocus(output).filter { it.at("type") == "workspace" }.map { it to windowsIn(it) }
 }
 
-/** GET_WORKSPACES and GET_TREE. Workspaces with a name but no number are left out: the bar shows numbers. */
+/** GET_WORKSPACES and GET_TREE. Workspaces with a name but no number are left out: Sway numbers them all -1. */
 fun swayDesk(workspaces: Any?, tree: Any?): Desk? {
     val all = workspaces as? List<*> ?: return null
     val windows = swayWorkspaces(tree).associate { (workspace, inside) -> text(workspace.at("name")) to inside }
