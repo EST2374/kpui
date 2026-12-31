@@ -103,7 +103,8 @@ internal suspend fun checkWorktrees(fs: ProjectFs, folder: String, shell: (Strin
 /** Commits and rolls back in a repository in the empty folder [root], as [checkGit] asks about one. */
 internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -> Unit) {
     val git = assertNotNull(fs.git)
-    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
+    // Without the last one `ln -s` copies the file on Windows. A link there also needs an administrator, or the developer mode.
+    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null MSYS=winsymlinks:nativestrict; $command")
     // What a command of Git's prints, through a file: the shell here only tells whether it worked.
     suspend fun said(command: String): String {
         run("git $command > .git/said")
@@ -111,7 +112,7 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     }
     suspend fun status(project: String = root): GitStatus = assertNotNull(git.files(project))
 
-    run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config core.autocrlf false && git config commit.gpgsign false")
+    run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config core.autocrlf false && git config core.symlinks true && git config commit.gpgsign false")
     assertNull(git.lastMessage(root))
     fs.createFile("$root/app/One.kt")
     fs.write("$root/app/One.kt", "one\n")
@@ -712,7 +713,9 @@ private suspend fun checkParts(git: Git, fs: ProjectFs, root: String, run: (Stri
     assertNull(git.commit(app, fresh, status(), "Fresh", parts = mapOf(fresh[0] to "one\n", fresh[1] to "two\n")))
     assertEquals("A\tapp/Fresh.sh\nA\tapp/Told.kt\n", said("show --format= --name-status"))
     assertEquals("one\ntwo\n", said("cat-file blob HEAD:app/Fresh.sh") + said("cat-file blob HEAD:app/Told.kt"))
-    assertEquals("100755", said("ls-tree HEAD app/Fresh.sh").substringBefore(' '))
+    // Windows does not say of a file whether it can be run, and Git knows that it does not.
+    val runs = said("config core.filemode").trim() == "true"
+    assertEquals(if (runs) "100755" else "100644", said("ls-tree HEAD app/Fresh.sh").substringBefore(' '))
     assertEquals(listOf(GitChange.Modified, GitChange.Modified), fresh.map { status().changes[it] }, "the rest waits")
     assertEquals("one\ntwo\n", fs.read(fresh[0]))
     assertEquals("in the index\n", said("cat-file blob :app/One.kt"))
