@@ -147,9 +147,17 @@ class ElementId internal constructor(val parent: ElementId?, val key: Any) {
 class ElementState internal constructor() {
     /** Scroll offsets of a scroll container. After assigning one, call [Window.invalidate] with the element's id. */
     var scrollX = 0f
-    var scrollY = 0f
+    var scrollY: Float
+        get() = offsetY.toFloat()
+        set(value) { offsetY = value.toDouble() }
     internal var maxScrollX = 0f
-    internal var maxScrollY = 0f
+    internal val maxScrollY: Float get() = rangeY.toFloat()
+
+    // [scrollY] and [maxScrollY] as they are. A list of a million rows is taller than 2^24
+    // pixels, from where on a `Float` has no room for parts of a pixel, and soon not for single
+    // ones: a finger's or a touchpad's small steps would be rounded away.
+    internal var offsetY = 0.0
+    internal var rangeY = 0.0
 
     // How far a step of the wheel still has to go (Window.scrollInFrames); 0 at rest.
     internal var glideX = 0f
@@ -239,7 +247,7 @@ class ElementState internal constructor() {
         // Offsets still wanted from an earlier restore are kept as they are. At the end is kept
         // as the end, which may lie further once the content is back.
         val x = if (!restoreX.isNaN()) restoreX else if (scrollX > 0f && scrollX >= maxScrollX - ScrollHandle.AT_END_SLOP) Float.POSITIVE_INFINITY else scrollX
-        val y = if (!restoreY.isNaN()) restoreY else if (scrollY > 0f && scrollY >= maxScrollY - ScrollHandle.AT_END_SLOP) Float.POSITIVE_INFINITY else scrollY
+        val y = if (!restoreY.isNaN()) restoreY else if (offsetY > 0.0 && offsetY >= rangeY - ScrollHandle.AT_END_SLOP) Float.POSITIVE_INFINITY else scrollY
         if (x == 0f && y == 0f) return null
         val out = SavedState()
         if (x != 0f) out.putFloat("x", x)
@@ -4394,12 +4402,22 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Scrolls [state] by [delta] along one axis, within its range; returns how far it moved. */
     private fun scrollBy(state: ElementState, vertical: Boolean, delta: Float): Float {
         if (delta == 0f) return 0f
-        val before = if (vertical) state.scrollY else state.scrollX
-        val after = (before + delta).coerceIn(0f, if (vertical) state.maxScrollY else state.maxScrollX)
-        if (vertical) state.scrollY = after else state.scrollX = after
+        return scrollTo(state, vertical, (if (vertical) state.offsetY else state.scrollX.toDouble()) + delta)
+    }
+
+    /** Scrolls [state] to [offset] along one axis, within its range; returns how far it moved. */
+    private fun scrollTo(state: ElementState, vertical: Boolean, offset: Double): Float {
         // What a step of the wheel had left would lead away from there again.
-        if (vertical) state.glideY = 0f else state.glideX = 0f
-        return after - before
+        if (vertical) {
+            val before = state.offsetY
+            state.offsetY = offset.coerceIn(0.0, state.rangeY)
+            state.glideY = 0f
+            return (state.offsetY - before).toFloat()
+        }
+        val before = state.scrollX
+        state.scrollX = offset.toFloat().coerceIn(0f, state.maxScrollX)
+        state.glideX = 0f
+        return state.scrollX - before
     }
 
     /** Whether [now] covers more of the window than [before] at any edge. */
@@ -4475,8 +4493,8 @@ class Window(private val host: WindowHost, private val root: View) {
         val track = extent - 2 * Scrollbar.INSET
         val thumb = Scrollbar.thumbLength(track, extent, max)
         val offset = (if (vertical) point.y else point.x) - dragGrab - start - Scrollbar.INSET
-        val target = Scrollbar.scrollFor(offset, track, thumb, max)
-        if (scrollBy(state, vertical, target - (if (vertical) state.scrollY else state.scrollX)) != 0f) invalidate(id)
+        val target = Scrollbar.scrollFor(offset, track, thumb, if (vertical) state.rangeY else max.toDouble())
+        if (scrollTo(state, vertical, target) != 0f) invalidate(id)
     }
 
     private fun endScrollbarDrag() {
@@ -4743,7 +4761,7 @@ class Window(private val host: WindowHost, private val root: View) {
             }
             if (!goesY && style.overflowY == Overflow.Scroll) {
                 val pull = edgePull(dragY - bounds.top, bounds.height)
-                if (pull < 0f && state.scrollY > 0f || pull > 0f && state.scrollY < state.maxScrollY) {
+                if (pull < 0f && state.offsetY > 0.0 || pull > 0f && state.offsetY < state.rangeY) {
                     goesY = true
                     val by = scrollBy(state, true, pull * EDGE_SPEED * seconds)
                     if (by != 0f) passedUnderDrag(id, 0f, by)
@@ -5421,21 +5439,21 @@ class Window(private val host: WindowHost, private val root: View) {
         val state = states[hitbox.id] ?: return false
         // From where the last step of the wheel is on its way to, so that none of it is lost.
         val oldX = state.scrollX + state.glideX
-        val oldY = state.scrollY + state.glideY
+        val oldY = state.offsetY + state.glideY
         val newX = if (scrollsX) (oldX + event.deltaX).coerceIn(0f, state.maxScrollX) else state.scrollX
-        val newY = if (scrollsY) (oldY + event.deltaY).coerceIn(0f, state.maxScrollY) else state.scrollY
+        val newY = if (scrollsY) (oldY + event.deltaY).coerceIn(0.0, state.rangeY) else state.offsetY
         if (newX == oldX && newY == oldY) return false
         // What is carried over the list learns at once what went by under it.
         val underDrag = dragging != null && hitbox.id in dragScrollers
         if (inFrames && !underDrag) {
-            glide(hitbox.id, state, newX - state.scrollX, newY - state.scrollY)
+            glide(hitbox.id, state, newX - state.scrollX, (newY - state.offsetY).toFloat())
             return true
         }
         if (gliding == hitbox.id) stopGliding()
         val byX = newX - state.scrollX
-        val byY = newY - state.scrollY
+        val byY = (newY - state.offsetY).toFloat()
         state.scrollX = newX
-        state.scrollY = newY
+        state.offsetY = newY
         invalidate(hitbox.id)
         if (underDrag) {
             // The wheel turned while something is carried over the list.
@@ -5477,7 +5495,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val y = if (abs(state.glideY) <= GLIDE_END) state.glideY else state.glideY * share
         // A list knows better how long it is once more of it was shown: its end may be nearer now.
         state.scrollX = (state.scrollX + x).coerceIn(0f, state.maxScrollX)
-        state.scrollY = (state.scrollY + y).coerceIn(0f, state.maxScrollY)
+        state.offsetY = (state.offsetY + y).coerceIn(0.0, state.rangeY)
         state.glideX -= x
         state.glideY -= y
         invalidate(id)
@@ -5489,7 +5507,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val id = gliding ?: return
         states[id]?.let { state ->
             state.scrollX = (state.scrollX + state.glideX).coerceIn(0f, state.maxScrollX)
-            state.scrollY = (state.scrollY + state.glideY).coerceIn(0f, state.maxScrollY)
+            state.offsetY = (state.offsetY + state.glideY).coerceIn(0.0, state.rangeY)
             invalidate(id)
         }
         stopGliding()
@@ -5530,7 +5548,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val scrolls = (element.style.overflowX == Overflow.Scroll && deltaX != 0f &&
                 (state.scrollX + deltaX).coerceIn(0f, state.maxScrollX) != state.scrollX) ||
                 (element.style.overflowY == Overflow.Scroll && deltaY != 0f &&
-                    (state.scrollY + deltaY).coerceIn(0f, state.maxScrollY) != state.scrollY)
+                    (state.offsetY + deltaY).coerceIn(0.0, state.rangeY) != state.offsetY)
             // A sheet around the list that can still rise takes the finger first.
             if (scrolls) return !(mayDrag && dragsFirstAround(chain, index, deltaX, deltaY))
         }

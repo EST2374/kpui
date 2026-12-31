@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a `uniformList` or a `list` taller than 16 million pixels (700,000 lines of 24) scrolls
+  as smoothly as a short one, ten million rows down too. The small steps of a finger, a touchpad or
+  the end of a fling were rounded away there, rows stood unevenly, and `scrollToItem` missed by some
+  pixels. `ScrollHandle.scrollY` stays a `Float` and says such a place only roughly; `ListHandle`
+  names the item.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
