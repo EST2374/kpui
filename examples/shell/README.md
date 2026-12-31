@@ -34,8 +34,8 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
   `~/.local/share/kpui-shell/animations`, chosen in the settings. Both move only while they can be seen: not under a
   window, not after 30 seconds without a touch of the keyboard or the pointer, and not with the profile that saves power.
   "Sound in bars" shows what the speakers play, the low sounds on the left, while a player says that it plays: under the
-  same rules, but for five minutes without a touch, since who listens leaves the machine alone. It is there, and
-  listens, only then; the microphone is never read.
+  same rules, but for five minutes without a touch, since who listens leaves the machine alone, and with the profile that
+  saves power it rests only on the battery, and says so. It is there, and listens, only then; the microphone is never read.
 - **Keys**, bound in the compositor: an emoji picker, screenshots (all, a part, a part only copied,
   or to draw on with satty), a colour from the screen, and volume and brightness, which show their level for a moment.
 - **Notifications** come up in a corner, with their buttons, and stay in the history. The settings say

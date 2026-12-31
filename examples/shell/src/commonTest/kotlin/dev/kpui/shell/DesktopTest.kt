@@ -264,8 +264,21 @@ class DesktopTest {
         assertFalse(listens(), "nobody is there")
         model.gone = false
         model.away = false
+        model.battery = Battery(62, charging = false)
         model.profile = "power-saver"
         assertFalse(listens(), "power is saved")
+        window.render()
+        assertTrue(window.shows("The bars rest to spare the battery"))
+        window.picture("desktop-sound-saves")
+        // Plugged in, the same profile is no reason.
+        model.battery = Battery(62, charging = true)
+        assertTrue(listens())
+        window.render()
+        assertFalse(window.shows("The bars rest to spare the battery"))
+        // Nor is it for a machine without a battery.
+        model.battery = null
+        assertTrue(listens())
+        model.battery = Battery(62, charging = false)
         model.profile = "balanced"
         // With two screens one that shows the desktop is enough.
         model.screens = listOf(ScreenState("left", 2), ScreenState("right", 1))
