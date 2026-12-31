@@ -103,7 +103,8 @@ and the app's own bars, a screen's tabs at the foot or a composer above the keyb
 worked that out with numbers (`bottom(BAR + safeArea.bottom + 16)`), wrong as soon as a bar
 changed or the keyboard came. `floating { }` puts a box into the window's room for it instead,
 and a bar says `keepClear()`, as Android's `View.setPreferKeepClear` keeps its own floating
-windows off part of the screen; `navigationBar` and `topBar` say it themselves.
+windows off part of the screen; `navigationBar`, `navigationRail` and `topBar` say it
+themselves.
 
 A floating box is a [popover](#popovers-roadmap-i3) that is always open, with
 `Placement.Floating`: deferred while its anchor paints, kept and replayed with its view's cache,

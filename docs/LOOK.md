@@ -53,7 +53,8 @@ What people are used to, not a brand colour:
   with `#0A1F14` on it in dark ones (`KpuiGreen` and `kpuiThemes()` in the apps' `Common.kt`;
   the first green, `#2E8B57`, stayed under 4.5:1 for text). In the phone app it marks calling
   (the call button, outgoing calls); other apps may pick another calm accent, never a loud one.
-- The chosen tab is a neutral raised block in the drop shape, not a coloured one.
+- The chosen tab is a neutral raised block in the drop shape, not a coloured one, in the bar at a
+  phone's foot and in the rail that takes its place on a low or wide window (`navigationBeside()`).
 - Red only for what is wrong or missed (`palette.danger`).
 
 ### The user's own shape and colour

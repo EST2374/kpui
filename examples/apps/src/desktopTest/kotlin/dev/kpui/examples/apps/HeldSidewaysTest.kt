@@ -184,6 +184,21 @@ class HeldSidewaysTest {
     }
 
     @Test
+    fun theClocksPagesAreSwitchedAtTheSide() {
+        val time = SetClockTime(SampleDates.DEC_6_2026_NOON, TimeZone.getTimeZone("UTC"))
+        val model = ClockModel(SettingsStore.inMemory(), time, RecordedClockPlatform(), RecordedNotifications())
+        val window = open { ClockView(model) }
+        val tabs = listOf("tab-alarms", "tab-world", "tab-stopwatch", "tab-timer").map { window.whole(it) }
+        apart(tabs)
+        // In a rail beside the page, 80 pixels wide from where the camera ends.
+        assertTrue(tabs.all { it.left >= page.left && it.right <= page.left + 80f }, "$tabs")
+        assertTrue(window.find { it.key == "navigation-menu" }.isEmpty(), "there is no height for a menu button")
+        window.press("tab-stopwatch")
+        assertTrue(model.tab == ClockTab.Stopwatch)
+        model.release()
+    }
+
+    @Test
     fun theTimerIsTypedStartedAndStopped() {
         val time = SetClockTime(SampleDates.DEC_6_2026_NOON, TimeZone.getTimeZone("UTC"))
         val model = ClockModel(SettingsStore.inMemory(), time, RecordedClockPlatform(), RecordedNotifications()).also { it.tab = ClockTab.Timer }

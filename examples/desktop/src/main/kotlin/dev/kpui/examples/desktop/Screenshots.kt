@@ -1548,17 +1548,18 @@ private fun appShots(shot: Shot) {
 
     // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch
     // with laps, the timer running and its keys, and an alarm that rings.
-    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false, is24Hour: Boolean = true) {
+    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false, is24Hour: Boolean = true, width: Int = 390, height: Int = 800, hand: (HeadlessWindow) -> Unit = {}) {
         val vienna = java.util.TimeZone.getTimeZone("Europe/Vienna")
         // Saturday, 5 December 2026, 9:41 in Vienna.
         val time = dev.kpui.examples.apps.clock.SetClockTime(dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 86_400_000L - (3 * 60 - 41) * 60_000L - 3_600_000L, vienna, is24Hour)
         val model = dev.kpui.examples.apps.clock.ClockModel(dev.kpui.SettingsStore.inMemory(), time)
         setUp(model, time)
         model.tick()
-        shot(name, 390, 800, mode, {
+        shot(name, width, height, mode, {
             if (ringing) dev.kpui.examples.apps.clock.RingingView(model, dev.kpui.examples.apps.clock.clockThemes(it))
             else dev.kpui.examples.apps.clock.ClockView(model, dev.kpui.examples.apps.clock.clockThemes(it))
         }) { window ->
+            hand(window)
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
             window.renderFrame()
             window.advance(0)
@@ -1573,6 +1574,13 @@ private fun appShots(shot: Shot) {
     }
     clock("clock-alarms", ThemeMode.Light, { m, _ -> m.someAlarms() })
     clock("clock-alarms-dark", ThemeMode.Dark, { m, _ -> m.someAlarms() })
+    // The same beside a rail: on a phone held sideways, and in a desktop's window with the rail narrow and wide.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        val dark = if (mode == ThemeMode.Dark) "-dark" else ""
+        clock("clock-sideways$dark", mode, { m, _ -> m.someAlarms() }, width = 800, height = 360)
+        clock("clock-wide$dark", mode, { m, _ -> m.someAlarms() }, width = 900, height = 640)
+        clock("clock-wide-expanded$dark", mode, { m, _ -> m.someAlarms() }, width = 900, height = 640) { it.click("navigation-menu"); it.settle() }
+    }
     clock("clock-edit", ThemeMode.Light, { m, _ -> m.someAlarms(); m.edit(m.alarms.first()) })
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
         clock("clock-edit-wheels" + if (mode == ThemeMode.Dark) "-dark" else "", mode, { m, _ ->

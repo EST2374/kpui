@@ -659,6 +659,44 @@ class NavigationBarSample : View() {
     }
 }
 
+class RailSample : View() {
+    private var page by state("Inbox")
+    private var expanded by state(false)
+
+    private fun Div.pages() {
+        navigationHeading("Mail")
+        navigationItem("Inbox", BELL, selected = page == "Inbox", badge = 24) { page = "Inbox" }
+        navigationItem("Later", HOURGLASS, selected = page == "Later") { page = "Later" }
+    }
+
+    override fun render() = surface {
+        val phone = windowSizeClass() == SizeClass.Compact
+        if (phone) col() else row()
+        if (!phone) {
+            navigationRail(expanded, onExpandedChange = { expanded = it }, header = {
+                navigationAction("Write", Icons.Plus) { page = "New mail" }
+            }) { pages() }
+        }
+        div { col(); flex1(); minW(0.px); center(); text("The $page page") }
+        if (phone) navigationBar { pages() }
+    }
+}
+
+class NavigationDrawerSample : View() {
+    private var page by state("Inbox")
+    private var open by state(false)
+
+    override fun render() = surface {
+        col()
+        topBar(page, leading = { iconButton(Icons.Menu, "Folders") { onClick { open = true } } })
+        navigationDrawer(open, onClose = { open = false }) {
+            navigationHeading("Mail")
+            navigationItem("Inbox", BELL, selected = page == "Inbox", badge = 24) { page = "Inbox" }
+            navigationItem("Later", HOURGLASS, selected = page == "Later") { page = "Later" }
+        }
+    }
+}
+
 class BadgeSample : View() {
     private var unread by state(3)
 

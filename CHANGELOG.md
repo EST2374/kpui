@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `navigationRail(expanded, onExpandedChange, header) { }` switches an app's main
+  pages at the side of a wide or low window, with the same `navigationItem`s as a `navigationBar`:
+  80 pixels wide with the labels under the icons, or expanded with them beside, gliding between the
+  two. `navigationDrawer(open, onClose) { }` shows them in a `drawer` that closes when one is chosen.
+  `navigationHeading` names a group of them, `navigationAction` is the rail's main button, and
+  `navigationItem` takes a number, `badge`. New style rules `navigationrail`, `navigationdrawer`,
+  `navigationheading` and `navigationaction`; new icon `Icons.Menu`.
 - `kpui-core`: `fadeFoot(height)` on a scroll container or a list lets what goes on below its foot
   fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
   stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
