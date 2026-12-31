@@ -5,6 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
 
 /**
  * The limit of [ImageLoader] on every platform: `ImageLoadingTest` has the rest, with Skia. Kotlin's
@@ -46,6 +48,31 @@ class ImageCacheTest {
         assertEquals(3, images.keptCount)
         assertNull(images.cached("b"))
         for (key in listOf("c", "d", "e")) assertNotNull(images.cached(key), key)
+    }
+
+    /** A picture from a network that does not answer, asked for as one would. */
+    private class Unanswered(override val key: Any) : ImageRequest() {
+        override suspend fun load(width: Int, height: Int): Image? = withTimeout(1_000) { awaitCancellation() }
+        override suspend fun loadAnimation(): AnimatedImage? = withTimeout(1_000) { awaitCancellation() }
+    }
+
+    @Test
+    fun picturesThatTimeOutMakeRoomForTheNext() {
+        val images = loader(3)
+        val window = Window(FakeHost(), Empty())
+        fun waiter(key: String) = ImageLoader.Waiter(window, ElementId(null, key))
+        // More than are loaded at once, still and moving ones.
+        for (key in listOf("a", "b", "c", "d", "e")) {
+            images.want(Unanswered(key), 10, 10, waiter(key))
+            images.animation(Unanswered("$key moving"), waiter("$key moving"))
+        }
+        clock.advance(0)
+        images.want(Made("fine"), 10, 10, waiter("fine"))
+        clock.advance(500)
+        assertNull(images.cached("fine"), "it waits for its turn")
+        clock.advance(5_000)
+        assertNotNull(images.cached("fine"))
+        window.dispose()
     }
 
     @Test

@@ -6,6 +6,19 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a picture whose `ImageRequest.load` ends in a timeout counts as one that cannot be read
+  and makes room for the next. Four of them stopped `Kpui.images` for good.
+- `kpui-core`: `Entity.own` forgets a subscription once the one it returned is cancelled, so an
+  entity that watches one thing after another no longer holds on to all of them. Cancel the
+  returned one, not the one passed in.
+- `kpui-core`: the first read of a `saved` property reads the store and runs `decode` without
+  holding up the windows of other threads.
+- `kpui-core`, Android: a `KpuiView` in a layout with an `android:theme` shades the signs in the
+  system's bars and removes the scrim behind the buttons, as one directly in the activity does.
+- `kpui-core`, desktop: the arrows of the number pad work with NumLock off on Linux, and Ctrl
+  with `[`, `]` or `\` reaches key handlers.
+- `kpui-native`: the number pad's keys reach key handlers: its digits and signs, and with NumLock
+  off its arrows, Home, End and Delete.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
