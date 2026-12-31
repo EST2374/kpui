@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import java.io.File
+import org.junit.Assume.assumeTrue
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -356,6 +357,8 @@ class DebugUiTest {
 
     @Test
     fun attachesToAnAppOnAPhone() {
+        // On Windows the editor has no terminal to ask adb in, and a script is no program that stands in for adb.
+        assumeTrue(File.separatorChar == '/')
         val (port, process) = runForever()
         try {
             while (runCatching { java.net.Socket("127.0.0.1", port).close() }.isFailure) Thread.sleep(50)
