@@ -174,16 +174,16 @@ class ShellModel(val system: ShellSystem) : Entity() {
     /** The workspaces to show: the first [SHOWN] always, further ones while they exist; without [fixedWorkspaces] only those. */
     val shownWorkspaces: List<Workspace>
         get() {
-            if (!fixedWorkspaces) return workspaces.filter { it.id > 0 }.sortedBy { it.shown }
-            val known = workspaces.filter { it.id > 0 }.associateBy { it.id }
-            return ((1..SHOWN) + known.keys + activeWorkspace.coerceAtLeast(1)).distinct().sorted()
-                .map { known[it] ?: Workspace(it, 0) }
+            val known = workspaces.filter { it.listed }
+            if (!fixedWorkspaces) return known.sortedBy { it.shown }
+            val missing = ((1..SHOWN) + activeWorkspace.coerceAtLeast(1)).distinct().filter { id -> known.none { it.id == id } }
+            return (known + missing.map { Workspace(it, 0) }).sortedBy { it.shown }
         }
 
     /** The workspaces for the bar on [screen]: those on it, where there are several monitors. */
     fun workspacesOn(screen: String): List<Workspace> {
         val here = screens.find { it.name == screen }?.takeIf { screens.size > 1 } ?: return shownWorkspaces
-        val known = workspaces.filter { it.id > 0 && it.screen == screen }
+        val known = workspaces.filter { it.listed && it.screen == screen }
         return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.shown }
         else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.shown }
     }

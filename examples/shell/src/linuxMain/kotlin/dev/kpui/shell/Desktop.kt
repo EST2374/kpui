@@ -175,7 +175,12 @@ internal class Hyprland(private val directory: String) : Desktop("Hyprland") {
 
     override fun nextLayout() { request("switchxkblayout all next") }
 
-    override fun focusWorkspace(id: Int) = dispatch("hl.dsp.focus({ workspace = $id })", "workspace $id")
+    override fun focusWorkspace(id: Int) {
+        if (id > 0) return dispatch("hl.dsp.focus({ workspace = $id })", "workspace $id")
+        // One without a number of its own goes by its name.
+        val name = (json("j/workspaces") as? List<*>)?.find { hyprlandId(it) == id }.at("name") as? String ?: return
+        dispatch("hl.dsp.focus({ workspace = \"name:${name.replace("\\", "\\\\").replace("\"", "\\\"")}\" })", "workspace name:$name")
+    }
 
     override fun focusWindow(id: String) = dispatch("hl.dsp.focus({ window = 'address:$id' })", "focuswindow address:$id")
 
