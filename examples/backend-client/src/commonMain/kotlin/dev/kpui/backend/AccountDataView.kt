@@ -54,7 +54,7 @@ internal class AccountDataView(private val backend: Backend) : View() {
     private fun Div.panel(downloading: Boolean) {
         val palette = theme.palette
         div {
-            id("delete-panel"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.danger.withAlpha(0.10f))
+            id("delete-panel"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.danger.withAlpha(0.10f))
             text("Delete your account?") { size(16.px); weight(FontWeight.SemiBold) }
             text(
                 "The server deletes your account and all that it keeps for you, at once, and signs all your devices out. Nobody can bring it back. " +

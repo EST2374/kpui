@@ -14,6 +14,8 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.navigationBeside
+import dev.kpui.examples.apps.navigationFrame
 import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
@@ -131,12 +133,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
+    // Whether the rail beside the tabs' pages shows its labels beside the icons.
+    private var railExpanded by state(false)
+
     /** The tabs: the photos by day, or the albums. */
-    private fun Div.tabsScreen() {
+    private fun Div.tabsScreen() = navigationFrame(
+        railExpanded, onWide = { railExpanded = it }, tabs = { tabs() },
+        // What is done with the chosen photos takes the place of the bar.
+        showsBar = !model.selecting, bar = { id("gallery-tabs"); justifyCenter(); gap(8.px); py(6.px) },
+    ) { width ->
         // The title stays at the top, the photos and albums run on under it and the status bar
         // (docs/LOOK.md, "The top is the page's").
-        underTop(height = (if (model.selecting) SELECTION_BAR else TITLE_BAR).px, bar = { tabsBar() }) { room -> tabsBody(room) }
-        if (model.selecting) selectionActions() else tabBar()
+        underTop(height = (if (model.selecting) SELECTION_BAR else TITLE_BAR).px, bar = { tabsBar() }) { room -> tabsBody(room, width) }
+        if (model.selecting) selectionActions()
     }
 
     private fun Div.tabsBar() {
@@ -185,7 +194,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
-    private fun Div.tabsBody(room: Px) {
+    private fun Div.tabsBody(room: Px, width: Float) {
         val notices = topNotices(room) {
             if (!model.selecting) {
                 whatsNew { mx(12.px); mb(8.px) }
@@ -206,11 +215,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             val albums = model.tab == GalleryTab.Albums
             div {
                 id("page-photos")
-                if (albums) hidden() else { col(); flex1(); minH(0.px); grid(top) }
+                if (albums) hidden() else { col(); flex1(); minH(0.px); grid(top, width) }
             }
             div {
                 id("page-albums")
-                if (!albums) hidden() else { col(); flex1(); minH(0.px); albumList(top) }
+                if (!albums) hidden() else { col(); flex1(); minH(0.px); albumList(top, width) }
             }
         }
     }
@@ -265,25 +274,23 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     }
 
     // The two pages, as the phone's gallery has them at the bottom.
-    private fun ParentElement.tabBar() =
-        navigationBar(style = { id("gallery-tabs"); justifyCenter(); gap(8.px); py(6.px) }) {
-            tab("tab-photos", AppIcons.Photo, "Photos", GalleryTab.Photos)
-            tab("tab-albums", GalleryIcons.Albums, "Albums", GalleryTab.Albums)
-        }
+    private fun ParentElement.tabs() {
+        tab("tab-photos", AppIcons.Photo, "Photos", GalleryTab.Photos)
+        tab("tab-albums", GalleryIcons.Albums, "Albums", GalleryTab.Albums)
+    }
 
-    // Two tabs do not share the bar: they stand in its middle, 96 pixels each.
+    // Two tabs do not share the bar: they stand in its middle, 96 pixels each. In a rail they are as any.
     private fun ParentElement.tab(key: String, path: String, label: String, page: GalleryTab) =
-        navigationItem(label, path, selected = model.tab == page, style = { id(key); flexNone(); basis(96.px); gap(3.px) }) {
+        navigationItem(label, path, selected = model.tab == page, style = { id(key); if (!navigationBeside()) { flexNone(); basis(96.px); gap(3.px) } }) {
             model.show(page)
         }
 
     // -----------------------------------------------------------------------------------------
     // The albums (G4): a card for each, its newest photo as the cover, two a row on a phone.
 
-    private fun Div.albumList(top: Px) {
+    private fun Div.albumList(top: Px, width: Float) {
         val albums = model.shownAlbums
         val hidden = model.hiddenAlbums
-        val width = pageWidth()
         val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (albums.size + columns - 1) / columns
@@ -747,7 +754,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         switch(model.townNames, style = { id("town-names"); label("Show town names") }) { model.showTownNames(it) }
     }
 
-    private fun Div.grid(top: Px) {
+    private fun Div.grid(top: Px, width: Float) {
         if (model.loaded && model.media.isEmpty()) {
             div {
                 pt(top)
@@ -765,7 +772,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             return
         }
-        mediaGrid("grid", gridList, top) { model.rows(it) }
+        mediaGrid("grid", gridList, top, width) { model.rows(it) }
     }
 
     // The grids' lists, kept across renders: the fast scroller and a pinch move them.
@@ -777,15 +784,15 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     /**
      * A grid of media rows ([rowsFor] builds them for a column count): selecting by long press
      * and drag, a fast scroller along the right edge, and a pinch that changes the columns.
+     * It is [width] wide.
      */
-    private fun Div.mediaGrid(key: String, handle: ListHandle, top: Px = 0.px, rowsFor: (Int) -> List<GridRow>) {
-        val width = pageWidth()
+    private fun Div.mediaGrid(key: String, handle: ListHandle, top: Px = 0.px, width: Float = pageWidth(), rowsFor: (Int) -> List<GridRow>) {
         val columns = model.columnsFor(width, MIN_CELL)
         val side = cellSide(width, columns)
         val rows = rowsFor(columns)
         div {
             col(); flex1(); minH(0.px)
-            onPinch { event -> pinch(event, handle, rowsFor) }
+            onPinch { event -> pinch(event, handle, width, rowsFor) }
             // Here and not on the cells: the one pressed scrolls out of the list, and is gone
             // then, while the finger still selects.
             onMouseMove { event -> if (event.isDragging && drag != null) dragTo(event, rows, side, handle, top.value) else event.propagate() }
@@ -801,7 +808,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     is GridRow.Cells -> cells(row, side, selects = true)
                 }
             }
-            if (rows.size > FAST_SCROLL_ROWS) fastScroller(rows, side, handle, top)
+            if (rows.size > FAST_SCROLL_ROWS) fastScroller(rows, side, handle, top, width)
         }
     }
 
@@ -908,7 +915,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private var scrubAt: Float? by state(null)
     private var scrubHeight by state(0f)
 
-    private fun Div.fastScroller(rows: List<GridRow>, side: Float, handle: ListHandle, top: Px) {
+    private fun Div.fastScroller(rows: List<GridRow>, side: Float, handle: ListHandle, top: Px, width: Float) {
         val palette = theme.palette
         div {
             id("fast-scroller")
@@ -930,7 +937,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             // A tap on the strip is a tap on the cell beneath it.
             onClick { event ->
-                val index = itemIndexAt(rows, side, handle, event.position.x, event.position.y - event.bounds.top)
+                // The strip is at the grid's right edge, wherever the grid begins.
+                val x = width - SCROLLER_W + event.position.x - event.bounds.left
+                val index = itemIndexAt(rows, side, handle, x, event.position.y - event.bounds.top)
                 val item = model.shown.getOrNull(index) ?: return@onClick
                 if (model.selecting) model.toggleSelected(item) else model.open(item)
             }
@@ -1002,7 +1011,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // A pinch: the scale since the columns last changed, and the item under the fingers.
     private var pinchScale = 1f
 
-    private fun pinch(event: PinchEvent, handle: ListHandle, rowsFor: (Int) -> List<GridRow>) {
+    private fun pinch(event: PinchEvent, handle: ListHandle, width: Float, rowsFor: (Int) -> List<GridRow>) {
         if (event.phase != GesturePhase.Move) {
             pinchScale = 1f
             return
@@ -1014,7 +1023,6 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             else -> return
         }
         pinchScale = 1f
-        val width = pageWidth()
         val before = model.columnsFor(width, MIN_CELL)
         val y = event.position.y - event.bounds.top
         val anchor = itemIndexAt(rowsFor(before), cellSide(width, before), handle, event.position.x - event.bounds.left, y)

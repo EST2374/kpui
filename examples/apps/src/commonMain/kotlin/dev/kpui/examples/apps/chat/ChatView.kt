@@ -3,7 +3,13 @@ package dev.kpui.examples.apps.chat
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.titleHeight
+
+/** The search field's row under the list's title: the 44 px field and 8 px under it. */
+private const val SEARCH_ROW = 52f
 
 /**
  * A messenger: the chats with search and unread counts, the people to write to, the user's
@@ -20,7 +26,7 @@ class ChatView(
     val themes: Themes = chatThemes(),
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
-    private val feedback = FeedbackButton("Chat") { textColor(theme.palette.textMuted) }
+    private val feedback = FeedbackButton("Chat")
 
     private val conversation = ConversationView(model)
     private val people = PeopleView(model)
@@ -110,13 +116,19 @@ class ChatView(
     private fun Div.chatsPage(selected: String?) {
         val forwarding = model.asksForChat
         if (forwarding) onBack { model.cancelForwarding() }
-        // The title stays at the top; the search, the filters and the chats run on under it and
+        // The title and the search stay at the top; the filters and the chats run on under them and
         // the status bar (docs/LOOK.md, "The top is the page's").
-        underTop(height = 60.px, bar = { chatsBar() }) { room -> chatsList(selected, forwarding, room) }
+        underTop(height = (titleHeight() + SEARCH_ROW).px, bar = {
+            chatsBar()
+            div {
+                px(12.px); pb(8.px); flexNone()
+                searchPill(model.search, "Search chats and messages", "search-chats") { model.search = it }
+            }
+        }) { room -> chatsList(selected, forwarding, room) }
     }
 
     private fun Div.chatsBar() {
-        topBar("Chats") {
+        topBar("Chats", style = { awayWhileTyping() }) {
             child(feedback)
             tool(AppIcons.Edit, "New chat", "new-chat") { model.show(ChatTab.People) }
             val more = tool(AppIcons.MoreVertical, "More", "list-menu", filled = true) { menuOpen = !menuOpen }
@@ -129,13 +141,6 @@ class ChatView(
 
     private fun Div.chatsList(selected: String?, forwarding: Boolean, room: Px) = div {
         id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); pt(room); pb(8.px); scrollPadding(top = room)
-        div {
-            px(12.px); pb(10.px); flexNone(); row()
-            searchField(
-                model.search, placeholder = "Search chats and messages",
-                field = { includeComposition() }, style = { flex1(); minW(0.px) },
-            ) { model.search = it }
-        }
         if (forwarding) {
             div {
                 id("forwarding")

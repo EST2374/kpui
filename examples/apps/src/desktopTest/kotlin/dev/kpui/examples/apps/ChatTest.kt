@@ -1077,6 +1077,42 @@ class ChatTest {
     }
 
     @Test
+    fun theSearchStaysWhileTheChatsScroll() {
+        val window = open(390, 480)
+        val field = window.boundsOf("search-chats")
+        val chips = window.boundsOf("filter-All")
+        assertTrue(chips.y >= field.bottom, "the filters begin below it")
+        window.window.scroll(195f, 400f, 0f, 200f)
+        window.renderPng()
+        assertEquals(field, window.boundsOf("search-chats"))
+        assertTrue(window.find { it.key == "filter-All" && it.isVisible }.all { it.bounds.y < chips.y }, "the filters go with the list")
+        window.click("search-chats")
+        window.window.textInput("maya")
+        window.renderPng()
+        assertEquals(listOf("1"), model.visibleChats.map { it.id })
+    }
+
+    /** Grey signs beside a black way back read as switched off; grey is only what stands beside the words one writes. */
+    @Test
+    fun theSignsInTheBarsAreInTheTextsColour() {
+        val window = open()
+        // The darkest a sign gets, of its red, on the light page.
+        fun darkest(key: String): Int {
+            val at = window.boundsOf(key)
+            val picture = javax.imageio.ImageIO.read(window.renderPng().inputStream())
+            val scale = picture.width / 390f
+            return (at.left.toInt()..at.right.toInt()).minOf { x ->
+                (at.top.toInt()..at.bottom.toInt()).minOf { y -> picture.getRGB((x * scale).toInt(), (y * scale).toInt()) shr 16 and 0xFF }
+            }
+        }
+        for (key in listOf("new-chat", "list-menu", "feedback")) assertTrue(darkest(key) < 0x40, "$key: ${darkest(key)}")
+        model.select("1")
+        window.renderPng()
+        for (key in listOf("search-chat", "conversation-menu", "back")) assertTrue(darkest(key) < 0x40, "$key: ${darkest(key)}")
+        assertTrue(darkest("emoji") > 0x50, "beside the message: ${darkest("emoji")}")
+    }
+
+    @Test
     fun theFiltersShowUnreadChatsAndGroups() {
         val window = open()
         window.click("filter-Unread")

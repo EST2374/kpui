@@ -745,6 +745,11 @@ private fun appShots(shot: Shot) {
         window.renderPng()
     }
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    // Scrolled: the search stays in the bar, the filters go with the chats.
+    shot("chat-phone-scrolled", 390, 600, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) { window ->
+        window.window.scroll(195f, 400f, 0f, 160f)
+        window.advance(400)
+    }
     val phone = ChatModel().apply { select("1") }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
     // A search in the list: the pill with its cross, and the chats that match.
@@ -1132,6 +1137,22 @@ private fun appShots(shot: Shot) {
             window.advance(0)
         }
     }
+    // On a wide window: the rail with the tabs, the list and the contact beside each other, and the keypad of a phone held sideways.
+    fun phoneBeside(name: String, width: Int, height: Int, mode: ThemeMode, page: PhoneTab, contact: Long? = null) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = page }
+        shot(name, width, height, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (contact != null) model.open(model.contacts.contacts.first { it.id == contact })
+            window.advance(400)
+        }
+    }
+    phoneBeside("phone-wide", 1100, 720, ThemeMode.Light, PhoneTab.Contacts, contact = 2)
+    phoneBeside("phone-wide-recents-dark", 1100, 720, ThemeMode.Dark, PhoneTab.Recents)
+    phoneBeside("phone-sideways-keypad", 844, 390, ThemeMode.Light, PhoneTab.Keypad)
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
     // One with a photo: the light behind it is the photo's own colour.
@@ -1709,6 +1730,7 @@ private fun appShots(shot: Shot) {
         }
     }
     calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+    calendar("calendar-sideways", 844, 390, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     fun dev.kpui.examples.apps.calendar.CalendarModel.dentist() = open(on(today).first { it.title == "Dentist" })
     calendar("calendar-event", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.dentist() }
@@ -3324,6 +3346,8 @@ private fun appShots(shot: Shot) {
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)
+    photos("photos-wide-albums-dark", 1100, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-wide-selecting", 1100, ThemeMode.Light) { model -> model.media.take(3).forEach(model::select) }
     // Selecting (G7), and the grid pinched to three and to seven columns.
     photos("photos-selecting", 390, ThemeMode.Light) { model ->
         val today = model.dates.day(model.media.first().taken)

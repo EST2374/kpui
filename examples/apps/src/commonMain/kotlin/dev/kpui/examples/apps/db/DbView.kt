@@ -42,24 +42,29 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
             onFileDrop { event -> event.files.firstOrNull()?.let(model::openPicked) }
             filesOver { bg(palette.accent.mix(palette.window, 0.85f)) }
         }
-        div {
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
+        // The rows scroll in a frame of their own, so the page stands still under its bar.
+        underTop(bar = { databaseBar() }) { room ->
+            pt(room)
+            tables()
+        }
+    }
+
+    private fun Div.databaseBar() = topBar(model.database.name, subtitle = model.database.note) {
+        val palette = theme.palette
+        if (model.canPick) {
             div {
-                col(); flex1(); minW(0.px)
-                text(model.database.name) { size(22.px); weight(FontWeight.Medium); ellipsis() }
-                model.database.note?.let { note -> text(note) { size(12.px); color(palette.textMuted); ellipsis() } }
-            }
-            if (model.canPick) {
-                div {
-                    id("open"); size(44.px); center(); roundedFull(); cursorPointer(); flexNone()
-                    role(Role.Button); label("Open a database file")
-                    hover { bg(palette.surfaceHover) }
-                    if (model.opening) opacity(0.5f)
-                    onClick { event -> model.pick(event.window) }
-                    icon(DbIcons.Open) { size(22.px); stroke(1.8f); color(palette.text) }
-                }
+                id("open"); size(44.px); center(); roundedFull(); cursorPointer(); flexNone()
+                role(Role.Button); label("Open a database file")
+                hover { bg(palette.surfaceHover) }
+                if (model.opening) opacity(0.5f)
+                onClick { event -> model.pick(event.window) }
+                icon(DbIcons.Open) { size(22.px); stroke(1.8f); color(palette.text) }
             }
         }
+    }
+
+    private fun Div.tables() {
+        val palette = theme.palette
         if (compact) {
             div {
                 row(); gap(8.px); px(12.px); pb(10.px); flexNone(); overflowXScroll()

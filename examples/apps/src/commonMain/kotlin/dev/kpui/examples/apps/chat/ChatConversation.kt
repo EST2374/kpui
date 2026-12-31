@@ -429,7 +429,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); control(18f); bg(palette.surface)
                 val attaches = editing == null
                 if (attaches) {
-                    val attach = tool(AppIcons.Plus, "Send something else", "attach") { attachOpen = !attachOpen }.my(3.px)
+                    val attach = tool(AppIcons.Plus, "Send something else", "attach", quiet = true) { attachOpen = !attachOpen }.my(3.px)
                     attach.popover(attachOpen, onClose = { attachOpen = false }, placement = Placement.AboveStart, gap = 10f) { attachments(chat) }
                 }
                 textArea(draft, placeholder = "Message", minLines = 1, style = {
@@ -447,7 +447,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                         if (event.key == Keys.Enter && !event.modifiers.shift && atDesk) send(chat.id) else event.propagate()
                     }
                 }) { model.setDraft(chat.id, it) }
-                val smile = tool(AppIcons.Smile, "Emoji", "emoji") { emojiOpen = !emojiOpen }.my(3.px)
+                val smile = tool(AppIcons.Smile, "Emoji", "emoji", quiet = true) { emojiOpen = !emojiOpen }.my(3.px)
                 smile.popover(emojiOpen, onClose = { emojiOpen = false }, placement = Placement.AboveEnd, gap = 10f) {
                     drop(18f); p(8.px); bg(palette.surface); raisedEdge()
                     emojiGrid { model.setDraft(chat.id, model.draft(chat.id) + it) }
@@ -507,7 +507,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             text(title) { size(13.px); weight(FontWeight.Medium) }
             text(line.replace('\n', ' ')) { size(13.px); color(theme.palette.textMuted); ellipsis() }
         }
-        tool(AppIcons.Close, stop, "about-stop") { onStop() }
+        tool(AppIcons.Close, stop, "about-stop", quiet = true) { onStop() }
     }
 
     private fun Div.recordingBar(chat: Chat) = div {
@@ -515,7 +515,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         id("recording"); row(); itemsCenter(); gap(8.px)
         div {
             row(); itemsCenter(); gap(10.px); flex1(); minW(0.px); h(CONTROL_HEIGHT.px); pl(4.px); pr(16.px); control(18f); bg(palette.surface)
-            tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording") { model.cancelRecording() }
+            tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording", quiet = true) { model.cancelRecording() }
             div { size(10.px); roundedFull(); flexNone(); bg(palette.danger) }
             text(clock((model.recordedMillis / 1_000).toInt())) { size(15.px); weight(FontWeight.Medium); flexNone() }
             val wave = model.recordedWave

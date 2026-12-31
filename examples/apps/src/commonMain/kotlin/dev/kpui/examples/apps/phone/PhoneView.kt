@@ -27,7 +27,11 @@ import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.navigationBeside
+import dev.kpui.examples.apps.navigationFrame
+import dev.kpui.examples.apps.navigationRoom
 import dev.kpui.examples.apps.pageHeight
+import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.contacts.Contact
@@ -103,6 +107,9 @@ class PhoneView(
     /** The letter under the finger on the letter bar while it is held, shown large beside it. */
     private var heldLetter: Char? by state(null)
 
+    // Whether the rail beside the pages shows its labels beside the icons.
+    private var railExpanded by state(false)
+
     /** Whether the account screen lies over the pages. */
     private var syncing: Boolean by state(false)
 
@@ -137,10 +144,10 @@ class PhoneView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        // On a tablet the contacts stay beside the page of the one that is open.
-        val beside = listBeside()
-        if (!beside || model.editor != null || syncing) pageColumn()
-        backToCall()
+        // The tabs' pages keep to the middle of what their rail leaves; what lies over them all, to the window's.
+        val over = model.editor != null || model.showsBlocked || syncing && account != null
+        if (over) pageColumn()
+        div { col(); flexNone(); if (!over && !listBeside()) pageColumn(); backToCall() }
         // kpui's own contact editor lies over every page, since a call's row opens it too.
         val editing = model.editor
         if (editing != null) {
@@ -162,11 +169,24 @@ class PhoneView(
             }
             return@surface
         }
+        div {
+            col(); flex1(); minH(0.px)
+            // A computer's contacts are one page, with nothing to switch to.
+            if (model.contactsOnly) page(pageWidth())
+            else navigationFrame(railExpanded, onWide = { railExpanded = it }, tabs = { tabs() }, bar = { h(TABS.px) }) { page(it) }
+        }
+        said()
+        confirmDialog(confirming, onClose = { confirming = null })
+    }
+
+    /** The page of the chosen tab, [width] wide. */
+    private fun Div.page(width: Float) {
         val person = if (model.tab == PhoneTab.Contacts && model.showsContacts) model.openContact else null
-        if (beside) {
+        // On a tablet the contacts stay beside the page of the one that is open.
+        if (listBeside()) {
             div {
                 row(); flex1(); minH(0.px)
-                listHalf {
+                listHalf(width) {
                     val rowHeight = titleHeight()
                     underTop(height = (rowHeight + SEARCH_ROW).px, bar = {
                         titleRow("Contacts")
@@ -178,13 +198,12 @@ class PhoneView(
                 }
                 div {
                     col(); flex1(); minW(0.px)
-                    if (person != null) { pageColumn(within = besideWidth()); contactPage(person) } else nothingOpen(AppIcons.Contacts, "Choose a contact.")
+                    if (person != null) { pageColumn(within = besideWidth(width)); contactPage(person) } else nothingOpen(AppIcons.Contacts, "Choose a contact.")
                 }
             }
-            // As wide as under the other pages, so that it stays where it is.
-            if (!model.contactsOnly) div { col(); flexNone(); pageColumn(); tabBar() }
-            return@surface
+            return
         }
+        pageColumn(within = width)
         // The keypad has no title, as on the phone's own dialer: the room goes to suggestions.
         // A contact's page has its own top bar.
         val title = when {
@@ -217,9 +236,6 @@ class PhoneView(
                 }
             }
         }
-        if (!model.contactsOnly) tabBar()
-        said()
-        confirmDialog(confirming, onClose = { confirming = null })
     }
 
     /** What did not work, over the tabs, for a few seconds. */
@@ -228,7 +244,8 @@ class PhoneView(
         snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TABS + 16f).px) })
     }
 
-    private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
+    private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts &&
+        sideBySide(if (model.contactsOnly) pageWidth() else navigationRoom(railExpanded))
 
     private fun ParentElement.titleRow(title: String) = div {
         row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
@@ -256,7 +273,7 @@ class PhoneView(
         content = { content(accessRoom(model.access, room)) },
     )
 
-    private fun ParentElement.tabBar() = navigationBar(style = { h(TABS.px) }) {
+    private fun ParentElement.tabs() {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
@@ -463,7 +480,7 @@ class PhoneView(
             }
             // A search narrows the list to a few rows: then there is nothing to jump between.
             // Nor where the page is too low for all letters, on a phone held sideways.
-            val room = pageHeight() - (if (model.contactsOnly) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
+            val room = pageHeight() - (if (model.contactsOnly || navigationBeside()) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
             val slot = minOf(LETTER_SLOT, room / letters.size)
             if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot).pt(top)
         }

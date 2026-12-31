@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.navigationFrame
 import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.withAppNavigation
@@ -167,17 +168,21 @@ class CalendarView(
         return true
     }
 
-    private fun Div.pages() {
+    // Whether the rail beside the pages shows its labels beside the icons.
+    private var railExpanded by state(false)
+
+    private fun Div.pages() = navigationFrame(railExpanded, onWide = { railExpanded = it }, tabs = { tabs() }) {
         // The header stays at the top, the list of what comes and the tasks run on under it and
         // the status bar (docs/LOOK.md, "The top is the page's").
         underTop(height = HEADER.px, bar = { header() }) { room -> pagesBody(room) }
-        navigationBar {
-            tab("tab-month", CalendarIcons.Month, CalendarPage.Month)
-            tab("tab-week", CalendarIcons.Week, CalendarPage.Week)
-            tab("tab-day", CalendarIcons.Day, CalendarPage.Day)
-            tab("tab-list", CalendarIcons.List, CalendarPage.List)
-            if (model.keepsTasks) tab("tab-tasks", CalendarIcons.Tasks, CalendarPage.Tasks)
-        }
+    }
+
+    private fun Div.tabs() {
+        tab("tab-month", CalendarIcons.Month, CalendarPage.Month)
+        tab("tab-week", CalendarIcons.Week, CalendarPage.Week)
+        tab("tab-day", CalendarIcons.Day, CalendarPage.Day)
+        tab("tab-list", CalendarIcons.List, CalendarPage.List)
+        if (model.keepsTasks) tab("tab-tasks", CalendarIcons.Tasks, CalendarPage.Tasks)
     }
 
     private fun Div.pagesBody(room: Px) {

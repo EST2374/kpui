@@ -9,7 +9,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.navigationBeside
+import dev.kpui.examples.apps.navigationFrame
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
@@ -99,32 +99,18 @@ class ClockView(
         else asking = discardChanges(if (model.draftIsNew) "The new alarm is not saved yet." else "What you changed is not saved yet.") { leave() }
     }
 
-    /**
-     * The four pages: over a bar at the foot of a phone held upright, and beside a rail wherever the
-     * window is low or wide, where a bar would cost height and be far from the hand.
-     */
-    private fun Div.pages() {
-        val beside = navigationBeside()
-        if (beside) {
-            row()
-            // Held sideways there is no height for a button that only widens the rail.
-            val wide = railExpanded && !heldSideways()
-            navigationRail(wide, onExpandedChange = if (heldSideways()) null else { it -> railExpanded = it }) { tabs() }
-        }
+    /** The four pages and their tabs. */
+    private fun Div.pages() = navigationFrame(railExpanded, onWide = { railExpanded = it }, tabs = { tabs() }) {
         div {
-            col(); flex1(); minW(0.px); minH(0.px)
-            div {
-                // In the middle of what the rail leaves, as `pageColumn` has it for a whole window.
-                col(); flex1(); minH(0.px); w(100.percent); maxW(720.px); mxAuto()
-                when (model.tab) {
-                    ClockTab.Alarms -> alarmsPage()
-                    ClockTab.World -> worldPage()
-                    ClockTab.Stopwatch -> stopwatchPage()
-                    ClockTab.Timer -> timerPage()
-                }
+            // In the middle of what the rail leaves, as `pageColumn` has it for a whole window.
+            col(); flex1(); minH(0.px); w(100.percent); maxW(720.px); mxAuto()
+            when (model.tab) {
+                ClockTab.Alarms -> alarmsPage()
+                ClockTab.World -> worldPage()
+                ClockTab.Stopwatch -> stopwatchPage()
+                ClockTab.Timer -> timerPage()
             }
         }
-        if (!beside) navigationBar { tabs() }
     }
 
     private fun Div.tabs() {

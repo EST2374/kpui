@@ -54,7 +54,8 @@ What people are used to, not a brand colour:
   the first green, `#2E8B57`, stayed under 4.5:1 for text). In the phone app it marks calling
   (the call button, outgoing calls); other apps may pick another calm accent, never a loud one.
 - The chosen tab is a neutral raised block in the drop shape, not a coloured one, in the bar at a
-  phone's foot and in the rail that takes its place on a low or wide window (`navigationBeside()`).
+  phone's foot and in the rail that takes its place on a low or wide window (`navigationFrame` in `Common.kt` puts
+  an app's pages into the one or the other).
 - Red only for what is wrong or missed (`palette.danger`).
 
 ### The user's own shape and colour
@@ -133,7 +134,7 @@ its own: the buttons, the search field, on a page behind the first one its title
 - Four buttons are the most in a pill, the menu included; what is rarer goes into the menu. A menu
   is there only where it holds something.
 - A search field stands in the bar where searching is how one gets about in the app (files, notes,
-  messages, contacts, settings). Where one looks through the page itself first (a calendar,
+  messages, chats, contacts, settings). Where one looks through the page itself first (a calendar,
   photos, a document), search is a button that opens a page with the field in the bar.
 - Only behind the status bar lies a shade, of the page's own colour or of what heads the page (the
   sky of the weather, black behind a photo), so that the clock and the signs can be read: 80 % of

@@ -107,7 +107,20 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
 
     private fun Div.reader() {
         val status = model.status
-        topBar((status as? PdfStatus.Open)?.document)
+        // The page of a document stands still below the bar, which so has no line and no ground
+        // (docs/LOOK.md, "The top is the page's"): the paper stands out by itself.
+        underTop(bar = {
+            val document = (status as? PdfStatus.Open)?.document
+            // A file's name is longer than an app's and is wanted whole beside the buttons.
+            if (document == null) readerBar(null)
+            else themed(theme.styled { rule("topbar.title") { textSize(16.px) } }) { readerBar(document) }
+        }) { room ->
+            pt(room)
+            document(status)
+        }
+    }
+
+    private fun Div.document(status: PdfStatus) {
         when (status) {
             PdfStatus.Empty -> notice(
                 "No document open",
@@ -134,11 +147,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         }
     }
 
-    private fun Div.topBar(document: PdfDocument?) = div {
-        val palette = theme.palette
-        row(); itemsCenter(); h(56.px); pl(if (onClose == null) 20.px else 8.px); pr(8.px); gap(2.px); flexNone()
-        if (onClose != null) barButton("close", AppIcons.Back, "Back") { onClose() }
-        text(document?.name ?: "PDF reader") { flex1(); size(if (document == null) 22.px else 16.px); weight(FontWeight.Medium); ellipsis() }
+    private fun Div.readerBar(document: PdfDocument?) = topBar(document?.name ?: "PDF reader", onBack = onClose) {
         if (document != null) {
             barButton("search", AppIcons.Search, "Search") { if (model.searching) model.closeSearch() else model.openSearch() }
             barButton("all-pages", PdfIcons.Pages, "All pages") {
@@ -150,10 +159,6 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         }
         if (model.canPick) barButton("open", PdfIcons.Open, "Open a PDF") { model.pick() }
         child(feedback)
-        // The bar's line shows only over pages, which may be as light as the bar.
-        if (document != null) {
-            borderB(1.px); borderColor(palette.border)
-        }
     }
 
     private fun ParentElement.barButton(key: String, path: String, name: String, enabled: Boolean = true, onTap: () -> Unit) = div {
@@ -297,7 +302,6 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         val palette = theme.palette
         val count = document.pages.size
         row(); itemsCenter(); justifyBetween(); h(52.px); px(8.px); flexNone()
-        borderT(1.px); borderColor(palette.border)
         barButton("previous-page", AppIcons.Back, "Previous page", enabled = model.page > 0) { model.step(-1) }
         div {
             id("page-number"); row(); center(); h(36.px); px(16.px); roundedFull(); cursorPointer(); bg(palette.surface)
@@ -345,7 +349,6 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         // The reader is the first screen, where the `navHost` leaves back to the system: without
         // a handler here, back would close the document instead of the search.
         onBack { model.back() }
-        borderB(1.px); borderColor(palette.border)
         if (!document.searchable) {
             text("Searching the text needs Android 15.") { flex1(); size(13.px); color(palette.textMuted) }
             barButton("search-close", AppIcons.Close, "Close the search") { model.closeSearch() }

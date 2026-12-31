@@ -74,7 +74,7 @@ internal class PeopleView(private val backend: Backend) : View() {
         val palette = theme.palette
         val message = invite.message(backend.server)
         div {
-            id("invite"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+            id("invite"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
             text(message) { size(14.px) }
             text("Send it to one person. In the app they choose \"I have an invite\" and paste it.") { size(13.px); color(palette.textMuted) }
             div {

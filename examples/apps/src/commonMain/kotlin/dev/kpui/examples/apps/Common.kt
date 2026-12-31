@@ -317,9 +317,10 @@ internal fun <S : Styled> S.pageColumn(most: Float = 720f, within: Float = pageW
 
 /**
  * Whether a list and what is opened from it stand side by side: on a tablet, upright too. A phone
- * held sideways may be as wide, but is too low for two of everything.
+ * held sideways may be as wide, but is too low for two of everything. [within] is how wide the page
+ * is where a rail stands beside it ([navigationRoom]).
  */
-internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideways()
+internal fun sideBySide(within: Float = pageWidth()): Boolean = within >= SIDE_BY_SIDE && !heldSideways()
 
 /**
  * Whether an app's main pages are switched by a [navigationRail] at the window's side instead of a
@@ -328,15 +329,52 @@ internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideway
  */
 internal fun navigationBeside(): Boolean = heldSideways() || pageWidth() >= SIDE_BY_SIDE
 
-/** How wide the list is where it stands beside what is opened from it. */
-internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceIn(NARROW_LIST, LIST_WIDTH)
+/**
+ * An app's main pages with what switches them: [tabs], a [navigationItem] each, in a bar at the foot
+ * of a phone held upright and in a rail at the side wherever the window is low or wide
+ * ([navigationBeside]), where a bar would cost height and be far from the hand. It takes all of the
+ * element it is called on, which becomes a row or a column for it.
+ *
+ * [page] is the page shown and gets the width that the rail leaves it: what divides the page into
+ * columns divides that ([navigationRoom]). Whether the rail is [wide], with its labels beside the
+ * icons, is the caller's state, which the rail's own button changes with [onWide]. [bar] styles the
+ * bar at the foot, and [showsBar] is `false` while something else of the page's own is there.
+ */
+internal fun Div.navigationFrame(
+    wide: Boolean,
+    onWide: (Boolean) -> Unit,
+    tabs: Div.() -> Unit,
+    showsBar: Boolean = true,
+    bar: Div.() -> Unit = {},
+    page: Div.(width: Float) -> Unit,
+) {
+    val beside = navigationBeside()
+    if (beside) {
+        row()
+        // Held sideways there is no height for a button that only widens the rail.
+        val low = heldSideways()
+        navigationRail(wide && !low, onExpandedChange = if (low) null else onWide) { tabs() }
+    }
+    div {
+        col(); flex1(); minW(0.px); minH(0.px)
+        page(navigationRoom(wide))
+    }
+    if (!beside && showsBar) navigationBar(style = bar) { tabs() }
+}
 
-/** How wide what is opened from a list is beside it. */
-internal fun besideWidth(): Float = pageWidth() - listWidth()
+/** How wide a page is in a [navigationFrame] whose rail is [wide] or not: the window's width less the rail's, if there is one. */
+internal fun navigationRoom(wide: Boolean): Float =
+    pageWidth() - if (!navigationBeside()) 0f else if (wide && !heldSideways()) WIDE_RAIL else RAIL
 
-/** The left part of a page whose list stands beside what is opened from it ([sideBySide]). */
-internal fun ParentElement.listHalf(content: Div.() -> Unit): Div = div {
-    id("list-half"); col(); relative(); flexNone(); w(listWidth().px)
+/** How wide the list is where it stands beside what is opened from it, on a page [within] wide. */
+internal fun listWidth(within: Float = pageWidth()): Float = (within * 0.4f).coerceIn(NARROW_LIST, LIST_WIDTH)
+
+/** How wide what is opened from a list is beside it, on a page [within] wide. */
+internal fun besideWidth(within: Float = pageWidth()): Float = within - listWidth(within)
+
+/** The left part of a page [within] wide whose list stands beside what is opened from it ([sideBySide]). */
+internal fun ParentElement.listHalf(within: Float = pageWidth(), content: Div.() -> Unit): Div = div {
+    id("list-half"); col(); relative(); flexNone(); w(listWidth(within).px)
     borderR(1.px); borderColor(theme.palette.border)
     content()
 }
@@ -391,6 +429,10 @@ internal const val HEADER = 60f
 private const val SIDE_BY_SIDE = 720f
 
 private const val LIST_WIDTH = 400f
+
+// How wide the components' [navigationRail] is, narrow and with its labels beside the icons.
+private const val RAIL = 80f
+private const val WIDE_RAIL = 240f
 
 // As wide as a phone, for which the rows are made: a phone number is not cut off.
 private const val NARROW_LIST = 360f

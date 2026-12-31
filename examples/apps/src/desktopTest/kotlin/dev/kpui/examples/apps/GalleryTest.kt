@@ -262,9 +262,9 @@ class GalleryTest {
         phone.dispose()
         host = null
         val (wide, _) = open(width = 1100)
-        // 1100 / 110 = 10 columns.
-        // Whole pixels: (1100 − 9 gaps of 2) / 10 = 108.2.
-        assertEquals(108.2f, wide.pictures().first().bounds.width, 0.5f)
+        // The rail with the tabs leaves 1020; 1020 / 110 = 9 columns.
+        // Whole pixels: (1020 − 8 gaps of 2) / 9 = 111.6.
+        assertEquals(111.6f, wide.pictures().first().bounds.width, 0.5f)
     }
 
     @Test

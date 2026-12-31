@@ -41,7 +41,15 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         col(); bg(palette.window); textColor(palette.text)
         onFileDrop { event -> event.files.firstOrNull()?.let(model::openPicked) }
         filesOver { bg(palette.accent.mix(palette.window, 0.85f)) }
-        topBar()
+        // The log scrolls in a frame of its own, so the page stands still under its bar.
+        underTop(bar = { logBar() }) { room ->
+            pt(room)
+            log()
+        }
+    }
+
+    private fun Div.log() {
+        val palette = theme.palette
         filterBar()
         model.notice?.let { notice ->
             text(notice) { mx(20.px); mb(10.px); size(13.px); color(palette.danger); flexNone() }
@@ -66,18 +74,15 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         if (selected in 0 until model.total) details(model.line(selected))
     }
 
-    private fun Div.topBar() = div {
-        val palette = theme.palette
-        row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
-        text(model.title) { flex1(); size(22.px); weight(FontWeight.Medium); ellipsis() }
-        text(when {
+    private fun Div.logBar() = topBar(
+        model.title,
+        subtitle = when {
             // The count of the filter before would be wrong for the words now in the field.
             model.filtering -> "Filtering ${model.total} lines"
             model.shown.size == model.total -> "${model.total} lines"
             else -> "${model.shown.size} of ${model.total}"
-        }) {
-            size(13.px); color(palette.textMuted); pr(8.px)
-        }
+        },
+    ) {
         iconButton("open", LogIcons.Open, "Open a log file", false) { window -> model.pick(window) }
         iconButton("follow", LogIcons.Follow, if (model.follow) "Stop following" else "Follow the newest line", model.follow) { _ ->
             model.follow = !model.follow

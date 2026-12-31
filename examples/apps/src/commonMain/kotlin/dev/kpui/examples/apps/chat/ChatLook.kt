@@ -252,11 +252,14 @@ internal fun ParentElement.settingRow(
 /** The arrow at the end of a row that opens a page. */
 internal fun Div.forth() = icon(ChatIcons.Forth) { size(18.px); stroke(1.8f); flexNone(); color(theme.palette.textMuted) }
 
-/** An icon button of the size a finger needs, in the muted colour. */
-internal fun ParentElement.tool(path: String, label: String, key: String, filled: Boolean = false, action: (ClickEvent) -> Unit): Div =
+/**
+ * An icon button of the size a finger needs, in the text's colour as in every app's bars. A [quiet]
+ * one is muted: beside the words one is writing, where grey does not read as switched off.
+ */
+internal fun ParentElement.tool(path: String, label: String, key: String, filled: Boolean = false, quiet: Boolean = false, action: (ClickEvent) -> Unit): Div =
     iconButton(path, label, filled = filled) {
         id(key)
-        size(44.px); p(11.px); keepFocus(); textColor(theme.palette.textMuted)
+        size(44.px); p(11.px); keepFocus(); textColor(if (quiet) theme.palette.textMuted else theme.palette.text)
         onClick { action(it) }
     }
 

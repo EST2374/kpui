@@ -81,7 +81,7 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
     private fun Div.form() {
         val palette = theme.palette
         div {
-            id("app-password-form"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+            id("app-password-form"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
             text("Which program is it for?") { size(13.px); color(palette.textMuted) }
             textField(name, placeholder = "DAVx⁵ on my phone", enabled = !busy, style = { id("app-password-name"); minW(0.px); autoFocus() }) { name = it.take(64) }
             text("What it may read and change") { size(13.px); color(palette.textMuted) }
@@ -104,7 +104,7 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
     private fun Div.madePanel(name: String, secret: String) {
         val palette = theme.palette
         div {
-            id("app-password-made"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+            id("app-password-made"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
             text("Enter this in $name") { size(16.px); weight(FontWeight.SemiBold) }
             copyRow("server", "Server", backend.server)
             copyRow("user", "Name", backend.account?.username.orEmpty())

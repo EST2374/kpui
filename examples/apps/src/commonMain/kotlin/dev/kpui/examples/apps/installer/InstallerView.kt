@@ -22,17 +22,14 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
         col(); bg(palette.window); textColor(palette.text)
-        div {
-            row(); itemsCenter(); h(64.px); px(24.px); gap(12.px); flexNone()
-            text("kpui apps for your phone") { flex1(); size(22.px); weight(FontWeight.Medium); ellipsis() }
-            if (!compact) text("From ${model.shelf.title}") { size(13.px); color(palette.textMuted); ellipsis() }
-        }
-        div {
-            if (compact) col() else row()
-            flex1(); minH(0.px); gap(12.px); px(12.px); pb(12.px)
-            if (compact) overflowYScroll()
-            phonePanel()
-            appsPanel()
+        underTop(bar = { topBar("kpui apps for your phone", subtitle = if (compact) null else "From ${model.shelf.title}") }) { room ->
+            div {
+                if (compact) col() else row()
+                flex1(); minH(0.px); gap(12.px); px(12.px); pt(room); pb(12.px)
+                if (compact) { overflowYScroll(); scrollPadding(top = room) }
+                phonePanel()
+                appsPanel()
+            }
         }
         confirmDialog(model.asking, onClose = { model.answered() })
     }
