@@ -19,7 +19,7 @@ import kotlinx.coroutines.delay
 
 /** The calendar's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun calendarThemes(mode: ThemeMode = ThemeMode.System): Themes =
-    kpuiThemes(mode, snackbars = true, style = { it.withAppNavigation().withPickers() })
+    kpuiThemes(mode, style = { it.withAppNavigation().withPickers() })
 
 /** The band behind the time that is chosen as a drop, the apps' shape, seen on the editor's surface. */
 private fun Theme.withPickers(): Theme = styled {

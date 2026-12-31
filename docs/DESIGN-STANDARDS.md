@@ -60,17 +60,28 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 | Core `Theme.dark()` | Dark | `#4C8DFF` | `#0F1218` | **5.86:1** | — | — |
 | Core `danger` (Light) | Light | `#D63B30` | `#FFFFFF` | **4.64:1** | — | — |
 | Core `danger` (Dark) | Dark | `#E5584D` | `#150A0A` | **5.40:1** | — | — |
+| Apps' `danger` (`kpuiThemes`) | Light | `#C9342A` | `#FFFFFF` | **5.24:1** | **5.24:1** | **4.76:1** |
+| Apps' `danger` (`kpuiThemes`) | Dark | `#E5584D` | `#150A0A` | **5.40:1** | **4.58:1** | **5.25:1** |
 | Default app green | Light | `#246F45` | `#FFFFFF` | **6.11:1** | **6.11:1** | **5.55:1** |
 | Default app green | Dark | `#4CB87A` | `#0A1F14` | **6.93:1** | **6.63:1** | **7.59:1** |
-| Blue app (Messages) | Light | `#3367D6` | `#FFFFFF` | **5.18:1** | **5.18:1** | — |
-| Blue app (Gallery) | Light | `#3B6FE0` | `#FFFFFF` | **4.63:1** | **4.63:1** | — |
-| Blue app (Messages/Gallery) | Dark | `#8AB4F8` | `#0B1E3F` | **7.84:1** | — | — |
+| Blue app (Messages/Photos) | Light | `#3367D6` | `#FFFFFF` | **5.18:1** | **5.18:1** | **4.71:1** |
+| Blue app (Messages/Photos) | Dark | `#8AB4F8` | `#0B1E3F` | **7.84:1** | **7.82:1** | **8.96:1** |
+| PDF reader red | Light | `#BF473D` | `#FFFFFF` | **5.02:1** | **5.02:1** | **4.56:1** |
+| PDF reader red | Dark | `#E5766C` | `#2A0906` | **6.26:1** | **5.60:1** | **6.42:1** |
 | Chat green | Light | `#0C7D5E` | `#FFFFFF` | **5.11:1** | **5.11:1** | — |
 | Chat green | Dark | `#23C498` | `#06231B` | **7.45:1** | **6.58:1** | — |
 | Music green | Light | `#14833C` | `#FFFFFF` | **4.84:1** | **4.84:1** | — |
 | Music green | Dark | `#1FC45A` | `#000000` | **9.10:1** | **8.12:1** | — |
 
+**Quiet on purpose:** two things in the tools stay under 4.5:1, since the eye is meant to pass over them: the logs'
+line numbers (2.8:1) and the database's `NULL`, which stands where a cell holds nothing (2.4:1). They are the
+exception; a new one needs a line here.
+
 **Do not use:**
+- The core's light `danger` (`#D63B30`) as text on `#F4F4F2` (4.21:1). The apps' own passes there.
+- An accent as text on a wash of itself (the reader's red on 16 % of it: 3.6:1). On a wash stands `palette.text`.
+- The light theme's accent on a page that is dark in a light app too (the photo editor). Give such a page
+  the app's dark theme with `themed(...)`.
 - `#2E8B57` with white text or on `#1F1F1F` / `#F4F4F2` (3.85–4.45:1, fails AA).
 - `#FFFFFF` on `#4C8DFF` (3.20:1) or `#E5584D` (3.60:1) in dark themes.
 - `#1FC45A` as text/accent on white in light mode (2.31:1).
@@ -144,7 +155,7 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 
 ## 6. App Architecture & Platform Hygiene
 
-- **One shared theme helper per app suite:** Build default apps from `kpuiThemes(...)` rather than copy-pasting `window`/`surface`/`text` overrides in each app file.
+- **One shared theme helper per app suite:** Build default apps from `kpuiThemes(...)` with their own accent rather than copy-pasting `window`/`surface`/`text` overrides in each app file. It brings the snackbar's look along. `LookTest` holds the apps to it.
 - **Android launcher:**
   - Every launcher `<activity>` must declare its own adaptive `android:icon` and `android:roundIcon`.
   - Include `fontScale` in `android:configChanges` alongside `uiMode|orientation|screenSize|...|density` so system font scaling never destroys in-memory app state.

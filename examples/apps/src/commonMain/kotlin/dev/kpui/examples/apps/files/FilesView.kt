@@ -16,7 +16,7 @@ import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 
 /** The files app's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /** The files' own icons, on the 24 unit grid of [AppIcons]. */
 internal object FileIcons {

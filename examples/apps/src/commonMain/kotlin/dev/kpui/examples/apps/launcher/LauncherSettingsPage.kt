@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.settings.SettingsIcons
 import dev.kpui.examples.apps.settings.card
@@ -215,7 +216,7 @@ internal class LauncherSettingsView(
         appIcon(app, 36f)
         text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
         div {
-            size(22.px); roundedFull(); flexNone(); row(); center()
+            size(22.px); tickCorners(22f); flexNone(); row(); center()
             if (hidden) bg(palette.accent) else border(2.px, palette.textMuted.withAlpha(0.6f))
             if (hidden) icon(AppIcons.Check) { size(14.px); stroke(2.6f); color(palette.onAccent) }
         }

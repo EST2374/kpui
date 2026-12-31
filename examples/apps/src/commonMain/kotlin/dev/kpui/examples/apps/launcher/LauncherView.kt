@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.tickCorners
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlinx.coroutines.Job
@@ -578,7 +579,7 @@ class LauncherView(
                     appGlyph(app, 40.px)
                     text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
                     div {
-                        size(22.px); roundedFull(); flexNone()
+                        size(22.px); tickCorners(22f); flexNone()
                         if (on) bg(KidsGreen) else border(2.px, Color.White.withAlpha(0.4f))
                     }
                 }

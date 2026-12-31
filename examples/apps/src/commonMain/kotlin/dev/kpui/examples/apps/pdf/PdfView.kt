@@ -1,27 +1,20 @@
 package dev.kpui.examples.apps.pdf
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.kpuiThemes
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /** The reader's accent: the red a PDF's icon has everywhere. */
-private val pdfAccent = rgb(0xC0483E)
+private val pdfAccent = rgb(0xBF473D)
 
 /** The reader's light and dark theme, starting in [mode]. The pages stay as their paper is. */
-fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(pdfAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xE9E9E6), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(rgb(0xE5766C), onAccent = rgb(0x2A0906)).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x0C0C0C), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = pdfAccent, accentDark = rgb(0xE5766C), onAccentDark = rgb(0x2A0906))
 
 /** The reader's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object PdfIcons {
@@ -411,7 +404,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
                     }
                     text("${index + 1}") {
                         size(12.px); textCenter(); weight(if (shown) FontWeight.SemiBold else FontWeight.Normal)
-                        color(if (shown) palette.accent else palette.textMuted)
+                        // The ground of the chosen page is the accent, thinned: the accent itself is not read on it.
+                        color(if (shown) palette.text else palette.textMuted)
                     }
                 }
             }

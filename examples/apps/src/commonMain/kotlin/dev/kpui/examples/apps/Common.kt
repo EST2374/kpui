@@ -91,6 +91,13 @@ object KpuiGreen {
 }
 
 /**
+ * The red of the apps' light themes for what is wrong and what deletes. The components' own
+ * (`#D63B30`) is read well on white but stays at 4.2:1 on the apps' window, where "Overdue" and
+ * "Delete contact" stand; this one has 4.8:1 there and 5.2:1 on white or with white on it.
+ */
+private val lightDanger = rgb(0xC9342A)
+
+/**
  * The default apps' light and dark theme (docs/LOOK.md): an off-white or near-black window,
  * white or dark grey surfaces, and one calm accent, kpui's green unless an app picks another.
  * With [snackbars] the themes carry the apps' snackbar look ([withAppSnackbars]); [style] adds
@@ -103,7 +110,7 @@ fun kpuiThemes(
     onAccentLight: Color = Color.White,
     accentDark: Color = KpuiGreen.Dark,
     onAccentDark: Color = KpuiGreen.OnDark,
-    snackbars: Boolean = false,
+    snackbars: Boolean = true,
     follows: Follows = Follows.Everything,
     style: (Theme) -> Theme = { it },
 ): Themes {
@@ -111,7 +118,7 @@ fun kpuiThemes(
     val light = Theme.light().withAccent(accentLight, onAccentLight)
     val dark = Theme.dark().withAccent(accentDark, onAccentDark)
     return AppThemes(
-        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).finish(),
+        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111), danger = lightDanger)).finish(),
         dark = dark.copy(palette = dark.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).finish(),
         mode = mode,
         follows = follows,
