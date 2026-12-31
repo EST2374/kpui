@@ -4000,9 +4000,13 @@ class CodeView : View() {
             flex1(); overflowXScroll(); itemsStart(); id("code")
             trackScroll(scroll)
             onSizeChange {
+                val shrinks = it.height < listHeight
+                val showed = shrinks && focused && touchedLast && showsCaret(listHeight)
                 listWidth = it.width
                 wrappedIn = it.width
                 listHeight = it.height
+                viewportHeight = it.height
+                if (showed) keepCaretOver(it.height)
             }
             trackFocus(focus)
             onFocusChange {
@@ -4661,6 +4665,21 @@ class CodeView : View() {
         if (caret - gutterWidth < x) x = max(0f, caret - gutterWidth - margin)
         else if (caret + 2f > x + viewportWidth) x = caret + 2f + margin - viewportWidth
         if (x != scroll.scrollX || y != scroll.scrollY) scroll.scrollTo(x, y)
+    }
+
+    // Whether the caret's row is in view, at least a part of it, in a code area of this [height].
+    private fun showsCaret(height: Float): Boolean {
+        val top = document.rowOf(document.primary.head) * lineHeight - scroll.scrollY
+        return top < height && top + lineHeight > 0f
+    }
+
+    // The keyboard comes up only once a finger chose a place, and takes the room of it when that
+    // was in the lower half: the row goes up with its handles, or the toolbar over a word would
+    // be behind the keyboard with it. One scrolled out of view before stays there.
+    private fun keepCaretOver(height: Float) {
+        val top = document.rowOf(document.primary.head) * lineHeight
+        val bottom = top + lineHeight + if (touchHandles) HANDLE_SIZE else 0f
+        if (bottom > scroll.scrollY + height) scroll.scrollToY(min(top, bottom - height))
     }
 
     // What a screen reader is given of the code, see [Div.accessibilityText]: a file of 100 000

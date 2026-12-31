@@ -338,6 +338,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Draws the project's PDF files; `null` where nothing does. Set before the view shows. */
     var pdfs: Pdfs? = null
 
+    /** Whether the soft keyboard in use has the keys for code itself, see [EditorView.keyboardHasCodeKeys]. */
+    var keyboardHasCodeKeys: () -> Boolean = { false }
+
     /** The debugger's tool window, from the first program that was debugged on. */
     var debug: DebugTool? by state(null)
         private set
@@ -1210,6 +1213,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun makeEditor(path: String): EditorView = EditorView(fs, languages).also { editor ->
         editor.showsBar = false
         editor.pdfs = pdfs
+        editor.keyboardHasCodeKeys = { keyboardHasCodeKeys() }
         editor.onNavigate = { navigate(it) }
         editor.onOpenLink = { target, anchor -> openLink(target, anchor) }
         editor.browser = { onOpenUrl }
@@ -2553,7 +2557,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return out
     }
 
-    /** Where the word [name] is written in the project's files, for Find Usages without a language server ([CodeView.written]). */
+    /** Where the word [name] is written in the project's files and means what is called so, for Find Usages without a language server ([CodeView.written]). */
     suspend fun writtenIn(name: String): List<LspLocation> {
         if (indexStale || index.files.isEmpty()) {
             indexStale = false
@@ -2564,7 +2568,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
         val result = withContext(Dispatchers.Default) {
-            ProjectSearch.search(files, SearchQuery(name, matchCase = true, wholeWord = true), { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = MAX_OWN_USAGES)
+            ProjectSearch.named(files, name, { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = MAX_OWN_USAGES)
         }
         val out = ArrayList<LspLocation>()
         for (file in result.files) {

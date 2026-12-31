@@ -45,6 +45,15 @@ class RenameLocalTest {
     }
 
     @Test
+    fun aSentenceOfACommentKeepsItsWords() {
+        check(
+            "A.kt", "thing",
+            "/**\n * What an item is. The item goes in, see [item].\n * @param item the item\n */\nfun put(it|em: Int) {\n    // The item is new.\n    g(item)\n}\n",
+            "/**\n * What an item is. The item goes in, see [thing].\n * @param thing the item\n */\nfun put(thing: Int) {\n    // The item is new.\n    g(thing)\n}\n",
+        )
+    }
+
+    @Test
     fun whatOthersSeeIsLeftAlone() {
         val no = "Without a language server only names inside a function can be renamed"
         for ((file, code) in listOf(

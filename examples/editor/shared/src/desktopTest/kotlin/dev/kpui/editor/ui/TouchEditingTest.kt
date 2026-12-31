@@ -28,6 +28,8 @@ class TouchEditingTest {
     @AfterTest
     fun reset() {
         host?.dispose()
+        SystemAppearance.safeArea = Edges.Zero
+        SystemAppearance.keyboardHeight = 0f
         Kpui.staleReadCheck = null
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
@@ -107,6 +109,77 @@ class TouchEditingTest {
         window.renderFrame()
         assertEquals("greeting", window.window.clipboardText)
         assertTrue(editor.code.document.primary.isEmpty, "copied, the caret goes to the end")
+    }
+
+    // A phone's keyboard of [height] comes up, or goes with 0: it takes the foot of the window, as Android says it.
+    private fun HeadlessWindow.keyboard(height: Float) {
+        SystemAppearance.safeArea = Edges(0f, 0f, height, 0f)
+        SystemAppearance.keyboardHeight = height
+        renderFrame()
+    }
+
+    private fun HeadlessWindow.isInCode(key: String): Boolean {
+        val code = boundsOf("code")
+        val shown = find { it.key == key }.singleOrNull()?.bounds ?: return false
+        return shown.y >= code.y && shown.y + shown.height <= code.y + code.height + 1f
+    }
+
+    private fun longFile() = (1..60).joinToString("\n") { "val cup$it = $it" }
+
+    @Test
+    fun theKeyboardDoesNotCoverWhatALongPressSelected() {
+        val (window, editor) = open(longFile())
+        window.longPress(window.pointIn("cup28 ", 2))
+        assertEquals("cup28", editor.selected())
+        window.keyboard(320f)
+        assertTrue(window.isInCode("selectionStart") && window.isInCode("selectionEnd"), "the word is over the keyboard, its handles too")
+        assertTrue(window.has("copy"), "and so is the toolbar")
+        assertTrue(window.find { it.key == "copy" }.single().bounds.y > 0f)
+        window.picture("touch-over-keyboard")
+        window.click("copy")
+        assertEquals("cup28", window.window.clipboardText)
+    }
+
+    @Test
+    fun theKeyboardDoesNotCoverTheCaretOfATap() {
+        val (window, editor) = open(longFile())
+        window.tap(window.pointIn("cup28 ", 3))
+        window.keyboard(320f)
+        assertTrue(window.isInCode("caretHandle"))
+        // It grows by a row of suggestions, and typing goes on in view.
+        window.keyboard(370f)
+        assertTrue(window.isInCode("caretHandle"))
+        repeat(8) { window.window.textInput("\n"); window.renderFrame() }
+        val code = window.boundsOf("code")
+        val caret = window.find { it.text?.contains("28 = 28") == true }.first().bounds
+        assertTrue(caret.y + caret.height <= code.y + code.height + 1f, "typed below the keyboard's edge")
+        assertTrue(editor.code.document.rope.toString().contains("cup\n"))
+    }
+
+    @Test
+    fun whereTheKeyboardLeavesHardlyAnyRoomTheRowItselfShows() {
+        // As on a phone held sideways: a row fits, its handle below it does not.
+        val (window, _) = open(longFile())
+        window.tap(window.pointIn("cup28 ", 3))
+        val full = window.boundsOf("code").height
+        window.keyboard(full - 24f)
+        val code = window.boundsOf("code")
+        val row = window.find { it.text?.contains("cup28 ") == true }.first().bounds
+        assertTrue(code.height in 20f..30f, "${code.height}")
+        assertTrue(row.y >= code.y - 1f && row.y < code.y + code.height / 2, "$row in $code")
+    }
+
+    @Test
+    fun aCaretThatWasScrolledAwayStaysThereWhenTheKeyboardComes() {
+        val (window, editor) = open(longFile())
+        window.tap(window.pointIn("cup3 ", 3))
+        window.drag(200f, 500f, 200f, 100f)
+        window.after(2_000)
+        val shown = window.find { it.text?.contains("cup") == true }.minOf { it.text!!.substringAfter("cup").substringBefore(' ').toInt() }
+        assertTrue(shown > 4, "scrolled past the caret: $shown")
+        window.keyboard(320f)
+        assertEquals(shown, window.find { it.text?.contains("cup") == true }.minOf { it.text!!.substringAfter("cup").substringBefore(' ').toInt() })
+        assertEquals(2, editor.code.document.rope.lineOf(editor.code.document.primary.head))
     }
 
     @Test
@@ -265,6 +338,36 @@ class TouchEditingTest {
         assertEquals(before, doc.rope.toString(), "nor typed")
         assertEquals(doc.rope.length, editor.selected().length, "Ctrl+A selected everything")
         window.picture("touch-extra-keys")
+    }
+
+    @Test
+    fun besideAKeyboardWithARowForCodeOnlyTheOtherKeysShow() {
+        val (window, editor) = open()
+        var ofKeyboard by globalState(true)
+        editor.keyboardHasCodeKeys = { ofKeyboard }
+        window.tap(window.pointIn("greeting", 3))
+        assertTrue(window.has("esc") && window.has("left"), "no keyboard is up yet")
+        window.keyboard(320f)
+        for (key in listOf("esc", "tab", "ctrl", "left", "up", "down", "right", "key-(", "key-]", "key-{")) assertFalse(window.has(key), key)
+        for (key in listOf("undo", "redo", "key-<", "key-;", "key-=")) assertTrue(window.has(key), key)
+        window.picture("touch-extra-keys-beside")
+        window.click("key-;")
+        window.renderFrame()
+        assertTrue(editor.code.document.rope.toString().contains("gre;eting"))
+        window.click("undo")
+        window.renderFrame()
+        assertFalse(editor.code.document.rope.toString().contains("gre;eting"))
+        // Another keyboard is chosen while the code is in front.
+        ofKeyboard = false
+        window.renderFrame()
+        assertTrue(window.has("esc") && window.has("ctrl") && window.has("key-("))
+        window.click("ctrl")
+        ofKeyboard = true
+        window.renderFrame()
+        assertTrue(window.has("ctrl"), "latched, it stays to let go of it")
+        window.click("ctrl")
+        window.renderFrame()
+        assertFalse(window.has("ctrl"))
     }
 
     @Test

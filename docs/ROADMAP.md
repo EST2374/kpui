@@ -3029,6 +3029,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] The toolbar over a selected name also offers Rename and, in a project, Go to declaration and Find usages, as the
     menu of the right button does, which a finger cannot open; in a second row, since a phone is
     too narrow for one.
+  - [x] The keyboard does not cover what a finger chose: when it comes up, the row of the caret or of the selected word
+    goes up over it, with the handles and the toolbar, and typing in the last row in view scrolls. Where kpui's own
+    keyboard is up, whose row over a field of code has Esc, Tab, Ctrl, the arrows and the brackets, the editor's row leaves
+    these out (`EditorView.keyboardHasCodeKeys`; Android says which keyboard is chosen).
   - [ ] By hand, on a real phone: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a
     keyboard), and a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test). Nothing else
     of EM1 is open.
@@ -3359,7 +3363,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     this file's first, and on to the next of the same name when pressed on
     one; Ctrl+Q and the pointer show the declaration's line and the comment above it
     (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
-    every place the name is written as a whole word, in the Usages tool window. They go by
+    every place the name is written as a whole word, in the Usages tool window, but not where
+    a comment only has the word in a sentence (`[put]` and `@param put` count). They go by
     the name alone, which a server does better, so a server's answers take their place where
     one runs. Rename needs one for what other files know, since a search by name cannot tell which places
     mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
