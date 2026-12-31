@@ -17,6 +17,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
   stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
   and what is revealed (a caret, a focused control) stays above it.
+- `kpui-core`, Android: a `KpuiView` that is in no activity, a keyboard's or an overlay's, goes on
+  showing what changes when the last activity of its process is closed. Phones with One UI 9 run no
+  animation callbacks from then on, and its frames waited for one.
 - `kpui-components`: `underTop(height, shade, bar) { room -> }` is a screen whose content runs on
   under its top bar and the phone's status bar instead of ending below them. The bar has no
   ground: its buttons and a search field float over the content, cut in the theme's corner style,

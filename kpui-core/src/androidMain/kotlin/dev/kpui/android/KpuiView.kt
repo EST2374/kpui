@@ -50,6 +50,7 @@ import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
 import dev.kpui.SavedState
+import dev.kpui.Scene
 import dev.kpui.StateSaver
 import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
@@ -503,7 +504,7 @@ class KpuiView @JvmOverloads constructor(
         // The safe area is the activity's; an overlay is a window elsewhere on the screen.
         current.hasSystemBars = !isOverlay
         current.calmRefreshNanos = calmRefreshNanos()
-        val scene = current.draw(width / density, height / density, density)
+        val scene = drawFrame(current, width / density, height / density)
         askForFrameRate(steadyFrameRate(current.paceNanos))
         // Not in the frame being drawn: the window's attributes lead to a layout.
         if (calmScreen.frame(current.paceNanos, current.frameTimeNanos, fingerIsDown || !ownsScreen())) post(afterFrame)
@@ -516,6 +517,20 @@ class KpuiView @JvmOverloads constructor(
         if (isInputMethod && abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
         // The frame may have replaced the field's text, or moved its caret.
         inputConnection?.sync(external = true)
+    }
+
+    // Whether this view is an activity's, and not a keyboard's or an overlay's; and whether its
+    // window is being drawn: what [requestFrame] goes by.
+    private val inActivity = activityOf(context) != null
+    private var drawing = false
+
+    private fun drawFrame(window: Window, width: Float, height: Float): Scene {
+        drawing = true
+        try {
+            return window.draw(width, height, density)
+        } finally {
+            drawing = false
+        }
     }
 
     // The frames a second the system was last asked for, 0 for none.
@@ -826,7 +841,7 @@ class KpuiView @JvmOverloads constructor(
             // shown.
             contentIsStale = false
             val most = if (MeasureSpec.getMode(spec) == MeasureSpec.UNSPECIFIED) resources.displayMetrics.heightPixels else MeasureSpec.getSize(spec)
-            current.draw(logicalWidth, most / density, density)
+            drawFrame(current, logicalWidth, most / density)
             wanted = current.contentHeight(logicalWidth)
         }
         val pixels = kotlin.math.ceil(wanted * density).toInt()
@@ -910,7 +925,19 @@ class KpuiView @JvmOverloads constructor(
     // WindowHost
     // -----------------------------------------------------------------------------------------
 
-    override fun requestFrame() = postInvalidateOnAnimation()
+    override fun requestFrame() {
+        if (inActivity) return postInvalidateOnAnimation()
+        // Some phones (One UI 9) run no animation callbacks in a process whose last activity went
+        // away, and that is what postInvalidateOnAnimation waits for: a keyboard stood still once
+        // its settings had been opened and closed. The frame itself is no such callback.
+        when {
+            handler?.looper?.isCurrentThread != true -> postInvalidate()
+            // Asked for at once, the next frame would hold back the thread's other messages until
+            // it is drawn, and something that moves by itself would never let them through.
+            drawing -> postInvalidate()
+            else -> invalidate()
+        }
+    }
 
     override fun requestFrameAfter(delayMillis: Long) = postInvalidateDelayed(delayMillis)
 
