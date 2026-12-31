@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a `tab` can be reached with the keyboard, as its documentation said: Tab stops
+  at every tab of a `tabBar`, Left, Right, Home and End move the focus among them, and Enter or
+  Space selects. The focused tab has the focus ring's colour behind it.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a

@@ -128,6 +128,9 @@ fun ParentElement.splitPane(
  * A row of [tab]s over what they switch between, as an editor's open files: it scrolls
  * sideways when they do not fit. Style rule: `tabbar`.
  *
+ * With the keyboard, Tab stops at every tab, Left and Right move the focus to the one beside it
+ * and Home and End to the first and the last; Enter or Space selects it.
+ *
  * ```
  * tabBar {
  *     for ((i, name) in files.withIndex()) {
@@ -141,8 +144,7 @@ fun tabBar(style: Div.() -> Unit = {}, block: Div.() -> Unit): Div =
 
 private fun buildTabBar(style: Div.() -> Unit, block: Div.() -> Unit): Div {
     val current = theme
-    val bar = Div()
-    bar.apply {
+    return provide(CurrentTabs, TabPlace()) {
         row(); itemsEnd(); shrink0(); overflowXScroll()
         bg(current.palette.window)
         borderB(current.metrics.borderWidth); borderColor(current.palette.border)
@@ -151,8 +153,21 @@ private fun buildTabBar(style: Div.() -> Unit, block: Div.() -> Unit): Div {
         current.styles.apply(this, "tabbar")
         style()
     }
-    return bar
 }
+
+/** The [tabBar] a [tab] is in, from which it learns how many there are beside it. */
+private class TabPlace {
+    /** How many tabs there are so far. */
+    var tabs = 0
+
+    // Inherited values are compared to see whether a view inside has to render again: one bar is
+    // as good as another.
+    override fun equals(other: Any?): Boolean = other is TabPlace
+
+    override fun hashCode(): Int = 0
+}
+
+private val CurrentTabs = Inherited("tabs") { TabPlace() }
 
 /** Adds a [tabBar]. */
 fun ParentElement.tabBar(style: Div.() -> Unit = {}, block: Div.() -> Unit): Div = add(buildTabBar(style, block))
@@ -160,7 +175,8 @@ fun ParentElement.tabBar(style: Div.() -> Unit = {}, block: Div.() -> Unit): Div
 /**
  * One tab of a [tabBar]: its [label], underlined in the accent colour while [selected], with a
  * dot after it when [modified] (unsaved changes, say). A click, Enter or Space calls [onSelect];
- * with [onClose] it has a close button, and a click of the middle button closes it too. Style
+ * with [onClose] it has a close button, and a click of the middle button closes it too. The keys
+ * that go from tab to tab are the [tabBar]'s. Style
  * rules: `tab`, `tab.selected`, `tab.close`.
  */
 fun tab(
@@ -183,6 +199,8 @@ private fun buildTab(
 ): Div {
     val current = theme
     val palette = current.palette
+    val place = CurrentTabs.current
+    val index = place.tabs++
     val item = Div()
     item.apply {
         row(); itemsCenter(); gap(6.px); shrink0()
@@ -191,10 +209,22 @@ private fun buildTab(
         borderB(2.px); borderColor(if (selected) palette.accent else Color.Transparent)
         textColor(if (selected) palette.text else palette.textMuted)
         cursorPointer()
+        focusable()
         role(Role.Tab); label(if (modified) "$label, modified" else label); selected(selected)
         hover { bg(palette.surfaceHover); textColor(palette.text) }
         text(label) { maxLines(1) }
         if (modified) text("•") { textColor(palette.accent) }
+        // A halo around it would be cut off by the bar, which scrolls, and lie under the next tab.
+        focusVisible { bg(palette.focusRing) }
+        onKeyDown { event ->
+            when (event.key) {
+                Keys.Right -> if (index < place.tabs - 1) event.window.focusNext()
+                Keys.Left -> if (index > 0) event.window.focusPrevious()
+                Keys.Home -> repeat(index) { event.window.focusPrevious() }
+                Keys.End -> repeat(place.tabs - 1 - index) { event.window.focusNext() }
+                else -> event.propagate()
+            }
+        }
         onClick { onSelect() }
         if (onClose != null) {
             onMouseDown { event -> if (event.button == MouseButton.Middle) onClose() else event.propagate() }
