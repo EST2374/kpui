@@ -3,17 +3,16 @@ package dev.kpui.examples.apps.gallery
 import dev.kpui.*
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
-import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.heldSideways
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
@@ -22,12 +21,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
-/** The gallery's light and dark theme, starting in [mode]: the phone's own gallery is plain. */
-fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(rgb(0x3B6FE0)).withAppNavigation().withAppSnackbars(),
-    dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)).withAppNavigation().withAppSnackbars(),
-    mode = mode,
-)
+/** The gallery's light and dark theme, starting in [mode], with the calm blue the messages have too. */
+fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = rgb(0x3367D6), accentDark = rgb(0x8AB4F8), onAccentDark = rgb(0x0B1E3F), style = { it.withAppNavigation() })
 
 // The title row of the library, of an album, the trash and the search, and the bar that takes its
 // place while photos are selected: one height, or the photos would jump when the first is chosen.
@@ -98,7 +94,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // The editor takes the grids' place. Their box stays, empty and hidden, and keeps
             // where each was scrolled to: a list that is in no frame begins at its top again.
             div { id(LIBRARY); hidden() }
-            div { editorScreen(editor) }
+            themed(editorThemes) { editorScreen(editor) }
             return@surface
         }
         col(); relative(); bg(theme.palette.window)
@@ -1727,6 +1723,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     // Whether the menu shows that asks for the photo itself or a copy.
     private var savingHow by state(false)
+
+    // The editor is black in a light app too, so that a photo's colours are judged by themselves:
+    // what is chosen in it takes the accent that is made for a dark ground.
+    private val editorThemes = galleryThemes(ThemeMode.Dark)
 
     // How large the editor's stage is, between its bar and its panel.
     private var editStage by state(Size.Zero)

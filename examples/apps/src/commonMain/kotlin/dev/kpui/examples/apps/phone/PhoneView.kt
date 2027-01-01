@@ -40,13 +40,8 @@ import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 
-/**
- * The call button's green, the same in light and dark: the light theme's kpui green, dark
- * enough for its white handset (6.1:1).
- */
-private val callGreen = KpuiGreen.Light
-
-// Buttons that call are green whatever colour the user gave the apps: a red one hangs up.
+// What calls is green whatever colour the user gave the apps, since a red one hangs up, and the
+// green follows the theme: on a dark card the light theme's is at 2.7:1, the dark one's at 6.6:1.
 private val callFill: Color get() = if (theme.isDark) KpuiGreen.Dark else KpuiGreen.Light
 private val onCallFill: Color get() = if (theme.isDark) KpuiGreen.OnDark else Color.White
 
@@ -535,7 +530,7 @@ class PhoneView(
                 active { bg(palette.surfacePressed) }
                 label("Call ${contact.name}")
                 onClick { model.dial.call(first.number) }
-                icon(AppIcons.Call) { size(22.px); color(callGreen) }
+                icon(AppIcons.Call) { size(22.px); color(callFill) }
             }
         }
     }
@@ -908,7 +903,7 @@ class PhoneView(
             roundIcon("message-${number.number}", AppIcons.Chat, "Write a message") { model.message(number.number) }
             div {
                 w(44.px); h(44.px); flexNone(); row(); center()
-                icon(AppIcons.Call) { size(22.px); color(callGreen) }
+                icon(AppIcons.Call) { size(22.px); color(callFill) }
             }
         }
     }
@@ -920,7 +915,7 @@ class PhoneView(
         row(); itemsCenter(); gap(14.px); h(48.px); px(28.px)
         icon(directionIcon(call.type)) {
             size(18.px); stroke(2f); flexNone()
-            color(if (call.type.missed) palette.danger else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+            color(if (call.type.missed) palette.danger else if (call.type == CallType.Outgoing) callFill else palette.textMuted)
         }
         div {
             col(); flex1(); minW(0.px)
@@ -1029,7 +1024,7 @@ class PhoneView(
                 onClick { calls.toggle(group.key) }
                 icon(directionIcon(call.type)) {
                     size(18.px); stroke(2f); flexNone()
-                    color(if (call.type.missed) missedColor else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+                    color(if (call.type.missed) missedColor else if (call.type == CallType.Outgoing) callFill else palette.textMuted)
                 }
                 val who = call.name ?: if (call.number.isEmpty()) "Unknown number" else model.contacts.format(call.number)
                 val count = if (group.calls.size > 1) " (${group.calls.size})" else ""

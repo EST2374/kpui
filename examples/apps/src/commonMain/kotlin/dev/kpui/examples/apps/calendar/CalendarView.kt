@@ -19,7 +19,7 @@ import kotlinx.coroutines.delay
 
 /** The calendar's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun calendarThemes(mode: ThemeMode = ThemeMode.System): Themes =
-    kpuiThemes(mode, snackbars = true, style = { it.withAppNavigation().withPickers() })
+    kpuiThemes(mode, style = { it.withAppNavigation().withPickers() })
 
 /** The band behind the time that is chosen as a drop, the apps' shape, seen on the editor's surface. */
 private fun Theme.withPickers(): Theme = styled {
@@ -378,7 +378,7 @@ private fun Div.monthIn(view: CalendarView, room: Size) {
     div {
         // Anywhere on the page: the day's list keeps its own drags until it is at its top.
         col(); flex1(); minH(0.px); onDrag(DragAxis.Vertical, pull)
-        val look = MonthLook(wide = false, titles = (height - small) / (large - small), height = large, glide = glide, moving = drag.moving, onPull = pull)
+        val look = MonthLook(wide = false, titles = (height - small) / (large - small), height = large, glide = glide, moving = drag.moving)
         monthGrid(view, look) { flexNone(); animate(height, glide) { h(it.px) } }
         div {
             id("month-handle"); row(); center(); h(HANDLE.px); flexNone(); cursorPointer()
@@ -441,12 +441,9 @@ internal class MonthDrag : Entity() {
 /**
  * How a month is drawn: [wide] beside the chosen day, or on a phone. [titles] goes from 0, dots
  * below the dates, to 1, the events' titles, for which there are [height] pixels; it takes [glide]
- * milliseconds to change, and while it is [moving] both are there. [onPull] gets a finger's drags up and down.
+ * milliseconds to change, and while it is [moving] both are there.
  */
-private class MonthLook(
-    val wide: Boolean, val titles: Float, val height: Float, val glide: Int = 0, val moving: Boolean = false,
-    val onPull: ((DragEvent) -> Unit)? = null,
-)
+private class MonthLook(val wide: Boolean, val titles: Float, val height: Float, val glide: Int = 0, val moving: Boolean = false)
 
 private const val WEEKDAYS = 24f
 private const val HANDLE = 24f
@@ -482,8 +479,6 @@ private fun Div.month(model: CalendarModel, first: CalendarDate, look: MonthLook
     val start = model.weekStart(first.epochDay)
     val weeks = ((first.epochDay + first.lengthOfMonth - start + 6) / 7).toInt()
     val month = first.epochDay until first.epochDay + first.lengthOfMonth
-    // Here too, since the pager keeps a press on its pages from what is around it.
-    look.onPull?.let { onDrag(DragAxis.Vertical, it) }
     val lines = ((look.height / weeks - TITLES_TOP) / TITLE).toInt()
     // Dots where not one title fits, as on a phone that lies on its side.
     val dots = lines < 1

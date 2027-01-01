@@ -22,7 +22,7 @@ import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f

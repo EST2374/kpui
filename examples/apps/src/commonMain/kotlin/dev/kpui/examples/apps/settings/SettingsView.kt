@@ -5,7 +5,6 @@ import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppLook
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
@@ -13,6 +12,7 @@ import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.files.formatSize
 import dev.kpui.examples.apps.besideWidth
@@ -29,15 +29,8 @@ private const val SEARCH_ROW = 52f
 private val settingsAccent = rgb(0x4A6FA5)
 
 /** The settings app's light and dark theme, starting in [mode]. */
-fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(settingsAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(rgb(0x7FA3D9), onAccent = rgb(0x0E1622)).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = settingsAccent, accentDark = rgb(0x7FA3D9), onAccentDark = rgb(0x0E1622))
 
 /** The settings' own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object SettingsIcons {
