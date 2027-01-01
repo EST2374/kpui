@@ -464,6 +464,92 @@ class IdeTest {
         assertTrue(window.shows("Ctrl+Alt+←"))
     }
 
+    // Frames, and real time for what runs on other threads, while the clock stands: what waits
+    // for time does not happen.
+    private fun still(window: HeadlessWindow, until: () -> Boolean = { true }) {
+        val end = System.nanoTime() + 5_000_000_000L
+        var frames = 0
+        do {
+            window.renderFrame()
+            Thread.sleep(2)
+        } while ((frames++ < 6 || !until()) && System.nanoTime() < end)
+        window.renderFrame()
+    }
+
+    @Test
+    fun findInFilesLooksAtOnceWhenItIsAskedForAndWaitsOnlyWhileTyping() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        window.clickText("fun main() {")
+        window.key(Keys.Home)
+        // Asked for with the word at the caret: the matches come without a wait.
+        val asked = clock.nowMillis
+        window.window.keyDown("f", Modifiers(control = true, shift = true))
+        still(window) { !ide.finding }
+        assertEquals(asked, clock.nowMillis)
+        assertEquals("fun", ide.findQuery.text)
+        assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
+        // A letter typed may be the first of a word: it is looked for once the typing rests.
+        window.window.textInput("x")
+        still(window)
+        assertEquals("x", ide.findQuery.text)
+        assertTrue(ide.finding)
+        assertEquals(2, ide.findResult!!.files.size, "still the matches of before")
+        clock.advance(100)
+        still(window) { !ide.finding }
+        assertEquals(listOf("src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
+        // Enter says that the word is whole: looked for now.
+        window.window.textInput("q")
+        still(window)
+        assertTrue(ide.finding)
+        val entered = clock.nowMillis
+        window.window.keyDown(Keys.Enter)
+        still(window) { !ide.finding }
+        assertEquals(entered, clock.nowMillis)
+        assertEquals("xq", ide.findQuery.text)
+        assertEquals(0, ide.findResult!!.count)
+        assertTrue(window.shows("Nothing found"))
+        // A switch of the search is asked for, not typed.
+        ide.findInFiles(ide.findQuery.copy(text = "TWICE", matchCase = true))
+        still(window) { !ide.finding }
+        assertEquals(entered, clock.nowMillis)
+        assertEquals(0, ide.findResult!!.count)
+        ide.findInFiles(ide.findQuery.copy(matchCase = false))
+        still(window) { !ide.finding }
+        assertEquals(1, ide.findResult!!.count)
+    }
+
+    @Test
+    fun theFilesOfTheProjectAreListedBeforeTheFirstSearchAsksForThem() {
+        val fs = project()
+        val ide = IdeView(fs, "/work/kpui")
+        val window = open(ide)
+        assertTrue(ide.index.files.isEmpty(), "not while the project opens")
+        repeat(6) { settle(window) }
+        assertEquals(
+            listOf("README.md", "build.gradle.kts", "src/main/App.kt", "src/main/Util.kt", "src/test/AppTest.kt"),
+            ide.index.files.map { it.relative }.sorted(),
+        )
+        val listed = fs.listings
+        ide.findInFiles(dev.kpui.editor.model.SearchQuery("twice"))
+        still(window) { !ide.finding }
+        assertEquals(listOf("src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
+        assertEquals(listed, fs.listings, "the search had the list already")
+        // A file that comes later, in a folder the tree shows, is found as well: the list is
+        // made anew, again before the next search asks.
+        fs.contents["/work/kpui/More.kt"] = "fun thrice(x: Int) = twice(x) + x\n"
+        fs.changed("/work/kpui/More.kt")
+        repeat(7) { settle(window) }
+        assertTrue("More.kt" in ide.index.files.map { it.relative })
+        val again = fs.listings
+        ide.findInFiles(dev.kpui.editor.model.SearchQuery("thrice"))
+        still(window) { !ide.finding }
+        assertEquals(listOf("More.kt"), ide.findResult!!.files.map { it.file.relative })
+        assertEquals(again, fs.listings)
+    }
+
     @Test
     fun findInFilesListsTheMatchesAndOpensOne() {
         val ide = IdeView(project(), "/work/kpui")

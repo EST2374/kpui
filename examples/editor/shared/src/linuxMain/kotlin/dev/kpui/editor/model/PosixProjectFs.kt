@@ -22,6 +22,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -142,10 +143,18 @@ object PosixProjectFs : ProjectFs {
         bytesOf(path, Int.MAX_VALUE, textOnly = true) { bytes, size -> if (looksBinary(bytes, size)) null else bytes.decodeToString(0, size) }
     }
 
+    override suspend fun readIfHas(path: String, wanted: ByteScan): String? = withContext(Dispatchers.IO) {
+        bytesOf(path, Int.MAX_VALUE, textOnly = true) { bytes, size ->
+            if (looksBinary(bytes, size) || !wanted.mayBeIn(bytes, size)) null else bytes.decodeToString(0, size)
+        }
+    }
+
     private fun looksBinary(bytes: ByteArray, size: Int): Boolean {
         for (i in 0 until minOf(size, BINARY_START)) if (bytes[i] == 0.toByte()) return true
         return false
     }
+
+    override val readsOn: CoroutineContext get() = Dispatchers.IO
 
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { bytesOf(path, atMost) { bytes, size -> bytes.copyOf(size) } }
 
@@ -165,7 +174,9 @@ object PosixProjectFs : ProjectFs {
             var size = 0
             while (true) {
                 if (size == bytes.size) bytes = bytes.copyOf(bytes.size * 2)
-                val count = bytes.usePinned { platform.posix.read(fd, it.addressOf(size), (bytes.size - size).convert()) }
+                // Of a large file only the start at first: a picture or an archive ends there.
+                val most = if (textOnly && size == 0 && bytes.size > READ_WHOLE) BINARY_START else bytes.size - size
+                val count = bytes.usePinned { platform.posix.read(fd, it.addressOf(size), most.convert()) }
                 if (count < 0L) {
                     if (errno == EINTR) continue
                     fail("Cannot read", path)
@@ -469,6 +480,9 @@ object PosixProjectFs : ProjectFs {
 
     // How much room a file gets at once for the size it says it has.
     private const val LARGEST_AT_ONCE = 64L * 1024 * 1024
+
+    // A file of no more bytes is read at once where only a text is wanted, before it is known to be one.
+    private const val READ_WHOLE = 64 * 1024
 
     // 0777, less the umask.
     private const val FOLDER_MODE = 511u

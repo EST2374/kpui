@@ -78,6 +78,22 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun onlyATextWithAMatchIsReadForASearchForIt() = runBlocking {
+        val path = "$root/file"
+        val wanted = ByteScan.of(SearchQuery("Needle"))!!
+        // Longer than what is looked at first, with the match behind that, and at the very end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("needle", "a NEEDLE in the hay", long + "needle", "x".repeat(BINARY_START - 3) + "needle")) {
+            PosixProjectFs.write(path, text)
+            assertEquals(text, PosixProjectFs.readIfHas(path, wanted))
+        }
+        for (other in listOf("", "hay", long, "needl", "PNG\u0000needle", "x".repeat(BINARY_START - 1) + "\u0000needle")) {
+            PosixProjectFs.write(path, other)
+            assertNull(PosixProjectFs.readIfHas(path, wanted))
+        }
+    }
+
+    @Test
     fun readsAFileAsItIs() = runBlocking {
         system("printf '\\211PNG\\000\\377' > '$root/logo.png'")
         assertContentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, -1), PosixProjectFs.readBytes("$root/logo.png", 6))

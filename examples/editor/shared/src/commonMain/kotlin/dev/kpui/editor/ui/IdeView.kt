@@ -448,7 +448,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // As [closedBookmarks], where a debugged program stops.
     private val closedBreakpoints = HashMap<String, List<Breakpoint>>()
     private val status = StatusBar()
+
+    // Whether the list of the project's files is older than a change on the disk. The list is
+    // made again ahead of the next search ([listAhead]), so what else was read from the files
+    // goes by [filesVersion], which counts the changes.
     private var indexStale = true
+        set(value) {
+            field = value
+            if (value) filesVersion++
+        }
+    private var filesVersion = 0
 
     // The declarations of the project's files as they were last read, for Go to Class and Go
     // to Symbol; those of the open files are read from their editors when they are asked for.
@@ -536,6 +545,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             symbolsStale = true
             if (bottomTool == BottomTool.Todos) todos?.follow(folder)
             launch {
+                listAhead()
                 followGit()
                 reloadFolder(folder)
                 // Another branch may bring other descriptions, or none.
@@ -556,6 +566,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         listing(root) { tree.load() }
         followGit()
         readLanguages()
+        listAhead()
         launch {
             try {
                 rootName = fs.displayName(root).ifEmpty { rootName }
@@ -2166,8 +2177,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         findInFiles(findQuery)
     }
 
-    /** Looks for [query] in every file of the project, open files as they are in their editors. */
-    fun findInFiles(query: SearchQuery) {
+    /**
+     * Looks for [query] in every file of the project, open files as they are in their editors:
+     * at once, or with [typed] once the typing rests for a moment.
+     */
+    fun findInFiles(query: SearchQuery, typed: Boolean = false) {
         findQuery = query
         replaced = null
         findJob?.cancel()
@@ -2175,21 +2189,33 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             findResult = null
             leaveFindPlaces()
             finding = false
+            findWaits = false
             return
         }
         finding = true
+        findWaits = typed
         val open = openTexts()
         findJob = launch {
-            // Typing goes on: look once it rests.
-            delay(FIND_DELAY_MILLIS)
+            // Typing goes on: look once it rests. A search that was asked for starts now.
+            if (typed) delay(FIND_DELAY_MILLIS)
+            findWaits = false
             val files = indexedFiles().filter { fs.isNear(it.path) }
-            val result = withContext(Dispatchers.Default) {
-                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) })
+            val read = ProjectSearch.reading(fs, query)
+            val result = withContext(fs.readsOn) {
+                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: read(path) })
             }
             findResult = result
             if (findEdits) showFindPlaces(result)
             finding = false
         }
+    }
+
+    // Whether the search that runs still waits for the typing to rest.
+    private var findWaits = false
+
+    // Enter in the field: looks now for what was typed, instead of when the typing rests.
+    private fun findNow() {
+        if (findWaits) findInFiles(findQuery)
     }
 
     // What a search through the whole project reads.
@@ -2285,8 +2311,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Every match, not only the ones the list shows.
             val open = HashMap<String, Rope>()
             for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
-            val result = withContext(Dispatchers.Default) {
-                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = Int.MAX_VALUE)
+            val read = ProjectSearch.reading(fs, query)
+            val result = withContext(fs.readsOn) {
+                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: read(path) }, limit = Int.MAX_VALUE)
             }
             var matches = 0
             var changed = 0
@@ -2323,18 +2350,42 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // The files of the project, listed again where something changed since the last time.
     private suspend fun indexedFiles(): List<FileIndex.File> {
+        // Somebody lists them right now: that list is this one's too.
+        listingFiles?.join()
         if (indexStale || index.files.isEmpty()) {
             indexStale = false
-            try {
-                index.scan()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                problem = failure.message ?: "Could not list $root"
+            // In a job of its own: who asked may give up (the next letter of a search was typed),
+            // and half a list would then pass for the whole one.
+            val job = launch {
+                try {
+                    index.scan()
+                } catch (cancelled: CancellationException) {
+                    indexStale = true
+                    throw cancelled
+                } catch (failure: Exception) {
+                    problem = failure.message ?: "Could not list $root"
+                }
+                indexed++
             }
-            indexed++
+            listingFiles = job
+            job.join()
         }
         return index.files
+    }
+
+    private var listingFiles: Job? = null
+    private var listsAhead: Job? = null
+
+    // Lists the project's files once nothing changes any more, before somebody asks: Find in Files,
+    // Go to File and the others then start with the list made. Not where every folder is a
+    // request to another machine.
+    private fun listAhead() {
+        if (!fs.isNear(root)) return
+        listsAhead?.cancel()
+        listsAhead = launch {
+            delay(LIST_AHEAD_MILLIS)
+            indexedFiles()
+        }
     }
 
     /** Opens the file at [path] with the [length] characters at [offset] selected, as a jump that Back returns from. */
@@ -2473,7 +2524,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     indexed++
                 }
                 val files = nearFiles()
-                projectSymbols = withContext(Dispatchers.Default) {
+                projectSymbols = withContext(fs.readsOn) {
                     ProjectSymbols.scan(files) { path -> open[path] ?: Rope.of(fs.read(path)) }
                 }
             } catch (cancelled: CancellationException) {
@@ -2567,8 +2618,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val files = nearFiles()
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
-        val result = withContext(Dispatchers.Default) {
-            ProjectSearch.named(files, name, { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = MAX_OWN_USAGES)
+        val result = withContext(fs.readsOn) {
+            val read = ProjectSearch.reading(fs, ProjectSearch.nameQuery(name))
+            ProjectSearch.named(files, name, { path -> open[path]?.toString() ?: read(path) }, limit = MAX_OWN_USAGES)
         }
         val out = ArrayList<LspLocation>()
         for (file in result.files) {
@@ -4607,8 +4659,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Down goes into the matches, as in IntelliJ; the field keeps its other keys.
             onKeyDown { event -> if (event.key == Keys.Down) findMatches.focus() else event.propagate() }
             // The matches are there already: this puts the keyboard away, which covers half of them.
-            if (phone) onSubmit { findMatches.focus() }
-        }) { findInFiles(findQuery.copy(text = it)) }
+            // With a keyboard of keys, Enter looks at once for what was just typed.
+            onSubmit { if (phone) findMatches.focus() else findNow() }
+        }) { findInFiles(findQuery.copy(text = it), typed = true) }
         if (phone) box.div {
             row(); itemsCenter(); gap(4.px); h(52.px); pl(8.px); pr(4.px); shrink0()
             field(this)
@@ -5252,6 +5305,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private class Scanned(val symbols: List<ImportSymbol>, val implicit: Set<String>)
 
     private val scannedFiles = HashMap<String, Scanned>()
+    private var scannedAt = 0
 
     // The names the project's files declare for imports, and the namespaces the C# file at
     // [forPath] has without a using: the implicit ones of its own project file and the global
@@ -5259,11 +5313,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private suspend fun projectImports(forPath: String): ProjectImports {
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
-        if (indexStale || index.files.isEmpty()) {
-            indexStale = false
+        if (scannedAt != filesVersion) {
+            scannedAt = filesVersion
             scannedFiles.clear()
-            index.scan()
         }
+        indexedFiles()
         val symbols = ArrayList<ImportSymbol>()
         val implicit = HashSet<String>()
         val sources = nearFiles().filter { ImportLanguage.of(it.name) != null || it.name.endsWith(".csproj") }.take(MAX_IMPORT_FILES)
@@ -5272,7 +5326,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         fun projectOf(path: String) = projects.filter { path.startsWith(it) }.maxByOrNull { it.length } ?: ""
         val own = projectOf(forPath)
         val missing = sources.filter { it.path in open || it.path !in scannedFiles }
-        val read = withContext(Dispatchers.Default) { missing.readAtOnce { scan(it.path, open[it.path] ?: Rope.of(fs.read(it.path))) } }
+        val read = withContext(fs.readsOn) { missing.readAtOnce { scan(it.path, open[it.path] ?: Rope.of(fs.read(it.path))) } }
         val now = HashMap<String, Scanned>()
         for ((i, file) in missing.withIndex()) {
             val scanned = read[i] ?: continue
@@ -5929,7 +5983,10 @@ private const val WATCH_DELAY = 150L
 private const val GIT_DELAY = 200L
 
 // How long Find in Files waits for typing to rest before it looks.
-private const val FIND_DELAY_MILLIS = 150L
+private const val FIND_DELAY_MILLIS = 75L
+
+// How long the project's files stay as they are before they are listed for the next search.
+private const val LIST_AHEAD_MILLIS = 400L
 
 // The most C# or Java files Generate reads for base classes and entities.
 private const val MAX_GENERATE_FILES = 2000

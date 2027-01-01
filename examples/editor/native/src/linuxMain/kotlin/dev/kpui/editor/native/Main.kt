@@ -7,6 +7,7 @@ import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.PosixBrowser
 import dev.kpui.editor.model.PosixProjectFs
 import dev.kpui.editor.model.PosixShells
+import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
@@ -61,9 +62,11 @@ fun main(args: Array<String>) {
         val given = paths.firstOrNull() ?: absolute(".")
         val isFolder = isDirectory(given)
         val folder = if (isFolder) given else projectRoot(given.substringBeforeLast('/').ifEmpty { "/" }) { access(it, F_OK) == 0 }
+        val file = given.takeIf { !isFolder }
+        // The file is read while the window and its GPU are made, and is in its first picture.
+        val near = ReadAhead(PosixProjectFs, listOfNotNull(file))
         application {
-            val ide = IdeView(PosixProjectFs, folder, servers)
-            val file = given.takeIf { !isFolder }
+            val ide = IdeView(near, folder, servers)
             window(title = "kpui Editor — ${folder.substringAfterLast('/')}", width = 1200, height = 800) {
                 OpenedProbe(ide, file) { reportAndExit() }
             }
@@ -74,8 +77,11 @@ fun main(args: Array<String>) {
     val plan = StartPlan.of(paths, { if (isDirectory(it)) true else if (access(it, F_OK) == 0) false else null }) { access(it, F_OK) == 0 }
     val home = getenv("HOME")?.toKString()?.takeIf { it.startsWith('/') } ?: "/"
     // The same folder as the JVM's program has.
-    val files = RecordedFs(PosixProjectFs, LocalHistory(FolderHistoryStore("$home/.local/state/kpui-editor/history")))
-    val bench = Workbench(files, servers, home, PosixStore("$home/.config/kpui-editor")) { access(it, F_OK) == 0 }
+    val store = PosixStore("$home/.config/kpui-editor")
+    // The files to show are read while the window and its GPU are made, and are in its first picture.
+    val near = ReadAhead(PosixProjectFs, Workbench.filesAtStart(plan, store))
+    val files = RecordedFs(near, LocalHistory(FolderHistoryStore("$home/.local/state/kpui-editor/history")))
+    val bench = Workbench(files, servers, home, store) { access(it, F_OK) == 0 }
     bench.shells = PosixShells
     bench.links = PosixLinks
     bench.pdfs = PopplerPdfs(PosixConverters)
