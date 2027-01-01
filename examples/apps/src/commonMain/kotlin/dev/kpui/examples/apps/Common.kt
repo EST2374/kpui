@@ -512,9 +512,9 @@ internal fun ParentElement.choiceItem(key: String, title: String, chosen: Boolea
  * "switch": by that one of a page's many is found.
  */
 internal fun ParentElement.toggleItem(
-    key: String, switchKey: String, title: String, on: Boolean, detail: String? = null, icon: String? = null, enabled: Boolean = true,
+    key: String, switchKey: String, title: String, on: Boolean, detail: String? = null, enabled: Boolean = true,
     start: (Div.() -> Unit)? = null, style: Div.() -> Unit = {}, onChange: (Boolean) -> Unit,
-): Div = listItem(title, detail, icon, start = start, style = {
+): Div = listItem(title, detail, start = start, style = {
     id(key)
     if (enabled) pressedAsRow { onChange(!on) } else textColor(theme.palette.textMuted)
     style()

@@ -242,6 +242,8 @@ apply to kpui's apps. Read a new screen against them once it works, and take out
    background of its own. Its switch or button keeps its own handler, since that is what the keyboard focuses
    (section 5, "Redundant handlers"); a click it takes does not reach the row, so nothing switches twice. A row with
    two actions (open the alarm, turn it on) keeps both apart.
+   In the apps such a row is a `listItem`, a `toggleItem` or a `choiceItem` (`Common.kt`), which the Tab key reaches;
+   one built by hand because it holds more calls `asButton()`. `RowsReachTest` counts what Tab misses.
 9. **Look at real apps first.** Before a screen that every phone has (an alarm, a contact, a payment's total next to
    the button that pays), look at how two well-made apps do it, and take the order and the places people already know.
 10. **One skeleton.** While something loads, the placeholder has the layout of what comes: the same rows, heights and
