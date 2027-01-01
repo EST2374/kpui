@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.AppIcons
 
 /**
@@ -16,7 +17,7 @@ internal class DeparturesPanel(private val model: MapsModel) {
         val palette = theme.palette
         val followed = departures.followed
         id("place-card")
-        rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
+        sheetCorners(); bg(palette.surface); shadowLg(); overflowHidden()
         div {
             id("stop-header"); col(); flexNone(); px(16.px); pt(8.px); pb(8.px); borderB(1.px); borderColor(palette.border)
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }

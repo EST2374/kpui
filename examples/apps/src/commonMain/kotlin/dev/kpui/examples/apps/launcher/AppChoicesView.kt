@@ -120,7 +120,7 @@ private fun ParentElement.appList(choices: AppChoices, glyph: ParentElement.(Lau
     onClose = { choices.stopPicking() },
     style = {
         id("app-list")
-        gap(12.px); px(20.px); roundedT(LauncherShape.Panel.px)
+        gap(12.px); px(20.px)
     },
 ) {
     val job = choices.listed ?: return@sheet

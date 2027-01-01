@@ -133,6 +133,18 @@ fun kpuiThemes(
  */
 fun <S : Styled> S.drop(radius: Float = 14f): S = corners(radius.px, AppLook.shape.corners)
 
+/**
+ * The corners of what lies along the foot of the screen: cut like a button, in the shape the user
+ * picked, at its top, and square where it meets the edge. The components' [sheet] does so by
+ * itself; this is for a panel that is not one and looks the same, as a [standingSheet].
+ */
+fun <S : Styled> S.sheetCorners(): S = drop(SHEET_RADIUS).apply {
+    style.radii = style.radii.copy(bottomRight = 0f, bottomLeft = 0f)
+}
+
+// That of a sheet in the apps' themes: three times their radius of 10.
+private const val SHEET_RADIUS = 30f
+
 /** The [drop] shape filled with [fill]. */
 fun Div.drop(fill: Color, radius: Float = 14f) {
     drop(radius); bg(fill)

@@ -68,6 +68,8 @@ For an app that means:
 
 - Cut surfaces with `drop(radius)`, never with a drop written out, and fill with
   `theme.palette.accent`, never with a colour of the file's own. Then it follows by itself.
+- A sheet at the foot of the screen takes the shape as a button does, at its two upper corners: the
+  component `sheet` by itself, a panel like it with `sheetCorners()`.
 - Make its themes with `kpuiThemes` or `AppThemes`, not `Themes`; `Follows` says how much of the
   look they take (a page over a picture or a wallpaper keeps its surfaces).
 - An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)

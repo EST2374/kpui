@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import dev.kpui.examples.apps.tickCorners
@@ -61,7 +62,7 @@ internal object LauncherColors {
  * up from the bottom is round at its top by [Panel].
  */
 internal object LauncherShape {
-    /** A panel over the home screen: a dialog, an open folder, a tile of the kids mode, a sheet's top. */
+    /** A panel over the home screen: a dialog, an open folder, a tile of the kids mode. */
     const val Panel = 28f
 
     /** A row, a card, a field or a button in a panel, in a sheet or in the bar of the edit mode. */
@@ -1958,7 +1959,7 @@ class LauncherView(
         id("widget-picker"); role(Role.Dialog); label("Widgets")
         maxH((windowSize().height * 0.75f).px)
         col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
-        roundedT(LauncherShape.Panel.px); bg(LauncherColors.Sheet); textColor(Color.White)
+        sheetCorners(); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
         val shownApp = model.widgetPickerApp
         div {

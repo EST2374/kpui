@@ -30,8 +30,10 @@ rounded(r, dropCorner, r, r) // topLeft, topRight, bottomRight, bottomLeft
   inside the same screen.
 - **Stay round** only where roundness has meaning: avatars, icon buttons (`48×48` touch circles),
   radio buttons, toggle thumbs, FABs only if explicitly circular, unread count badges.
-- **Bottom sheets** use rounded **top** corners (`roundedT(28.px)`) flush with the bottom edge of
-  the screen.
+- **Bottom sheets** are cut like a button, in the shape the user picked: with the drop the upper left corner is round
+  (`30.px`) and the upper right one nearly square. They lie flush with the foot of the screen, so the lower two are
+  square. The component `sheet` does it by itself, a panel that is not one (the map's) with `sheetCorners()` from the
+  apps' `Common.kt`. Never `roundedT(...)`, which keeps two round corners whatever is picked.
 - **IDE / Editor track (`examples/editor`)** is intentionally exempt: it uses dense desktop tool
   geometry rather than consumer-app shapes.
 

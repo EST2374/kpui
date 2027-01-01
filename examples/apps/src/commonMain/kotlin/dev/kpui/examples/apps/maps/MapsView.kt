@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.CARD_GAP
@@ -842,7 +843,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
         id("place-card"); gap(4.px)
-        p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
+        p(16.px); pt(8.px); sheetCorners(); bg(palette.surface); shadowLg()
         // Its handle says that it can be dragged away.
         div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
         div {
