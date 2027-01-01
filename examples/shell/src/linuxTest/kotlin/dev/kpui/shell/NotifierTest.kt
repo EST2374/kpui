@@ -36,6 +36,14 @@ class NotifierTest {
     }
 
     @Test
+    fun theShellsOwnNotificationsHaveNoIdForOthers() {
+        assertEquals(7, noticeId(7))
+        assertEquals(Int.MAX_VALUE, noticeId(Int.MAX_VALUE.toLong()))
+        // As 32 bits these are 0, -1, the question about a Bluetooth device, and the lowest number.
+        for (none in listOf(0L, 4_294_967_295L, 2_147_483_648L)) assertNull(noticeId(none), "$none")
+    }
+
+    @Test
     fun hintsOfOtherTypesAreLeftOut() {
         // Each of these was a cast that failed on the UI thread, which ended the shell.
         val hints = mapOf<Any?, Any?>("urgency" to "high", "desktop-entry" to 4, "image-path" to listOf("a"), "image-data" to listOf(1L, 1L, 4L, true, 8L, 4L, ByteArray(4)), 3 to 4)

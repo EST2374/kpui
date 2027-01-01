@@ -117,11 +117,10 @@ Without PAM, hyprlock or swaylock is used where one is installed.
 A session can add to the start script in `~/.config/kpui-shell/session.sh`: a program that runs
 beside the shell, what takes over when the shell crashed three times in a row, and what
 `kpui-shell msg` does meanwhile. `install/noctalia` is such an addition, for the noctalia shell
-as the lock screen (which then also locks before the machine sleeps) and as what to fall back
-on:
+as what to fall back on; until it has to, the lock is this shell's own:
 
 ```bash
-mkdir -p ~/.config/kpui-shell && cp examples/shell/install/noctalia/* ~/.config/kpui-shell/
+mkdir -p ~/.config/kpui-shell && cp examples/shell/install/noctalia/session.sh ~/.config/kpui-shell/
 ```
 
 Another bar can keep running: the compositor puts one below the other. The notifications then go
