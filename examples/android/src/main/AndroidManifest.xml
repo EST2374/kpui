@@ -1006,6 +1006,12 @@
                 <data android:mimeType="application/x-sqlite3" />
             </intent-filter>
         </activity>
+        <!-- The name under which kpui Files starts the client for a file it changes where it
+             lies. No other app can start it: through the door above a file is only copied. -->
+        <activity-alias
+            android:name=".DatabaseInPlace"
+            android:targetActivity=".DatabaseActivity"
+            android:exported="false" />
 
         <activity
             android:name=".CalculatorActivity"
