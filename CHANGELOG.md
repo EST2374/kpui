@@ -18,6 +18,23 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `swipeRow(start, end) { }` is the gesture under it, with a `SwipeSide` behind either
   side: the row follows the finger, leaves when it is let go of far enough or flicked, and its
   place closes before the action runs.
+- `kpui-core`: an animated WebP with a chunk that says it is larger than the file is refused when it
+  is read, or ends there if it has whole frames before it; a later frame that says so of its picture
+  is left out. Such a file could throw an index error while it was painted.
+- `kpui-core`: a Lottie keyframe whose value is an empty list counts as one without a value. The
+  file was read and then threw an index error when it was painted.
+- `kpui-core`: a glTF file is refused if its meshes, morph targets and animations would take far more
+  numbers than it has data for. Where an accessor lies is looked at before its memory is taken, and
+  zeros without data and data that many parts share are counted for the whole file.
+- `kpui-core`, native desktop and browser: a JPEG or a WebP of more than 67 million pixels (8192 by
+  8192) is refused with an `IllegalArgumentException`, however large its file is. The limit followed
+  the file's size alone, and half a megabyte could ask for gigabytes. Skia and Android read their
+  pictures themselves and have limits of their own.
+- `kpui-web`: the one colour that a grey or an RGB PNG names as transparent (`tRNS`) is clear, as on
+  every other platform. A PNG of more than 67 million pixels is no picture, and one whose rows are
+  more bits than an `Int` counts no longer throws an index error.
+- `kpui-native`: `decodePng` refuses a PNG of more than 67 million pixels, and `readPng` gives `null`
+  for one: its number of pixels could be more than an `Int` counts.
 - `kpui-components`: `navigationRail(expanded, onExpandedChange, header) { }` switches an app's main
   pages at the side of a wide or low window, with the same `navigationItem`s as a `navigationBar`:
   80 pixels wide with the labels under the icons, or expanded with them beside, gliding between the
