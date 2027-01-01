@@ -426,6 +426,12 @@ class CalendarViewTest {
         window.clickText("Databases")
         window.slide()
         window.tap("event-delete")
+        // There is no trash for events: the focus is on "Cancel", and Enter deletes none of them.
+        window.window.keyDown(Keys.Enter)
+        window.slide()
+        assertFalse(window.shows("Delete which?"))
+        assertTrue("Databases" in titles(today + 7))
+        window.tap("event-delete")
         window.tap("scope-following")
         window.slide()
         assertFalse("Databases" in titles(today + 7))

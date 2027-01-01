@@ -30,7 +30,7 @@ internal class AccountDataView(private val backend: Backend) : View() {
                 size(13.px); color(palette.textMuted)
             }
             when (val download = backend.download) {
-                is Download.Running -> text("Downloading, ${size(download.bytes)} so far…") { size(13.px) }
+                is Download.Running -> text("Downloading, ${sizeWords(download.bytes)} so far…") { size(13.px) }
                 Download.Done -> text("Saved. The file is not locked: keep it where only you can open it.") { size(13.px) }
                 is Download.Failed -> text(download.message) { size(13.px); color(palette.danger) }
                 null -> {}
@@ -107,11 +107,5 @@ internal class AccountDataView(private val backend: Backend) : View() {
         deleting = false
         password = ""
         error = null
-    }
-
-    private fun size(bytes: Long): String = when {
-        bytes < 1_000_000 -> "${bytes / 1000} KB"
-        bytes < 1_000_000_000 -> "${bytes / 1_000_000} MB"
-        else -> "${bytes / 1_000_000_000}.${bytes / 100_000_000 % 10} GB"
     }
 }

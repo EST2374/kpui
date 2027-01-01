@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
@@ -39,6 +41,9 @@ class ChatView(
     }
 
     private var menuOpen by state(false)
+
+    // What is asked before an invitation is declined.
+    private var asking by state<Confirmation?>(null)
 
     // For the server that wants to know that it is the user.
     private var password by state("")
@@ -87,6 +92,7 @@ class ChatView(
         // Whoever asks to compare does so whatever is open.
         compareDialog(model)
         proofDialog(model, password) { password = it }
+        confirmDialog(asking, onClose = { asking = null }) { w(340.px) }
         model.said?.let { said ->
             // Above the tabs and the composer, which keep clear of what floats.
             snackbar(said, style = {
@@ -100,7 +106,7 @@ class ChatView(
     // -----------------------------------------------------------------------------------------
 
     private fun Div.tabs() {
-        navigationBar(style = { h(64.px); px(12.px) }) {
+        navigationBar(style = { px(12.px) }) {
             for (tab in ChatTab.entries) {
                 navigationItem(tab.label, iconOf(tab), selected = tab == model.tab) { model.show(tab) }
             }
@@ -144,7 +150,7 @@ class ChatView(
         if (forwarding) {
             div {
                 id("forwarding")
-                row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); pl(18.px); pr(6.px); py(8.px); flexNone(); drop(18f)
+                row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(18.px); pr(6.px); py(8.px); flexNone(); drop(18f)
                 bg(ChatColors.of(theme).mine)
                 div {
                     col(); flex1(); minW(0.px); gap(2.px)
@@ -191,41 +197,49 @@ class ChatView(
     /** This device can't open the messages, and the user has put off letting it. */
     private fun ParentElement.locked() = div {
         id("locked")
-        row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
         icon(AppIcons.Lock) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         text("Your messages can't be read on this device yet") { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
-        button("Unlock", ButtonVariant.Primary) { id("unlock"); h(44.px); px(14.px); flexNone(); onClick { model.showUnlocking() } }
+        button("Unlock", ButtonVariant.Primary) { id("unlock"); px(14.px); flexNone(); onClick { model.showUnlocking() } }
     }
 
     /** The user has never said whether, and how, messages should reach them while the app is closed. */
     private fun ParentElement.alerts() = div {
         id("ask-alerts")
-        row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(18.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
         icon(ChatIcons.Bell) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         text(WAITING) { size(15.px); lineHeight(1.35f); flex1(); minW(0.px) }
-        button("Change") { id("change-alerts"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Alerts) } }
+        button("Change") { id("change-alerts"); px(14.px); flexNone(); onClick { model.open(ChatPage.Alerts) } }
     }
 
     private fun ParentElement.invite(invite: Invite) = div {
         val person = invite.from
         val title = invite.group ?: person.name
         id("invite-${invite.id}")
-        row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        row(); itemsCenter(); gap(10.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
         face(model, title, person.hue, invite.picture, 40f)
         div {
             col(); flex1(); minW(0.px); gap(1.px)
             text(title) { size(15.px); weight(FontWeight.Medium); ellipsis() }
             text(if (invite.group == null) "wants to write to you" else "${person.firstName} asks you to join") { size(13.px); color(theme.palette.textMuted); ellipsis() }
         }
-        tool(AppIcons.Close, "Decline $title", "decline") { model.decline(invite) }
-        button("Accept", ButtonVariant.Primary) { id("accept"); h(44.px); px(14.px); onClick { model.accept(invite) } }
+        tool(AppIcons.Close, "Decline $title", "decline") {
+            // It is gone with that: only who sent it can send another.
+            val group = invite.group
+            asking = Confirmation(
+                if (group == null) "Decline ${person.name}?" else "Decline to join $group?",
+                if (group == null) "${person.firstName} can only write to you after another invitation." else "You can only come in after another invitation.",
+                "Decline",
+            ) { model.decline(invite) }
+        }
+        button("Accept", ButtonVariant.Primary) { id("accept"); px(14.px); onClick { model.accept(invite) } }
     }
 
     /** A group that has not said yet whether the user may come in. */
     private fun ParentElement.request(request: JoinRequest) = div {
         val title = request.group ?: "A group"
         id("request-${request.id}")
-        row(); itemsCenter(); gap(10.px); mx(12.px); mb(6.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        row(); itemsCenter(); gap(10.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(12.px); pr(10.px); py(10.px); flexNone(); drop(18f); bg(theme.palette.surface)
         face(model, title, request.hue, request.picture, 40f)
         div {
             col(); flex1(); minW(0.px); gap(1.px)

@@ -684,7 +684,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     override suspend fun apps(): List<InstalledApp> = withContext(Dispatchers.Default) {
         val launcher = context.getSystemService(LauncherApps::class.java) ?: return@withContext emptyList()
         val side = (48 * context.resources.displayMetrics.density).toInt()
-        val dates = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+        val dates = AndroidDates(context)
         launcher.getActivityList(null, android.os.Process.myUserHandle())
             .distinctBy { it.componentName.packageName }
             .mapNotNull { activity ->
@@ -695,8 +695,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
                     id = name,
                     label = activity.applicationInfo.loadLabel(context.packageManager).toString(),
                     version = info.versionName,
-                    installed = dates.format(java.util.Date(info.firstInstallTime)),
-                    updated = dates.format(java.util.Date(info.lastUpdateTime)),
+                    installed = dates.shortDate(dates.day(info.firstInstallTime)),
+                    updated = dates.shortDate(dates.day(info.lastUpdateTime)),
                     system = system,
                     icon = synchronized(icons) { icons[name] } ?: quiet { activity.getBadgedIcon(0).toImage(side) }?.also { synchronized(icons) { icons[name] = it } },
                 )

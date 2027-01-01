@@ -258,7 +258,7 @@ class AccountView(
                     "again. If not, it may be somebody else's machine. Nothing was sent to it yet."
                 else "It is in your own network, where nobody but you can vouch for it. Nothing was sent to it yet.",
             ) { size(13.px); color(palette.textMuted) }
-            text("Compare this code with the one that kpui Server shows under \"Connect a phone\":") { size(13.px); color(palette.textMuted) }
+            text("Compare this code with the one that kpui Server shows under “Connect a phone”:") { size(13.px); color(palette.textMuted) }
             text(server.code) { size(20.px); weight(FontWeight.SemiBold) }
             div {
                 row(); gap(10.px); wrap()
@@ -332,7 +332,7 @@ class AccountView(
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(if (device.current) "${device.name} (this device)" else device.name) { size(15.px); ellipsis() }
-                text("${platformName(device.platform)} · last seen ${device.lastSeenOn}") { size(13.px); color(palette.textMuted) }
+                text("${platformName(device.platform)} · last seen ${dayWords(device.lastSeenOn, now())}") { size(13.px); color(palette.textMuted) }
             }
             if (revoking == device) {
                 button("Cancel", ButtonVariant.Ghost) { id("revoke-cancel"); onClick { revoking = null } }
@@ -362,19 +362,10 @@ class AccountView(
     private fun describe(status: SyncStatus): String = when (status) {
         SyncStatus.Off -> "Not syncing."
         SyncStatus.Syncing -> "Syncing…"
-        is SyncStatus.Synced -> "Synced ${ago(status.at)}."
+        is SyncStatus.Synced -> "Synced ${agoWords(status.at, now())}."
         is SyncStatus.Offline -> "Offline: changes go up once the server can be reached."
         is SyncStatus.Outdated -> "Not syncing until the ${if (status.what == Outdated.App) "app" else "server"} is updated."
         is SyncStatus.Failed -> "Not everything synced: ${status.message}"
-    }
-
-    private fun ago(at: Long): String {
-        val minutes = ((now() - at) / 60_000L).coerceAtLeast(0)
-        return when {
-            minutes < 1 -> "just now"
-            minutes < 60 -> "$minutes min ago"
-            else -> "${minutes / 60} h ago"
-        }
     }
 
     private fun platformName(platform: String) = when (platform) {

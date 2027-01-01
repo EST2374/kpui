@@ -123,6 +123,28 @@ class ChatTest {
     }
 
     @Test
+    fun aMessageIsDeletedForEveryoneOnlyAfterAQuestion() {
+        val window = openChat("1")
+        val mine = chat("1").messages.last { it.mine && it.isOut && window.has(it.id) }.id
+        window.menuOn(mine)
+        window.click("delete")
+        window.renderPng()
+        assertTrue(window.shows("Delete this message for everyone?"))
+        assertFalse(message("1", mine).deleted)
+        // Enter answers with the button that has the focus, "Cancel".
+        window.window.keyDown(Keys.Enter)
+        window.renderPng()
+        assertFalse(window.shows("Delete this message for everyone?"))
+        assertFalse(message("1", mine).deleted)
+        window.menuOn(mine)
+        window.click("delete")
+        window.renderPng()
+        window.click("confirm-action")
+        window.renderPng()
+        assertTrue(message("1", mine).deleted)
+    }
+
+    @Test
     fun theMenuStaysInTheWindowWhereverTheBubbleIs() {
         val window = open(390, 480)
         model.select("1")
@@ -264,6 +286,8 @@ class ChatTest {
         val window = openChat("1")
         window.menuOn("6")
         window.click("delete")
+        window.renderPng()
+        window.click("confirm-action")
         window.renderPng()
         assertTrue(window.shows("You deleted this message"))
         assertFalse(window.shows("lake loop"))
@@ -794,6 +818,10 @@ class ChatTest {
         assertTrue(window.find { it.key == "all-emoji" }.isEmpty())
         window.click("delete")
         window.renderPng()
+        // What was written is lost with it, so it is asked first.
+        assertEquals(10, model.chats.first().messages.size)
+        window.click("confirm-action")
+        window.renderPng()
         assertEquals(9, model.chats.first().messages.size)
         assertFalse(window.shows("You deleted this message"), "it leaves no trace")
     }
@@ -1133,8 +1161,21 @@ class ChatTest {
         window.renderPng()
         assertEquals("Nora Haddad", model.chats.first().name)
         assertFalse(window.shows("wants to write to you"))
+        // Declining cannot be taken back, so it is asked first, and Enter alone declines nothing.
+        host?.dispose()
         val other = ChatModel()
-        other.decline(other.invites.single())
+        val second = open { ChatView(other) }
+        second.click("decline")
+        second.renderPng()
+        assertTrue(second.shows("Decline Nora Haddad?"))
+        second.window.keyDown(Keys.Enter)
+        second.renderPng()
+        assertEquals(1, other.invites.size)
+        second.click("decline")
+        second.renderPng()
+        second.click("confirm-action")
+        second.renderPng()
+        assertEquals(0, other.invites.size)
         assertEquals(8, other.chats.size)
     }
 

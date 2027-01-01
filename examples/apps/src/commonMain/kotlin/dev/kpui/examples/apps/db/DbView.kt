@@ -122,7 +122,7 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
             onKeyDown { event ->
                 if (event.key == Keys.Enter && event.modifiers.primary) model.run() else event.propagate()
             }
-            textArea(model.sql, placeholder = "SELECT * FROM ...", minLines = 3, style = {
+            textArea(model.sql, placeholder = "SELECT * FROM …", minLines = 3, style = {
                 maxH(160.px); fontFamily("monospace"); textSize(13.px); border(0.px)
                 // Lower than the card around it, so that where to write is seen before it is tapped.
                 bg(palette.window); rounded(10.px)
@@ -381,20 +381,20 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                 flex1(); minW(80.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted)
             }
             if (editing) {
-                button("Cancel", ButtonVariant.Ghost) { id("edit-cancel"); h(30.px); onClick { model.cancelEdit() } }
+                button("Cancel", ButtonVariant.Ghost) { id("edit-cancel"); onClick { model.cancelEdit() } }
                 button(if (model.saving) "Saving" else "Save", ButtonVariant.Primary, enabled = !model.saving) {
-                    id("edit-save"); h(30.px); onClick { model.commitEdit() }
+                    id("edit-save"); onClick { model.commitEdit() }
                 }
             } else {
                 button(if (justCopied(cell)) "Copied" else "Copy", ButtonVariant.Ghost) {
-                    id("cell-copy"); h(30.px); onClick { event -> copy(event.window, cell) }
+                    id("cell-copy"); onClick { event -> copy(event.window, cell) }
                 }
                 if (model.editable) {
                     if (value != null) button("Set NULL", ButtonVariant.Ghost, enabled = !model.saving) {
-                        id("cell-null"); h(30.px); onClick { model.setNull() }
+                        id("cell-null"); onClick { model.setNull() }
                     }
                     button("Edit", ButtonVariant.Ghost, enabled = !model.saving) {
-                        id("cell-edit"); h(30.px); onClick { model.edit(row, column) }
+                        id("cell-edit"); onClick { model.edit(row, column) }
                     }
                 }
             }

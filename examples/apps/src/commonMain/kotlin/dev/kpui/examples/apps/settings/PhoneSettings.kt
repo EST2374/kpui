@@ -1,6 +1,6 @@
 package dev.kpui.examples.apps.settings
 
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -122,7 +122,7 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     Wifi("Wi-Fi", SettingsGroup.Connections, "wlan wifi internet network netzwerk"),
     Bluetooth("Bluetooth", SettingsGroup.Connections, "headphones speaker pair kopfhörer lautsprecher koppeln"),
     MobileData("Mobile data", SettingsGroup.Connections, "internet cellular roaming sim mobile daten mobilfunk"),
-    AirplaneMode("Airplane mode", SettingsGroup.Connections, "flight offline flugmodus flugzeug"),
+    AirplaneMode("Aeroplane mode", SettingsGroup.Connections, "airplane flight offline flugmodus flugzeug"),
     Nfc("NFC", SettingsGroup.Connections, "contactless pay kontaktlos bezahlen"),
     Location("Location", SettingsGroup.Connections, "gps position standort ort"),
     Sim("SIM cards", SettingsGroup.Connections, "esim operator carrier network apn anbieter netz karte"),
@@ -204,7 +204,7 @@ enum class Grant(val title: String, val why: String) {
     /** The shell's rights through Shizuku; gone after each restart until Shizuku runs again. */
     Shell(
         "Shizuku",
-        "Lets kpui Settings switch Wi-Fi, mobile data, airplane mode, NFC and dark mode, and turn Bluetooth off. " +
+        "Lets kpui Settings switch Wi-Fi, mobile data, aeroplane mode, NFC and dark mode, and turn Bluetooth off. " +
             "Shizuku gives an app the rights a computer has over adb, more than Android gives any app; kpui uses " +
             "them only for what you change here. Shizuku has to be started again each time the phone restarts. " +
             "Start it, then allow kpui.",
@@ -245,7 +245,7 @@ enum class Knob(
     // The switches Android keeps from every app: only a shell turns them (Grant.Shell).
     WifiOn(PhoneSetting.Wifi, "Wi-Fi", KnobKind.Switch, Grant.Shell),
     MobileDataOn(PhoneSetting.MobileData, "Mobile data", KnobKind.Switch, Grant.Shell),
-    AirplaneModeOn(PhoneSetting.AirplaneMode, "Airplane mode", KnobKind.Switch, Grant.Shell),
+    AirplaneModeOn(PhoneSetting.AirplaneMode, "Aeroplane mode", KnobKind.Switch, Grant.Shell),
     NfcOn(PhoneSetting.Nfc, "NFC", KnobKind.Switch, Grant.Shell),
     DarkModeOn(PhoneSetting.DarkMode, "Dark mode", KnobKind.Switch, Grant.Shell),
     BluetoothOn(PhoneSetting.Bluetooth, "Bluetooth", KnobKind.Switch),
@@ -973,11 +973,11 @@ class SamplePhoneSettings(
         )
 
         val sampleApps = listOf(
-            InstalledApp("com.example.maps", "Maps", "11.140", "2025-03-02", "2026-12-18", system = true),
-            InstalledApp("org.mozilla.firefox", "Firefox", "146.0", "2024-11-20", "2026-12-15"),
-            InstalledApp("dev.kpui.examples.gallery", "kpui", "0.9.0", "2026-11-28", "2026-12-21"),
-            InstalledApp("com.whatsapp", "WhatsApp", "2.26.24", "2024-06-01", "2026-12-19"),
-            InstalledApp("de.bahn.navigator", "DB Navigator", "25.12", "2025-08-14", "2026-12-10"),
+            InstalledApp("com.example.maps", "Maps", "11.140", "2 Mar 2025", "18 Dec", system = true),
+            InstalledApp("org.mozilla.firefox", "Firefox", "146.0", "20 Nov 2024", "15 Dec"),
+            InstalledApp("dev.kpui.examples.gallery", "kpui", "0.9.0", "28 Nov", "21 Dec"),
+            InstalledApp("com.whatsapp", "WhatsApp", "2.26.24", "1 Jun 2024", "19 Dec"),
+            InstalledApp("de.bahn.navigator", "DB Navigator", "25.12", "14 Aug 2025", "10 Dec"),
         )
 
         /** A phone in the evening: on the Wi-Fi at home, the screen dark, the battery charging. */

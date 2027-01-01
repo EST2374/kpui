@@ -54,7 +54,7 @@ class AndroidMessageBackups(private val activity: Activity, private val asker: A
     override fun openDefaultApps() {
         // On a phone without that page, the settings' start, where "Apps" leads to it.
         startOrTell(
-            activity, "This phone does not show the page. Look for \"default apps\" in its settings",
+            activity, "This phone does not show the page. Look for “default apps” in its settings",
             Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), Intent(Settings.ACTION_SETTINGS),
         )
     }

@@ -64,10 +64,10 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(one.name) { size(15.px); ellipsis() }
                 val over = (Iso.parse(one.expiresAt) ?: Long.MAX_VALUE) <= now()
-                text(opens(one.scopes) + if (over) " · ran out on ${one.expiresAt.take(10)}" else " · until ${one.expiresAt.take(10)}") {
+                text(opens(one.scopes) + if (over) " · ran out on ${dayWords(one.expiresAt, now())}" else " · until ${dayWords(one.expiresAt, now())}") {
                     size(13.px); color(if (over) palette.danger else palette.textMuted)
                 }
-                text("last used ${one.lastUsedOn}") { size(13.px); color(palette.textMuted) }
+                text("last used ${dayWords(one.lastUsedOn, now())}") { size(13.px); color(palette.textMuted) }
             }
             if (deleting == one) {
                 button("Cancel", ButtonVariant.Ghost) { id("app-password-keep"); onClick { deleting = null } }

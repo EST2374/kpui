@@ -7,6 +7,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.Nav
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.Said
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import dev.kpui.examples.platform.systemClock
@@ -399,18 +400,50 @@ class WeatherModel(
         refresh(force = false)
     }
 
-    /** Removes [place] from the list, with its kept forecast. */
+    /** What was just taken off the list, and the way back. */
+    val said = Said()
+
+    /** Removes [place] from the list, with its kept forecast; [said] offers to put it back. */
     fun remove(place: Place) {
+        val at = places.indexOfFirst { it.id == place.id }
+        if (at < 0) return
+        val keptForecast = settings[KEPT + place.id]
+        val keptWarnings = settings[KEPT_WARNINGS + place.id]
+        val forecast = forecasts[place.id]
+        val warned = warnings[place.id]
+        val wasSelected = selected == place.id
         places = places.filter { it.id != place.id }
         settings.setLines(PLACES, places.map { it.line() })
         settings.remove(KEPT + place.id)
         settings.remove(KEPT_WARNINGS + place.id)
         forecasts = forecasts - place.id
         warnings = warnings - place.id
-        if (selected == place.id) {
+        if (wasSelected) {
             selected = shown.firstOrNull()?.id ?: Place.HERE
             settings[SELECTED] = selected
         }
+        val next = selected
+        said.tell("${place.name} removed") {
+            // Found and added again meanwhile, it is there already.
+            if (places.any { it.id == place.id }) return@tell
+            places = places.toMutableList().apply { add(at.coerceAtMost(size), place) }
+            settings.setLines(PLACES, places.map { it.line() })
+            settings[KEPT + place.id] = keptForecast
+            settings[KEPT_WARNINGS + place.id] = keptWarnings
+            if (forecast != null) forecasts = forecasts + (place.id to forecast)
+            if (warned != null) warnings = warnings + (place.id to warned)
+            // Shown again as well, unless another one was chosen since.
+            if (wasSelected && selected == next) {
+                selected = place.id
+                settings[SELECTED] = selected
+            }
+            refresh(force = false)
+        }
+    }
+
+    override fun release() {
+        said.release()
+        super.release()
     }
 
     /** How old [forecast] is, as the app says it: "Updated just now", "Updated 25 min ago". */

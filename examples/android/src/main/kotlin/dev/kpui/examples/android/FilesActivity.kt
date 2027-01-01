@@ -62,7 +62,7 @@ class FilesActivity : Activity() {
                         val page = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
                         // Some phones have only the list of all apps with the access.
                         startOrTell(
-                            this@FilesActivity, "This phone does not show the page. Look for \"all files access\" in its settings",
+                            this@FilesActivity, "This phone does not show the page. Look for “all files access” in its settings",
                             page, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
                         )
                     } else {
@@ -84,6 +84,8 @@ class FilesActivity : Activity() {
                         false
                     }
                 }
+
+                override val canShare: Boolean get() = true
 
                 override fun share(items: List<FileItem>) {
                     val uris = ArrayList(items.map { FilesProvider.uriOf(this@FilesActivity, it.path) })

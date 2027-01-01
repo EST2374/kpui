@@ -412,7 +412,13 @@ class WeatherTest {
         // Noon UTC is one o'clock in Vienna, the hour under way first.
         assertEquals(13, forecast.hourOf(forecast.nextHours().first().time))
         assertEquals("Sun", forecast.weekday(forecast.today!!))
-        assertEquals("07:25", forecast.clock(forecast.today!!.sunrise))
+        assertEquals("7:25", forecast.clock(forecast.today!!.sunrise))
+        TimeStyle.twelveHours = { true }
+        try {
+            assertEquals("7:25 AM", forecast.clock(forecast.today!!.sunrise), "as the phone's own clock writes it")
+        } finally {
+            TimeStyle.twelveHours = { false }
+        }
         assertTrue(forecast.days.all { it.high >= it.low })
 
         val places = OpenMeteo.readPlaces(
@@ -462,7 +468,7 @@ class WeatherTest {
         }
         assertEquals("Rain likely around 18:00", line(5))
         assertEquals("Rain likely around 23:00", line(10))
-        assertEquals("Rain likely around 00:00 tomorrow", line(11))
+        assertEquals("Rain likely around 0:00 tomorrow", line(11))
         assertEquals("Rain likely around 11:00 tomorrow", line(22))
         assertNull(line(5, chance = 40), "less likely than not")
         assertNull(forecast.likelyRain(emptyList(), now))
@@ -577,7 +583,7 @@ class WeatherTest {
 
     @Test
     fun theChanceOfRainIsOnTheHoursCardHoweverLongItsTitle() {
-        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 01:00 tomorrow."
+        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 1:00 tomorrow."
         // takes two lines: the card was as high as with one, and cut off its last line.
         var twoLines = 0
         for (place in SampleWeather.PLACES) {
@@ -618,7 +624,7 @@ class WeatherTest {
             assertEquals(6, chances.size, what)
             for (chance in chances) {
                 assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
-                assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
+                assertTrue(next.bounds.top - chance.bounds.bottom >= 24f + CARD_GAP, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
             }
             return next.bounds.top
         }
@@ -691,8 +697,9 @@ class WeatherTest {
             val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
             // To a pixel: where a corner's arc leaves the column is rounded to one.
             assertTrue(between.all { kotlin.math.abs(it - between[0]) <= 1 }, "the same space between all of them: $between of $edges")
-            // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
-            assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
+            // The gap of cards and, on each side of it, the part of a corner of 20 that leaves the column.
+            val gap = CARD_GAP.toInt()
+            assertTrue(between[0] in gap + 20..gap + 40, "$gap px and two corners: $between")
             java.io.File("build/weather").mkdirs()
             window.screenshot(java.io.File("build/weather/cards.png"))
         } finally {
@@ -829,7 +836,7 @@ class WeatherTest {
         // The most severe first, in its colour, and when it holds on Graz's clock.
         assertEquals(listOf(WarningLevel.Orange, WarningLevel.Yellow), model.warningsFor(graz).map { it.level })
         assertTrue(window.shows("Wind · Orange"))
-        assertTrue(window.shows("Until 07:00 tomorrow"), "an hour before noon to 18 hours after it, at UTC+1")
+        assertTrue(window.shows("Until 7:00 tomorrow"), "an hour before noon to 18 hours after it, at UTC+1")
         assertTrue(window.shows("From 21:00 today until 13:00 tomorrow"))
         assertFalse(window.shows("What to expect"))
         window.click("warning-0")
@@ -960,12 +967,24 @@ class WeatherTest {
         window.click("open-places")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Lisbon"))
+        val forecast = assertNotNull(model.forecasts[vienna.id])
         window.click("remove-${vienna.id}")
-        window.advance(0)
-        window.click("confirm-action")
         window.advance(0)
         assertEquals(listOf("Lisbon"), model.places.map { it.name })
         assertEquals("Lisbon", model.place?.name)
+        // At once, and back where it was, with its weather and as the place shown.
+        assertTrue(window.shows("Vienna removed"))
+        val fetches = service.fetches
+        window.clickText("Undo")
+        window.advance(0)
+        assertEquals(listOf("Vienna", "Lisbon"), model.places.map { it.name })
+        assertEquals("Vienna", model.place?.name)
+        assertEquals(forecast, model.forecasts[vienna.id])
+        assertEquals(fetches, service.fetches, "the forecast it had is still good")
+        window.click("remove-${vienna.id}")
+        window.advance(Said.STAYS_MILLIS)
+        assertFalse(window.shows("Vienna removed"))
+        assertEquals(listOf("Lisbon"), model.places.map { it.name })
         window.clickText("Lisbon")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(WeatherScreen.Home, model.nav.top)

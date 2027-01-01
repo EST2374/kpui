@@ -1,36 +1,31 @@
 package dev.kpui.examples.apps.pdf
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.searchPill
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /** The reader's accent: the red a PDF's icon has everywhere. */
-private val pdfAccent = rgb(0xC0483E)
+private val pdfAccent = rgb(0xBF473D)
 
 /** The reader's light and dark theme, starting in [mode]. The pages stay as their paper is. */
-fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(pdfAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xE9E9E6), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(rgb(0xE5766C), onAccent = rgb(0x2A0906)).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x0C0C0C), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = pdfAccent, accentDark = rgb(0xE5766C), onAccentDark = rgb(0x2A0906))
 
 /** The reader's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object PdfIcons {
     const val Document = "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"
     const val Pages = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val Open = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
-    const val Up = "M5 15l7-7 7 7"
-    const val Down = "M5 9l7 7 7-7"
-    const val Forward = "M9 5l7 7-7 7"
+    const val Up = AppIcons.ChevronUp
+    const val Down = AppIcons.ChevronDown
+    const val Forward = AppIcons.Chevron
 }
 
 /** Where a page of [page]'s shape lies in a box [width] × [height]: as large as fits, in its middle. */
@@ -204,7 +199,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         div {
             row(); gap(8.px); itemsCenter(); w(100.percent); maxW(320.px)
             textField(password, placeholder = "Password", style = {
-                password(); flex1(); minW(0.px); h(44.px)
+                password(); flex1(); minW(0.px)
                 onSubmit { unlock() }
             }) { password = it }
             button("Open", ButtonVariant.Primary, enabled = password.isNotEmpty()) { id("unlock"); onClick { unlock() } }
@@ -354,11 +349,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
             barButton("search-close", AppIcons.Close, "Close the search") { model.closeSearch() }
             return@div
         }
-        textField(model.query, placeholder = "Search the document", style = {
-            includeComposition(); autoFocus(); flex1(); minW(0.px); h(40.px); px(14.px); roundedFull()
-            border(0.px, Color.Transparent)
-            onSubmit { model.stepMatch(1) }
-        }) { model.search(it) }
+        searchPill(
+            model.query, "Search the document", "document-search", onSubmit = { model.stepMatch(1) }, backEmpties = false,
+            style = { flex1(); minW(0.px) }, field = { autoFocus() },
+        ) { model.search(it) }
         val matches = model.matches
         val counted = when {
             model.query.isBlank() -> ""
@@ -378,10 +372,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
     // -----------------------------------------------------------------------------------------
 
     // The pages run on under the bar and the status bar (docs/LOOK.md, "The top is the page's").
-    private fun Div.pages() = underTop(height = 56.px, bar = {
+    private fun Div.pages() = underTop(height = HEADER.px, bar = {
         div {
-            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
-            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") { size(20.px); weight(FontWeight.Medium) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") }
         }
     }) { room -> pageTiles(room) }
 
@@ -414,7 +408,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
                     }
                     text("${index + 1}") {
                         size(12.px); textCenter(); weight(if (shown) FontWeight.SemiBold else FontWeight.Normal)
-                        color(if (shown) palette.accent else palette.textMuted)
+                        // The ground of the chosen page is the accent, thinned: the accent itself is not read on it.
+                        color(if (shown) palette.text else palette.textMuted)
                     }
                 }
             }

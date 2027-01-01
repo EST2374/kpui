@@ -194,7 +194,7 @@ internal fun Map<String, Any?>.str(key: String): String? = this[key] as? String
 
 /** The string under [key]; throws when the answer has none, which the contract says it must. */
 internal fun Map<String, Any?>.need(key: String): String =
-    this[key] as? String ?: throw IllegalArgumentException("The server's answer has no \"$key\"")
+    this[key] as? String ?: throw IllegalArgumentException("The server's answer has no “$key”")
 
 /** The whole number under [key], or `null`. */
 internal fun Map<String, Any?>.long(key: String): Long? = when (val v = this[key]) {

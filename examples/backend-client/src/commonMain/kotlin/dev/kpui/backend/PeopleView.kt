@@ -51,13 +51,13 @@ internal class PeopleView(private val backend: Backend) : View() {
             id("open-invite-${one.id}"); row(); itemsCenter(); gap(12.px); py(8.px)
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
-                text(if (asked) "Withdraw this invite?" else "Invite until ${one.expiresAt.take(10)}") { size(15.px) }
+                text(if (asked) "Withdraw this invite?" else "Invite until ${dayWords(one.expiresAt, System.currentTimeMillis())}") { size(15.px) }
                 val by = when (one.createdBy) {
                     null -> "on the server itself"
                     backend.account?.username -> "by you"
                     else -> "by ${one.createdBy}"
                 }
-                text(if (asked) "Whoever has it can no longer make an account with it." else "made ${one.createdAt.take(10)} $by") {
+                text(if (asked) "Whoever has it can no longer make an account with it." else "made ${dayWords(one.createdAt, System.currentTimeMillis())} $by") {
                     size(13.px); color(palette.textMuted)
                 }
             }
@@ -76,7 +76,7 @@ internal class PeopleView(private val backend: Backend) : View() {
         div {
             id("invite"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
             text(message) { size(14.px) }
-            text("Send it to one person. In the app they choose \"I have an invite\" and paste it.") { size(13.px); color(palette.textMuted) }
+            text("Send it to one person. In the app they choose “I have an invite” and paste it.") { size(13.px); color(palette.textMuted) }
             div {
                 row(); gap(10.px); wrap()
                 copyButton(message, variant = ButtonVariant.Primary) { id("invite-copy") }

@@ -23,7 +23,7 @@ import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ReadyFile
 import dev.kpui.examples.apps.chat.Voice
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.utils.io.ByteReadChannel

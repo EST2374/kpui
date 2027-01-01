@@ -302,8 +302,8 @@ class DiskFiles(
     override suspend fun makeFolder(parent: String, name: String): String = withContext(io) {
         val clean = checkName(name)
         val dir = File(file(parent), clean)
-        if (dir.exists()) throw SaidException("\"$clean\" is there already")
-        if (!dir.mkdir()) throw SaidException("Could not make \"$clean\"")
+        if (dir.exists()) throw SaidException("“$clean” is there already")
+        if (!dir.mkdir()) throw SaidException("Could not make “$clean”")
         pathOf(dir)
     }
 
@@ -311,8 +311,8 @@ class DiskFiles(
         val clean = checkName(name)
         val from = file(path)
         val to = File(from.parentFile, clean)
-        if (to.exists() && !to.path.equals(from.path, ignoreCase = true)) throw SaidException("\"$clean\" is there already")
-        if (!from.renameTo(to)) throw SaidException("Could not rename \"${from.name}\"")
+        if (to.exists() && !to.path.equals(from.path, ignoreCase = true)) throw SaidException("“$clean” is there already")
+        if (!from.renameTo(to)) throw SaidException("Could not rename “${from.name}”")
         pathOf(to)
     }
 
@@ -330,14 +330,14 @@ class DiskFiles(
         if (move && from.renameTo(to)) return@withContext pathOf(to)
         // Across storages a rename fails: copy, then delete what was copied.
         try {
-            if (!from.copyRecursively(to, overwrite = false)) throw SaidException("Could not copy \"${from.name}\"")
+            if (!from.copyRecursively(to, overwrite = false)) throw SaidException("Could not copy “${from.name}”")
         } catch (e: Exception) {
             // Half a copy looks like a whole one, and takes the room that just ran out.
             to.deleteRecursively()
             throw e
         }
         to.setLastModified(from.lastModified())
-        if (move && !from.deleteRecursively()) throw SaidException("Copied, but could not remove \"${from.name}\"")
+        if (move && !from.deleteRecursively()) throw SaidException("Copied, but could not remove “${from.name}”")
         pathOf(to)
     }
 
@@ -350,7 +350,7 @@ class DiskFiles(
         val folder = from.isDirectory
         val size = if (folder) from.walkTopDown().filter { it.isFile }.sumOf { it.length() } else from.length()
         if (!from.renameTo(to)) {
-            if (!from.copyRecursively(to) || !from.deleteRecursively()) throw SaidException("Could not delete \"${from.name}\"")
+            if (!from.copyRecursively(to) || !from.deleteRecursively()) throw SaidException("Could not delete “${from.name}”")
         }
         File(trashDir, "$id.info").writeText("$now\n$folder\n$size\n$path\n")
         TrashedFile(id, path, folder, size, now)
@@ -372,7 +372,7 @@ class DiskFiles(
         val parent = file(file.from.substringBeforeLast('/', ""))
         parent.mkdirs()
         val to = free(parent, file.name)
-        if (!stored.renameTo(to)) throw SaidException("Could not restore \"${file.name}\"")
+        if (!stored.renameTo(to)) throw SaidException("Could not restore “${file.name}”")
         File(trashDir, "${file.id}.info").delete()
         pathOf(to)
     }
@@ -415,7 +415,7 @@ class DiskFiles(
             // Half a zip is no zip: it goes, and the reason stays.
             zip.delete()
             if (e is IOException || e is CancellationException) throw e
-            throw SaidException("Could not make \"${zip.name}\"", e)
+            throw SaidException("Could not make “${zip.name}”", e)
         }
         pathOf(zip)
     }
@@ -423,7 +423,7 @@ class DiskFiles(
     override suspend fun extract(path: String): String = withContext(io) {
         val archive = file(path)
         val folder = free(archive.parentFile, archive.name.removeSuffix(".zip").removeSuffix(".ZIP").ifEmpty { "archive" })
-        if (!folder.mkdir()) throw SaidException("Could not make \"${folder.name}\"")
+        if (!folder.mkdir()) throw SaidException("Could not make “${folder.name}”")
         val base = folder.canonicalFile
         try {
             var entries = 0
@@ -435,7 +435,7 @@ class DiskFiles(
                     val to = File(folder, entry.name).canonicalFile
                     // "Zip slip": a name with ../ in it must not write outside the folder.
                     if (to != base && !to.path.startsWith(base.path + File.separator)) {
-                        throw SaidException("\"${archive.name}\" holds a file outside its folder")
+                        throw SaidException("“${archive.name}” holds a file outside its folder")
                     }
                     if (entry.isDirectory) {
                         to.mkdirs()
@@ -447,11 +447,11 @@ class DiskFiles(
                 }
             }
             // A file that is no zip reads as one without entries.
-            if (entries == 0) throw SaidException("\"${archive.name}\" is no zip file this app can open")
+            if (entries == 0) throw SaidException("“${archive.name}” is no zip file this app can open")
         } catch (e: Exception) {
             folder.deleteRecursively()
             if (e is IOException || e is CancellationException) throw e
-            throw SaidException("\"${archive.name}\" is no zip file this app can open", e)
+            throw SaidException("“${archive.name}” is no zip file this app can open", e)
         }
         pathOf(folder)
     }
@@ -471,7 +471,7 @@ class DiskFiles(
     private fun checkName(name: String): String {
         val clean = name.trim()
         if (clean.isEmpty()) throw SaidException("A name cannot be empty")
-        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw SaidException("A name cannot contain \"/\"")
+        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw SaidException("A name cannot contain “/”")
         return clean
     }
 

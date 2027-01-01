@@ -1,9 +1,12 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppShape
+import dev.kpui.examples.apps.FINGER_CONTROL
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
@@ -13,14 +16,13 @@ import dev.kpui.examples.apps.withAppNavigation
  * pages and its green (docs/LOOK.md), with buttons, chips, fields and menus cut as the user
  * wants them in every app ([AppLook]), which is a drop until they pick something else.
  */
-fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true) { it.withAppNavigation().withChatControls() }
+fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode) { it.withAppNavigation().withChatControls() }
 
 /** Whether the components bring Material's colours and small corners, which stay as they are. */
 private val isMaterial: Boolean get() = AppLook.shape == AppShape.Material
 
 private fun Theme.withChatControls(): Theme = copy(
-    // Everything a finger presses is as tall as it needs; a switch that is off is a grey that shows.
-    metrics = metrics.copy(controlHeight = CONTROL.px),
+    // A switch that is off is a grey that shows.
     palette = palette.copy(track = if (isDark) rgb(0x6A6A6A) else rgb(0x8A8D88)),
     // Sizes hold for every look; what follows an `if (!isMaterial)` is the suite's own.
     styles = styles.extend {
@@ -129,8 +131,8 @@ internal fun <S : Styled> S.bubbleCorners(mine: Boolean, first: Boolean, radius:
 /** A little closer to the text's colour, which is how a control answers the pointer in light and dark. */
 private fun Color.towardsText(amount: Float = 0.06f): Color = mix(theme.palette.text, amount)
 
-/** The height of what a finger presses. */
-internal const val CONTROL = 48
+/** The height of a row of a menu here, as [FINGER_CONTROL] is that of the components. */
+internal const val CONTROL = 44
 
 /** The colours of the messenger that the [theme] has no name for. */
 internal class ChatColors(
@@ -198,29 +200,26 @@ internal object ChatIcons {
     const val Reply = "M9 6 4 11l5 5M4 11h9a7 7 0 0 1 7 7"
     const val NotSent = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7.5v5.5M12 16.2v.1"
     const val Forward = "M15 6l5 5-5 5M20 11h-9a7 7 0 0 0-7 7"
-    const val Trash = "M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"
+    const val Trash = AppIcons.Trash
     const val Key = "M15 4a5 5 0 1 1-3.6 8.5L5 19v1.5h3V18h2v-2h2l1-1.6M16 8.2v.1"
     const val Phone = "M8 3.5h8v17H8zM11 17.5h2"
     const val Computer = "M4 5h16v11H4zM9 20h6M12 16v4"
     const val Server = "M4 5h16v6H4zM4 13h16v6H4zM7.5 8v.1M7.5 16v.1"
     const val Leave = "M10 5h9v14h-9M4 12h10M10.5 8.5 14 12l-3.5 3.5"
     const val Poll = "M5 19v-7M12 19V5M19 19v-4"
-    const val Up = "M6 15l6-6 6 6"
-    const val Down = "M6 9l6 6 6-6"
-    const val Forth = "M9 5l7 7-7 7"
+    const val Up = AppIcons.ChevronUp
+    const val Down = AppIcons.ChevronDown
+    const val Forth = AppIcons.Chevron
     const val Import = "M12 4v10M8 10.5l4 4 4-4M5 19.5h14"
     const val Link = "M10 13.5a4.5 4.5 0 0 0 6.8.5l2.7-2.7a4.5 4.5 0 0 0-6.4-6.4L11.6 6.4M14 10.5a4.5 4.5 0 0 0-6.8-.5l-2.7 2.7a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5"
 }
 
 /** A small heading over a group of rows. */
-internal fun ParentElement.section(title: String) = div {
-    px(20.px); pt(18.px); pb(8.px); flexNone()
-    text(title) { size(14.px); weight(FontWeight.Medium); color(theme.palette.textMuted); role(Role.Heading) }
-}
+internal fun ParentElement.section(title: String) = groupHeading(title)
 
 /** White paper in the drop shape that holds a few rows. */
 internal fun ParentElement.sheetOfRows(block: Div.() -> Unit) = div {
-    col(); mx(12.px); py(4.px); flexNone(); drop(18f); bg(theme.palette.surface); overflowHidden()
+    col(); mx(CARD_EDGE.px); py(4.px); flexNone(); drop(18f); bg(theme.palette.surface); overflowHidden()
     block()
 }
 
