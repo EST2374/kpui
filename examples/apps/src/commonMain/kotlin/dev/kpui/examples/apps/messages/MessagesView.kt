@@ -261,9 +261,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             val archive = SwipeAction("Archive", FileIcons.Archive) { model.archiveSwiped(conversation) }
             swipeActions(start = archive, end = archive) { div { conversationRow(conversation) } }
         }
-        model.justArchived?.let { conversation ->
-            snackbar("${conversation.title} archived", action = "Undo", onAction = model::undoArchive)
-        }
+        val archived = model.justArchived
+        val unsent = model.unsentTo
+        if (unsent != null) snackbar("Your message to ${unsent.title} was not sent", action = "Open", onAction = { model.openConversation(unsent) })
+        else if (archived != null) snackbar("${archived.title} archived", action = "Undo", onAction = model::undoArchive)
     }
 
     /** What a search found (S6): a row per message, with its conversation and the words around the match. */

@@ -5,10 +5,13 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.EditorStore
+import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryStore
+import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecentProjects
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.TestDisk
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -1235,6 +1238,77 @@ class WorkbenchTest {
         repeat(5) { settle(window) }
         assertEquals(listOf("src/Util.kt"), ide.findResult!!.files.map { it.file.relative })
         assertTrue(window.shows("Only the 1 file opened so far of 3 can be searched"))
+    }
+
+    // A program's start: the files it will show are read before its window is made.
+    private fun startAhead(fs: TestDisk, store: MemoryStore, plan: StartPlan): Pair<Workbench, HeadlessWindow> {
+        val ahead = ReadAhead(fs, Workbench.filesAtStart(plan, store))
+        runBlocking { ahead.join() }
+        val bench = Workbench(ahead, emptyList(), "/home/me", store, fs::exists)
+        val window = HeadlessWindow(1000, 640, clock = clock) { Themed(Theme.light(), bench) }
+        host = window
+        bench.start(plan)
+        return bench to window
+    }
+
+    @Test
+    fun aFileThatWasReadAheadIsInTheFirstPicture() {
+        val fs = disk()
+        val (bench, window) = startAhead(fs, MemoryStore(), StartPlan.of(listOf("$kpui/src/App.kt"), fs::kind, fs::exists))
+        // One frame, and no time for a coroutine on another thread to read anything.
+        window.renderFrame()
+        val ide = bench.ide!!
+        assertEquals(listOf("$kpui/src/App.kt"), ide.files.paths)
+        assertFalse(ide.activeEditor!!.loading)
+        assertTrue(window.shows("println(\"Hello\")"), "the text is in the window's first picture")
+        assertTrue(window.shows("App.kt"))
+        // The first key is written where the caret shows, as after any other start.
+        window.type("// ")
+        assertTrue(ide.activeEditor!!.code.document.rope.toString().startsWith("// fun main()"))
+    }
+
+    @Test
+    fun theFilesOfTheLastTimeAreInTheFirstPictureToo() {
+        val fs = disk()
+        val store = MemoryStore()
+        val session = IdeSession(kpui, listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), "$kpui/src/Util.kt", mapOf("$kpui/src/App.kt" to IdeSession.Caret(1, 4)))
+        store.write(EditorStore.sessionOf(kpui), session.encode())
+        val plan = StartPlan.of(listOf(kpui), fs::kind, fs::exists)
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), Workbench.filesAtStart(plan, store), "the one in front first")
+        val (bench, window) = startAhead(fs, store, plan)
+        window.renderFrame()
+        val ide = bench.ide!!
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), ide.files.paths, "in the order they had")
+        assertEquals("$kpui/src/Util.kt", ide.files.activePath)
+        assertTrue(window.shows("fun twice(x: Int) = 2 * x"))
+        // The other tab has its text and its caret as well.
+        val app = ide.editorOf("$kpui/src/App.kt")!!
+        assertFalse(app.loading)
+        assertEquals(1, app.code.document.rope.lineOf(app.code.document.primary.head))
+        // A file the program was asked for comes in front of them.
+        val asked = StartPlan.of(listOf("/home/me/notes.txt", kpui), fs::kind, fs::exists)
+        assertEquals(listOf("$kpui/src/Util.kt", "/home/me/notes.txt", "$kpui/src/App.kt"), Workbench.filesAtStart(asked, store))
+        host?.dispose()
+        val (second, other) = startAhead(fs, store, asked)
+        other.renderFrame()
+        assertEquals("/home/me/notes.txt", second.ide!!.files.activePath)
+        assertTrue(other.shows("remember the milk"))
+    }
+
+    @Test
+    fun whatWasNotAllReadAheadOpensAsEver() {
+        val fs = disk()
+        val store = MemoryStore()
+        // One of the files of the last time was deleted since: its tab does not come back.
+        val session = IdeSession(kpui, listOf("$kpui/src/Gone.kt", "$kpui/src/App.kt"), "$kpui/src/App.kt")
+        store.write(EditorStore.sessionOf(kpui), session.encode())
+        val (bench, window) = startAhead(fs, store, StartPlan.of(listOf(kpui), fs::kind, fs::exists))
+        settle(window)
+        val ide = bench.ide!!
+        assertEquals(listOf("$kpui/src/App.kt"), ide.files.paths)
+        assertTrue(window.shows("println(\"Hello\")"))
+        // Without a project there is nothing to read.
+        assertEquals(emptyList(), Workbench.filesAtStart(StartPlan(null, emptyList(), emptyList(), emptyList()), store))
     }
 
     @Test

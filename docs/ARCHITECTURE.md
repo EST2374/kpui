@@ -417,6 +417,14 @@ where the offset ended up (kept within the range, maybe moved by a `ScrollHandle
 for another frame if rows are missing at an edge: on the first frame, which guesses the size
 from the window's, after a jump into rows never seen, or when the list got a new size.
 
+Both lists lay the rows in view out near the top, wherever they are scrolled to: a million rows
+down a `Float`, which layout and painting count in, has no room for parts of a pixel (2^24
+pixels are 700,000 rows of 24), so small steps would be lost and the rows would stand unevenly. The
+filler above therefore leaves out what is far above, in steps of 65,536 pixels
+(`Div.leftOutAbove`), and the one below is taller by as much, so that the content keeps its
+height. The scroll offset and its range are kept as `Double`s in the `ElementState`
+(`offsetY`, `rangeY`), and `scrollY` is the offset rounded to the `Float` its API has.
+
 `Div.prepare` runs after the element's own text style and inherited values are in place, so a
 row measured there sees what it sees when it is laid out with the others. Heights are kept per
 width: a new width makes them estimates, and the rows in view are measured again.
@@ -1022,8 +1030,12 @@ Android can end.
 A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
 `~/Library/Application Support` or `%APPDATA%`). So does a page, with
-`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`, and there is
-no place for secrets, since what a script can read, any script of the site can.
+`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`. Secrets get
+no place by that, since what a script can read, any script of the site can. A page that serves
+no scripts but its own can ask for one, `BrowserStorage.keepSecrets("my-app")`: `BrowserSecrets`
+encrypts each value under a WebCrypto key that the browser hands out to no script, and keeps key
+and values in IndexedDB. Nothing readable is in the storage then, and nothing a script sends away
+opens what is kept later; clearing the site's data loses all of it.
 
 A native program does the same with kpui-native's `NativeStorage.install("my-app")`. Its
 `FileSettingsHost` and `SecretServiceSecrets` keep to the JVM's folder, files and keyring entries,
@@ -2351,7 +2363,7 @@ is the process-wide `Themes` that every window starts with. `window.themes = The
 one window its own; `themed(theme) { }` and `themed(themes) { }` add a `Div` with its own, for
 part of a window, and give its text the theme's colour, which text otherwise inherits from the
 box around it; and `surface(themes) { }` is the root of an app that brings its look along,
-which is how the chat and the music player keep theirs in one process. `themes()` in `render`
+which is how the chat and the camera keep theirs in one process. `themes()` in `render`
 returns the pair in effect, for a settings page to switch.
 
 What `surface` knows about the look behind the system bars (dark or light, the window colour)

@@ -1,6 +1,6 @@
 # The kpui look
 
-The default apps (phone, messages, chat, music, gallery, contacts, launcher) should be
+The default apps (phone, messages, chat, gallery, contacts, launcher) should be
 recognisable as kpui at a glance, the way a ripple says Material or frosted glass says iOS.
 This page records the look that was chosen and the directions that were tried and dropped, so
 the work can be picked up later. The apps have it today ("Where it stands" below), and
@@ -96,9 +96,8 @@ avatar without it (the "M" sits on plain black); a profile header with the avata
 fading into the dark window is the look wanted.
 
 - `headGlow` (`Common.kt` in examples/apps) draws it: on a contact's page, the call screen, the
-  page about a chat, and an app's page in the settings. A list's page in the music player has a
-  background of its cover's hue instead. Other places it fits, not only behind circles: wherever
-  a screen has one picture or colour that says what it is about.
+  page about a chat, and an app's page in the settings. Other places it fits, not only behind
+  circles: wherever a screen has one picture or colour that says what it is about.
 - The colour comes from that thing: the hue of an initial, the dominant colour of a picture
   (`Image.mainColor`, worked out once for each image, not per frame). A grey picture gives none,
   and then there is no glow.

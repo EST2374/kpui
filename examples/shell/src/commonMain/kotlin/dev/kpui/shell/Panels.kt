@@ -127,7 +127,7 @@ class ClipboardPanel(private val model: ShellModel) : View() {
                 for ((index, clip) in found.withIndex()) div {
                     id("clip-$index"); row(); itemsCenter(); gap(8.px); pl(12.px); pr(4.px); py(6.px); drop(12f); flexNone()
                     bg(palette.surface); hover { bg(palette.surfaceHover) }; cursorPointer(); role(Role.Button)
-                    val request = clip.picture?.let { model.system.picture(it) }
+                    val request = clip.picture?.let { model.system.picture(it, PictureKind.Passing) }
                     if (request != null) div { flex1(); img(request) { w(160.px); h(84.px); fit(ObjectFit.Contain) } }
                     else text(clip.text.trim()) { flex1(); minW(0.px); maxLines(3); size(12.px) }
                     iconButton(Icons.Close, "Forget") { id("forget-$index"); size(26.px); p(6.px); onClick { model.forget(clip) } }

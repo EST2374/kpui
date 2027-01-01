@@ -8,11 +8,6 @@
         <item name="android:windowBackground">@color/kpui_window</item>
     </style>
 
-    <!-- For the apps that are always dark, such as the music player. -->
-    <style name="Theme.Kpui.Dark" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/kpui_window_dark</item>
-    </style>
-
     <color name="kpui_window">#F4F4F2</color>
     <color name="kpui_window_dark">#111111</color>
 </resources>

@@ -14,7 +14,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import org.jetbrains.skia.Image as SkImage
 
-internal actual fun readPicture(bytes: ByteArray, width: Int, height: Int): Image? = try {
+internal actual suspend fun readPicture(bytes: ByteArray, width: Int, height: Int): Image? = try {
     Codec.makeFromData(Data.makeFromBytes(bytes)).use { codec ->
         if (codec.width.toLong() * codec.height > MOST_PIXELS) return null
     }
@@ -27,7 +27,7 @@ internal actual fun readPicture(bytes: ByteArray, width: Int, height: Int): Imag
     null
 }
 
-internal actual fun writePicture(image: Image, side: Int, exact: Boolean): Encoded {
+internal actual suspend fun writePicture(image: Image, side: Int, exact: Boolean): Encoded {
     val whole = image.platformImage as SkImage
     val part = side.toFloat() / max(whole.width, whole.height)
     val small = if (part < 1f) whole.at(max(1, (whole.width * part).roundToInt()), max(1, (whole.height * part).roundToInt())) else whole

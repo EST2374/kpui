@@ -113,7 +113,10 @@ private fun packed(name: String, bytes: ByteArray): ViewerContent {
         ?: files.keys.firstOrNull { endingOf(it) == "json" && !it.endsWith("manifest.json") }
         ?: throw ViewerException("There is no model or animation in $name")
     val folder = inside.substringBeforeLast('/', "")
-    return contentOf(inside.substringAfterLast('/'), files.getValue(inside)) { uri -> files[if (folder.isEmpty()) uri else "$folder/$uri"] }
+    // What is packed is unpacked once: an archive can hold itself, whatever its parts are called.
+    val found = files.getValue(inside)
+    if (startsWith(found, "PK")) throw ViewerException("$name holds another packed file. Unpack it and open what is in it.")
+    return contentOf(inside.substringAfterLast('/'), found) { uri -> files[if (folder.isEmpty()) uri else "$folder/$uri"] }
 }
 
 private const val UNPACKED_LIMIT = 256L * 1024 * 1024

@@ -112,16 +112,20 @@ only with `misc.allow_session_lock_restore`, which `install/hyprland.lua` sets. 
 lock-screen` opens the session, for a way in from another terminal.
 
 A command in `KPUI_SHELL_LOCK` locks instead; locking before sleep is then its business too.
-Without PAM, hyprlock or swaylock is used where one is installed.
+Where the lock screen cannot lock (no PAM), hyprlock or swaylock is used where one is installed,
+before sleep too. If nothing locked, a notification says "Not locked" and stays: a desk that
+only seems locked is worse than one that says it is open.
+
+Installing a new build while the shell runs changes nothing for locking: the running shell
+starts the lock screen of the new one.
 
 A session can add to the start script in `~/.config/kpui-shell/session.sh`: a program that runs
 beside the shell, what takes over when the shell crashed three times in a row, and what
 `kpui-shell msg` does meanwhile. `install/noctalia` is such an addition, for the noctalia shell
-as the lock screen (which then also locks before the machine sleeps) and as what to fall back
-on:
+as what to fall back on; until it has to, the lock is this shell's own:
 
 ```bash
-mkdir -p ~/.config/kpui-shell && cp examples/shell/install/noctalia/* ~/.config/kpui-shell/
+mkdir -p ~/.config/kpui-shell && cp examples/shell/install/noctalia/session.sh ~/.config/kpui-shell/
 ```
 
 Another bar can keep running: the compositor puts one below the other. The notifications then go
@@ -164,7 +168,10 @@ comes with it, for the sound's bars), `brightnessctl`, `ddcutil` for the brightn
 monitors outside Hyprland, Sway and niri, and `magick` and `rsvg-convert` for pictures
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
-`~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Those of the first 40 wallpapers
+`~/.local/state/kpui-shell`, shrunk icons and wallpapers in `~/.cache/kpui-shell`, where one that was not
+used for 30 days goes. Nothing of any other picture gets onto the disk: a notification's, a screenshot's or
+a copied one's is made smaller in `$XDG_RUNTIME_DIR` and removed once it is read, and a cover from the web
+stays there for an hour after it was last shown. Only a player's cover is fetched from the web. Those of the first 40 wallpapers
 of a folder are made ahead, one after the other and at the lowest priority; they take some megabytes each. Wallpapers are the
 pictures in the folder chosen in the wallpaper panel; without one, or while it is not there, in
 the folder `KPUI_SHELL_WALLPAPERS` names or `Wallpapers` in the user's pictures folder.

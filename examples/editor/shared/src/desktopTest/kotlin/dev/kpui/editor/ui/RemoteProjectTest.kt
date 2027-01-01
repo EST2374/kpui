@@ -20,6 +20,7 @@ import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.SocketLspTransport
+import dev.kpui.editor.model.sh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,12 +69,12 @@ class RemoteProjectTest {
         File(folder, "src").mkdirs()
         File(folder, "src/App.kt").writeText("fun main() {\n    println(\"Hello\")\n}\n")
         File(folder, "README.md").writeText("# App\n")
-        val host = RemoteHost(folder.path, NioProjectFs, TOKEN, servers, EditorServer::secureBytes)
+        val host = RemoteHost(folder.invariantSeparatorsPath, NioProjectFs, TOKEN, servers, EditorServer::secureBytes)
         return EditorServer(host, requestedPort = 0).start().also { server = it }.port
     }
 
     private fun connect(port: Int, token: String = TOKEN): RemoteProject = runBlocking {
-        RemoteProject.connect({ SocketLspTransport("127.0.0.1", port) }, token, scope)
+        RemoteProject.connect({ SocketLspTransport("127.0.0.1", port) }, token, scope, EditorServer::secureBytes)
     }
 
     // Frames until [done], with time for the network in between; at most five seconds.
@@ -90,11 +91,11 @@ class RemoteProjectTest {
     @Test
     fun aPhoneEditsAProjectOnTheDesktopOverTheNetwork() {
         val project = connect(serve())
-        assertEquals(folder.path, project.root)
+        assertEquals(folder.invariantSeparatorsPath, project.root)
         val ide = IdeView(project.fs, project.root, project.servers)
         val shown = HeadlessWindow(412, 892, clock = clock) { ide }.also { window = it }
         shown.until("the project's tree") { ide.tree.rows.any { it.entry.name == "src" } }
-        val app = File(folder, "src/App.kt").path
+        val app = File(folder, "src/App.kt").invariantSeparatorsPath
         ide.open(app)
         shown.until("the file") { shown.shows("println") }
         val document = ide.editorOf(app)!!.code.document
@@ -108,10 +109,7 @@ class RemoteProjectTest {
     private fun run(command: String) {
         // Long ago, or "1 second ago" becomes two between two questions.
         val dates = "GIT_AUTHOR_DATE='2020-01-02 03:04:05 +0100' GIT_COMMITTER_DATE='2020-01-02 03:04:05 +0100'"
-        val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null $dates; $command")
-            .directory(folder).redirectErrorStream(true).start()
-        val said = process.inputStream.bufferedReader().readText()
-        assertEquals(0, process.waitFor(), "$command: $said")
+        sh(folder, "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null $dates; $command")
     }
 
     // Waits for what a request in the UI's scope answers, whose clock this moves.
@@ -129,13 +127,13 @@ class RemoteProjectTest {
     @Test
     fun gitSaysThePhoneWhatItSaysTheDesktop() {
         val port = serve()
-        run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git add . && git commit -q -m first")
+        run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git config core.autocrlf false && git add . && git commit -q -m first")
         run("printf 'fun main() {\\n    println(1)\\n}\\n' > src/App.kt && git mv README.md 'Read ü.md' && git commit -q -a -m 'second one' -m 'With a body' && git tag v1 && git branch side")
         run("git init -q --bare .git/far && git remote add origin .git/far && git push -q -u origin main && git commit -q --allow-empty -m third && echo x > New.kt && echo '// x' >> src/App.kt")
         val project = connect(port)
         val far = project.fs.git!!
         val near = NioProjectFs.git
-        val root = folder.path
+        val root = folder.invariantSeparatorsPath
         val app = "$root/src/App.kt"
         assertTrue(far.commits)
         assertEquals(1 to "origin", answer { far.files(root) }!!.let { it.ahead to it.remote })
@@ -296,7 +294,7 @@ class RemoteProjectTest {
         // Whoever knows the token may send as much as a file needs, both ways.
         val project = connect(port)
         val large = "// a line of a large file\n".repeat(40_000)
-        val path = File(folder, "src/Large.kt").path
+        val path = File(folder, "src/Large.kt").invariantSeparatorsPath
         val read = scope.async {
             project.fs.write(path, large)
             project.fs.read(path)
@@ -368,7 +366,7 @@ class RemoteProjectTest {
             val project = connect(between.localPort)
             project.patience = Patience(quietMillis = 150)
             silent.set(true)
-            val path = File(folder, "README.md").path
+            val path = File(folder, "README.md").invariantSeparatorsPath
             val written = scope.async { project.fs.write(path, "# After the network came back\n") }
             val end = System.currentTimeMillis() + 10_000
             while (!written.isCompleted && System.currentTimeMillis() < end) {
@@ -395,7 +393,8 @@ class RemoteProjectTest {
         val ide = IdeView(project.fs, project.root, project.servers)
         val out = File("build/editor").apply { mkdirs() }
         val shown = HeadlessWindow(412, 892, scale = 2f, clock = clock) { Themed(Theme.light(), ide) }.also { window = it }
-        ide.open(app.path)
+        val path = app.invariantSeparatorsPath
+        ide.open(path)
         shown.until("the mark") { shown.find { it.key == "change-1" }.isNotEmpty() }
         shown.click("change-1")
         shown.until("the old line") { shown.shows("    println(\"Hello\")") }
@@ -405,7 +404,7 @@ class RemoteProjectTest {
         shown.screenshot(File(out, "git-phone.png"))
         // A commit on the desktop reaches the phone by itself.
         run("git commit -q -a -m second && git switch -q -c feat/phone")
-        shown.until("the commit") { ide.gitStatus?.branch == "feat/phone" && ide.editorOf(app.path)!!.code.lineChanges().isEmpty() }
+        shown.until("the commit") { ide.gitStatus?.branch == "feat/phone" && ide.editorOf(path)!!.code.lineChanges().isEmpty() }
         project.close()
     }
 
@@ -413,7 +412,7 @@ class RemoteProjectTest {
     fun filesAreReadFromEveryThreadAtOnce() {
         val port = serve()
         val project = connect(port)
-        val path = File(folder, "src/App.kt").path
+        val path = File(folder, "src/App.kt").invariantSeparatorsPath
         val text = File(path).readText()
         // As the search over a project does, while the window asks too.
         val asked = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -456,6 +455,82 @@ class RemoteProjectTest {
     }
 
     @Test
+    fun aLinkInTheProjectDoesNotLeadThePhoneOutOfIt() {
+        val port = serve()
+        val beside = Files.createTempDirectory("kpui-beside").toFile()
+        try {
+            val secret = File(beside, "secret.txt").apply { writeText("secret") }
+            val root = folder.path
+            for ((name, to) in listOf("out" to beside.path, "file.txt" to secret.path, "nothing.txt" to "${beside.path}/new.txt", "in" to "$root/src")) {
+                Files.createSymbolicLink(File(folder, name).toPath(), File(to).toPath())
+            }
+            val project = connect(port)
+            val fs = project.fs
+            fun refused(what: String, ask: suspend () -> Any?) {
+                val failure = assertFailsWith<LspException>(what) { answer { ask() } }
+                assertTrue("leads out of the project" in failure.message.orEmpty(), "$what: ${failure.message}")
+            }
+            refused("list") { fs.list("$root/out") }
+            refused("read") { fs.read("$root/out/secret.txt") }
+            refused("read a link") { fs.read("$root/file.txt") }
+            refused("read for a search") { fs.readIfText("$root/file.txt") }
+            refused("read bytes") { fs.readBytes("$root/file.txt", 100) }
+            refused("write") { fs.write("$root/out/secret.txt", "changed") }
+            refused("write to a link") { fs.write("$root/file.txt", "changed") }
+            refused("write to a link to nothing") { fs.write("$root/nothing.txt", "new") }
+            refused("make a file") { fs.createFile("$root/out/deep/New.kt") }
+            refused("make a folder") { fs.createFolder("$root/out/deep") }
+            refused("rename there") { fs.rename("$root/README.md", "$root/out/README.md") }
+            refused("rename from there") { fs.rename("$root/out/secret.txt", "$root/secret.txt") }
+            refused("delete") { fs.delete("$root/out/secret.txt") }
+            refused("ask Git") { fs.git!!.beforeConflict("$root/out/secret.txt") }
+            assertEquals(listOf("secret.txt"), beside.list().orEmpty().toList())
+            assertEquals("secret", secret.readText())
+            // A search goes through what it is told of; the folder outside is not in there.
+            assertEquals(listOf("in", "src", "file.txt", "nothing.txt", "README.md"), answer { fs.list(root) }.map { it.name })
+
+            // A link that stays in the project is as good as what it leads to, and a new file as before.
+            answer { fs.write("$root/in/App.kt", "changed") }
+            assertEquals("changed", File(folder, "src/App.kt").readText())
+            answer { fs.createFile("$root/new/deep/New.kt") }
+            assertTrue(File(folder, "new/deep/New.kt").isFile)
+            // The link itself belongs to the project: it can go, and what it led to stays.
+            val trash = NioProjectFs.gio
+            NioProjectFs.gio = null
+            try {
+                answer { fs.rename("$root/file.txt", "$root/other.txt") }
+                answer { fs.delete("$root/other.txt") }
+                answer { fs.delete("$root/out") }
+            } finally {
+                NioProjectFs.gio = trash
+            }
+            assertEquals("secret", secret.readText())
+            assertEquals(false, Files.isSymbolicLink(File(folder, "out").toPath()))
+            project.close()
+        } finally {
+            beside.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aProjectServedThroughALinkIsThatProject() {
+        serve()
+        val link = File(folder.parentFile, folder.name + "-link").toPath()
+        Files.createSymbolicLink(link, folder.toPath())
+        try {
+            server?.close()
+            val port = EditorServer(RemoteHost(link.toString(), NioProjectFs, TOKEN, emptyList(), EditorServer::secureBytes), requestedPort = 0).start().also { server = it }.port
+            val project = connect(port)
+            assertEquals("# App\n", answer { project.fs.read("$link/README.md") })
+            answer { project.fs.write("$link/src/New.kt", "new") }
+            assertEquals("new", File(folder, "src/New.kt").readText())
+            project.close()
+        } finally {
+            Files.delete(link)
+        }
+    }
+
+    @Test
     fun aLanguageServerOnTheDesktopAnswersThePhone() {
         val upper = LanguageServerSpec("Upper", mapOf(".kt" to "kotlin")) { Upper() }
         val project = connect(serve(listOf(upper)))
@@ -476,7 +551,7 @@ class RemoteProjectTest {
         for ((name, theme) in listOf("phone-connect" to Theme.light(), "phone-connect-dark" to Theme.dark())) {
             val form = ConnectView("127.0.0.1:$port", "wrong", { address, token ->
                 val (host, at) = address.split(':')
-                opened += RemoteProject.connect({ SocketLspTransport(host, at.toInt()) }, token, scope)
+                opened += RemoteProject.connect({ SocketLspTransport(host, at.toInt()) }, token, scope, EditorServer::secureBytes)
             }, cancel = {})
             val shown = HeadlessWindow(412, 892, scale = 2f, clock = clock) { Themed(theme, form) }.also { window = it }
             shown.renderFrame()
@@ -490,7 +565,7 @@ class RemoteProjectTest {
             shown.dispose()
             window = null
         }
-        assertEquals(folder.path, opened.first().root)
+        assertEquals(folder.invariantSeparatorsPath, opened.first().root)
         for (project in opened) project.close()
     }
 

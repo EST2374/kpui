@@ -4,6 +4,7 @@ import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import org.junit.Assume.assumeTrue
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -46,6 +47,8 @@ class AndroidAppsTest {
 
     @Test
     fun findsWhatCanBeDebuggedOnEachDevice() = runBlocking {
+        // On Windows the editor has no terminal to ask adb in, and a script is no program that stands in for adb.
+        assumeTrue(File.separatorChar == '/')
         adb(
             """
             echo "${'$'}*" >> $folder/calls
