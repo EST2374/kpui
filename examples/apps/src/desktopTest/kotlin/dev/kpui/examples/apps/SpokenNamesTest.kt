@@ -17,8 +17,6 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
-import dev.kpui.examples.apps.music.MusicModel
-import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
@@ -140,16 +138,9 @@ class SpokenNamesTest {
 
     @Test
     fun signsWithoutWordsHaveNames() {
-        val music = MusicModel().also { released += it }
-        var window = open { MusicView(music) }
-        assertEquals(emptyList(), window.nameless(), "music player")
-        assertTrue(window.window.performAccessibilityAction(window.named("Play").id, AccessibilityAction.Default))
-        window.named("Pause")
-        window.dispose()
-
         val calculator = CalculatorModel().also { released += it }
         calculator.converter.open = true
-        window = open { CalculatorView(calculator) }
+        var window = open { CalculatorView(calculator) }
         assertEquals(emptyList(), window.nameless(), "unit converter")
         window.named("Swap the units")
         window.dispose()

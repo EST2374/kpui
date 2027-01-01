@@ -173,6 +173,145 @@ class ClockModelTest {
         assertEquals("Missed alarm", notifications.shown.single { it.id == ClockModel.missedId(1) }.title)
     }
 
+    private fun ClockModel.ringingLabel(): String? = (ringing as? Ringing.AlarmRings)?.alarm?.label
+
+    /** Moves to [millis] as the platform does: with the wake that is set for then, and only with it. */
+    private fun ClockModel.wakeAt(millis: Long) {
+        assertEquals(millis, platform.alarmAt, "the wake that is set")
+        moveTo(millis)
+        fire()
+    }
+
+    @Test
+    fun twoAlarmsAtTheSameMinuteBothRing() {
+        val model = model()
+        model.add(7, 0, Alarm.EVERY_DAY, "Work")
+        model.add(7, 0, label = "Train")
+        model.wakeAt(at(2026, 12, 6, 7))
+        assertEquals("Work", model.ringingLabel())
+        val waits = notifications.shown.single { it.id == ClockModel.snoozedId(2) }
+        assertEquals("Train · snoozed", waits.title)
+        assertEquals("Rings again at 7:10", waits.text)
+        model.moveTo(at(2026, 12, 6, 7, 1))
+        model.dismiss()
+
+        model.wakeAt(at(2026, 12, 6, 7, 10))
+        assertEquals("Train", model.ringingLabel())
+        assertTrue(notifications.shown.none { it.id == ClockModel.snoozedId(2) })
+        model.dismiss()
+        assertEquals(listOf(true, false), model.alarms.map { it.on }, "the one for once is done, the daily one stays")
+        assertEquals(at(2026, 12, 7, 7), platform.alarmAt)
+        model.moveTo(at(2026, 12, 6, 7, 11))
+        model.fire()
+        assertNull(model.ringing, "neither rings a second time")
+    }
+
+    @Test
+    fun threeAlarmsAtTheSameMinuteRingOneAfterTheOther() {
+        val model = model()
+        for (label in listOf("A", "B", "C")) model.add(9, 30, label = label)
+        val rung = ArrayList<String?>()
+        for (minute in listOf(30, 40, 50)) {
+            model.wakeAt(at(2026, 12, 5, 9, minute))
+            rung += model.ringingLabel()
+            model.moveTo(at(2026, 12, 5, 9, minute + 1))
+            model.dismiss()
+        }
+        assertEquals(listOf<String?>("A", "B", "C"), rung)
+        assertTrue(model.alarms.none { it.on })
+        assertNull(platform.alarmAt)
+    }
+
+    @Test
+    fun anAlarmOfTheCalendarAtTheSameMinuteRingsAsWell() {
+        val model = model()
+        model.add(7, 0, label = "Up")
+        model.setLinked(listOf(LinkedAlarm("e@1", day(6), 7, 0, "Maths test")))
+        model.wakeAt(at(2026, 12, 6, 7))
+        assertEquals("Up", model.ringingLabel())
+        model.dismiss()
+        // The calendar plans anew after a ring, and does not ask for a time that has passed.
+        model.setLinked(emptyList())
+        model.wakeAt(at(2026, 12, 6, 7, 10))
+        assertEquals("Maths test", model.ringingLabel())
+        model.dismiss()
+        assertEquals(listOf("Up"), model.alarms.map { it.label })
+        assertFalse(model.alarms.single().on)
+        assertNull(platform.alarmAt)
+    }
+
+    @Test
+    fun aLateWakeRingsTheEarlierAlarmFirst() {
+        val model = model()
+        model.add(9, 32, label = "Later")
+        model.add(9, 30, label = "Earlier")
+        model.moveTo(at(2026, 12, 5, 9, 33))
+        model.fire()
+        assertEquals("Earlier", model.ringingLabel())
+        model.dismiss()
+        assertEquals(at(2026, 12, 5, 9, 43), platform.alarmAt)
+    }
+
+    @Test
+    fun anAlarmTakesOverFromARingingTimer() {
+        val model = model()
+        model.add(9, 30, label = "Up")
+        model.requestTimer(29 * 60)
+        model.moveTo(at(2026, 12, 5, 9, 29))
+        model.fire()
+        assertIs<Ringing.TimerEnds>(model.ringing)
+
+        model.wakeAt(at(2026, 12, 5, 9, 30))
+        assertEquals("Up", model.ringingLabel())
+        assertEquals("default", platform.ringing)
+        assertEquals("Up", notifications.shown.single { it.id == ClockModel.RING_ID }.title)
+        assertFalse(model.timerSet, "the timer has ended")
+        model.dismiss()
+        assertNull(model.ringing)
+        assertNull(platform.ringing)
+        assertNull(platform.timerAt)
+        assertFalse(model.alarms.single().on)
+    }
+
+    @Test
+    fun anAlarmAndTheTimerInTheSameMomentRingTheAlarm() {
+        val model = model()
+        model.add(9, 30, label = "Up")
+        model.requestTimer(30 * 60)
+        model.wakeAt(at(2026, 12, 5, 9, 30))
+        assertEquals("Up", model.ringingLabel())
+        assertFalse(model.timerSet)
+        assertNull(platform.timerAt)
+    }
+
+    @Test
+    fun anAlarmRingsAfterTheClockWasSetBackAcrossItsLastRing() {
+        val model = model()
+        model.add(9, 30, Alarm.EVERY_DAY)
+        // Somebody tries it out with the phone's clock a day ahead, and sets the clock right again.
+        model.moveTo(at(2026, 12, 6, 9, 30))
+        model.fire()
+        model.dismiss()
+        clock.millis = at(2026, 12, 5, 9)
+        model.refresh()
+        model.wakeAt(at(2026, 12, 5, 9, 30))
+        assertIs<Ringing.AlarmRings>(model.ringing)
+    }
+
+    @Test
+    fun aClockSetBackByMomentsDoesNotRingTheSameAlarmTwice() {
+        val model = model()
+        model.add(9, 30, Alarm.EVERY_DAY)
+        model.wakeAt(at(2026, 12, 5, 9, 30))
+        model.dismiss()
+        clock.millis = at(2026, 12, 5, 9, 30) - 3_000L
+        model.refresh()
+        model.moveTo(at(2026, 12, 5, 9, 30))
+        model.fire()
+        assertNull(model.ringing)
+        assertEquals(at(2026, 12, 6, 9, 30), platform.alarmAt)
+    }
+
     @Test
     fun theTimerRunsPausesAndRingsAtItsEnd() {
         val model = model()
@@ -337,6 +476,155 @@ class ClockModelTest {
         assertEquals(listOf("America/New_York"), model().cities)
         assertTrue(ClockModel.allCities.contains("Europe/Vienna"))
         assertEquals("Ho Chi Minh", ClockModel.cityName("Asia/Ho_Chi_Minh"))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // After the phone was off
+    // -----------------------------------------------------------------------------------------
+
+    /** The phone starts at [millis]: a new process, which looks at the alarms before anything else. */
+    private fun startAt(millis: Long): ClockModel {
+        clock.millis = millis
+        return model().also { it.refresh() }
+    }
+
+    private fun missed() = notifications.shown.filter { it.title == "Missed alarm" }.map { it.text }
+
+    @Test
+    fun anAlarmThatFellIntoTheStartRingsAtOnce() {
+        val before = model()
+        before.refresh()
+        before.add(7, 0, label = "Up")
+        val model = startAt(at(2026, 12, 6, 7, 2))
+        assertNull(model.ringing, "the start itself plays nothing")
+        assertEquals(at(2026, 12, 6, 7), platform.alarmAt, "a wake that has passed comes at once")
+        model.fire()
+        assertEquals("Up", model.ringingLabel())
+        assertEquals(emptyList(), missed())
+        model.dismiss()
+        assertFalse(model.alarms.single().on)
+        assertNull(platform.alarmAt, "and it does not come again")
+    }
+
+    @Test
+    fun anOlderAlarmIsMissedAndOneForOnceTurnsOff() {
+        val before = model()
+        before.refresh()
+        before.add(7, 0, label = "Once")
+        before.add(7, 0, Alarm.EVERY_DAY, "Daily")
+        before.add(9, 0, label = "Later")
+        val model = startAt(at(2026, 12, 6, 7, 30))
+        assertEquals(listOf("7:00 · Once", "7:00 · Daily"), missed())
+        assertEquals(at(2026, 12, 6, 7), notifications.shown.single { it.id == ClockModel.missedId(1) }.time)
+        assertEquals(listOf(false, true, true), model.alarms.map { it.on })
+        assertEquals(at(2026, 12, 6, 9), platform.alarmAt)
+        model.fire()
+        assertNull(model.ringing)
+
+        // Said once, not at every start.
+        for (alarm in model.alarms) notifications.cancel(ClockModel.missedId(alarm.id))
+        startAt(at(2026, 12, 6, 7, 40))
+        assertEquals(emptyList(), missed())
+    }
+
+    @Test
+    fun severalDaysOffAreOneMissedAlarmAndTheOneDueNowRings() {
+        val before = model()
+        before.refresh()
+        before.add(7, 0, Alarm.EVERY_DAY, "Daily")
+        startAt(at(2026, 12, 9, 12))
+        assertEquals(at(2026, 12, 9, 7), notifications.shown.single { it.title == "Missed alarm" }.time, "the last one")
+        notifications.cancel(ClockModel.missedId(1))
+
+        val model = startAt(at(2026, 12, 11, 7, 1))
+        assertEquals(emptyList(), missed(), "it rings, which says enough")
+        model.fire()
+        assertEquals("Daily", model.ringingLabel())
+    }
+
+    @Test
+    fun aSnoozeThatEndedWhileThePhoneWasOffIsMissed() {
+        val before = model()
+        before.refresh()
+        before.add(9, 30, label = "Tea")
+        before.wakeAt(at(2026, 12, 5, 9, 30))
+        before.snooze()
+        val model = startAt(at(2026, 12, 5, 10))
+        assertEquals(listOf("9:30 · Tea"), missed())
+        assertFalse(model.alarms.single().on)
+        assertNull(platform.alarmAt)
+        assertTrue(notifications.shown.none { it.id == ClockModel.snoozedId(1) })
+    }
+
+    @Test
+    fun anAlarmOfTheCalendarThatFellIntoTheRestartIsMissed() {
+        val before = model()
+        before.refresh()
+        before.setLinked(listOf(LinkedAlarm("e@1", day(6), 7, 0, "Maths test")))
+        // The calendar plans anew after a start, and may come before the clock has looked itself.
+        clock.millis = at(2026, 12, 6, 7, 30)
+        val model = model()
+        model.setLinked(emptyList())
+        assertEquals(listOf("7:00 · Maths test"), missed())
+        assertTrue(model.alarms.isEmpty())
+    }
+
+    @Test
+    fun anAlarmSetAfterItsTimeOfDayWasNotMissed() {
+        val model = model()
+        model.refresh()
+        model.add(8, 58, label = "Set at 9:00")
+        model.add(8, 0, Alarm.EVERY_DAY, "Turned on at 9:00")
+        model.setOn(model.alarms.first { it.repeats }, false)
+        model.setOn(model.alarms.first { it.repeats }, true)
+        model.newAlarm()
+        model.changeDraft { it.copy(hour = 8, minute = 59) }
+        model.saveDraft()
+        val again = startAt(at(2026, 12, 5, 9, 1))
+        again.fire()
+        assertNull(again.ringing)
+        startAt(at(2026, 12, 5, 23))
+        assertEquals(emptyList(), missed())
+        assertTrue(again.alarms.all { it.on })
+        assertEquals(at(2026, 12, 6, 8), platform.alarmAt)
+    }
+
+    @Test
+    fun alarmsOfAVersionThatDidNotLookAreNotMissed() {
+        // Set at 22:00 for the next morning by the version before; the update comes a little later.
+        settings.setLines("alarms", listOf(Alarm(1, 7, 0, rungAt = at(2026, 12, 1, 7)).line(), Alarm(2, 8, 0).line()))
+        val model = startAt(at(2026, 12, 5, 22, 30))
+        assertEquals(emptyList(), missed())
+        assertTrue(model.alarms.all { it.on })
+        assertEquals(at(2026, 12, 6, 7), platform.alarmAt)
+    }
+
+    @Test
+    fun aStartWithAWrongClockMissesNothing() {
+        val before = model()
+        before.refresh()
+        settings.setLines("alarms", listOf(Alarm(1, 7, 0).line()))
+        // An empty battery: the phone counts from 1970 until the network tells it the time.
+        startAt(3_600_000L)
+        val model = startAt(at(2026, 12, 6, 6, 30))
+        assertEquals(emptyList(), missed())
+        model.wakeAt(at(2026, 12, 6, 7))
+        assertIs<Ringing.AlarmRings>(model.ringing)
+    }
+
+    @Test
+    fun anotherZoneMakesNoMissedAlarms() {
+        val newYork = TimeZone.getTimeZone("America/New_York")
+        val before = model()
+        before.refresh()
+        // 10:00 in Vienna is 4:00 in New York, where 7:00 is still to come on the same day.
+        before.moveTo(at(2026, 12, 5, 10))
+        before.add(7, 0, label = "Tomorrow")
+        val there = SetClockTime(at(2026, 12, 5, 15), newYork) // 9:00 there
+        val model = ClockModel(settings, there, platform, notifications).also { it.refresh() }
+        assertEquals(emptyList(), missed())
+        assertTrue(model.alarms.single().on)
+        assertEquals(at(2026, 12, 6, 13), platform.alarmAt, "7:00 in New York")
     }
 
     // -----------------------------------------------------------------------------------------

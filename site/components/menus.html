@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,32 +53,44 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html" aria-current="page">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <p class="eyebrow">Component · <code>menu</code>, <code>contextMenu</code>, <code>menuBar</code>, <code>tooltip</code></p>
 <h1>Menus and tooltips</h1>
 <p class="lead">A menu lists actions below its anchor, a context menu at the pointer (right-click or long-press), and a menu bar holds menus as desktop applications do. Items can show shortcuts, be disabled or marked dangerous, open a submenu, and have a letter that chooses them. A tooltip names what a control does after the pointer rests on it.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/menus-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/menus-light.png" width="640" height="320" alt="Menus and tooltips: the live demo of this page">
+    <img src="images/menus-light.png" width="640" height="320" alt="Menus and tooltips, as a picture">
   </picture>
-  <canvas data-kpui-demo="menus" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="menus" aria-label="Live demo: Menus and tooltips"></canvas>
   <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
 </figure>
 
@@ -87,6 +105,7 @@
 </ul>
 
 <h2 id="code">Code</h2>
+<p class="since"><code>submenu</code>, <code>mnemonic</code>: <span class="state">on main, not in 0.1.0</span></p>
 <pre class="code"><code class="language-kotlin">class MenuSample : View() {
     private var open by state(false)
     private var last by state(&quot;&quot;)

@@ -1,10 +1,57 @@
-// The start page's movement: the island's film and the sky it gives the page, parts that come in
+// The start page's movement: the films, the island's first and the sky it gives the page, parts that come in
 // as one scrolls to them, the views that light up, the code's tabs and the copy buttons.
 // Without it, or where the reader asked for less motion, the page is the same page standing still.
 (function () {
   'use strict';
   var calm = matchMedia('(prefers-reduced-motion: reduce)');
   var all = function (selector) { return Array.prototype.slice.call(document.querySelectorAll(selector)); };
+
+  // ---- Films ------------------------------------------------------------------------------
+  // Nothing moves by itself for a reader who asked for less motion, and none is fetched for one
+  // who saves data; the button plays it for them all the same.
+  function quiet() { return calm.matches || Boolean(navigator.connection && navigator.connection.saveData); }
+
+  // Plays [video] while it is wanted and in sight; out of it nothing is played, and before it nothing
+  // fetched. [button] says which it is, [name] what it plays, [sight] is told when it comes and goes.
+  function player(video, button, name, sight) {
+    var wanted = !quiet();
+    var visible = false;
+    function label() {
+      button.setAttribute('aria-label', (wanted ? 'Pause' : 'Play') + name);
+      button.querySelector('path').setAttribute('d', wanted ? 'M4 3h3.5v12H4zM10.5 3H14v12h-3.5z' : 'M5 2.5v13l10-6.5z');
+    }
+    function run() {
+      if (wanted && visible && !document.hidden) {
+        var started = video.play();
+        // A browser that saves power may refuse; then it stands still and the button says so.
+        if (started) started.catch(function (e) { if (e.name === 'NotAllowedError') { wanted = false; label(); } });
+      } else video.pause();
+      label();
+    }
+    function want(on) { wanted = on; run(); }
+    button.addEventListener('click', function () { want(!wanted); });
+    document.addEventListener('visibilitychange', run);
+    calm.addEventListener('change', function () { want(!quiet()); });
+    new IntersectionObserver(function (seen) {
+      visible = seen[seen.length - 1].isIntersecting;
+      if (sight) sight(visible);
+      run();
+    }, { threshold: sight ? 0 : 0.3 }).observe(video);
+    label();
+    return { want: want, wanted: function () { return wanted; }, run: run };
+  }
+
+  // The short films: with the script one button beside the caption in place of the browser's controls.
+  all('.clip video').forEach(function (video) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true"><path/></svg>';
+    video.closest('.clip').querySelector('figcaption').prepend(button);
+    video.controls = false;
+    video.tabIndex = -1;
+    player(video, button, ' the film of ' + video.dataset.name);
+    video.addEventListener('click', function () { button.click(); });
+  });
 
   // ---- The island -------------------------------------------------------------------------
   // The film's seconds and the minute of the day at each, as SiteIsland.kt filmed them.
@@ -16,13 +63,20 @@
     [1165, 0x343f78, 0xe27658], [1220, 0x171e45, 0x553f6b], [1300, 0x0a1026, 0x1f2b4e], [1440, 0x080d20, 0x1b2747],
   ];
 
+  var BRIGHTEST = 78;
+
   function between(table, at) {
     var i = 1;
     while (i < table.length - 1 && table[i][0] < at) i++;
     return { from: table[i - 1], to: table[i], part: (at - table[i - 1][0]) / (table[i][0] - table[i - 1][0]) };
   }
+  // The colour between two, no brighter than the page's grey text can be read on: the sky of noon
+  // would light a section so much that it could not.
   function mix(a, b, t) {
-    return 'rgb(' + [16, 8, 0].map(function (s) { return Math.round((a >> s & 255) * (1 - t) + (b >> s & 255) * t); }).join(' ') + ')';
+    var rgb = [16, 8, 0].map(function (s) { return (a >> s & 255) * (1 - t) + (b >> s & 255) * t; });
+    var bright = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    var part = Math.min(1, BRIGHTEST / bright);
+    return 'rgb(' + rgb.map(function (c) { return Math.round(c * part); }).join(' ') + ')';
   }
 
   var film = document.getElementById('island');
@@ -30,9 +84,7 @@
   var hour = document.getElementById('hour');
   var button = document.getElementById('play');
   var root = document.documentElement;
-  // Whether the reader wants it to run, and whether it is in the window: out of it nothing is played.
-  var wanted = !calm.matches;
-  var visible = true;
+  var playing = null;
 
   // The sky's colours light the sections below, so they are worked out only once those are to be
   // seen: with every change the browser paints all of that light again.
@@ -58,6 +110,7 @@
     slider.value = film.currentTime;
     slider.setAttribute('aria-valuetext', text);
   }
+  function go() { film.currentTime = Math.min(slider.value, 19.95); }
   // A machine that leaves out one picture in ten of the large film gets the smaller one. It takes
   // over where the film begins again: there the picture behind the video is the one to be seen.
   var smaller = null;
@@ -66,10 +119,10 @@
     var again = film.currentTime < before - 10;
     before = film.currentTime;
     if (smaller) {
-      if (!again || !wanted) return;
+      if (!again || !playing.wanted()) return;
       film.src = smaller;
       film.removeEventListener('timeupdate', easier);
-      run();
+      playing.run();
     } else if (smaller === null && film.videoWidth > 1600) {
       var shown = film.getVideoPlaybackQuality();
       if (shown.totalVideoFrames < 240 || shown.droppedVideoFrames < shown.totalVideoFrames / 10) return;
@@ -78,26 +131,21 @@
         .then(function (b) { smaller = URL.createObjectURL(b); }, function () { });
     }
   }
-  function run() {
-    if (wanted && visible && !document.hidden) {
-      var started = film.play();
-      // A browser that saves power may refuse; then it stands still and the button says so.
-      if (started) started.catch(function (e) { if (e.name === 'NotAllowedError') { wanted = false; label(); } });
-    } else film.pause();
-    label();
-  }
-  function label() {
-    button.setAttribute('aria-label', wanted ? 'Pause' : 'Play');
-    button.querySelector('path').setAttribute('d', wanted ? 'M4 3h3.5v12H4zM10.5 3H14v12h-3.5z' : 'M5 2.5v13l10-6.5z');
-  }
   if (film && slider) {
     document.querySelector('.hours').hidden = false;
-    button.addEventListener('click', function () { wanted = !wanted; run(); });
+    playing = player(film, button, '', function (visible) {
+      root.classList.toggle('film', visible);
+      light();
+    });
     slider.addEventListener('input', function () {
-      wanted = false;
-      film.pause();
-      film.currentTime = Math.min(slider.value, 19.95);
-      label();
+      playing.want(false);
+      // One that never played is fetched only now, and goes to the hour once it knows its length.
+      if (film.readyState) go();
+      else if (film.preload !== 'auto') {
+        film.preload = 'auto';
+        film.addEventListener('loadedmetadata', go, { once: true });
+        film.load();
+      }
     });
     // Four times a second while it plays, which is often enough for a sky.
     film.addEventListener('timeupdate', tell);
@@ -105,14 +153,6 @@
     film.addEventListener('seeked', tell);
     tell();
     light();
-    document.addEventListener('visibilitychange', run);
-    calm.addEventListener('change', function () { wanted = !calm.matches; run(); });
-    new IntersectionObserver(function (seen) {
-      visible = seen[0].isIntersecting;
-      root.classList.toggle('film', visible);
-      light();
-      run();
-    }).observe(film);
   }
 
   // ---- Parts that come in ----------------------------------------------------------------
@@ -123,6 +163,30 @@
     });
   }, { rootMargin: '0px 0px -12% 0px' });
   all('.show').forEach(function (part) { arrivals.observe(part); });
+
+  // ---- The live demo ---------------------------------------------------------------------
+  // kpui's program and its fonts are two megabytes, so they come only when the demo is near.
+  var live = document.getElementById('live');
+  if (live) {
+    var near = new IntersectionObserver(function (seen) {
+      if (!seen[0].isIntersecting) return;
+      near.disconnect();
+      var program = document.createElement('script');
+      program.src = 'gallery/kpui-gallery.js';
+      document.body.appendChild(program);
+    }, { rootMargin: '400px 0px' });
+    near.observe(live);
+  }
+
+  // ---- The menu of a narrow window -------------------------------------------------------
+  var menu = document.querySelector('.menu');
+  if (menu) {
+    menu.addEventListener('click', function (e) { if (e.target.closest('a')) menu.open = false; });
+    menu.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); }
+    });
+    document.addEventListener('pointerdown', function (e) { if (!menu.contains(e.target)) menu.open = false; });
+  }
 
   // ---- The views: one changes, one lights up ---------------------------------------------
   var picture = document.querySelector('.views');

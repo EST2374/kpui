@@ -112,6 +112,20 @@ class WheelTest {
     }
 
     @Test
+    fun aRightPressLeavesAWheelThatTurnsAlone() {
+        val view = Hours()
+        val window = window(view)
+        window.scroll(50f, 60f, 0f, 48f)
+        window.pass(48)
+        assertTrue(window.items().getValue("h8") != 60f, "on its way")
+        window.mouseDown(50f, 60f, MouseButton.Right)
+        // Let go of outside: nothing tells the wheel.
+        window.mouseUp(150f, 250f, MouseButton.Right)
+        window.pass(600)
+        assertEquals(60f, window.items()["h8"])
+    }
+
+    @Test
     fun aTapTakesTheItemUnderTheFinger() {
         val view = Hours()
         val window = window(view)
