@@ -1,10 +1,13 @@
 # Skins: another look for an app, as data
 
 A designer can give one of the apps another look and another arrangement, and its user picks it
-while the app runs. What the app does stays the same. The engine is the module `kpui-skin`, and the
-calculator is the first app on it (`examples/apps`, `calculator/CalculatorSkins.kt`).
+while the app runs. What the app does stays the same. The engine is the module `kpui-skin`, and two
+apps are on it: the calculator and the phone (`examples/apps`, `calculator/CalculatorSkins.kt` and
+`phone/PhoneSkins.kt`).
 
 ![The calculator's own look, its four skins and the page they are chosen on](images/calculator-skins.png)
+
+![The phone's own look and its skins Paper, Handset and Board: the dial pad above, a call below](images/phone-skins.png)
 
 A skin is a JSON file. There is no code in it, no address and no file name, so a skin from a
 stranger can look bad at worst, and the validator keeps it from being unusable.
@@ -50,8 +53,17 @@ out, and whatever is wrong in one, comes from there, so there is no second code 
 | `toggle` | A button that is on or off | `tools.history` |
 | `area` | A part the app draws itself, in the look it is given | `display.primary`, `history.list` |
 
-An action may have colours that no skin changes, and one it has to keep away from: a phone's answer
-key is green and never within 24 pixels of the one that declines.
+The app says more about a slot where it has to, and a skin need not know:
+
+- **Colours that no skin changes**, and a button to keep away from: a phone's answer key is green and
+  never within 24 pixels of the one that declines.
+- **A word** besides the sign or the icon: "Mute" under the microphone, "ABC" on the 2. The app writes
+  it, and may write another as things change ("Galaxy Buds" in place of "Speaker"). The skin says
+  where it goes, or leaves it out. A screen reader has the button's name in any case.
+- **Not always there.** A button that is not there leaves its place empty, so that nothing around it
+  moves. A few slots give up their room (`dial.sim` on a phone with one SIM): those are listed below.
+- **In place of another.** With a second call, "Merge" is where "Add call" was. A skin arranges the
+  one that is always there, and the other comes by itself.
 
 ## The manifest
 
@@ -123,10 +135,25 @@ app's own arrangement; with it, **stage 2**.
 `fill` (`"none"` for none), `text` and `border`, a colour or the name of one; `size` and `radius`, a
 number or the name of one; `weight` (`light`, `normal`, `medium`, `semibold`, `bold`); `font`,
 `corners`; and `align` (`start`, `center`, `end`). What a style leaves out is as the app has it.
+The buttons have some more:
 
-**`screens`** have a list of arrangements for each screen: one without `when`, and one with
-`"when": "wide"` for a window wider than it is high, if the app has such a one. An arrangement is made of
-five things:
+| Field | Values |
+| --- | --- |
+| `face` | The size of the part that has the colour, with the sign in the middle: a round key of 64 with its word under it. `"none"`: the whole slot is the button |
+| `word` | `under` or `beside` the sign, or `none` |
+| `fillOn`, `textOn` | The colours of a toggle that is on. Without them it has the accent's |
+| `stroke` | How thick the lines of its icon are |
+
+The word itself has a role of its own for its colour and size (`caption`, `letters`, `callWord`).
+Where a skin leaves the arrangement to the app, `face`, `word` and the button's shape come with the
+app's arrangement as soon as it stands in for the skin's own, and the `align` of a line with them: a
+round key needs the room it was made for.
+
+**`screens`** have a list of arrangements for each screen: one without `when`, one with
+`"when": "wide"` for a window wider than it is high, if the app has such a one, and one with
+`"when": "short"` for an upright one lower than 700 pixels (790 while something is there that is not
+always, such as a second call). A skin without a short one is measured with its usual one on the
+smallest phone. An arrangement is made of five things:
 
 | Part | What it is |
 | --- | --- |
@@ -136,7 +163,8 @@ five things:
 | `{ "space": 1 }` | Nothing, with a weight |
 
 A `weight` is a part's share of the room along its box; without one it takes what it needs. `pad` is
-one number, `[top and bottom, sides]`, or `[top, right, bottom, left]`.
+one number, `[top and bottom, sides]`, or `[top, right, bottom, left]`. A slot, a box and a grid may
+have a `width` and a `height` in pixels instead of a share.
 
 ### What the calculator has
 
@@ -157,6 +185,43 @@ One screen, `basic`: the one the calculator opens with, on a phone held upright.
 The modes (history, converter, programmer's, scientific) and the phone on its side keep the app's own
 arrangement for now, in the skin's colours, corners and sizes.
 
+### What the phone has
+
+Four screens: `pad`, the dial pad; `incoming`, a call that rings; `ongoing`, one that goes on; and
+`tones`, the same with the keypad open. The tabs under the dial pad take 56 pixels from it. The lists
+of calls and contacts keep the app's arrangement, in the skin's colours.
+
+| Role | Slots |
+| --- | --- |
+| `suggestion` | `dial.suggestions`, the contacts that go with the digits so far. They scroll in what room they get |
+| `number` | `dial.number`, what is dialed |
+| `key` | `dial.key.0` to `dial.key.9`; `letters` is the role of the "ABC" on them |
+| `sign` | `dial.key.star`, `dial.key.hash` |
+| `sim` | `dial.sim`, which SIM the call goes with. Gives up its room on a phone with one |
+| `callKey` | `dial.call`; `callWord` is the role of its "Call". Its colours are those of every key that calls, in the lists too |
+| `tool` | `dial.backspace` |
+| `portrait` | `call.portrait`, the picture of who it is. The only one a skin may leave out |
+| `name` | `call.name` |
+| `about` | `call.number`, which gives up its room while the number is all that is known, and `call.status`: "Incoming call", "0:42" |
+| `hint` | `call.hint`: "Answering puts Ben on hold". Gives up its room |
+| `party` | `call.parties`, the other call or the people of a conference. Gives up its room, and scrolls where it gets too little |
+| `answer` | `call.accept`, `call.decline`. Green and red in every skin, and at least 24 pixels apart |
+| `toggle` | `call.mute`, `call.keypad`, `call.audio`, `call.add`, `call.hold` |
+| `end` | `call.end`. Red in every skin |
+| `caption` | None: the words of the buttons of a call |
+| `typed` | `call.typed`, the tones sent |
+| `tone` | `call.tone.0` to `call.tone.9`, `call.tone.star`, `call.tone.hash` |
+| `quiet` | `call.keypad-close` |
+
+Two come by themselves with a second call and are named in no arrangement: `call.merge` where
+`call.add` is, `call.swap` where `call.hold` is.
+
+Some buttons have more than one icon, and a skin may bring each: `call.mute.on` for a microphone that
+is off, `call.audio.ear`, `call.audio.headphones` and `call.audio.bluetooth` for where the call is heard.
+
+The way to another skin is the button "Look" over the recent calls and the contacts. It is the app's
+own, so no skin can lose it. In the app's own look a call is always dark; a skin says for itself.
+
 JSON and not TOML: it is read with kotlinx.serialization, which the apps have already.
 
 ## The validator
@@ -171,7 +236,7 @@ every faulty part left to the app's own look, and the issues, each with its path
 | A wrong type, an unknown role or icon, a number out of its range | That value |
 | Contrast under 4.5:1 (3:1 from 24 px on), of every text with what is behind it where it lies, in both modes | All colours and styles: a mix of two palettes is nobody's design |
 | A required slot missing, one unknown or there twice, one that is no rectangle in a grid | The arrangement of that screen |
-| On a phone of 360 × 640: a button under 44 × 44 or smaller than its sign, an area without the room it needs, slots over each other or off the screen, two that have to be apart | The arrangement of that screen; where it is the app's own, the styles |
+| On a phone of 360 × 640, with everything there that comes and goes, and at 700 and 790 pixels of height where there is a short arrangement: a button under 44 × 44 or smaller than its sign, an area without the room it needs, slots over each other or off the screen, two that have to be apart | The arrangement of that screen; where it is the app's own, the styles |
 | An unknown field | Nothing; it is a note for the designer |
 
 The sizes are measured on a real layout: kpui lays the screen out, out of sight, with the same engine
@@ -197,6 +262,8 @@ For a designer the file is followed while it is edited, and what is wrong is pri
 ./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/my-skin.json"
 ```
 
+(`--app=phone` for one of the phone's.)
+
 A file caught halfway through saving is no skin, and the last good one stays.
 
 ## An app gets skins
@@ -220,8 +287,12 @@ Each step is a branch of its own and leaves the app working.
   key of every skin is there and at least 44 px on 360 × 640, measured on what is painted.
 - [x] **SK4 Switching and live reload.** *Done when* a switch in the middle of a calculation loses
   nothing.
-- [x] **SK8 Into kpui.** The engine is the module `kpui-skin`. It is not published yet: its API waits for
-  the second app.
+- [x] **SK8 Into kpui.** The engine is the module `kpui-skin`. It is not published yet. Its API waited for
+  the second app, which has changed it; publishing it is a step of its own now.
+- [x] **SK7 A second app.** The phone's dial pad and call page, with the skins Paper, Handset and
+  Board. *New there:* colours that no skin changes and room between two buttons, buttons with a word,
+  slots that come and go or take another's place, an arrangement for short screens. *Done when* every
+  skin dials, answers and hangs up alike on 360 × 640, and a switch during a call loses nothing.
 - [ ] **SK5 On a phone.** The skins on a real phone, with a large font and with TalkBack.
   - The prototype before this engine was on a Galaxy S24 Ultra on 2026-12-31, with three skins that
     could arrange less. This engine has been on no phone yet.
@@ -230,9 +301,6 @@ Each step is a branch of its own and leaves the app working.
     none of the turns and switches repeated afterwards: the cause is not known.
 - [ ] **SK12 The whole calculator.** The scientific and programmer's keys, the converter and the phone on
   its side as screens that skins may arrange too.
-- [ ] **SK7 A second app.** The phone's dial pad and call page. *New there:* `call.accept` and
-  `call.decline` with colours that no skin changes and room between them, which the engine has and
-  its tests use on a made-up call page.
 - [ ] **SK6 A skin from a file.** "Add a skin" in the choice: pick a file, see its issues, keep it in
   the app's own folder. Only clean ones are taken; a skin can be removed again.
 - [ ] **SK9 Pictures and fonts.** A skin as a ZIP with a list of its files. Needs limits for the size

@@ -38,16 +38,13 @@ import dev.kpui.examples.apps.contacts.EditorProblem
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 import dev.kpui.examples.apps.contacts.PhoneNumbers
+import dev.kpui.skin.*
 
 /**
  * The call button's green, the same in light and dark: the light theme's kpui green, dark
  * enough for its white handset (6.1:1).
  */
 private val callGreen = KpuiGreen.Light
-
-// Buttons that call are green whatever colour the user gave the apps: a red one hangs up.
-private val callFill: Color get() = if (theme.isDark) KpuiGreen.Dark else KpuiGreen.Light
-private val onCallFill: Color get() = if (theme.isDark) KpuiGreen.OnDark else Color.White
 
 /** An e-mail address, one row of a contact's page. */
 private class Email(val address: PhoneNumber)
@@ -65,15 +62,9 @@ private const val LETTER_SLOT = 17f
 private const val LEAST_LETTER_SLOT = 13f
 private const val LETTER_PAD = 6f
 
-/** The tabs at the foot, and the title and the search field above the list of contacts. */
-private const val TABS = 56f
-
 // The search field's row under a list's title: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
 private const val ABOVE_CONTACTS = 108f
-
-/** The dial pad's keys, row by row. */
-private val padRows = listOf("123", "456", "789", "*0#")
 
 /** The phone app's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, style = { it.withAppNavigation() })
@@ -92,7 +83,16 @@ class PhoneView(
     private val call: CallModel? = null,
     /** Brings that call's screen to the front. */
     private val onShowCall: () -> Unit = {},
+    /** How the dial pad looks and is arranged, and the colours of the rest; the host keeps the choice in its settings. */
+    val skins: SkinHost = phoneSkins(),
 ) : View() {
+    private val look = SkinThemes(skins, themes)
+    private var skinsOpen by state(false)
+
+    // Buttons that call are as the dial pad's: green whatever colour the user gave the apps, since a red one hangs up.
+    private val callFill: Color get() = look.worn.look("callKey").fill ?: theme.palette.accent
+    private val onCallFill: Color get() = look.worn.look("callKey").let { if (it.fill == null) theme.palette.onAccent else it.text }
+
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Phone")
 
@@ -135,8 +135,9 @@ class PhoneView(
         account?.refresh()
     }
 
-    override fun render(): Element = surface(themes) {
+    override fun render(): Element = surface(look) {
         col(); bg(theme.palette.window)
+        skinSheet(skinsOpen, onClose = { skinsOpen = false }, look, PhoneContract.pad)
         // On a tablet the contacts stay beside the page of the one that is open.
         val beside = listBeside()
         if (!beside || model.editor != null || syncing) pageColumn()
@@ -212,7 +213,7 @@ class PhoneView(
             div {
                 col(); flex1(); minH(0.px)
                 when (model.tab) {
-                    PhoneTab.Keypad -> keypad(model.dial)
+                    PhoneTab.Keypad -> keypad()
                     else -> gate(0.px) { if (person != null) contactPage(person) }
                 }
             }
@@ -235,6 +236,8 @@ class PhoneView(
         topTitle(title)
         topActions {
             child(feedback)
+            // Not on the dial pad, which is the skins': here the way to another one is never lost.
+            if (!model.contactsOnly) roundIcon("phone-look", SkinIcon, "Look") { skinsOpen = true }
             if (model.tab == PhoneTab.Contacts && model.showsContacts) {
                 if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
                 roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
@@ -276,128 +279,52 @@ class PhoneView(
     // -----------------------------------------------------------------------------------------
 
     /**
-     * Suggestions, the number, the keys and the call button, from the top. Held sideways the
-     * phone has no height for all of them: the keys go beside the rest then.
+     * Suggestions, the number, the keys and the call button, where the skin puts them. Held
+     * sideways the phone has no height for all of them one under the other.
      */
-    private fun ParentElement.keypad(dial: DialModel) {
-        if (!heldSideways()) {
-            dialed(dial)
-            pad(dial, sideways = false)
-            callRow(dial)
-            return
-        }
-        div {
-            row(); flex1(); minH(0.px)
-            div {
-                col(); flex1(); minW(0.px)
-                dialed(dial)
-                callRow(dial)
-            }
-            pad(dial, sideways = true)
-        }
+    private fun ParentElement.keypad() = skinned(pad, look.worn, if (heldSideways()) SizeRule.Wide else null) {
+        // Wherever the finger is lifted, a hold ends.
+        onMouseUp { model.dial.lift() }
     }
 
-    /** The contacts that go with the number so far, and the number. */
-    private fun ParentElement.dialed(dial: DialModel) {
-        val suggestions = dial.suggestions
-        div {
-            col(); flex1(); minH(0.px)
-            if (suggestions.isNotEmpty()) {
-                list(count = suggestions.size, key = { suggestions[it].let { s -> "${s.contact.id}-${s.number.number}" } },
-                    estimatedHeight = 60.px, block = { id("suggestions"); flex1(); fadeFoot() }) { index ->
-                    suggestionRow(suggestions[index], dial)
-                }
-            }
-        }
-        text(dial.shown) { h(64.px); px(20.px); flexNone(); size(30.px); textCenter(); ellipsis() }
-    }
-
-    private fun ParentElement.pad(dial: DialModel, sideways: Boolean) {
-        div {
-            id("pad"); col()
-            // Sideways the keys share the height there is.
-            if (sideways) { flex1(); minW(0.px); justifyCenter(); gap(8.px); pl(8.px); pr(20.px); pb(8.px) } else { gap(10.px); px(48.px); flexNone() }
-            // Wherever the finger is lifted on the pad, a hold ends.
-            onMouseUp { dial.lift() }
-            for (keys in padRows) {
-                div {
-                    row(); gap(14.px)
-                    if (sideways) { flex1(); minH(0.px); maxH(56.px) }
-                    for (key in keys) padKey(key, dial, sideways)
-                }
-            }
-        }
-    }
-
-    private fun ParentElement.callRow(dial: DialModel) {
-        val palette = theme.palette
-        // The call button in the middle, the backspace beside it once there is something to take
-        // back: where the thumb is.
-        div {
-            row(); itemsCenter(); px(20.px); pt(12.px); pb(16.px); flexNone()
-            div {
-                flex1(); minW(0.px); row(); center()
-                // With two SIMs, the one this call goes with; a tap takes the other.
-                val sim = dial.simFor()
-                if (sim != null) {
-                    div {
-                        id("dial-sim"); col(); center(); h(56.px); px(12.px); minW(0.px); cursorPointer()
-                        drop(palette.surface, 16f); active { opacity(0.7f) }
-                        role(Role.Button); label("Calls with ${sim.label}, ${sim.name}. Tap for another SIM.")
-                        onClick { dial.nextSim() }
-                        text(sim.label) { size(14.px); weight(FontWeight.Medium) }
-                        text(sim.name) { size(11.px); color(palette.textMuted); ellipsis(); maxW(84.px) }
-                    }
-                }
-            }
-            div {
-                id("dial-call"); w(128.px); h(56.px); row(); center(); gap(8.px); cursorPointer()
-                drop(callFill, 20f); active { opacity(0.8f) }
-                onClick { dial.call() }
-                icon(AppIcons.Call) { size(20.px); color(onCallFill) }
-                text("Call") { size(14.px); weight(FontWeight.Medium); color(onCallFill) }
-            }
-            div {
-                flex1(); row(); center()
-                if (dial.typed.isNotEmpty()) {
-                    div {
-                        id("dial-backspace"); w(56.px); h(56.px); row(); center(); cursorPointer()
-                        active { bg(palette.surfacePressed) }
-                        role(Role.Button); label("Delete the last digit")
-                        onAccessibilityAction(AccessibilityAction.Default) { dial.backspace(); dial.lift() }
-                        onMouseDown { dial.backspace() }
-                        onMouseUp { dial.lift() }
-                        icon(AppIcons.Backspace) { size(26.px); stroke(1.8f); color(palette.textMuted) }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun ParentElement.padKey(key: Char, dial: DialModel, sideways: Boolean) = div {
-        val palette = theme.palette
-        id("key-$key"); flex1(); if (!sideways) h(56.px); col(); center(); cursorPointer()
-        drop(palette.surface, 16f); active { opacity(0.6f) }
-        // The key acts when the finger goes down, so nothing says that it is a button: a screen
-        // reader is told, and presses it by going down and up at once.
-        role(Role.Button)
-        label(when (key) { '*' -> "Star"; '#' -> "Hash"; '0' -> "0, hold for plus"; '1' -> "1, hold for your mailbox"; else -> key.toString() })
-        onAccessibilityAction(AccessibilityAction.Default) { dial.press(key); dial.lift() }
-        onMouseDown { event ->
+    private val pad = PhoneContract.pad.bind {
+        val dial = model.dial
+        with(PhoneContract) {
+            suggestions draws { look -> suggestionList(dial, look) }
+            number shows { dial.shown }
             // The tick of the key, as the phone's own dial pad has it (K4); the line plays the tone.
-            event.window.performHaptic(Haptic.KeyPress)
-            dial.press(key)
+            for (key in keys) key.slot.acts(Haptic.KeyPress, onLift = dial::lift) { dial.press(key.key) }
+            sim isThereWhen { dial.simFor() != null }
+            sim does { dial.nextSim() }
+            sim draws { look -> simName(dial, look) }
+            call does { dial.call() }
+            // Once there is something to take back.
+            backspace isThereWhen { dial.typed.isNotEmpty() }
+            backspace.acts(onLift = dial::lift) { dial.backspace() }
         }
-        val digitSize = if (key == '*' || key == '#') 22.px else 24.px
-        text(key.toString()) { size(digitSize) }
-        val letters = T9.letters(key)
-        // Every key keeps the line of letters, so the digits sit at the same height. Under the
-        // 1 the sign of the mailbox, which holding the key calls.
-        if (key == '1') icon(AppIcons.Voicemail) { w(18.px); h(13.px); stroke(1.8f); color(palette.textMuted) }
-        else text(letters.ifEmpty { " " }) { size(10.px); weight(FontWeight.Medium); color(palette.textMuted) }
     }
 
-    private fun Div.suggestionRow(suggestion: DialSuggestion, dial: DialModel) {
+    /** With two SIMs, the one this call goes with; a tap takes the other. */
+    private fun Div.simName(dial: DialModel, look: SlotLook) {
+        val sim = dial.simFor() ?: return
+        center(); px(12.px); cursorPointer(); active { opacity(0.7f) }
+        role(Role.Button); label("Calls with ${sim.label}, ${sim.name}. Tap for another SIM.")
+        text(sim.label) { weight(look.weight) }
+        text(sim.name) { size((look.size - 3f).px); color(quiet(look)); ellipsis(); maxW(84.px) }
+    }
+
+    /** The contacts that go with the number so far. */
+    private fun Div.suggestionList(dial: DialModel, look: SlotLook) {
+        val suggestions = dial.suggestions
+        if (suggestions.isNotEmpty()) {
+            list(count = suggestions.size, key = { suggestions[it].let { s -> "${s.contact.id}-${s.number.number}" } },
+                estimatedHeight = 60.px, block = { id("suggestions"); flex1(); fadeFoot() }) { index ->
+                suggestionRow(suggestions[index], dial, look)
+            }
+        }
+    }
+
+    private fun Div.suggestionRow(suggestion: DialSuggestion, dial: DialModel, look: SlotLook) {
         val palette = theme.palette
         val contact = suggestion.contact
         row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
@@ -406,8 +333,8 @@ class PhoneView(
         portrait(contact, 40.px)
         div {
             col(); flex1(); minW(0.px); gap(2.px)
-            text(contact.name) { size(15.px); ellipsis() }
-            text(numberLine(suggestion.number, model.contacts)) { size(13.px); color(palette.textMuted); ellipsis() }
+            text(contact.name) { size(look.size.px); ellipsis() }
+            text(numberLine(suggestion.number, model.contacts)) { size((look.size - 2f).px); color(quiet(look)); ellipsis() }
         }
     }
 

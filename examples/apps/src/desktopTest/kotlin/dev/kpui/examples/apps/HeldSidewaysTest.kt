@@ -29,6 +29,7 @@ import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
+import dev.kpui.examples.apps.phone.PhoneContract
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
@@ -114,9 +115,9 @@ class HeldSidewaysTest {
         val window = open { PhoneView(model) }
         model.resume()
         window.settle()
-        for (key in "30") window.press("key-$key")
-        val keys = "123456789*0#".map { window.whole("key-$it") }
-        apart(keys + window.whole("dial-call") + window.whole("dial-backspace") + window.whole("tab-keypad"))
+        for (key in "30") window.press("dial.key.$key")
+        val keys = PhoneContract.keys.map { window.whole(it.slot.id) }
+        apart(keys + window.whole("dial.call") + window.whole("dial.backspace") + window.whole("tab-keypad"))
         assertTrue(keys.all { it.height >= 40f })
         assertTrue(window.shows("30"))
     }
@@ -166,21 +167,21 @@ class HeldSidewaysTest {
         val window = open { CallView(model) }
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Ringing)
         window.settle()
-        apart(listOf(window.whole("call-answer"), window.whole("call-decline")))
+        apart(listOf(window.whole("call.accept"), window.whole("call.decline")))
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, canAdd = true)
         window.settle()
-        apart(listOf("call-mute", "call-keypad", "call-speaker", "call-add", "call-hold", "call-hang-up").map { window.whole(it) })
+        apart(listOf("call.mute", "call.keypad", "call.audio", "call.add", "call.hold", "call.end").map { window.whole(it) })
         // A second call on hold: its row, and what swaps and joins the two.
         val other = CallParty(SampleCallControl(), "0660 7654321", "Ben Huber", CallPhase.Holding)
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, others = listOf(other), canMerge = true)
         window.settle()
-        apart(listOf("call-mute", "call-keypad", "call-speaker", "call-merge", "call-swap", "call-hang-up", "call-other-0").map { window.whole(it) })
+        apart(listOf("call.mute", "call.keypad", "call.audio", "call.merge", "call.swap", "call.end", "call-other-0").map { window.whole(it) })
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, canAdd = true)
         window.settle()
-        window.press("call-keypad")
-        apart("123456789*0#".map { window.whole("tone-$it") } + window.whole("call-keypad-close") + window.whole("call-hang-up"))
-        window.press("call-keypad-close")
-        window.whole("call-mute")
+        window.press("call.keypad")
+        apart(PhoneContract.tones.map { window.whole(it.slot.id) } + window.whole("call.keypad-close") + window.whole("call.end"))
+        window.press("call.keypad-close")
+        window.whole("call.mute")
     }
 
     @Test

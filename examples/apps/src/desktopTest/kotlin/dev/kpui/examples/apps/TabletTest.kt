@@ -96,8 +96,8 @@ class TabletTest {
             val window = open(width, height) { CallView(model) }
             model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Ringing)
             window.settle()
-            val decline = window.boundsOf("call-decline")
-            val answer = window.boundsOf("call-answer")
+            val decline = window.boundsOf("call.decline")
+            val answer = window.boundsOf("call.accept")
             assertTrue(answer.right - decline.left <= 480f, "$decline $answer")
             assertEquals(width / 2f, (decline.left + answer.right) / 2f, 2f)
             window.dispose()

@@ -59,6 +59,7 @@ import dev.kpui.examples.apps.phone.SampleCallControl
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.apps.phone.phoneSkins
 import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.apps.toolbox.AppIcon
 import dev.kpui.examples.apps.toolbox.AppIconLayer
@@ -1078,6 +1079,11 @@ private fun appShots(shot: Shot) {
         model.showAudio(listOf(AudioRoute.Earpiece, buds, AudioRoute.Speaker), buds)
     }
     calls("phone-call-two") { two(it) }
+    calls("phone-call-keypad") { model ->
+        model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since)
+        model.keypadOpen = true
+        for (key in "1204") model.tone(key)
+    }
     calls("phone-call-two-sideways", 780, 360) { two(it) }
     calls("phone-call-routes") { model ->
         model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since, canAdd = true)
@@ -1187,11 +1193,51 @@ private fun appShots(shot: Shot) {
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
-            for (key in keys) window.click("key-$key")
+            for (key in keys) window.click("dial.key.$key")
         }
     }
     keypad("phone-keypad", ThemeMode.Light, "26")
     keypad("phone-keypad-dark", ThemeMode.Dark, "0151")
+    // The dial pad and a call in every skin (docs/SKINS.md), and the page they are chosen on.
+    fun inSkin(name: String, skin: String, mode: ThemeMode, width: Int = 390, height: Int = 800, interact: (HeadlessWindow) -> Unit = {}) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        })
+        val skins = phoneSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
+        shot(name, width, height, mode, { PhoneView(model, phoneThemes(it), skins = skins) }) { window ->
+            model.resume()
+            window.advance(0)
+            for (key in "26") window.click("dial.key.$key")
+            interact(window)
+        }
+    }
+    fun callInSkin(name: String, skin: String, width: Int = 390, height: Int = 800, arrange: (CallModel) -> Unit) {
+        val model = CallModel(SampleDates())
+        val skins = phoneSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
+        shot(name, width, height, ThemeMode.Dark, { CallView(model, skins = skins) }) { window ->
+            arrange(model)
+            window.settle()
+        }
+    }
+    for (skin in listOf("Paper", "Handset", "Board")) {
+        val name = "phone-skin-${skin.lowercase()}"
+        inSkin(name, skin, ThemeMode.Light)
+        callInSkin("$name-ringing", skin) { it.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Ringing) }
+        callInSkin("$name-two", skin) { two(it) }
+        callInSkin("$name-keypad", skin) { model ->
+            model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since)
+            model.keypadOpen = true
+            for (key in "1204") model.tone(key)
+        }
+    }
+    inSkin("phone-skin-board-dark", "Board", ThemeMode.Dark)
+    inSkin("phone-skin-board-sideways", "Board", ThemeMode.Light, 780, 360)
+    callInSkin("phone-skin-handset-sideways", "Handset", 780, 360) { two(it) }
+    inSkin("phone-skins", "Handset", ThemeMode.Light) { window ->
+        window.click("tab-recents")
+        window.click("phone-look")
+    }
     // The recent calls (T2), one row open in the dark one.
     fun recents(name: String, mode: ThemeMode, openFirst: Boolean, missedOnly: Boolean = false, query: String = "") {
         val model = PhoneModel(object : PlatformAsker {

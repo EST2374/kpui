@@ -40,6 +40,7 @@ import dev.kpui.examples.apps.phone.MadeUpCalls
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PhoneWithCalls
+import dev.kpui.examples.apps.phone.phoneSkins
 import dev.kpui.examples.apps.phone.SampleCalls
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
@@ -178,7 +179,7 @@ internal val webApps: List<WebApp> = listOf(
         lateinit var model: PhoneModel
         val line = MadeUpCalls(BrowserDates, log) { model.contacts.contacts }
         model = PhoneModel(host.asker, pageContacts, line, NamedCalls(log, pageContacts), BrowserDates, Kpui.settings("phone"))
-        RunningApp(PhoneWithCalls(PhoneView(model), line), resume = model::resume)
+        RunningApp(PhoneWithCalls(PhoneView(model, skins = phoneSkins(Kpui.settings("phone"))), line), resume = model::resume)
     },
     WebApp(entry("contacts", "Contacts", "An address book, kept in this browser", ContactsIcon, "people", "address book"), "People", 185f) { host ->
         val model = PhoneModel(host.asker, pageContacts, dates = BrowserDates, settings = Kpui.settings("contacts"), contactsOnly = true)

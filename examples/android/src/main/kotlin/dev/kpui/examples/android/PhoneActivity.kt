@@ -34,7 +34,7 @@ class PhoneActivity : Activity() {
 
     // A call can go on behind this app: after the call screen's "Add call", or when it is opened beside one.
     private val screen by lazy {
-        PhoneView(model, account = own.sync.account(onPhone), call = PhoneCalls.model, onShowCall = { CallActivity.open(this) })
+        PhoneView(model, account = own.sync.account(onPhone), call = PhoneCalls.model, onShowCall = { CallActivity.open(this) }, skins = PhoneCalls.skins)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
