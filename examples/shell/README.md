@@ -85,8 +85,9 @@ nothing behind the switches (PIN 1234, password `kpui`).
   libcrypt as the system's passwords are. After five wrong ones in a row each further try has to
   wait, 30 seconds first and up to an hour. Without a PIN and without PAM a swipe opens it.
 - The lock screen is **no real lock yet**: a surface over the others, since phoc, the compositor
-  of Phosh, has no ext-session-lock. Whoever can make the shell crash is in. It shows which apps
-  have something to say, not what.
+  of Phosh, has no ext-session-lock. Whoever can make the shell crash is in. It is on every screen,
+  also one that is plugged in meanwhile, and there before anything else at the start. It shows which
+  apps have something to say, not what.
 - It needs a compositor with wlr-layer-shell and was tried in phoc 0.59, not on a phone.
 - `kpui-shell msg` takes `home`, `windows`, `launcher`, `notifications`, `lock`, `close` and the
   commands that are not about the desktop's panels.
