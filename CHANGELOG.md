@@ -19,6 +19,25 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   with `[`, `]` or `\` reaches key handlers.
 - `kpui-native`: the number pad's keys reach key handlers: its digits and signs, and with NumLock
   off its arrows, Home, End and Delete.
+- `kpui-core`: a `uniformList` or a `list` taller than 16 million pixels (700,000 lines of 24) scrolls
+  as smoothly as a short one, ten million rows down too. The small steps of a finger, a touchpad or
+  the end of a fling were rounded away there, rows stood unevenly, and `scrollToItem` missed by some
+  pixels. `ScrollHandle.scrollY` stays a `Float` and says such a place only roughly; `ListHandle`
+  names the item.
+- `kpui-core`: `Div.onPinch` calls the handler of the element as it is shown now, as a drag does. A
+  view that rendered during a pinch went on getting the steps in the handler, and with the
+  bounds, of the frame the pinch began in, so a zoom written as `zoom = shown * event.scale` did
+  not add up.
+- `kpui-components`: `edgeSwipe` opens its drawer also on a page that changes while the finger moves.
+- `kpui-components`: a `tab` can be reached with the keyboard, as its documentation said: Tab stops
+  at every tab of a `tabBar`, Left, Right, Home and End move the focus among them, and Enter or
+  Space selects. The focused tab has the focus ring's colour behind it.
+- `kpui-core`: a right click on selected text keeps the selection, so that a context menu's Copy has
+  something to copy, in `textInput`, `readOnlyText` and the fields made of them; beside the selection
+  it puts the caret there. A press of the right or the middle button no longer stops a `pager`, a
+  `wheel` or a `zoomPan` on its way.
+- `kpui-components`: only the left button moves a `slider` or the hand of a `timePicker`, and only it
+  folds or opens a row of a `tree`. A right click moved the slider without `onChangeEnd`.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
