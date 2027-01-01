@@ -60,7 +60,8 @@ class SkinReaderTest {
     @Test
     fun jsonFaultsSayWhereTheyAre() {
         read("{\n  \"format\": 1,\n  \"app\" \"call\"\n}")
-        assertEquals("no JSON: a colon is expected after \"app\", in line 3 at character 9", issues.single().message)
+        // The rest of the sentence is the library's.
+        assertTrue(issues.single().message.startsWith("no JSON: in line 3 at character 9: "), issues.single().message)
     }
 
     @Test

@@ -30,6 +30,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":kpui-components"))
+            // The manifests come from strangers: a reader that many use, and not one of our own.
+            implementation(libs.serialization.json)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
