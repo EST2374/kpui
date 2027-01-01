@@ -120,6 +120,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         followClock { model.followMinute() }
         scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
         readWallpapers()
+        scope.launch { withContext(Threads.picture()) { pictures.tidy() } }
         // Who and where: there before the control center opens for the first time.
         scope.launch { withContext(Threads.reads) { readFacts() } }
 
@@ -174,7 +175,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             // A change of workspace is several events at once, and one look shows them all.
             val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows() }
             val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout() }
-            Threads.forever("kpui-shell-desktop") { desktop.follow(readWindows, readLayout) }
+            Threads.forever("kpui-shell-desktop") { desktop.keepFollowing(readWindows, readLayout) }
         }
         scope.launch {
             while (true) {
@@ -329,17 +330,41 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
 
     /**
      * Shows the shell's own lock screen, or runs the command `KPUI_SHELL_LOCK` names. Where the
-     * one of its own cannot work (no PAM), it tries a locker that is installed, or else asks the
-     * session to lock, which a program that waits for that (hypridle, swayidle) answers.
+     * one of its own cannot work (no PAM), it tries a locker that is installed, or else, with
+     * [askSession], asks the session to lock, which a program that waits for that (hypridle,
+     * swayidle) answers. Tells whether one of them locked; if none did, the user is told, since a
+     * session that only seems locked is worse than one that says it is open.
      */
-    private suspend fun lock() {
-        if (locker != null) { if (output(locker) != null) return } else {
-            if (lockScreen()) return
-            for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { desktop.run(locker); return }
-            if (output("loginctl lock-session") != null) return
-        }
-        onUi { model.notify(Notice(-4, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
+    private suspend fun lock(askSession: Boolean = true): Boolean {
+        val locked = lockWith(
+            if (locker != null) listOf(LockWay("KPUI_SHELL_LOCK") { output(locker) != null })
+            else listOfNotNull(
+                LockWay("the shell's lock screen") { lockScreen() },
+                LockWay("another locker") { otherLocker() },
+                // Not when logind itself asked: the wish would come back here, for ever.
+                if (askSession) LockWay("the session") { askSessionToLock() } else null,
+            ),
+        )
+        if (!locked) tellNotLocked()
+        return locked
     }
+
+    private suspend fun tellNotLocked() = onUi {
+        model.notify(Notice(-4, "kpui shell", "Not locked", "The lock screen did not start, and nothing else locked. Try kpui-shell lock in a terminal, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true, millis = 0))
+    }
+
+    /** Starts a locker of another project where one is installed. */
+    private fun otherLocker(): Boolean {
+        for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { desktop.run(locker); return true }
+        return false
+    }
+
+    /**
+     * Has logind ask for the lock. `loginctl` only passes the wish on and says that it worked
+     * whether or not anybody listens, so it counts only where a program runs that waits for it.
+     */
+    private fun askSessionToLock(): Boolean =
+        output("pgrep -x hypridle || pgrep -x swayidle") != null && output("loginctl lock-session") != null
 
     /** Whether the lock screen is up; only the UI thread touches it. */
     private var locking: CompletableDeferred<Boolean>? = null
@@ -350,13 +375,13 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
     /** Starts the lock screen, a process of its own ([lockSession]), and tells whether the session is locked now. */
     private suspend fun lockScreen(): Boolean = withContext(Kpui.uiDispatcher) {
         lockItself?.let { it(); return@withContext true }
-        locking?.let { return@withContext it.await() }
+        locking?.let { return@withContext awaitLock(it) }
         val locked = CompletableDeferred<Boolean>()
         locking = locked
         val weather = model.weather?.let { " --weather ${it.code},${if (it.day) 1 else 0},${it.temperature}" }.orEmpty()
         aside {
             // It is not tied to this program's life: the session stays locked when that ends.
-            follow("exec ${quote(ownPath())} lock$weather", '\n'.code.toByte()) {
+            follow("exec ${quote(program)} lock$weather", '\n'.code.toByte()) {
                 val line = it.decodeToString()
                 println("kpui-shell lock: $line")
                 if (line == "locked" && locked.complete(true)) aside { hint(true) }
@@ -364,8 +389,17 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             onUi { locking = null }
             if (!locked.complete(false)) hint(false)
         }
-        locked.await()
+        awaitLock(locked)
     }
+
+    /** A lock screen that neither locks nor ends, such as one that crashes again and again before it can, is not waited for without end. */
+    private suspend fun awaitLock(locked: CompletableDeferred<Boolean>): Boolean = withTimeoutOrNull(LOCK_WAIT_MILLIS) { locked.await() } ?: false
+
+    /**
+     * This program's file, read once at the start. After an update the same path holds the new
+     * program, while `/proc/self/exe` then names a file that is gone, with which nothing locks.
+     */
+    private val program = ownPath()
 
     private fun ownPath(): String = memScoped {
         val path = allocArray<ByteVar>(PATH_MAX)
@@ -387,14 +421,15 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         val listener = BusListener(system = true, names = emptyList(), rules = listOf("type='signal',sender='$LOGIN'")) {
             when (it.member) {
                 "PrepareForSleep" -> told.trySend(it.args.firstOrNull() == true)
-                "Lock" -> if (it.path == loginSession) scope.launch { lockScreen() }
+                "Lock" -> if (it.path == loginSession) scope.launch { lock(askSession = false) }
             }
         }
         Threads.forever("kpui-shell-login") { listener.run() }
         for (sleeping in told) {
             if (sleeping) {
-                // logind waits five seconds at most, whatever is held.
-                withTimeoutOrNull(4_000) { lockScreen() }
+                // logind waits five seconds at most, whatever is held. What could not lock in
+                // that time is said, to be read after waking.
+                if (withTimeoutOrNull(4_000) { lock(askSession = false) } == null) tellNotLocked()
                 held?.let { close(it) }
                 held = null
             } else if (held == null) held = hold()
@@ -463,7 +498,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             .distinctBy { it.name }.sortedBy { it.name.lowercase() }
     }
 
-    override fun picture(source: String): ImageRequest? = pictures.request(source)
+    override fun picture(source: String, kind: PictureKind): ImageRequest? = pictures.request(source, kind)
 
     override fun wallpaper(path: String): ImageRequest? = pictures.wallpaper(path)
 
@@ -1067,6 +1102,8 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         const val GONE = 1
         const val GONE_MILLIS = 300_000
         const val LOGIN = "org.freedesktop.login1"
+        /** How long the lock screen has to say that it locked: it takes under a second where it works. */
+        const val LOCK_WAIT_MILLIS = 10_000L
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 

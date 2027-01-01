@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screens that check the framework on a device, started with adb. Any app can start them, so
+     they are in the debug build alone and not in the one that is used every day. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <!-- A check for picking and sharing files (K5), started with adb; no launcher icon. -->
+        <activity
+            android:name=".FileRequestsActivity"
+            android:label="File requests"
+            android:launchMode="singleTop"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true" />
+
+        <!-- A check for the pager (K11) and the zoom (K9), started by adb only: no icon. -->
+        <activity
+            android:name=".PagerZoomActivity"
+            android:label="Pager and zoom"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true" />
+    </application>
+</manifest>

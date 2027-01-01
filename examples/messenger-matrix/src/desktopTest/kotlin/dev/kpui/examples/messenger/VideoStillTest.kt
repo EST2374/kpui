@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,9 +24,9 @@ class VideoStillTest {
     }
 
     @Test
-    fun aVideoShowsWhatIsInItNearItsStart() {
+    fun aVideoShowsWhatIsInItNearItsStart() = runBlocking<Unit> {
         // Red for the first second and a half, then blue.
-        val film = filmed("-f", "lavfi", "-i", "color=red:s=320x240:d=1.5:r=10", "-f", "lavfi", "-i", "color=blue:s=320x240:d=1.5:r=10", "-filter_complex", "concat=n=2", "-c:v", "mpeg4", "-g", "5", "film.mp4") ?: return
+        val film = filmed("-f", "lavfi", "-i", "color=red:s=320x240:d=1.5:r=10", "-f", "lavfi", "-i", "color=blue:s=320x240:d=1.5:r=10", "-filter_complex", "concat=n=2", "-c:v", "mpeg4", "-g", "5", "film.mp4") ?: return@runBlocking
         val still = assertNotNull(videoStill(film))
         assertEquals(listOf(320, 240), listOf(still.width, still.height))
         assertEquals(3_000, still.millis)
@@ -35,9 +36,9 @@ class VideoStillTest {
     }
 
     @Test
-    fun aVideoIsShownAsItWasHeld() {
+    fun aVideoIsShownAsItWasHeld() = runBlocking<Unit> {
         // Phones write what the camera saw and how to turn it.
-        val film = filmed("-f", "lavfi", "-i", "testsrc=s=1920x1080:d=2:r=5", "-c:v", "mpeg4", "lying.mp4", then = listOf("-display_rotation", "90", "-i", "lying.mp4", "-c", "copy", "upright.mp4")) ?: return
+        val film = filmed("-f", "lavfi", "-i", "testsrc=s=1920x1080:d=2:r=5", "-c:v", "mpeg4", "lying.mp4", then = listOf("-display_rotation", "90", "-i", "lying.mp4", "-c", "copy", "upright.mp4")) ?: return@runBlocking
         val still = assertNotNull(videoStill(film))
         assertEquals(listOf(1080, 1920), listOf(still.width, still.height))
         // No larger than the small one that is made of it needs.
@@ -45,8 +46,8 @@ class VideoStillTest {
     }
 
     @Test
-    fun aShortVideoShowsItsFirstPicture() {
-        val film = filmed("-f", "lavfi", "-i", "color=green:s=160x120:d=0.4:r=10", "-c:v", "mpeg4", "short.mp4") ?: return
+    fun aShortVideoShowsItsFirstPicture() = runBlocking<Unit> {
+        val film = filmed("-f", "lavfi", "-i", "color=green:s=160x120:d=0.4:r=10", "-c:v", "mpeg4", "short.mp4") ?: return@runBlocking
         val still = assertNotNull(videoStill(film))
         assertEquals(400, still.millis)
         val (red, green, _) = still.image.middle()
@@ -54,8 +55,8 @@ class VideoStillTest {
     }
 
     @Test
-    fun otherKindsOfVideo() {
-        val film = filmed("-f", "lavfi", "-i", "testsrc=s=200x100:d=2:r=5", "-c:v", "mpeg4", "film.mkv") ?: return
+    fun otherKindsOfVideo() = runBlocking<Unit> {
+        val film = filmed("-f", "lavfi", "-i", "testsrc=s=200x100:d=2:r=5", "-c:v", "mpeg4", "film.mkv") ?: return@runBlocking
         assertEquals(listOf(200, 100, 2_000), assertNotNull(videoStill(film)).let { listOf(it.width, it.height, it.millis.toInt()) })
         // One whose table of contents is at its end, as cameras write them.
         val late = assertNotNull(filmed("-f", "lavfi", "-i", "testsrc=s=200x100:d=2:r=5", "-c:v", "mpeg4", "-movflags", "-faststart", "late.mov"))
@@ -63,7 +64,7 @@ class VideoStillTest {
     }
 
     @Test
-    fun whatIsNoVideoIsNotLookedInto() {
+    fun whatIsNoVideoIsNotLookedInto() = runBlocking<Unit> {
         // Lists of files and addresses, which ffmpeg would follow if it were asked what they are.
         val list = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:10.0,\nfile:///etc/hostname\n#EXT-X-ENDLIST\n".toByteArray()
         assertNull(videoStill(list))
@@ -72,18 +73,18 @@ class VideoStillTest {
         assertNull(videoStill(Random(1).nextBytes(10_000)))
         // What only looks like a video from outside.
         assertNull(videoStill(aVideo(Random(2).nextBytes(5_000), Random(3).nextBytes(500))))
-        val cut = filmed("-f", "lavfi", "-i", "testsrc=s=200x100:d=2:r=5", "-c:v", "mpeg4", "-movflags", "-faststart", "cut.mp4") ?: return
+        val cut = filmed("-f", "lavfi", "-i", "testsrc=s=200x100:d=2:r=5", "-c:v", "mpeg4", "-movflags", "-faststart", "cut.mp4") ?: return@runBlocking
         assertNull(videoStill(cut.copyOf(cut.size / 3)))
         assertEquals(emptyList(), leftBehind())
     }
 
     @Test
-    fun withoutFfmpegAVideoHasNoPicture() {
+    fun withoutFfmpegAVideoHasNoPicture() = runBlocking<Unit> {
         val film = filmed("-f", "lavfi", "-i", "testsrc=s=200x100:d=2:r=5", "-c:v", "mpeg4", "film.mp4")
         VideoTool.program = null
         assertNull(videoStill(film ?: aVideo(Random(2).nextBytes(5_000), Random(3).nextBytes(500))))
         VideoTool.program = "/nowhere/ffmpeg"
-        assertNull(videoStill(film ?: return))
+        assertNull(videoStill(film ?: return@runBlocking))
         assertEquals(emptyList(), leftBehind())
     }
 

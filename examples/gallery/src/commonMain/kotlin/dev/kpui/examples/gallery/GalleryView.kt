@@ -508,7 +508,8 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             count = 100_000,
             estimatedHeight = 36.px,
             block = {
-                h(180.px); rounded(theme.metrics.radius); overflowHidden()
+                // Not overflowHidden(): that would take the list's scrolling from it.
+                h(180.px); rounded(theme.metrics.radius)
                 border(1.px, theme.palette.border)
             },
         ) { index ->

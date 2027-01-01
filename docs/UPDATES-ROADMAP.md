@@ -12,9 +12,9 @@ one approval as the only step by hand). The launcher is next and waits for the m
 maintainer's own phone (R4); the calendar, the maps and the notes are built, and when they come
 is not decided. The development APK is still what runs on that phone.
 
-Not every example becomes an app people install: the animation viewer, the music player, the log
-viewer and the database tool are there to try and to measure kpui, and are never released or
-packaged (the maintainer's decision of 2026-12-30).
+Not every example becomes an app people install: the animation viewer, the log viewer and the
+database tool are there to try and to measure kpui, and are never released or packaged
+(the maintainer's decision of 2026-12-30).
 
 How it stood when this was planned (2026-12-19), which says why each item is there:
 
@@ -184,7 +184,9 @@ These cannot be changed once a build is out, so they are made before the first o
   - `src/<app>/AndroidManifest.xml` has only that app's activities and permissions. None of the
     four asks for `INTERNET`; the calculator asks for nothing. `check<App>ReleasePermissions`,
     part of every build, fails when a library brings a permission in or when an activity differs
-    from the one in the development APK's manifest.
+    from the one in the development APK's manifest; since 2026-12-31 also when an app whose store
+    text promises no internet access has `INTERNET` from anywhere, when a permission's
+    `maxSdkVersion` is not the one written, and when a library exports something to other apps.
   - R8 takes out what an app cannot reach (names are kept, so crash reports stay readable): the
     APKs have 260 to 390 KB, and the calculator holds no SMS code.
   - `src/<app>/version.properties` has the app's `versionName` and `versionCode`; the build
@@ -322,8 +324,9 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   (`movedLayout`), so install these first. Android ties widgets and pinned shortcuts to one
   launcher: they leave their places free, and the settings say how many to add again. The clock
   says that both builds ring until the alarms are turned off in the test build.
-- The file is plain text and holds the kids mode's PIN as the launcher's layout does: delete it
-  afterwards.
+- The file is plain text: delete it afterwards, as the row says since 2026-12-31. The kids mode's
+  PIN is left out of it, though the launcher's layout has it; the apps chosen for the mode are
+  there, and it asks for a new PIN whenever it is turned on.
 - Checked on an Android 11 emulator (2026-12-23): exported from the test build, taken over in all
   four apps. The alarm was set with the system, the calculator's history was there, the home
   screen had its clock, dock and settings; the photos had nothing saved and said so.

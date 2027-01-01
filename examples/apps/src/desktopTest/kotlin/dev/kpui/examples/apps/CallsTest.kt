@@ -254,6 +254,27 @@ class CallsTest {
     }
 
     @Test
+    fun aMessageStandsRightAboveTheTabsAndAtTheFootWithoutThem() {
+        val (window, model) = open()
+        try {
+            SystemAppearance.safeArea = Edges(24f, 0f, 34f, 0f)
+            model.say("The phone did not take this number onto its list.")
+            window.renderPng()
+            File("build/phone").mkdirs()
+            window.screenshot(File("build/phone/said-over-the-tabs.png"))
+            // The tabs are 56 high above the system's 34.
+            assertEquals(800f - 34f - 56f - 16f, window.boundsOf("phone-said").bottom, 0.5f)
+
+            model.showsBlocked = true
+            window.renderPng()
+            window.screenshot(File("build/phone/said-over-blocked-numbers.png"))
+            assertEquals(800f - 34f - 16f, window.boundsOf("phone-said").bottom, 0.5f)
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
+    }
+
+    @Test
     fun theTabsStayBehindTheKeyboardOfTheSearch() {
         val (window, model) = open()
         window.click("call-search")

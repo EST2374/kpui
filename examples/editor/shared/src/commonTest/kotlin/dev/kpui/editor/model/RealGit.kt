@@ -100,10 +100,80 @@ internal suspend fun checkWorktrees(fs: ProjectFs, folder: String, shell: (Strin
     assertEquals(null to "$folder/clone-x", detached.branch to detached.folder)
 }
 
+/**
+ * Which programs [git] starts when the editor asks it by itself, in a repository in the empty
+ * folder [root] whose settings name some; [settings] is the file that [git] reads as the user's
+ * own. Each program leaves a file with its name.
+ */
+internal suspend fun checkProgramsOfSettings(git: Git, fs: ProjectFs, root: String, settings: String, shell: (String) -> Unit) {
+    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL='$settings' GIT_CONFIG_SYSTEM=/dev/null; $command")
+    suspend fun started(): List<String> = fs.list("$root/started").map { it.name }.also { run("rm -f started/*") }
+    fun program(name: String, then: String = "cat") = "'touch \"$root/started/$name\"; $then'"
+    run("mkdir started && git config --global user.name T && git config --global user.email t@example.org && git config --global core.autocrlf false")
+
+    // Files whose time is not the one Git noted, as after unpacking an archive: Git has to compare them.
+    val names = listOf("plain", "a=b", "long", "included", "worktree", "users", "both")
+    run("git init -q -b main shop && git init -q -b main shop/part && cd shop/part && echo x > part.txt && git add . && git commit -q -m part")
+    run("cd shop && for name in ${names.joinToString(" ")}; do echo x > \$name.txt; echo \"\$name.txt filter=\$name\" >> .gitattributes; done && git add . 2>/dev/null && git commit -q -m first")
+    run(
+        "cd shop && git config filter.plain.clean ${program("plain")} && git config filter.plain.required true && git config 'filter.a=b.clean' ${program("a=b")} " +
+            "&& git config filter.long.process ${program("long", "false")} && git config filter.both.clean ${program("both")} " +
+            "&& git config --file .git/more filter.included.clean ${program("included")} && git config include.path more " +
+            "&& git config extensions.worktreeConfig true && git config --worktree filter.worktree.clean ${program("worktree")}",
+    )
+    run("cd shop/part && git config filter.part.clean ${program("part")} && echo '* filter=part' > .git/info/attributes")
+    run("git config --global filter.users.clean ${program("users")} && git config --global filter.both.clean ${program("users-both")}")
+    run("cd shop && printf '#!/bin/sh\\ntouch \"$root/started/hook\"\\n' > .git/hooks/post-index-change && chmod +x .git/hooks/post-index-change")
+    // A signed commit, and a program to check it with.
+    run(
+        "cd shop && printf '#!/bin/sh\\ntouch \"$root/started/signature\"\\nexit 1\\n' > .git/check && chmod +x .git/check && git config gpg.program \"$root/shop/.git/check\" && git config log.showSignature true " +
+            "&& printf 'tree %s\\nparent %s\\nauthor T <t@example.org> 1700000000 +0000\\ncommitter T <t@example.org> 1700000000 +0000\\ngpgsig -----BEGIN PGP SIGNATURE-----\\n \\n x\\n -----END PGP SIGNATURE-----\\n\\nsigned\\n' " +
+            "\"\$(git rev-parse 'HEAD^{tree}')\" \"\$(git rev-parse HEAD)\" > .git/signed && git reset -q --soft \"\$(git hash-object -t commit -w .git/signed)\"",
+    )
+    // Another time each: with the one that it noted, Git does not look at a file.
+    fun age(year: Int) = run("cd shop && touch -t ${year}01010000 *.txt part/part.txt")
+    age(2001)
+    started()
+
+    val shop = "$root/shop"
+    val asked = listOf<suspend () -> GitStatus?>({ git.status(shop) }, { git.files(shop) })
+    for (ask in asked) {
+        val status = assertNotNull(ask())
+        assertEquals("main" to emptyMap(), status.branch to status.changes)
+        assertEquals("x\n", git.committed("$shop/plain.txt", status))
+        assertEquals(listOf("users", "users-both"), started(), "only what the user's own settings name")
+    }
+    assertEquals("signed", git.lastMessage(shop))
+    assertEquals(emptyList(), started())
+    // A submodule counts as changed once another commit is checked out in it.
+    run("cd shop/part && git commit -q --allow-empty -m more")
+    started()
+    assertEquals(mapOf("$shop/part" to GitChange.Modified), git.status(shop)?.changes)
+    started()
+
+    // All of them do start where Git is asked without that care, as in a terminal.
+    age(2002)
+    run("cd shop && git status > /dev/null 2>&1 && git log -1 > /dev/null 2>&1")
+    assertEquals(setOf("a=b", "both", "hook", "included", "long", "part", "plain", "signature", "users", "worktree"), started().toSet())
+
+    // A repository that lacks a file's text, and names a program to fetch it with.
+    run(
+        "git init -q -b main half && cd half && echo x > a.txt && git add . && git commit -q -m first && git config extensions.partialClone origin && git config remote.origin.promisor true " +
+            "&& git config remote.origin.url ssh://nowhere.invalid/half && git config core.sshCommand ${program("fetch", "false")} " +
+            "&& blob=\$(git rev-parse HEAD:a.txt) && rm -f .git/objects/\$(echo \$blob | cut -c1-2)/\$(echo \$blob | cut -c3-)",
+    )
+    val status = assertNotNull(git.files("$root/half"))
+    assertNull(git.committed("$root/half/a.txt", status))
+    assertEquals(emptyList(), started())
+    run("cd half && ! git cat-file blob HEAD:a.txt 2>/dev/null")
+    assertEquals(listOf("fetch"), started())
+}
+
 /** Commits and rolls back in a repository in the empty folder [root], as [checkGit] asks about one. */
 internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -> Unit) {
     val git = assertNotNull(fs.git)
-    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
+    // Without the last one `ln -s` copies the file on Windows. A link there also needs an administrator, or the developer mode.
+    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null MSYS=winsymlinks:nativestrict; $command")
     // What a command of Git's prints, through a file: the shell here only tells whether it worked.
     suspend fun said(command: String): String {
         run("git $command > .git/said")
@@ -111,32 +181,33 @@ internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -
     }
     suspend fun status(project: String = root): GitStatus = assertNotNull(git.files(project))
 
-    run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config core.autocrlf false && git config commit.gpgsign false")
+    run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config core.autocrlf false && git config core.symlinks true && git config commit.gpgsign false")
     assertNull(git.lastMessage(root))
     fs.createFile("$root/app/One.kt")
     fs.write("$root/app/One.kt", "one\n")
     fs.createFile("$root/app/new/Deep.kt")
     // Each with a text of its own: Git tells a renamed file by its text.
     fs.write("$root/app/new/Deep.kt", "deep down\n")
-    fs.write("$root/Star*.kt", "a star\n")
+    fs.write("$root/Star[1].kt", "a star\n")
     fs.write("$root/Star1.kt", "no star\n")
     val app = "$root/app"
     assertEquals(setOf("$app/One.kt", "$app/new/Deep.kt"), status(app).changes.keys, "each new file on its own")
     assertNull(status().remote)
 
-    // The first commit, of some files only, from a folder of the repository; a star is a star.
+    // The first commit, of some files only, from a folder of the repository; a pattern is only a name (one
+    // without a star, which no name on Windows may have).
     assertNull(git.commit(app, listOf("$app/One.kt"), status(app), "First\n\nWith \"quotes\" and # a hash"))
     assertEquals("First\n\nWith \"quotes\" and # a hash", git.lastMessage(root))
     assertEquals("app/One.kt", said("ls-tree -r --name-only HEAD"))
-    assertNull(git.commit(root, listOf("$root/Star*.kt"), status(), "-m is no option"))
+    assertNull(git.commit(root, listOf("$root/Star[1].kt"), status(), "-m is no option"))
     assertEquals(setOf("$app/new/Deep.kt", "$root/Star1.kt"), status().changes.keys)
 
     // Changed, renamed, deleted; what else is in the index stays there.
     fs.write("$app/One.kt", "two\n")
-    run("rm 'Star*.kt' && git add Star1.kt && git add app/new/Deep.kt && git commit -q -m deep -- app/new/Deep.kt && git mv app/new/Deep.kt app/Up.kt")
+    run("rm 'Star[1].kt' && git add Star1.kt && git add app/new/Deep.kt && git commit -q -m deep -- app/new/Deep.kt && git mv app/new/Deep.kt app/Up.kt")
     val now = status()
     assertEquals(
-        mapOf("$app/One.kt" to GitChange.Modified, "$root/Star*.kt" to GitChange.Deleted, "$root/Star1.kt" to GitChange.Added, "$app/Up.kt" to GitChange.Modified),
+        mapOf("$app/One.kt" to GitChange.Modified, "$root/Star[1].kt" to GitChange.Deleted, "$root/Star1.kt" to GitChange.Added, "$app/Up.kt" to GitChange.Modified),
         now.changes,
     )
     assertNull(git.commit(root, now.changes.keys.filter { !it.endsWith("Star1.kt") }, now, "Second"))
@@ -363,7 +434,7 @@ private suspend fun checkStash(git: Git, fs: ProjectFs, root: String, run: (comm
     assertEquals(emptyList(), git.stashes(root))
     suspend fun change() {
         fs.write("$app/Edited.kt", "Edited\nmine\n3\n")
-        run("rm 'Grüße app/Gone.kt' && git rm -q 'Grüße app/Removed.kt' && git mv 'Grüße app/Old.kt' 'Grüße app/Name*.kt'")
+        run("rm 'Grüße app/Gone.kt' && git rm -q 'Grüße app/Removed.kt' && git mv 'Grüße app/Old.kt' 'Grüße app/Name[1].kt'")
         fs.write("$app/New.kt", "new\n")
         fs.write("$app/Told.kt", "told\n")
         run("git add 'Grüße app/Told.kt'")
@@ -408,7 +479,7 @@ private suspend fun checkStash(git: Git, fs: ProjectFs, root: String, run: (comm
     assertEquals(listOf(""), git.stashes(root).map { it.message })
     assertEquals("The stash is not there any more", git.dropStash(root, half))
     assertEquals("Edited\nmine\n3\n" to "new\n", fs.read("$app/Edited.kt") to fs.read("$app/New.kt"))
-    run("test ! -e 'Grüße app/Gone.kt' && test ! -e 'Grüße app/Removed.kt' && test ! -e 'Grüße app/Old.kt' && test -e 'Grüße app/Name*.kt' && test -e 'Grüße app/Loose.kt'")
+    run("test ! -e 'Grüße app/Gone.kt' && test ! -e 'Grüße app/Removed.kt' && test ! -e 'Grüße app/Old.kt' && test -e 'Grüße app/Name[1].kt' && test -e 'Grüße app/Loose.kt'")
     assertNull(git.dropStash(root, git.stashes(root).single()))
 
     // The same lines in a commit since: marks as after a merge, and nothing is forgotten.
@@ -493,7 +564,7 @@ private suspend fun checkLog(git: Git, root: String, run: (command: String) -> U
     val app = "$root/app"
     // Messages with lines of their own, a merge, a file under both its names.
     run("git checkout -q --orphan story && git rm -rfq . && mkdir -p app && seq 1 20 > app/old.kt && echo x > beside && git add -A && git commit -q -m 'Start here'")
-    run("git mv app/old.kt 'app/new ä*.kt' && echo 21 >> 'app/new ä*.kt' && git commit -q -am 'Rename it' -m 'Because of\n\ta reason' && git tag v1")
+    run("git mv app/old.kt 'app/new ä[1].kt' && echo 21 >> 'app/new ä[1].kt' && git commit -q -am 'Rename it' -m 'Because of\n\ta reason' && git tag v1")
     run("git checkout -q -b twig && echo t > app/twig.kt && git add -A && git commit -q -m 'On the twig' && git checkout -q story")
     run("rm beside && git commit -q -am 'Outside of the project' && git merge -q --no-ff -m 'Merge the twig' twig")
     run("git config log.showSignature true")
@@ -506,20 +577,20 @@ private suspend fun checkLog(git: Git, root: String, run: (command: String) -> U
     assertEquals(true, renamed.author.isNotEmpty() && renamed.age.endsWith(" ago"))
     val first = commits.last()
     assertEquals(emptyList(), first.parents)
-    assertEquals(listOf(GitCommitFile("$app/new ä*.kt", GitChange.Modified, "$app/old.kt")), git.changes(app, renamed))
+    assertEquals(listOf(GitCommitFile("$app/new ä[1].kt", GitChange.Modified, "$app/old.kt")), git.changes(app, renamed))
     assertEquals(listOf(GitCommitFile("$app/old.kt", GitChange.Added)), git.changes(app, first))
     assertEquals(listOf(GitCommitFile("$app/twig.kt", GitChange.Added)), git.changes(app, merge))
     assertEquals(listOf(GitCommitFile("$root/beside", GitChange.Deleted)), git.changes(root, commits.single { it.subject.startsWith("Outside") }))
     // Several as if they were one, also from the first of all on, and two that lie apart.
-    assertEquals(listOf(GitCommitFile("$app/new ä*.kt", GitChange.Added)), git.changes(app, listOf(renamed, first).asOne()!!))
-    assertEquals(null, listOf(renamed, first).asOne()!!.let { git.textAt(app, "$app/new ä*.kt", it.parents.single()) })
+    assertEquals(listOf(GitCommitFile("$app/new ä[1].kt", GitChange.Added)), git.changes(app, listOf(renamed, first).asOne()!!))
+    assertEquals(null, listOf(renamed, first).asOne()!!.let { git.textAt(app, "$app/new ä[1].kt", it.parents.single()) })
     assertEquals(
-        listOf(GitCommitFile("$app/new ä*.kt", GitChange.Modified, "$app/old.kt"), GitCommitFile("$app/twig.kt", GitChange.Added)),
+        listOf(GitCommitFile("$app/new ä[1].kt", GitChange.Modified, "$app/old.kt"), GitCommitFile("$app/twig.kt", GitChange.Added)),
         git.changes(app, listOf(merge, first).asOne()!!),
     )
     val numbers = (1..20).joinToString("") { "$it\n" }
     assertEquals(numbers, git.textAt(app, "$app/old.kt", first.id))
-    assertEquals(numbers + "21\n", git.textAt(app, "$app/new ä*.kt", renamed.id))
+    assertEquals(numbers + "21\n", git.textAt(app, "$app/new ä[1].kt", renamed.id))
     assertNull(git.textAt(app, "$app/old.kt", renamed.id))
     // In pages, by a word in any case, by an id's start.
     assertEquals(commits.drop(1).take(2).map { it.id }, git.log(app, 2, skip = 1).map { it.id })
@@ -527,15 +598,15 @@ private suspend fun checkLog(git: Git, root: String, run: (command: String) -> U
     assertEquals(listOf(renamed.id), git.log(app, 10, search = renamed.id.take(7).uppercase()).map { it.id })
     assertEquals(emptyList(), git.log(app, 10, search = "a.reason"))
     assertEquals(
-        listOf("Rename it" to "$app/new ä*.kt", "Start here" to "$app/old.kt"),
-        git.log(app, 10, path = "$app/new ä*.kt").map { it.subject to it.path },
+        listOf("Rename it" to "$app/new ä[1].kt", "Start here" to "$app/old.kt"),
+        git.log(app, 10, path = "$app/new ä[1].kt").map { it.subject to it.path },
     )
     // Who wrote each line of the committed file, whatever is on the disk, and also when it has a new name since.
-    run("git mv 'app/new ä*.kt' app/moved.kt && echo more >> app/moved.kt")
+    run("git mv 'app/new ä[1].kt' app/moved.kt && echo more >> app/moved.kt")
     val status = git.status(app)!!
     val lines = git.annotate(app, "$app/moved.kt", status)!!
     assertEquals(List(20) { first.id } + renamed.id, lines.map { it.id })
-    assertEquals(listOf("$app/old.kt", "$app/new ä*.kt"), listOf(lines.first().path, lines.last().path))
+    assertEquals(listOf("$app/old.kt", "$app/new ä[1].kt"), listOf(lines.first().path, lines.last().path))
     assertEquals(listOf("Rename it", renamed.author, 10), listOf(lines.last().subject, lines.last().author, lines.last().date.length))
     assertNull(git.annotate(app, "$app/nowhere.kt", status))
 }
@@ -665,7 +736,8 @@ private suspend fun checkParts(git: Git, fs: ProjectFs, root: String, run: (Stri
     val lines = (1..9).joinToString("") { "$it\n" }
     val names = listOf("Part ü.sh", "Was.kt", "Whole.kt", "Gone.kt")
     for (name in names) fs.write("$app/$name", "// $name\n$lines")
-    run("cd app && chmod +x 'Part ü.sh' && git add . && git commit -q -m parts && git rm -q Gone.kt && git mv Was.kt Is.kt")
+    // Told to Git as well: Windows has no such mark for it to see.
+    run("cd app && chmod +x 'Part ü.sh' && git add . && git update-index --chmod=+x 'Part ü.sh' && git commit -q -m parts && git rm -q Gone.kt && git mv Was.kt Is.kt")
     val new = lines.replace("2\n", "two\n").replace("8\n", "eight\n")
     val part = lines.replace("2\n", "two\n")
     fs.write("$app/Part ü.sh", "// Part ü.sh\n$new")
@@ -710,7 +782,9 @@ private suspend fun checkParts(git: Git, fs: ProjectFs, root: String, run: (Stri
     assertNull(git.commit(app, fresh, status(), "Fresh", parts = mapOf(fresh[0] to "one\n", fresh[1] to "two\n")))
     assertEquals("A\tapp/Fresh.sh\nA\tapp/Told.kt\n", said("show --format= --name-status"))
     assertEquals("one\ntwo\n", said("cat-file blob HEAD:app/Fresh.sh") + said("cat-file blob HEAD:app/Told.kt"))
-    assertEquals("100755", said("ls-tree HEAD app/Fresh.sh").substringBefore(' '))
+    // Windows does not say of a file whether it can be run, and Git knows that it does not.
+    val runs = said("config core.filemode").trim() == "true"
+    assertEquals(if (runs) "100755" else "100644", said("ls-tree HEAD app/Fresh.sh").substringBefore(' '))
     assertEquals(listOf(GitChange.Modified, GitChange.Modified), fresh.map { status().changes[it] }, "the rest waits")
     assertEquals("one\ntwo\n", fs.read(fresh[0]))
     assertEquals("in the index\n", said("cat-file blob :app/One.kt"))

@@ -48,9 +48,13 @@ import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
 
-/** Draws a [Scene] with Skia. Create one per canvas; it only holds reusable paints. */
+/**
+ * Draws a [Scene] with Skia. Keep one for as long as scenes are drawn: beside its paint it keeps
+ * the filters of blurs, tints and colour matrices and the corners of outlines from frame to frame,
+ * which a new one would make again for every frame.
+ */
 class SkiaSceneRenderer internal constructor(
-    private val canvas: Canvas,
+    private var canvas: Canvas,
     // What drawing triangles keeps, for a window that gets a canvas anew for each frame.
     private val triangles: SkiaTriangles,
 ) : SceneRenderer, SceneVisitor {
@@ -63,6 +67,15 @@ class SkiaSceneRenderer internal constructor(
     private val blurs = HashMap<Float, MaskFilter>()
 
     override fun render(scene: Scene) = scene.replay(this)
+
+    /**
+     * Draws on [canvas] from now on. A window is handed its canvas with each frame, and nothing
+     * that is kept here belongs to a canvas, so the window keeps one renderer and tells it this.
+     */
+    internal fun drawOn(canvas: Canvas): SkiaSceneRenderer {
+        this.canvas = canvas
+        return this
+    }
 
     private fun rect(x: Float, y: Float, width: Float, height: Float) = SkiaRect(x, y, x + width, y + height)
 

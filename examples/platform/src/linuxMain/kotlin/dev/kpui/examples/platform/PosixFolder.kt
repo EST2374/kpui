@@ -20,6 +20,7 @@ import platform.posix.O_WRONLY
 import platform.posix.S_IFDIR
 import platform.posix.S_IFMT
 import platform.posix.S_IFREG
+import platform.posix.X_OK
 import platform.posix.access
 import platform.posix.close
 import platform.posix.closedir
@@ -44,6 +45,8 @@ class PosixFolder(root: String) : Folder {
     private fun at(path: String) = if (path.isEmpty()) root.ifEmpty { "/" } else "$root/$path"
 
     override fun list(path: String): List<FolderEntry>? {
+        // One that may be listed and not entered names files of which nothing else can be known.
+        if (access(at(path), X_OK) != 0) return null
         val dir = opendir(at(path)) ?: return null
         try {
             val entries = ArrayList<FolderEntry>()

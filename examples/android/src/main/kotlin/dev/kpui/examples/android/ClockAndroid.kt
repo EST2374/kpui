@@ -173,7 +173,10 @@ class AndroidClockPlatform(private val context: Context) : ClockPlatform {
 
 /**
  * Wakes the clock: the next alarm, the timer's end, and the moments when the wakes must be set
- * again (a reboot, an update, a change of the time or the zone).
+ * again (a reboot, an update, a change of the time or the zone). An alarm that fell due while the
+ * phone was starting does not ring from here: [ClockModel.refresh] sets a wake for it that has
+ * passed, which comes back as [ALARM] at once. Since Android 15 an app may not play sound in the
+ * foreground from the broadcast of a start, but from that of an alarm.
  */
 class ClockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

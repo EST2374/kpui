@@ -6,8 +6,10 @@ import java.io.File
 class JavaFolder(private val root: File) : Folder {
     private fun at(path: String) = if (path.isEmpty()) root else File(root, path)
 
+    // A folder that may be listed and not entered names files of which nothing else can be known: it
+    // cannot be read, which is not the same as nothing being in it.
     override fun list(path: String): List<FolderEntry>? =
-        at(path).listFiles()?.mapNotNull(::entry)
+        at(path).takeIf { it.canExecute() }?.listFiles()?.mapNotNull(::entry)
 
     override fun entry(path: String): FolderEntry? = entry(at(path))
 

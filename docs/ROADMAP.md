@@ -21,7 +21,7 @@ issue, linked next to the item.
 | --- | --- | --- |
 | Explicit state model | **Mostly.** `Entity`, observers, `emit`/`subscribe` and entity-scoped coroutines exist. `notify()` is the explicit form; `state` properties call it on every assignment, so most updates stay implicit. A change renders the views that depend on the entity, in the windows that show them (M1), and no others: views around a changed view are laid out again without rendering (M2). A parent hands data to child views through keyed `child(key, create) { }` blocks, and `Kpui.staleReadCheck` reports a `render` that read anything but state (D1). `Kpui.invalidate()` remains for global changes. | [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`notify`, `StateProperty`, `Kpui.invalidate`), [ViewCache.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/ViewCache.kt) |
 | Specialised GPU pipeline | **Done on Linux, Windows and in the browser** (M5, M5b, M10). `Scene` is a flat display list and `SceneRenderer` is replaceable. On the desktop a text is glyph runs, ids and positions that any renderer can draw, shaped by HarfBuzz and laid out in common code (M4); so it is on Android from version 12 on, while older versions keep an opaque `StaticLayout`. `kpui-gpu` batches a scene into instances of a few kinds, with a glyph atlas that holds the masks of paths too, and `kpui-wgpu` draws them with WebGPU: in windows with `KPUI_RENDERER=gpu` and in the benchmarks, where a `textHeavy` frame takes 7.0 ms instead of 40.2 with Skia's CPU rasteriser. The gallery matches Skia's in light, dark and at phone width. Skia stays the default and the reference; Android draws with `android.graphics`. Windows on Windows draw with WebGPU too (M5b, 2026-12-18), and the browser with WebGPU or, without it, WebGL 2 (M10); macOS is deferred. | [Scene.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Scene.kt), [SceneBatcher.kt](../kpui-gpu/src/commonMain/kotlin/dev/kpui/gpu/SceneBatcher.kt), [WgpuRenderer.kt](../kpui-wgpu/src/main/kotlin/dev/kpui/wgpu/WgpuRenderer.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("The GPU renderer") |
-| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery starts in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Part 6 has the native gallery running on Windows when it is built there; macOS is deferred. The JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/nativeMain/kotlin/dev/kpui/native) |
+| Kotlin/Native target | **On Linux** (M6, parts 1 to 5). `kpui-core`, `kpui-components` and `kpui-gpu` compile for `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64` and `macosX64`, with their shared code in `desktopNativeMain`; the common tests run on `linuxX64`, and on `linuxArm64` under qemu (M11, part 1). `Entity.launch` runs on `Kpui.uiDispatcher`, which a host provides. On Linux, `kpui-native` brings text (HarfBuzz, FreeType, fontconfig, ICU), draws the gallery offscreen to match the JVM's screenshots, and hosts windows with SDL3 (`examples/native`, a 3.0 MB program then, 6.2 MB on 2026-12-31). Native windows draw with the GPU renderer through wgpu-native (part 4: a gallery frame in 3.0 ms), and the gallery started in 198 ms with 97 MB against the JVM's 1.1 s and 211 MB (part 5); on 2026-12-31 it is 247 ms and 105 MB against 1.8 s and 235 MB, the JVM's time being that of the desktop example with every app on its class path ([PERFORMANCE.md](PERFORMANCE.md), "The state on 2026-12-31"). Per frame it is on par with the JVM drawing with WebGPU: 0.65× to 1.12× its time in the M0 scenarios (M9, [PERFORMANCE.md](PERFORMANCE.md)). Part 6 has the native gallery running on Windows when it is built there; macOS is deferred. The JVM desktop host is AWT + Skiko `SkiaLayer`. | [kpui-core/build.gradle.kts](../kpui-core/build.gradle.kts), [Entity.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Entity.kt) (`Kpui.uiDispatcher`), [desktopNativeMain](../kpui-core/src/desktopNativeMain/kotlin/dev/kpui), [kpui-native](../kpui-native/src/nativeMain/kotlin/dev/kpui/native) |
 | No Compose runtime overhead | **True, with a different cost.** There is no compiler plugin, slot table or `remember`. Unchanged views are skipped as a whole since M1: their elements, layout and draw operations are kept. Since M2 a view renders only when its state changed; hover, scrolling, focus and animations lay out and paint the elements it has, and steady frames allocate a few kilobytes. The unit of rendering is still the view: one whose state changes builds all of its elements again. Since V1 a frame visits only the views on the way to a change, and paints around it, so one changed row of 10 000 costs about what one row costs. Measured against Compose Desktop drawing the same views (P1): 37× faster scrolling a tree of 10 000 rows, a third of its latency scrolling a lazy list, a tie in the text-heavy editor, where Compose allocates less. | [ARCHITECTURE.md](ARCHITECTURE.md) ("View caching", "What a frame allocates"), [benchmarks/README.md](../benchmarks/README.md), [PERFORMANCE.md](PERFORMANCE.md) ("kpui against Compose") |
 | Tailwind-like fluent styling | **Done**, as a lambda DSL (`div { flex(); gap(8.px) }`) and as GPUI-style chains (`div().flex().gap(2)`), which make the same elements and can be mixed (M3). Whole numbers are steps of the theme's spacing unit. | [Styled.kt](../kpui-core/src/commonMain/kotlin/dev/kpui/Styled.kt), [Spacing.kt](../kpui-components/src/commonMain/kotlin/dev/kpui/Spacing.kt), [ARCHITECTURE.md](ARCHITECTURE.md) ("Blocks and chains") |
 
@@ -3147,7 +3147,6 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
-    what is missing when it was refused. Not yet tried on a phone.
   - [x] The connection is sealed (version 2 of the protocol): after the proofs every message
     is encrypted with ChaCha20-Poly1305 (RFC 8439), one key per direction, and numbered. The
     keys come from the token and from an X25519 exchange (RFC 7748) of two numbers that each
@@ -3162,6 +3161,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     talk a side into the open protocol. Left: a token that a person made up can be guessed by
     a machine that pretends to be the host (no longer from a recording); the token `--serve`
     makes cannot.
+  - [x] What `--serve` prints says what the token is worth: whoever has it can change the served
+    files and so run programs on that computer. `--new-token` replaces it, with `--serve` or
+    alone, `--remote=` takes it from `KPUI_EDITOR_TOKEN` in the environment as well as from
+    `--token=`, which other users of the computer can read, and a link in the project does not
+    lead out of what is served.
   - The phone keeps the token in the framework's secrets since K7.
 
 **E5 · Closer to IntelliJ.**
@@ -3773,6 +3777,20 @@ renderer. It is where the input track and M7's Android part get their acceptance
     when something is saved. 100 MB took 0.5 s to read on the JVM and 0.9 s in the native program, now 0.1 s in both.
     Typing at the end of a log no longer reads all lines above it (1.4 s for the first character of 100 MB), and finding a
     text in it reads piece by piece (`SearchQuery.findAll`) instead of copying the whole file into one string.
+  - [x] Where a comparison with Zed had the editor behind: the search through a project, and the start on the JVM.
+    Find in Files looks at once when it is asked for and at Enter, and waits (75 ms, before 150) only while a word is
+    typed. A file is looked through as bytes and becomes a text only where the word may be in it (`ByteScan`,
+    `ProjectFs.readIfHas`), the files are read where reading runs (`ProjectFs.readsOn`) instead of changing the thread
+    for each, and the project's files are listed before the first search asks for them. The 2,500 files of this
+    repository without a match took 0.18 s in the native program and 0.3 s the first time on the JVM, now 0.04 and
+    0.17 s; the wait and the listing (0.04 s natively, 0.2 s the first time on the JVM) came on top. The programs
+    begin to read the files they will show before their window is made (`ReadAhead`), and the window's first picture
+    has the text and the tabs of the last time, where it was an empty editor first. On the JVM the fonts are looked
+    up while the window is made and once per family (kpui-core): with two thousand fonts installed the first picture
+    spent 40 ms asking fontconfig for them. A file of 60 lines was on the screen after 0.43 s there, now after
+    0.37 s. Not measured here: against Zed itself, on a GPU, and in watts, which the laptop has to show. Not done:
+    the same look at the fonts in the native program (17 ms there), a frame rate that follows the system's power
+    saving as Zed's does.
   - [x] What a find field opens with is selected: typing takes its place, in the editor's bar, in a PDF's and in Find in
     Files, also when they are asked for again while they are open, from the code or from the field itself (`focusAnew`).
   - [x] Matches of Find in Files edited where they are found: "Edit in place" shows them with the
@@ -3819,6 +3837,21 @@ renderer. It is where the input track and M7's Android part get their acceptance
     follows the text while it is scrolled or typed in. In the text each column has a colour of its own
     (`ValuesTokenizer`). Not done: changing a value in the table itself, a filter, hiding columns, more than 60
     columns (the rest are counted), a header that the file does not have is not asked for. Pictures `table-*`.
+  - [x] Projects on another machine over SSH (File | Open over SSH…, the start screen, `--ssh=user@machine:/folder`;
+    Zed's and VS Code's remote projects), on the JVM desktop. Nothing of the editor runs on the other machine and
+    nothing is installed there: the editor starts this machine's own `ssh`, which signs in with the user's keys and
+    `~/.ssh/config`, and speaks SFTP to it for the files (`Sftp`, version 3, in common code; `SshFs`). Git, the
+    language servers that are installed there and the terminal are started there by `ssh` (`SshProject`,
+    `SshShells`), so the code is read, built and run where it lies; all of them share one connection (ssh's
+    `ControlMaster`), so signing in takes its time once. A file is read in pieces that are asked for sixteen at a time, a
+    folder that is watched is listed every two seconds, a connection that was lost (a laptop that slept) is opened
+    again at the next request, and what `ssh` complains about is said in words that tell what to do (a machine it
+    has not met, a key that is not taken). The project is remembered by its address among the recent ones.
+    Tests ask a server in memory on every platform (`FakeSftpServer`) and a real `sshd` where one is installed
+    (`SshProjectTest`). Not done: typing a password in the editor (ssh uses the desktop's own window for it where
+    `SSH_ASKPASS` is set), the debugger, PDF files, forwarding a port, the native program and Android, a search
+    that runs on the other machine (Find in Files reads each file), and a save is written into the file itself, so a
+    connection that ends in the middle of one leaves half a file. Pictures `ssh-*`.
   - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
     folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
     one that starts there. Deleting such a folder asks first where something in it is in no commit.
