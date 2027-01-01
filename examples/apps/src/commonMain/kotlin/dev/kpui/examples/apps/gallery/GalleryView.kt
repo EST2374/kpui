@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
 import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.FeedbackButton
@@ -12,6 +13,7 @@ import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
+import dev.kpui.examples.apps.barButton as appBarButton
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.heldSideways
@@ -501,14 +503,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // Whether the menu of the own album open is.
     private var albumMenuOpen by state(false)
 
-    private fun ParentElement.headerButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-        id(key)
-        size(44.px); center(); flexNone(); cursorPointer()
-        role(Role.Button); label(label)
-        onClick { onTap() }
-        // The three dots are filled, as in the other apps.
-        icon(path) { size(22.px); if (path != GalleryIcons.More) stroke(1.8f); color(theme.palette.text) }
-    }
+    // The three dots are filled, as in the other apps.
+    private fun ParentElement.headerButton(key: String, path: String, label: String, onTap: () -> Unit) =
+        appBarButton(key, path, label, filled = path == GalleryIcons.More, onTap = onTap)
 
     // -----------------------------------------------------------------------------------------
     // The user's own albums (G4): choosing photos for one, choosing one for photos, its name.
@@ -1683,7 +1680,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             id(key)
             row(); itemsCenter(); gap(8.px); h(48.px); px(22.px); cursorPointer()
             drop(OverPhoto, radius = 22f)
-            role(Role.Button); label(label)
+            asButton(label)
             onClick { onTap() }
             icon(path) { size(20.px); stroke(1.8f); color(White) }
             text(label) { size(15.px); color(White) }
@@ -1694,7 +1691,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             id(key)
             size(48.px); center(); cursorPointer()
-            role(Role.Button); label(label)
+            asButton(label)
             onClick { onTap() }
             icon(path) {
                 // An icon is filled unless it is given a stroke: a favourite's heart is.
@@ -1709,7 +1706,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             id(key)
             size(44.px); center(); flexNone(); cursorPointer()
             drop(ground, radius = 22f)
-            role(Role.Button); label(label)
+            asButton(label)
             if (!enabled) opacity(0.35f) else onClick { onTap() }
             icon(path) { size(22.px); if (path != GalleryIcons.More) stroke(1.8f); color(White) }
         }

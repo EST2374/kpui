@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
 import dev.kpui.examples.apps.formatSize
+import dev.kpui.examples.apps.asButton
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.files.FileIcons
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.accessRoom
@@ -657,7 +659,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         div {
             id(key)
-            role(Role.Button); label(name)
+            asButton(name)
             size(44.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
             keepFocus()
             active { bg(palette.border) }
@@ -705,7 +707,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 absolute(); top(4.px); right(4.px); size(24.px); roundedFull(); row(); center(); cursorPointer()
                 touchOutset(10.px)
                 bg(Color.Black.withAlpha(0.55f))
-                keepFocus()
+                keepFocus(); asButton("Remove the attachment")
                 onClick {
                     if (model.isRecording(attachment)) askVoiceMessage("It is taken out of this message for good.") { model.detach(attachment) } else model.detach(attachment)
                 }
@@ -836,12 +838,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         div {
             row(); itemsCenter(); h(60.px); px(12.px); flexNone()
             topActions {
-                div {
-                    id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                    active { bg(theme.palette.surfacePressed) }
-                    onClick { model.nav.pop() }
-                    icon(AppIcons.Back) { size(22.px); stroke(2f) }
-                }
+                barButton("back", AppIcons.Back, "Back") { model.nav.pop() }
             }
         }
     }) { room -> becomeDefaultBody(room) }

@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.asButton
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.CARD_EDGE
@@ -768,7 +770,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val palette = theme.palette
         id(key); size(48.px); flexNone(); row(); center(); roundedFull(); shadowMd()
         bg(palette.surface); cursorPointer()
-        role(Role.Button); label(name)
+        asButton(name)
         active { opacity(0.8f) }
         onClick { event -> onTap(event) }
         icon(path) { size(22.px); stroke(1.9f); color(palette.text) }
@@ -876,13 +878,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val palette = theme.palette
         div {
             row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
-            topHeading(back = { div {
-                id("settings-back"); size(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
-                role(Role.Button); label("Back")
-                active { bg(palette.surfacePressed) }
-                onClick { model.back() }
-                icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
-            } }) { text("Map settings") { role(Role.Heading); ellipsis() } }
+            topHeading(back = { barButton("settings-back", AppIcons.Back, "Back") { model.back() } }) { text("Map settings") { role(Role.Heading); ellipsis() } }
             topActions { child(feedback) }
         }
     }

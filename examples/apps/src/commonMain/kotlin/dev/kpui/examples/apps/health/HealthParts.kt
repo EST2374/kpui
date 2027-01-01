@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.health
 
 import dev.kpui.*
 import dev.kpui.examples.apps.hourText
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.clockText
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.CARD_EDGE
@@ -39,7 +40,7 @@ internal fun Div.underHeader(header: Div.() -> Unit, content: Div.(room: Px) -> 
 /** The bar on top of a page below the overview: back, its [title], and what [actions] adds. */
 internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> Unit = {}) = div {
     row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { ellipsis() } }
+    topHeading(back = { barButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { ellipsis() } }
     actions()
 }
 
@@ -52,25 +53,8 @@ internal fun Div.page(key: String, top: Px = 0.px, block: Div.() -> Unit) = div 
     div { col(); wFull(); maxW(560.px); px(CARD_EDGE.px); pb(24.px); gap(CARD_GAP.px); flexNone(); block() }
 }
 
-internal fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-    id(key); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-    role(Role.Button); label(label)
-    active { bg(theme.palette.surfacePressed) }
-    onClick { onTap() }
-    icon(path) { size(22.px); stroke(1.8f) }
-}
-
-internal fun ParentElement.arrow(key: String, path: String, label: String, enabled: Boolean, onTap: () -> Unit) = div {
-    id(key); size(44.px); row(); center(); roundedFull(); flexNone(); enabled(enabled)
-    role(Role.Button); label(label)
-    whenDisabled { opacity(0.25f) }
-    if (enabled) {
-        cursorPointer()
-        active { bg(theme.palette.surfacePressed) }
-        onClick { onTap() }
-    }
-    icon(path) { size(20.px); stroke(2f) }
-}
+internal fun ParentElement.arrow(key: String, path: String, label: String, enabled: Boolean, onTap: () -> Unit) =
+    barButton(key, path, label, enabled = enabled, style = { p(12.px); whenDisabled { opacity(0.25f) } }, onTap = onTap)
 
 /** The name of a day between the arrows to its neighbours. */
 internal fun ParentElement.dayArrows(day: Long, today: Long, hasBefore: Boolean, show: (Long) -> Unit) = div {

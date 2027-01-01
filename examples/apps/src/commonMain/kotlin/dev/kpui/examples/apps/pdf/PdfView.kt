@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.pdf
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.kpuiThemes
@@ -161,20 +162,6 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         }
         if (model.canPick) barButton("open", PdfIcons.Open, "Open a PDF") { model.pick() }
         child(feedback)
-    }
-
-    private fun ParentElement.barButton(key: String, path: String, name: String, enabled: Boolean = true, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); size(44.px); flexNone(); row(); center(); roundedFull()
-        role(Role.Button); label(name)
-        if (enabled) {
-            cursorPointer()
-            active { bg(palette.surfacePressed) }
-            onClick { onTap() }
-        } else {
-            opacity(0.35f)
-        }
-        icon(path) { size(22.px); stroke(1.8f); color(palette.text) }
     }
 
     // A status that is a sentence or two: nothing open, or nothing that can be opened.

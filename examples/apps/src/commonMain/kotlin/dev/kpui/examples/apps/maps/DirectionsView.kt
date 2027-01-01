@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.loadingRows
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.sheetCorners
@@ -981,14 +982,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.iconTap(key: String, path: String, name: String, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); size(40.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
-        role(Role.Button); label(name)
-        active { bg(palette.surfacePressed) }
-        onClick { onTap() }
-        icon(path) { size(20.px); stroke(1.9f); color(palette.text) }
-    }
+    // Smaller than in a bar: it stands in a card and in a row.
+    private fun Div.iconTap(key: String, path: String, name: String, onTap: () -> Unit) =
+        barButton(key, path, name, style = { size(40.px); p(10.px) }, onTap = onTap)
 
     companion object {
         /** From this width on, the directions are a column on the left instead of a card and a sheet. */

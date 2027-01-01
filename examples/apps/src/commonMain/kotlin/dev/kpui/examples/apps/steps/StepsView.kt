@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.steps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
@@ -77,12 +78,12 @@ class StepsView(
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
             row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-            if (onBack == null) topTitle("Steps") else topHeading(back = { roundButton("steps-back", AppIcons.Back, "Back") { onBack() } }) {
+            if (onBack == null) topTitle("Steps") else topHeading(back = { barButton("steps-back", AppIcons.Back, "Back") { onBack() } }) {
                 text("Steps")
             }
             if (onBack == null || model.hasSensor) topActions {
                 if (onBack == null) child(feedback)
-                if (model.hasSensor) roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(StepsScreen.Settings) }
+                if (model.hasSensor) barButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(StepsScreen.Settings) }
             }
         }
     }) { room -> dayBody(room) }

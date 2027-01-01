@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.health
 
 import dev.kpui.*
 import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.AppIcons
@@ -58,7 +59,7 @@ class HealthView(
             topTitle("Health")
             topActions {
                 child(feedback)
-                roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(HealthScreen.Settings) }
+                barButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(HealthScreen.Settings) }
             }
         }
     }) { room ->
