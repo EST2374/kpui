@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#246f45">
+    <meta name="description" content="The kpui messenger in the browser: write to the people you know, on a Matrix server of your choice. Messages are locked on your device before they leave it.">
+    <!-- A server's word for a sign-in is in this page's address for a moment: it goes to nobody else. -->
+    <meta name="referrer" content="no-referrer">
+    <title>Chat · kpui</title>
+    <link rel="icon" href="icon-192.png">
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #ffffff; }
+        body { font: 15px/1.5 system-ui, sans-serif; color: #4b5563; }
+        main { position: relative; height: 100%; }
+        #kpui-chat { display: block; width: 100%; height: 100%; outline: none; }
+        #message {
+            position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            padding: 24px; text-align: center; pointer-events: none;
+        }
+        @media (prefers-color-scheme: dark) {
+            html, body { background: #111827; }
+            body { color: #9ca3af; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <canvas id="kpui-chat"></canvas>
+    <div id="message">Loading…</div>
+</main>
+<script src="kpui-chat.js"></script>
+</body>
+</html>

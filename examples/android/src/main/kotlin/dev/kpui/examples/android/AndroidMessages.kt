@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Telephony
+import android.util.Log
 import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.Subscription
@@ -387,7 +388,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         withContext(Dispatchers.IO) {
             val leftOut = MmsTransport.send(app, thread, to, text, attachments, simOf(thread) ?: -1)
             // Nothing went: the draft stays where the composer gets it back.
-            if (leftOut.isEmpty()) deleteDraft(thread)
+            if (leftOut.isEmpty()) forgetDraft(thread)
             leftOut
         }
 
@@ -473,7 +474,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     override suspend fun send(thread: Long, to: String, text: String) {
         withContext(Dispatchers.IO) {
             SmsSending.send(app, to, text, simOf(thread) ?: -1)
-            deleteDraft(thread)
+            forgetDraft(thread)
         }
     }
 
@@ -601,6 +602,14 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 resolver.insert(Telephony.Sms.Draft.CONTENT_URI, values)
             }
         }
+    }
+
+    // After sending: the message is on its way, and a draft that stays is no reason to say otherwise.
+    private fun forgetDraft(thread: Long) = try {
+        deleteDraft(thread)
+    } catch (e: RuntimeException) {
+        Log.w("kpui-messages", "Could not delete the draft of a sent message", e)
+        Unit
     }
 
     private fun deleteDraft(thread: Long) {

@@ -8,15 +8,20 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.Settings
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.ui.IdeView
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -49,17 +54,22 @@ class EditorFolderTest {
     @AfterTest
     fun reset() {
         Storage.isThere = true
+        Storage.files.clear()
     }
 
     private fun start(): EditorActivity {
         val activity = Robolectric.buildActivity(EditorActivity::class.java).create().get()
+        until("the folder") { activity.home.looking == null }
+        return activity
+    }
+
+    private fun until(what: String, done: () -> Boolean) {
         val end = System.currentTimeMillis() + 10_000
-        while (activity.home.looking != null) {
-            assertTrue(System.currentTimeMillis() < end, "still looks for the folder")
+        while (!done()) {
+            assertTrue(System.currentTimeMillis() < end, "waited in vain: $what")
             Thread.sleep(5)
             shadowOf(Looper.getMainLooper()).idle()
         }
-        return activity
     }
 
     @Test
@@ -67,6 +77,35 @@ class EditorFolderTest {
         val home = start().home
         assertEquals("/shop", (home.content as IdeView).root)
         assertNull(home.missing)
+    }
+
+    /** Nobody pressed Save: what cannot be written without losing something stays as it is. */
+    @Test
+    fun goingToTheBackgroundForcesNothing() {
+        // An ö that is no UTF-8, and a file that a sync program writes while it has changes here.
+        val old = "gr\u00F6sse\n".toByteArray(Charsets.ISO_8859_1)
+        Storage.files["Old.txt"] = old
+        Storage.files["Synced.txt"] = "one\n".toByteArray()
+        Storage.files["Plain.txt"] = "one\n".toByteArray()
+        val controller = Robolectric.buildActivity(EditorActivity::class.java).create().start().resume()
+        until("the folder") { controller.get().home.content != null }
+        val ide = controller.get().home.content as IdeView
+        ide.changeSettings(ide.settings.copy(autoSave = false))
+        val editors = Storage.files.keys.sorted().associateWith { name ->
+            ide.open("/shop/$name")
+            val editor = ide.editorOf("/shop/$name")!!
+            until(name) { !editor.loading }
+            assertNull(editor.error)
+            editor.code.document.type("mine ")
+            editor
+        }
+        Storage.files["Synced.txt"] = "two\n".toByteArray()
+        controller.pause()
+        until("the saves") { editors.values.none { it.isSaving } && Storage.files.getValue("Plain.txt").decodeToString() == "mine one\n" }
+        assertEquals("two\n", Storage.files.getValue("Synced.txt").decodeToString())
+        assertContentEquals(old, Storage.files.getValue("Old.txt"))
+        assertEquals(listOf("Old.txt", "Synced.txt"), editors.filterValues { it.isModified }.keys.toList())
+        assertTrue(editors.getValue("Synced.txt").changedOnDisk)
     }
 
     @Test
@@ -125,7 +164,7 @@ class EditorFolderTest {
         assertNull(home.missing)
     }
 
-    /** The phone's storage with one folder in it, which can be deleted. */
+    /** The phone's storage with one folder in it, which can be deleted, and the [files] in that. */
     class Storage : ContentProvider() {
         override fun onCreate() = true
 
@@ -134,7 +173,19 @@ class EditorFolderTest {
             if (!isThere) return null
             val rows = MatrixCursor(projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE))
             if (uri.lastPathSegment != "children") rows.addRow(arrayOf("primary:shop", "shop", Document.MIME_TYPE_DIR))
+            else for (name in files.keys) rows.addRow(arrayOf("primary:shop/$name", name, "text/plain"))
             return rows
+        }
+
+        // Each time in a file of its own, whose text is the document's once it is closed.
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val name = DocumentsContract.getDocumentId(uri).substringAfterLast('/')
+            val file = File.createTempFile("storage", null).apply { deleteOnExit() }
+            if ('w' !in mode) {
+                file.writeBytes(files.getValue(name))
+                return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode), Handler(Looper.getMainLooper())) { files[name] = file.readBytes() }
         }
 
         override fun getType(uri: Uri): String? = null
@@ -145,6 +196,7 @@ class EditorFolderTest {
         companion object {
             const val AUTHORITY = "org.example.storage"
             var isThere = true
+            val files = ConcurrentHashMap<String, ByteArray>()
         }
     }
 }

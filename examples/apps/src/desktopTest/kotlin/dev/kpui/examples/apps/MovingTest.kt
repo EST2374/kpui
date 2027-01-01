@@ -51,6 +51,7 @@ class MovingTest {
         val folders = HashMap<String, MovedFiles>()
         override fun files(name: String) = folders[name]
         override fun layout(text: String?, installed: (String) -> Boolean) = movedLayout(text, installed)
+        override fun layoutWithoutPin(text: String) = LauncherLayout.withoutPin(text)
         override fun installed(id: String) = id in apps
         override suspend fun save(window: Window, name: String, text: String): Boolean {
             if (!cancelled) file = text
@@ -255,6 +256,7 @@ class MovingTest {
         window.renderPng()
         phone.cancelled = true
         window.scrollSettingsTo("move-export")
+        assertTrue(window.shows("It is not protected: delete it once they all have it."))
         window.click("move-export")
         window.advance(0)
         window.renderPng()
@@ -267,6 +269,23 @@ class MovingTest {
         window.screenshot(File("build/moving/export.png").apply { parentFile.mkdirs() })
         assertTrue(window.shows("Saved. Each new app"))
         assertEquals(mapOf("launcher" to phone.read("launcher")), MoveFile.parse(phone.file!!), "only the apps that are released")
+    }
+
+    @Test
+    fun theFileHasNoPinOfTheKidsMode() {
+        val layout = LauncherLayout(dock = listOf("a/b"), kids = KidsState(true, "4711", listOf("a/b", "c/d")), drawer = listOf("a/b"))
+        val phone = Phone(hashMapOf("launcher" to mapOf("layout" to layout.write(), "size" to 4711)))
+        Moving.start(phone, null)
+        val window = window { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
+        Moving.export(window.window)
+        window.settle()
+        assertTrue(Moving.exported)
+        val launcher = MoveFile.parse(phone.file!!)!!.getValue("launcher")
+        assertFalse("4711" in launcher["layout"] as String)
+        // All else is as it was, and the kids mode is off until a parent chooses a PIN again.
+        assertEquals(layout.copy(kids = KidsState(false, null, listOf("a/b", "c/d"))), LauncherLayout.parse(launcher["layout"] as String))
+        assertEquals(4711, launcher["size"])
+        assertEquals(layout.write(), phone.read("launcher")["layout"], "the test build keeps its own")
     }
 
     /** A folder of its own with the files [texts] in it, by their paths, last changed at [changed]. */
