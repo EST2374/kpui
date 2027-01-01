@@ -29,6 +29,9 @@ interface DocumentTree {
     /** The text of the file [id], or `null` when it looks like none, see [ProjectFs.readIfText]. */
     suspend fun readIfText(id: String): String? = read(id).takeUnless(::looksBinary)
 
+    /** The text of the file [id] where [wanted] may have a match in it, see [ProjectFs.readIfHas]. */
+    suspend fun readIfHas(id: String, wanted: ByteScan): String? = readIfText(id)
+
     /** The file [id] as it is, see [ProjectFs.readBytes]. */
     suspend fun readBytes(id: String, atMost: Int): ByteArray = throw UnsupportedOperationException("Only text can be read here")
 
@@ -95,6 +98,8 @@ class DocumentProjectFs(private val tree: DocumentTree) : ProjectFs {
     override suspend fun read(path: String): String = on(path) { tree.read(it.id) }
 
     override suspend fun readIfText(path: String): String? = on(path) { tree.readIfText(it.id) }
+
+    override suspend fun readIfHas(path: String, wanted: ByteScan): String? = on(path) { tree.readIfHas(it.id, wanted) }
 
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = on(path) { tree.readBytes(it.id, atMost) }
 

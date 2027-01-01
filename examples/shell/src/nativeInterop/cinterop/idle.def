@@ -32,7 +32,9 @@ static const struct idle_interface *idle_get_types[] = { &idle_notification_inte
 static const struct idle_message idle_requests[] = { { "destroy", "", idle_none }, { "get_idle_notification", "nuo", idle_get_types } };
 static const struct idle_interface idle_notifier_interface = { "ext_idle_notifier_v1", 1, 2, idle_requests, 0, NULL };
 
+/* Held by two, who let go of it in either order: idle_run, which can end by itself, and whoever opened it. */
 struct idle_watch {
+    int held;
     int wake[2];
     int millis[2];
     void (*told)(int which, int idle);
@@ -90,13 +92,17 @@ static void (*idle_listener[])(void) = { (void (*)(void)) idle_idled, (void (*)(
 static struct idle_watch *idle_open(int first, int second, void (*told)(int, int)) {
     struct idle_watch *watch = calloc(1, sizeof(struct idle_watch));
     if (!watch || pipe(watch->wake)) { free(watch); return NULL; }
+    watch->held = 2;
     watch->millis[0] = first;
     watch->millis[1] = second;
     watch->told = told;
     return watch;
 }
 
-/** Keeps its thread and calls back on it until idle_stop, or until the compositor is gone. Frees watch. */
+/** The second to let go frees it. */
+static void idle_let_go(struct idle_watch *watch) { if (__atomic_sub_fetch(&watch->held, 1, __ATOMIC_ACQ_REL) == 0) free(watch); }
+
+/** Keeps its thread and calls back on it until idle_stop, or until the compositor is gone; idle_stop is still to be called then. */
 static void idle_run(struct idle_watch *watch) {
     void *display = idle_load() ? idle.connect(NULL) : NULL;
     if (display) {
@@ -118,8 +124,8 @@ static void idle_run(struct idle_watch *watch) {
         idle.disconnect(display);
     }
     close(watch->wake[0]);
-    free(watch);
+    idle_let_go(watch);
 }
 
-/** Ends idle_run, from any thread; watch must not be used after it. */
-static void idle_stop(struct idle_watch *watch) { close(watch->wake[1]); }
+/** Ends idle_run, from any thread, also one that ended already; watch must not be used after it. */
+static void idle_stop(struct idle_watch *watch) { close(watch->wake[1]); idle_let_go(watch); }

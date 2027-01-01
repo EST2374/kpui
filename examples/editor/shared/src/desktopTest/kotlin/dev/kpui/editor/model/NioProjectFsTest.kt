@@ -138,6 +138,23 @@ class NioProjectFsTest {
     }
 
     @Test
+    fun onlyATextWithAMatchIsReadForASearchForIt() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor")
+        val path = "$root/file"
+        val wanted = ByteScan.of(SearchQuery("Needle"))!!
+        // Longer than what is looked at first, with the match behind that, and at the very end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("needle", "a NEEDLE in the hay", long + "needle", "x".repeat(BINARY_START - 3) + "needle")) {
+            NioProjectFs.write(path, text)
+            assertEquals(text, NioProjectFs.readIfHas(path, wanted))
+        }
+        for (other in listOf("", "hay", long, "needl", "PNG\u0000needle", "x".repeat(BINARY_START - 1) + "\u0000needle")) {
+            NioProjectFs.write(path, other)
+            assertNull(NioProjectFs.readIfHas(path, wanted))
+        }
+    }
+
+    @Test
     fun saysWhatAPathNamesAndWhyAFolderCannotBeListed() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor Über 日本")
         root.resolve("src").createDirectory()
@@ -266,6 +283,23 @@ class NioProjectFsTest {
             )) {
                 val folder = Files.createDirectory(root.resolve(name))
                 check(NioProjectFs, folder.invariantSeparatorsPathString) { command -> sh(folder.toFile(), command) }
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun startsNoProgramThatARepositoryNames() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor-git").toRealPath()
+        try {
+            val settings = root.resolve("settings").toString()
+            val git = NioProjectFs.gitWith(mapOf("GIT_CONFIG_GLOBAL" to settings, "GIT_CONFIG_SYSTEM" to "/dev/null"))
+            checkProgramsOfSettings(git, NioProjectFs, root.toString(), settings) { command ->
+                val process = ProcessBuilder("sh", "-c", command).directory(root.toFile()).redirectErrorStream(true).start()
+                val said = process.inputStream.bufferedReader().readText()
+                assertEquals(0, process.waitFor(), "$command: $said")
             }
         } finally {
             root.toFile().deleteRecursively()

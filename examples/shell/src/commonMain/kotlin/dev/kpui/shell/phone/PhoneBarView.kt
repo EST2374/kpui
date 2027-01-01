@@ -57,7 +57,7 @@ class PhoneBarView(private val phone: PhoneModel, private val look: Themes) : Vi
     private fun ParentElement.glyphs() {
         if (phone.locked) return
         val apps = shell.history.distinctBy { it.app }
-        for (notice in apps.take(MOST_GLYPHS)) picture(shell.system, notice.icon, notice.app.ifEmpty { notice.title }, 15f)
+        for (notice in apps.take(MOST_GLYPHS)) picture(shell.system, notice.icon, PictureKind.Passing, notice.app.ifEmpty { notice.title }, 15f)
         if (apps.size > MOST_GLYPHS) div { size(4.px); roundedFull(); flexNone(); bg(theme.palette.text) }
     }
 
@@ -305,7 +305,7 @@ private class PanelContent(private val phone: PhoneModel) : View() {
 internal fun ParentElement.player(shell: ShellModel, media: Media): Div = div {
     val palette = theme.palette
     id("phone-player"); row(); itemsCenter(); gap(12.px); p(12.px); drop(18f); bg(palette.surface); minW(0.px)
-    picture(shell.system, media.art, media.title, 48f)
+    picture(shell.system, media.art, PictureKind.Cover, media.title, 48f)
     div {
         col(); flex1(); minW(0.px)
         text(media.title) { weight(FontWeight.Medium); ellipsis() }

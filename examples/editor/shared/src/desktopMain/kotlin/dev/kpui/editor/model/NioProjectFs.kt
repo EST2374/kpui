@@ -1,5 +1,6 @@
 package dev.kpui.editor.model
 
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,6 +67,12 @@ object NioProjectFs : ProjectFs {
     override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
         saying("Cannot read", path) { Files.newInputStream(Path.of(path)).use { it.readIfText() } }
     }
+
+    override suspend fun readIfHas(path: String, wanted: ByteScan): String? = withContext(Dispatchers.IO) {
+        saying("Cannot read", path) { Files.newInputStream(Path.of(path)).use { it.readIfHas(wanted) } }
+    }
+
+    override val readsOn: CoroutineContext get() = Dispatchers.IO
 
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) {
         saying("Cannot read", path) {
@@ -214,6 +221,21 @@ object NioProjectFs : ProjectFs {
         }
     }
 
+    override fun leadsOut(folder: String, path: String): Boolean = try {
+        !real(Path.of(path)).startsWith(real(Path.of(folder)))
+    } catch (failure: IOException) {
+        true
+    } catch (failure: InvalidPathException) {
+        true
+    }
+
+    // Where [path] is once every link in it is followed. Of what is not there yet that is known for the
+    // folders before it; a link to nothing is there, and fails, since writing to it makes a file at its end.
+    private fun real(path: Path): Path {
+        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return path.toRealPath()
+        return real(path.parent ?: return path).resolve(path.fileName)
+    }
+
     // java.nio's file system exceptions carry only the path as their message: "/root" in place
     // of the tree says nothing. They are thrown again with what was tried and why it failed.
     private inline fun <T> saying(what: String, path: String, work: () -> T): T = try {
@@ -263,7 +285,10 @@ object NioProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram(
+    override val git: Git = gitWith(emptyMap())
+
+    /** [git] with more in its environment, for tests that have settings of their own for the user. */
+    internal fun gitWith(environment: Map<String, String>): Git = GitProgram(
         remove = { path -> withContext(Dispatchers.IO) { Files.deleteIfExists(Path.of(path)) } },
         read = { path -> if (isFolder(path) == false) read(path) else null },
     ) { call ->
@@ -271,7 +296,7 @@ object NioProjectFs : ProjectFs {
             try {
                 val builder = ProcessBuilder(listOf("git") + ProcessArguments.of(call.arguments))
                 if (call.complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
-                builder.environment() += call.environment
+                builder.environment() += environment + call.environment
                 val process = builder.start()
                 // What reads something says nothing before it has all of it.
                 process.outputStream.use { input -> call.input?.let { input.write(it.encodeToByteArray()) } }
