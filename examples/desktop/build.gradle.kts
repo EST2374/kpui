@@ -57,9 +57,9 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runCalendar`, `runHealth`, `runPhone`, `runMessages`, `runLogs`, `runDatabase`, `runViewer` or `runInstaller`;
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runCalendar`, `runHealth`, `runPhone`, `runMessages`, `runLogs`, `runDatabase`, `runViewer` or `runInstaller`;
 // `runToolbox` shows them all on one page and opens each from there.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runCalendar" to "calendar", "runHealth" to "health", "runPhone" to "phone", "runContacts" to "contacts", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runInstaller" to "installer", "runToolbox" to "toolbox")) {
+for ((task, app) in listOf("runChat" to "chat", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runCalendar" to "calendar", "runHealth" to "health", "runPhone" to "phone", "runContacts" to "contacts", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runInstaller" to "installer", "runToolbox" to "toolbox")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."
@@ -113,6 +113,23 @@ tasks.register<JavaExec>("siteIsland") {
     mainClass.set("dev.kpui.examples.desktop.SiteIslandKt")
     args(layout.buildDirectory.dir("site-island").get().asFile.absolutePath, rootProject.layout.projectDirectory.dir("site/images/island").asFile.absolutePath)
     providers.gradleProperty("at").orNull?.let { args(it) }
+    systemProperty("java.awt.headless", "true")
+}
+
+// Films the gallery and the example apps for the site: the frames into build/site-films, then the
+// videos and their first pictures into site/images/films. Needs ffmpeg with x264 and SVT-AV1.
+// `-Pfilm=gallery` makes only that film, `-Pat=3,8.5` writes only the frames at those seconds.
+tasks.register<JavaExec>("siteFilms") {
+    group = "documentation"
+    description = "Films the gallery and the example apps into site/images/films."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.kpui.examples.desktop.SiteFilmsKt")
+    args(
+        layout.buildDirectory.dir("site-films").get().asFile.absolutePath,
+        rootProject.layout.projectDirectory.dir("site/images/films").asFile.absolutePath,
+    )
+    providers.gradleProperty("film").orNull?.let { systemProperty("kpui.film", it) }
+    providers.gradleProperty("at").orNull?.let { systemProperty("kpui.at", it) }
     systemProperty("java.awt.headless", "true")
 }
 

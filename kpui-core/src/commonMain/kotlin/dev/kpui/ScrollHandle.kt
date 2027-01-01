@@ -44,17 +44,21 @@ class ScrollHandle {
     // container has to be still, or somebody else scrolled it since.
     private var gliding = false
     private var fromX = 0f
-    private var fromY = 0f
+    private var fromY = 0.0
     private var toX = 0f
-    private var toY = 0f
+    private var toY = 0.0
     private var since = 0L
     private var lastX = 0f
-    private var lastY = 0f
+    private var lastY = 0.0
 
     /** How far the content is scrolled to the left, in logical pixels, as of the last paint or scroll. */
     val scrollX: Float get() = state?.scrollX ?: 0f
 
-    /** How far the content is scrolled up, in logical pixels, as of the last paint or scroll. */
+    /**
+     * How far the content is scrolled up, in logical pixels, as of the last paint or scroll. Of a
+     * list taller than 16 million pixels a `Float` says it only roughly; a [ListHandle] has the
+     * item in view.
+     */
     val scrollY: Float get() = state?.scrollY ?: 0f
 
     /** The largest [scrollX], as of the last paint: the content's width beyond the container's. */
@@ -64,7 +68,7 @@ class ScrollHandle {
     val maxScrollY: Float get() = state?.maxScrollY ?: 0f
 
     /** Whether the end of the content is in view, or there is nothing to scroll; see [Div.stickToBottom]. */
-    val isAtBottom: Boolean get() = scrollY >= maxScrollY - AT_END_SLOP
+    val isAtBottom: Boolean get() = state?.let { it.offsetY >= it.rangeY - AT_END_SLOP } ?: true
 
     /** Scrolls to [x], [y], kept within the content. */
     fun scrollTo(x: Float, y: Float) {
@@ -104,7 +108,7 @@ class ScrollHandle {
         target = key
         glides = glide
         lastX = scrollX
-        lastY = scrollY
+        lastY = state?.offsetY ?: 0.0
         requestPaint()
     }
 
@@ -134,15 +138,15 @@ class ScrollHandle {
         }
         if (!pendingY.isNaN()) {
             state.scrollY = pendingY
-            state.glideY = 0f
+            state.glideY = 0.0
             pendingY = Float.NaN
         }
         if (target == null && !gliding) return
-        if (shownBefore && (state.scrollX != lastX || state.scrollY != lastY)) return forget()
+        if (shownBefore && (state.scrollX != lastX || state.offsetY != lastY)) return forget()
         if (target != null) aim(window, state, container, shownBefore)
         if (gliding) step(window, state)
         lastX = state.scrollX
-        lastY = state.scrollY
+        lastY = state.offsetY
     }
 
     /** Looks for [target] in the content as it is laid out now, and goes there or starts a glide. */
@@ -158,16 +162,20 @@ class ScrollHandle {
             return (now + delta).coerceIn(0f, most)
         }
         toX = axis(state.scrollX, state.maxScrollX, box.x, box.right, edges.left + covered.left, node.width - edges.right - covered.right)
-        toY = axis(state.scrollY, state.maxScrollY, box.y, box.bottom, edges.top + covered.top, node.height - edges.bottom - covered.bottom)
-        if (toX == state.scrollX && toY == state.scrollY) return
+        // Up and down in the coordinates of the layout, which may leave out what is far above.
+        val leftOut = container.leftOutAbove
+        val now = (state.offsetY - leftOut).toFloat()
+        val there = axis(now, (state.rangeY - leftOut).toFloat(), box.y, box.bottom, edges.top + covered.top, node.height - edges.bottom - covered.bottom)
+        toY = if (there == now) state.offsetY else leftOut + there
+        if (toX == state.scrollX && toY == state.offsetY) return
         if (glides && shownBefore) {
             gliding = true
             fromX = state.scrollX
-            fromY = state.scrollY
+            fromY = state.offsetY
             since = window.frameTimeNanos
         } else {
             state.scrollX = toX
-            state.scrollY = toY
+            state.offsetY = toY
         }
     }
 
@@ -175,7 +183,7 @@ class ScrollHandle {
         val along = ((window.frameTimeNanos - since) / GLIDE_NANOS).coerceIn(0f, 1f)
         val eased = Easing.EaseInOut.transform(along)
         state.scrollX = if (along == 1f) toX else fromX + (toX - fromX) * eased
-        state.scrollY = if (along == 1f) toY else fromY + (toY - fromY) * eased
+        state.offsetY = if (along == 1f) toY else fromY + (toY - fromY) * eased
         if (along == 1f) gliding = false else window.requestAnimationFrame()
     }
 

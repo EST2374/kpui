@@ -31,8 +31,8 @@ class ServerChatActivity : Activity() {
     }
 
     /** What another app shares, or false. No app offers this one for it yet, as nothing leads to it. */
-    private fun share(intent: Intent): Boolean {
-        val files = sharedFiles(intent).filter(::isGiven)
+    private fun share(intent: Intent, again: Boolean = false): Boolean {
+        val files = givenFiles(intent, again)
         model.share(files.map(::picked))
         return files.isNotEmpty()
     }
@@ -55,7 +55,7 @@ class ServerChatActivity : Activity() {
     // nobody waits there any more, since the system ended the app meanwhile, and the user begins again.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!AndroidNotifications.handleIntent(intent) && !share(intent)) intent.dataString?.let(chats.browser::cameBack)
+        if (!AndroidNotifications.handleIntent(intent) && !share(intent, again = true)) intent.dataString?.let(chats.browser::cameBack)
     }
 
     override fun onDestroy() {

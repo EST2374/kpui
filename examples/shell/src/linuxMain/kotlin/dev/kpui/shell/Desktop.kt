@@ -4,7 +4,9 @@ import dev.kpui.Image
 import dev.kpui.shell.nightlight.screens_power
 import kotlinx.cinterop.*
 import platform.posix.close
+import platform.posix.sleep
 import platform.posix.write
+import kotlin.time.TimeSource
 
 /**
  * What the shell asks of the compositor it runs in: its workspaces and windows, starting a
@@ -29,8 +31,25 @@ internal open class Desktop(
 
     open fun version(): String? = null
 
-    /** Calls [windows] after anything that may change [desk] or [windows], [layout] after the keyboard's layout changed; returns when the compositor ends. */
+    /**
+     * Calls [windows] after anything that may change [desk] or [windows], [layout] after the keyboard's
+     * layout changed, and both once it is connected; returns when the connection ends.
+     */
     open fun follow(windows: () -> Unit, layout: () -> Unit) {}
+
+    /**
+     * [follow]s for good: a compositor may close the connection of a program that was slow to read, or
+     * not have its socket yet. It connects again after as many seconds as [wait] is given.
+     */
+    fun keepFollowing(windows: () -> Unit, layout: () -> Unit, wait: (seconds: Int) -> Unit = { sleep(it.toUInt()) }) {
+        var seconds = 0
+        while (true) {
+            val began = TimeSource.Monotonic.markNow()
+            follow(windows, layout)
+            seconds = pause(seconds, ran = began.elapsedNow().inWholeMilliseconds, installed = true)
+            wait(seconds)
+        }
+    }
 
     open fun desk(): Desk? = null
 
@@ -141,11 +160,13 @@ internal class Hyprland(private val directory: String) : Desktop("Hyprland") {
 
     override fun version() = json("j/version").at("version") as? String
 
-    /** Tells of each event by its name (`workspace`, `openwindow`, ...); returns when Hyprland ends. */
+    /** Tells of each event by its name (`workspace`, `openwindow`, ...). */
     override fun follow(windows: () -> Unit, layout: () -> Unit) {
         val fd = connectTo("$directory/.socket2.sock")
         if (fd < 0) return
         try {
+            windows()
+            layout()
             val buffer = ByteArray(16384)
             // The names alone are read, which are ASCII: a title cut in two between reads does no harm.
             var rest = ""
@@ -278,6 +299,8 @@ internal class Sway(private val socket: String) : Desktop("Sway") {
         if (fd < 0) return
         try {
             if (!send(fd, frame(SUBSCRIBE, "[\"workspace\",\"window\",\"output\",\"input\"]"))) return
+            windows()
+            layout()
             while (true) {
                 val (type, _) = next(fd) ?: return
                 when (type) {
@@ -371,6 +394,7 @@ internal class Niri(private val socket: String) : Desktop("niri") {
 
     override fun version() = (niriAnswer(ask("\"Version\""), "Version") as? String)?.substringBefore(' ')
 
+    // The stream begins with an event for everything there is.
     override fun follow(windows: () -> Unit, layout: () -> Unit) {
         talk("\"EventStream\"") { line ->
             val name = niriEventName(line)
