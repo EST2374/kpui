@@ -106,13 +106,20 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         // (docs/LOOK.md, "The top is the page's"): the paper stands out by itself.
         underTop(bar = {
             val document = (status as? PdfStatus.Open)?.document
-            // A file's name is longer than an app's and is wanted whole beside the buttons.
-            if (document == null) readerBar(null)
-            else themed(theme.styled { rule("topbar.title") { textSize(16.px) } }) { readerBar(document) }
+            if (document == null) readerBar(null) else themed(forAName(theme)) { readerBar(document) }
         }) { room ->
             pt(room)
             document(status)
         }
+    }
+
+    // The last theme [forAName] was asked with, and what it made of it: a new one would be another theme.
+    private var named: Pair<Theme, Theme>? = null
+
+    /** [theme] for a bar with a file's name, which is longer than an app's and wanted whole beside the buttons. */
+    private fun forAName(theme: Theme): Theme {
+        named?.let { (from, made) -> if (from === theme) return made }
+        return theme.styled { rule("topbar.title") { textSize(16.px) } }.also { named = theme to it }
     }
 
     private fun Div.document(status: PdfStatus) {
