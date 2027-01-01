@@ -1830,9 +1830,11 @@ on-screen keyboard work in the gallery's text field.
     name, so nothing changes on a phone and the apps that have not moved hand theirs over as they
     are. On Linux and in a browser the decimals are written in Kotlin and give Java's digits and
     scales (300,000 operations against `BigDecimal` on the JVM; a recorded list of them on Linux
-    and in Chrome), and the zones are read from `/usr/share/zoneinfo` (every zone of the system
-    against the C library, and against Java) or asked of the browser. `examples/isle-web` lost its
-    own decimals and zones for these. The clock's model is tested on Linux and in the browser
+    and in Chrome). The zones on Linux are kotlinx-datetime's, which reads `/usr/share/zoneinfo`
+    (every zone of the system against the C library), and in a browser they are asked of the
+    browser, whose own are up to date and cost the page nothing, where the library would have it
+    carry a copy of the database.
+    `examples/isle-web` lost its own decimals and zones for these. The clock's model is tested on Linux and in the browser
     too. Not done: the formatting of dates by locale that #576 also names, and the native clock
     rings only while its program runs, with the desktop's sound player, which nobody has heard yet.
   - Done 2027-01-01: the apps that needed little: the phone with its contacts, the messages, the
