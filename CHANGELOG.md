@@ -6,6 +6,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Div.onPinch` calls the handler of the element as it is shown now, as a drag does. A
+  view that rendered during a pinch went on getting the steps in the handler, and with the
+  bounds, of the frame the pinch began in, so a zoom written as `zoom = shown * event.scale` did
+  not add up.
+- `kpui-components`: `edgeSwipe` opens its drawer also on a page that changes while the finger moves.
+- `kpui-components`: a `tab` can be reached with the keyboard, as its documentation said: Tab stops
+  at every tab of a `tabBar`, Left, Right, Home and End move the focus among them, and Enter or
+  Space selects. The focused tab has the focus ring's colour behind it.
 - `kpui-core`: a right click on selected text keeps the selection, so that a context menu's Copy has
   something to copy, in `textInput`, `readOnlyText` and the fields made of them; beside the selection
   it puts the caret there. A press of the right or the middle button no longer stops a `pager`, a
