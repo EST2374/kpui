@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,38 +53,50 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html" aria-current="page">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <p class="eyebrow">Component · <code>tabBar</code>, <code>tab</code>, <code>splitPane</code>, <code>tree</code></p>
 <h1>Tabs, split pane and tree</h1>
 <p class="lead">Tabs, a split pane and a tree make the frame of a desktop tool such as a code editor: a tree of files on one side, a divider to drag, and tabs over the files that are open. All three are controlled: what is open, selected, unfolded and how wide the side is lives in your view.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/panes-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/panes-light.png" width="640" height="320" alt="Tabs, split pane and tree: the live demo of this page">
+    <img src="images/panes-light.png" width="640" height="320" alt="Tabs, split pane and tree, as a picture">
   </picture>
-  <canvas data-kpui-demo="panes" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="panes" aria-label="Live demo: Tabs, split pane and tree"></canvas>
   <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
 </figure>
 
 <h2 id="use">When to use</h2>
 <ul>
-  <li>Tabs for documents the user opens and closes, as an editor's files. For an app's three to five main pages on a phone, use the <a href="selection.html#navigation-bar">navigation bar</a>; for a few fixed views of one thing, a <a href="selection.html#segmented-button">segmented button</a>.</li>
+  <li>Tabs for documents the user opens and closes, as an editor's files. For an app's three to five main pages on a phone, use the <a href="navigation-bar.html">navigation bar</a>; for a few fixed views of one thing, a <a href="selection.html#segmented-button">segmented button</a>.</li>
   <li>A split pane where both sides matter at once and their share depends on the task: files and editor, list and detail on a wide screen. On a phone, show one side at a time, with <a href="navigation.html">navigation</a> between them.</li>
   <li>A tree for a hierarchy the user unfolds, of any size: only its visible rows become elements. A short, flat list is a column of rows or buttons instead.</li>
 </ul>

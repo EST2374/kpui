@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,55 +53,88 @@
         <li><a href="../components/index.html" aria-current="page">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <h1>Components</h1>
 <p class="lead"><code>kpui-components</code> assembles every control from <code>div</code>s and
 the theme. Each page below has a live demo, drawn by kpui itself in the page, the code to start
-from, and the selectors to restyle it.</p>
+from, and the selectors to restyle it. If you know the name, go to <a href="#names">the index</a>.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 <div class="comp-grid">
   <a class="comp-card" href="buttons.html">
     <picture>
     <source srcset="images/buttons-dark.png" media="(prefers-color-scheme: dark)">
     <img src="images/buttons-light.png" width="640" height="320" alt="" loading="lazy">
   </picture>
-    <span><strong>Buttons</strong>Start an action: save, send, open a dialog.</span>
+    <span><strong>Buttons</strong>Start an action: with words, with an icon only, or one that copies a text.</span>
   </a>
   <a class="comp-card" href="selection.html">
     <picture>
     <source srcset="images/selection-dark.png" media="(prefers-color-scheme: dark)">
     <img src="images/selection-light.png" width="640" height="320" alt="" loading="lazy">
   </picture>
-    <span><strong>Checkbox, radio and switch</strong>Choices that stay. Also chips, a segmented button, a select, a navigation bar and a badge.</span>
+    <span><strong>Checkbox, radio and switch</strong>Choices that stay until somebody changes them.</span>
+  </a>
+  <a class="comp-card" href="chips.html">
+    <picture>
+    <source srcset="images/chips-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/chips-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Chips, select and badge</strong>One of a few, one of many, and how much is waiting.</span>
   </a>
   <a class="comp-card" href="sliders.html">
     <picture>
     <source srcset="images/sliders-dark.png" media="(prefers-color-scheme: dark)">
     <img src="images/sliders-light.png" width="640" height="320" alt="" loading="lazy">
   </picture>
-    <span><strong>Slider and progress</strong>A value in a range, and how far something is. Also a time picker and a date picker.</span>
+    <span><strong>Slider and progress</strong>A value in a range, and how far something is, as a bar or a ring.</span>
+  </a>
+  <a class="comp-card" href="pickers.html">
+    <picture>
+    <source srcset="images/pickers-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/pickers-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Date and time pickers</strong>A month's calendar, a clock's dial, two wheels.</span>
+  </a>
+  <a class="comp-card" href="charts.html">
+    <picture>
+    <source srcset="images/charts-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/charts-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Bar chart and QR code</strong>One series of values as bars, and a text for a camera.</span>
   </a>
   <a class="comp-card" href="text-field.html">
     <picture>
     <source srcset="images/text-field-dark.png" media="(prefers-color-scheme: dark)">
     <img src="images/text-field-light.png" width="640" height="320" alt="" loading="lazy">
   </picture>
-    <span><strong>Text field</strong>Text to type, search with or copy: one line, several, or read-only.</span>
+    <span><strong>Text field</strong>Text to type, search with or copy: one line, several, or to read only.</span>
   </a>
   <a class="comp-card" href="containers.html">
     <picture>
@@ -116,7 +155,7 @@ from, and the selectors to restyle it.</p>
     <source srcset="images/dialogs-open-dark.png" media="(prefers-color-scheme: dark)">
     <img src="images/dialogs-open-light.png" width="640" height="320" alt="" loading="lazy">
   </picture>
-    <span><strong>Dialog and sheet</strong>Ask for a decision, offer choices from the bottom, or say what happened in a snackbar.</span>
+    <span><strong>Dialog, sheet and snackbar</strong>Ask for a decision, offer choices from the bottom, cover the window with a page, or say what happened.</span>
   </a>
   <a class="comp-card" href="menus.html">
     <picture>
@@ -144,9 +183,91 @@ from, and the selectors to restyle it.</p>
     <source srcset="images/navigation-dark.png" media="(prefers-color-scheme: dark)">
     <img src="images/navigation-light.png" width="640" height="320" alt="" loading="lazy">
   </picture>
-    <span><strong>Navigation and drawer</strong>Screens that slide in and go back, a top bar with a way back, places in a drawer.</span>
+    <span><strong>Screens, top bar and drawer</strong>Screens that slide in and go back, a bar at the top, places in a drawer.</span>
+  </a>
+  <a class="comp-card" href="navigation-bar.html">
+    <picture>
+    <source srcset="images/rail-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/rail-light.png" width="640" height="320" alt="" loading="lazy">
+  </picture>
+    <span><strong>Navigation bar and rail</strong>An app's main pages: at the foot, at the side or in a drawer.</span>
   </a>
 </div>
+<h2 id="names">By name</h2>
+<p>In 0.1.0 and on <code>main</code>:</p>
+<ul class="names">
+  <li><a href="buttons.html"><code>button</code></a></li>
+  <li><a href="containers.html"><code>caption</code></a></li>
+  <li><a href="containers.html"><code>card</code></a></li>
+  <li><a href="selection.html"><code>checkbox</code></a></li>
+  <li><a href="command-palette.html"><code>commandPalette</code></a></li>
+  <li><a href="menus.html"><code>contextMenu</code></a></li>
+  <li><a href="dialogs.html"><code>dialog</code></a></li>
+  <li><a href="containers.html"><code>divider</code></a></li>
+  <li><a href="containers.html"><code>heading</code></a></li>
+  <li><a href="menus.html"><code>menu</code></a></li>
+  <li><a href="menus.html"><code>menuBar</code></a></li>
+  <li><a href="sliders.html"><code>progressBar</code></a></li>
+  <li><a href="selection.html"><code>radio</code></a></li>
+  <li><a href="text-field.html#selectable-text"><code>selectableText</code></a></li>
+  <li><a href="dialogs.html"><code>sheet</code></a></li>
+  <li><a href="sliders.html"><code>slider</code></a></li>
+  <li><a href="panes.html"><code>splitPane</code></a></li>
+  <li><a href="containers.html"><code>surface</code></a></li>
+  <li><a href="selection.html"><code>switch</code></a></li>
+  <li><a href="panes.html"><code>tab</code></a></li>
+  <li><a href="panes.html"><code>tabBar</code></a></li>
+  <li><a href="text-field.html#text-area"><code>textArea</code></a></li>
+  <li><a href="text-field.html"><code>textField</code></a></li>
+  <li><a href="../docs/theming.html#where"><code>themed</code></a></li>
+  <li><a href="menus.html"><code>tooltip</code></a></li>
+  <li><a href="panes.html"><code>tree</code></a></li>
+</ul>
+<p><span class="state">on main, not in 0.1.0</span>:</p>
+<ul class="names">
+  <li><a href="chips.html#badge"><code>badge</code></a></li>
+  <li><a href="charts.html#bar-chart"><code>barChart</code></a></li>
+  <li><a href="chips.html#chips"><code>chip</code></a></li>
+  <li><a href="dialogs.html#confirm"><code>confirmDialog</code></a></li>
+  <li><a href="buttons.html#copy-button"><code>copyButton</code></a></li>
+  <li><a href="pickers.html#date-picker"><code>datePicker</code></a></li>
+  <li><a href="navigation.html"><code>drawer</code></a></li>
+  <li><a href="navigation.html"><code>edgeSwipe</code></a></li>
+  <li><a href="buttons.html#icon-button"><code>iconButton</code></a></li>
+  <li><a href="lists.html"><code>listGroup</code></a></li>
+  <li><a href="lists.html"><code>listItem</code></a></li>
+  <li><a href="navigation.html"><code>navHost</code></a></li>
+  <li><a href="navigation-bar.html#rail"><code>navigationAction</code></a></li>
+  <li><a href="navigation-bar.html#navigation-bar"><code>navigationBar</code></a></li>
+  <li><a href="navigation-bar.html#navigation-drawer"><code>navigationDrawer</code></a></li>
+  <li><a href="navigation-bar.html#rail"><code>navigationHeading</code></a></li>
+  <li><a href="navigation-bar.html#navigation-bar"><code>navigationItem</code></a></li>
+  <li><a href="navigation-bar.html#rail"><code>navigationRail</code></a></li>
+  <li><a href="dialogs.html#page"><code>page</code></a></li>
+  <li><a href="sliders.html#progress-circle"><code>progressCircle</code></a></li>
+  <li><a href="charts.html#qr-code"><code>qrCode</code></a></li>
+  <li><a href="text-field.html#search-field"><code>searchField</code></a></li>
+  <li><a href="chips.html#segmented-button"><code>segmentedButton</code></a></li>
+  <li><a href="chips.html#select"><code>select</code></a></li>
+  <li><a href="dialogs.html#snackbar"><code>snackbar</code></a></li>
+  <li><a href="lists.html#swipe"><code>swipeActions</code></a></li>
+  <li><a href="lists.html"><code>switchItem</code></a></li>
+  <li><a href="text-field.html#text-toolbar"><code>textToolbar</code></a></li>
+  <li><a href="pickers.html#time-picker"><code>timePicker</code></a></li>
+  <li><a href="pickers.html#time-wheels"><code>timeWheels</code></a></li>
+  <li><a href="navigation.html#top-bar"><code>topActions</code></a></li>
+  <li><a href="navigation.html#top-bar"><code>topBar</code></a></li>
+  <li><a href="navigation.html#top-bar"><code>topHeading</code></a></li>
+  <li><a href="navigation.html#top-bar"><code>topShade</code></a></li>
+  <li><a href="navigation.html#top-bar"><code>topTitle</code></a></li>
+  <li><a href="navigation.html#top-bar"><code>underTop</code></a></li>
+  <li><a href="pickers.html#time-wheels"><code>wheel</code></a></li>
+</ul>
+<p>From <code>kpui-core</code>, for what no component does: <a href="../docs/layout.html#lists"><code>uniformList</code>,
+<code>list</code> and <code>canvas</code></a>, <a href="../docs/input.html#pointer"><code>pager</code>, <code>zoomPan</code>
+and <code>standingSheet</code></a>, <a href="../docs/system.html#more"><code>platformView</code></a>, and
+<code>terminalGrid</code>, the lines of a terminal.</p>
+<h2 id="look">How they look</h2>
 <p>Each component takes its look from the theme, then from the theme's style rules, then from the
 block you pass: <a href="../docs/theming.html">Themes and the three layers</a>. To build your own,
 follow the same order (<a href="../docs/theming.html#own">components of your own</a>).</p>

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Date and time pickers · kpui</title>
+  <meta name="description" content="Choosing a day or a time in kpui: a month's calendar, a clock's dial and two wheels.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html" aria-current="page">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+      </details>
+    </nav>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Component · <code>datePicker</code>, <code>timePicker</code>, <code>timeWheels</code>, <code>wheel</code></p>
+<h1>Date and time pickers</h1>
+<p class="lead">A <code>datePicker</code> chooses a day on a month's calendar. A time is chosen on a dial with <code>timePicker</code> or on two wheels with <code>timeWheels</code>. All are controlled: you pass the value and set it in the callback.</p>
+<p class="version"><span class="state">on main, not in 0.1.0</span> All of this page came after the release 0.1.0. <a href="../downloads/#newer">How to build with main</a>.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/pickers-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/pickers-light.png" width="640" height="320" alt="Two wheels that set a time, beside a clock's dial, as a picture">
+  </picture>
+  <canvas data-kpui-demo="pickers" aria-label="Live demo: Two wheels that set a time, beside a clock's dial"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>The <strong>date picker</strong> where the day of the week matters, as for an appointment. A birthday long ago is quicker typed, or found with the picker's list of years.</li>
+  <li>The <strong>dial</strong> or the <strong>wheels</strong> for a time of day; they do the same, so choose one for the whole app.</li>
+  <li>Put a picker into a <a href="dialogs.html">dialog or a sheet</a>, and show the chosen value outside it.</li>
+</ul>
+
+<h2 id="date-picker">Date picker</h2>
+<p><code>datePicker(value, month, onMonthChange) { day -&gt; }</code> chooses a day on a month's calendar: the month and year over the days of the week and a grid of the month's days, with buttons to the month before and after. The chosen day is filled with the accent colour and <code>today</code> has a ring. Days are <code>CalendarDate</code>s (a year, a month from 1 and a day, without a time or a time zone), which count days with <code>plusDays</code> and <code>plusMonths</code>, know their <code>dayOfWeek</code> and turn into days since 1970 and back (<code>epochDay</code>, <code>CalendarDate.ofEpochDay</code>). Like the time picker it is controlled twice: the chosen day, and the month shown; set the month to the day when the picker opens. <code>min</code> and <code>max</code> keep days out of reach, <code>firstDayOfWeek = 7</code> starts the weeks on Sunday, and <code>names</code> takes the months and weekdays in another language. <code>below = { date -&gt; }</code> adds what the app knows of a day under its number, such as dots for its appointments, and <code>style = { wFull() }</code> makes the picker as wide as its box. <code>part</code> and <code>onPartChange</code>, a <code>DatePart</code> kept in state, make the head a button: it leads to the year's months and from there to twelve years at a time, so that a birthday years ago is a few taps off. With the keyboard, the arrows move the day by a day or a week, Page Up and Page Down by a month, Home and End to the month's ends; a screen reader finds each day as a button named by its date.</p>
+<pre class="code"><code class="language-kotlin">class DatePickerSample : View() {
+    private var day by state(CalendarDate(2026, 12, 20))
+    private var shown by state(day)
+    private var part by state(DatePart.Days)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        datePicker(day, shown, onMonthChange = { shown = it }, part = part, onPartChange = { part = it }) { day = it }
+        caption(&quot;Booked for ${DateNames.English.spoken(day)}&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>datepicker</code>, <code>datepicker.header</code>, <code>datepicker.weekday</code> on the heads of the columns, <code>datepicker.day</code> on every day, then <code>datepicker.day.today</code> and <code>datepicker.day.selected</code>; <code>datepicker.title</code> on the head when it is a button, <code>datepicker.month</code> with <code>datepicker.month.today</code> and <code>datepicker.month.selected</code>, and <code>datepicker.year</code> with <code>datepicker.year.today</code> and <code>datepicker.year.selected</code>.</p>
+
+<h2 id="time-picker">Time picker</h2>
+<p><code>timePicker(hour, minute, part, onPartChange) { h, m -&gt; }</code> chooses a time of day on a dial, as a phone's alarm clock does: the time in large type over a round dial with the hours on two rings (1 to 12 outside, 13 to 00 inside) or the minutes. A tap or a drag on the dial chooses, and letting go of an hour turns it to the minutes; a tap on the hours or the minutes in the time turns it back. It is controlled twice: the time, and <code>part</code>, which says whether the dial shows <code>TimePart.Hours</code> or <code>TimePart.Minutes</code>. Set the part back to the hours when the picker opens for another time. With the keyboard, Up and Down change the focused part by one, and a screen reader hears two values it can raise and lower. The clock counts 24 hours.</p>
+<pre class="code"><code class="language-kotlin">class TimePickerSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+    private var part by state(TimePart.Hours)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -&gt; hour = h; minute = m }
+        caption(&quot;Rings at $hour:${minute.toString().padStart(2, &#x27;0&#x27;)}&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>timepicker</code>, <code>timepicker.part</code> for the hours and the minutes in the time, <code>timepicker.part.selected</code> on the one the dial shows, and <code>timepicker.dial</code>.</p>
+
+<h2 id="time-wheels">Time wheels</h2>
+<p><code>timeWheels(hour, minute) { h, m -&gt; }</code> sets the same time on two wheels, the other way a phone's alarm clock does it. A finger turns a wheel, a flick lets it spin on, and a tap on a number above or below takes it. The wheels go round, so 59 is followed by 00. With the keyboard, Up and Down change a wheel by one and digits set it; a screen reader hears two values it can raise and lower. <code>wheel(count, index, onIndexChange) { index -&gt; }</code> is one such wheel for items of your own.</p>
+<pre class="code"><code class="language-kotlin">class TimeWheelsSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timeWheels(hour, minute) { h, m -&gt; hour = h; minute = m }
+        caption(&quot;Rings at $hour:${minute.toString().padStart(2, &#x27;0&#x27;)}&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>timewheels</code>, <code>timewheels.band</code> behind the time that is chosen, and <code>timewheels.wheel</code> on each of the two.</p>
+
+<p class="next">Next: <a href="charts.html">Bar chart and QR code</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>
