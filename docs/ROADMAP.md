@@ -1822,8 +1822,24 @@ on-screen keyboard work in the gallery's text field.
     tiles, the store that keeps them and the look they are drawn in (`movedFiles` in
     `examples/apps`). `TilePainter` draws a tile in Kotlin alone, close to what Skia draws, but
     not the streets' names, which the radar never comes near enough for.
-  - Next: the calculator and the clock; named time zones
-    ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
+  - Done 2027-01-01: the calculator and the clock, as the programs `kpui-calculator` and
+    `kpui-clock`. `examples/platform` got what they took from Java: decimal numbers that stay
+    exact (`Decimal`), named time zones with their summer time (`Zone`,
+    [#576](https://github.com/EST2374/kpui/issues/576)) and the signs numbers are written with.
+    On the JVM and on Android the two are Java's own `BigDecimal` and `TimeZone` under another
+    name, so nothing changes on a phone and the apps that have not moved hand theirs over as they
+    are. On Linux and in a browser the decimals are written in Kotlin and give Java's digits and
+    scales (300,000 operations against `BigDecimal` on the JVM; a recorded list of them on Linux
+    and in Chrome), and the zones are read from `/usr/share/zoneinfo` (every zone of the system
+    against the C library, and against Java) or asked of the browser. `examples/isle-web` lost its
+    own decimals and zones for these. The clock's model is tested on Linux and in the browser
+    too. Not done: the formatting of dates by locale that #576 also names, and the native clock
+    rings only while its program runs, with the desktop's sound player, which nobody has heard yet.
+  - Next: the apps that import nothing of Java's (camera, messages, music, phone, settings and
+    others), which may still use what the JVM brings unasked; then the health app and the
+    calendar, whose zones are there now. The desktop shell's own zone reader
+    (`examples/shell/src/linuxMain/kotlin/java/util/TimeZone.kt`) can go for `Zone` when the
+    calendar moves.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
