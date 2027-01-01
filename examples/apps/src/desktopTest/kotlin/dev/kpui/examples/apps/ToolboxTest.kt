@@ -187,7 +187,7 @@ class ToolboxTest {
         window.resize(1100, 680)
         window.renderPng()
         // 1100 wide: four tiles of one width in a row, the fifth below the first.
-        val row = listOf("chat", "messages", "phone", "music", "photos").map { window.boundsOf(it) }
+        val row = listOf("chat", "messages", "phone", "photos", "camera").map { window.boundsOf(it) }
         assertEquals(row[0].y, row[3].y)
         assertEquals(row[0].width, row[3].width)
         assertEquals(row[0].x, row[4].x)

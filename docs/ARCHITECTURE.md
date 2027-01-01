@@ -2355,7 +2355,7 @@ is the process-wide `Themes` that every window starts with. `window.themes = The
 one window its own; `themed(theme) { }` and `themed(themes) { }` add a `Div` with its own, for
 part of a window, and give its text the theme's colour, which text otherwise inherits from the
 box around it; and `surface(themes) { }` is the root of an app that brings its look along,
-which is how the chat and the music player keep theirs in one process. `themes()` in `render`
+which is how the chat and the camera keep theirs in one process. `themes()` in `render`
 returns the pair in effect, for a settings page to switch.
 
 What `surface` knows about the look behind the system bars (dark or light, the window colour)

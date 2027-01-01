@@ -179,6 +179,21 @@ class Workbench(
         IdeKeys.install()
     }
 
+    companion object {
+        /**
+         * The files that [start] shows for [plan]: those the project had open when it was
+         * left, as [store] remembers them, and the plan's own. A program that begins to read
+         * them before its window is made ([ReadAhead]) has their text in the window's first
+         * picture.
+         */
+        fun filesAtStart(plan: StartPlan, store: EditorStore?): List<String> {
+            val root = plan.root ?: return emptyList()
+            val session = store?.read(EditorStore.sessionOf(root))?.let(IdeSession::decode)?.takeIf { it.root == root }
+            // The one in front and the plan's first: where not all are begun, those count.
+            return (listOfNotNull(session?.front) + plan.files + session?.files.orEmpty()).distinct()
+        }
+    }
+
     private fun later(work: suspend () -> Unit) {
         if (rendered) launch { work() } else waiting += work
     }
@@ -533,6 +548,16 @@ class Workbench(
         checkRecent()
         onProjectChange?.invoke(root)
         val session = store?.read(EditorStore.sessionOf(key))?.let(IdeSession::decode)?.takeIf { it.root == root }
+        // The program read them all before its window was made ([filesAtStart]): they are
+        // there, and shown now, so that the window's first picture has the text.
+        val wanted = session?.files.orEmpty() + files
+        val ahead = fs.ahead
+        if (ahead != null && wanted.isNotEmpty() && wanted.all(ahead::isRead)) {
+            if (session != null) view.restore(session)
+            for (file in files) view.open(file)
+            view.focusCode()
+            return
+        }
         later {
             if (session != null) {
                 // Files that were deleted meanwhile would come back as tabs that say so.

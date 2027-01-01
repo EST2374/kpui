@@ -537,16 +537,50 @@ class GitCall(
  * [Git] through the `git` program: [run] starts it and gives its answer, or `null` when it is not
  * installed. [remove] deletes a file for good, if there is one: Git's work on a part of a file
  * leaves one behind. [read] is the text of a file, or `null` where there is none.
+ *
+ * A folder can come with a `.git` that somebody else wrote, out of an archive or from a shared
+ * disk, and Git's settings name programs. So what the editor asks without being told to, above all
+ * [status] and [files], starts none that the repository's own settings name; those of the user's
+ * settings run, as Git LFS does. What people ask for by a click, as a commit, a push or a pull,
+ * is done as `git` does it in a terminal, with the repository's filters, hooks and helpers.
  */
 class GitProgram(private val remove: suspend (path: String) -> Unit, private val read: suspend (path: String) -> String? = { null }, private val run: suspend (GitCall) -> GitAnswer?) : Git {
     override suspend fun status(root: String): GitStatus? = status(root, "normal")
 
     private suspend fun status(root: String, newFiles: String): GitStatus? {
         val (prefix, folder) = git(root, "rev-parse", "--show-prefix", "--absolute-git-dir")?.split('\n') ?: return null
-        val printed = git(root, "status", "--porcelain=v2", "--branch", "--untracked-files=$newFiles", "-z", "--", ".") ?: return null
+        // Of a submodule only whether another commit is checked out: for its files Git would start itself in
+        // there, with the settings of that repository.
+        val printed = git(root, *(withoutItsFilters(root) ?: return null), "status", "--porcelain=v2", "--branch", "--untracked-files=$newFiles", "--ignore-submodules=dirty", "-z", "--", ".") ?: return null
         val status = GitStatus.parse(printed, root, prefix, folder) ?: return null
         // Only without a branch checked out can one be in a rebase.
         return if (status.commit != null && status.branch == status.commit.take(8)) rebased(root, status) else status
+    }
+
+    // Git's options with which the commands that the repository's own settings name for a filter are not
+    // run: a file whose time changed goes through its filter before it is compared. Where the user's settings
+    // have a filter of the same name, that one runs. Asked each time, since the settings can change between
+    // two calls; `null` where Git does not say. Reading settings starts nothing.
+    private suspend fun withoutItsFilters(root: String): Array<String>? {
+        val scoped = git(root, "config", "--list", "--show-scope", "-z")
+        // Before 2.26 Git did not tell whose a setting is; then every filter counts as the repository's.
+        val parts = (scoped ?: git(root, "config", "--list", "-z") ?: return null).split('\u0000')
+        val each = if (scoped != null) 2 else 1
+        val own = LinkedHashSet<String>()
+        val users = HashMap<String, String>()
+        for (at in 0..parts.size - each step each) {
+            // The key, and after a line break the value, which one that is only switched on has not.
+            val setting = parts[at + each - 1]
+            val key = setting.substringBefore('\n')
+            if (!key.startsWith("filter.")) continue
+            // Also from a file that the repository's settings include, or those of one worktree.
+            if (scoped != null && parts[at] in USERS_SCOPES) users[key] = setting.substringAfter('\n', "true") else own += key
+        }
+        // Only what the repository's settings name: a `process` with nothing in it would switch off the
+        // user's `clean` beside it. With `-c` a key ends at the first "=", which a filter can have in its name,
+        // and with the other at the last. A Git before 2.31 refuses that one and has no answer then, rather
+        // than one for which it ran the filter.
+        return own.flatMap { key -> if ('=' in key) listOf("--config-env=$key=$NOTHING") else listOf("-c", key + "=" + users[key].orEmpty()) }.toTypedArray()
     }
 
     // What `git status` tells people about a rebase, but no program: Git keeps it in files.
@@ -580,10 +614,10 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     private fun inLastCommit(path: String, status: GitStatus): String = "HEAD:" + (status.renamedFrom[path] ?: ("./" + PathText.name(path)))
 
     // Asks for the size first: a video that somebody called a picture is not read into memory.
-    private suspend fun blob(folder: String, name: String): ByteArray? {
-        val size = git(folder, "cat-file", "-s", name)?.trim()?.toLongOrNull() ?: return null
+    private suspend fun blob(folder: String, name: String, environment: Map<String, String> = UNASKED): ByteArray? {
+        val size = git(folder, "cat-file", "-s", name, environment = environment)?.trim()?.toLongOrNull() ?: return null
         if (size > PictureFile.MAX_BYTES) throw IllegalStateException("Cannot read this: ${largerThan(PictureFile.MAX_BYTES)}")
-        return answer(folder, "cat-file", "blob", name)?.bytes
+        return answer(folder, "cat-file", "blob", name, environment = environment)?.bytes
     }
 
     // While a file is in conflict Git has three texts of it: this one, ours and theirs.
@@ -978,10 +1012,10 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         if (everywhere) arguments += listOf("--branches", "--remotes", "--tags")
         arguments += "--"
         if (path != null) arguments += spec(root, path)
-        val found = logged(root, git(root, *arguments.toTypedArray()).orEmpty())
+        val found = logged(root, git(root, *arguments.toTypedArray(), environment = ASKED).orEmpty())
         val byId = search.length >= SHORTEST_ID && search.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } && skip == 0 && path == null
         if (!byId) return found
-        val one = logged(root, git(root, "log", "-z", "--no-show-signature", "--max-count=1", LOG_FORMAT, search, "--").orEmpty())
+        val one = logged(root, git(root, "log", "-z", "--no-show-signature", "--max-count=1", LOG_FORMAT, search, "--", environment = ASKED).orEmpty())
         return one.filter { it.id.startsWith(search, ignoreCase = true) } + found
     }
 
@@ -1012,7 +1046,7 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
         val name = status.renamedFrom[path]?.let { up + it } ?: relative(root, path)
         // Of the commit, not of the disk: what changed since then the editor knows itself. And as it was
         // committed: else a filter that the repository names could run.
-        return git(root, "blame", "--porcelain", "--no-textconv", commit, "--", name)?.let { annotated(root, prefix, it) }
+        return git(root, "blame", "--porcelain", "--no-textconv", commit, "--", name, environment = ASKED)?.let { annotated(root, prefix, it) }
     }
 
     // For each line "id line-then line-now", what Git has to say of a commit that it names for the
@@ -1045,7 +1079,7 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
 
     override suspend fun changes(root: String, commit: GitCommit): List<GitCommitFile> {
         val what = commit.parents.firstOrNull()?.let { listOf(it, commit.id) } ?: listOf("--root", "--no-commit-id", commit.id)
-        val parts = git(root, "diff-tree", "-r", "-z", "-M", "--name-status", "--relative", *what.toTypedArray()).orEmpty().split('\u0000').iterator()
+        val parts = git(root, "diff-tree", "-r", "-z", "-M", "--name-status", "--relative", *what.toTypedArray(), environment = ASKED).orEmpty().split('\u0000').iterator()
         val out = ArrayList<GitCommitFile>()
         while (parts.hasNext()) {
             // R094 old new; the others have one name.
@@ -1064,9 +1098,9 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
     }
 
     override suspend fun textAt(root: String, path: String, id: String): String? =
-        git(root, "cat-file", "blob", id + ":./" + relative(root, path))
+        git(root, "cat-file", "blob", id + ":./" + relative(root, path), environment = ASKED)
 
-    override suspend fun bytesAt(root: String, path: String, id: String): ByteArray? = blob(root, id + ":./" + relative(root, path))
+    override suspend fun bytesAt(root: String, path: String, id: String): ByteArray? = blob(root, id + ":./" + relative(root, path), environment = ASKED)
 
     override suspend fun lastMessage(root: String): String? = git(root, "log", "-1", "--format=%B")?.trimEnd()
 
@@ -1075,13 +1109,14 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
 
     private fun relative(root: String, path: String): String = path.substring(root.trimEnd('/', '\\').length + 1)
 
-    private suspend fun git(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? =
+    private suspend fun git(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = UNASKED): String? =
         answer(folder, *arguments, input = input, environment = environment)?.printed
 
-    private suspend fun answer(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): GitAnswer? =
+    private suspend fun answer(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = UNASKED): GitAnswer? =
         run(GitCall(listOf("-C", folder) + CAREFUL + arguments, input = input, environment = environment))?.takeIf { it.succeeded }
 
-    // Runs a command that changes something; what it says when it fails, else null.
+    // Runs a command that changes something, which only happens when somebody asked for it: with the hooks,
+    // filters and helpers of the repository, as in a terminal. What it says when it fails, else null.
     private suspend fun refusal(folder: String, vararg arguments: String, input: String? = null, environment: Map<String, String> = emptyMap()): String? {
         val answer = run(GitCall(listOf("-C", folder) + CAREFUL + arguments, complaints = true, input = input, environment = environment)) ?: return "The git program could not be started"
         return if (answer.succeeded) null else answer.printed.lineSequence().filterNot { OWN_STEP in it }.joinToString("\n").trim()
@@ -1091,8 +1126,24 @@ class GitProgram(private val remove: suspend (path: String) -> Unit, private val
 
     internal companion object {
         // Takes no lock to read, so that a commit made at the same moment does not fail on the
-        // editor, and starts no file watcher that the repository's settings name.
-        private val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")
+        // editor, and that no hook runs which waits for a changed index; and starts no file watcher
+        // and nothing to check signatures with, which the repository's settings could name.
+        private val CAREFUL = listOf("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.quotePath=false")
+
+        // Whose settings `git config --show-scope` calls the user's: those of the computer, the user's
+        // own, and what the editor was started with. The others came with the repository.
+        private val USERS_SCOPES = setOf("system", "global", "command")
+
+        // A variable of the environment with nothing in it, which as a filter's command switches it off.
+        private const val NOTHING = "KPUI_NOTHING"
+
+        // For what nobody asked for. A repository that was cloned in part gets what it lacks from where its
+        // settings say, with the programs they name for that; here Git answers without it instead
+        // (since 2.45, one before does not know the variable).
+        private val UNASKED = mapOf("GIT_NO_LAZY_FETCH" to "1", NOTHING to "")
+
+        // For a look at another commit, which such a repository may have to fetch first.
+        private val ASKED = emptyMap<String, String>()
 
         // The messages of the commits stay as they are: nobody could write in an editor that Git opens.
         private val NO_EDITOR = mapOf("GIT_EDITOR" to "true", "GIT_SEQUENCE_EDITOR" to "true")

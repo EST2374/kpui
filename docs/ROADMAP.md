@@ -3788,6 +3788,20 @@ renderer. It is where the input track and M7's Android part get their acceptance
     when something is saved. 100 MB took 0.5 s to read on the JVM and 0.9 s in the native program, now 0.1 s in both.
     Typing at the end of a log no longer reads all lines above it (1.4 s for the first character of 100 MB), and finding a
     text in it reads piece by piece (`SearchQuery.findAll`) instead of copying the whole file into one string.
+  - [x] Where a comparison with Zed had the editor behind: the search through a project, and the start on the JVM.
+    Find in Files looks at once when it is asked for and at Enter, and waits (75 ms, before 150) only while a word is
+    typed. A file is looked through as bytes and becomes a text only where the word may be in it (`ByteScan`,
+    `ProjectFs.readIfHas`), the files are read where reading runs (`ProjectFs.readsOn`) instead of changing the thread
+    for each, and the project's files are listed before the first search asks for them. The 2,500 files of this
+    repository without a match took 0.18 s in the native program and 0.3 s the first time on the JVM, now 0.04 and
+    0.17 s; the wait and the listing (0.04 s natively, 0.2 s the first time on the JVM) came on top. The programs
+    begin to read the files they will show before their window is made (`ReadAhead`), and the window's first picture
+    has the text and the tabs of the last time, where it was an empty editor first. On the JVM the fonts are looked
+    up while the window is made and once per family (kpui-core): with two thousand fonts installed the first picture
+    spent 40 ms asking fontconfig for them. A file of 60 lines was on the screen after 0.43 s there, now after
+    0.37 s. Not measured here: against Zed itself, on a GPU, and in watts, which the laptop has to show. Not done:
+    the same look at the fonts in the native program (17 ms there), a frame rate that follows the system's power
+    saving as Zed's does.
   - [x] What a find field opens with is selected: typing takes its place, in the editor's bar, in a PDF's and in Find in
     Files, also when they are asked for again while they are open, from the code or from the field itself (`focusAnew`).
   - [x] Matches of Find in Files edited where they are found: "Edit in place" shows them with the

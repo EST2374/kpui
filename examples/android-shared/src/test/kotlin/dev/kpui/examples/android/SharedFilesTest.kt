@@ -1,6 +1,8 @@
 package dev.kpui.examples.android
 
+import android.app.Activity
 import android.app.Application
+import android.content.ClipData
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
@@ -10,6 +12,8 @@ import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import dev.kpui.android.AndroidFiles
+import dev.kpui.android.KpuiInitProvider
 import java.io.File
 import java.io.FileNotFoundException
 import kotlin.test.Test
@@ -24,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.shadows.ShadowToast
 
 /**
  * Files that come from other apps and go to them (SharedFiles.kt, FilesProvider.kt): which
@@ -54,6 +59,60 @@ class SharedFilesTest {
         assertFalse(app.isGiven(Uri.parse("file:///data/data/${app.packageName}/files/notes.db")), "a path would be read with this app's rights")
         assertFalse(app.isGiven(Uri.parse("content://${app.packageName}.files/Documents/a.txt")), "this app's own provider")
         assertFalse(app.isGiven(Uri.parse("content://10@${app.packageName}.files/Documents/a.txt")), "nor with a user in front")
+    }
+
+    @Test
+    fun whereAndroidTellsItTheSenderMustBeAbleToReadTheFileItself() {
+        val own = Uri.parse("content://${app.packageName}.files/Documents/a.txt")
+        val messages = Uri.parse("content://sms/12")
+        assertTrue(app.isGiven(photo, senderMayRead = true))
+        assertFalse(app.isGiven(messages, senderMayRead = false), "this app may read it, the sender may not")
+        // From kpui Files to the notes, both in this app: the sender is this app, or was given the file by it.
+        assertTrue(app.isGiven(own, senderMayRead = true))
+        assertFalse(app.isGiven(own, senderMayRead = false))
+        assertFalse(app.isGiven(Uri.parse("file:///data/data/${app.packageName}/files/notes.db"), senderMayRead = true), "never a path")
+        // Before Android 15 nobody says it, and the rule is whose address it is.
+        assertTrue(app.isGiven(photo, senderMayRead = null))
+        assertFalse(app.isGiven(own, senderMayRead = null))
+    }
+
+    @Test
+    fun aShareToTheActivityIsHeldAgainstWhatItsSenderMayRead() {
+        // The simulated system says yes to every sender; what the real one says is a device's to show.
+        val activity = Robolectric.buildActivity(Activity::class.java).get()
+        val share = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, photo)
+        assertEquals(listOf(photo), activity.givenFiles(share))
+        assertNull(ShadowToast.getLatestToast())
+        // Outside onNewIntent there is no sender of a later intent: without an answer the file is not taken, and the user is told.
+        assertEquals(emptyList(), activity.givenFiles(share, again = true))
+        assertEquals("A shared file was not taken: the other app has no access to it itself", ShadowToast.getTextOfLatestToast())
+        ShadowToast.reset()
+        assertEquals(emptyList(), activity.givenFiles(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "only words")))
+        assertNull(ShadowToast.getLatestToast(), "nothing shared, nothing to say")
+    }
+
+    @Test
+    fun aShareInTheClipDataAloneIsFoundToo() {
+        val clip = ClipData.newRawUri("", photo).apply { addItem(ClipData.Item(second)); addItem(ClipData.Item("words")) }
+        assertEquals(listOf(photo, second), clippedFiles(Intent(Intent.ACTION_SEND).apply { clipData = clip }))
+        assertEquals(emptyList(), clippedFiles(Intent(Intent.ACTION_SEND)))
+    }
+
+    /** What the framework itself answers an app that asks for the files of a share. */
+    @Test
+    fun theFrameworkHandsOutNoPathAndNothingOfTheAppsOwn() {
+        // Android starts it with the process, before anything else; it is where the framework has its context from.
+        Robolectric.buildContentProvider(KpuiInitProvider::class.java).create()
+        fun send(vararg uris: Uri) = AndroidFiles.received(
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(*uris)),
+        ).size
+        val staged = Uri.parse("content://${app.packageName}.kpui-share/token/a.png")
+        val path = Uri.parse("file:///data/data/${app.packageName}/files/notes.db")
+        assertEquals(2, send(photo, second))
+        assertEquals(1, send(path, photo, staged, Uri.parse("content://0@${app.packageName}.kpui-share/token/a.png")))
+        assertEquals(0, AndroidFiles.received(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, staged)).size)
+        // An "open with" is about any file the user tapped, by its path too.
+        assertEquals(1, AndroidFiles.received(Intent(Intent.ACTION_VIEW, path)).size)
     }
 
     @Test
