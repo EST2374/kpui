@@ -34,6 +34,7 @@ class ControlHeightsTest {
     private class Controls(private val themes: Themes) : View() {
         var rendered = 0
         var seen: Theme? = null
+        private var open by state(false)
 
         override fun render(): Element = surface(themes) {
             rendered++
@@ -41,7 +42,7 @@ class ControlHeightsTest {
             col(); itemsStart(); gap(8.px); p(8.px)
             button("Save") { id("button") }
             textField("", style = { id("field") }) { }
-            select(listOf("One", "Two"), "One", style = { id("select") }) { }
+            select(listOf("One", "Two"), "One", open, { open = it }, style = { id("select") }) { }
             chip("Chip") { id("chip") }
             segmentedButton(listOf("Dial", "Wheels"), "Dial", style = { id("segmented") }) { }
         }
