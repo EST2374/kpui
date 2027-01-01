@@ -128,7 +128,7 @@ fun kpuiThemes(
     follows: Follows = Follows.Everything,
     style: (Theme) -> Theme = { it },
 ): Themes {
-    fun Theme.finish(): Theme = style(if (snackbars) withAppSnackbars() else this)
+    fun Theme.finish(): Theme = style((if (snackbars) withAppSnackbars() else this).withAppRows())
     val light = Theme.light().withAccent(accentLight, onAccentLight)
     val dark = Theme.dark().withAccent(accentDark, onAccentDark)
     return AppThemes(
@@ -495,6 +495,69 @@ internal fun ParentElement.card(edge: Float = CARD_EDGE, rows: Div.() -> Unit): 
     rows()
 }
 
+/**
+ * One of a few things to choose, each in a row with a radio button at its end: a [listItem] whose row
+ * takes the pointer and whose button takes the keyboard and the screen reader, as the switch of a
+ * [switchItem] does. So Tab stops once at a row, and not at the row and at the button in it.
+ */
+internal fun ParentElement.choiceItem(key: String, title: String, chosen: Boolean, enabled: Boolean = true, style: Div.() -> Unit = {}, onPick: () -> Unit): Div =
+    listItem(title, style = {
+        id(key); minH(52.px)
+        if (enabled) pressedAsRow(onPick) else textColor(theme.palette.textMuted)
+        style()
+    }) { radio(chosen, enabled = enabled) { onPick() } }
+
+/**
+ * A [switchItem] whose switch has an id of its own, [switchKey], where a [switchItem] calls each of them
+ * "switch": by that one of a page's many is found.
+ */
+internal fun ParentElement.toggleItem(
+    key: String, switchKey: String, title: String, on: Boolean, detail: String? = null, icon: String? = null, enabled: Boolean = true,
+    start: (Div.() -> Unit)? = null, style: Div.() -> Unit = {}, onChange: (Boolean) -> Unit,
+): Div = listItem(title, detail, icon, start = start, style = {
+    id(key)
+    if (enabled) pressedAsRow { onChange(!on) } else textColor(theme.palette.textMuted)
+    style()
+}) { switch(on, enabled, style = { id(switchKey); label(title) }, onChange = onChange) }
+
+// What a [listItem] with an `onClick` does for the pointer, for a row that leaves the focus to what is at its end.
+private fun Div.pressedAsRow(onTap: () -> Unit) {
+    cursorPointer()
+    rowPressed()
+    onClick { onTap() }
+}
+
+// On the ground of the card: the component's own are veils, through which the window would show.
+private fun Div.rowPressed() {
+    val palette = theme.palette
+    hover { bg(palette.surfaceHover) }
+    active { bg(palette.surfacePressed) }
+}
+
+/**
+ * What makes a button of a row, a card or a tile that is built by hand because it is more than the two
+ * lines of a [listItem]: Tab stops at it, Enter presses it, and a ring shows where the keyboard is, or
+ * its ground where it lies [flush] with others in a [card], which would cut a ring off. [spoken] is read
+ * in place of the texts in it.
+ */
+internal fun Div.asButton(spoken: String? = null, flush: Boolean = false): Div = apply {
+    role(Role.Button); focusable()
+    if (spoken != null) label(spoken)
+    val ring = theme.palette.focusRing
+    focusVisible { if (flush) bg(ring) else shadow(ring, blur = 0.px, spread = 2.px) }
+}
+
+/**
+ * The round button with a sign in an app's bars and rows: an [iconButton] as large as a finger needs it in
+ * every window, with a sign of 22 px. A press leaves the focus, and with it a phone's keyboard, where it was.
+ */
+internal fun ParentElement.barButton(key: String, path: String, label: String, filled: Boolean = false, enabled: Boolean = true, style: Div.() -> Unit = {}, onTap: () -> Unit): Div =
+    iconButton(path, label, enabled = enabled, filled = filled) {
+        id(key); size(FINGER_CONTROL.px); p(11.px); keepFocus()
+        onClick { onTap() }
+        style()
+    }
+
 // From this width on a list has company.
 internal const val SIDE_BY_SIDE = 720f
 
@@ -540,6 +603,28 @@ fun Theme.withAppSnackbars(): Theme = copy(
             // The dark theme's green, or the user's colour in its place: the bar is dark in both themes (6.4:1 and more on it).
             h(40.px); px(14.px); drop(14f); textColor(AppLook.color?.dark ?: KpuiGreen.Dark)
         }
+    },
+)
+
+/**
+ * The apps' look for the components' [listItem] and [switchItem], as style rules on top of the theme: white
+ * rows that share a [card], the title over a smaller line. An app whose pages are written larger gives
+ * its own [title], [detail] and [height]; what one row alone has differently stays with that row.
+ */
+internal fun Theme.withAppRows(title: Float = 15f, detail: Float = 12f, height: Float = 56f): Theme = copy(
+    styles = styles.extend {
+        rule("listitem") {
+            gap(14.px); px(16.px); py(10.px); minH(height.px); bg(theme.palette.surface)
+            // The component gives the hand to a row that takes a click, and only such a row is pressed.
+            if (style.cursor != null) rowPressed()
+        }
+        rule("listitem.selected") {
+            val open = openRow()
+            bg(open); hover { bg(open) }
+        }
+        rule("listitem.title") { textSize(title.px) }
+        // The component keeps the lines 2 px apart; the apps' stand as close as a text's own.
+        rule("listitem.detail") { textSize(detail.px); mt((-2).px) }
     },
 )
 

@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.Moving
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.cover
 import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.moving
@@ -174,21 +175,23 @@ internal class LauncherSettingsView(
         }
     }
 
-    private fun ParentElement.packRow(key: String, label: String, pack: IconPack?, chosen: Boolean, pick: () -> Unit) = div {
-        val palette = theme.palette
-        id("icon-pack-$key"); selected(chosen); label(label)
-        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(60.px); cursorPointer(); bg(palette.surface)
-        active { bg(palette.surfacePressed) }
-        onClick { if (!chosen) pick() }
-        val icon = pack?.icon
-        if (icon != null) img(icon) { size(40.px); flexNone() }
-        else div {
-            size(40.px); flexNone(); row(); center(); rounded(12.px); bg(palette.track)
-            icon(PhoneIcon) { size(20.px); stroke(1.8f); color(palette.textMuted) }
-        }
-        text(label) { size(15.px); flex1(); minW(0.px) }
-        if (chosen) icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(palette.accent); flexNone() }
-    }
+    private fun ParentElement.packRow(key: String, label: String, pack: IconPack?, chosen: Boolean, pick: () -> Unit) = listItem(
+        label,
+        start = {
+            val palette = theme.palette
+            val icon = pack?.icon
+            if (icon != null) img(icon) { size(40.px); flexNone() }
+            else div {
+                size(40.px); flexNone(); row(); center(); rounded(12.px); bg(palette.track)
+                icon(PhoneIcon) { size(20.px); stroke(1.8f); color(palette.textMuted) }
+            }
+        },
+        style = { id("icon-pack-$key"); selected(chosen); py(8.px); minH(60.px) },
+        onClick = { if (!chosen) pick() },
+    ) { if (chosen) tick() }
+
+    // At the end of the row that is chosen.
+    private fun Div.tick() = icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(theme.palette.accent); flexNone() }
 
     /** Every app, to pick the ones that the drawer leaves out. */
     private fun Div.hiddenApps() {
@@ -208,19 +211,21 @@ internal class LauncherSettingsView(
         }
     }
 
-    private fun ParentElement.hiddenRow(app: LauncherApp) = div {
-        val palette = theme.palette
+    private fun ParentElement.hiddenRow(app: LauncherApp): Div {
         val hidden = app.id in model.settings.hiddenApps
-        id("hide-${app.id}"); role(Role.Checkbox); checked(hidden); label(app.label)
-        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
-        active { bg(palette.surfacePressed) }
-        onClick { model.setHidden(app.id, !hidden) }
-        appIcon(app, 36f)
-        text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
-        div {
-            size(22.px); tickCorners(22f); flexNone(); row(); center()
-            if (hidden) bg(palette.accent) else border(2.px, palette.textMuted.withAlpha(0.6f))
-            if (hidden) icon(AppIcons.Check) { size(14.px); stroke(2.6f); color(palette.onAccent) }
+        return listItem(
+            app.label,
+            start = { appIcon(app, 36f) },
+            // The row is the check box itself: what is at its end only shows it.
+            style = { id("hide-${app.id}"); role(Role.Checkbox); checked(hidden); py(8.px) },
+            onClick = { model.setHidden(app.id, !hidden) },
+        ) {
+            val palette = theme.palette
+            div {
+                size(22.px); tickCorners(22f); flexNone(); row(); center()
+                if (hidden) bg(palette.accent) else border(2.px, palette.textMuted.withAlpha(0.6f))
+                if (hidden) icon(AppIcons.Check) { size(14.px); stroke(2.6f); color(palette.onAccent) }
+            }
         }
     }
 
@@ -283,17 +288,18 @@ internal class LauncherSettingsView(
         icon: Image? = null,
         leads: Boolean = false,
         pick: (ClickEvent) -> Unit,
-    ) = div {
-        val palette = theme.palette
-        id(key); selected(chosen); label(label)
-        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
-        active { bg(palette.surfacePressed) }
-        onClick { if (leads || !chosen) pick(it) }
-        if (icon != null) img(icon) { size(32.px); flexNone() }
-        text(label) { size(15.px); flex1(); minW(0.px); ellipsis() }
-        if (chosen) icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(palette.accent); flexNone() }
-        if (leads) icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+    ) = listItem(
+        label,
+        start = icon?.let { { img(it) { size(32.px); flexNone() } } },
+        // Set here, since a [listItem]'s own click does not say in which window it was.
+        style = { id(key); selected(chosen); py(8.px); onClick { if (leads || !chosen) pick(it) } },
+        onClick = {},
+    ) {
+        if (chosen) tick()
+        if (leads) chevron()
     }
+
+    private fun Div.chevron() = icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted); flexNone() }
 
     /** The pictures of the icon pack that was opened, in rows of as many as the page has room for. */
     private fun Div.packPictures(page: AppLookPage) {
@@ -530,8 +536,7 @@ internal class LauncherSettingsView(
         val palette = theme.palette
         val chip = Div()
         chip.apply {
-            id(key); selected(selected)
-            if (spoken != null) this.label(spoken)
+            id(key); asButton(spoken); selected(selected)
             flex1(); minW(0.px); row(); center(); minH(38.px); px(6.px); roundedFull(); cursorPointer()
             if (selected) bg(palette.accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }
@@ -562,7 +567,7 @@ internal class LauncherSettingsView(
     private fun ParentElement.shapeChoice(shape: IconShape, selected: Boolean) = div {
         val palette = theme.palette
         val ink = if (selected) palette.onAccent else palette.text
-        id("icon-shape-${shape.name.lowercase()}"); selected(selected); label(shape.title)
+        id("icon-shape-${shape.name.lowercase()}"); asButton(shape.title); selected(selected)
         flex1(); minW(0.px); row(); center(); h(46.px); rounded(17.px); cursorPointer()
         if (selected) bg(palette.accent) else active { opacity(0.6f) }
         onClick { if (!selected) model.changeSettings { it.copy(iconShape = shape) } }
@@ -583,7 +588,7 @@ internal class LauncherSettingsView(
     /** What a setting above it still waits for; a tap goes to where Android asks for it. */
     private fun ParentElement.accessRow(key: String, words: String, onTap: () -> Unit) = div {
         val palette = theme.palette
-        id(key); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); cursorPointer()
+        id(key); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); cursorPointer(); asButton(flush = true)
         bg(palette.surface.mix(palette.accent, 0.16f)); active { bg(palette.surface.mix(palette.accent, 0.26f)) }
         onClick { onTap() }
         text(words) { size(13.px); flex1(); minW(0.px); lineHeight(1.35f) }
@@ -591,16 +596,6 @@ internal class LauncherSettingsView(
     }
 
     /** A row that leads somewhere: a [title] over [detail]. */
-    private fun ParentElement.linkRow(key: String, title: String, detail: String, onTap: (ClickEvent) -> Unit) = div {
-        val palette = theme.palette
-        id(key); row(); itemsCenter(); gap(12.px); px(16.px); py(10.px); minH(56.px); cursorPointer(); bg(palette.surface)
-        role(Role.Button); active { bg(palette.surfacePressed) }
-        onClick { onTap(it) }
-        div {
-            col(); flex1(); minW(0.px)
-            text(title) { size(15.px) }
-            text(detail) { size(12.px); color(palette.textMuted) }
-        }
-        icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted); flexNone() }
-    }
+    private fun ParentElement.linkRow(key: String, title: String, detail: String, onTap: (ClickEvent) -> Unit) =
+        listItem(title, detail, style = { id(key); gap(12.px); onClick { onTap(it) } }, onClick = {}) { chevron() }
 }

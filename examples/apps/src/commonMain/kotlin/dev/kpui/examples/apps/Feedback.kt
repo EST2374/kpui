@@ -258,7 +258,7 @@ class FeedbackButton(
         flexNone()
         div {
             id("feedback"); size(40.px); roundedFull(); row(); center(); cursorPointer()
-            role(Role.Button); label("Send feedback")
+            asButton("Send feedback")
             active { opacity(0.7f) }
             look()
             onClick { open = true }

@@ -38,7 +38,7 @@ internal fun ParentElement.floatingAction(key: String, icon: String, label: Stri
     bg(theme.palette.accent)
     if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
     active { opacity(0.8f) }
-    role(Role.Button); label(label)
+    asButton(label)
     onClick { onTap() }
     icon(icon) { size(if (low) 24.px else 28.px); stroke(2f); color(theme.palette.onAccent) }
 }

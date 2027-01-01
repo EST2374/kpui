@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.awayWhileTyping
+import dev.kpui.examples.apps.choiceItem
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.card
@@ -25,10 +26,10 @@ import dev.kpui.examples.apps.formatSize
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.nothingOpen
-import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.noMatchWords
+import dev.kpui.examples.apps.toggleItem
 
 // The search field's row under the list's title: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
@@ -297,20 +298,13 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             // One note per grant the page waits for, above what it unlocks.
             val waiting = knobs.mapNotNull { (model.control(it) as? Control.After)?.grant }.distinct()
             for (grant in waiting) {
-                div {
-                    id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px)
-                    flexNone(); cursorPointer(); drop(20f); bg(theme.palette.accent.withAlpha(0.12f))
-                    active { bg(theme.palette.accent.withAlpha(0.2f)) }
-                    onClick { model.nav.push(SettingsScreen.Unlock(grant)) }
-                    icon(SettingsIcons.Key) { size(20.px); stroke(1.8f); color(theme.palette.accent) }
-                    div {
-                        col(); flex1(); minW(0.px)
-                        text("Change this here") { size(15.px) }
-                        // Shizuku keeps its name and is gone after a restart, so no "once" there.
-                        text(if (grant == Grant.Shell) "Needs Shizuku, running" else "Needs ${grant.title.lowercase()}, once") { size(12.px); color(palette.textMuted) }
-                    }
-                    icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
-                }
+                tintedRow(
+                    "needs-${grant.name}", "Change this here",
+                    // Shizuku keeps its name and is gone after a restart, so no "once" there.
+                    if (grant == Grant.Shell) "Needs Shizuku, running" else "Needs ${grant.title.lowercase()}, once",
+                    start = { icon(SettingsIcons.Key) { size(20.px); stroke(1.8f); color(theme.palette.accent) } },
+                    onTap = { model.nav.push(SettingsScreen.Unlock(grant)) },
+                ) { chevron() }
             }
             val refused = model.refused
             if (refused != null && refused.page == setting) {
@@ -336,13 +330,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             if (facts.isNotEmpty()) {
                 if (knobs.isNotEmpty()) heading("About it")
                 card {
-                    for ((name, value) in facts) {
-                        div {
-                            id("fact-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
-                            text(name) { flex1(); size(15.px) }
-                            text(value) { size(14.px); color(palette.textMuted) }
-                        }
-                    }
+                    for ((name, value) in facts) factRow("fact-$name", name, value)
                 }
             }
             if (setting == PhoneSetting.Storage && model.hasList(setting)) {
@@ -379,16 +367,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val here = model.control(knob) == Control.Here
         val value = state.value(knob)
         when (knob.kind) {
-            KnobKind.Switch -> div {
-                id("knob-${knob.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); bg(palette.surface)
-                if (here) {
-                    cursorPointer()
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.change(knob, if (value == 1) 0 else 1) }
-                }
-                text(knob.title) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
-                switch(value == 1, enabled = here, style = { id("toggle-${knob.name}") }) { model.change(knob, if (it) 1 else 0) }
-            }
+            KnobKind.Switch -> toggleItem("knob-${knob.name}", "toggle-${knob.name}", knob.title, value == 1, enabled = here) { model.change(knob, if (it) 1 else 0) }
+            // By hand: the slider is a second line, as wide as the row.
             KnobKind.Level -> div {
                 id("knob-${knob.name}"); col(); gap(4.px); px(16.px); pt(12.px); pb(8.px); bg(palette.surface)
                 div {
@@ -405,20 +385,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun ParentElement.choiceRows(knob: Knob, state: PhoneState) {
-        val palette = theme.palette
         val here = model.control(knob) == Control.Here
         val value = state.value(knob)
         knob.choices.forEachIndexed { index, choice ->
-            div {
-                id("choice-${knob.name}-$index"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px); bg(palette.surface)
-                if (here) {
-                    cursorPointer()
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.change(knob, index) }
-                }
-                text(choice) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
-                radio(value == index, enabled = here) { model.change(knob, index) }
-            }
+            choiceItem("choice-${knob.name}-$index", choice, value == index, enabled = here) { model.change(knob, index) }
         }
     }
 
@@ -443,20 +413,27 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     /** A tinted row that leads to a page of the phone's maker, and says what to do there. */
-    private fun ParentElement.makersPage(key: String, title: String, what: String, open: () -> Unit) {
+    private fun ParentElement.makersPage(key: String, title: String, what: String, open: () -> Unit) =
+        tintedRow(key, title, what, onTap = open) { outsideIcon() }
+
+    // A card of its own in the accent's tint: what has to be done first, before the rows under it work.
+    private fun ParentElement.tintedRow(key: String, title: String, detail: String, start: (Div.() -> Unit)? = null, onTap: () -> Unit, trailing: Div.() -> Unit) {
+        val accent = theme.palette.accent
+        listItem(title, detail, start = start, style = {
+            id(key); mx(CARD_EDGE.px); mb(CARD_GAP.px); py(12.px); minH(0.px); drop(20f); bg(accent.withAlpha(0.12f))
+            hover { bg(accent.withAlpha(0.16f)) }
+            active { bg(accent.withAlpha(0.2f)) }
+        }, onClick = onTap, end = trailing)
+    }
+
+    // What is so and cannot be changed: a [name] and its [value]. A [listItem]'s title would give way to a
+    // long value and it has no other use for a row that takes nothing, so this is a plain one.
+    private fun ParentElement.factRow(key: String, name: String, value: String, start: Div.() -> Unit = {}) = div {
         val palette = theme.palette
-        div {
-            id(key); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px)
-            flexNone(); cursorPointer(); drop(20f); bg(palette.accent.withAlpha(0.12f))
-            active { bg(palette.accent.withAlpha(0.2f)) }
-            onClick { open() }
-            div {
-                col(); flex1(); minW(0.px)
-                text(title) { size(15.px) }
-                text(what) { size(12.px); color(palette.textMuted); lineHeight(1.35f) }
-            }
-            outsideIcon()
-        }
+        id(key); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
+        start()
+        text(name) { flex1(); size(15.px) }
+        text(value) { size(14.px); color(palette.textMuted); ellipsis() }
     }
 
     /**
@@ -464,7 +441,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
      * maker's page has the key start it ([SideKeyApp]).
      */
     private fun ParentElement.sideKey(startsKpui: Boolean) {
-        val palette = theme.palette
         heading("Side key, pressed twice")
         if (!startsKpui) {
             makersPage("sidekey-setup", "Let it start kpui", "On Samsung's page choose Apps, then kpui Launcher. It opens what is chosen here.") {
@@ -473,30 +449,14 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         card {
             for (app in SideKeyApp.entries) {
-                div {
-                    id("sidekey-${app.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px); bg(palette.surface)
-                    cursorPointer()
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.choose(app) }
-                    text(app.title) { flex1(); size(15.px) }
-                    radio(model.sideKey == app) { model.choose(app) }
-                }
+                choiceItem("sidekey-${app.name}", app.title, model.sideKey == app) { model.choose(app) }
             }
         }
     }
 
     // The way out to the system's page, said as such.
-    private fun ParentElement.outsideRow(setting: PhoneSetting) {
-        val palette = theme.palette
-        div {
-            id("outside-${setting.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px)
-            cursorPointer(); bg(palette.surface)
-            active { bg(palette.surfacePressed) }
-            onClick { model.open(setting) }
-            text("More in Android's settings") { flex1(); size(15.px) }
-            icon(SettingsIcons.Outside) { size(18.px); stroke(1.8f); color(palette.textMuted) }
-        }
-    }
+    private fun ParentElement.outsideRow(setting: PhoneSetting) =
+        listRow("outside-${setting.name}", "More in Android's settings", null, onTap = { model.open(setting) }) { outsideIcon() }
 
     // A line of explanation over a list, with an action where there is one.
     private fun ParentElement.note(key: String, words: String, action: String? = null, onAction: () -> Unit = {}) {
@@ -509,23 +469,15 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     // A row of a list: [title] over [detail], tapped for [onTap], with [trailing] at its end; [danger] is for one that deletes.
-    private fun ParentElement.listRow(key: String, title: String, detail: String?, onTap: (() -> Unit)?, danger: Boolean = false, trailing: Div.() -> Unit = {}) {
-        val palette = theme.palette
-        div {
-            id(key); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); bg(palette.surface)
-            if (onTap != null) {
-                cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { onTap() }
-            }
-            div {
-                col(); flex1(); minW(0.px)
-                text(title) { size(15.px); ellipsis(); if (danger) color(palette.danger) }
-                if (detail != null) text(detail) { size(12.px); color(palette.textMuted) }
-            }
-            trailing()
-        }
-    }
+    private fun ParentElement.listRow(key: String, title: String, detail: String?, onTap: (() -> Unit)?, danger: Boolean = false, trailing: Div.() -> Unit = {}) =
+        listItem(title, detail, style = { id(key); if (danger) textColor(theme.palette.danger) }, onClick = onTap, end = trailing)
+
+    // A row for an app: its icon before its name, and [trailing] at the end.
+    private fun ParentElement.appRow(key: String, app: InstalledApp, detail: String?, onTap: () -> Unit, trailing: Div.() -> Unit) =
+        listItem(app.label, detail, start = { appIcon(app, 36) }, style = { id(key); py(8.px) }, onClick = onTap, end = trailing)
+
+    // What a row says at its end.
+    private fun Div.atEnd(words: String) = text(words) { size(14.px); color(theme.palette.textMuted) }
 
     private fun Div.outsideIcon() = icon(SettingsIcons.Outside) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) }
 
@@ -632,6 +584,17 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
     }
 
+    // The theme for a row whose second line is the thing to notice, in the colour of what is shared, and the
+    // one it was made of: made anew for every render it would be another theme each time.
+    private var noticed: Pair<Theme, Theme>? = null
+
+    private fun noticed(): Theme {
+        val base = theme
+        val made = noticed?.takeIf { it.first === base } ?: (base to base.styled { rule("listitem.detail") { textColor(theme.sharedText) } })
+        noticed = made
+        return made.second
+    }
+
     /** The apps that are allowed [kind], each leading to its page in Android, where it is taken back. */
     private fun Div.accessBody(kind: AccessKind, room: Px) {
         val palette = theme.palette
@@ -646,18 +609,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             card {
                 // Those that may always come first: they are the ones to think about.
                 for ((app, always) in apps.sortedByDescending { it.always }) {
-                    div {
-                        id("access-app-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
-                        active { bg(palette.surfacePressed) }
-                        onClick { model.openApp(app) }
-                        appIcon(app, 36)
-                        div {
-                            col(); flex1(); minW(0.px)
-                            text(app.label) { size(15.px); ellipsis() }
-                            if (always) text("Also while it is closed") { size(12.px); color(theme.sharedText) }
-                        }
-                        outsideIcon()
+                    val row: ParentElement.() -> Unit = {
+                        appRow("access-app-${app.id}", app, "Also while it is closed".takeIf { always }, onTap = { model.openApp(app) }) { outsideIcon() }
                     }
+                    if (always) themed(noticed()) { row() } else row()
                 }
             }
         }
@@ -665,23 +620,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     // The sound page's three sounds, each with the one set, leading to its list.
     private fun Div.toneRows() {
-        val palette = theme.palette
         heading("Sounds")
         card {
             for (kind in ToneKind.entries) {
-                div {
-                    id("tone-${kind.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px)
-                    cursorPointer(); bg(palette.surface)
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.openTones(kind) }
-                    div {
-                        col(); flex1(); minW(0.px)
-                        text(kind.title) { size(15.px) }
-                        val set = model.tonesSet[kind]
-                        if (set != null) text(toneTitle(set)) { size(12.px); color(palette.textMuted); ellipsis() }
-                    }
-                    icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
-                }
+                listRow("tone-${kind.name}", kind.title, model.tonesSet[kind]?.let(::toneTitle), onTap = { model.openTones(kind) }) { chevron() }
             }
         }
     }
@@ -794,14 +736,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             heading("Lets through")
             card {
                 for (quiet in Quiet.entries.drop(1)) {
-                    div {
-                        id("schedule-quiet-${quiet.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
-                        cursorPointer(); bg(palette.surface)
-                        active { bg(palette.surfacePressed) }
-                        onClick { model.changeDraft { it.copy(quiet = quiet) } }
-                        text(quiet.title) { flex1(); size(15.px) }
-                        radio(draft.quiet == quiet) { model.changeDraft { it.copy(quiet = quiet) } }
-                    }
+                    choiceItem("schedule-quiet-${quiet.name}", quiet.title, draft.quiet == quiet) { model.changeDraft { it.copy(quiet = quiet) } }
                 }
             }
             if (!new) deleteButton("Remove schedule", "schedule-remove", style = { mx(CARD_EDGE.px); mt(20.px) }) {
@@ -835,17 +770,9 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             val set = model.tonePicked?.takeIf { model.toneChange == null } ?: model.tonesSet[kind]
             card {
                 for (tone in listOf(Tone(Tone.SILENT, "Silent")) + tones) {
-                    div {
-                        id("tone-pick-${tone.title}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
-                        // The list is long (a hundred sounds on a Pixel): it opens on the one set,
-                        // as the system's own list does.
-                        revealOnShow(set?.id == tone.id)
-                        cursorPointer(); bg(palette.surface)
-                        active { bg(palette.surfacePressed) }
-                        onClick { model.pickTone(kind, tone) }
-                        text(tone.title) { flex1(); minW(0.px); size(15.px); ellipsis() }
-                        radio(set?.id == tone.id) { model.pickTone(kind, tone) }
-                    }
+                    // The list is long (a hundred sounds on a Pixel): it opens on the one set,
+                    // as the system's own list does.
+                    choiceItem("tone-pick-${tone.title}", tone.title, set?.id == tone.id, style = { revealOnShow(set?.id == tone.id) }) { model.pickTone(kind, tone) }
                 }
             }
         }
@@ -856,13 +783,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         model.wifiDetails?.let { details ->
             heading("This network")
             card {
-                for ((name, value) in details.facts) {
-                    div {
-                        id("wifi-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
-                        text(name) { flex1(); size(15.px) }
-                        text(value) { size(14.px); color(palette.textMuted); ellipsis() }
-                    }
-                }
+                for ((name, value) in details.facts) factRow("wifi-$name", name, value)
             }
             div { h(12.px); flexNone() }
         }
@@ -1034,25 +955,13 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         card {
             for (app in shown) {
-                val palette = theme.palette
-                div {
-                    id("app-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.show(app) }
-                    appIcon(app, 36)
-                    div {
-                        col(); flex1(); minW(0.px)
-                        text(app.label) { size(15.px); ellipsis() }
-                        val use = model.usage[app.id]
-                        val detail = when {
-                            use != null && model.appOrder == AppOrder.Size -> formatSize(use.totalBytes)
-                            use != null && model.appOrder == AppOrder.ScreenTime -> "${formatUse(use.todayMillis)} today"
-                            else -> app.version?.let { "Version $it" }
-                        }
-                        detail?.let { text(it) { size(12.px); color(palette.textMuted) } }
-                    }
-                    icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                val use = model.usage[app.id]
+                val detail = when {
+                    use != null && model.appOrder == AppOrder.Size -> formatSize(use.totalBytes)
+                    use != null && model.appOrder == AppOrder.ScreenTime -> "${formatUse(use.todayMillis)} today"
+                    else -> app.version?.let { "Version $it" }
                 }
+                appRow("app-${app.id}", app, detail, onTap = { model.show(app) }) { chevron() }
             }
         }
     }
@@ -1073,13 +982,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         fun rows(key: String, title: String, values: List<Pair<String, String>>) {
             heading(title)
             card {
-                for ((name, value) in values) {
-                    div {
-                        id("$key-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
-                        text(name) { flex1(); size(15.px) }
-                        text(value) { size(14.px); color(palette.textMuted) }
-                    }
-                }
+                for ((name, value) in values) factRow("$key-$name", name, value)
             }
         }
         rows(
@@ -1113,12 +1016,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         card {
             named.forEachIndexed { index, (name, bytes) ->
-                div {
-                    id("part-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
-                    div { size(10.px); flexNone(); drop(5f); bg(partColours[index]) }
-                    text(name) { flex1(); size(15.px) }
-                    text(formatSize(bytes)) { size(14.px); color(palette.textMuted) }
-                }
+                factRow("part-$name", name, formatSize(bytes)) { div { size(10.px); flexNone(); drop(5f); bg(partColours[index]) } }
             }
         }
     }
@@ -1149,14 +1047,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         card {
             for ((app, use) in apps) {
-                div {
-                    id("$key-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.show(app) }
-                    appIcon(app, 36)
-                    text(app.label) { flex1(); minW(0.px); size(15.px); ellipsis() }
-                    text(value(use)) { size(14.px); color(palette.textMuted) }
-                }
+                appRow("$key-${app.id}", app, null, onTap = { model.show(app) }) { atEnd(value(use)) }
             }
         }
     }
@@ -1167,22 +1058,12 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val bytes = model.sharedCacheBytes ?: return
         div { h(16.px); flexNone() }
         card {
-            div {
-                id("caches"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); cursorPointer(); bg(palette.surface)
-                active { bg(palette.surfacePressed) }
-                onClick { model.clearCaches() }
-                div {
-                    col(); flex1(); minW(0.px)
-                    text("Empty the apps' caches") { size(15.px) }
-                    val words = when {
-                        model.cachesAsked -> "Android asked about it"
-                        bytes == 0L -> "Nothing in shared storage to empty"
-                        else -> "${formatSize(bytes)} in shared storage"
-                    }
-                    text(words) { size(12.px); color(palette.textMuted) }
-                }
-                icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+            val words = when {
+                model.cachesAsked -> "Android asked about it"
+                bytes == 0L -> "Nothing in shared storage to empty"
+                else -> "${formatSize(bytes)} in shared storage"
             }
+            listRow("caches", "Empty the apps' caches", words, onTap = { model.clearCaches() }) { chevron() }
         }
     }
 
@@ -1199,14 +1080,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         heading("Biggest apps")
         card {
             for ((app, use) in biggest) {
-                div {
-                    id("big-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.show(app) }
-                    appIcon(app, 36)
-                    text(app.label) { flex1(); minW(0.px); size(15.px); ellipsis() }
-                    text(formatSize(use.totalBytes)) { size(14.px); color(palette.textMuted) }
-                }
+                appRow("big-${app.id}", app, null, onTap = { model.show(app) }) { atEnd(formatSize(use.totalBytes)) }
             }
         }
     }
@@ -1378,16 +1252,15 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             onTap = { if (model.hasPage(setting)) leaving { model.tap(setting) } else model.tap(setting) },
             open = isOpen(SettingsScreen.Page(setting)),
         ) {
-            val muted = theme.palette.textMuted
             if (main != null) {
                 // Do not disturb's switch turns on its usual kind, priority only.
                 val on = (state.value(main) ?: 0) != 0
                 val onValue = if (main == Knob.DoNotDisturb) Quiet.Priority.ordinal else 1
                 switch(on, style = { id("row-toggle-${setting.name}") }) { model.change(main, if (it) onValue else 0) }
             } else if (inside) {
-                icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(muted) }
+                chevron()
             } else {
-                icon(SettingsIcons.Outside) { size(18.px); stroke(1.8f); color(muted) }
+                outsideIcon()
             }
         }
     }
@@ -1406,7 +1279,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 false -> "Another app. Tap to use ${role.app}"
             },
             onTap = { model.tap(role) },
-        ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
+        ) { chevron() }
     }
 
     private fun ParentElement.lookRow() = entry(
@@ -1419,25 +1292,19 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         detail = lookSummary(),
         onTap = { leaving { model.showFromList(SettingsScreen.Look) } },
         open = isOpen(SettingsScreen.Look),
-    ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
+    ) { chevron() }
 
     private fun ParentElement.switchRow(switch: AppSwitch) {
-        val on = model.isOn(switch)
-        entry(
-            key = "switch-${switch.store}-${switch.key}",
-            icon = iconOf(switch),
-            tint = green,
-            on = null,
-            title = switch.title,
-            detail = "${switch.app} · ${switch.detail}",
-            onTap = { model.set(switch, !on) },
-        ) { switch(on, style = { id("toggle-${switch.store}-${switch.key}") }) { model.set(switch, it) } }
+        val name = "${switch.store}-${switch.key}"
+        toggleItem(
+            "switch-$name", "toggle-$name", switch.title, model.isOn(switch), "${switch.app} · ${switch.detail}",
+            start = { tile(iconOf(switch), green, null) }, style = { minH(60.px) },
+        ) { model.set(switch, it) }
     }
 
     /**
-     * One row: a tile with [icon] (filled with [tint] when [on], grey when off, tinted when it
-     * is no switch), [title] over [detail], and what [trailing] adds at its end. The row of the
-     * page that is [open] beside the list shows it.
+     * One row of the list: its [tile], [title] over [detail], and what [trailing] adds at its end.
+     * The row of the page that is [open] beside the list shows it.
      */
     private fun ParentElement.entry(
         key: String,
@@ -1449,34 +1316,24 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         onTap: () -> Unit,
         open: Boolean = false,
         trailing: Div.() -> Unit,
-    ) = div {
-        val palette = theme.palette
-        id(key); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(60.px); cursorPointer()
-        bg(if (open) openRow() else palette.surface)
-        active { bg(palette.surfacePressed) }
-        onClick { onTap() }
-        div {
-            size(36.px); flexNone(); row(); center(); drop(11f)
-            bg(when (on) {
-                true -> tint
-                false -> grey.withAlpha(0.16f)
-                null -> tint.withAlpha(0.16f)
+    ) = listItem(title, detail, selected = open, start = { tile(icon, tint, on) }, style = { id(key); minH(60.px) }, onClick = onTap, end = trailing)
+
+    /** The sign of a row: [icon] in a drop, filled with [tint] when [on], grey when off, tinted when it is no switch. */
+    private fun Div.tile(icon: String, tint: Color, on: Boolean?) = div {
+        size(36.px); flexNone(); row(); center(); drop(11f)
+        bg(when (on) {
+            true -> tint
+            false -> grey.withAlpha(0.16f)
+            null -> tint.withAlpha(0.16f)
+        })
+        icon(icon) {
+            size(20.px); stroke(1.8f)
+            color(when (on) {
+                true -> Color.White
+                false -> grey
+                null -> tint
             })
-            icon(icon) {
-                size(20.px); stroke(1.8f)
-                color(when (on) {
-                    true -> Color.White
-                    false -> grey
-                    null -> tint
-                })
-            }
         }
-        div {
-            col(); flex1(); minW(0.px)
-            text(title) { size(15.px) }
-            if (detail != null) text(detail) { size(12.px); color(palette.textMuted) }
-        }
-        trailing()
     }
 }
 
