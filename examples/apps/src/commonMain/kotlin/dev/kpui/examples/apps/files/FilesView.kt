@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.files
 
 import dev.kpui.*
 import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.FeedbackButton
@@ -306,7 +307,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         groupTitle(title).flex1()
         if (key != null) {
             div {
-                id(key); h(36.px); px(10.px); row(); center(); cursorPointer(); drop(12f)
+                id(key); h(36.px); px(10.px); row(); center(); cursorPointer(); drop(12f); asButton()
                 active { bg(palette.surfacePressed) }
                 onClick { onMore() }
                 text("See all") { size(13.px); weight(FontWeight.Medium); color(palette.accent) }
@@ -316,7 +317,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.recentCard(item: FileItem) = div {
         val palette = theme.palette
-        id("recent-${item.path}"); col(); gap(8.px); w(RECENT_WIDTH.px); h(RECENT_CARD.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
+        id("recent-${item.path}"); col(); gap(8.px); w(RECENT_WIDTH.px); h(RECENT_CARD.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface); asButton()
         active { opacity(0.7f) }
         onClick { model.tap(item) }
         val preview = model.preview(item)
@@ -359,14 +360,11 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val open = placeOpen() == if (kind == null) FilesScreen.Folder(model.downloads.orEmpty()) else FilesScreen.Category(kind)
         div {
             id(if (kind == null) "downloads" else "category-${kind.name}")
-            row(); itemsCenter(); gap(12.px); p(12.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface)
+            row(); itemsCenter(); gap(12.px); p(12.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface); asButton()
             active { opacity(0.7f) }
             if (kind == null) {
                 onClick { model.downloads?.let { model.goTo(it) } }
-                div {
-                    size(40.px); flexNone(); row(); center(); drop(12f); bg(rgb(0x2E8B57).withAlpha(0.16f))
-                    icon(FileIcons.Download) { size(22.px); stroke(1.8f); color(rgb(0x2E8B57)) }
-                }
+                placeTile(FileIcons.Download, rgb(0x2E8B57))
             } else {
                 onClick { model.openCategory(kind) }
                 kindTile(kind, 40f)
@@ -391,15 +389,12 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val bar = space != null && space.total > 0
         // More room under the bar than over the row: the bar is the card's last thing and lay close to its edge.
         id("storage"); col(); gap(12.px); mx(CARD_EDGE.px); px(16.px); pt(16.px); pb(if (bar) 20.px else 16.px); cursorPointer(); drop(16f)
-        bg(if (placeOpen() == FilesScreen.Folder("")) openRow() else palette.surface)
+        bg(if (placeOpen() == FilesScreen.Folder("")) openRow() else palette.surface); asButton()
         active { opacity(0.7f) }
         onClick { model.goTo("") }
         div {
             row(); itemsCenter(); gap(12.px)
-            div {
-                size(40.px); flexNone(); row(); center(); drop(12f); bg(palette.accent.withAlpha(0.16f))
-                icon(FileIcons.Storage) { size(22.px); stroke(1.8f); color(palette.accent) }
-            }
+            placeTile(FileIcons.Storage, palette.accent)
             div {
                 col(); flex1()
                 text(model.storageName) { size(15.px) }
@@ -410,32 +405,23 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     else -> listOfNotNull(counted(files.size, "file"), formatSize(files.sumOf { it.size }), "read only".takeIf { model.readOnly }).joinToString(" · ")
                 }) { size(12.px); color(palette.textMuted) }
             }
-            icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+            chevron()
         }
-        if (space != null && bar) {
-            div {
-                h(6.px); roundedFull(); bg(palette.track); overflowHidden()
-                div { h(6.px); roundedFull(); bg(palette.accent); w((space.used * 100f / space.total).percent) }
-            }
-        }
+        if (space != null && bar) progressBar(space.used.toFloat() / space.total)
     }
 
-    private fun ParentElement.navRow(key: String, path: String, color: Color, title: String, sub: String, open: Boolean = false, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mt(CARD_GAP.px); p(16.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface)
-        active { opacity(0.7f) }
-        onClick { onTap() }
-        div {
-            size(40.px); flexNone(); row(); center(); drop(12f); bg(color.withAlpha(0.16f))
-            icon(path) { size(22.px); stroke(1.8f); color(color) }
-        }
-        div {
-            col(); flex1()
-            text(title) { size(15.px) }
-            text(sub) { size(12.px); color(palette.textMuted) }
-        }
-        icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+    private fun ParentElement.navRow(key: String, path: String, color: Color, title: String, sub: String, open: Boolean = false, onTap: () -> Unit) =
+        listItem(title, sub, selected = open, start = { placeTile(path, color) }, style = {
+            id(key); gap(12.px); mx(CARD_EDGE.px); mt(CARD_GAP.px); p(16.px); drop(16f)
+        }, onClick = onTap) { chevron() }
+
+    // The sign of a place of the files.
+    private fun Div.placeTile(path: String, color: Color) = div {
+        size(40.px); flexNone(); row(); center(); drop(12f); bg(color.withAlpha(0.16f))
+        icon(path) { size(22.px); stroke(1.8f); color(color) }
     }
+
+    private fun Div.chevron() = icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) }
 
     // -----------------------------------------------------------------------------------------
     // Lists: a folder, a category, the recent files
@@ -627,7 +613,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         id("tile-${item.path}"); col(); itemsCenter(); gap(6.px); flex1(); minW(0.px); p(6.px); cursorPointer(); drop(14f)
         if (picked) bg(palette.accent.withAlpha(0.14f))
         active { bg(palette.surfacePressed) }
-        label(item.name)
+        asButton(item.name)
         onClick { model.tap(item) }
         onLongPress { model.toggle(item.path) }
         // A mouse has no long press: its right button picks.
@@ -651,7 +637,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         id("row-${item.path}"); row(); itemsCenter(); gap(12.px); mx(8.px); px(12.px); h(64.px); cursorPointer(); drop(14f)
         if (picked) bg(palette.accent.withAlpha(0.14f))
         active { bg(palette.surfacePressed) }
-        label(item.name)
+        asButton(item.name)
         onClick { model.tap(item) }
         onLongPress { model.toggle(item.path) }
         // A mouse has no long press: its right button picks.
@@ -833,7 +819,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.smallButton(key: String, label: String, color: Color, onTap: () -> Unit) = div {
         val palette = theme.palette
-        id(key); h(36.px); px(12.px); row(); center(); cursorPointer(); drop(12f)
+        id(key); h(36.px); px(12.px); row(); center(); cursorPointer(); drop(12f); asButton()
         active { bg(palette.surfacePressed) }
         onClick { onTap() }
         text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
