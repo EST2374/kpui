@@ -25,8 +25,6 @@ import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.ShellRunner
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
@@ -52,7 +50,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.system.exitProcess
 
 /**
- * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
+ * The gallery in a window, or with `--app=chat`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator` (in the skin of `--skin=...`, a manifest it follows while it is edited), `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend and remind
  * of their events, for which a timer starts it with `--remind`),
@@ -148,11 +146,6 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             }
             val model = dev.kpui.examples.apps.chat.ChatModel(place = account.savePlace)
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
-        }
-        "music" -> run {
-            installMusicKeys()
-            val model = dev.kpui.examples.apps.music.MusicModel()
-            window(title = "Music", width = 1280, height = 800) { MusicView(model) }.whenClosed { model.release() }
         }
         "photos" -> run {
             // The user's pictures folder, or the folder given with `--folder=...`.
