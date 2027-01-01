@@ -12,7 +12,7 @@ import java.io.IOException
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal actual fun readPicture(bytes: ByteArray, width: Int, height: Int): Image? {
+internal actual suspend fun readPicture(bytes: ByteArray, width: Int, height: Int): Image? {
     val options = BitmapFactory.Options()
     options.inJustDecodeBounds = true
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -63,7 +63,7 @@ private fun turn(bytes: ByteArray): Turn {
     return Turn(matrix, sideways = degrees == 90f || degrees == 270f)
 }
 
-internal actual fun writePicture(image: Image, side: Int, exact: Boolean): Encoded {
+internal actual suspend fun writePicture(image: Image, side: Int, exact: Boolean): Encoded {
     val whole = image.platformImage as Bitmap
     val part = side.toFloat() / max(whole.width, whole.height)
     val small = if (part < 1f) Bitmap.createScaledBitmap(whole, max(1, (whole.width * part).roundToInt()), max(1, (whole.height * part).roundToInt()), true) else whole

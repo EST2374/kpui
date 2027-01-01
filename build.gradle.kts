@@ -47,6 +47,14 @@ subprojects {
     }
 }
 
+// On CI a test that fails says why in the log: the nightly run on Windows and macOS gave only the line,
+// and what was expected stood in a report that had to be downloaded.
+if (System.getenv("CI") != null) subprojects {
+    tasks.withType<Test>().configureEach {
+        testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
 // What every published library says about itself (roadmap P2). The modules that are published
 // apply the plugin and give their name and description; the rest is the same for all.
 subprojects {
@@ -232,6 +240,9 @@ tasks.register("verify") {
     // Isle and the example apps as a page: the part of examples/apps that is compiled for the
     // browser, and its stand-in for Java's decimals against what the JVM gives.
     dependsOn(":examples:isle-web:wasmJsBrowserTest")
+    // The messenger as a page (MESSENGER-ROADMAP C14): the chat and its Matrix side compiled for the
+    // browser, and the page's own store, sign-in and pictures.
+    dependsOn(":examples:messenger-web:wasmJsBrowserTest")
     // The editor as a page (track E): its model's and views' tests, and the page's own way to files.
     dependsOn(":examples:editor:shared:wasmJsBrowserTest", ":examples:editor:web:wasmJsBrowserTest")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {

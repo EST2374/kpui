@@ -770,7 +770,8 @@ class LspDocument internal constructor(
 
 /**
  * Turns the paths of a local file system into `file:` URIs and back, percent-encoding what a
- * URI may not hold. A Windows path (`C:\src\A.kt`) becomes `file:///C:/src/A.kt`.
+ * URI may not hold. A Windows path (`C:\src\A.kt`) becomes `file:///C:/src/A.kt`, and comes back
+ * as the editor writes it, `C:/src/A.kt`.
  */
 open class FileUris {
     /** The URI of [path]. */
@@ -811,8 +812,8 @@ open class FileUris {
             }
         }
         val path = bytes.toByteArray().decodeToString()
-        // file:///C:/src is the Windows path C:\src.
-        return if (path.length >= 3 && path[0] == '/' && path[2] == ':' && path[1].isLetter()) path.substring(1).replace('/', '\\') else path
+        // file:///C:/src is the Windows path C:/src.
+        return if (path.length >= 3 && path[0] == '/' && path[2] == ':' && path[1].isLetter()) path.substring(1) else path
     }
 
     private fun hexOf(char: Char): Int = when (char) {
