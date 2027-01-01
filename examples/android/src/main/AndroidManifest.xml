@@ -7,7 +7,7 @@
     <!-- Android 17 keeps an app from the devices in the user's own network without this one, the
          user's kpui server for one: asked for when signing in to a server there (HomeNetwork). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <!-- The weather (W5) where the phone is: a few kilometres are enough. -->
+    <!-- The weather (W5) where the phone is: a few kilometres are enough, and it rounds what it is given to one. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The maps (W8) show the phone's place to the metre when the user allows that; the rough
          place does as well. Asked for only when the user taps the button for it. -->
@@ -254,21 +254,6 @@
             android:name=".ServerChatStart"
             android:authorities="${applicationId}.chat.start"
             android:exported="false" />
-        <activity
-            android:name=".MusicActivity"
-            android:theme="@style/Theme.Kpui.Dark"
-            android:icon="@mipmap/ic_music"
-            android:label="@string/music_name"
-            android:taskAffinity="dev.kpui.examples.music"
-            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
-            android:exported="true"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
         <activity
             android:name=".PhoneActivity"
             android:icon="@mipmap/ic_phone"
@@ -730,13 +715,6 @@
             </intent-filter>
         </activity>
 
-        <!-- A check for picking and sharing files (K5), started with adb; no launcher icon. -->
-        <activity
-            android:name=".FileRequestsActivity"
-            android:label="File requests"
-            android:launchMode="singleTop"
-            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
-            android:exported="true" />
         <activity
             android:name=".FilesActivity"
             android:icon="@mipmap/ic_files"
@@ -919,13 +897,6 @@
             </intent-filter>
         </activity>
 
-        <!-- A check for the pager (K11) and the zoom (K9), started by adb only: no icon. -->
-        <activity
-            android:name=".PagerZoomActivity"
-            android:label="Pager and zoom"
-            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
-            android:exported="true" />
-
         <!-- The tools of the README: this app's own log, and an SQLite database of its own.
              Each also opens a file another app hands over: a text file as a log, an SQLite
              file as a database. -->
@@ -1006,6 +977,12 @@
                 <data android:mimeType="application/x-sqlite3" />
             </intent-filter>
         </activity>
+        <!-- The name under which kpui Files starts the client for a file it changes where it
+             lies. No other app can start it: through the door above a file is only copied. -->
+        <activity-alias
+            android:name=".DatabaseInPlace"
+            android:targetActivity=".DatabaseActivity"
+            android:exported="false" />
 
         <activity
             android:name=".CalculatorActivity"

@@ -388,6 +388,16 @@ class LauncherActivity : Activity() {
  * later say whether dark text reads on it; before that, the wallpaper's main colour decides.
  */
 @TargetApi(27)
+/**
+ * What [ask] answers about a profile, or [gone] when the profile was removed meanwhile: Android
+ * answers a question about a user that is no longer there with a [SecurityException].
+ */
+internal inline fun <T> whileThere(gone: T, ask: () -> T): T = try {
+    ask()
+} catch (e: SecurityException) {
+    gone
+}
+
 private class WallpaperWatcher(context: Context, private val onTone: (WallpaperTone) -> Unit) {
     private val manager = WallpaperManager.getInstance(context)
     private val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
@@ -468,7 +478,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         // The second copies of chat apps that some phones make are apps like any other. What is
         // meant to be hidden, such as Android's private space, stays so.
         return others.mapNotNull { profile ->
-            when (launcherApps.getLauncherUserInfo(profile)?.userType) {
+            when (whileThere(null) { launcherApps.getLauncherUserInfo(profile)?.userType }) {
                 UserManager.USER_TYPE_PROFILE_MANAGED -> profile to true
                 UserManager.USER_TYPE_PROFILE_CLONE -> profile to false
                 else -> null
@@ -482,7 +492,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun workPaused(): Boolean? {
         if (Build.VERSION.SDK_INT < 28) return null
         // Only the home app may change it.
-        return workProfile()?.takeIf { isHomeApp() }?.let(users::isQuietModeEnabled)
+        return workProfile()?.takeIf { isHomeApp() }?.let { profile -> whileThere(null) { users.isQuietModeEnabled(profile) } }
     }
 
     override fun pauseWork(paused: Boolean) {
@@ -496,7 +506,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun apps(): List<LauncherApp> {
         val activities = activities()
-        val others = profiles().map { (profile, isWork) -> Triple(profile, isWork, activities(profile)) }
+        // A profile can be removed between any two of these questions; Android then answers the
+        // next one about it with a SecurityException, and its apps are simply not there any more.
+        val others = profiles().mapNotNull { (profile, isWork) -> whileThere(null) { Triple(profile, isWork, activities(profile)) } }
         val today = dayOfMonth()
         if (today != day) {
             day = today
@@ -513,18 +525,22 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             )
         }.also { listed = it }
         return own + others.flatMap { (profile, isWork, infos) ->
-            val serial = users.getSerialNumberForUser(profile)
-            infos.map { info ->
-                val component = info.componentName.flattenToString()
-                val id = "$component$PROFILE$serial"
-                LauncherApp(
-                    id = id,
-                    label = info.label.toString(),
-                    hue = (component.hashCode() and 0xFFFF) % 360f,
-                    icon = icons.getOrPut(id) { info.picture(id).with { badged(it, profile) }.kept(id) },
-                    isWork = isWork,
-                )
-            }
+            whileThere(emptyList()) { appsOf(profile, isWork, infos) }
+        }
+    }
+
+    private fun appsOf(profile: UserHandle, isWork: Boolean, infos: List<LauncherActivityInfo>): List<LauncherApp> {
+        val serial = users.getSerialNumberForUser(profile)
+        return infos.map { info ->
+            val component = info.componentName.flattenToString()
+            val id = "$component$PROFILE$serial"
+            LauncherApp(
+                id = id,
+                label = info.label.toString(),
+                hue = (component.hashCode() and 0xFFFF) % 360f,
+                icon = icons.getOrPut(id) { info.picture(id).with { badged(it, profile) }.kept(id) },
+                isWork = isWork,
+            )
         }
     }
 
@@ -544,7 +560,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     /** [icon] with the system's sign for [profile], a small briefcase for one for work. */
     private fun badged(icon: Image, profile: UserHandle): Image {
         val plain = BitmapDrawable(context.resources, icon.platformImage as Bitmap)
-        return context.packageManager.getUserBadgedIcon(plain, profile).toImage(iconSide)
+        // An icon is made when it is first shown, which can be after its profile was removed.
+        return whileThere(icon) { context.packageManager.getUserBadgedIcon(plain, profile).toImage(iconSide) }
     }
 
     // The icon pack the settings name, and what was read of it: only what it has for the apps

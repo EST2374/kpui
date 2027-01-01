@@ -28,6 +28,7 @@ import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
+import dev.kpui.examples.apps.noMatch
 import dev.kpui.examples.apps.headColor
 import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.shadeOnceScrolled
@@ -226,7 +227,7 @@ class PhoneView(
     /** What did not work, over the tabs, for a few seconds. */
     private fun ParentElement.said() {
         val said = model.said ?: return
-        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TAB_BAR + 16f).px) })
+        snackbar(said, style = { id("phone-said") })
     }
 
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
@@ -425,7 +426,7 @@ class PhoneView(
             div {
                 pt(top)
                 if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + adds one.", AppIcons.Contacts)
-                else emptyPage("No contact matches.")
+                else noMatch("contact")
             }
             return
         }
@@ -973,7 +974,7 @@ class PhoneView(
                 pt(top)
                 when {
                     calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.", AppIcons.Call)
-                    calls.query.isNotBlank() -> emptyPage("No call matches.")
+                    calls.query.isNotBlank() -> noMatch("call")
                     else -> emptyPage("No missed calls.", icon = AppIcons.Call)
                 }
             }

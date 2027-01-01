@@ -4,6 +4,7 @@ import dev.kpui.desktop.HeadlessWindow
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** [splitPane], [tabBar] with its [tab]s and [tree], driven through a window. */
@@ -58,6 +59,27 @@ class PanesTest {
     }
 
     @Test
+    fun aRightClickSelectsARowAndFoldsNothing() {
+        host.renderFrame()
+        fun press(at: Point, button: MouseButton, clicks: Int) {
+            window.mouseDown(at.x, at.y, button, clickCount = clicks)
+            window.mouseUp(at.x, at.y, button, clickCount = clicks)
+            host.renderFrame()
+        }
+        val arrow = host.find { it.text == "▸" }.single().bounds.center
+        press(arrow, MouseButton.Right, 1)
+        assertEquals("src", view.selected, "a menu is about the row it was opened on")
+        val name = host.find { it.text == "README" }.single().bounds.center
+        press(name, MouseButton.Right, 1)
+        press(name, MouseButton.Right, 2)
+        assertEquals("README", view.selected)
+        assertEquals("", view.opened)
+        assertEquals(emptySet(), view.expanded)
+        press(arrow, MouseButton.Left, 1)
+        assertEquals(setOf("src"), view.expanded)
+    }
+
+    @Test
     fun theTreeIsWalkedWithTheKeysLikeAFileManager() {
         host.renderFrame()
         host.clickText("src")
@@ -106,6 +128,43 @@ class PanesTest {
         host.renderFrame()
         assertEquals(listOf("c.kt"), view.tabs)
         assertTrue(window.semantics().find("c.kt") != null)
+    }
+
+    @Test
+    fun tabsAreReachedAndChosenWithTheKeyboard() {
+        host.renderFrame()
+        fun focused(): Any? = window.find { found -> found.id?.let { window.isFocused(it) } == true }.singleOrNull()?.key
+        window.focus(window.find { it.key == "tab-a.kt" }.single().id!!)
+        host.renderFrame()
+        assertEquals("tab-a.kt", focused())
+        key(Keys.Tab)
+        assertEquals("tab-b.kt", focused(), "Tab stops at every tab, not at the close buttons")
+        assertEquals(0, view.active, "the focus alone chooses nothing")
+        key(Keys.Enter)
+        assertEquals(1, view.active)
+        key(Keys.Right)
+        assertEquals("tab-c.kt", focused())
+        key(Keys.Right)
+        assertEquals("tab-c.kt", focused(), "the focus stays among the tabs")
+        key(Keys.Space)
+        assertEquals(2, view.active)
+        key(Keys.Home)
+        assertEquals("tab-a.kt", focused())
+        key(Keys.Left)
+        assertEquals("tab-a.kt", focused())
+        key(Keys.End)
+        assertEquals("tab-c.kt", focused())
+    }
+
+    @Test
+    fun theFocusedTabShowsItOnlyForTheKeyboard() {
+        host.renderFrame()
+        val ring = theme.palette.focusRing
+        fun ringed() = host.renderFrame().ops.any { it is DrawOp.Quad && it.fill == ring }
+        host.click("tab-b.kt")
+        assertFalse(ringed(), "a click needs no ring")
+        key(Keys.Right)
+        assertTrue(ringed())
     }
 
     @Test

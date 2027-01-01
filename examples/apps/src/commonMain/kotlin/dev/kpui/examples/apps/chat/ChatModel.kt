@@ -1275,6 +1275,9 @@ class ChatModel(
     var accountPage by state<View?>(null)
         private set
 
+    /** Whether the chats are a page in a browser ([ChatBackend.inPage]). */
+    val inPage: Boolean get() = backend.inPage
+
     /** Signs in with this device's kpui account, or first asks for one. */
     fun signIn() = enter { backend.signIn() }
 

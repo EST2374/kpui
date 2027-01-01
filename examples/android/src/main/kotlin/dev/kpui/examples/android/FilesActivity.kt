@@ -74,6 +74,13 @@ class FilesActivity : Activity() {
                     val uri = FilesProvider.uriOf(this@FilesActivity, item.path)
                     val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, FilesProvider.mimeOf(item.name))
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // Where this app's own database client is what opens the file, it is started
+                    // by the name that only this app can use, under which it changes the file
+                    // where it lies. Started like any other app, it works on a copy.
+                    val opener = packageManager.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+                    if (opener?.packageName == packageName && opener.name == DatabaseActivity::class.java.name) {
+                        view.setClassName(this@FilesActivity, DatabaseActivity.IN_PLACE)
+                    }
                     return try {
                         startActivity(view)
                         true

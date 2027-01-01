@@ -29,7 +29,6 @@ object ToolboxApps {
         ToolboxApp("chat", "Chat", "Made-up conversations", ToolboxGroup.Apps, ToolboxIcons.Chat, listOf("messenger")),
         ToolboxApp("messages", "Messages", "Made-up SMS and chats", ToolboxGroup.Apps, ToolboxIcons.Messages, listOf("sms", "texts")),
         ToolboxApp("phone", "Phone", "Made-up calls and contacts", ToolboxGroup.Apps, ToolboxIcons.Phone, listOf("contacts", "calls", "dialer")),
-        ToolboxApp("music", "Music", "A made-up library", ToolboxGroup.Apps, ToolboxIcons.Music, listOf("player", "songs")),
         ToolboxApp("photos", "Photos", "Your Pictures folder", ToolboxGroup.Apps, ToolboxIcons.Photos, listOf("pictures", "images", "album")),
         ToolboxApp("camera", "Camera", "A made-up camera", ToolboxGroup.Apps, ToolboxIcons.Camera, listOf("video", "photo")),
         ToolboxApp("notes", "Notes", "Markdown, with made-up notes", ToolboxGroup.Apps, ToolboxIcons.Notes, listOf("markdown", "tasks")),

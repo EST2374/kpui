@@ -145,7 +145,7 @@ class ControlCenter(private val model: ShellModel, private val look: Themes) : V
         val side = if (small) 48f else 190f
         div {
             if (small) { row(); itemsCenter(); gap(12.px) } else { col(); itemsCenter(); gap(14.px) }
-            val art = if (media.art.isEmpty()) null else model.system.picture(media.art)
+            val art = if (media.art.isEmpty()) null else model.system.picture(media.art, PictureKind.Cover)
             if (art != null) img(art) { size(side.px); flexNone(); drop(side / 5f); overflowHidden(); bg(palette.surfaceHover) }
             else div { size(side.px); flexNone(); row(); center(); drop(side / 5f); bg(palette.surfaceHover); icon(ShellIcons.Disc) { size((side / 2.4f).px); stroke(1.3f); color(palette.textMuted) } }
             div {

@@ -18,17 +18,23 @@ class SwingDialogsTest {
         val bar = UIManager.getInt("ScrollBar.width")
         val plain = JFileChooser().preferredSize
 
-        val seen = sizedBy(2f) { units ->
+        sizedBy(2f) { units ->
             assertEquals(2f, units)
             assertEquals(font.size2D * 2f, UIManager.getFont("Label.font").size2D)
             assertEquals(icon.iconWidth * 2, UIManager.getIcon("FileView.directoryIcon").iconWidth)
             assertEquals(icon.iconHeight * 2, UIManager.getIcon("FileView.directoryIcon").iconHeight)
             if (bar > 0) assertEquals(bar * 2, UIManager.getInt("ScrollBar.width"))
             val chooser = JFileChooser()
+            val grown = chooser.preferredSize
             chooser.fitScreen(units)
-            chooser.preferredSize
+            val least = chooser.minimumSize
+            val size = chooser.preferredSize
+            assertTrue(size.width >= least.width * 2 && size.height >= least.height * 2, "$size, at least $least by two")
+            // The Mac's look gives a chooser one size, whatever its fonts are. A screen there never needs
+            // this: AWT's unit is a logical pixel, unless KPUI_SCALE says otherwise.
+            if (grown == plain) assertEquals("Aqua", UIManager.getLookAndFeel().id)
+            else assertTrue(size.width >= plain.width * 1.6f && size.height >= plain.height * 1.6f, "$size against $plain")
         }
-        assertTrue(seen.width >= plain.width * 1.6f && seen.height >= plain.height * 1.6f, "$seen against $plain")
 
         assertEquals(font, UIManager.getFont("Label.font"))
         assertSame(icon, UIManager.getIcon("FileView.directoryIcon"))

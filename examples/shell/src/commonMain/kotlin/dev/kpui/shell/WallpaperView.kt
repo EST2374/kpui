@@ -183,7 +183,7 @@ class WallpaperView(private val model: ShellModel, private val look: Themes, pri
                 div { col(); flex1(); minW(0.px); text("${weather.temperature} °C, ${weatherText(weather.code).lowercase()}") { weight(FontWeight.Medium); ellipsis() }; muted(weather.place) { color(quiet); ellipsis() } }
             }
             if (which == DesktopWidget.Media && media != null) {
-                picture(model.system, media.art, media.title, 46f)
+                picture(model.system, media.art, PictureKind.Cover, media.title, 46f)
                 div { col(); flex1(); minW(0.px); text(media.title) { weight(FontWeight.Medium); ellipsis() }; muted(media.artist) { color(quiet); ellipsis() } }
                 iconButton(if (media.playing) ShellIcons.Pause else ShellIcons.Play, if (media.playing) "Pause" else "Play", filled = true) { id("desktop play"); onClick { model.media(MediaCommand.PlayPause) } }
                 iconButton(ShellIcons.Next, "Next", filled = true) { id("desktop next"); onClick { model.media(MediaCommand.Next) } }

@@ -289,6 +289,9 @@ class TextInput internal constructor(
             val caret = caretAt(event)
             val offset = caret.offset
             when {
+                // The right button asks for a menu: on the selection it is that text's, to copy or
+                // cut, and elsewhere the caret goes there, for Paste.
+                event.button != MouseButton.Left -> if (!hasSelection || offset !in selectionStart..selectionEnd) select(offset, offset, caret.upstream)
                 event.clickCount == 2 -> selectWordAt(offset)
                 event.clickCount >= 3 -> select(0, value.length)
                 event.modifiers.shift -> select(edit.anchor, offset, caret.upstream)
@@ -798,7 +801,7 @@ class TextInput internal constructor(
         val box = popover.box
         // Stable names, for tests and style rules.
         box.id(when (which) { START_HANDLE -> "selectionStart"; END_HANDLE -> "selectionEnd"; else -> "caretHandle" }).keepFocus()
-        box.onMouseDown { event -> grabHandle(which, event) }
+        box.onMouseDown { event -> if (event.button == MouseButton.Left) grabHandle(which, event) else event.propagate() }
         box.onMouseMove { event -> if (event.isDragging) dragHandle(event) else event.propagate() }
         box.onMouseUp { releaseHandle() }
         val custom = handleStyle

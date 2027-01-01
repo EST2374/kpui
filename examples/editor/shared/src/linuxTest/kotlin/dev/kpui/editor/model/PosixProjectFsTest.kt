@@ -5,6 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -16,10 +18,21 @@ import kotlinx.cinterop.toKString
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import platform.linux.getrlimit
+import platform.linux.rlimit
+import platform.linux.setrlimit
+import platform.posix.SIGXFSZ
+import platform.posix.SIG_IGN
+import platform.posix.W_OK
+import platform.posix.access
+import platform.posix.getenv
 import platform.posix.mkdir
 import platform.posix.mkdtemp
+import platform.posix.setenv
+import platform.posix.signal
 import platform.posix.stat
 import platform.posix.system
+import platform.posix.unsetenv
 
 @OptIn(ExperimentalForeignApi::class)
 class PosixProjectFsTest {
@@ -51,6 +64,94 @@ class PosixProjectFsTest {
         assertEquals("short", PosixProjectFs.read("$root/Main.kt"))
     }
 
+    // The number and the rights of the file at path.
+    private fun marks(path: String): Pair<ULong, String> = memScoped {
+        val info = alloc<stat>()
+        assertEquals(0, stat(path, info.ptr), path)
+        info.st_ino to (info.st_mode.toInt() and 0xfff).toString(8)
+    }
+
+    @Test
+    fun aFileKeepsItsRightsWhenItIsWritten() = runBlocking {
+        val script = "$root/build.sh"
+        PosixProjectFs.write(script, "old")
+        for (rights in listOf("751", "666", "600")) {
+            system("chmod $rights '$script'")
+            val (before) = marks(script)
+            PosixProjectFs.write(script, "new $rights")
+            assertEquals("new $rights", PosixProjectFs.read(script))
+            assertEquals(rights, marks(script).second)
+            assertNotEquals(before, marks(script).first, "another file is in its place")
+        }
+        // One that may not be written stays, though the folder would let another take its place.
+        system("chmod 444 '$script'")
+        if (access(script, W_OK) != 0) {
+            assertFailsWith<IllegalStateException> { PosixProjectFs.write(script, "no") }
+            assertEquals("new 600", PosixProjectFs.read(script))
+        }
+        assertEquals(listOf("build.sh"), PosixProjectFs.list(root).map { it.name })
+    }
+
+    @Test
+    fun aLinkStaysALinkAndAFileKeepsItsOtherNames() = runBlocking {
+        system("mkdir '$root/shared'; echo old > '$root/shared/config'; ln -s shared/config '$root/config'")
+        PosixProjectFs.write("$root/config", "through the link")
+        assertEquals(0, system("[ -L '$root/config' ]"))
+        assertEquals("through the link", PosixProjectFs.read("$root/shared/config"))
+
+        system("ln '$root/shared/config' '$root/twin'")
+        PosixProjectFs.write("$root/shared/config", "both")
+        assertEquals("both", PosixProjectFs.read("$root/twin"))
+        assertEquals(marks("$root/twin").first, marks("$root/shared/config").first)
+
+        // Where nothing can be made beside it, it is written all the same.
+        system("rm '$root/twin'; chmod 555 '$root/shared'")
+        PosixProjectFs.write("$root/shared/config", "in place")
+        assertEquals("in place", PosixProjectFs.read("$root/shared/config"))
+        system("chmod 755 '$root/shared'")
+        assertEquals(listOf("config"), PosixProjectFs.list("$root/shared").map { it.name })
+    }
+
+    /** A limit on how large a file may get stands for a disk that is full. */
+    @Test
+    fun aWriteThatFailsLeavesTheOldTextAndNothingBesideIt() = runBlocking {
+        PosixProjectFs.write("$root/Main.kt", "the old text")
+        // RLIMIT_FSIZE, which Kotlin's bindings leave out.
+        val fileSize = 1
+        memScoped {
+            val before = alloc<rlimit>()
+            assertEquals(0, getrlimit(fileSize, before.ptr))
+            val little = alloc<rlimit>()
+            little.rlim_cur = 4096u
+            little.rlim_max = before.rlim_max
+            // Else it ends the program.
+            val handler = signal(SIGXFSZ, SIG_IGN)
+            assertEquals(0, setrlimit(fileSize, little.ptr))
+            try {
+                val full = assertFailsWith<IllegalStateException> { PosixProjectFs.write("$root/Main.kt", "x".repeat(10_000)) }
+                assertTrue("$root/Main.kt" in full.message.orEmpty(), full.message)
+            } finally {
+                setrlimit(fileSize, before.ptr)
+                signal(SIGXFSZ, handler)
+            }
+        }
+        assertEquals("the old text", PosixProjectFs.read("$root/Main.kt"))
+        assertEquals(listOf("Main.kt"), PosixProjectFs.list(root).map { it.name })
+    }
+
+    @Test
+    fun whatIsWrittenHereIsReportedByItsOwnNameAlone() = runBlocking {
+        PosixProjectFs.write("$root/Main.kt", "old")
+        val changes = Channel<String>(Channel.UNLIMITED)
+        val watch = PosixProjectFs.watch(root) { changes.trySend(it) }!!
+        PosixProjectFs.write("$root/Main.kt", "new")
+        PosixProjectFs.write("$root/Last.kt", "")
+        val names = ArrayList<String>()
+        withTimeout(5000) { while (names.lastOrNull() != "Last.kt") names += changes.receive().substringAfterLast('/') }
+        assertEquals(listOf("Main.kt", "Last.kt"), names.distinct())
+        watch.close()
+    }
+
     @Test
     fun keepsTheHistoryInAFolderOfTheUsersOwn() = runBlocking {
         checkHistoryStore(FolderHistoryStore("$root/state/history")) {
@@ -74,6 +175,22 @@ class PosixProjectFsTest {
         for (binary in listOf("\u0000", "PNG\u0000", "x".repeat(BINARY_START - 1) + "\u0000" + long)) {
             PosixProjectFs.write(path, binary)
             assertNull(PosixProjectFs.readIfText(path))
+        }
+    }
+
+    @Test
+    fun onlyATextWithAMatchIsReadForASearchForIt() = runBlocking {
+        val path = "$root/file"
+        val wanted = ByteScan.of(SearchQuery("Needle"))!!
+        // Longer than what is looked at first, with the match behind that, and at the very end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("needle", "a NEEDLE in the hay", long + "needle", "x".repeat(BINARY_START - 3) + "needle")) {
+            PosixProjectFs.write(path, text)
+            assertEquals(text, PosixProjectFs.readIfHas(path, wanted))
+        }
+        for (other in listOf("", "hay", long, "needl", "PNG\u0000needle", "x".repeat(BINARY_START - 1) + "\u0000needle")) {
+            PosixProjectFs.write(path, other)
+            assertNull(PosixProjectFs.readIfHas(path, wanted))
         }
     }
 
@@ -174,6 +291,14 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun saysWhereALinkLeadsOutOfAFolder() {
+        assertEquals(0, system("cd '$root' && mkdir -p app/src beside && ln -s ../beside app/out && ln -s ../beside/new app/nothing && ln -s src app/in && ln -s app link"))
+        for (inside in listOf("app", "app/src", "app/in", "app/in/New.kt", "app/new/deep/New.kt")) assertEquals(false, PosixProjectFs.leadsOut("$root/app", "$root/$inside"), inside)
+        for (outside in listOf("app/out", "app/out/x", "app/out/deep/x", "app/nothing", "beside")) assertEquals(true, PosixProjectFs.leadsOut("$root/app", "$root/$outside"), outside)
+        assertEquals(false, PosixProjectFs.leadsOut("$root/link", "$root/link/src"))
+    }
+
+    @Test
     fun asksGitWhatChanged() = runBlocking {
         checkGit(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
     }
@@ -186,11 +311,45 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun startsNoProgramThatARepositoryNames() = runBlocking {
+        val before = listOf("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM").associateWith { getenv(it)?.toKString() }
+        try {
+            setenv("GIT_CONFIG_GLOBAL", "$root/settings", 1)
+            setenv("GIT_CONFIG_SYSTEM", "/dev/null", 1)
+            checkProgramsOfSettings(assertNotNull(PosixProjectFs.git), PosixProjectFs, root, "$root/settings") { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+        } finally {
+            for ((name, value) in before) if (value == null) unsetenv(name) else setenv(name, value, 1)
+        }
+    }
+
+    @Test
     fun watchReportsAddedAndWrittenFiles() = runBlocking {
         val changes = Channel<String>(Channel.UNLIMITED)
         val watch = PosixProjectFs.watch(root) { changes.trySend(it) }!!
         PosixProjectFs.write("$root/New.kt", "x")
         assertEquals("$root/New.kt", withTimeout(5000) { changes.receive() })
         watch.close()
+    }
+
+    /** The kernel keeps so many events and no more, as when another branch is checked out. */
+    @Test
+    fun whereEventsWereLostEveryWatchedFileIsReported() = runBlocking {
+        for (path in listOf("src/App.kt", "src/Util.kt", "docs/Guide.md", "other/Notes.md")) {
+            system("mkdir -p '$root/${path.substringBefore('/')}'")
+            PosixProjectFs.write("$root/$path", "")
+        }
+        val src = ArrayList<String>()
+        val docs = ArrayList<String>()
+        val watches = listOf(PosixProjectFs.watch("$root/src") { src += it }!!, PosixProjectFs.watch("$root/docs") { docs += it }!!)
+        // As the kernel writes it: the descriptor -1, which is no folder's, IN_Q_OVERFLOW, and no name.
+        val overflow = ByteArray(16)
+        for (i in 0..3) overflow[i] = -1
+        overflow[5] = 0x40
+        PosixProjectFs.deliver(overflow, overflow.size)
+        assertEquals(listOf("$root/src/App.kt", "$root/src/Util.kt"), src.sorted())
+        assertEquals(listOf("$root/docs/Guide.md"), docs)
+        for (watch in watches) watch.close()
+        PosixProjectFs.deliver(overflow, overflow.size)
+        assertEquals(2, src.size, "nobody watches any more")
     }
 }

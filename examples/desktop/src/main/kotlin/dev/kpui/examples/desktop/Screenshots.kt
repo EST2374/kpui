@@ -40,10 +40,6 @@ import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WallpaperTone
-import dev.kpui.examples.apps.music.MusicModel
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.Page
-import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
@@ -728,7 +724,7 @@ private fun overlayShots(shot: Shot) {
 private typealias Shot = (String, Int, Int, ThemeMode, (ThemeMode) -> View, (HeadlessWindow) -> Unit) -> Unit
 
 /**
- * The chat and the music player. Their models wait with `delay`, so on the shot's clock a shot
+ * The chat and the other apps. Their models wait with `delay`, so on the shot's clock a shot
  * shows the same moment every run. Each brings its own themes, in the shot's mode.
  */
 private fun appShots(shot: Shot) {
@@ -3556,27 +3552,6 @@ private fun appShots(shot: Shot) {
     cameraCode("camera-qr", "https://kpui.dev/docs/getting-started")
     cameraCode("camera-qr-wifi", "WIFI:T:WPA;S:Home network;P:secret;;")
 
-    fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null, search: String = "") {
-        val model = MusicModel()
-        if (page != null) model.open(page)
-        model.search = search
-        shot(name, width, 800, mode, { MusicView(model, musicThemes(it)) }) { window ->
-            // The second song of the first playlist, 1:23 in. It starts here, not where the model
-            // is made: an entity's coroutines stay on the dispatcher of the first one, and the
-            // shot's clock is installed with its window.
-            model.play(1, 1)
-            window.advance(83_000)
-        }
-    }
-    music("music-dark", 1280, ThemeMode.Dark)
-    music("music-playlist", 1280, ThemeMode.Dark, Page.OfPlaylist(1))
-    music("music-light", 1280, ThemeMode.Light, Page.OfPlaylist(3))
-    music("music-phone", 390, ThemeMode.Dark)
-    music("music-phone-playlist", 390, ThemeMode.Dark, Page.OfPlaylist(1))
-    music("music-search", 1280, ThemeMode.Light, Page.Search)
-    music("music-phone-search", 390, ThemeMode.Dark, Page.Search, search = "night")
-    music("music-phone-library", 390, ThemeMode.Dark, Page.Library)
-
     // The toolbox: every app on its page, two of them open, a search, and a phone's width.
     fun toolbox(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.toolbox.ToolboxModel, HeadlessWindow) -> Unit = { _, _ -> }) {
         lateinit var model: dev.kpui.examples.apps.toolbox.ToolboxModel
@@ -3588,7 +3563,7 @@ private fun appShots(shot: Shot) {
     }
     toolbox("toolbox", 1000, 700, ThemeMode.Light)
     toolbox("toolbox-dark", 1000, 700, ThemeMode.Dark) { _, window ->
-        window.clickText("Music")
+        window.clickText("Photos")
         window.clickText("Notes")
     }
     toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
@@ -3656,7 +3631,6 @@ private fun appShots(shot: Shot) {
         clock("foot-clock-laps-$m", mode, { c, time -> c.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch; c.stopwatchToggle(); repeat(20) { time.millis += 61_300L; c.tick(); c.lap() } })
         messages("foot-messages-$m", mode, 1L, writing = true)
         photos("foot-photos-$m", 390, mode)
-        music("foot-music-$m", 390, mode, Page.OfPlaylist(1))
     }
 }
 
