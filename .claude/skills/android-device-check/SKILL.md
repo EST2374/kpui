@@ -34,7 +34,7 @@ description: Check a kpui change on an Android emulator or a real phone - build 
    `dumpsys activity activities | grep topResumedActivity` before tapping.
 
 4. **Start an activity** with `am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.<Activity>`
-   (`MainActivity`, `ChatActivity`, `MusicActivity`, `PhoneActivity`, `MessagesActivity`,
+   (`MainActivity`, `ChatActivity`, `PhoneActivity`, `MessagesActivity`,
    `GalleryActivity`, `LauncherActivity`). Not `monkey`: it injects a random event.
 
 5. **Look.** `adb exec-out screencap -p > <scratchpad>/shot.png`, then Read it. Take a screenshot

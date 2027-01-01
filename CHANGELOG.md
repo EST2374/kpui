@@ -1508,6 +1508,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: a `list` made again while its box gets lower, as in a view that reads `windowSize()`
   when a phone is turned on its side, keeps its place. It jumped to its end if all its rows had
   fitted in the height before.
+- Examples: the music player is gone, a made-up library in the looks of the well-known streaming
+  apps, since it was no part of the family the other apps are and nothing was measured with it.
 
 ## 0.1.0
 
