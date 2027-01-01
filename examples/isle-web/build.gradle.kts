@@ -12,7 +12,7 @@ plugins {
 val appSources = listOf(
     "*.kt", "isle/**", "launcher/**", "calculator/**", "skin/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
-    "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
+    "db/**", "chat/**", "phone/**", "contacts/**", "messages/**", "settings/**",
     "maps/**", "health/**", "steps/**", "installer/**",
 )
 

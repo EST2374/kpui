@@ -108,7 +108,7 @@ installed one). On Windows use `gradlew.bat` in `cmd` or PowerShell, or `./gradl
    says as text. Close a program that does not respond first: on 2026-12-18 NVDA, started
    behind such a window, opened no speech viewer. NVDA runs with raised rights, so only NVDA+Q,
    or its icon in the tray, ends it.
-5. **The example apps:** `gradlew.bat :examples:desktop:runChat`, `runMusic`, `runLauncher`, and
+5. **The example apps:** `gradlew.bat :examples:desktop:runChat`, `runLauncher`, and
    the editor with `gradlew.bat :examples:editor:desktop:run --args=README.md` (paths with
    backslashes and drive letters, a file with CRLF line endings).
 6. **The GPU renderer** (M5b), Windows only so far. In PowerShell:

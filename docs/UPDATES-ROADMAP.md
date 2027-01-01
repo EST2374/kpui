@@ -12,9 +12,9 @@ one approval as the only step by hand). The launcher is next and waits for the m
 maintainer's own phone (R4); the calendar, the maps and the notes are built, and when they come
 is not decided. The development APK is still what runs on that phone.
 
-Not every example becomes an app people install: the animation viewer, the music player, the log
-viewer and the database tool are there to try and to measure kpui, and are never released or
-packaged (the maintainer's decision of 2026-12-30).
+Not every example becomes an app people install: the animation viewer, the log viewer and the
+database tool are there to try and to measure kpui, and are never released or packaged
+(the maintainer's decision of 2026-12-30).
 
 How it stood when this was planned (2026-12-19), which says why each item is there:
 
