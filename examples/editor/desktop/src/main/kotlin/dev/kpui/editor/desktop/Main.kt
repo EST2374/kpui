@@ -1,6 +1,7 @@
 package dev.kpui.editor.desktop
 
 import dev.kpui.*
+import dev.kpui.desktop.SkiaTextSystem
 import dev.kpui.desktop.application
 import dev.kpui.editor.model.Browser
 import dev.kpui.editor.model.DoublePress
@@ -8,6 +9,8 @@ import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.FolderHistoryStore
 import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
@@ -88,6 +91,7 @@ import kotlin.system.exitProcess
  * native program; it opens one path, the folder it was started in without one, and remembers nothing.
  */
 fun main(args: Array<String>) {
+    prepareFonts()
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     val paths = args.filter { !it.startsWith("--") }.map { File(it).absoluteFile.normalize() }
     val log: (String) -> Unit = if ("--lsp-log" in args) { line -> System.err.println("[lsp] $line") } else { _ -> }
@@ -112,8 +116,10 @@ fun main(args: Array<String>) {
             return
         }
         val project = remote?.let { openRemote(it, Serving.tokenFor(args.toList(), System::getenv)) }
+        // The file is read while the window is made, and is in its first picture.
+        val near = ReadAhead(NioProjectFs, listOfNotNull(given.invariantSeparatorsPath.takeIf { project == null && given.isFile }))
         application {
-            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(NioProjectFs, folder.invariantSeparatorsPath, servers)
+            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(near, folder.invariantSeparatorsPath, servers)
             val file = given.invariantSeparatorsPath.takeIf { given.isFile }
             window(title = titleOf(project?.root ?: folder.path), width = 1200, height = 800) {
                 if (startup) OpenedProbe(ide, file) { reportAndExit() } else ide
@@ -123,9 +129,12 @@ fun main(args: Array<String>) {
         return
     }
     val plan = StartPlan.of(paths.map { it.invariantSeparatorsPath }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
+    val home = File(System.getProperty("user.home")).invariantSeparatorsPath
+    val store = FileStore(File(home, ".config/kpui-editor"))
+    // The files to show are read while the window is made, and are in its first picture.
+    val near = ReadAhead(NioProjectFs, Workbench.filesAtStart(plan, store))
     application {
-        val home = File(System.getProperty("user.home")).invariantSeparatorsPath
-        val bench = Workbench(recorded(home), servers, home, FileStore(File(home, ".config/kpui-editor"))) { File(it).exists() }
+        val bench = Workbench(recorded(home, near), servers, home, store) { File(it).exists() }
         val window = window(title = titleOf(plan.root), width = 1200, height = 800) { bench }
         bench.onProjectChange = { root -> window.frame.title = titleOf(root) }
         // Which files were open is written down before the window goes, on the UI thread.
@@ -175,10 +184,25 @@ private fun searchOnDoubleShift(frame: Window, bench: Workbench) {
     }, AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK)
 }
 
+// The families of the first picture, the code's and the tool windows', looked up while the
+// window is made: fontconfig goes through every installed font for each, which on a desktop
+// with two thousand of them held the first picture up by tens of milliseconds.
+private fun prepareFonts() {
+    val work = Runnable {
+        try {
+            val text = SkiaTextSystem()
+            for (family in listOf("monospace", "sans-serif")) text.layout("kpui", TextStyle(fontFamily = family))
+        } catch (failure: Throwable) {
+            // The window meets the same and says so where it is seen.
+        }
+    }
+    Thread(work, "editor-fonts").apply { isDaemon = true }.start()
+}
+
 private fun titleOf(root: String?): String = if (root == null) "kpui Editor" else "kpui Editor — ${File(root).name.ifEmpty { root }}"
 
 // The computer's files, whose earlier texts are kept where programs keep what is theirs alone.
-private fun recorded(home: String): RecordedFs = RecordedFs(NioProjectFs, LocalHistory(FolderHistoryStore(File(home, HISTORY))))
+private fun recorded(home: String, fs: ProjectFs = NioProjectFs): RecordedFs = RecordedFs(fs, LocalHistory(FolderHistoryStore(File(home, HISTORY))))
 
 private const val HISTORY = ".local/state/kpui-editor/history"
 

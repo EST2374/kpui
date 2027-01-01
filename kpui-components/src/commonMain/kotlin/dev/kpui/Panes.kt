@@ -357,15 +357,17 @@ private fun buildTree(
                 text(if (entry.expanded) "▾" else "▸")
                 // A finger's tap folds the row when it lifts, wherever it lands (below).
                 onMouseDown { event ->
-                    if (event.pointer == PointerKind.Touch) event.propagate() else { onSelect(entry); onToggle(entry) }
+                    if (event.pointer == PointerKind.Touch || event.button != MouseButton.Left) event.propagate()
+                    else { onSelect(entry); onToggle(entry) }
                 }
             }
         }
         add(arrow)
         text(entry.label) { maxLines(1) }
         onMouseDown { event ->
+            // Any button selects, so that a menu is about the row it was opened on.
             onSelect(entry)
-            if (event.clickCount == 2 && event.pointer != PointerKind.Touch) {
+            if (event.clickCount == 2 && event.button == MouseButton.Left && event.pointer != PointerKind.Touch) {
                 if (entry.expandable) onToggle(entry) else onOpen(entry)
             }
             // The press goes on to the list, which takes the focus and with it the keys.

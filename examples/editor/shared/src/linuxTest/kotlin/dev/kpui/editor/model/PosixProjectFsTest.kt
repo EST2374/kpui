@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -24,11 +25,14 @@ import platform.posix.SIGXFSZ
 import platform.posix.SIG_IGN
 import platform.posix.W_OK
 import platform.posix.access
+import platform.posix.getenv
 import platform.posix.mkdir
 import platform.posix.mkdtemp
+import platform.posix.setenv
 import platform.posix.signal
 import platform.posix.stat
 import platform.posix.system
+import platform.posix.unsetenv
 
 @OptIn(ExperimentalForeignApi::class)
 class PosixProjectFsTest {
@@ -175,6 +179,22 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun onlyATextWithAMatchIsReadForASearchForIt() = runBlocking {
+        val path = "$root/file"
+        val wanted = ByteScan.of(SearchQuery("Needle"))!!
+        // Longer than what is looked at first, with the match behind that, and at the very end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("needle", "a NEEDLE in the hay", long + "needle", "x".repeat(BINARY_START - 3) + "needle")) {
+            PosixProjectFs.write(path, text)
+            assertEquals(text, PosixProjectFs.readIfHas(path, wanted))
+        }
+        for (other in listOf("", "hay", long, "needl", "PNG\u0000needle", "x".repeat(BINARY_START - 1) + "\u0000needle")) {
+            PosixProjectFs.write(path, other)
+            assertNull(PosixProjectFs.readIfHas(path, wanted))
+        }
+    }
+
+    @Test
     fun readsAFileAsItIs() = runBlocking {
         system("printf '\\211PNG\\000\\377' > '$root/logo.png'")
         assertContentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, -1), PosixProjectFs.readBytes("$root/logo.png", 6))
@@ -288,6 +308,18 @@ class PosixProjectFsTest {
         checkCommits(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
         assertEquals(0, system("rm -rf '$root' && mkdir '$root'"))
         checkWorktrees(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+    }
+
+    @Test
+    fun startsNoProgramThatARepositoryNames() = runBlocking {
+        val before = listOf("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM").associateWith { getenv(it)?.toKString() }
+        try {
+            setenv("GIT_CONFIG_GLOBAL", "$root/settings", 1)
+            setenv("GIT_CONFIG_SYSTEM", "/dev/null", 1)
+            checkProgramsOfSettings(assertNotNull(PosixProjectFs.git), PosixProjectFs, root, "$root/settings") { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+        } finally {
+            for ((name, value) in before) if (value == null) unsetenv(name) else setenv(name, value, 1)
+        }
     }
 
     @Test

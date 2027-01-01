@@ -6,7 +6,7 @@ way an app developer would use kpui (KMP; hosted by `examples/desktop` and `exam
 - on a phone every day: `launcher`, `phone`, `contacts`, `messages`, `gallery` (kpui Photos),
   `camera`, `notes`, `files`, `calculator`, `clock`, `calendar`, `health` (with `steps`),
   `weather`, `maps`, `pdf`, `settings`, and `statusbar` (part of the launcher)
-- demos: `chat`, `music`, `isle`
+- demos: `chat`, `isle`
 - tools: `logs`, `db`, `viewer`, and `toolbox`, which opens them all
 
 The root `AGENTS.md` applies; besides it:
