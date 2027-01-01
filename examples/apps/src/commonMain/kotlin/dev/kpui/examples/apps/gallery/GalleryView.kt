@@ -273,7 +273,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     // Two tabs do not share the bar: they stand in its middle, 96 pixels each.
     private fun ParentElement.tab(key: String, path: String, label: String, page: GalleryTab) =
-        navigationItem(label, path, selected = model.tab == page, style = { id(key); flexNone(); basis(96.px); gap(3.px) }) {
+        navigationItem(label, path, selected = model.tab == page, style = { id(key); flexNone(); basis(96.px) }) {
             model.show(page)
         }
 

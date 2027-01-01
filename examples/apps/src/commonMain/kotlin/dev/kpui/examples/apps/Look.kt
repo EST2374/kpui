@@ -171,7 +171,7 @@ internal const val FINGER_CONTROL = 44f
 /**
  * Whether the window is as large as a phone's, upright or held sideways, and so worked by a finger;
  * `null` outside of a window's frame, where nobody knows. It asks for all of the window and not for
- * what the keyboard leaves of it, or every view would render again while the keyboard comes in.
+ * what the keyboard leaves of it, or a tablet's controls would change their height while one types.
  */
 private fun phoneWindow(): Boolean? {
     val size = windowSize()
