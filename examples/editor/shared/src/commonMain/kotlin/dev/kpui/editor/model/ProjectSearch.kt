@@ -47,6 +47,19 @@ object ProjectSearch {
     const val PREVIEW = 160
 
     /**
+     * What reads the files of [fs] for a search for [query]: only those that may have a match
+     * where that can be told from a file's bytes ([ByteScan]), every text otherwise. [search]
+     * gets the same matches either way, and the files without one cost it a fraction.
+     */
+    fun reading(fs: ProjectFs, query: SearchQuery): suspend (String) -> String? {
+        val wanted = ByteScan.of(query) ?: return { fs.readIfText(it) }
+        return { fs.readIfHas(it, wanted) }
+    }
+
+    /** What [named] looks for to find the word [name]. */
+    fun nameQuery(name: String): SearchQuery = SearchQuery(name, matchCase = true, wholeWord = true)
+
+    /**
      * Searches [files] for [query], at most [limit] matches: several files at a time, so [read] is
      * called from several threads where the caller's dispatcher has them. The matches come in the
      * order of the files' paths all the same.
@@ -68,7 +81,7 @@ object ProjectSearch {
      * `put`. What a comment refers to counts: `[put]`, `@param put`, `{@link Basket#put}`.
      */
     suspend fun named(files: List<FileIndex.File>, name: String, read: suspend (String) -> String?, limit: Int = 2000): ProjectSearchResult {
-        val query = SearchQuery(name, matchCase = true, wholeWord = true)
+        val query = nameQuery(name)
         val (found, truncated) = find(files, read, limit) { file, text, most ->
             if (name in text) hitsIn(text, query, most, namesIn(text, PathText.name(file.path))) else emptyList()
         }
@@ -146,12 +159,19 @@ object ProjectSearch {
             // Awaited, so that a read that was cancelled by itself cancels the whole.
             List(minOf(FILES_AT_ONCE, sorted.size)) {
                 async {
+                    val made = ArrayList<List<ProjectHit>>(FILES_AT_A_TIME)
                     while (true) {
-                        val at = lock.withLock { if (before >= most || next == sorted.size) -1 else next++ }
-                        if (at < 0) break
-                        val hits = textOf(sorted[at], read)?.let { hitsIn(sorted[at], it, most) }.orEmpty()
+                        // Several files each time: taking them one by one costs more than reading a
+                        // small one. The first ones alone, which are all a search with many matches reads.
+                        val from = lock.withLock {
+                            if (before >= most || next == sorted.size) -1 else next.also { next = minOf(sorted.size, it + if (it < ALONE) 1 else FILES_AT_A_TIME) }
+                        }
+                        if (from < 0) break
+                        val until = minOf(sorted.size, from + if (from < ALONE) 1 else FILES_AT_A_TIME)
+                        made.clear()
+                        for (at in from until until) made.add(textOf(sorted[at], read)?.let { hitsIn(sorted[at], it, most) }.orEmpty())
                         lock.withLock {
-                            searched[at] = hits
+                            for (i in made.indices) searched[from + i] = made[i]
                             while (done < sorted.size) {
                                 before += searched[done]?.size ?: break
                                 done++
@@ -173,6 +193,10 @@ object ProjectSearch {
         }
         return found to false
     }
+
+    // How many files a reader takes each time, after the first [ALONE] of a search.
+    private const val FILES_AT_A_TIME = 8
+    private const val ALONE = 4 * FILES_AT_ONCE
 
     private suspend fun textOf(file: FileIndex.File, read: suspend (String) -> String?): String? {
         currentCoroutineContext().ensureActive()

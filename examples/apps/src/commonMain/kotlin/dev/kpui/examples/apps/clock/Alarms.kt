@@ -19,7 +19,9 @@ import java.util.TimeZone
  * @property on whether it rings at all.
  * @property snoozedUntil when a snoozed ring comes again, in milliseconds since 1970; 0 if it
  *   is not snoozed.
- * @property rungAt the moment of the last ring it rang, so that a late wake does not ring it twice.
+ * @property rungAt up to when its rings are dealt with: the moment of the last one it rang, so that
+ *   a late wake does not ring it twice, or when it was set or turned on, so that a time before that
+ *   does not count as one it missed.
  * @property date the one day it rings on, as an epoch day, or `null` for the next time the clock
  *   shows its time. The calendar's alarms have one; [days] do not count for them.
  * @property link names what in the calendar it rings for ([LinkedAlarm.link]); empty for the
