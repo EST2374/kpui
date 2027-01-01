@@ -73,4 +73,19 @@ class JpegTest {
         val message = assertFailsWith<IllegalArgumentException> { jpegImage(bytes) }.message
         assertTrue("32639" in message.orEmpty(), message)
     }
+
+    @Test
+    fun aPictureLargerThanAnAppCanHoldIsRefusedHoweverLargeItsFileIs() {
+        // A header alone, and bytes after it that could be as many pixels.
+        fun claims(width: Int, height: Int, mark: Int, channels: Int, size: Int): String {
+            val head = intArrayOf(0xFF, 0xD8, 0xFF, mark, 0, 8 + 3 * channels, 8, height shr 8, height and 0xFF, width shr 8, width and 0xFF, channels) +
+                IntArray(3 * channels) { if (it % 3 == 1) 0x11 else 0 }
+            val bytes = ByteArray(size)
+            for (i in head.indices) bytes[i] = head[i].toByte()
+            return assertFailsWith<IllegalArgumentException> { jpegImage(bytes) }.message.orEmpty()
+        }
+        assertTrue("8200 × 8200 pixels is too large" in claims(8200, 8200, mark = 0xC0, channels = 1, size = 70_000))
+        assertTrue("23040 × 23040 pixels is too large" in claims(23040, 23040, mark = 0xC2, channels = 3, size = 600_000))
+        assertTrue(9248L * 6936 <= MAX_PICTURE_PIXELS, "a camera of 64 megapixels")
+    }
 }

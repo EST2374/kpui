@@ -206,4 +206,17 @@ class TimePickerTest {
         assertEquals(TimePart.Hours, view.part)
         assertEquals(0, view.changes)
     }
+
+    @Test
+    fun aRightClickOnTheDialChangesNothing() {
+        val view = Alarm()
+        val window = open(view)
+        val at = window.onDial(15)
+        window.window.mouseDown(at.x, at.y, MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, MouseButton.Right)
+        window.renderFrame()
+        assertEquals(7, view.hour)
+        assertEquals(0, view.changes)
+        assertEquals(TimePart.Hours, view.part)
+    }
 }

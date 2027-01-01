@@ -35,7 +35,7 @@ class ViewerActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        open(intent)
+        open(intent, again = true)
     }
 
     override fun onDestroy() {
@@ -44,8 +44,10 @@ class ViewerActivity : Activity() {
     }
 
     /** Opens the files [intent] brings; `false` when it brings none, as from the app's icon. */
-    private fun open(intent: Intent?): Boolean {
-        val files = AndroidFiles.received(intent ?: return false)
+    private fun open(intent: Intent?, again: Boolean = false): Boolean {
+        intent ?: return false
+        val files = if (intent.action == Intent.ACTION_VIEW) AndroidFiles.received(intent)
+        else givenFiles(intent, again, sharedFiles(intent).ifEmpty { clippedFiles(intent) }).map(::picked)
         if (files.isEmpty()) return false
         model.openPicked(files)
         return true

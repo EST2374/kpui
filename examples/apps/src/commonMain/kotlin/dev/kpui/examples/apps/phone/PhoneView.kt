@@ -226,7 +226,7 @@ class PhoneView(
     /** What did not work, over the tabs, for a few seconds. */
     private fun ParentElement.said() {
         val said = model.said ?: return
-        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TABS + 16f).px) })
+        snackbar(said, style = { id("phone-said") })
     }
 
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()

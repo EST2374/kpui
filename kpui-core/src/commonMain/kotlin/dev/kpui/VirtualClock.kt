@@ -175,7 +175,10 @@ class VirtualClock : CoroutineDispatcher(), Delay {
                 continue
             } else if (!alive) {
                 break
-            } else if (Kpui.exclusive { away.isEmpty() } || now - lastBusy > RETURN_MILLIS) {
+            } else if (Kpui.exclusive { away.isEmpty() } || now - lastBusy > RETURN_MILLIS &&
+                // One is known to come back, and the thread that is to hand it back may be held up.
+                (now - lastBusy > HELD_UP_MILLIS || !othersAtWork())
+            ) {
                 // Something may have ended elsewhere before the first look at it, and its coroutine
                 // is not back while the thread that hands it back still runs. Look again after that.
                 if (!ran || calm == CALM_LOOKS) break
@@ -237,6 +240,9 @@ private const val CALM_LOOKS = 2
 
 /** How long [VirtualClock.awaitBackground] waits for a coroutine to be handed back once its work is over. */
 private const val RETURN_MILLIS = 200L
+
+/** How long it waits for that at most, while a thread that may be handing it back still runs. */
+private const val HELD_UP_MILLIS = 2_000L
 
 /** Lets the calling thread rest while others work, or returns `false` where it is the only one. */
 internal expect fun restThread(millis: Long): Boolean

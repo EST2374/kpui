@@ -5,7 +5,7 @@ import dev.kpui.skin.CurrentSkin
 import kotlin.math.pow
 
 /**
- * The glyphs both apps use, as SVG path data on a 24×24 grid. Drawn for these examples; the
+ * The glyphs the apps share, as SVG path data on a 24×24 grid. Drawn for these examples; the
  * ones meant to be filled say so, the rest are outlines for `icon(...) { stroke() }`.
  */
 object AppIcons {
@@ -25,13 +25,9 @@ object AppIcons {
     /** Filled. */
     const val Send = "M3 20.5 21 12 3 3.5 5.5 11 14 12l-8.5 1z"
 
-    /** Filled: three dots in a row. */
-    const val More = "M5 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM19 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"
-
-    /** Filled: the same dots standing. */
+    /** Filled: three dots, one above the other. */
     const val MoreVertical = "M12 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 17.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"
 
-    const val Shuffle = "M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"
     const val Repeat = "M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
     const val Check = "M4.5 12.5 9 17 19.5 6.5"
@@ -226,9 +222,9 @@ internal fun ParentElement.shadeOnceScrolled(scrolled: () -> Float) {
 private const val SHADE_COMES = 16f
 
 /**
- * A stand-in for album art: a diagonal blend of two hues with the title's initials. The apps
- * ship no images, so every cover is drawn. With a [sign], an SVG path on a grid of 24, that is
- * drawn in the initials' place.
+ * A stand-in for a picture that is not there, an app's icon above all: a diagonal blend of two
+ * hues with the title's initials. With a [sign], an SVG path on a grid of 24, that is drawn in
+ * the initials' place.
  */
 fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px, sign: String? = null): Div = div {
     size(side); flexNone(); rounded(radius); row(); center()
@@ -237,22 +233,6 @@ fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px, 
         // Half the tile, and a line that grows with it: the same sign on a dock's icon and on a
         // child's large tile.
         if (side.value >= 20f) icon(sign) { size(Px(side.value * 0.5f)); stroke(maxOf(1.5f, side.value * 0.034f)); color(Color.White.withAlpha(0.95f)) }
-    } else if (side.value >= 100f) {
-        // Large covers get some art instead of giant letters: two soft discs, placed by the
-        // title so each list looks its own, and small initials in the corner.
-        relative(); overflowHidden(); itemsEnd(); justifyStart(); p(Px(side.value * 0.08f))
-        val seed = title.hashCode()
-        canvas({ absolute(); inset(0.px) }) {
-            val a = (seed and 0xFF) / 255f
-            val b = ((seed ushr 8) and 0xFF) / 255f
-            val big = width * 0.9f
-            quad(Rect(width * (0.35f + 0.3f * a) - big / 2f, height * (0.1f + 0.3f * b) - big / 2f, big, big), Color.White.withAlpha(0.12f), radius = big / 2f)
-            val small = width * 0.45f
-            quad(Rect(width * (0.1f + 0.3f * b) - small / 2f, height * (0.55f + 0.3f * a) - small / 2f, small, small), Color.White.withAlpha(0.16f), radius = small / 2f)
-        }
-        text(initials(title)) {
-            size(Px(side.value * 0.14f)); weight(FontWeight.Bold); color(Color.White.withAlpha(0.92f))
-        }
     } else if (side.value >= 40f) {
         text(initials(title)) {
             size(Px(side.value * 0.32f)); weight(FontWeight.Bold); color(Color.White.withAlpha(0.92f))

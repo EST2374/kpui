@@ -7,7 +7,7 @@
 extra["webAppSources"] = listOf(
     "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
-    "db/**", "chat/**", "music/**", "phone/**", "contacts/**", "messages/**", "settings/**",
+    "db/**", "chat/**", "phone/**", "contacts/**", "messages/**", "settings/**",
     "maps/**", "health/**", "steps/**", "installer/**",
 )
 
