@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.toolbox
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 
@@ -55,7 +56,7 @@ class ToolboxView(
                 any = true
                 div {
                     col(); gap(10.px); flexNone()
-                    text(group.title) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); role(Role.Heading) }
+                    groupTitle(group.title)
                     div {
                         gridColsFit(TILE_MIN.px); gap(TILE_GAP.px)
                         for (app in apps) tile(app)

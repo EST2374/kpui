@@ -323,7 +323,7 @@ class CalendarTasksTest {
     fun aTaskIsWrittenGivenADayAndDeleted() {
         val window = window(MemoryCalendars(now = { at(today, 9, 41) }))
         val model = model!!
-        assertTrue(window.shows("No tasks yet. Tap + to add one."))
+        assertTrue(window.shows("No tasks yet."))
         window.click("new-event")
         window.slide()
         assertTrue(window.shows("New task"))

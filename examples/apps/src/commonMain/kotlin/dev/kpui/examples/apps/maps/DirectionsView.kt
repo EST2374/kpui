@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import kotlin.math.floor
@@ -422,7 +423,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         if (note != null) {
             text(note) { p(16.px); size(14.px); color(palette.textMuted) }
         } else if (directions.searching && results.isEmpty()) {
-            text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
+            loadingPlaces()
         }
         if (results.isNotEmpty()) {
             directions.searchCredit?.let { credit ->
@@ -504,7 +505,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         id("route-saved-note"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(52.px); borderB(1.px); borderColor(palette.border)
         div {
             col(); flex1(); minW(0.px); liveRegion()
-            text(note ?: "Asking how it runs now...") { size(13.px); ellipsis(); color(if (note != null && !over) palette.danger else palette.text) }
+            text(note ?: "Asking how it runs now…") { size(13.px); ellipsis(); color(if (note != null && !over) palette.danger else palette.text) }
             text("Times as of ${directions.momentOf(savedAt)}") { size(12.px); ellipsis(); color(palette.textMuted) }
         }
         when {
@@ -599,8 +600,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             directions.from == null || directions.to == null -> message("Choose where to start and where to go.")
             directions.placeRefused -> placeRefused()
             directions.waiting ->
-                message(if (directions.waitingLong) "The phone still does not know where it is. Is its location switched on?" else "Waiting for the phone to say where it is...")
-            directions.planning && directions.plan == null -> message("Looking for routes...")
+                message(if (directions.waitingLong) "The phone still does not know where it is. Is its location switched on?" else "Waiting for the phone to say where it is…")
+            directions.planning && directions.plan == null -> div {
+                liveRegion(); flexNone()
+                loadingRows("Looking for routes") { gap(12.px); px(16.px); h(72.px) }
+            }
         }
         if (note != null) {
             div {
@@ -609,7 +613,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 if (kept != null) text("Showing the routes found at ${directions.momentOf(kept)}.") { size(12.px); color(palette.textMuted) }
             }
         }
-        if (directions.planning && directions.plan != null) text("Looking for routes...") { px(16.px); pt(10.px); size(12.px); color(palette.textMuted) }
+        if (directions.planning && directions.plan != null) text("Looking for routes…") { px(16.px); pt(10.px); size(12.px); color(palette.textMuted) }
         // Both in one row above the list, so that a phone's short sheet shows them without scrolling.
         if (directions.canPageEarlier || directions.canPageLater) {
             div {

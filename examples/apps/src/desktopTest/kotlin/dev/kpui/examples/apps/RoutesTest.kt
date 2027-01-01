@@ -728,7 +728,7 @@ class RoutesTest {
         assertEquals("Point on the map", directions.to?.name)
         // The phone did not say where it is yet: the route waits for it.
         assertTrue(directions.waiting)
-        assertTrue(window.shows("Waiting for the phone to say where it is..."))
+        assertTrue(window.shows("Waiting for the phone to say where it is…"))
         assertEquals(emptyList(), server.plansAsked)
         opened.phone!!.report()
         window.answered()

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.AppThemes
@@ -341,7 +342,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // What an own album's menu has besides: on its card and in the album itself.
     private fun MenuScope.ownAlbumItems(album: Album) {
         item("Rename") { nameAlbum(album) }
-        item("Delete album") { askDelete(album) }
+        item("Delete album", danger = true) { askDelete(album) }
     }
 
     private fun Div.albumCard(album: Album, side: Float) {
@@ -426,11 +427,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         if (items.isEmpty()) {
             div { col(); flexNone(); pt(room); rule() }
-            div {
-                col(); flex1(); center(); gap(10.px)
-                icon(GalleryIcons.Trash) { size(40.px); stroke(1.4f); color(palette.textMuted) }
-                text("Nothing in the trash.") { color(palette.textMuted) }
-            }
+            div { emptyPage("The trash is empty.", icon = GalleryIcons.Trash) }
             return
         }
         val width = pageWidth()
@@ -720,8 +717,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         list(count = rows + 1, key = { if (it == 0) "places-head" else "places$it" }, estimatedHeight = (side + 56f).px,
             block = { id("places"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
             if (index == 0) {
-                col(); gap(4.px); px(20.px); pt(4.px); pb(14.px)
-                if (places.isNotEmpty() || status != null) text("Places") { size(17.px); weight(FontWeight.Medium) }
+                col(); gap(4.px); px(24.px); pt(4.px); pb(14.px)
+                if (places.isNotEmpty() || status != null) groupTitle("Places")
                 if (status != null) text(status) { size(13.px); color(palette.textMuted) }
                 // Once there is something to name, and always while it is on, to turn it off.
                 if (model.canNameTowns && (places.isNotEmpty() || model.townNames)) townNamesSwitch()
@@ -751,8 +748,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (model.loaded && model.media.isEmpty()) {
             div {
                 pt(top)
-                if (model.source.folderName == null) emptyPage("No photos yet.", "Photos and videos you take with the camera, or save from other apps, show up here.")
-                else emptyPage("No photos here.", "Neither this folder nor those in it have pictures or videos.")
+                if (model.source.folderName == null) emptyPage("No photos yet.", "Photos and videos you take with the camera, or save from other apps, show up here.", AppIcons.Photo)
+                else emptyPage("No photos here.", "Neither this folder nor those in it have pictures or videos.", AppIcons.Photo)
             }
             return
         }
@@ -1029,8 +1026,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     }
 
     private fun Div.header(row: GridRow.Header) {
-        row(); itemsEnd(); h(HEADER.px); px(16.px); pb(10.px)
-        text(row.label) { flex1(); size(15.px); weight(FontWeight.Medium) }
+        row(); itemsEnd(); h(HEADER.px); pl(24.px); pr(16.px); pb(10.px)
+        groupTitle(row.label).flex1()
         if (model.selecting) {
             // As the phone's gallery: a day's check selects all of it.
             val all = model.daySelected(row.day)

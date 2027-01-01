@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
+import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.Access
@@ -195,11 +198,7 @@ class ClockView(
         val linked = model.linkedAlarms
         if (alarms.isEmpty() && linked.isEmpty()) {
             text(until) { px(20.px); pt(top); pb(12.px); size(14.px); color(palette.textMuted) }
-            div {
-                col(); flex1(); center(); gap(12.px); px(32.px)
-                icon(ClockIcons.Alarm) { size(48.px); stroke(1.5f); color(palette.textMuted) }
-                text("No alarms yet. The + adds one.") { size(15.px); color(palette.textMuted) }
-            }
+            div { emptyPage("No alarms yet.", "The + adds one.", ClockIcons.Alarm) }
             return
         }
         // The calendar's alarms under a heading of their own, after the clock's; the time until
@@ -217,10 +216,7 @@ class ClockView(
             when {
                 index < 0 -> text(until) { px(8.px); pb(12.px); size(14.px); color(palette.textMuted) }
                 index < alarms.size -> alarmRow(alarms[index])
-                index == alarms.size -> {
-                    px(8.px); pt(12.px); pb(8.px)
-                    text("From the calendar") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                }
+                index == alarms.size -> groupHeading("From the calendar", inset = 12f)
                 else -> linkedRow(linked[index - alarms.size - 1])
             }
         }
@@ -349,10 +345,10 @@ class ClockView(
                 switch(alarm.vibrate, style = { id("edit-vibrate") }) { on -> model.changeDraft { it.copy(vibrate = on) } }
             }
             if (!model.draftIsNew) {
-                button("Delete alarm", ButtonVariant.Ghost) { id("edit-delete"); onClick {
+                deleteButton("Delete alarm", "edit-delete") {
                     pickingMinutes = false
                     asking = Confirmation("Delete this alarm?", "It will not ring again.", "Delete") { model.deleteDraft() }
-                } }
+                }
             }
         }
     }
@@ -401,7 +397,7 @@ class ClockView(
         if (cities.isEmpty()) {
             // The room is a box of its own: `here` has a padding at its top, which would take its place.
             div { col(); flexNone(); pt(room); div { here() } }
-            text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
+            div { emptyPage("No other cities yet.", "The + adds one.", ClockIcons.Globe) }
             return
         }
         list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); fadeFoot(); px(12.px); pt(room); scrollPadding(top = room) }) { index ->

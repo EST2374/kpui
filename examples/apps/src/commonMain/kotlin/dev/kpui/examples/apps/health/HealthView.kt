@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.health
 
 import dev.kpui.*
+import dev.kpui.examples.apps.deleteButton
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.AppIcons
@@ -349,9 +350,8 @@ class HealthView(
         } }
     }
 
-    private fun Div.delete(key: String, name: String, says: String, then: () -> Unit) = button(name, ButtonVariant.Ghost) {
-        id(key); h(44.px); selfStart(); mt(4.px); textColor(theme.palette.danger)
-        onClick { asking = Confirmation("$name?", says, "Delete") { then() } }
+    private fun Div.delete(key: String, name: String, says: String, then: () -> Unit) = deleteButton(name, key, style = { selfStart(); mt(4.px) }) {
+        asking = Confirmation("$name?", says, "Delete") { then() }
     }
 
     // -----------------------------------------------------------------------------------------

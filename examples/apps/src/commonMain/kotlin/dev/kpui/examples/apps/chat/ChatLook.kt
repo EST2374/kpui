@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppShape
@@ -213,10 +214,7 @@ internal object ChatIcons {
 }
 
 /** A small heading over a group of rows. */
-internal fun ParentElement.section(title: String) = div {
-    px(20.px); pt(18.px); pb(8.px); flexNone()
-    text(title) { size(14.px); weight(FontWeight.Medium); color(theme.palette.textMuted); role(Role.Heading) }
-}
+internal fun ParentElement.section(title: String) = groupHeading(title)
 
 /** White paper in the drop shape that holds a few rows. */
 internal fun ParentElement.sheetOfRows(block: Div.() -> Unit) = div {

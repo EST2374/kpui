@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.AppIcons
 
 /**
@@ -97,7 +98,10 @@ internal class DeparturesPanel(private val model: MapsModel) {
         val coming = departures.coming
         val note = departures.note
         if (coming.isEmpty()) {
-            message(if (departures.loading) "Looking up what leaves here..." else note ?: "These have all left. Refresh for the next ones.")
+            if (departures.loading) div {
+                flexNone(); liveRegion()
+                loadingRows("Looking up what leaves here", lead = BADGE_WIDTH.px) { gap(10.px); px(16.px); h(LOADING_ROW.px) }
+            } else message(note ?: "These have all left. Refresh for the next ones.")
             return
         }
         // What was there stays when nothing newer came.
@@ -217,5 +221,8 @@ internal class DeparturesPanel(private val model: MapsModel) {
     private companion object {
         // The badges stand in a column; a longer name makes its own wider and the destination begins after it.
         const val BADGE_WIDTH = 64f
+
+        /** As high as a departure with its stop or its platform under where it goes. */
+        const val LOADING_ROW = 52f
     }
 }

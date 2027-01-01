@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.floatingAction
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.awayWhileTyping
@@ -174,21 +177,12 @@ class NotesView(
         // lie on the search field that is being typed in. Beside an open note it is at the top:
         // that one has a plus of its own there, which adds something to it.
         val fits = freeHeight() >= LIST_ROOM
-        if (!sideBySide()) div {
-            id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
-            // No soft shadow (docs/LOOK.md): the accent stands out from the page by itself, and
-            // in the dark a faint edge keeps it apart from what scrolls under it.
-            drop(22f); bg(palette.accent)
-            if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
-            active { opacity(0.8f) }
+        if (!sideBySide()) floatingAction("new-note", AppIcons.Plus, "New note") { model.create() }.apply {
             animate(if (fits) 1f else 0f, if (fits) 150 else 100) { t ->
                 // At rest the pressed look above stays.
                 if (t < 1f) opacity(t)
                 if (t == 0f) hidden()
             }
-            label("New note")
-            onClick { model.create() }
-            icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
         }
         val trashed = model.trashed
         val exported = model.exported
@@ -210,9 +204,8 @@ class NotesView(
         when {
             !model.loaded -> div { flex1() }
             entries.isEmpty() -> div {
-                col(); flex1(); center(); px(32.px); pt(top)
-                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
-                text(text) { color(palette.textMuted); textCenter() }
+                pt(top)
+                if (model.query.isBlank()) emptyPage("No notes yet.", "The + adds one.", NoteIcons.Edit) else emptyPage("No note matches.")
             }
             else -> list(
                 count = entries.size,
@@ -222,8 +215,7 @@ class NotesView(
             ) { index ->
                 when (val entry = entries[index]) {
                     is Entry.Heading -> {
-                        px(24.px); pt(12.px); pb(4.px)
-                        text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                        groupHeading(entry.text, first = index == 0)
                     }
                     is Entry.Cards -> {
                         row(); gap(10.px); px(16.px); py(5.px); itemsStart()
@@ -327,10 +319,7 @@ class NotesView(
         val trash = model.trash
         if (trash.isEmpty()) {
             div { col(); flexNone(); pt(room); rule() }
-            div {
-                col(); flex1(); center()
-                text("The trash is empty.") { color(palette.textMuted) }
-            }
+            div { emptyPage("The trash is empty.", icon = NoteIcons.Trash) }
         } else {
             list(count = trash.size + 1, key = { if (it == 0) "rule" else "t-${trash[it - 1].name}" }, estimatedHeight = 110.px, block = { id("trash-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
                 if (index == 0) {
@@ -713,19 +702,12 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
      * and each of the two opens its menu. With hardly a line's room above the keyboard it lies
      * in the bar ([inBar]), which keeps its right end free for it, and not on the header.
      */
-    private fun ParentElement.insertFab(inBar: Boolean) = div {
-        val palette = theme.palette
+    private fun ParentElement.insertFab(inBar: Boolean) = floatingAction(
+        "insert", if (fabOpen) NoteIcons.Close else AppIcons.Plus, "Insert", bottom = FAB_CLEARANCE, low = inBar,
+    ) { fabOpen = !fabOpen }.apply {
         val window = Kpui.currentWindow()
-        id("insert"); absolute(); right(16.px); row(); center(); cursorPointer()
-        if (inBar) { bottom(4.px); size(44.px) } else { bottom(FAB_CLEARANCE.px); size(52.px) }
-        drop(18f); bg(palette.accent)
-        if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
-        label("Insert")
         // The field being written in keeps the focus, and the keyboard stays.
         keepFocus()
-        active { opacity(0.8f) }
-        onClick { fabOpen = !fabOpen }
-        icon(if (fabOpen) NoteIcons.Close else AppIcons.Plus) { size(24.px); stroke(2f); color(palette.onAccent) }
         popover(open = fabOpen, onClose = { fabOpen = false }, placement = Placement.AboveEnd, takesFocus = false) {
             col(); itemsEnd(); gap(10.px); pb(12.px)
             keepFocus()

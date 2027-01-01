@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import kotlin.math.roundToInt
 
 /**
@@ -21,6 +22,9 @@ internal fun Div.placeRow(place: MapPlace, here: GeoPoint?, recent: Boolean) {
     val small = if (leads) marks.drop(1) else marks
     rowWords(place.name, place.detail, place.awayFrom(here)) { for (mode in small) mark(mode, SMALL_SIGN) }
 }
+
+/** Where the places a search finds will be, laid out as their rows are. */
+internal fun Div.loadingPlaces() = loadingRows("Searching", lead = SIGN.px) { gap(12.px); px(16.px); h(56.px) }
 
 /** The words of a row: [name], under it [marks] and [detail], and [away] at the end. */
 internal fun Div.rowWords(name: String, detail: String, away: String? = null, marks: Div.() -> Unit = {}) {

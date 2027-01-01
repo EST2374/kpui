@@ -1,6 +1,10 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.floatingAction
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
@@ -224,14 +228,8 @@ class CalendarView(
             CalendarPage.Tasks -> tasksPage(this@CalendarView, top)
         }
         val tasks = model.page == CalendarPage.Tasks
-        if (tasks || model.writable.isNotEmpty()) div {
-            id("new-event"); absolute(); right(20.px); bottom(16.px); size(60.px); row(); center(); cursorPointer()
-            drop(22f); bg(palette.accent)
-            if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
-            active { opacity(0.8f) }
-            label(if (tasks) "New task" else "New event")
-            onClick { if (tasks) model.newTask() else model.newEvent() }
-            icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
+        if (tasks || model.writable.isNotEmpty()) floatingAction("new-event", AppIcons.Plus, if (tasks) "New task" else "New event", bottom = 16f) {
+            if (tasks) model.newTask() else model.newEvent()
         }
     }
 
@@ -601,11 +599,11 @@ private fun Div.chosenDay(view: CalendarView, top: Px) {
     val model = view.model
     val palette = theme.palette
     val events = model.on(model.day)
-    text(dayHeading(model, model.day)) { px(20.px); pt(top); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
+    groupTitle(dayHeading(model, model.day)).px(24.px).pt(top).pb(8.px).flexNone()
     div {
         id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); px(12.px); pb(88.px)
         val late = if (model.day == model.today) model.overdue else emptyList()
-        if (events.isEmpty() && late.isEmpty() && model.loaded) text("Nothing planned.") { px(8.px); py(8.px); size(15.px); color(palette.textMuted) }
+        if (events.isEmpty() && late.isEmpty() && model.loaded) text("Nothing planned.") { px(12.px); py(8.px); size(15.px); color(palette.textMuted) }
         for (task in late) eventRow(model, task, model.day, taskTime(model, task))
         for (event in events) eventRow(model, event, model.day)
     }
@@ -694,8 +692,8 @@ private fun Div.agendaPage(view: CalendarView, top: Px) {
     }
     list(count = days.size, key = { days[it].first }, estimatedHeight = 120.px, block = { id("agenda"); flex1(); fadeFoot(); pt(top); pb(88.px); scrollPadding(top = top) }) { index ->
         val (day, events) = days[index]
-        col(); px(12.px); pt(if (index == 0) 4.px else 12.px)
-        text(dayHeading(model, day)) { px(8.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (day == model.today) palette.accent else palette.textMuted) }
+        col(); px(12.px)
+        groupHeading(dayHeading(model, day), inset = 12f, first = index == 0, color = if (day == model.today) palette.accent else palette.textMuted)
         if (day == model.today) for (task in model.overdue) eventRow(model, task, day, taskTime(model, task))
         for (event in events) eventRow(model, event, day)
     }
@@ -710,7 +708,7 @@ private fun Div.tasksPage(view: CalendarView, top: Px) {
     val open = model.openTasks
     val done = model.doneTasks
     if (open.isEmpty() && done.isEmpty()) {
-        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet. Tap + to add one.").pt(top) else div { flex1() }
+        if (model.loaded) nothing(CalendarIcons.Tasks, "No tasks yet.", "The + adds one.").pt(top) else div { flex1() }
         return
     }
     val today = model.today
@@ -752,14 +750,17 @@ private fun Div.tasksPage(view: CalendarView, top: Px) {
                 }
                 eventRow(model, row, row.firstDay, listOf(under, model.calendar(row.calendar)?.name.orEmpty().takeIf { model.taskCalendars.size > 1 }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "))
             }
-            NOTHING_OPEN -> text("Everything is done.") { px(8.px); pt(12.px); pb(4.px); size(15.px); color(palette.textMuted) }
+            NOTHING_OPEN -> text("Everything is done.") { px(12.px); pt(12.px); pb(4.px); size(15.px); color(palette.textMuted) }
             DONE -> div {
-                id("show-done"); row(); itemsCenter(); gap(6.px); h(48.px); px(8.px); cursorPointer(); role(Role.Button); expanded(view.showsDone)
+                id("show-done"); row(); itemsCenter(); gap(6.px); h(48.px); px(12.px); cursorPointer(); role(Role.Button); expanded(view.showsDone)
                 onClick { view.showsDone = !view.showsDone }
-                text("Done · ${done.size}") { size(14.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                text("Done · ${done.size}") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
                 icon(if (view.showsDone) CalendarIcons.Open else CalendarIcons.Closed) { size(16.px); stroke(2f); color(palette.textMuted) }
             }
-            else -> text(row.toString()) { px(8.px); pt(if (index == 0) 4.px else 12.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (row == "Overdue") palette.danger else if (row == "Today") palette.accent else palette.textMuted) }
+            else -> groupHeading(
+                row.toString(), inset = 12f, first = index == 0,
+                color = if (row == "Overdue") palette.danger else if (row == "Today") palette.accent else palette.textMuted,
+            )
         }
     }
 }
@@ -767,11 +768,7 @@ private fun Div.tasksPage(view: CalendarView, top: Px) {
 private const val NOTHING_OPEN = "nothing open"
 private const val DONE = "done"
 
-internal fun ParentElement.nothing(path: String, words: String) = div {
-    col(); flex1(); center(); gap(12.px); px(32.px)
-    icon(path) { size(48.px); stroke(1.5f); color(theme.palette.textMuted) }
-    text(words) { size(15.px); color(theme.palette.textMuted); textCenter() }
-}
+internal fun ParentElement.nothing(path: String, words: String, hint: String? = null) = div { emptyPage(words, hint, path) }
 
 // ---------------------------------------------------------------------------------------------
 // The hours of a day or a week

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.steps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.deleteButton
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
@@ -249,11 +250,8 @@ class StepsView(
                 text("Your steps are kept on this phone only. kpui sends them nowhere, and uninstalling the app deletes them.") {
                     size(14.px); color(palette.textMuted)
                 }
-                button("Delete all steps", ButtonVariant.Ghost) {
-                    id("delete"); h(44.px); selfStart(); mt(8.px); textColor(palette.danger)
-                    onClick {
-                        asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.", "Delete") { model.deleteAll() }
-                    }
+                deleteButton("Delete all steps", "delete", style = { selfStart(); mt(8.px) }) {
+                    asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.", "Delete") { model.deleteAll() }
                 }
             }
         } }

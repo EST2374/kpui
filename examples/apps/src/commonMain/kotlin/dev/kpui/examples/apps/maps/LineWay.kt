@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -158,7 +159,8 @@ internal fun Div.wayStops(departures: Departures, open: Boolean, onStop: (MapPla
     if (note != null || run == null) {
         div {
             flexNone(); liveRegion()
-            text(note ?: "Looking up its way...") { p(16.px); size(14.px); color(palette.textMuted) }
+            if (note != null) text(note) { p(16.px); size(14.px); color(palette.textMuted) }
+            else loadingRows("Looking up its way", lines = 1) { px(16.px); h(36.px) }
         }
     }
     if (run == null) return

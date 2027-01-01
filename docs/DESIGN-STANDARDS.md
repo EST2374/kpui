@@ -110,6 +110,7 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 - **Default app scale (`LOOK.md`):**
   - Screen title: `24.px`, `FontWeight.Medium` (no bold uppercase titles)
   - Card / section title: `17–18.px`, `FontWeight.Medium`
+  - Heading over a group of rows or cards: `groupHeading("Default apps")` (`Pieces.kt` in the apps), `13.px`, `FontWeight.Medium`, `palette.textMuted`, `24.px` from the page's edge, and a heading for a screen reader; `groupTitle` is its words alone, for a row with something at its end
   - Body text: `14–15.px`, `FontWeight.Normal`
   - Secondary / metadata / timestamps: `12–13.px`, `palette.textMuted`
   - Tab labels: `11.px`, `FontWeight.Medium`
@@ -136,7 +137,9 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
   - Adjacent vertical gradient panels must share the exact same **opaque** edge color (never apply `.withAlpha(...)` to only one side of a seam).
   - Keep screen-head color washes subtle (15–25% in dark mode, less in light) and use at most one per screen.
 - **Scrolling containers with rounded borders:** Always add `overflowHidden()` so striped rows or progress bars do not poke outside rounded corners. Inset horizontal progress bars inside rounded mini-players (`mx(8.px); roundedFull()`).
-- **Empty states:** Every mutable list or search result (to-dos, chats, notes, history, playlists) must render a calm, helpful empty message rather than blank space.
+- **Empty states:** Every mutable list or search result (to-dos, chats, notes, history, playlists) must render a calm, helpful empty message rather than blank space. In the apps it is `emptyPage("No notes yet.", "The + adds one.", NoteIcons.Edit)`: the sign of what is missing over what is missing and what will come, in the middle. A search that finds nothing has no sign.
+- **Deleting:** The button that deletes what a page is about is `deleteButton("Delete alarm", "edit-delete")`: quiet, in `palette.danger`, last on the page. The button that saves is at the top right, filled, and says "Save".
+- **The floating button** is `floatingAction("new-note", AppIcons.Plus, "New note")`, `60.px`; only where a window has no room above its keyboard it lies in the bar, as high as the bar's buttons.
 - **Redundant handlers:** Put `onClick` on the single logical row/control container, not duplicated on nested visual indicators. The exception is the part that takes the focus: Enter and Space click only the focused element, so that part needs the handler (as the checkbox's box does).
 - **Media placeholders:** Use subtle geometric/layered `canvas` artwork rather than oversized centered initials; never repeat the exact same album/playlist cover on every track row inside a playlist view.
 

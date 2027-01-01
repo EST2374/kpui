@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.maps.LabelKind
 import dev.kpui.examples.apps.maps.MapCamera
@@ -200,11 +201,11 @@ internal class RadarView(
             id("radar-panel"); col(); justifyCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); bg(palette.window)
             if (beside) { w(PANEL_WIDTH.px); pt((room + 12f).px) } else h(PANEL.px)
             if (rain == null || forecast == null) {
-                div {
+                // Where the button that plays and the line of the hours will be.
+                if (!model.failed) loadingRows("Loading the radar", rows = 1, lead = 44.px, round = true) { gap(14.px) } else div {
                     col(); itemsCenter(); gap(12.px)
-                    val what = if (model.failed) "The radar could not be loaded." else "Loading the radar..."
-                    text(what) { color(palette.textMuted); textCenter() }
-                    if (model.failed) button("Try again") { id("radar-retry"); onClick { model.retry() } }
+                    text("The radar could not be loaded.") { color(palette.textMuted); textCenter() }
+                    button("Try again") { id("radar-retry"); onClick { model.retry() } }
                 }
                 return@div
             }

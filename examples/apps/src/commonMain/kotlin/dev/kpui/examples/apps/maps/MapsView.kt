@@ -692,11 +692,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     found("result-${place.key}", place, place.spoken(here), open) { placeRow(place, here, recent = false) }
                 }
                 // With places to choose from, the next ones just take their place.
-                val words = shown.note ?: if (shown.searching && shown.places.results.isEmpty()) "Searching..." else null
-                if (words != null) {
+                val note = shown.note
+                if (note != null || shown.searching && shown.places.results.isEmpty()) {
                     div {
                         flexNone(); liveRegion()
-                        text(words) { p(16.px); size(14.px); color(palette.textMuted) }
+                        if (note != null) text(note) { p(16.px); size(14.px); color(palette.textMuted) } else loadingPlaces()
                     }
                 }
                 if (split) credit()

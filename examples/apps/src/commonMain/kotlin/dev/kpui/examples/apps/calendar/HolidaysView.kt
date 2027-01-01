@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.HEADER
 
 /** The countries, and the parts of those whose parts differ, to switch the public holidays of on. */
@@ -15,7 +16,7 @@ private fun Div.holidaysBody(view: CalendarView, room: Px) {
         id("holiday-places"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
         for (countries in listOf(home, others)) {
             if (countries.isEmpty()) continue
-            if (home.isNotEmpty()) text(if (countries === home) "Your country" else "Other countries") { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            if (home.isNotEmpty()) groupTitle(if (countries === home) "Your country" else "Other countries").px(4.px)
             group { for (country in countries) country(view, country) }
         }
         text(

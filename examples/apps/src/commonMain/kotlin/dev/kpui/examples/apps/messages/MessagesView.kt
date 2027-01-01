@@ -249,7 +249,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         if (model.loaded && conversations.isEmpty()) {
             div {
                 col(); flex1(); pt(top)
-                emptyPage("No messages yet.", "What you write and get is listed here, one row for each person.")
+                emptyPage("No messages yet.", "What you write and get is listed here, one row for each person.", AppIcons.Chat)
             }
             return
         }
@@ -765,17 +765,17 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             sheetAction("forward", "Forward") { model.forwardChosen() }
         }
         // Only the default app may change the phone's messages; a captured chat is kpui's own.
-        if (model.canDelete(message)) sheetAction("delete", "Delete") { model.showChosen(ChosenView.ConfirmDelete) }
+        if (model.canDelete(message)) sheetAction("delete", "Delete", danger = true) { model.showChosen(ChosenView.ConfirmDelete) }
         sheetAction("details", "Details") { model.showChosen(ChosenView.Details) }
     }
 
-    private fun Div.sheetAction(key: String, label: String, action: (MouseEvent) -> Unit) {
+    private fun Div.sheetAction(key: String, label: String, danger: Boolean = false, action: (MouseEvent) -> Unit) {
         div {
             id("message-$key")
             row(); itemsCenter(); h(52.px); px(8.px); rounded(12.px); cursorPointer()
             active { bg(theme.palette.surfacePressed) }
             onClick { action(it) }
-            text(label) { size(16.px) }
+            text(label) { size(16.px); if (danger) color(theme.palette.danger) }
         }
     }
 
@@ -1043,8 +1043,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             val spam = model.spamConversations
             if (spam.isEmpty()) {
                 div {
-                    id("no-spam"); col(); flex1(); center(); px(32.px); pt(room)
-                    text("No spam. A conversation you report as spam waits here, out of the list.") { color(palette.textMuted) }
+                    id("no-spam"); pt(room)
+                    emptyPage("No spam.", "A conversation you report as spam waits here, out of the list.", AppIcons.Declined)
                 }
                 return@underTop
             }
@@ -1062,10 +1062,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             val archived = model.archivedConversations
             if (archived.isEmpty()) {
                 div {
-                    id("no-archived"); col(); flex1(); center(); px(32.px); pt(room)
-                    text("Nothing archived. A conversation you archive waits here until a new message brings it back.") {
-                        color(palette.textMuted); textCenter()
-                    }
+                    id("no-archived"); pt(room)
+                    emptyPage("Nothing archived.", "A conversation you archive waits here until a new message brings it back.", FileIcons.Archive)
                 }
                 return@underTop
             }
@@ -1089,7 +1087,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
                 val numbers = model.blocked
                 if (numbers.isEmpty()) {
-                    text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+                    div { emptyPage("No numbers are blocked."); flexNone(); py(24.px) }
                 }
                 for ((i, number) in numbers.withIndex()) {
                     val person = model.conversations.firstOrNull { c -> !c.group && sameSender(c.people.first().number, number) }?.people?.first()

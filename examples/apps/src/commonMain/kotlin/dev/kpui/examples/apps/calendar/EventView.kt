@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.deleteButton
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.HEADER
@@ -496,25 +498,17 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
         div {
             row(); itemsCenter(); gap(8.px)
             val old = naming.calendar
-            if (old != null) button(if (old.from != null) "Remove" else "Delete", ButtonVariant.Ghost) {
-                id("calendar-delete")
-                onClick {
-                    close()
-                    if (JoinedCalendars.isBirthdays(old.id)) {
-                        view.asking = Confirmation("Remove “${old.name}”?", "The birthdays do not show here any more. The contacts keep them.", "Remove") { view.model.deleteCalendar(old.id) }
-                        return@onClick
-                    }
-                    if (JoinedCalendars.holidays(old.id) != null) {
-                        view.asking = Confirmation("Remove “${old.name}”?", "They do not show here any more. You can add them again under “Public holidays”.", "Remove") { view.model.deleteCalendar(old.id) }
-                        return@onClick
-                    }
-                    if (old.from != null) {
-                        view.asking = Confirmation("Remove “${old.name}”?", "Its events do not show here any more. You can add it again with its link.", "Remove") { view.model.deleteCalendar(old.id) }
-                        return@onClick
-                    }
-                    val where = if (view.sync?.signedIn == true) ", on all your devices." else "."
-                    view.asking = Confirmation("Delete “${old.name}”?", "Every event in it is deleted too$where", "Delete") { view.model.deleteCalendar(old.id) }
+            // As high as the dialog's other buttons.
+            if (old != null) deleteButton(if (old.from != null) "Remove" else "Delete", "calendar-delete", style = { h(theme.metrics.controlHeight) }) {
+                close()
+                val where = if (view.sync?.signedIn == true) ", on all your devices." else "."
+                val (verb, detail) = when {
+                    JoinedCalendars.isBirthdays(old.id) -> "Remove" to "The birthdays do not show here any more. The contacts keep them."
+                    JoinedCalendars.holidays(old.id) != null -> "Remove" to "They do not show here any more. You can add them again under “Public holidays”."
+                    old.from != null -> "Remove" to "Its events do not show here any more. You can add it again with its link."
+                    else -> "Delete" to "Every event in it is deleted too$where"
                 }
+                view.asking = Confirmation("$verb “${old.name}”?", detail, verb) { view.model.deleteCalendar(old.id) }
             }
             div { flex1() }
             button("Cancel") { id("calendar-cancel"); onClick { close() } }
@@ -578,7 +572,7 @@ private fun Div.calendarsBody(view: CalendarView, room: Px) {
     div {
         id("calendars"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
         for ((account, calendars) in model.calendars.groupBy { it.account }) {
-            if (account.isNotBlank()) text(account) { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            if (account.isNotBlank()) groupTitle(account).px(4.px)
             group {
                 for (info in calendars) div {
                     row(); itemsCenter(); minH(52.px); gap(12.px)
@@ -600,7 +594,7 @@ private fun Div.calendarsBody(view: CalendarView, room: Px) {
             }
         }
         if (model.lacksPhone) {
-            text("This phone") { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            groupTitle("This phone").px(4.px)
             group {
                 div {
                     row(); itemsCenter(); minH(52.px); gap(12.px)

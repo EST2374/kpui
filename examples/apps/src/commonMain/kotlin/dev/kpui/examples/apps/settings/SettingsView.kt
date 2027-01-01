@@ -1,6 +1,10 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.deleteButton
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.searchPill
@@ -155,9 +159,7 @@ private fun iconOf(switch: AppSwitch): String = when (switch.store) {
 }
 
 /** The name of a group of settings, over its [card]. */
-internal fun ParentElement.heading(title: String) = text(title) {
-    px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
-}
+internal fun ParentElement.heading(title: String) = groupHeading(title)
 
 /** Rows that share a card; the lines between them come from the gap, through which the window shows. */
 internal fun ParentElement.card(rows: Div.() -> Unit) = div {
@@ -505,8 +507,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
     }
 
-    // A row of a list: [title] over [detail], tapped for [onTap], with [trailing] at its end.
-    private fun ParentElement.listRow(key: String, title: String, detail: String?, onTap: (() -> Unit)?, trailing: Div.() -> Unit = {}) {
+    // A row of a list: [title] over [detail], tapped for [onTap], with [trailing] at its end; [danger] is for one that deletes.
+    private fun ParentElement.listRow(key: String, title: String, detail: String?, onTap: (() -> Unit)?, danger: Boolean = false, trailing: Div.() -> Unit = {}) {
         val palette = theme.palette
         div {
             id(key); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); bg(palette.surface)
@@ -517,7 +519,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             }
             div {
                 col(); flex1(); minW(0.px)
-                text(title) { size(15.px); ellipsis() }
+                text(title) { size(15.px); ellipsis(); if (danger) color(palette.danger) }
                 if (detail != null) text(detail) { size(12.px); color(palette.textMuted) }
             }
             trailing()
@@ -720,7 +722,16 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun Div.schedulePage() {
         val draft = model.draft
         val new = draft == null || draft.id.isEmpty()
-        screen(bar = { topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() }) }) { room -> scheduleBody(room) }
+        screen(bar = {
+            div {
+                row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
+                topHeading(back = {
+                    iconButton(AppIcons.Back, "Back") { id("back"); size(44.px); p(10.px); onClick { leaveSchedule() } }
+                }) { text(if (new) "New schedule" else "Schedule") { size(20.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) } }
+                // The page's one way on, where every editor has it.
+                button("Save", ButtonVariant.Primary, enabled = draft != null && draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
+            }
+        }) { room -> scheduleBody(room) }
     }
 
     private fun Div.scheduleBody(room: Px) {
@@ -792,12 +803,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     }
                 }
             }
-            div {
-                row(); gap(8.px); px(16.px); pt(20.px); flexNone()
-                button(if (new) "Add it" else "Keep it", enabled = draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
-                if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick {
-                    asking = Confirmation("Remove this schedule?", "Do not disturb no longer goes on by itself at its times.", "Remove") { model.removeSchedule() }
-                } }
+            if (!new) deleteButton("Remove schedule", "schedule-remove", style = { mx(16.px); mt(20.px) }) {
+                asking = Confirmation("Remove this schedule?", "Do not disturb no longer goes on by itself at its times.", "Remove") { model.removeSchedule() }
             }
         }
     }
@@ -876,7 +883,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             is WifiScan.Found -> {
                 div {
                     row(); itemsCenter(); pl(24.px); pr(16.px); pt(4.px); flexNone()
-                    text("Networks here") { flex1(); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+                    groupTitle("Networks here").flex1()
                     button("Scan again", ButtonVariant.Ghost) { id("wifi-scan"); onClick { model.scanWifi() } }
                 }
                 if (wifi.networks.isEmpty()) {
@@ -929,7 +936,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 }
                 div {
                     row(); itemsCenter(); pl(24.px); pr(16.px); pt(12.px); flexNone()
-                    text("Nearby") { flex1(); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+                    groupTitle("Nearby").flex1()
                     if (model.phone.bluetooth == true) {
                         if (model.searching) button("Stop", ButtonVariant.Ghost) { id("devices-stop"); onClick { model.stopSearch() } }
                         else button("Search", ButtonVariant.Ghost) { id("devices-search"); onClick { model.search() } }
@@ -1267,7 +1274,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             card {
                 listRow("app-open", "Open", null, onTap = { model.launchApp(app) })
                 if (!app.system) {
-                    listRow("app-uninstall", "Uninstall", "Android asks before it removes the app", onTap = { model.uninstall(app) })
+                    listRow("app-uninstall", "Uninstall", "Android asks before it removes the app", danger = true, onTap = { model.uninstall(app) })
                 }
             }
             div { h(16.px); flexNone() }

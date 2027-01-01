@@ -600,7 +600,7 @@ class GalleryTest {
         assertTrue(model.trashed.isEmpty())
         assertNull(model.viewing, "nothing left in the trash to show")
         assertTrue(model.media.any { it.id == second.id }, "back in the library")
-        assertTrue(window.shows("Nothing in the trash."))
+        assertTrue(window.shows("The trash is empty."))
     }
 
     @Test

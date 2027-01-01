@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
+import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
@@ -424,7 +427,7 @@ class PhoneView(
         if (contacts.loaded && shown.isEmpty()) {
             div {
                 pt(top)
-                if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + at the top adds one.")
+                if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + adds one.", AppIcons.Contacts)
                 else emptyPage("No contact matches.")
             }
             return
@@ -544,11 +547,7 @@ class PhoneView(
     private fun Div.favouriteTiles(favourites: List<Contact>) {
         val palette = theme.palette
         col(); gap(8.px); px(16.px); pt(4.px); pb(8.px)
-        div {
-            row(); itemsCenter(); gap(6.px); px(4.px)
-            icon(AppIcons.Star) { size(14.px); color(palette.textMuted) }
-            text("Favourites") { size(13.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
-        }
+        groupTitle("Favourites").px(8.px)
         div {
             row(); wrap(); gap(10.px)
             for (contact in favourites) {
@@ -640,10 +639,7 @@ class PhoneView(
                     is Email -> copyRow("email-${row.address.number}", row.address.number, row.address.label)
                     is Birthday -> copyRow("birthday", row.words, "Birthday")
                     is CallEntry -> pageCallRow(row)
-                    else -> div {
-                        px(24.px); pt(20.px); pb(6.px)
-                        text("Calls") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                    }
+                    else -> groupHeading("Calls")
                 }
             }
         }
@@ -701,13 +697,13 @@ class PhoneView(
                         text("Favourite") { flex1(); size(16.px) }
                         switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
                     }
-                    text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    groupTitle("Numbers").px(8.px).pt(10.px)
                     for (number in editor.numbers) numberEditor(editor, number)
                     addRow("editor-add-number", "Add a number") { editor.addNumber() }
-                    text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    groupTitle("E-mail").px(8.px).pt(10.px)
                     for (email in editor.emails) emailEditor(editor, email)
                     addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
-                    text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    groupTitle("Birthday").px(8.px).pt(10.px)
                     val birthday = editor.typedBirthday
                     if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
                     when (editor.problem) {
@@ -740,16 +736,11 @@ class PhoneView(
                     }
                     if (editor.id != null) {
                         // As in the clock's alarm editor: last on the page, and asked about first.
-                        div {
-                            id("editor-delete"); row(); itemsCenter(); justifyCenter(); h(48.px); mt(8.px); flexNone(); cursorPointer()
-                            role(Role.Button); label("Delete contact"); active { opacity(0.6f) }
-                            onClick {
-                                if (editor.canDelete) {
-                                    val who = editor.name.trim().ifEmpty { "This contact" }
-                                    confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
-                                }
+                        deleteButton("Delete contact", "editor-delete", style = { mt(8.px) }) {
+                            if (editor.canDelete) {
+                                val who = editor.name.trim().ifEmpty { "This contact" }
+                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
                             }
-                            text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
                         }
                     }
                 }
@@ -986,9 +977,9 @@ class PhoneView(
             div {
                 pt(top)
                 when {
-                    calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.")
+                    calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.", AppIcons.Call)
                     calls.query.isNotBlank() -> emptyPage("No call matches.")
-                    else -> emptyPage("No missed calls.")
+                    else -> emptyPage("No missed calls.", icon = AppIcons.Call)
                 }
             }
             return
@@ -1007,10 +998,7 @@ class PhoneView(
             estimatedHeight = 64.px, block = { id("recents"); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
             when (val row = rows[index]) {
                 is CallGroup -> callRow(row, calls)
-                else -> div {
-                    px(24.px); pt(16.px); pb(6.px)
-                    text(calls.dayLabel(row as Long)) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                }
+                else -> groupHeading(calls.dayLabel(row as Long), first = index == 0)
             }
         }
     }
@@ -1145,7 +1133,7 @@ class PhoneView(
             }
             val numbers = model.blocked
             if (numbers.isEmpty()) {
-                text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+                div { emptyPage("No numbers are blocked."); flexNone(); py(24.px) }
             }
             for ((i, number) in numbers.withIndex()) {
                 val person = model.contacts.contacts.firstOrNull { c -> c.numbers.any { PhoneNumbers.sameAnywhere(it.number, number) } }
@@ -1159,7 +1147,7 @@ class PhoneView(
                     button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
                 }
             }
-            text("Turn away without ringing") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(24.px); pt(24.px); pb(4.px) }
+            groupHeading("Turn away without ringing")
             screeningRow("reject-hidden", "Callers who hide their number", "They hear that you cannot be reached. The call stays in the list of calls.", model.rejectsHidden) { model.rejectsHidden = it }
             screeningRow("reject-strangers", "Numbers that are not in your contacts", "Also a doctor or a parcel service calling back: turn it on only when you are sure.", model.rejectsStrangers) { model.rejectsStrangers = it }
         }

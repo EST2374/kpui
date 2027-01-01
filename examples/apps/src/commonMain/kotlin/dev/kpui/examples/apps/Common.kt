@@ -343,9 +343,7 @@ internal fun ParentElement.listHalf(content: Div.() -> Unit): Div = div {
 
 /** The other part of it, until something of the list is chosen: [icon], and [words] that say what to do. */
 internal fun Div.nothingOpen(icon: String, words: String) {
-    id("nothing-open"); col(); flex1(); center(); gap(12.px); px(32.px)
-    icon(icon) { size(40.px); stroke(); color(theme.palette.textMuted) }
-    text(words) { color(theme.palette.textMuted) }
+    id("nothing-open"); emptyPage(words, icon = icon)
 }
 
 /** The colour behind the row of what is open beside its list. */

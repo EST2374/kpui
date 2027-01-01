@@ -185,7 +185,7 @@ class UnderTopTest {
                 val palette = filesThemes(mode).current.palette
                 val strongest = (seen.x.toInt()..seen.right.toInt()).flatMap { x -> (seen.y.toInt()..seen.bottom.toInt()).map { y -> image.getRGB(x * 2, y * 2) } }
                     .maxOf { contrast(it, palette.window.argb) }
-                assertTrue(strongest > 0.8 * contrast(palette.text.argb, palette.window.argb), "the top is open: nothing dims what lies between its parts, $strongest")
+                assertTrue(strongest > 0.8 * contrast(palette.textMuted.argb, palette.window.argb), "the top is open: nothing dims what lies between its parts, $strongest")
             } finally {
                 root.deleteRecursively()
             }

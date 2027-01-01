@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.files
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.awayWhileTyping
@@ -212,7 +214,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     repeat(3) { loadingBlock { w(RECENT_WIDTH.px); h(RECENT_CARD.px); drop(16f) } }
                 }
             } else if (recent.isEmpty()) {
-                text("No files yet. Photos, downloads and documents show up here.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
+                div { emptyPage("No files yet.", "Photos, downloads and documents show up here."); flexNone(); py(24.px) }
             } else {
                 div {
                     row(); gap(10.px); px(16.px); py(4.px); overflowXScroll()
@@ -287,7 +289,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun ParentElement.sectionTitle(title: String, key: String?, onMore: () -> Unit) = div {
         val palette = theme.palette
         row(); itemsCenter(); px(24.px); pt(18.px); pb(6.px)
-        text(title) { flex1(); size(15.px); weight(FontWeight.Medium) }
+        groupTitle(title).flex1()
         if (key != null) {
             div {
                 id(key); h(36.px); px(10.px); row(); center(); cursorPointer(); drop(12f)
@@ -577,8 +579,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             }
             items == null -> div { col(); flexNone(); pt(top); loadingRows("Reading", rows = 6, lead = 40.px) { gap(12.px); mx(8.px); px(12.px); h(64.px) } }
             items.isEmpty() -> div {
-                col(); flex1(); center(); px(32.px); pt(top)
-                text(empty) { color(palette.textMuted); textCenter() }
+                pt(top)
+                emptyPage(empty, icon = if (model.query.isBlank()) FileIcons.Folder else null)
             }
             model.grid -> {
                 // Rows of tiles, so that the list still lays out only what is on the screen.
@@ -693,10 +695,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         }
         val trash = model.trash
         if (trash.isEmpty()) {
-            div {
-                col(); flex1(); center()
-                text("The trash is empty.") { color(palette.textMuted) }
-            }
+            div { emptyPage("The trash is empty.", icon = FileIcons.Trash) }
             return
         }
         list(count = trash.size, key = { "t-${trash[it].id}" }, estimatedHeight = 110.px, block = { flex1(); pb(96.px) }) { index ->

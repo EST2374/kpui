@@ -967,7 +967,7 @@ class MapsTest {
         model.submit()
         window.settle()
         // The second request waits for its second.
-        assertTrue(window.shows("Searching..."))
+        assertNotNull(window.window.semantics().find("Searching"), "rows stand in for the places")
         assertEquals(1, server.searchesAsked.size)
         window.advance(Nominatim.GAP_MILLIS)
         window.settle()
@@ -1128,8 +1128,9 @@ class MapsTest {
     private fun Opened.keys(text: String) {
         for (end in 1..text.length) {
             model.type(text.take(end))
-            window.settle()
+            // Not `settle`: it waits for the placeholder to fade in, longer than anybody waits between two keys.
             window.advance(100)
+            window.renderFrame()
         }
     }
 
@@ -1140,7 +1141,7 @@ class MapsTest {
         window.click("search-field")
         opened.keys("hit")
         assertEquals(emptyList(), server.suggestionsAsked, "nobody is asked between two keys")
-        assertTrue(window.shows("Searching..."))
+        assertNotNull(window.window.semantics().find("Searching"), "rows stand in for the places")
         window.advance(PlaceFinder.PAUSE_MILLIS)
         window.settle()
         // Without Enter, and without Nominatim, which must not be asked for this.

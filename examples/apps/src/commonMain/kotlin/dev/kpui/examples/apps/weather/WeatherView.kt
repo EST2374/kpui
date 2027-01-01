@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.FeedbackButton
@@ -672,7 +673,7 @@ class WeatherView(
         }
         for (place in model.shown) placeRow(place)
         if (model.shown.isEmpty()) {
-            text("Find a town by its name to add it.") { color(palette.textMuted); px(24.px); py(12.px) }
+            div { emptyPage("No places yet.", "Find a town by its name to add it."); flexNone(); py(24.px) }
         }
         unitsSection()
     }
