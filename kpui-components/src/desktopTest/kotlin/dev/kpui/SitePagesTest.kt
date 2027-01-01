@@ -8,8 +8,9 @@ import kotlin.test.assertTrue
 /**
  * Keeps the project's site (`site/`) and its documents in step with the code: that the pages show
  * the samples [GuideSamplesTest] runs, that every component and style selector has its place on
- * them, that the names and the measurements on them exist, and that links lead somewhere. A new component without a line on its page fails here,
- * in the change that adds it, and not months later when somebody reads the page.
+ * them, that the names and the measurements on them exist, and that links lead somewhere. A new
+ * component without a line on its page fails here, in the change that adds it, and not months later
+ * when somebody reads the page.
  */
 class SitePagesTest {
     private val root = File("..").canonicalFile
@@ -75,9 +76,12 @@ class SitePagesTest {
         val known = HashSet<String>(FOREIGN)
         for (dump in dumps) dump.forEachLine { line -> WORD.findAll(line.substringBefore("//")).forEach { known += it.value } }
         assertTrue("textField" in known && "HeadlessWindow" in known, "the dumps are read: ${dumps.map { it.fromRoot() }}")
-        // The views of the samples, and the parts of the style selectors, `slider.thumb`.
+        // The views of the samples, and the parts of the style selectors, `slider.thumb`. A selector that
+        // the code puts together, as `checkbox.indicator`, is found in the rules of a built-in theme.
         WORD.findAll(File("src/desktopTest/kotlin/dev/kpui/GuideSamplesTest.kt").readText()).forEach { known += it.value }
-        for (file in sources()) SELECTOR.findAll(file.readText()).forEach { known += it.groupValues[1].split('.') }
+        for (file in sources()) for (selector in listOf(SELECTOR, RULE)) {
+            selector.findAll(file.readText()).forEach { known += it.groupValues[1].split('.') }
+        }
         val unknown = (guides + components).filter { "class=\"version\"" in it.readText() }.flatMap { page ->
             CODE.findAll(page.readText().replace(BLOCK, "")).map { it.groupValues[1].replace(TAG, "").unescaped().replace(QUOTED, "\"\"") }
                 .filterNot { NO_KOTLIN.containsMatchIn(it) }
@@ -180,6 +184,7 @@ class SitePagesTest {
         val IMPORT = Regex("(?m)^import .*$")
         val BUILDER = Regex("(?m)^fun ParentElement\\.(\\w+)\\(")
         val SELECTOR = Regex("styles\\.apply\\([^\"\\n]*\"([a-z.]+)\"")
+        val RULE = Regex("\\brule\\(\"([a-z.]+)\"")
         val LINK = Regex("(?:href|src|srcset)=\"([^\"]+)\"")
         val CODE = Regex("<code>(.*?)</code>", RegexOption.DOT_MATCHES_ALL)
         val BLOCK = Regex("<pre.*?</pre>", RegexOption.DOT_MATCHES_ALL)
