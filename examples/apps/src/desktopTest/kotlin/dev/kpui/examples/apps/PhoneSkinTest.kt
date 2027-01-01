@@ -227,6 +227,28 @@ class PhoneSkinTest {
         model.release()
     }
 
+    /** A skin dropped onto the phone is shown with the dial pad and a call, and a call that rings then is in it. */
+    @Test
+    fun aSkinFromAFileIsInTheNextCall() {
+        val settings = SettingsStore.inMemory()
+        val skins = phoneSkins(settings)
+        val text = """{ "format": 1, "app": "phone", "contract": 1, "id": "test", "name": "Test", "tokens": { "corners": "square" } }"""
+        val window = open { PhoneView(PhoneModel(asker), phoneThemes(), skins = skins) }
+        window.dropFiles("dial.key.5", files = listOf(PickedFile("test.json", null) { text.encodeToByteArray() }))
+        window.settle()
+        assertTrue("How Test looks" in window.labels(), window.labels().toString())
+        window.click("skin-add")
+        window.settle()
+        assertEquals("test", skins.current.id)
+        // Android may start the app for a call, which has to be there at once.
+        assertEquals("test", phoneSkins(settings).current.id)
+        val call = CallModel(SampleDates())
+        val ringing = open { CallView(call, skins = phoneSkins(settings)) }
+        call.show(SampleCallControl(), "0650 1234567", "Ben", CallPhase.Ringing)
+        ringing.settle()
+        ringing.largeEnough(listOf(PhoneContract.accept, PhoneContract.decline), skins.current)
+    }
+
     @Test
     fun theContactsAppHasNoSkins() {
         val model = PhoneModel(asker, contactsOnly = true)

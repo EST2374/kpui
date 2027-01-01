@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.reasonOf
 import dev.kpui.skin.*
 
 /** The height of the tabs under the dial pad, which stay the app's. */
@@ -553,4 +554,4 @@ private const val BOARD = """{
 internal val phoneManifests: List<String> = listOf(PAPER, HANDSET, BOARD)
 
 /** The phone's skins and the one chosen, kept in [settings]: the same one for the dial pad and the call page. */
-fun phoneSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(PhoneContract, phoneManifests, settings)
+fun phoneSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(PhoneContract, phoneManifests, settings, ::reasonOf)

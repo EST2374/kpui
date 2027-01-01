@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.calculator
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.reasonOf
 import dev.kpui.skin.*
 
 /** A key of the basic screen: its place in a skin, and what it presses in the model. */
@@ -236,4 +237,4 @@ private const val NUMPAD = """{
 internal val calculatorManifests: List<String> = listOf(PAPER, POCKET, TILL_ROLL, NUMPAD)
 
 /** The calculator's skins and the one chosen, kept in [settings]. */
-fun calculatorSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(CalculatorContract, calculatorManifests, settings)
+fun calculatorSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(CalculatorContract, calculatorManifests, settings, ::reasonOf)

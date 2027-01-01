@@ -1234,6 +1234,11 @@ private fun appShots(shot: Shot) {
         window.click("tab-recents")
         window.click("phone-look")
     }
+    // One that somebody sent as a file, as it is shown before it is added.
+    inSkin("phone-skin-offer", "kpui", ThemeMode.Light) { window ->
+        window.dropFiles("dial.key.5", files = listOf(harbour("phone", "")))
+        window.settle()
+    }
     // The recent calls (T2), one row open in the dark one.
     fun recents(name: String, mode: ThemeMode, openFirst: Boolean, missedOnly: Boolean = false, query: String = "") {
         val model = PhoneModel(object : PlatformAsker {
@@ -1598,6 +1603,26 @@ private fun appShots(shot: Shot) {
     skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
     skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
     skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("tools.look") }
+    // One that somebody sent as a file: before it is added, among the others, and with a fault.
+    fun sent(window: HeadlessWindow, file: PickedFile = harbour("calculator", HARBOUR_KEYS)) {
+        window.dropFiles("display.primary", files = listOf(file))
+        window.settle()
+    }
+    fun added(window: HeadlessWindow) {
+        sent(window)
+        window.click("skin-add")
+        window.settle()
+        window.click("tools.look")
+    }
+    skinned("calculator-skin-offer", "kpui", ThemeMode.Light) { sent(it) }
+    skinned("calculator-skin-added-dark", "kpui", ThemeMode.Dark, interact = ::added)
+    skinned("calculator-skin-added-tablet", "kpui", ThemeMode.Light, 900, 1000, interact = ::added)
+    skinned("calculator-skin-removed", "kpui", ThemeMode.Light) { window ->
+        added(window)
+        window.settle()
+        window.click("remove-com.example.harbour")
+    }
+    skinned("calculator-skin-fault", "kpui", ThemeMode.Light) { sent(it, harbour("calculator", HARBOUR_KEYS.replace("\"keypad.sign\"", "\"keypad.sing\""), ink = "#e0e6ea")) }
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {
@@ -3710,3 +3735,36 @@ private fun lake(): ByteArray {
     canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
     return surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
 }
+
+/** A skin as somebody else would send it, for the pictures of what its user is shown. */
+private fun harbour(app: String, more: String, ink: String = "#12303f"): PickedFile {
+    val text = """{
+      "format": 1, "app": "$app", "contract": 1, "id": "com.example.harbour", "name": "Harbour", "author": "Mara Lindt",
+      "tokens": {
+        "colors": {
+          "light": { "window": "#e8eef1", "surface": "#ffffff", "text": "$ink", "textMuted": "#3f5b69", "accent": "#0b6280", "onAccent": "#ffffff" },
+          "dark": { "window": "#0f1f28", "surface": "#1b313d", "text": "#e6f0f4", "textMuted": "#a5bdc9", "accent": "#ffb454", "onAccent": "#1b1204" }
+        },
+        "corners": "square"
+      }$more
+    }"""
+    return PickedFile("harbour.json", text.length.toLong()) { text.encodeToByteArray() }
+}
+
+/** Its arrangement for the calculator: the tools at the bottom, and a tall "=" on the right. */
+private const val HARBOUR_KEYS = """,
+      "styles": { "digit": { "fill": "surface", "text": "text", "radius": 6 }, "operator": { "radius": 6 }, "clear": { "radius": 6 }, "equals": { "radius": 6 } },
+      "screens": { "basic": [{ "root": { "column": [
+        { "slot": "display.primary", "weight": 1 }, { "slot": "display.result" },
+        { "grid": [
+          ["keypad.clear", "keypad.brackets", "keypad.percent", "keypad.divide", "tools.backspace"],
+          ["keypad.digit.7", "keypad.digit.8", "keypad.digit.9", "keypad.times", "keypad.equals"],
+          ["keypad.digit.4", "keypad.digit.5", "keypad.digit.6", "keypad.minus", "keypad.equals"],
+          ["keypad.digit.1", "keypad.digit.2", "keypad.digit.3", "keypad.plus", "keypad.equals"],
+          ["keypad.sign", "keypad.digit.0", "keypad.digit.0", "keypad.point", "keypad.equals"]
+        ], "gap": 6, "weight": 1.6 },
+        { "row": [
+          { "slot": "tools.history" }, { "slot": "tools.converter" }, { "slot": "tools.programmer" }, { "slot": "tools.scientific" },
+          { "space": 1 }, { "slot": "tools.feedback" }, { "slot": "tools.look" }
+        ] }
+      ], "gap": 8, "pad": 16 } }] }"""

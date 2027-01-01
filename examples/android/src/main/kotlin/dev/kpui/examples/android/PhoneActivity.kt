@@ -42,12 +42,15 @@ class PhoneActivity : Activity() {
         PhoneCalls.appContext = applicationContext
         view = setKpuiContent { screen }
         dialFrom(intent)
+        // Not again when Android brings the activity back.
+        if (savedInstanceState == null) offerSkin(intent, PhoneCalls.skins)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         dialFrom(intent)
+        offerSkin(intent, PhoneCalls.skins, again = true)
     }
 
     // Another app's "dial this" (ACTION_DIAL or a tel: link) puts the number on the keypad; the
@@ -86,6 +89,8 @@ class PhoneActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // The skins outlive this page, since the call screen has them too.
+        if (isFinishing) PhoneCalls.skins.close()
         onPhone.release()
         model.release()
         line.release()

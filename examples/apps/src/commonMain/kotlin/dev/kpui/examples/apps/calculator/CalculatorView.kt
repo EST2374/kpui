@@ -110,7 +110,6 @@ class CalculatorView(
     val skins: SkinHost = calculatorSkins(),
 ) : View() {
     private val look = SkinThemes(skins, themes)
-    private var skinsOpen by state(false)
 
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Calculator", look = { textColor(CurrentSkin.current?.look("tool")?.text ?: theme.palette.textMuted) })
@@ -132,7 +131,7 @@ class CalculatorView(
             result isWrongWhen { model.error != null }
             result does { model.placeCaret(Int.MAX_VALUE) }
             history draws { historyList(inSkin = true) }
-            lookButton does { skinsOpen = true }
+            lookButton does { skins.open() }
             historyButton does { openHistory(!model.historyOpen) }
             historyButton isOnWhen { model.historyOpen }
             converterButton does { openConverter(!model.converter.open) }
@@ -150,7 +149,7 @@ class CalculatorView(
 
     override fun render(): Element = surface(look) {
         col(); bg(theme.palette.window)
-        skinSheet(skinsOpen, onClose = { skinsOpen = false }, look, CalculatorContract.basic)
+        skinSheet(look, CalculatorContract.basic)
         confirmDialog(asking, onClose = { asking = null })
         // By the room between the bars; the keyboard, which the feedback form opens, turns nothing.
         val landscape = pageWidth() > pageHeight() + SystemAppearance.keyboardHeight
@@ -159,6 +158,8 @@ class CalculatorView(
         // (FEEDBACK.md 48). What a key types is asked first: Shift+8 is no 8, but × on a US
         // keyboard and a bracket on a German one.
         focusable(); autoFocus()
+        // A skin dragged here from a file manager, as its designer has it at hand.
+        onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }
         onKeyDown { event ->
             when (val typed = event.text ?: event.key) {
                 in DIGIT_KEYS -> pressDigit(typed)
@@ -173,7 +174,7 @@ class CalculatorView(
                 Keys.Backspace -> backspace()
                 Keys.Escape -> when {
                     // Before it clears what is typed.
-                    skinsOpen -> skinsOpen = false
+                    skins.isOpen -> skins.back()
                     model.historyOpen -> model.historyOpen = false
                     model.converter.open -> model.converter.open = false
                     model.programmer.open -> model.programmer.open = false
@@ -313,7 +314,7 @@ class CalculatorView(
     }
 
     private fun ParentElement.skinButton(color: Color, block: Div.() -> Unit = {}) =
-        iconButton(CalculatorContract.lookButton, active = false) { skinsOpen = true }.apply { textColor(color); block() }
+        iconButton(CalculatorContract.lookButton, active = false) { skins.open() }.apply { textColor(color); block() }
 
     /**
      * The expression one character per element, so a tap finds the character under the finger

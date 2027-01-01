@@ -87,7 +87,6 @@ class PhoneView(
     val skins: SkinHost = phoneSkins(),
 ) : View() {
     private val look = SkinThemes(skins, themes)
-    private var skinsOpen by state(false)
 
     // Buttons that call are as the dial pad's: green whatever colour the user gave the apps, since a red one hangs up.
     private val callFill: Color get() = look.worn.look("callKey").fill ?: theme.palette.accent
@@ -137,7 +136,10 @@ class PhoneView(
 
     override fun render(): Element = surface(look) {
         col(); bg(theme.palette.window)
-        skinSheet(skinsOpen, onClose = { skinsOpen = false }, look, PhoneContract.pad)
+        if (!model.contactsOnly) {
+            skinSheet(look, PhoneContract.pad, PhoneContract.ongoing)
+            onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }
+        }
         // On a tablet the contacts stay beside the page of the one that is open.
         val beside = listBeside()
         if (!beside || model.editor != null || syncing) pageColumn()
@@ -237,7 +239,7 @@ class PhoneView(
         topActions {
             child(feedback)
             // Not on the dial pad, which is the skins': here the way to another one is never lost.
-            if (!model.contactsOnly) roundIcon("phone-look", SkinIcon, "Look") { skinsOpen = true }
+            if (!model.contactsOnly) roundIcon("phone-look", SkinIcon, "Look") { skins.open() }
             if (model.tab == PhoneTab.Contacts && model.showsContacts) {
                 if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
                 roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }

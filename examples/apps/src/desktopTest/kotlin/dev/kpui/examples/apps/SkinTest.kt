@@ -186,6 +186,99 @@ class SkinTest {
         assertTrue(skins.current.isDefault)
     }
 
+    private fun manifest(rest: String = "", id: String = "test") =
+        """{ "format": 1, "app": "calculator", "contract": 1, "id": "$id", "name": "${id.replaceFirstChar { it.uppercase() }}"${if (rest.isEmpty()) "" else ", $rest"} }"""
+
+    private fun file(text: String, name: String = "mine.json") = PickedFile(name, text.length.toLong()) { text.encodeToByteArray() }
+
+    private fun HeadlessWindow.says(words: String): Boolean = semantics().nodes.any { words in it.label.orEmpty() }
+
+    /** From the picker to the calculator in it, and back out again. What is kept and how is tested in kpui-skin. */
+    @Test
+    fun aSkinFromAFileIsLookedAtAddedReplacedAndRemoved() {
+        val settings = SettingsStore.inMemory()
+        val skins = calculatorSkins(settings)
+        val model = CalculatorModel()
+        val window = open(skins = skins, model = model)
+        window.keypad("7")
+        var picked = emptyList<PickedFile>()
+        window.answerRequests = { if (it is PickFilesRequest) PickFilesAnswer(picked) else it.fallback }
+        fun tap(id: String) {
+            window.click(id)
+            window.settle()
+        }
+        tap("tools.look")
+        // Closed without a choice, the page is as it was.
+        tap("add-skin")
+        assertTrue(window.find { it.key == "skin-default" }.isNotEmpty())
+
+        picked = listOf(file(manifest(""""tokens": { "corners": "square" }, "author": "Ada"""")))
+        tap("add-skin")
+        assertTrue(window.says("How Test, by Ada looks"))
+        assertTrue(skins.current.isDefault, "only looked at")
+        tap("skin-add")
+        assertEquals("Test", skins.current.name)
+        assertEquals("7", model.expression)
+        assertEquals(emptyList(), window.find { it.key == "skins" }, "the calculator is seen in it")
+        window.keypad("5")
+        assertEquals("75", model.expression)
+        assertEquals("Test", calculatorSkins(settings).current.name)
+
+        tap("tools.look")
+        assertEquals(1, window.find { it.key.toString().startsWith("remove-") }.size, "those of the app stay")
+        picked = listOf(file(manifest(""""version": 2""")))
+        tap("add-skin")
+        assertTrue(window.says("Version 2 takes the place of your version 1."))
+        tap("skin-add")
+        tap("tools.look")
+        tap("remove-test")
+        assertTrue(skins.current.isDefault)
+        tap("snackbar-action")
+        assertEquals(2, skins.current.manifest.version)
+    }
+
+    @Test
+    fun aSkinWithAFaultIsNotAddedAndSaysWhy() {
+        val skins = calculatorSkins()
+        val model = CalculatorModel()
+        val window = open(skins = skins, model = model)
+        window.keypad("7")
+        // As it is dragged onto the calculator from a file manager.
+        fun drop(file: PickedFile) {
+            window.dropFiles("display.primary", files = listOf(file))
+            window.settle()
+        }
+        drop(file(manifest(""""styles": { "digit": { "radius": 900 } }""")))
+        assertTrue(window.says("Test has a fault"))
+        assertTrue(window.says("styles.digit.radius"))
+        assertTrue(window.find { it.key == "skin-add" }.isEmpty())
+        window.click("skin-copy")
+        assertTrue("styles.digit.radius" in window.window.clipboardText.orEmpty(), window.window.clipboardText)
+        window.click("skin-decline")
+        window.settle()
+        assertTrue(window.find { it.key == "skin-list" }.isNotEmpty())
+
+        skins.offer(file(manifest().replace("\"calculator\"", "\"phone\"")))
+        window.settle()
+        assertTrue(window.says("This is no skin for this app"))
+        assertTrue(window.says("this skin is for \"phone\""))
+        skins.offer(file(manifest().replace("\"contract\": 1", "\"contract\": 7")))
+        window.settle()
+        assertTrue(window.says("This skin needs a newer version of the app"))
+        // Escape goes back first, then closes, and leaves the calculation alone.
+        window.window.keyDown(Keys.Escape)
+        window.settle()
+        assertTrue(skins.isOpen && skins.offer == null)
+        window.window.keyDown(Keys.Escape)
+        window.settle()
+        assertFalse(skins.isOpen)
+        assertEquals("7", model.expression)
+
+        skins.offer(PickedFile("gone.json", null) { throw java.io.FileNotFoundException("ENOENT") })
+        window.settle()
+        assertTrue(window.says("gone.json could not be read. It is no longer there."))
+    }
+
     @Test
     fun aManifestIsFollowedWhileItIsWritten() {
         val skins = calculatorSkins()

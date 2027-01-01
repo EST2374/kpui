@@ -266,6 +266,26 @@ For a designer the file is followed while it is edited, and what is wrong is pri
 
 A file caught halfway through saving is no skin, and the last good one stays.
 
+## A skin from a file
+
+"From a file" on the page with the skins asks for a manifest. On the desktop and in the browser one can
+be dropped onto the calculator and the phone too. On Android both are offered ("Skin for kpui
+Calculator") where another app opens or shares a JSON file. All of them lead to the same question:
+
+- **A clean skin** is shown in small with its name and author, and "Add" keeps it and wears it. With the
+  `id` of a skin the user has already it takes that one's place, and the page says which version goes
+  and which comes. The ids of the skins that come with the app cannot be taken.
+- **A skin with a fault** is not added. Its user reads that, and can copy the list of issues for
+  whoever made it. One for a newer contract or format asks for an update of the app instead.
+
+![A calculator skin from a file, the same among the others, one with a fault, and one for the phone](images/skin-from-a-file.png)
+
+The manifest is kept in the app's settings (`skin-files`), not in a folder: it is a few kilobytes, and
+the settings are there on every platform. It is the whole manifest, with what this version does not
+know, and it is checked again whenever the app starts, which takes a few milliseconds. Of those that
+are not worn that waits until the page opens. Up to 24 fit. A user's own skin can be removed on the same
+page, with "Undo" until the page closes.
+
 ## An app gets skins
 
 1. Write its contract, an `object` of `SkinContract` with the slots of a screen and the app's own look as
@@ -273,7 +293,10 @@ A file caught halfway through saving is no skin, and the last good one stays.
 2. `bind` the slots to the model, and draw `skinned(screen, themes.worn)` in `surface(themes)` with
    `SkinThemes(host, themes)`. An app that is nothing but its slots can be a `SkinnedScreen`.
 3. Compare its pictures with those from before: nothing may have changed.
-4. Put a button for `tools.look` or its like into the contract, and `skinSheet` behind it.
+4. Put a button for `tools.look` or its like into the contract, and behind it `skins.open()` and
+   `skinSheet(themes, screen)`. With several screens, all of them are shown of a skin that is offered.
+5. For skins from files: `onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }` at the
+   root, and on Android the two intent filters of `CalculatorActivity` with `offerSkin` (`SkinFiles.kt`).
 
 ## What comes next
 
@@ -301,8 +324,9 @@ Each step is a branch of its own and leaves the app working.
     none of the turns and switches repeated afterwards: the cause is not known.
 - [ ] **SK12 The whole calculator.** The scientific and programmer's keys, the converter and the phone on
   its side as screens that skins may arrange too.
-- [ ] **SK6 A skin from a file.** "Add a skin" in the choice: pick a file, see its issues, keep it in
-  the app's own folder. Only clean ones are taken; a skin can be removed again.
+- [x] **SK6 A skin from a file.** Pick, drop or open a file, see its issues, keep it. Only clean ones are
+  taken; a skin can be removed again. *Open:* "Open with" on a real phone; the simulated Android has it
+  (`SkinFileTest`).
 - [ ] **SK9 Pictures and fonts.** A skin as a ZIP with a list of its files. Needs limits for the size
   of a picture once unpacked and a decision about fonts, whose readers are a target for attacks.
 - [ ] **SK10 A tool for designers.** The web page of the calculator with a manifest beside it and the
