@@ -45,7 +45,11 @@ class SheetShapeTest {
         assertEquals(800f, sheet.bottom, 0.5f, "$key lies at the foot")
         val y = sheet.top.toInt() + 3
         val fill = image.getRGB(sheet.left.toInt() + 60, y)
-        fun isFill(x: Int): Boolean = image.getRGB(x, y).let { c -> listOf(0, 8, 16).all { abs((c shr it and 0xFF) - (fill shr it and 0xFF)) < 12 } }
+        // The pixels along the curve are mixed from both: how near to the sheet counts as the sheet goes by how far
+        // the page beside it is from it, which is little in the dark.
+        val page = image.getRGB(sheet.left.toInt() + 1, y)
+        val near = listOf(0, 8, 16).maxOf { abs((page shr it and 0xFF) - (fill shr it and 0xFF)) } * 0.1f
+        fun isFill(x: Int): Boolean = image.getRGB(x, y).let { c -> listOf(0, 8, 16).all { abs((c shr it and 0xFF) - (fill shr it and 0xFF)) <= near } }
         // The edge itself may be a hairline.
         val left = (1 until 60).first { isFill(sheet.left.toInt() + it) }
         val right = (1 until 60).first { isFill(sheet.right.toInt() - 1 - it) }

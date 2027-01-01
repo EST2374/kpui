@@ -53,31 +53,31 @@ class BarHeightsTest {
         override suspend fun openSettings() {}
     }
 
-    private fun open(view: View): HeadlessWindow =
-        HeadlessWindow(390, 800, clock = VirtualClock()) { view }.also { windows += it; it.arrive() }
+    // What the app loads is there once [start] and what it set going are done, and [then] does what a finger would.
+    private fun open(view: View, start: () -> Unit = {}, then: () -> Unit = {}): HeadlessWindow =
+        HeadlessWindow(390, 800, clock = VirtualClock()) { view }.also {
+            windows += it
+            start(); it.settle()
+            then(); it.settle()
+        }
 
-    private fun HeadlessWindow.arrive() {
-        advance(0)
-        renderPng()
-        advance(600)
-        renderPng()
-    }
-
-    private fun calendar() = CalendarModel(MemoryCalendars.sample(today), nobody, SetClockTime(noon)).also { it.resume() }
-    private fun photos() = GalleryModel(nobody, SampleMedia(), SampleDates(), EmptyCoroutineContext).also { it.resume() }
-    private fun phone() = PhoneModel(nobody).also { it.tab = PhoneTab.Contacts; it.resume() }
+    private fun calendar() = CalendarModel(MemoryCalendars.sample(today), nobody, SetClockTime(noon))
+    private fun photos() = GalleryModel(nobody, SampleMedia(), SampleDates(), EmptyCoroutineContext)
+    private fun phone() = PhoneModel(nobody).also { it.tab = PhoneTab.Contacts }
 
     @Test
     fun theTabsOfEveryAppStandAtOneHeight() {
+        val (phone, calendar, photos) = Triple(phone(), calendar(), photos())
         val apps = listOf(
-            Triple("phone", "Recents", PhoneView(phone())), Triple("calendar", "Week", CalendarView(calendar())),
-            Triple("clock", "World", ClockView(ClockModel(SettingsStore.inMemory(), SetClockTime(noon)))),
-            Triple("photos", "Albums", GalleryView(photos())), Triple("chat", "People", ChatView(ChatModel())),
+            Triple("phone", "Recents", open(PhoneView(phone), phone::resume)),
+            Triple("calendar", "Week", open(CalendarView(calendar), calendar::resume)),
+            Triple("clock", "World", open(ClockView(ClockModel(SettingsStore.inMemory(), SetClockTime(noon))))),
+            Triple("photos", "Albums", open(GalleryView(photos), photos::resume)),
+            Triple("chat", "People", open(ChatView(ChatModel()))),
         )
         val tabs = mapOf("phone" to "tab-contacts", "calendar" to "tab-month", "clock" to "tab-alarms", "photos" to "tab-photos")
-        val label = open(apps[0].third).find { it.text == apps[0].second }.maxBy { it.bounds.y }.bounds
-        for ((app, name, view) in apps) {
-            val window = open(view)
+        val label = apps[0].third.find { it.text == apps[0].second }.maxBy { it.bounds.y }.bounds
+        for ((app, name, window) in apps) {
             assertEquals(label.y, window.find { it.text == name }.maxBy { it.bounds.y }.bounds.y, 0.6f, "$app's labels")
             // The chosen tab is a block of 48 in the middle of a bar of 56.
             val chosen = window.boundsOf(tabs[app] ?: continue)
@@ -92,8 +92,7 @@ class BarHeightsTest {
     }
 
     // [title] beside the way [back] is as a [topBar] would have it, in a pill of 44 in a bar of 60.
-    private fun check(view: View, title: String, back: String) {
-        val window = open(view)
+    private fun check(window: HeadlessWindow, title: String, back: String) {
         val shown = window.find { it.text == title && it.isVisible }.minBy { it.bounds.y }.bounds
         val wanted = open(Titled(title)).find { it.text == title }.single().bounds
         assertEquals(wanted.height, shown.height, 0.1f, "\"$title\" in its size")
@@ -104,25 +103,43 @@ class BarHeightsTest {
 
     @Test
     fun theTitlesOfThePagesBehindTheFirstOneAreAlike() {
-        check(PhoneView(phone().apply { edit(null) }), "New contact", "editor-close")
-        check(CalendarView(calendar().apply { nav.push(CalendarScreen.Calendars) }), "Calendars", "back")
-        check(CalendarView(calendar().apply { newEvent() }), "New event", "edit-cancel")
-        check(ClockView(ClockModel(SettingsStore.inMemory(), SetClockTime(noon)).apply { newAlarm() }), "New alarm", "edit-cancel")
-        check(NotesView(NotesModel().apply { start(); openTrash() }), "Trash", "trash-back")
-        val radar = RadarModel(SampleRadar { noon }, { noon }, worker = Dispatchers.Unconfined)
-        val weather = { WeatherModel(SampleWeather { noon }, clock = { noon }, radar = radar).apply { add(SampleWeather.PLACES[1]) } }
-        check(WeatherView(weather().apply { openPlaces() }, animate = false), "Places and settings", "places-back")
-        check(WeatherView(weather().apply { openRadar() }, animate = false), RADAR_TITLE, "radar-back")
-        check(GalleryView(photos().apply { openTrash() }), "Trash", "trash-back")
-        check(GalleryView(photos().apply { select(media.first()) }), "1 selected", "selection-close")
-        val album = photos()
-        check(GalleryView(album.apply { openAlbum(shownAlbums.first()) }), album.shownAlbums.first().name, "album-back")
+        val phone = phone()
+        check(open(PhoneView(phone), phone::resume) { phone.edit(null) }, "New contact", "editor-close")
+        fun calendar(title: String, back: String, show: CalendarModel.() -> Unit) {
+            val model = calendar()
+            check(open(CalendarView(model), model::resume) { model.show() }, title, back)
+        }
+        calendar("Calendars", "back") { nav.push(CalendarScreen.Calendars) }
+        calendar("New event", "edit-cancel") { newEvent() }
+        val clock = ClockModel(SettingsStore.inMemory(), SetClockTime(noon))
+        check(open(ClockView(clock)) { clock.newAlarm() }, "New alarm", "edit-cancel")
+        val notes = NotesModel()
+        check(open(NotesView(notes), notes::start) { notes.openTrash() }, "Trash", "trash-back")
+        fun weather(title: String, back: String, show: WeatherModel.() -> Unit) {
+            val radar = RadarModel(SampleRadar { noon }, { noon }, worker = Dispatchers.Unconfined)
+            val model = WeatherModel(SampleWeather { noon }, clock = { noon }, radar = radar)
+            check(open(WeatherView(model, animate = false), { model.add(SampleWeather.PLACES[1]) }) { model.show() }, title, back)
+        }
+        weather("Places and settings", "places-back") { openPlaces() }
+        weather(RADAR_TITLE, "radar-back") { openRadar() }
+        fun photos(back: String, show: GalleryModel.() -> String) {
+            val model = photos()
+            var title = ""
+            val window = open(GalleryView(model), model::resume) { title = model.show() }
+            check(window, title, back)
+        }
+        photos("trash-back") { openTrash(); "Trash" }
+        photos("selection-close") { select(media.first()); "1 selected" }
+        photos("album-back") { openAlbum(shownAlbums.first()); shownAlbums.first().name }
         val root = kotlin.io.path.createTempDirectory("kpui-files").toFile()
         try {
             SampleFiles.create(root, noon)
-            val files = { FilesModel(DiskFiles(root, io = Dispatchers.Unconfined)).also { it.start() } }
-            check(FilesView(files().apply { openTrash() }), "Trash", "trash-back")
-            check(FilesView(files().apply { openRecent() }), "Recent files", "list-back")
+            fun files(title: String, back: String, show: FilesModel.() -> Unit) {
+                val model = FilesModel(DiskFiles(root, io = Dispatchers.Unconfined))
+                check(open(FilesView(model), model::start) { model.show() }, title, back)
+            }
+            files("Trash", "trash-back") { openTrash() }
+            files("Recent files", "list-back") { openRecent() }
         } finally {
             root.deleteRecursively()
         }
@@ -132,13 +149,11 @@ class BarHeightsTest {
     @Test
     fun choosingPhotosLeavesThemWhereTheyAre() {
         val model = photos()
-        val window = open(GalleryView(model))
-        model.openAlbum(model.shownAlbums.first { it.items.size > 2 })
-        window.arrive()
+        val window = open(GalleryView(model), model::resume) { model.openAlbum(model.shownAlbums.first { it.items.size > 2 }) }
         val photo = model.album!!.items.first()
         val before = window.boundsOf("media-${photo.id}")
         model.select(photo)
-        window.arrive()
+        window.settle()
         assertEquals(before, window.boundsOf("media-${photo.id}"))
     }
 }
