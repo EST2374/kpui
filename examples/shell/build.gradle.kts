@@ -65,6 +65,10 @@ kotlin {
             implementation(project(":kpui-native"))
             implementation(project(":kpui-components"))
         }
+        // The time zones of the calendar's events: java.util.TimeZone here stands on kotlinx-datetime.
+        linuxMain.dependencies {
+            implementation(libs.datetime)
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
