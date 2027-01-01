@@ -2100,6 +2100,9 @@ class CodeView : View() {
         hoverJob = launch { showHover(head, at, null) }
     }
 
+    /** Runs [work], and says [text] at the caret until it is done, once that takes a while. */
+    internal suspend fun <T> sayingSo(text: String, work: suspend () -> T): T = sayingSo(text, document.primary.head, work)
+
     // Runs [work], and says [text] at [offset] once that takes a while: a large project on a phone's storage does.
     private suspend fun <T> sayingSo(text: String, offset: Int, work: suspend () -> T): T {
         var said: HoverCard? = null
