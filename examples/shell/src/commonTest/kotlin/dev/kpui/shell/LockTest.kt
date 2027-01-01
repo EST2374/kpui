@@ -106,4 +106,17 @@ class LockTest {
         assertEquals("abcde", lock.password)
         left.dispose(); right.dispose()
     }
+
+    @Test
+    fun theNextWayIsTriedOnlyWhenTheOneBeforeCouldNotLock() = kotlinx.coroutines.runBlocking {
+        val tried = ArrayList<String>()
+        fun way(name: String, locks: Boolean) = LockWay(name) { tried.add(name); locks }
+        assertTrue(lockWith(listOf(way("own", false), way("other", true), way("session", true))))
+        assertEquals(listOf("own", "other"), tried, "what locked is the last one asked")
+        tried.clear()
+        // Nothing locked: whoever asked hears it, and tells the user instead of leaving the desk open without a word.
+        assertFalse(lockWith(listOf(way("own", false), way("other", false))))
+        assertEquals(listOf("own", "other"), tried)
+        assertFalse(lockWith(emptyList()))
+    }
 }

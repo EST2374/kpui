@@ -29,6 +29,9 @@ object Moving : Entity() {
         /** The test build's launcher layout [text] for the released launcher; only the launcher's host has to know. */
         fun layout(text: String?, installed: (id: String) -> Boolean): MovedLayout? = null
 
+        /** The launcher's layout [text] without the kids mode's PIN, which the file does not get. */
+        fun layoutWithoutPin(text: String): String
+
         /** Whether the app or the screen with the id [id] (`package` or `package/activity`) is installed. */
         fun installed(id: String): Boolean
 
@@ -110,13 +113,19 @@ object Moving : Entity() {
         exported = false
         launch {
             try {
-                val stores = STORES.associateWith { host.read(it) } + STORES.associate { filesOf(it) to host.files(it)?.read().orEmpty() }
+                val stores = STORES.associateWith { forFile(host, it, host.read(it)) } + STORES.associate { filesOf(it) to host.files(it)?.read().orEmpty() }
                 val text = MoveFile.write(stores.filterValues { it.isNotEmpty() })
                 exported = host.save(window, "kpui-test-build.txt", text)
             } catch (e: Exception) {
                 problem = "The file could not be written. ${reasonOf(e)}"
             }
         }
+    }
+
+    /** What of the [values] in [store] goes into the file: all but what is secret, since the file is not protected. */
+    private fun forFile(host: Host, store: String, values: Map<String, Any>): Map<String, Any> {
+        val layout = values["layout"] as? String
+        return if (store == "launcher" && layout != null) values + ("layout" to host.layoutWithoutPin(layout)) else values
     }
 
     /**

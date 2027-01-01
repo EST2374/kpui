@@ -1,0 +1,16 @@
+# The workflows name every action by its commit, with the version beside it, because a tag can be
+# moved to other code. This opens one pull request a week with the newer versions, so that the
+# pins do not go stale. A version waits a week first: a bad one is usually noticed by then.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]

@@ -95,12 +95,12 @@ fun main(args: Array<String>) {
     val servers = commands.map { ProcessLspTransport.spec(it, log) }
     val startup = "--startup" in args
     val remote = args.firstOrNull { it.startsWith("--remote=") }?.removePrefix("--remote=")
+    val ssh = args.firstOrNull { it.startsWith("--ssh=") }?.removePrefix("--ssh=")
     if ("--new-token" in args && "--serve" !in args) {
         println("Token: ${newToken()}")
         println("The one before is refused from now on, but by an editor that already serves only once it is started again.")
         return
     }
-    val ssh = args.firstOrNull { it.startsWith("--ssh=") }?.removePrefix("--ssh=")
     if ("--serve" in args || startup || remote != null) {
         // One project for the whole run: served, measured, or on another machine.
         val given = paths.firstOrNull() ?: File(".").absoluteFile.normalize()
