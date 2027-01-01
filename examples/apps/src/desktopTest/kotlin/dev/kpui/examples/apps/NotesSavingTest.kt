@@ -181,12 +181,12 @@ class NotesSavingTest {
         server.addUser("anna", "secret-password")
         val state = MemorySyncStore()
         val backend = Backend(SettingsStore.inMemory(), DeviceInfo("Phone", "linux"), MemoryVault()) { server.transport("Phone") }
-        fun start(): Triple<HeadlessWindow, NotesModel, NotesSync> {
+        fun start(on: Folder): Triple<HeadlessWindow, NotesModel, NotesSync> {
             lateinit var sync: NotesSync
-            val (window, model) = window(FolderNoteStore(disk)) { NotesSync(it, backend, state, listen = false).also { s -> sync = s } }
+            val (window, model) = window(FolderNoteStore(on)) { NotesSync(it, backend, state, listen = false).also { s -> sync = s } }
             return Triple(window, model, sync)
         }
-        val (first, model, sync) = start()
+        val (first, model, sync) = start(disk)
         runBlocking { assertTrue(backend.signIn("localhost:8080", "anna", "secret-password"), backend.signInError) }
         runBlocking { sync.sync.syncNow() }
         first.advance(0)
@@ -197,8 +197,8 @@ class NotesSavingTest {
         // The process ends here; what was only in it is gone. The next one starts from the disk.
         sync.release()
         assertEquals(emptyList(), dir.listFiles().orEmpty().filter { it.isFile })
-        disk.full = emptySet()
-        val (second, again, sync2) = start()
+        // For it the disk stays full: its store's thread may still be at a last try to save the note.
+        val (second, again, sync2) = start(JavaFolder(dir))
         runBlocking { sync2.sync.syncNow() }
         until(second) { again.notes.isNotEmpty() }
         assertEquals(listOf("# Shopping\n\nMilk"), again.notes.map { it.text })
