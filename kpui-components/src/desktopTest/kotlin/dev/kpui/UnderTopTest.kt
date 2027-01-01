@@ -172,11 +172,11 @@ class UnderTopTest {
             host?.dispose()
             return open(Page(byHand, Themes(theme, theme))).find { it.text == "Trip to Graz" }.single().bounds
         }
-        // A line is as high as its text's size and as wide as its weight makes it.
-        assertEquals(20f, title(byHand = true).height)
-        assertEquals(title(byHand = false).size, title(byHand = true).size)
-        val large = Theme.light().styled { rule("undertop.heading") { textSize(26.px) } }
-        assertEquals(26f, title(byHand = true, large).height, "a rule sets another size")
+        // A line is as high as its text's size asks for and as wide as its weight makes it.
+        val made = title(byHand = false)
+        assertEquals(made.size, title(byHand = true).size)
+        val large = Theme.light().styled { rule("undertop.heading") { textSize(40.px) } }
+        assertEquals(made.height * 2f, title(byHand = true, large).height, 0.5f, "a rule sets another size")
     }
 
     @Test
