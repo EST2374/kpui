@@ -74,10 +74,11 @@ The root `AGENTS.md` applies; besides it:
   WebUSB. A change to the packets is held against what the real `adb` sent (`src/recordedTest`, run by
   `AdbProtocolTest` on the JVM and `WebInstallerTest` in the browser). Neither way ever uninstalls
   an app or installs a lower version.
-- **Skins** (`kpui-skin`, `docs/SKINS.md`). The calculator's basic screen is drawn by the engine from a
-  manifest, its own look too (`OWN_LOOK` in `CalculatorSkins.kt`). A new key there gets a slot in
-  `CalculatorContract`, whose version goes up, a line in `bind` and a place in every manifest. The keys'
-  ids are the slots' (`keypad.digit.7`, `tools.history`), in the arrangements the app draws itself as well.
+- **Skins** (`kpui-skin`, `docs/SKINS.md`). All of the calculator's screens are drawn by the engine from
+  a manifest, its own look too (`OWN_LOOK` in `CalculatorSkins.kt`). A new key gets a slot in
+  `CalculatorContract`, whose version goes up, a line in `bind` and a place in every manifest that
+  arranges its screen. The keys' ids are the slots' (`keypad.digit.7`, `tools.history`), also within the
+  parts the app draws itself. `SkinTest` measures every skin in every mode.
   The phone's dial pad and call pages are the same (`PhoneSkins.kt`, `PhoneContract`): a new button of
   a call gets a slot, or takes another's place with `insteadOf`, and every skin is measured again by
   `PhoneSkinTest`. On Android the phone, its calls and the call page share one `SkinHost` (`PhoneCalls.skins`).

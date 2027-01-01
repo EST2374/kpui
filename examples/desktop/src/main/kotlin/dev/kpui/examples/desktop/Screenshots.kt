@@ -1584,6 +1584,8 @@ private fun appShots(shot: Shot) {
     calculator("calculator-scientific", 390, 800, ThemeMode.Light, listOf("1", "0", "nCr", "3", "+", "log₂", "6", "4"), scientific = true, group = "More")
     calculator("calculator-scientific-dark", 390, 800, ThemeMode.Dark, listOf("sin⁻¹", "0", ".", "5"), scientific = true, second = true)
     calculator("calculator-programmer", 390, 800, ThemeMode.Light, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
+    calculator("calculator-programmer-landscape", 800, 390, ThemeMode.Dark, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
+    calculator("calculator-history-landscape", 800, 390, ThemeMode.Light, listOf("1", "2", "×", "3", "=", "8", "4", "÷", "7", "="), history = true)
     // The same calculation in every skin (docs/SKINS.md), and the page they are chosen on.
     fun skinned(name: String, skin: String, mode: ThemeMode, width: Int = 390, height: Int = 800, prepare: dev.kpui.examples.apps.calculator.CalculatorModel.() -> Unit = {}, interact: (HeadlessWindow) -> Unit = {}) {
         val model = dev.kpui.examples.apps.calculator.CalculatorModel()
@@ -1598,6 +1600,10 @@ private fun appShots(shot: Shot) {
     skinned("calculator-skin-pocket", "Pocket", ThemeMode.Light)
     skinned("calculator-skin-pocket-landscape", "Pocket", ThemeMode.Light, 800, 390)
     skinned("calculator-skin-pocket-converter", "Pocket", ThemeMode.Light, prepare = { converter.open = true; converter.press("2") })
+    skinned("calculator-skin-pocket-scientific", "Pocket", ThemeMode.Light, prepare = { scientific = true; inverse = true; degrees = true })
+    skinned("calculator-skin-pocket-programmer", "Pocket", ThemeMode.Light, prepare = { programmer.open = true; for (key in listOf("7", "7", "AND", "5", "1")) programmer.press(key) })
+    skinned("calculator-skin-pocket-programmer-landscape", "Pocket", ThemeMode.Light, 800, 390, prepare = { programmer.open = true; for (key in listOf("7", "NOT")) programmer.press(key) })
+    skinned("calculator-skin-paper-small", "Paper", ThemeMode.Dark, 360, 592, prepare = { scientific = true })
     skinned("calculator-skin-till-roll", "Till roll", ThemeMode.Light, prepare = { press("="); for (key in listOf("8", "4", "÷", "7")) press(key); press("="); for (key in listOf("1", "9", "×", "3", "+", "4", "0")) press(key) })
     skinned("calculator-skin-till-roll-history", "Till roll", ThemeMode.Dark, prepare = { press("="); historyOpen = true })
     skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
@@ -1630,6 +1636,7 @@ private fun appShots(shot: Shot) {
         model.converter.open = true
         for (key in listOf("2", "5", "0")) model.converter.press(key)
         shot("calculator-converter", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
+        shot("calculator-converter-landscape", 800, 390, ThemeMode.Light, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
     }
 
     // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch

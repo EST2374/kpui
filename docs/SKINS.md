@@ -7,6 +7,8 @@ apps are on it: the calculator and the phone (`examples/apps`, `calculator/Calcu
 
 ![The calculator's own look, its four skins and the page they are chosen on](images/calculator-skins.png)
 
+![The calculator's other screens: the scientific keys, the converter and the programmer's mode in the skin Pocket, the history in Till roll, the scientific keys in groups in Numpad, and Pocket with the phone on its side](images/calculator-skins-modes.png)
+
 ![The phone's own look and its skins Paper, Handset and Board: the dial pad above, a call below](images/phone-skins.png)
 
 A skin is a JSON file. There is no code in it, no address and no file name, so a skin from a
@@ -62,6 +64,8 @@ The app says more about a slot where it has to, and a skin need not know:
   where it goes, or leaves it out. A screen reader has the button's name in any case.
 - **Not always there.** A button that is not there leaves its place empty, so that nothing around it
   moves. A few slots give up their room (`dial.sim` on a phone with one SIM): those are listed below.
+- **One part for many keys.** `science.keys` shows the scientific keys in groups, one row at a time. An
+  arrangement has either that part or each of its keys in a place of its own.
 - **In place of another.** With a second call, "Merge" is where "Add call" was. A skin arranges the
   one that is always there, and the other comes by itself.
 
@@ -153,7 +157,11 @@ round key needs the room it was made for.
 `"when": "wide"` for a window wider than it is high, if the app has such a one, and one with
 `"when": "short"` for an upright one lower than 700 pixels (790 while something is there that is not
 always, such as a second call). A skin without a short one is measured with its usual one on the
-smallest phone. An arrangement is made of five things:
+smallest phone. An arrangement may have `styles` of its own beside its `root`, by the same names and with the same
+fields. They go over the skin's and hold in that arrangement only: smaller signs where there are
+more keys.
+
+An arrangement is made of five things:
 
 | Part | What it is |
 | --- | --- |
@@ -168,22 +176,48 @@ have a `width` and a `height` in pixels instead of a share.
 
 ### What the calculator has
 
-One screen, `basic`: the one the calculator opens with, on a phone held upright.
+Six screens. A skin may arrange any of them; the others keep the app's arrangement, in the skin's
+colours, corners and sizes.
 
-| Role | Slots |
-| --- | --- |
-| `display` | `display.primary`, what is typed |
-| `result` | `display.result` |
-| `history` | `history.list`, the only one a skin may leave out: the history has a page besides |
-| `tool` | `tools.history`, `tools.converter`, `tools.programmer`, `tools.scientific`, `tools.backspace`, `tools.look` (the way to another skin), `tools.feedback` |
-| `digit` | `keypad.digit.0` to `keypad.digit.9`, `keypad.point`, `keypad.sign` |
-| `operator` | `keypad.brackets`, `keypad.percent`, `keypad.divide`, `keypad.times`, `keypad.minus`, `keypad.plus` |
-| `clear` | `keypad.clear` |
-| `equals` | `keypad.equals` |
-| `function` | None: the keys of the scientific and the programmer's mode |
+| Screen | When it is seen | Arrangements besides the usual one |
+| --- | --- | --- |
+| `basic` | What the calculator opens with, on a phone held upright | |
+| `scientific` | The same with the scientific keys | `short` |
+| `sideways` | The phone on its side, always with the scientific keys. Its usual arrangement is for a wide window | |
+| `history` | All that was calculated | `wide` |
+| `converter` | Units: 2.5 km in miles | `short`, `wide` |
+| `programmer` | Whole numbers in four bases | `wide` |
 
-The modes (history, converter, programmer's, scientific) and the phone on its side keep the app's own
-arrangement for now, in the skin's colours, corners and sizes.
+What is on them, by role:
+
+| Role | Slots | Where |
+| --- | --- | --- |
+| `display` | `display.primary`, what is typed | `basic`, `scientific`, `sideways`, `history` |
+| | `convert.value`, the number to convert | `converter` |
+| | `programmer.typed` | `programmer` |
+| `result` | `display.result` | With `display.primary` |
+| | `convert.result` | `converter` |
+| `note` | `display.angle`: "DEG" while angles are in degrees. May be left out, and gives up its room | `scientific`, `sideways`, `history` |
+| `history` | `history.list`, the last calculations above what is typed. May be left out: the history has a page | `basic` |
+| | `history.page`, with the button that clears it | `history` |
+| `tool` | `tools.history`, `tools.converter`, `tools.programmer`, `tools.backspace`, `tools.feedback` | All |
+| | `tools.scientific` | All but `sideways` and `programmer` |
+| | `tools.look`, the way to another skin | `basic`, `scientific`, `sideways`, `history` |
+| `digit` | `keypad.digit.0` to `keypad.digit.9`, `keypad.sign` | All but `history` |
+| | `keypad.point` | The same without `programmer` |
+| | `keypad.hex.a` to `keypad.hex.f` | `programmer` |
+| `operator` | `keypad.divide`, `keypad.times`, `keypad.minus`, `keypad.plus` | All but `history`. The converter does without, so a skin may leave them out there |
+| | `keypad.brackets`, `keypad.percent` | The same without `programmer` |
+| `clear` | `keypad.clear` | All but `history` |
+| `equals` | `keypad.equals` | All but `history`. May be left out in `converter` |
+| `function` | `keypad.second`, `keypad.hyp`, `keypad.angle`, `keypad.pi`, `keypad.e`, `keypad.rand`, `keypad.sin`, `keypad.cos`, `keypad.tan`, `keypad.ln`, `keypad.log`, `keypad.log2`, `keypad.square`, `keypad.power`, `keypad.root`, `keypad.cbrt`, `keypad.inverse`, `keypad.abs`, `keypad.factorial`, `keypad.ncr`, `keypad.npr`, `keypad.mod`, `keypad.powe`, `keypad.pow10` | `scientific`, `sideways` |
+| | `keypad.and`, `keypad.or`, `keypad.xor`, `keypad.not`, `keypad.shl`, `keypad.shr`, `keypad.mod` | `programmer` |
+| `choices` | `science.keys`, all 24 scientific keys in groups, in place of the single ones | `scientific`, `sideways` |
+| | `convert.categories`: length, mass, ... | `converter` |
+| `chip` | None: one of the choices in those two, with `fillOn` and `textOn` for the chosen one | |
+| `unit` | `convert.from`, `convert.to`. A tap opens a menu | `converter` |
+| `swap` | `convert.swap` | `converter` |
+| `base` | `programmer.hex`, `programmer.dec`, `programmer.oct`, `programmer.bin`: the value in each base, with `fillOn` and `textOn` for the one that is typed in | `programmer` |
 
 ### What the phone has
 
@@ -233,10 +267,10 @@ every faulty part left to the app's own look, and the issues, each with its path
 | Found | What falls back |
 | --- | --- |
 | No JSON, another app, a newer contract or format, more than 64 KB | Everything |
-| A wrong type, an unknown role or icon, a number out of its range | That value |
+| A wrong type, an unknown role (or style of an arrangement) or icon, a number out of its range | That value |
 | Contrast under 4.5:1 (3:1 from 24 px on), of every text with what is behind it where it lies, in both modes | All colours and styles: a mix of two palettes is nobody's design |
 | A required slot missing, one unknown or there twice, one that is no rectangle in a grid | The arrangement of that screen |
-| On a phone of 360 × 640, with everything there that comes and goes, and at 700 and 790 pixels of height where there is a short arrangement: a button under 44 × 44 or smaller than its sign, an area without the room it needs, slots over each other or off the screen, two that have to be apart | The arrangement of that screen; where it is the app's own, the styles |
+| On a phone of 360 × 640, upright and on its side where there is an arrangement for that, with everything there that comes and goes, and at 700 and 790 pixels of height where there is a short arrangement: a button under 44 × 44 or smaller than its sign, an area without the room it needs, slots over each other or off the screen, two that have to be apart | The arrangement of that screen; where it is the app's own, the styles |
 | An unknown field | Nothing; it is a note for the designer |
 
 The sizes are measured on a real layout: kpui lays the screen out, out of sight, with the same engine
@@ -316,14 +350,16 @@ Each step is a branch of its own and leaves the app working.
   Board. *New there:* colours that no skin changes and room between two buttons, buttons with a word,
   slots that come and go or take another's place, an arrangement for short screens. *Done when* every
   skin dials, answers and hangs up alike on 360 × 640, and a switch during a call loses nothing.
+- [x] **SK12 The whole calculator.** The scientific keys, the phone on its side, the history, the
+  converter and the programmer's mode as screens that skins may arrange too. *New there:* styles of one
+  arrangement, a part that stands for many keys, screens that are only ever wide. *Done when* every skin
+  does the same in every mode, and every key is at least 44 px on 360 × 640, upright and on its side.
 - [ ] **SK5 On a phone.** The skins on a real phone, with a large font and with TalkBack.
   - The prototype before this engine was on a Galaxy S24 Ultra on 2026-12-31, with three skins that
     could arrange less. This engine has been on no phone yet.
   - Open from then: TalkBack itself, turned on and listened to. And three stalls of 1 to 3 seconds within
     14 seconds (choosing Numpad, turning the phone, opening the choice), seen in one process and in
     none of the turns and switches repeated afterwards: the cause is not known.
-- [ ] **SK12 The whole calculator.** The scientific and programmer's keys, the converter and the phone on
-  its side as screens that skins may arrange too.
 - [x] **SK6 A skin from a file.** Pick, drop or open a file, see its issues, keep it. Only clean ones are
   taken; a skin can be removed again. *Open:* "Open with" on a real phone; the simulated Android has it
   (`SkinFileTest`).

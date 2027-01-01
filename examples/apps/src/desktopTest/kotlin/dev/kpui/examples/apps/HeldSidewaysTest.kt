@@ -234,10 +234,10 @@ class HeldSidewaysTest {
         window.press("tools.converter")
         window.press("keypad.digit.7")
         val keys = listOf("keypad.digit.7", "keypad.clear", "keypad.equals")
-        apart((keys + listOf("cat-Length", "cat-Data", "from-unit", "swap", "to-unit", "tools.backspace")).map { window.whole(it) })
+        apart((keys + listOf("cat-Length", "cat-Data", "convert.from", "convert.swap", "convert.to", "tools.backspace")).map { window.whole(it) })
         window.press("tools.programmer")
         window.press("keypad.digit.7")
-        apart((keys + listOf("base-Hex", "base-Dec", "base-Oct", "base-Bin", "key-hex-f")).map { window.whole(it) })
+        apart((keys + listOf("programmer.hex", "programmer.dec", "programmer.oct", "programmer.bin", "keypad.hex.f")).map { window.whole(it) })
     }
 
     @Test

@@ -29,36 +29,13 @@ data class NumberSymbols(val decimal: Char, val group: Char) {
     }
 }
 
-/** How a key looks: a digit, an operator, the clear key, or `=`. */
-private enum class KeyKind(val role: String) {
-    Digit("digit"), Operator("operator"), Clear("clear"), Equals("equals"), Function("function")
-}
-
-/** A key of the arrangements the app draws itself: what it shows, what it presses, how it looks, and its id. */
-private class Key(val label: String, val kind: KeyKind, val press: String = label, val id: String = label) {
-    /** Its name in [CalculatorContract], which has the basic keys only. */
-    val slot: String get() = if (label.length == 1 && label[0].isDigit()) "keypad.digit.$label" else "keypad.$id"
-}
-
-private fun digit(d: String) = Key(d, KeyKind.Digit)
-
-/** The groups the scientific keys come in upright, by the ids of [CalculatorView]'s keys. */
+/** The groups of [CalculatorContract.scienceKeys], by what their slots are called after `keypad.`. */
 private enum class ScienceGroup(val label: String, val keys: List<String>) {
     Trig("Trig", listOf("angle", "second", "hyp", "sin", "cos", "tan")),
     Powers("Powers", listOf("square", "power", "root", "cbrt", "inverse", "abs")),
     Log("Log", listOf("ln", "log", "log2", "powe", "pow10", "e")),
     More("More", listOf("pi", "factorial", "ncr", "npr", "mod", "rand")),
 }
-
-/** The programmer's keys: the hexadecimal digits on the left, the bitwise operators on top. */
-private val programmerRows = listOf(
-    listOf(Key("A", KeyKind.Digit, "a", "hex-a"), Key("AND", KeyKind.Function, id = "and"), Key("OR", KeyKind.Function, id = "or"), Key("XOR", KeyKind.Function, id = "xor"), Key("C", KeyKind.Clear, id = "clear")),
-    listOf(Key("B", KeyKind.Digit, "b", "hex-b"), Key("NOT", KeyKind.Function, id = "not"), Key("<<", KeyKind.Function, id = "shl"), Key(">>", KeyKind.Function, id = "shr"), Key("÷", KeyKind.Operator, id = "divide")),
-    listOf(Key("C", KeyKind.Digit, "c", "hex-c"), digit("7"), digit("8"), digit("9"), Key("×", KeyKind.Operator, id = "times")),
-    listOf(Key("D", KeyKind.Digit, "d", "hex-d"), digit("4"), digit("5"), digit("6"), Key("−", KeyKind.Operator, id = "minus")),
-    listOf(Key("E", KeyKind.Digit, "e", "hex-e"), digit("1"), digit("2"), digit("3"), Key("+", KeyKind.Operator, id = "plus")),
-    listOf(Key("F", KeyKind.Digit, "f", "hex-f"), Key("+/−", KeyKind.Digit, "±", "sign"), digit("0"), Key("mod", KeyKind.Function, id = "mod"), Key("=", KeyKind.Equals, id = "equals")),
-)
 
 /** The programmer's mode's button: angle brackets around a slash, as code is drawn. */
 internal const val ProgrammerIcon = "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"
@@ -85,22 +62,10 @@ private val DIGIT_KEYS = (0..9).map { it.toString() }.toSet()
 private val SIGN_KEYS = mapOf("+" to "+", "-" to "−", "*" to "×", "/" to "÷", "%" to "%", "." to ".", "," to ".",
     "(" to "(", ")" to ")", "^" to "^", "!" to "!")
 
-/** The basic keys, row by row, as phone calculators lay them out: where no skin arranges them, beside other keys. */
-private val basicRows = listOf(
-    listOf(Key("C", KeyKind.Clear, id = "clear"), Key("( )", KeyKind.Operator, "()", "brackets"), Key("%", KeyKind.Operator, id = "percent"), Key("÷", KeyKind.Operator, id = "divide")),
-    listOf(digit("7"), digit("8"), digit("9"), Key("×", KeyKind.Operator, id = "times")),
-    listOf(digit("4"), digit("5"), digit("6"), Key("−", KeyKind.Operator, id = "minus")),
-    listOf(digit("1"), digit("2"), digit("3"), Key("+", KeyKind.Operator, id = "plus")),
-    listOf(Key("+/−", KeyKind.Digit, "±", "sign"), digit("0"), Key(".", KeyKind.Digit, id = "point"), Key("=", KeyKind.Equals, id = "equals")),
-)
-
-/** A key of the scientific grid: function-coloured, [press] defaulting to its label. */
-private fun fn(label: String, press: String = label, id: String = label) = Key(label, KeyKind.Function, press, id)
-
 /**
- * The calculator's screen: what is typed and its value above, the keys below, and the history
- * or the unit converter in their place when one of them is open. Lying on its side, the phone
- * shows the scientific keys too. A keyboard types the digits.
+ * The calculator's screen. What is on it depends on the mode, and where it is and how it looks on
+ * the skin: here is only what each slot of [CalculatorContract] shows and does. Lying on its side,
+ * the phone shows the scientific keys at all times. A keyboard types the digits.
  */
 class CalculatorView(
     val model: CalculatorModel,
@@ -121,35 +86,137 @@ class CalculatorView(
     private var fromMenuOpen by state(false)
     private var toMenuOpen by state(false)
 
-    /** The screen that skins arrange: what each of its slots shows and does. Nothing here is about a look. */
     private val basic = CalculatorContract.basic.bind {
         with(CalculatorContract) {
-            primary draws { look -> col(); justifyEnd(); itemsEnd(); expression(look, if (skins.current.isDefault) theme.palette.accent else look.text, look.size) }
-            // A tap beside the expression puts the caret back at its end.
-            primary does { model.placeCaret(Int.MAX_VALUE) }
-            result shows { model.error ?: model.preview?.let { grouped(it, symbols) }.orEmpty() }
-            result isWrongWhen { model.error != null }
-            result does { model.placeCaret(Int.MAX_VALUE) }
-            history draws { historyList(inSkin = true) }
-            lookButton does { skins.open() }
-            historyButton does { openHistory(!model.historyOpen) }
-            historyButton isOnWhen { model.historyOpen }
-            converterButton does { openConverter(!model.converter.open) }
-            converterButton isOnWhen { model.converter.open }
-            programmerButton does { openProgrammer(!model.programmer.open) }
-            programmerButton isOnWhen { model.programmer.open }
-            scientificButton does { model.scientific = !model.scientific }
-            scientificButton isOnWhen { model.scientific }
-            feedbackButton draws { center(); child(feedback) }
-            backspaceButton does { backspace() }
-            for (key in keys) key.slot does { model.press(key.press) }
-            point reads { symbols.decimal.toString() }
+            display()
+            tools()
+            scienceButton()
+            keys(keys)
+            history draws { look -> historyRoll(look) }
         }
+    }
+
+    private val scientific = CalculatorContract.scientific.bind { scientific(); scienceButton() }
+    private val sideways = CalculatorContract.sideways.bind { scientific() }
+
+    private fun Bindings.scientific() = with(CalculatorContract) {
+        display()
+        tools()
+        keys(keys)
+        angle shows { angleNote() }
+        keys(functions)
+        for (key in listOf(sine, cosine, tangent, square)) {
+            key.slot does { press(pressOf(key)) }
+            key.slot reads { signOf(key) }
+            key.slot isSpokenAs { spokenOf(key) }
+        }
+        second does { model.inverse = !model.inverse }
+        second isOnWhen { model.inverse }
+        hyperbolic does { model.hyperbolic = !model.hyperbolic }
+        hyperbolic isOnWhen { model.hyperbolic }
+        angleUnit does { model.degrees = !model.degrees }
+        angleUnit reads { angleSign() }
+        angleUnit isSpokenAs { angleWords() }
+        scienceKeys draws { scienceGroups() }
+    }
+
+    private val past = CalculatorContract.past.bind {
+        with(CalculatorContract) {
+            display()
+            tools()
+            scienceButton()
+            angle shows { angleNote() }
+            historyPage draws { look -> historyPage(look) }
+        }
+    }
+
+    private val converter = CalculatorContract.converter.bind {
+        with(CalculatorContract) {
+            tools()
+            scienceButton()
+            keys(keys)
+            // The converter takes digits only: brackets, per cent and the operators would look ready and do nothing.
+            for (key in keys) key.slot isEnabledWhen { model.converter.accepts(key.press) }
+            categories draws { categoryChips() }
+            convertValue draws { look ->
+                val typed = model.converter.input
+                number(if (typed.isEmpty()) "0" else grouped(typed.replace('-', '−'), symbols), look, isPale = typed.isEmpty())
+            }
+            convertResult draws { look -> number(model.converter.shownResult?.let(::shown).orEmpty(), look) }
+            convertFrom draws { look -> unit(convertFrom, look, model.converter.from, fromMenuOpen, { fromMenuOpen = it }, model.converter::chooseFrom) }
+            convertTo draws { look -> unit(convertTo, look, model.converter.to, toMenuOpen, { toMenuOpen = it }, model.converter::chooseTo) }
+            convertSwap does { model.converter.swap() }
+        }
+    }
+
+    private val programmer = CalculatorContract.programmer.bind {
+        with(CalculatorContract) {
+            tools()
+            keys(programmerKeys)
+            for (key in programmerKeys) key.slot isEnabledWhen { model.programmer.accepts(key.press) }
+            programmerTyped draws { look -> programmerTyped(look) }
+            for ((base, slot) in bases) {
+                slot draws { look -> base(base, look) }
+                slot does { model.programmer.base = base }
+            }
+        }
+    }
+
+    // ---- what several screens have --------------------------------------------------------
+
+    private fun Bindings.display() = with(CalculatorContract) {
+        primary draws { look -> justifyEnd(); itemsEnd(); expression(look, if (skins.current.isDefault) theme.palette.accent else look.text, look.size) }
+        // A tap beside the expression puts the caret back at its end.
+        primary does { model.placeCaret(Int.MAX_VALUE) }
+        result shows { model.error ?: model.preview?.let { grouped(it, symbols) }.orEmpty() }
+        result isWrongWhen { model.error != null }
+        result does { model.placeCaret(Int.MAX_VALUE) }
+        lookButton does { skins.open() }
+    }
+
+    private fun Bindings.tools() = with(CalculatorContract) {
+        historyButton does { openHistory(!model.historyOpen) }
+        historyButton isOnWhen { model.historyOpen }
+        converterButton does { openConverter(!model.converter.open) }
+        converterButton isOnWhen { model.converter.open }
+        programmerButton does { openProgrammer(!model.programmer.open) }
+        programmerButton isOnWhen { model.programmer.open }
+        feedbackButton draws { center(); child(feedback) }
+        backspaceButton does { press("⌫") }
+    }
+
+    private fun Bindings.scienceButton() = with(CalculatorContract) {
+        // Lit only while its keys show: with the history or the converter open it would say that two
+        // modes are on, and a tap there goes to the scientific keys.
+        fun elsewhere() = model.historyOpen || model.converter.open
+        scientificButton does {
+            if (elsewhere()) {
+                model.historyOpen = false
+                model.converter.open = false
+                model.scientific = true
+            } else {
+                model.scientific = !model.scientific
+            }
+        }
+        scientificButton isOnWhen { model.scientific && !elsewhere() }
+    }
+
+    private fun Bindings.keys(keys: List<CalculatorKey>) {
+        for (key in keys) key.slot does { press(key.press) }
+        // With the decimal sign of the place.
+        if (CalculatorContract.point in keys) CalculatorContract.point.slot reads { symbols.decimal.toString() }
+    }
+
+    /** A key goes to the mode that is open. */
+    private fun press(key: String) = when {
+        model.converter.open -> model.converter.press(key)
+        model.programmer.open -> model.programmer.press(key)
+        else -> model.press(key)
     }
 
     override fun render(): Element = surface(look) {
         col(); bg(theme.palette.window)
-        skinSheet(look, CalculatorContract.basic)
+        skinSheet(look, CalculatorContract.basic, CalculatorContract.scientific)
         confirmDialog(asking, onClose = { asking = null })
         // By the room between the bars; the keyboard, which the feedback form opens, turns nothing.
         val landscape = pageWidth() > pageHeight() + SystemAppearance.keyboardHeight
@@ -162,16 +229,16 @@ class CalculatorView(
         onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }
         onKeyDown { event ->
             when (val typed = event.text ?: event.key) {
-                in DIGIT_KEYS -> pressDigit(typed)
+                in DIGIT_KEYS -> press(typed)
                 in SIGN_KEYS -> {
                     val sign = SIGN_KEYS.getValue(typed)
                     // The converter and the programmer's mode take numbers only.
-                    if (sign == "." && !model.programmer.open) pressDigit(sign)
+                    if (sign == "." && !model.programmer.open) press(sign)
                     else if (!model.converter.open && !model.programmer.open) model.press(sign)
                     else event.propagate()
                 }
                 Keys.Enter, "=" -> if (model.programmer.open) model.programmer.press("=") else if (!model.converter.open) model.press("=")
-                Keys.Backspace -> backspace()
+                Keys.Backspace -> press("⌫")
                 Keys.Escape -> when {
                     // Before it clears what is typed.
                     skins.isOpen -> skins.back()
@@ -183,116 +250,21 @@ class CalculatorView(
                 else -> event.propagate()
             }
         }
-        // The converter and the programmer's bases are taller than the display: where the window
-        // is wide they go beside the keys. Above them their upper part was cut off, half of it on
-        // a phone held sideways.
-        if (landscape && !model.historyOpen && (model.converter.open || model.programmer.open)) {
-            row()
-            div {
-                col(); flex1(); minW(0.px)
-                if (model.converter.open) converterPanel() else programmerPanel(landscape)
-                toolRow(landscape)
-            }
-            div {
-                id("keys"); row(); flex1(); minW(0.px); pl(4.px); pr(14.px); pt(12.px); pb(14.px)
-                if (model.programmer.open) keyGrid(programmerRows, 1f, small = true) else basicGrid(1f, small = true)
-            }
-            return@surface
-        }
-        // What the app has to say goes first in every skin.
+        // What the app has to say goes first in every skin. On its side the display has no line to spare.
         if (!landscape && !model.converter.open && !model.programmer.open) {
-            // On its side the display has no line to spare.
             whatsNew { mx(12.px); mt(8.px) }
             moving { mx(12.px); mt(8.px) }
         }
-        // The other modes, and the phone on its side, have the app's own arrangement in every skin's
-        // colours until skins can arrange them too (docs/SKINS.md).
-        if (!landscape && !model.converter.open && !model.programmer.open && !model.historyOpen && !model.scientific) {
-            skinned(basic, look.worn, size = null)
-            return@surface
+        val screen = when {
+            model.historyOpen -> past
+            model.converter.open -> converter
+            model.programmer.open -> programmer
+            landscape -> sideways
+            model.scientific -> scientific
+            else -> basic
         }
-        when {
-            model.converter.open -> converterPanel()
-            model.programmer.open -> programmerPanel(landscape)
-            else -> display(landscape)
-        }
-        toolRow(landscape)
-        keypad(landscape)
-    }
-
-    /** The keys of the mode that is open, or the history in their place. */
-    private fun Div.keypad(landscape: Boolean) {
-        val weight = when {
-            landscape -> 3f
-            model.programmer.open -> 2f
-            model.scientific && !model.converter.open -> 2.2f
-            else -> 1.6f
-        }
-        div {
-            id("keys"); row(); gap(10.px); flexWeight(weight); minH(0.px); px(14.px); pb(14.px)
-            if (model.historyOpen) {
-                historyList()
-            } else {
-                if (model.programmer.open) {
-                    keyGrid(programmerRows, 1f, small = landscape)
-                    return@div
-                }
-                // The scientific keys name numbers and functions; the converter wants digits.
-                val withScience = !model.converter.open && (landscape || model.scientific)
-                when {
-                    !withScience -> basicGrid(1f)
-                    // Lying, beside the digits; upright, above them, smaller.
-                    landscape -> {
-                        keyGrid(scientificRows(), 1.1f, small = true)
-                        basicGrid(1f)
-                    }
-                    // Upright, one group at a time: its chips, and one row of its keys above the
-                    // digits, so that the screen keeps the calm of the basic keys.
-                    else -> div {
-                        col(); gap(8.px); flex1(); minW(0.px)
-                        scienceChips()
-                        div { col(); h(48.px); flexNone(); keyGrid(listOf(groupKeys()), 1f, small = true) }
-                        div { col(); flex1(); minH(0.px); basicGrid(1f) }
-                    }
-                }
-            }
-        }
-    }
-
-    /** The basic keys by their slots, with the decimal sign of the place. */
-    private val basicKeys: Map<String, Key> = basicRows.flatten()
-        .map { if (it.id == "point") Key(symbols.decimal.toString(), KeyKind.Digit, ".", "point") else it }
-        .associateBy { it.slot }
-
-    /** The basic keys as the app lays them out. */
-    private fun Div.basicGrid(weight: Float, small: Boolean = false) =
-        keyGrid(basicRows.map { row -> row.map { basicKeys.getValue(it.slot) } }, weight, small)
-
-    /** What is typed, large and to the right, and its value under it. */
-    private fun Div.display(landscape: Boolean) = div {
-        val palette = theme.palette
-        // A skin may have made these for a box of its own; here they lie on the page.
-        val shown = look.worn.look("display").on(palette.window, palette.text)
-        val below = look.worn.look("result").on(shown.fill ?: palette.window, if (shown.fill == null) palette.textMuted else shown.text)
-        movableId(CalculatorContract.primary.id); relative(); col(); justifyEnd(); itemsEnd(); flex1(); minH(0.px); px(24.px); pb(8.px); gap(6.px)
-        // A display with a ground of its own is a panel on the page.
-        val panel = shown.fill != null
-        if (panel) {
-            mx(14.px); mt(if (landscape) 6.px else 12.px); mb(4.px); px(16.px); bg(shown.fill); corners(shown.radius.px, shown.corners)
-        }
-        // A tap beside the expression puts the caret back at its end.
-        onClick { model.placeCaret(Int.MAX_VALUE) }
-        expression(shown, if (panel) shown.text else palette.accent, if (landscape) shown.size * 34f / 52f else shown.size)
-        val error = model.error
-        val preview = model.preview
-        when {
-            // The palette's red is measured on the page, not on a skin's panel.
-            error != null -> text(error) { size(20.px); color(if (panel) shown.text else palette.danger) }
-            preview != null -> text(grouped(preview, symbols)) { size((if (landscape) below.size * 20f / 28f else below.size).px); color(below.text) }
-            else -> div { h(if (landscape) 24.px else 34.px) }
-        }
-        // In the free corner, and in no skin's hands: whatever a skin does, the way out of it is here.
-        if (!landscape) skinButton(below.text) { absolute(); top(4.px); right(if (panel) 0.px else 14.px) }
+        val size = Size(pageWidth(), pageHeight() + SystemAppearance.keyboardHeight)
+        skinned(screen, look.worn, if (screen === sideways) null else SizeRule.of(size))
     }
 
     /** What is typed, in the [look] of the display and [big] as long as there is room for that. */
@@ -312,9 +284,6 @@ class CalculatorView(
             expressionGlyphs(glyphs, fontSize, look, caretColor)
         }
     }
-
-    private fun ParentElement.skinButton(color: Color, block: Div.() -> Unit = {}) =
-        iconButton(CalculatorContract.lookButton, active = false) { skins.open() }.apply { textColor(color); block() }
 
     /**
      * The expression one character per element, so a tap finds the character under the finger
@@ -345,43 +314,6 @@ class CalculatorView(
         }
     }
 
-    /** The history and the converter buttons on the left, backspace on the right, above the keys. */
-    private fun Div.toolRow(landscape: Boolean) = div {
-        val palette = theme.palette
-        row(); itemsCenter(); h(52.px); px(14.px); flexNone()
-        iconButton(CalculatorContract.historyButton, active = model.historyOpen) { openHistory(!model.historyOpen) }
-        iconButton(CalculatorContract.converterButton, active = model.converter.open) { openConverter(!model.converter.open) }
-        iconButton(CalculatorContract.programmerButton, active = model.programmer.open) { openProgrammer(!model.programmer.open) }
-        // Upright, the scientific keys come on request, as on Samsung's calculator.
-        // Lit only while its keys show: with the history or the converter open it would say
-        // that two modes are on, and a tap there goes to the scientific keys.
-        val elsewhere = model.historyOpen || model.converter.open
-        if (!landscape && !model.programmer.open) iconButton(CalculatorContract.scientificButton, active = model.scientific && !elsewhere) {
-            if (elsewhere) {
-                model.historyOpen = false
-                model.converter.open = false
-                model.scientific = true
-            } else {
-                model.scientific = !model.scientific
-            }
-        }
-        if ((landscape || model.scientific) && model.degrees && !model.converter.open && !model.programmer.open) {
-            text("DEG") { pl(8.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
-        }
-        div { flex1() }
-        if (landscape) skinButton(palette.textMuted)
-        child(feedback)
-        iconButton(CalculatorContract.backspaceButton, active = false) { backspace() }
-    }
-
-    private fun pressDigit(key: String) = when {
-        model.converter.open -> model.converter.press(key)
-        model.programmer.open -> model.programmer.press(key)
-        else -> model.press(key)
-    }
-
-    private fun backspace() = pressDigit("⌫")
-
     // The history, the converter and the programmer's mode take each other's place; two open
     // makes no sense.
     private fun openHistory(open: Boolean) {
@@ -408,113 +340,90 @@ class CalculatorView(
         }
     }
 
-    /**
-     * The programmer's mode in the display's place: what is typed, in its base, and its value in
-     * all four bases, one to a row; a tap on a row types in its base.
-     */
-    private fun Div.programmerPanel(landscape: Boolean) = div {
-        val palette = theme.palette
+    // ---- the parts the app draws itself ---------------------------------------------------
+
+    /** What is typed in the programmer's mode; a long one is smaller and takes several lines. */
+    private fun Div.programmerTyped(look: SlotLook) {
         val programmer = model.programmer
-        id("programmer"); col(); justifyEnd(); flex1(); minH(0.px); px(20.px); pb(8.px); gap(if (landscape) 2.px else 4.px)
         val typed = programmer.written()
+        val isPale = typed.isEmpty() && skins.current.isDefault
+        justifyEnd()
         text(typed.ifEmpty { "0" }) {
-            textEnd(); size((if (landscape) 26 else if (typed.length > 18) 26 else 36).px); weight(FontWeight.Light)
-            if (typed.isEmpty()) color(palette.textMuted)
+            toSide(look); size((if (typed.length > 18 || programmer.error != null) look.size * 0.7f else look.size).px); weight(look.weight)
+            color(if (isPale) theme.palette.textMuted else look.text)
         }
-        val error = programmer.error
-        if (error != null) text(error) { textEnd(); size(16.px); color(palette.danger) }
-        val value = programmer.value ?: 0L
-        for (base in NumberBase.entries) {
-            val chosen = base == programmer.base
-            div {
-                id("base-${base.name}"); row(); itemsCenter(); gap(12.px); px(10.px); py(if (landscape) 2.px else 5.px); cursorPointer()
-                corners(12.px)
-                if (chosen) bg(palette.accent.withAlpha(0.14f))
-                active { bg(palette.surfacePressed) }
-                onClick { programmer.base = base }
-                text(base.label) {
-                    w(40.px); flexNone(); size(13.px); weight(FontWeight.Medium)
-                    color(if (chosen) palette.accent else palette.textMuted)
-                }
-                text(groupedDigits(base.write(value), if (base == NumberBase.Dec) 3 else 4)) {
-                    flex1(); minW(0.px); textEnd(); size(if (base == NumberBase.Bin) 13.px else 16.px)
-                    color(if (chosen) palette.text else palette.textMuted)
-                }
-            }
-        }
+        // The palette's red is measured on the page, not on a box of the skin's.
+        programmer.error?.let { text(it) { toSide(look); size(16.px); color(if (skins.current.isDefault) theme.palette.danger else look.text) } }
     }
 
-    /**
-     * The converter in the display's place: the categories as chips, then the value typed and
-     * the one it converts to, each with its unit on a pill that opens the unit menu, and the
-     * swap between them. The digit keys under it write what is typed.
-     */
-    private fun Div.converterPanel() = div {
-        val palette = theme.palette
+    /** The value in one [base]; a tap on it types in that one. */
+    private fun Div.base(base: NumberBase, look: SlotLook) {
+        val chosen = base == model.programmer.base
+        val color = if (chosen) look.textOn ?: look.text else look.text
+        row(); itemsCenter(); gap(12.px); px(10.px); cursorPointer(); corners(look.radius.px, look.corners)
+        role(Role.RadioButton); checked(chosen)
+        if (chosen) look.fillOn?.let { bg(it) }
+        active { opacity(0.6f) }
+        text(base.label) { w(40.px); flexNone(); size((look.size * 13 / 16).px); weight(FontWeight.Medium); color(color) }
+        val digits = groupedDigits(base.write(model.programmer.value ?: 0L), if (base == NumberBase.Dec) 3 else 4)
+        // All 64 bits are three short lines.
+        val size = if (base != NumberBase.Bin) look.size else if (digits.length <= 30) look.size * 13 / 16 else look.size * 11 / 16
+        text(digits) { flex1(); minW(0.px); textEnd(); size(size.px); lineHeight(1.15f); color(color) }
+    }
+
+    private fun Div.categoryChips() {
         val converter = model.converter
-        // Down by the keys, as the expression sits, where a thumb reaches the chips and pills.
-        id("converter"); col(); justifyEnd(); flex1(); minH(0.px); px(20.px); pt(16.px); pb(8.px)
+        // In another font they may take a line more than there is room for.
+        overflowYScroll()
         div {
-            id("categories"); row(); wrap(); gap(6.px); pb(8.px)
-            for (category in ConverterCategory.entries) {
-                val chosen = category == converter.category
-                calculatorChip(category.label, chosen) {
-                    id("cat-${category.name}"); h(30.px); px(11.px)
-                    onClick { converter.choose(category) }
-                }
+            row(); wrap(); gap(6.px)
+            for (category in ConverterCategory.entries) chip(category.label, category == converter.category) {
+                id("cat-${category.name}"); h(30.px); px(11.px)
+                onClick { converter.choose(category) }
             }
-        }
-        div {
-            id("convert-from"); row(); itemsEnd(); gap(10.px); pb(4.px)
-            val typed = converter.input
-            if (typed.isEmpty()) {
-                text("0") { grow(); minW(0.px); textEnd(); size(36f.px); weight(FontWeight.Light); color(palette.textMuted) }
-            } else {
-                text(grouped(typed.replace('-', '−'), symbols)) {
-                    grow(); minW(0.px); textEnd(); size(36f.px); weight(FontWeight.Light)
-                }
-            }
-            unitPill("from-unit", converter.from, fromMenuOpen, { fromMenuOpen = it }, converter::chooseFrom)
-        }
-        div {
-            row(); justifyEnd(); py(2.px)
-            div {
-                id("swap"); size(40.px); row(); center(); cursorPointer(); roundedFull(); flexNone()
-                label("Swap the units")
-                active { bg(palette.surfacePressed) }
-                onClick { converter.swap() }
-                icon(AppIcons.Convert) { size(22.px); stroke(1.8f); color(palette.accent) }
-            }
-        }
-        div {
-            id("convert-to"); row(); itemsEnd(); gap(10.px)
-            val answer = converter.shownResult
-            text(if (answer == null) "" else shown(answer)) {
-                grow(); minW(0.px); textEnd(); size(28f.px); weight(FontWeight.Light); color(palette.textMuted)
-            }
-            unitPill("to-unit", converter.to, toMenuOpen, { toMenuOpen = it }, converter::chooseTo)
         }
     }
 
-    /** A unit's name on a pill; tapping it opens the menu with the category's units. */
-    private fun ParentElement.unitPill(
-        key: String,
-        unit: ConvertUnit,
-        open: Boolean,
-        setOpen: (Boolean) -> Unit,
-        pick: (ConvertUnit) -> Unit,
-    ) = div {
-        val palette = theme.palette
-        id(key); h(40.px); px(14.px); row(); center(); cursorPointer(); flexNone()
-        roundedFull(); bg(palette.surface)
+    /** One of several choices, in the look a skin has for them. */
+    private fun ParentElement.chip(label: String, chosen: Boolean, block: Div.() -> Unit) = div {
+        val look = look("chip")
+        row(); center(); flexNone(); cursorPointer(); role(Role.RadioButton); label(label); checked(chosen)
+        corners(look.radius.px, look.corners); (if (chosen) look.fillOn ?: look.fill else look.fill)?.let { bg(it) }
+        active { opacity(0.7f) }
+        text(label) { size(look.size.px); weight(look.weight); color(if (chosen) look.textOn ?: look.text else look.text); maxLines(1) }
+        block()
+    }
+
+    /** A number of the converter, in one line: a long one is smaller. */
+    private fun Div.number(text: String, look: SlotLook, isPale: Boolean = false) {
+        justifyCenter()
+        text(text) {
+            toSide(look); weight(look.weight); maxLines(1); ellipsis()
+            size((look.size * if (text.length <= 9) 1f else if (text.length <= 13) 0.75f else 0.55f).px)
+            color(if (isPale && skins.current.isDefault) theme.palette.textMuted else look.text)
+        }
+    }
+
+    /** A unit's name; tapping it opens the menu with the category's units. */
+    private fun Div.unit(slot: AreaSlot, look: SlotLook, unit: ConvertUnit, open: Boolean, setOpen: (Boolean) -> Unit, pick: (ConvertUnit) -> Unit) {
+        row(); center(); cursorPointer(); role(Role.Button); label("${slot.label}: ${unit.name}")
         active { opacity(0.7f) }
         onClick { setOpen(!open) }
-        text(unit.name) { size(16.px); weight(FontWeight.Medium) }
+        text(unit.name) { weight(look.weight); color(look.text); maxLines(1) }
         menu(open, onClose = { setOpen(false) }, placement = Placement.BelowEnd) {
             section(model.converter.category.label)
             for (candidate in model.converter.category.units) item(candidate.name) { pick(candidate) }
         }
     }
+
+    private fun Text.toSide(look: SlotLook) = when (look.align) {
+        SkinAlign.Start -> this
+        SkinAlign.Center -> textCenter()
+        SkinAlign.End -> textEnd()
+    }
+
+    /** The look of [role] in the arrangement that is drawn. */
+    private fun look(role: String): SlotLook = (CurrentSkin.current ?: look.worn).look(role)
 
     /** [value] as this phone writes numbers: grouped, with the decimal sign of the place. */
     private fun shown(value: Double): String {
@@ -524,148 +433,111 @@ class CalculatorView(
         return text.replace('.', symbols.decimal).replace('-', '−')
     }
 
-    // The components' icon button, 48 pixels with a 24 pixel icon, muted until it is on.
-    private fun ParentElement.iconButton(slot: ActionSlot, active: Boolean, onTap: () -> Unit): Div =
-        add(dev.kpui.iconButton(look.worn.icon(slot).orEmpty(), slot.label, selected = active) {
-            movableId(slot.id); size(48.px); p(12.px); keepFocus()
-            if (!active) textColor(theme.palette.textMuted)
-            onClick { onTap() }
-        })
+    // ---- the scientific keys --------------------------------------------------------------
+
+    private fun angleNote() = if (model.degrees) "DEG" else ""
+    private fun angleSign() = if (model.degrees) "Rad" else "Deg"
+    private fun angleWords() = if (model.degrees) "Use radians" else "Use degrees"
 
     /**
-     * The scientific keys, six to a row. "2nd" turns the angle keys into their inverses and
-     * `x²` into `x³`; "hyp" makes them hyperbolic; both together give the inverse hyperbolic.
+     * "2nd" turns the angle keys into their inverses and `x²` into `x³`; "hyp" makes them
+     * hyperbolic; both together give the inverse hyperbolic.
      */
-    private fun scientificRows(): List<List<Key>> {
-        val second = model.inverse
-        val hyp = model.hyperbolic
-        fun angle(name: String) = (name + (if (hyp) "h" else "") + (if (second) "⁻¹" else "")).let { fn(it, id = name) }
-        return listOf(
-            listOf(fn("2nd", "", "second"), fn("hyp", "", "hyp"), degreesKey(), fn("π", id = "pi"), fn("e", id = "e"), fn("Rand", "rand", "rand")),
-            listOf(angle("sin"), angle("cos"), angle("tan"), fn("ln"), fn("log"), fn("log₂", id = "log2")),
-            listOf(
-                if (second) fn("x³", id = "square") else fn("x²", id = "square"),
-                fn("xʸ", "^", "power"), fn("√", id = "root"), fn("∛", id = "cbrt"), fn("1/x", id = "inverse"), fn("|x|", "abs", "abs"),
-            ),
-            listOf(fn("x!", "!", "factorial"), fn("nCr", id = "ncr"), fn("nPr", id = "npr"), fn("mod", id = "mod"), fn("eˣ", "e^", "powe"), fn("10ˣ", "10^", "pow10")),
-        )
+    private fun signOf(key: CalculatorKey): String = when (key) {
+        CalculatorContract.square -> if (model.inverse) "x³" else "x²"
+        CalculatorContract.sine, CalculatorContract.cosine, CalculatorContract.tangent ->
+            key.press + (if (model.hyperbolic) "h" else "") + (if (model.inverse) "⁻¹" else "")
+        else -> key.slot.sign
     }
 
-    /** The scientific keys' groups as chips, as the converter shows its categories. */
-    private fun Div.scienceChips() = div {
-        val palette = theme.palette
-        id("science-groups"); row(); gap(6.px); flexNone()
-        for (group in ScienceGroup.entries) {
-            val chosen = group.name == model.scienceGroup
-            calculatorChip(group.label, chosen) {
-                id("group-${group.name}"); h(32.px); flex1()
-                onClick { model.scienceGroup = group.name }
-            }
-        }
+    // Of a key with several functions, its sign is what it types.
+    private fun pressOf(key: CalculatorKey): String = signOf(key).takeIf { it != key.slot.sign } ?: key.press
+
+    private fun spokenOf(key: CalculatorKey): String {
+        if (key === CalculatorContract.square) return if (model.inverse) "Cubed" else key.slot.label
+        val name = (if (model.hyperbolic) "hyperbolic " else "") + key.slot.label.lowercase()
+        return (if (model.inverse) "inverse $name" else name).replaceFirstChar { it.uppercase() }
     }
 
-    // The components' chip in the calculator's look: no border, the label muted until chosen,
-    // a press that dims it rather than darkens it.
-    private fun ParentElement.calculatorChip(label: String, chosen: Boolean, block: Div.() -> Unit): Div =
-        chip(label, selected = chosen) {
-            val palette = theme.palette
-            border(0.px); textSize(13.px); focusable(false)
-            if (!chosen) textColor(palette.textMuted)
-            active { opacity(0.7f) }
-            block()
-        }
-
-    /** The keys of the chosen group, one row: the same keys the grid on its side has, in parts. */
-    private fun groupKeys(): List<Key> {
-        val rows = scientificRows()
-        val all = rows.flatten().associateBy { it.id }
+    /** One group of the scientific keys at a time: its chips, and one row, so that the screen keeps the calm of the basic keys. */
+    private fun Div.scienceGroups() {
         val group = ScienceGroup.entries.firstOrNull { it.name == model.scienceGroup } ?: ScienceGroup.Trig
-        return group.keys.mapNotNull { all[it] }
-    }
-
-    /** Rows of keys that share the height; [weight] is the grid's share of the width. */
-    private fun Div.keyGrid(rows: List<List<Key>>, weight: Float, small: Boolean = false) = div {
-        col(); gap(if (small) 6.px else 10.px); flexWeight(weight); minW(0.px)
-        // Every row takes as many columns as the widest, so a short last row keeps the size.
-        val columns = rows.maxOf { it.size }
-        for (keys in rows) {
-            div {
-                row(); gap(if (small) 6.px else 10.px); flex1(); minH(0.px)
-                for (key in keys) keyButton(key, small)
-                repeat(columns - keys.size) { div { flex1() } }
+        gap(8.px)
+        div {
+            id("science-groups"); row(); gap(6.px); flexNone()
+            for (each in ScienceGroup.entries) chip(each.label, each == group) {
+                id("group-${each.name}"); h(32.px); flex1(); minW(0.px)
+                onClick { model.scienceGroup = each.name }
             }
+        }
+        div {
+            row(); gap(6.px); flex1(); minH(0.px)
+            for (key in group.keys) scienceKey("keypad.$key")
         }
     }
 
-    private fun degreesKey() = Key(if (model.degrees) "Rad" else "Deg", KeyKind.Function, "", "angle")
+    private fun Div.scienceKey(id: String) = with(CalculatorContract) {
+        when (id) {
+            second.id -> scienceKey(second, second.sign, second.label, model.inverse) { model.inverse = !model.inverse }
+            hyperbolic.id -> scienceKey(hyperbolic, hyperbolic.sign, hyperbolic.label, model.hyperbolic) { model.hyperbolic = !model.hyperbolic }
+            angleUnit.id -> scienceKey(angleUnit, angleSign(), angleWords()) { model.degrees = !model.degrees }
+            else -> functions.first { it.slot.id == id }.let { key -> scienceKey(key.slot, signOf(key), spokenOf(key)) { press(pressOf(key)) } }
+        }
+    }
 
-    private fun ParentElement.keyButton(key: Key, small: Boolean = false) = div {
-        val palette = theme.palette
-        // A key without a ground of its own was made for the skin's arrangement, and lies on the page here.
-        val look = look.worn.look(key.kind.role).let { if (it.fill == null) it.on(palette.window, palette.text) else it }
-        val slot = if (basicKeys[key.slot]?.id == key.id) CalculatorContract.slot(key.slot) else null
-        // A key of the basic screen is the same one here, and read the same: "÷" as "Divided by".
-        if (slot != null) { movableId(slot.id); label(slot.label) } else id("key-${key.id}")
-        flex1(); minW(0.px); row(); center(); cursorPointer()
-        // "2nd" and "hyp" stay lit while they are on.
-        val lit = key.id == "second" && model.inverse || key.id == "hyp" && model.hyperbolic
-        corners((if (small) look.radius * 7 / 10 else look.radius).px, look.corners)
-        (if (lit) palette.accent.withAlpha(0.22f) else look.fill)?.let { bg(it) }
+    private fun ParentElement.scienceKey(slot: ActionSlot, sign: String, spoken: String, isOn: Boolean? = null, onTap: () -> Unit) = div {
+        val look = look(slot.role)
+        id(slot.id); flex1(); minW(0.px); row(); center(); cursorPointer(); role(Role.Button); label(spoken)
+        if (isOn != null) checked(isOn)
+        corners(look.radius.px, look.corners)
+        (if (isOn == true) look.fillOn ?: look.fill else look.fill)?.let { bg(it) }
         active { opacity(0.6f) }
-        // The converter takes digits only: brackets, per cent and the operators would look
-        // ready in the accent's colour and do nothing.
-        val disabled = model.programmer.open && !model.programmer.accepts(key.press) || model.converter.open && !model.converter.accepts(key.press)
-        if (disabled) opacity(0.3f)
-        onClick {
-            when {
-                model.programmer.open -> model.programmer.press(key.press)
-                key.id == "angle" -> model.degrees = !model.degrees
-                key.id == "second" -> model.inverse = !model.inverse
-                key.id == "hyp" -> model.hyperbolic = !model.hyperbolic
-                // While the converter is open the keys write its input, not the expression.
-                model.converter.open -> model.converter.press(key.press)
-                else -> model.press(key.press)
-            }
-        }
-        val size = if (small && key.kind == KeyKind.Function) look.size * 5 / 6 else look.size
-        // Small signs such as the cube root: paler than the digits, yet read at a glance.
-        val own = if (key.kind == KeyKind.Function && skins.current.isDefault) palette.textMuted.mix(palette.text, 0.4f) else look.text
-        text(key.label) { size(size.px); color(if (lit) palette.accent else own); weight(look.weight) }
+        onClick { onTap() }
+        text(sign) { size(look.size.px); weight(look.weight); color(if (isOn == true) look.textOn ?: look.text else look.text); maxLines(1) }
     }
 
-    /** The calculations done, the newest first; a tap reuses a result. A skin may show them all the time ([inSkin]). */
-    private fun Div.historyList(inSkin: Boolean = false) = div {
-        val palette = theme.palette
-        val look = look.worn.look("history").let { if (inSkin) it else it.on(palette.window, palette.textMuted) }
-        id("history-list"); col(); flex1(); minW(0.px); minH(0.px)
-        if (!inSkin) onBack { model.historyOpen = false }
+    // ---- the history ----------------------------------------------------------------------
+
+    private fun Div.noHistory(look: SlotLook) = div {
+        col(); flex1(); center()
+        text("No history yet.") { size(look.size.px); color(look.text) }
+    }
+
+    private fun Div.calculation(calculation: Calculation, look: SlotLook, resultColor: Color) {
+        col(); itemsEnd(); gap(2.px); py(10.px); cursorPointer()
+        active { opacity(0.6f) }
+        onClick { model.reuse(calculation) }
+        text(grouped(calculation.expression, symbols)) { size(look.size.px); color(look.text); textEnd() }
+        text("= " + grouped(calculation.result, symbols)) { size((look.size * 22 / 16).px); color(resultColor); textEnd() }
+    }
+
+    /** What was calculated above what is typed, like the paper of a till: the newest next to that. */
+    private fun Div.historyRoll(look: SlotLook) {
+        val history = model.history
+        if (history.isEmpty()) noHistory(look)
+        else list(count = history.size, key = { "calc-${it + 1}" }, estimatedHeight = 72.px, block = { flex1(); fillFromBottom(); stickToBottom() }) { index ->
+            calculation(history[history.size - 1 - index], look, look.text)
+        }
+    }
+
+    /** The calculations done, the newest first; a tap reuses a result. */
+    private fun Div.historyPage(look: SlotLook) {
+        onBack { model.historyOpen = false }
         val history = model.history
         if (history.isEmpty()) {
-            div {
-                col(); flex1(); center()
-                text("No history yet.") { color(look.text) }
-            }
-            return@div
+            noHistory(look)
+            return
         }
-        // In a skin it stands above what is typed, like the paper of a till: the newest next to that.
-        fun number(index: Int) = if (inSkin) index + 1 else history.size - index
-        list(count = history.size, key = { "calc-${number(it)}" }, estimatedHeight = 72.px, block = { flex1(); if (inSkin) { fillFromBottom(); stickToBottom() } }) { index ->
-            val calculation = history[history.size - number(index)]
-            col(); itemsEnd(); gap(2.px); py(10.px); cursorPointer()
-            if (!inSkin) px(12.px)
-            active { bg(palette.surfacePressed) }
-            onClick { model.reuse(calculation) }
-            text(grouped(calculation.expression, symbols)) { size(look.size.px); color(look.text); textEnd() }
-            text("= " + grouped(calculation.result, symbols)) { size((look.size * 22 / 16).px); color(if (inSkin) look.text else palette.accent); textEnd() }
+        val accent = theme.palette.accent
+        list(count = history.size, key = { "calc-${history.size - it}" }, estimatedHeight = 72.px, block = { flex1() }) { index ->
+            calculation(history[index], look, if (skins.current.isDefault) accent else look.text)
+            px(12.px)
         }
-        if (inSkin) return@div
         div {
             row(); justifyCenter(); pt(8.px); flexNone()
-            div {
-                id("clear-history"); row(); itemsCenter(); h(44.px); px(20.px); cursorPointer()
-                corners(16.px); bg(palette.surface); active { opacity(0.7f) }
+            button("Clear history") {
+                id("clear-history"); minH(44.px); px(20.px)
                 onClick { asking = Confirmation("Clear the history?", "Every calculation in it is deleted.", "Clear") { model.clearHistory() } }
-                text("Clear history") { size(14.px); weight(FontWeight.Medium) }
             }
         }
     }

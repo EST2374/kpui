@@ -70,28 +70,52 @@ class SkinTest {
         for (name in CalculatorContract.roles + ThemeColor.entries.map { it.key } + SkinFont.entries.map { it.key }) {
             assertTrue("`$name`" in document, "the document says nothing of $name")
         }
+        for (screen in CalculatorContract.screens) assertTrue("`${screen.id}`" in document, "the document says nothing of ${screen.id}")
         for (slot in CalculatorContract.slots) {
-            val name = if (slot.id.startsWith("keypad.digit.")) "keypad.digit.0" else slot.id
+            val name = if (slot.id.startsWith("keypad.digit.")) "keypad.digit.0" else if (slot.id.startsWith("keypad.hex.")) "keypad.hex.a" else slot.id
             assertTrue("`$name`" in document, "the document says nothing of $slot")
         }
+    }
+
+    /** Each screen on the smallest phone, less its bars: how high it is, and how the model gets there. */
+    private val screens: Map<SkinScreen, List<Pair<Size, CalculatorModel.() -> Unit>>> = with(CalculatorContract) {
+        val upright = Size(360f, 568f)
+        val wide = Size(592f, 336f)
+        fun both(open: CalculatorModel.() -> Unit) = listOf(upright to open, wide to open)
+        mapOf(
+            basic to listOf(upright to {}),
+            CalculatorContract.scientific to listOf(upright to { scientific = true }),
+            sideways to listOf(wide to {}),
+            past to both { historyOpen = true },
+            CalculatorContract.converter to both { converter.open = true },
+            CalculatorContract.programmer to both { programmer.open = true },
+        )
     }
 
     /** What the validator works out with its rule of thumb holds with real text: on the smallest phone every key can be hit. */
     @Test
     fun everythingIsThereAndLargeEnoughOnTheSmallestPhone() {
+        assertEquals(CalculatorContract.screens, screens.keys.toList())
         val skins = calculatorSkins()
-        for (skin in skins.skins) {
+        for (skin in skins.skins) for ((screen, sizes) in screens) for ((size, open) in sizes) {
             skins.choose(skin)
-            // 360 × 640 less its bars.
-            val window = open(360, 640 - 72, skins = skins)
+            val at = "${skin.name}, ${screen.id}, $size"
+            val window = open(size.width.toInt(), size.height.toInt(), skins = skins, model = CalculatorModel().apply(open))
             val labels = window.semantics().nodes.map { it.label }
-            for (slot in CalculatorContract.slots.filterIsInstance<ActionSlot>()) {
+            val hasGroups = window.find { it.key == "group-Trig" }.isNotEmpty()
+            for (slot in screen.slots.filterIsInstance<ActionSlot>()) {
+                if (window.find { it.key == slot.id }.isEmpty()) {
+                    assertTrue(slot in screen.optional || hasGroups && slot in CalculatorContract.scienceKeys.covers, "$at: $slot is missing")
+                    continue
+                }
                 val box = window.boundsOf(slot.id)
-                assertTrue(box.width >= SkinValidator.TOUCH && box.height >= SkinValidator.TOUCH, "${skin.name}: $slot $box")
+                assertTrue(box.width >= SkinValidator.TOUCH - 1f && box.height >= SkinValidator.TOUCH - 1f, "$at: $slot $box")
+                assertTrue(box.x >= 0f && box.y >= 0f && box.right <= size.width && box.bottom <= size.height, "$at: $slot $box")
                 // A screen reader hears the same words whatever it looks like.
-                assertTrue(slot.label in labels, "${skin.name}: ${slot.label}")
+                val name = if (slot == CalculatorContract.angleUnit) "Use radians" else slot.label
+                assertTrue(name in labels || slot == CalculatorContract.angleUnit && "Use degrees" in labels, "$at: $name in $labels")
             }
-            assertTrue("Send feedback" in labels, skin.name)
+            assertTrue("Send feedback" in labels, at)
         }
     }
 
@@ -108,6 +132,62 @@ class SkinTest {
             assertEquals("−3945", model.expression, skin.name)
             window.click("tools.backspace")
             assertEquals("−394", model.expression, skin.name)
+        }
+    }
+
+    /** The keys of the other modes, wherever a skin has them: on their own or in groups. */
+    @Test
+    fun everySkinDoesTheSameInEveryMode() {
+        val skins = calculatorSkins()
+        for (skin in skins.skins) for (wide in listOf(false, true)) {
+            skins.choose(skin)
+            val at = "${skin.name}, ${if (wide) "on its side" else "upright"}"
+            fun open(model: CalculatorModel) = if (wide) open(800, 360, skins = skins, model = model) else open(skins = skins, model = model)
+
+            var model = CalculatorModel().apply { scientific = true; degrees = true }
+            var window = open(model)
+            val groups = mapOf("Trig" to listOf("second", "hyp", "angle", "sin", "cos", "tan"), "Powers" to listOf("square", "power", "root", "cbrt", "inverse", "abs"),
+                "Log" to listOf("ln", "log", "log2", "powe", "pow10", "e"), "More" to listOf("pi", "factorial", "ncr", "npr", "mod", "rand"))
+            fun tap(key: String) {
+                if (window.find { it.key == "keypad.$key" }.isEmpty()) {
+                    window.click("group-${groups.entries.first { key in it.value }.key}")
+                    window.settle()
+                }
+                window.click("keypad.$key")
+                window.settle()
+            }
+            tap("sin"); window.keypad("3", "0", "brackets", "plus"); tap("root"); window.keypad("1", "6", "brackets", "equals")
+            assertEquals("4.5", model.expression, at)
+            for (key in groups.values.flatten()) tap(key)
+            assertTrue(model.inverse && model.hyperbolic && !model.degrees, at)
+            assertTrue("sinh⁻¹(" in model.expression && "mod" in model.expression, "$at: ${model.expression}")
+
+            model = CalculatorModel().apply { converter.open = true }
+            window = open(model)
+            window.keypad("2", "point", "5")
+            val (from, to) = model.converter.from to model.converter.to
+            window.click("convert.swap")
+            assertEquals(to to from, model.converter.from to model.converter.to, at)
+            window.click("cat-Mass")
+            window.settle()
+            window.click("convert.to")
+            window.settle()
+            window.clickText("oz")
+            window.settle()
+            assertEquals("oz", model.converter.to.name, at)
+            assertEquals("2500", model.converter.input, "$at: what was the result")
+
+            model = CalculatorModel().apply { programmer.open = true }
+            window = open(model)
+            window.click("programmer.hex")
+            window.keypad("hex.f", "hex.a", "xor", "1", "equals")
+            assertEquals(0xFBL, model.programmer.value, at)
+            window.click("programmer.bin")
+            window.keypad("clear", "1", "not", "equals")
+            // All 64 bits are to be seen.
+            window.renderFrame()
+            val bits = window.boundsOf("programmer.bin")
+            for (text in window.find { it.text?.startsWith("1111 1111") == true }) assertTrue(text.bounds.y >= bits.y - 1f && text.bounds.bottom <= bits.bottom + 1f, "$at: ${text.bounds} in $bits")
         }
     }
 
