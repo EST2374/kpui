@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
+  page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
+  it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
+  finger pushes aside for one of two `SwipeAction`s, with their colour, icon and name behind it. New
+  style rules `listitem`, `listitem.selected`, `listitem.title`, `listitem.detail`, `listgroup`,
+  `listgroup.title`, `swipeactions` and `swipeaction`.
+- `kpui-core`: `swipeRow(start, end) { }` is the gesture under it, with a `SwipeSide` behind either
+  side: the row follows the finger, leaves when it is let go of far enough or flicked, and its
+  place closes before the action runs.
 - `kpui-core`: an animated WebP with a chunk that says it is larger than the file is refused when it
   is read, or ends there if it has whole frames before it; a later frame that says so of its picture
   is left out. Such a file could throw an index error while it was painted.
@@ -23,15 +32,6 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   more bits than an `Int` counts no longer throws an index error.
 - `kpui-native`: `decodePng` refuses a PNG of more than 67 million pixels, and `readPng` gives `null`
   for one: its number of pixels could be more than an `Int` counts.
-- `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
-  page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
-  it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
-  finger pushes aside for one of two `SwipeAction`s, with their colour, icon and name behind it. New
-  style rules `listitem`, `listitem.selected`, `listitem.title`, `listitem.detail`, `listgroup`,
-  `listgroup.title`, `swipeactions` and `swipeaction`.
-- `kpui-core`: `swipeRow(start, end) { }` is the gesture under it, with a `SwipeSide` behind either
-  side: the row follows the finger, leaves when it is let go of far enough or flicked, and its
-  place closes before the action runs.
 - `kpui-components`: `navigationRail(expanded, onExpandedChange, header) { }` switches an app's main
   pages at the side of a wide or low window, with the same `navigationItem`s as a `navigationBar`:
   80 pixels wide with the labels under the icons, or expanded with them beside, gliding between the
