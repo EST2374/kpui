@@ -405,6 +405,15 @@ data class LauncherLayout(
         const val VERSION = 3
         private const val FREE = "-"
 
+        /**
+         * The layout [text] without the parents' PIN of the kids mode, for a file that anyone who gets hold
+         * of it can read. The apps chosen for it stay; it asks for a new PIN whenever it is turned on.
+         */
+        fun withoutPin(text: String): String = text.lineSequence().joinToString("\n") { line ->
+            val parts = line.trim().split(' ').filter { it.isNotEmpty() }
+            if (parts.firstOrNull() == "kids") (listOf("kids", "off", FREE) + parts.drop(3)).joinToString(" ") else line
+        }
+
         // A name may hold spaces and be empty; written escaped behind a prefix, it is one word.
         private fun escape(name: String) = name.replace("%", "%25").replace(" ", "%20").replace("\n", "%0A")
 

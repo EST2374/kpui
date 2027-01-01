@@ -1,16 +1,22 @@
 package dev.kpui.editor.model
 
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 class NioProjectFsTest {
@@ -29,6 +35,77 @@ class NioProjectFsTest {
         assertEquals("val b = 2", NioProjectFs.read(file))
         NioProjectFs.write(file, "val b = 3\nüber")
         assertEquals("val b = 3\nüber", NioProjectFs.read(file))
+        root.toFile().deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aFileKeepsItsRightsWhenItIsWritten() = runBlocking {
+        // Windows has other rights, and every file is written in place there.
+        assumeTrue(File.separatorChar == '/')
+        val root = Files.createTempDirectory("kpui-editor")
+        val script = root.resolve("build.sh").also { it.writeText("old") }
+        for (rights in listOf("rwxr-x--x", "rw-rw-rw-", "rw-------")) {
+            Files.setPosixFilePermissions(script, PosixFilePermissions.fromString(rights))
+            val before = Files.getAttribute(script, "unix:ino")
+            NioProjectFs.write(script.toString(), "new $rights")
+            assertEquals("new $rights", NioProjectFs.read(script.toString()))
+            assertEquals(rights, PosixFilePermissions.toString(Files.getPosixFilePermissions(script)))
+            assertNotEquals(before, Files.getAttribute(script, "unix:ino"), "another file is in its place")
+        }
+        // One that may not be written stays, though the folder would let another take its place.
+        Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("r--r--r--"))
+        if (!Files.isWritable(script)) {
+            val refused = assertFailsWith<IOException> { NioProjectFs.write(script.toString(), "no") }
+            assertEquals("Cannot write $script: permission denied", refused.message)
+            assertEquals("new rw-------", NioProjectFs.read(script.toString()))
+        }
+        assertEquals(listOf("build.sh"), NioProjectFs.list(root.toString()).map { it.name })
+        root.toFile().deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aLinkStaysALinkAndAFileKeepsItsOtherNames() = runBlocking {
+        // Windows makes a link only for who may, and every file is written in place there.
+        assumeTrue(File.separatorChar == '/')
+        val root = Files.createTempDirectory("kpui-editor")
+        val file = root.resolve("shared").createDirectory().resolve("config").also { it.writeText("old") }
+        val link = Files.createSymbolicLink(root.resolve("config"), file)
+        NioProjectFs.write(link.toString(), "through the link")
+        assertEquals(file, Files.readSymbolicLink(link))
+        assertEquals("through the link", NioProjectFs.read(file.toString()))
+
+        val twin = Files.createLink(root.resolve("twin"), file)
+        NioProjectFs.write(file.toString(), "both")
+        assertEquals("both", NioProjectFs.read(twin.toString()))
+        assertEquals(true, Files.isSameFile(file, twin))
+
+        // Where nothing can be made beside it, it is written all the same.
+        Files.delete(twin)
+        file.parent.toFile().setWritable(false, false)
+        NioProjectFs.write(file.toString(), "in place")
+        assertEquals("in place", NioProjectFs.read(file.toString()))
+        file.parent.toFile().setWritable(true, false)
+        assertEquals(listOf("config"), NioProjectFs.list(file.parent.toString()).map { it.name })
+        root.toFile().deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aWriteThatFailsLeavesTheOldTextAndNothingBesideIt() = runBlocking {
+        // On Windows every file is written in place.
+        assumeTrue(File.separatorChar == '/')
+        val root = Files.createTempDirectory("kpui-editor")
+        val file = root.resolve("Main.kt").also { it.writeText("the old text") }
+        assertFailsWith<IOException> {
+            NioProjectFs.replace(file) {
+                it.write(ByteBuffer.wrap("half".toByteArray()))
+                throw IOException("No space left on device")
+            }
+        }
+        assertEquals("the old text", NioProjectFs.read(file.toString()))
+        assertEquals(listOf("Main.kt"), NioProjectFs.list(root.toString()).map { it.name })
         root.toFile().deleteRecursively()
         Unit
     }
@@ -93,18 +170,20 @@ class NioProjectFsTest {
 
     @Test
     fun thePromptWalksARealDiskWithLinksAndFoldersItMayNotRead() = runBlocking {
-        val home = Files.createTempDirectory("kpui-editor-home")
-        home.resolve("Work/kpui/src").createDirectories()
-        home.resolve("Work/kpui/src/App.kt").writeText("fun main() {}")
-        home.resolve("Work/Über uns 日本").createDirectories()
-        home.resolve(".config").createDirectory()
-        val secret = home.resolve("Work/secret").createDirectory()
+        val folder = Files.createTempDirectory("kpui-editor-home")
+        val home = folder.invariantSeparatorsPathString
+        folder.resolve("Work/kpui/src").createDirectories()
+        folder.resolve("Work/kpui/src/App.kt").writeText("fun main() {}")
+        folder.resolve("Work/Über uns 日本").createDirectories()
+        folder.resolve(".config").createDirectory()
+        val secret = folder.resolve("Work/secret").createDirectory()
         // A link to a folder is a folder, listed under the link's own path; one that points nowhere is no folder.
-        Files.createSymbolicLink(home.resolve("Work/link"), home.resolve("Work/kpui"))
-        Files.createSymbolicLink(home.resolve("Work/dangling"), home.resolve("Work/nowhere"))
+        Files.createSymbolicLink(folder.resolve("Work/link"), folder.resolve("Work/kpui"))
+        Files.createSymbolicLink(folder.resolve("Work/dangling"), folder.resolve("Work/nowhere"))
         secret.toFile().setReadable(false, false)
 
-        val picker = PathPicker(NioProjectFs, PathPicker.Mode.Folder, home.toString(), home.toString())
+        // The home folder as the system writes it, on Windows with backslashes.
+        val picker = PathPicker(NioProjectFs, PathPicker.Mode.Folder, folder.toString(), folder.toString())
         picker.open()
         assertEquals("~/", picker.text)
         assertEquals(listOf("Work"), picker.matches.map { it.name })
@@ -120,13 +199,13 @@ class NioProjectFsTest {
         if (!Files.isReadable(secret)) {
             picker.type("~/Work/secret/")
             picker.settle()
-            assertEquals("Cannot list $secret: permission denied", picker.problem)
+            assertEquals("Cannot list $home/Work/secret: permission denied", picker.problem)
             assertNull(picker.confirm())
         }
         // The folder is deleted while the prompt shows it: going on says so, nothing breaks.
         picker.type("~/Work/kpui/")
         picker.settle()
-        home.resolve("Work/kpui").toFile().deleteRecursively()
+        folder.resolve("Work/kpui").toFile().deleteRecursively()
         picker.type("~/Work/kpui/src/")
         picker.settle()
         assertEquals("Cannot list $home/Work/kpui/src: it is not there", picker.problem)
@@ -135,7 +214,7 @@ class NioProjectFsTest {
         assertEquals(listOf("secret", "Über uns 日本"), picker.matches.map { it.name }, "the link points nowhere now")
 
         secret.toFile().setReadable(true, false)
-        home.toFile().deleteRecursively()
+        folder.toFile().deleteRecursively()
         Unit
     }
 
@@ -182,18 +261,12 @@ class NioProjectFsTest {
     fun asksGitWhatChanged() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor-git").toRealPath()
         try {
-            val shell = { command: String ->
-                val process = ProcessBuilder("sh", "-c", command).directory(root.toFile()).redirectErrorStream(true).start()
-                val said = process.inputStream.bufferedReader().readText()
-                assertEquals(0, process.waitFor(), "$command: $said")
+            for ((name, check) in listOf(
+                "git" to ::checkGit, "commits" to ::checkCommits, "worktrees" to ::checkWorktrees,
+            )) {
+                val folder = Files.createDirectory(root.resolve(name))
+                check(NioProjectFs, folder.invariantSeparatorsPathString) { command -> sh(folder.toFile(), command) }
             }
-            checkGit(NioProjectFs, root.toString(), shell)
-            root.toFile().deleteRecursively()
-            Files.createDirectory(root)
-            checkCommits(NioProjectFs, root.toString(), shell)
-            root.toFile().deleteRecursively()
-            Files.createDirectory(root)
-            checkWorktrees(NioProjectFs, root.toString(), shell)
         } finally {
             root.toFile().deleteRecursively()
         }
@@ -208,7 +281,23 @@ class NioProjectFsTest {
         root.resolve("New.kt").writeText("val x = 1")
         // The service polls on some systems: up to ten seconds.
         val path = seen.poll(10, java.util.concurrent.TimeUnit.SECONDS)
-        assertEquals(root.resolve("New.kt").toString(), path)
+        assertEquals(root.resolve("New.kt").invariantSeparatorsPathString, path)
+        watch.close()
+        root.toFile().deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun whatIsWrittenHereIsReportedByItsOwnNameAlone() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor-watch")
+        val file = root.resolve("Main.kt").also { it.writeText("old") }
+        val seen = java.util.concurrent.LinkedBlockingQueue<String>()
+        val watch = NioProjectFs.watch(root.toString()) { seen.add(it) }!!
+        NioProjectFs.write(file.toString(), "new")
+        root.resolve("Last.kt").writeText("")
+        val names = ArrayList<String>()
+        while (names.lastOrNull() != "Last.kt") names += (seen.poll(10, java.util.concurrent.TimeUnit.SECONDS) ?: break).let { File(it).name }
+        assertEquals(listOf("Main.kt", "Last.kt"), names.distinct())
         watch.close()
         root.toFile().deleteRecursively()
         Unit

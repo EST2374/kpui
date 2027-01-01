@@ -13,13 +13,13 @@ internal const val MOST_PIXELS = 200_000_000L
  * [height] pixels, or whole where it is smaller. `null` for what is no picture here, or one of
  * more than [MOST_PIXELS]: anybody can send a small file that says it is larger than the memory.
  */
-internal expect fun readPicture(bytes: ByteArray, width: Int, height: Int): Image?
+internal expect suspend fun readPicture(bytes: ByteArray, width: Int, height: Int): Image?
 
 /**
  * [image] as a file, no side of it longer than [side]: a JPEG, or a PNG where it is [exact] or
  * one can see through it. Nothing is in the file but the picture.
  */
-internal expect fun writePicture(image: Image, side: Int, exact: Boolean): Encoded
+internal expect suspend fun writePicture(image: Image, side: Int, exact: Boolean): Encoded
 
 /** What kind of picture [bytes] begin with, whatever the file is called; `null` for another file. */
 internal fun pictureType(bytes: ByteArray): String? = when {
