@@ -68,9 +68,11 @@ class PicturesWebTest {
         val gif = "GIF89a".encodeToByteArray() + byteArrayOf(0x60, 0xEA.toByte(), 0x60, 0xEA.toByte(), 0, 0, 0)
         assertEquals(60_000 to 60_000, pictureSize(gif))
         assertNull(readPicture(gif, 100, 100))
-        // Cut off in the middle: the browser says no, and the chat shows a file instead.
-        val half = writePicture(picture(200, 200), side = 200, exact = true).bytes.let { it.copyOf(it.size / 3) }
-        assertNull(readPicture(half, 100, 100))
+        // It begins as a PNG does and is none: the browser says no, and the chat shows a file instead.
+        // (Of one that is cut off in the middle, Firefox shows the lines it has, and Chrome nothing.)
+        val begun = writePicture(picture(20, 20), side = 20, exact = true).bytes.copyOf(8) + ByteArray(200) { (it * 31).toByte() }
+        assertEquals("image/png", pictureType(begun))
+        assertNull(readPicture(begun, 100, 100))
     }
 
     @Test
