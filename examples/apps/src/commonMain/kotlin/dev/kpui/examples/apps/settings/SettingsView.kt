@@ -5,14 +5,17 @@ import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppLook
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.card
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.files.formatSize
 import dev.kpui.examples.apps.besideWidth
@@ -30,15 +33,8 @@ private const val SEARCH_ROW = 52f
 private val settingsAccent = rgb(0x4A6FA5)
 
 /** The settings app's light and dark theme, starting in [mode]. */
-fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(settingsAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(rgb(0x7FA3D9), onAccent = rgb(0x0E1622)).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = settingsAccent, accentDark = rgb(0x7FA3D9), onAccentDark = rgb(0x0E1622))
 
 /** The settings' own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object SettingsIcons {
@@ -160,12 +156,6 @@ internal fun ParentElement.heading(title: String) = text(title) {
     px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
 }
 
-/** Rows that share a card; the lines between them come from the gap, through which the window shows. */
-internal fun ParentElement.card(rows: Div.() -> Unit) = div {
-    col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
-    rows()
-}
-
 /**
  * The settings app (APPS-ROADMAP.md, W9): a search, the system's settings people change most
  * under their headings, each with its state, then the roles the kpui apps can hold and the
@@ -256,7 +246,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val palette = theme.palette
         val missing = model.missing ?: return
         div {
-            id("missing"); row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(8.px); py(8.px); flexNone()
+            id("missing"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(8.px); py(8.px); flexNone()
             drop(16f); bg(palette.surface)
             text("This phone has no page for ${missing.title}.") { flex1(); size(13.px); color(palette.textMuted) }
             if (missing != PhoneSetting.Everything) {
@@ -306,7 +296,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             val waiting = knobs.mapNotNull { (model.control(it) as? Control.After)?.grant }.distinct()
             for (grant in waiting) {
                 div {
-                    id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+                    id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px)
                     flexNone(); cursorPointer(); drop(20f); bg(theme.palette.accent.withAlpha(0.12f))
                     active { bg(theme.palette.accent.withAlpha(0.2f)) }
                     onClick { model.nav.push(SettingsScreen.Unlock(grant)) }
@@ -454,7 +444,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun ParentElement.makersPage(key: String, title: String, what: String, open: () -> Unit) {
         val palette = theme.palette
         div {
-            id(key); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+            id(key); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px)
             flexNone(); cursorPointer(); drop(20f); bg(palette.accent.withAlpha(0.12f))
             active { bg(palette.accent.withAlpha(0.2f)) }
             onClick { open() }
@@ -510,7 +500,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun ParentElement.note(key: String, words: String, action: String? = null, onAction: () -> Unit = {}) {
         val palette = theme.palette
         div {
-            id(key); col(); gap(8.px); mx(16.px); mb(12.px); px(16.px); py(12.px); flexNone(); drop(20f); bg(palette.surface)
+            id(key); col(); gap(8.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px); flexNone(); drop(20f); bg(palette.surface)
             text(words) { size(14.px); color(palette.textMuted); lineHeight(1.35f) }
             if (action != null) button(action) { id("$key-action"); onClick { onAction() } }
         }
@@ -776,7 +766,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             }
             heading("Time")
             div {
-                row(); gap(8.px); px(16.px); flexNone()
+                row(); gap(8.px); px(CARD_EDGE.px); flexNone()
                 chip("Starts ${QuietSchedule.clockTime(draft.start)}", selected = !model.draftEnd) {
                     id("schedule-start"); cursorPointer(); onClick { model.pickDraftTime(end = false) }
                 }
@@ -804,7 +794,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 }
             }
             div {
-                row(); gap(8.px); px(16.px); pt(20.px); flexNone()
+                row(); gap(8.px); px(CARD_EDGE.px); pt(20.px); flexNone()
                 button(if (new) "Add it" else "Keep it", enabled = draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
                 if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick {
                     asking = Confirmation("Remove this schedule?", "Do not disturb no longer goes on by itself at its times.", "Remove") { model.removeSchedule() }
@@ -1026,7 +1016,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             usageNote("apps-usage", "With usage access, the apps can be ordered by their size and by how long they were used.")
         } else if (model.usage.isNotEmpty()) {
             div {
-                px(16.px); pb(12.px); flexNone()
+                px(CARD_EDGE.px); pb(12.px); flexNone()
                 segmentedButton(AppOrder.entries, model.appOrder, label = { it.title }, style = { id("apps-order") }) { model.appOrder = it }
             }
         }
@@ -1297,7 +1287,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             if (grant == Grant.SecureSettings) {
                 val command = SECURE_SETTINGS_COMMAND
                 div {
-                    id("unlock-command"); px(16.px); py(12.px); drop(16f); bg(palette.surface)
+                    id("unlock-command"); mx((CARD_EDGE - 24f).px); px(16.px); py(12.px); drop(16f); bg(palette.surface)
                     text(command) { fontFamily("monospace"); size(13.px); lineHeight(1.4f) }
                 }
                 button("Copy the command", ButtonVariant.Ghost) {

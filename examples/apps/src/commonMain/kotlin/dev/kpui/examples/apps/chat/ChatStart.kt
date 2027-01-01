@@ -106,7 +106,7 @@ internal class StartView(private val model: ChatModel) : View() {
             }
             if (asks) {
                 textField(password, placeholder = "Password of your account", enabled = !model.entering, style = {
-                    id("new-key-password"); password(); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() }
+                    id("new-key-password"); password(); autoFocus(); px(16.px); bg(theme.palette.window); onSubmit { go() }
                 }) { password = it }
             }
             if (model.asksInBrowser) text(ASKED_IN_BROWSER) { size(15.px); lineHeight(1.4f) }
@@ -169,7 +169,7 @@ internal class StartView(private val model: ChatModel) : View() {
             }
         }
         textField(answer, placeholder = if (invite) "Link or code" else "chat.example", enabled = !model.entering, style = {
-            id("start-answer"); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() }
+            id("start-answer"); autoFocus(); px(16.px); bg(theme.palette.window); onSubmit { go() }
         }) { answer = it }
         problem()
         actions(if (model.entering) "Looking…" else "Continue", "start-go", answer.isNotBlank()) { go() }
@@ -181,7 +181,7 @@ internal class StartView(private val model: ChatModel) : View() {
             if (answer.isNotBlank() && password.isNotEmpty()) model.signIn(server, answer, password)
         }
         if (server.password) {
-            val field: TextInput.() -> Unit = { h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() } }
+            val field: TextInput.() -> Unit = { px(16.px); bg(theme.palette.window); onSubmit { go() } }
             textField(answer, placeholder = "Name", enabled = !model.entering, style = { id("start-name"); autoFocus(); field() }) { answer = it }
             textField(password, placeholder = "Password", enabled = !model.entering, style = { id("start-password"); password(); field() }) { password = it }
         } else {
@@ -279,7 +279,7 @@ internal fun Div.recoveryKey(model: ChatModel, step: KeyStep? = null) {
         div {
             col(); flex1(); justifyEnd(); gap(12.px); px(12.px); pt(24.px)
             checkbox(step.kept, "I have kept it somewhere safe", style = { id("kept"); h(44.px); px(8.px); textSize(15.px) }) { step.keep(it) }
-            button("Continue", ButtonVariant.Primary, enabled = step.kept) { id("key-done"); h(50.px); onClick { step.done() } }
+            button("Continue", ButtonVariant.Primary, enabled = step.kept) { id("key-done"); onClick { step.done() } }
         }
     }
 }
@@ -324,8 +324,8 @@ internal fun Div.importChats(model: ChatModel) {
     div {
         row(); px(12.px); flexNone()
         when {
-            model.imported.isEmpty() -> button("Choose exported chats", ButtonVariant.Primary) { id("import-start"); flex1(); h(50.px); onClick { model.startImport() } }
-            else -> button("Go to my chats", ButtonVariant.Primary, enabled = model.importDone) { id("import-done"); flex1(); h(50.px); onClick { model.show(ChatTab.Chats) } }
+            model.imported.isEmpty() -> button("Choose exported chats", ButtonVariant.Primary) { id("import-start"); flex1(); onClick { model.startImport() } }
+            else -> button("Go to my chats", ButtonVariant.Primary, enabled = model.importDone) { id("import-done"); flex1(); onClick { model.show(ChatTab.Chats) } }
         }
     }
 }

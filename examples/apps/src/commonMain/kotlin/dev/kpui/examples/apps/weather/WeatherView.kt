@@ -7,8 +7,12 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.forWindow
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageColumn
@@ -38,12 +42,6 @@ private const val SCENE_STAGE = 228
 // The card of the next hours, which lies over the scene's lower part.
 private const val HOURS_AREA = 180
 
-// From the card of the hours to the card under it, as between the cards further down.
-private const val CARD_GAP = 12
-
-// How high the row of buttons is that floats over the top of the page.
-private const val BAR = 56
-
 // The search field over the places: 44 px, and 8 px under it.
 private const val SEARCH_ROW = 52f
 
@@ -60,7 +58,7 @@ private const val TYPE_SHADE = 56f
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
  * whatever the window's light or dark theme, with the user's colour and shape ([AppLook]).
  */
-internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
+internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().forWindow().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
     it.copy(
         palette = it.palette.copy(
             window = sky.base,
@@ -269,7 +267,7 @@ class WeatherView(
                 // scene off under the phone's status bar and covered what was scrolled below it.
                 div {
                     id("weather-bar"); absolute(); left(0.px); right(0.px); top(statusBar.px)
-                    row(); itemsCenter(); h(BAR.px); px(12.px)
+                    row(); itemsCenter(); h(HEADER.px); px(12.px)
                     // A round ground of the sky's deep tone under each: what scrolls below
                     // them stays apart from the signs.
                     val ground = sky.base.withAlpha(0.6f)
@@ -335,7 +333,7 @@ class WeatherView(
         // White type over a sky that can be bright: a soft dark shadow behind every line.
         val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
-            id("now"); col(); px(24.px); pt((SystemAppearance.safeArea.top + BAR + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
+            id("now"); col(); px(24.px); pt((SystemAppearance.safeArea.top + HEADER + 4).px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
             // idea, in the manner of Samsung's weather); it reaches down behind the hours.
             child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = hoursHeight + CARD_GAP) }) {
@@ -405,7 +403,7 @@ class WeatherView(
             div {
                 // At least so high, and as high as it takes: its title is two lines on a narrow
                 // phone or in a large type, and the chance of rain under the hours was cut off.
-                col(); minH(HOURS_AREA.px); flexNone(); mx(-12.px)
+                col(); minH(HOURS_AREA.px); flexNone(); mx((CARD_EDGE - 24f).px)
                 hours(forecast)
             }
         }
@@ -483,7 +481,7 @@ class WeatherView(
     private fun Div.card(key: String, title: String, block: Div.() -> Unit) {
         val palette = theme.palette
         div {
-            id(key); col(); mx(12.px); mb(CARD_GAP.px); py(12.px); flexNone(); glass()
+            id(key); col(); mx(CARD_EDGE.px); mb(CARD_GAP.px); py(12.px); flexNone(); glass()
             text(title) { size(13.px); color(palette.textMuted); px(16.px); pb(8.px) }
             block()
         }
@@ -575,7 +573,7 @@ class WeatherView(
         }
         val palette = theme.palette
         div {
-            id("details"); grid(); gridCols(2); gap(12.px); mx(12.px); mb(12.px); flexNone()
+            id("details"); grid(); gridCols(2); gap(CARD_GAP.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); flexNone()
             for ((name, value) in cells) {
                 div {
                     col(); gap(4.px); p(16.px); glass()
@@ -589,14 +587,14 @@ class WeatherView(
     private fun Div.radarScreen() {
         val radar = radar ?: return
         // The map runs on under the title and the status bar (docs/LOOK.md, "The top is the page's").
-        underTop(height = BAR.px, bar = {
+        underTop(height = HEADER.px, bar = {
             div {
-                row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+                row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
                 topHeading(back = { button("radar-back", AppIcons.Back, "Back") { model.back() } }) {
                     div {
                         col(); minW(0.px)
-                        text(RADAR_TITLE) { size(18.px); weight(FontWeight.Medium) }
-                        model.radar?.place?.let { place -> text(place.name) { size(13.px); color(theme.palette.textMuted); singleLine() } }
+                        text(RADAR_TITLE)
+                        model.radar?.place?.let { place -> text(place.name) { size(13.px); weight(FontWeight.Normal); color(theme.palette.textMuted); singleLine() } }
                     }
                 }
             }
@@ -606,15 +604,15 @@ class WeatherView(
     private fun Div.placesScreen() {
         pageColumn()
         // The places run on under the title and the search (docs/LOOK.md, "The top is the page's").
-        underTop(height = (titleHeight(BAR.toFloat()) + SEARCH_ROW).px, bar = { placesBar() }) { room -> placesPage(room) }
+        underTop(height = (titleHeight() + SEARCH_ROW).px, bar = { placesBar() }) { room -> placesPage(room) }
     }
 
     private fun Div.placesBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
             // The page holds the units and the scene's choices too.
-            topHeading(back = { button("places-back", AppIcons.Back, "Back") { model.back() } }) { text("Places and settings") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+            topHeading(back = { button("places-back", AppIcons.Back, "Back") { model.back() } }) { text("Places and settings") { ellipsis() } }
         }
         div {
             px(12.px); pb(8.px); flexNone()
@@ -652,7 +650,7 @@ class WeatherView(
         val palette = theme.palette
         if (model.canLocate && model.here == null) {
             div {
-                id("use-location-row"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); px(16.px); py(8.px); minH(64.px); cursorPointer(); drop(palette.surface, 18f)
+                id("use-location-row"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(8.px); minH(64.px); cursorPointer(); drop(palette.surface, 18f)
                 active { bg(palette.surfacePressed) }
                 onClick { model.useLocation() }
                 icon(WeatherIcons.Pin) { size(22.px); stroke(1.8f); color(palette.accent) }
@@ -680,14 +678,14 @@ class WeatherView(
         val palette = theme.palette
         val now = units
         div {
-            id("units"); col(); gap(14.px); mx(12.px); mt(16.px); p(16.px); drop(palette.surface, 18f)
+            id("units"); col(); gap(14.px); mx(CARD_EDGE.px); mt(16.px); p(16.px); drop(palette.surface, 18f)
             text("Units") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
             unitRow("Temperature", TemperatureUnit.entries, now.temperature, { it.label }) { model.useUnits(now.copy(temperature = it)) }
             unitRow("Wind", WindUnit.entries, now.wind, { it.label }) { model.useUnits(now.copy(wind = it)) }
             unitRow("Rain and snow", PrecipitationUnit.entries, now.precipitation, { it.label }) { model.useUnits(now.copy(precipitation = it)) }
         }
         div {
-            id("scene-effect"); col(); gap(14.px); mx(12.px); mt(12.px); p(16.px); drop(palette.surface, 18f)
+            id("scene-effect"); col(); gap(14.px); mx(CARD_EDGE.px); mt(CARD_GAP.px); p(16.px); drop(palette.surface, 18f)
             text("Scene") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
             choices("Weather", SceneEffect.entries, model.sceneEffect, "effect", { it.label }) { model.sceneEffect = it }
             choices("Person", listOf(null) + ScenePerson.entries, model.scenePerson, "person", { it?.label ?: "By place" }) { model.usePerson(it) }
@@ -748,7 +746,7 @@ class WeatherView(
         val forecast = model.forecasts[place.id]
         val picked = place.id == model.place?.id
         div {
-            id("place-${place.id}"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); pl(16.px); pr(4.px); h(76.px); cursorPointer()
+            id("place-${place.id}"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(4.px); h(76.px); cursorPointer()
             drop(if (picked) palette.accent.withAlpha(0.12f) else palette.surface, 18f)
             active { bg(palette.surfacePressed) }
             label(place.name)

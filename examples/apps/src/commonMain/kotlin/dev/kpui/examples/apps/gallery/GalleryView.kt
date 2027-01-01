@@ -3,16 +3,18 @@ package dev.kpui.examples.apps.gallery
 import dev.kpui.*
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.withAppNavigation
-import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.heldSideways
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
@@ -23,24 +25,20 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
-/** The gallery's light and dark theme, starting in [mode]: the phone's own gallery is plain. */
-fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(rgb(0x3B6FE0)).withAppNavigation().withAppSnackbars(),
-    dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)).withAppNavigation().withAppSnackbars(),
-    mode = mode,
-)
+/** The gallery's light and dark theme, starting in [mode], with the calm blue the messages have too. */
+fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = rgb(0x3367D6), accentDark = rgb(0x8AB4F8), onAccentDark = rgb(0x0B1E3F), style = { it.withAppNavigation() })
 
-/** The space between cells, as thin as the phone's gallery has it. */
-// The title row of the library and the bar that takes its place while photos are selected.
+// The title row of the library, of an album, the trash and the search, and the bar that takes its
+// place while photos are selected: one height, or the photos would jump when the first is chosen.
 private const val TITLE_BAR = 60f
-private const val SELECTION_BAR = 56f
-private const val ALBUM_BAR = 64f
 
 /** The albums that a search found, under its field, and the line that counts what it found. */
 private const val CHIPS_ROW = 46f
 private const val COUNT_ROW = 22f
 private const val COUNT_TEXT = 12f
 
+/** The space between cells, as thin as the phone's gallery has it. */
 private const val GAP = 2f
 
 /** The narrowest a cell gets before the grid takes another column; a phone has four. */
@@ -100,7 +98,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // The editor takes the grids' place. Their box stays, empty and hidden, and keeps
             // where each was scrolled to: a list that is in no frame begins at its top again.
             div { id(LIBRARY); hidden() }
-            div { editorScreen(editor) }
+            themed(editorThemes) { editorScreen(editor) }
             return@surface
         }
         col(); relative(); bg(theme.palette.window)
@@ -137,7 +135,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.tabsScreen() {
         // The title stays at the top, the photos and albums run on under it and the status bar
         // (docs/LOOK.md, "The top is the page's").
-        underTop(height = (if (model.selecting) SELECTION_BAR else TITLE_BAR).px, bar = { tabsBar() }) { room -> tabsBody(room) }
+        underTop(height = TITLE_BAR.px, bar = { tabsBar() }) { room -> tabsBody(room) }
         if (model.selecting) selectionActions() else tabBar()
     }
 
@@ -190,8 +188,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.tabsBody(room: Px) {
         val notices = topNotices(room) {
             if (!model.selecting) {
-                whatsNew { mx(12.px); mb(8.px) }
-                moving { mx(12.px); mb(8.px) }
+                whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+                moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             }
         }
         accessGate(
@@ -222,9 +220,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun ParentElement.selectionBar() = div {
         id("selection-bar")
-        row(); itemsCenter(); gap(6.px); h(SELECTION_BAR.px); px(12.px); flexNone()
+        row(); itemsCenter(); gap(6.px); h(TITLE_BAR.px); px(12.px); flexNone()
         onBack { model.clearSelection() }
-        topHeading(back = { headerButton("selection-close", GalleryIcons.Close, "End selecting") { model.clearSelection() } }) { text("${model.selected.size} selected") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+        topHeading(back = { headerButton("selection-close", GalleryIcons.Close, "End selecting") { model.clearSelection() } }) { text("${model.selected.size} selected") { ellipsis() } }
         topActions {
             div {
                 id("select-all")
@@ -238,7 +236,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun ParentElement.selectionActions() = div {
         id("selection-actions")
-        row(); justifyCenter(); gap(8.px); h(60.px); flexNone(); py(6.px)
+        row(); justifyCenter(); gap(8.px); h(TAB_BAR.px); flexNone(); py(4.px)
         // In place of the tabs while photos are chosen: what was done with them floats above it.
         keepClear()
         val allFavourite = model.selection.all { it.favorite }
@@ -268,7 +266,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     // The two pages, as the phone's gallery has them at the bottom.
     private fun ParentElement.tabBar() =
-        navigationBar(style = { id("gallery-tabs"); justifyCenter(); gap(8.px); py(6.px) }) {
+        navigationBar(style = { id("gallery-tabs"); justifyCenter(); gap(8.px) }) {
             tab("tab-photos", AppIcons.Photo, "Photos", GalleryTab.Photos)
             tab("tab-albums", GalleryIcons.Albums, "Albums", GalleryTab.Albums)
         }
@@ -390,19 +388,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The trash (G5): what was deleted, the days each has left, and emptying it.
     private fun Div.trashScreen() {
         id("trash")
-        underTop(height = ALBUM_BAR.px, bar = { trashBar() }) { room -> trashGrid(room) }
+        underTop(height = TITLE_BAR.px, bar = { trashBar() }) { room -> trashGrid(room) }
     }
 
     private fun Div.trashBar() {
         val palette = theme.palette
         val items = model.trashed
         div {
-            row(); itemsCenter(); gap(6.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            row(); itemsCenter(); gap(6.px); h(TITLE_BAR.px); px(12.px); flexNone()
             topHeading(back = { headerButton("trash-back", GalleryIcons.Back, "Back") { model.back() } }) {
                 div {
                     col(); minW(0.px)
-                    text("Trash") { size(20.px); weight(FontWeight.Medium) }
-                    text(if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items))) { size(12.px); color(palette.textMuted) }
+                    text("Trash")
+                    text(if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items))) { size(12.px); weight(FontWeight.Normal); color(palette.textMuted) }
                 }
             }
             if (items.isNotEmpty()) topActions {
@@ -457,18 +455,18 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.albumScreen(album: Album) {
         id("album")
         // The album's photos run on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
-        underTop(height = (if (model.selecting) SELECTION_BAR else ALBUM_BAR).px, bar = { albumBar(album) }) { room -> albumBody(album, room) }
+        underTop(height = TITLE_BAR.px, bar = { albumBar(album) }) { room -> albumBody(album, room) }
         if (model.selecting) selectionActions()
     }
 
     private fun Div.albumBar(album: Album) {
         if (model.selecting) selectionBar() else div {
-            row(); itemsCenter(); gap(6.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            row(); itemsCenter(); gap(6.px); h(TITLE_BAR.px); px(12.px); flexNone()
             topHeading(back = { headerButton("album-back", GalleryIcons.Back, "Back") { model.back() } }) {
                 div {
                     col(); minW(0.px)
-                    text(album.name) { size(20.px); weight(FontWeight.Medium); ellipsis() }
-                    text(albumCount(album)) { size(12.px); color(theme.palette.textMuted) }
+                    text(album.name) { ellipsis() }
+                    text(albumCount(album)) { size(12.px); weight(FontWeight.Normal); color(theme.palette.textMuted) }
                 }
             }
             if (album.own) topActions {
@@ -515,19 +513,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // All photos that are not in [album] yet, by day; taps select from the start.
     private fun Div.pickScreen(album: Album) {
         id("pick")
-        underTop(height = ALBUM_BAR.px, bar = { pickBar(album) }) { room -> pickGrid(album, room) }
+        underTop(height = TITLE_BAR.px, bar = { pickBar(album) }) { room -> pickGrid(album, room) }
     }
 
     private fun Div.pickBar(album: Album) {
         val palette = theme.palette
         val count = model.selected.size
         div {
-            row(); itemsCenter(); gap(6.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            row(); itemsCenter(); gap(6.px); h(TITLE_BAR.px); px(12.px); flexNone()
             topHeading(back = { headerButton("pick-close", GalleryIcons.Close, "Cancel") { model.back() } }) {
                 div {
                     col(); minW(0.px)
-                    text(if (count == 0) "Choose photos" else "$count selected") { size(20.px); weight(FontWeight.Medium); ellipsis() }
-                    text("For ${album.name}") { size(12.px); color(palette.textMuted); ellipsis() }
+                    text(if (count == 0) "Choose photos" else "$count selected") { ellipsis() }
+                    text("For ${album.name}") { size(12.px); weight(FontWeight.Normal); color(palette.textMuted); ellipsis() }
                 }
             }
             button("Add", ButtonVariant.Primary, enabled = count > 0) { id("pick-add"); flexNone(); onClick { model.addPicked() } }
@@ -634,7 +632,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         val counted = asked && model.found.isNotEmpty()
         val chips = asked && model.foundAlbums.isNotEmpty()
         // What was found stays at the top with the field, and the photos run on under both.
-        val height = (if (model.selecting) SELECTION_BAR else ALBUM_BAR) + (if (chips) CHIPS_ROW else 0f) + (if (counted) countRow() else 0f)
+        val height = TITLE_BAR + (if (chips) CHIPS_ROW else 0f) + (if (counted) countRow() else 0f)
         underTop(height = height.px, bar = {
             searchBar()
             if (chips) foundAlbums()
@@ -642,7 +640,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 row(); h(countRow().px); px(12.px); flexNone()
                 topHeading {
                     minH(0.px); px(8.px)
-                    text(albumCount(Album("found", "Found", model.found))) { size(COUNT_TEXT.px); color(theme.palette.textMuted) }
+                    text(albumCount(Album("found", "Found", model.found))) { size(COUNT_TEXT.px); weight(FontWeight.Normal); color(theme.palette.textMuted) }
                 }
             }
         }) { room -> searchBody(room) }
@@ -654,7 +652,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun Div.searchBar() {
         if (model.selecting) selectionBar() else div {
-            row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(12.px); flexNone()
+            row(); itemsCenter(); gap(8.px); h(TITLE_BAR.px); px(12.px); flexNone()
             topActions { headerButton("search-back", GalleryIcons.Back, "Back") { model.back() } }
             // What can be searched by stands in the field, where the eye is, not in a line under it.
             val by = if (model.townNames) "Album, date, place or file name" else "Album, date or file name"
@@ -1720,6 +1718,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     // Whether the menu shows that asks for the photo itself or a copy.
     private var savingHow by state(false)
+
+    // The editor is black in a light app too, so that a photo's colours are judged by themselves:
+    // what is chosen in it takes the accent that is made for a dark ground.
+    private val editorThemes = galleryThemes(ThemeMode.Dark)
 
     // How large the editor's stage is, between its bar and its panel.
     private var editStage by state(Size.Zero)

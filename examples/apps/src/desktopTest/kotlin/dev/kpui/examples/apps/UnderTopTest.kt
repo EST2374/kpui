@@ -314,7 +314,7 @@ class UnderTopTest {
             val name = "photo-search-${mode.name.lowercase()}"
             assertEquals(0f, window.boundsOf("search-grid").y, "$name: the grid begins at the screen's top edge")
             val day = window.find { it.text == model.dayLabel(dates.day(model.found.first().taken)) && it.isVisible }.first()
-            assertTrue(day.bounds.y >= STATUS_BAR + 64f, "$name: the first day lies below the field at rest: ${day.bounds}")
+            assertTrue(day.bounds.y >= STATUS_BAR + 60f, "$name: the first day lies below the field at rest: ${day.bounds}")
             window.window.scroll(195f, 600f, 0f, 240f)
             window.advance(400)
             checkStrip(window, name, galleryThemes(mode).current.palette.window)
@@ -360,7 +360,7 @@ class UnderTopTest {
             val map = window.boundsOf("radar-map")
             assertEquals(0f, map.y, "$name: the map begins at the screen's top edge")
             assertTrue(window.find { it.text == RADAR_TITLE && it.isVisible }.any { it.bounds.y >= STATUS_BAR }, "$name: the title is below the status bar")
-            val room = STATUS_BAR + 56f
+            val room = STATUS_BAR + 60f
             // The dot takes no input, so it is looked for in the picture.
             val accent = weatherThemes(ThemeMode.Light).current.palette.accent.argb
             fun dot(): Point {

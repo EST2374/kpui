@@ -77,7 +77,7 @@ class StepsView(
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
             row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
             if (onBack == null) topTitle("Steps") else topHeading(back = { roundButton("steps-back", AppIcons.Back, "Back") { onBack() } }) {
-                text("Steps") { size(20.px); weight(FontWeight.Medium) }
+                text("Steps")
             }
             if (onBack == null || model.hasSensor) topActions {
                 if (onBack == null) child(feedback)
@@ -250,7 +250,7 @@ class StepsView(
                     size(14.px); color(palette.textMuted)
                 }
                 button("Delete all steps", ButtonVariant.Ghost) {
-                    id("delete"); h(44.px); selfStart(); mt(8.px); textColor(palette.danger)
+                    id("delete"); selfStart(); mt(8.px); textColor(palette.danger)
                     onClick {
                         asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.", "Delete") { model.deleteAll() }
                     }

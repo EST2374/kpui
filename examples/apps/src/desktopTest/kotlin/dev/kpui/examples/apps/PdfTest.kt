@@ -217,6 +217,9 @@ class PdfTest {
         window.slide()
         assertEquals(PdfScreen.Pages, model.nav.top)
         assertTrue(window.shows("Pages"))
+        // The number of the page one comes from, on the accent's wash, in the text's colour.
+        val number = window.find(within = "tile-0") { it.text == "1" }.last()
+        assertTrue(rgb(0x111111).drawn in window.coloursIn(number.bounds), "the chosen page's number can be read")
         window.click("tile-7")
         window.slide()
         assertEquals(PdfScreen.Reader, model.nav.top)

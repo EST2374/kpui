@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.noMatchWords
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.clockText
 import kotlin.math.abs
@@ -283,7 +284,7 @@ class IsleView(
             // Its colour goes on behind the buttons at the side of a phone held sideways.
             w((STUDIO_WIDE + safe.right).px); top(0.px); pt(safe.top.px); pr(safe.right.px)
         } else {
-            left(0.px); h((size.height * 0.56f - BAR - safe.bottom).px); rounded(28.px, theme.metrics.dropCorner, 0.px, 0.px); overflowHidden()
+            left(0.px); h((size.height * 0.56f - BAR - safe.bottom).px); sheetCorners(); overflowHidden()
         }
         val still = SystemAppearance.motion != MotionPreference.Full
         animate(if (shown) 1f else 0f, if (still) 0 else 320, Easing.EaseOut) { t ->

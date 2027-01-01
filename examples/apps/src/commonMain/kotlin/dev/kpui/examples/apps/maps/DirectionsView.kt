@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.maps
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -549,7 +550,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             val palette = theme.palette
             val collapsed = directions.collapsed
             id("routes-sheet")
-            rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
+            sheetCorners(); bg(palette.surface); shadowLg(); overflowHidden()
             val chosen = directions.chosen?.let(directions.options::getOrNull)
             div {
                 id("routes-sheet-top"); col(); flexNone()

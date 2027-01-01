@@ -213,7 +213,7 @@ class HealthView(
                         "Turn on \"Usage access\" for kpui on the next page and come back. " +
                         "What kpui reads stays on this phone: no account, no server.",
                 ) { size(15.px); color(theme.palette.textMuted); textCenter(); maxW(340.px) }
-                button("Open Android's page", ButtonVariant.Primary) { id("use-allow"); h(48.px); mt(8.px); onClick { model.askForUse() } }
+                button("Open Android's page", ButtonVariant.Primary) { id("use-allow"); mt(8.px); onClick { model.askForUse() } }
             }
             return
         }
