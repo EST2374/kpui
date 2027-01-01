@@ -14,7 +14,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.headGlow
 import dev.kpui.examples.apps.shadeOnceScrolled
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.nothingOpen
@@ -60,8 +60,8 @@ internal object SettingsIcons {
     const val Tiles = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"
     const val Rows = "M4 6h.5M8 6h12M4 12h.5M8 12h12M4 18h.5M8 18h12"
-    const val Sliders = "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"
-    const val Chevron = "M9 5l7 7-7 7"
+    const val Sliders = AppIcons.Settings
+    const val Chevron = AppIcons.Chevron
     /** A SIM card: its cut corner and the chip. */
     const val Sim = "M7 3h7l4 4v14H7zM10 11h5v6h-5zM12.5 11v6"
     /** A figure with open arms. */
@@ -71,8 +71,8 @@ internal object SettingsIcons {
     /** An eye. */
     const val Eye = "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
     /** An arrow coming round: an update. */
-    const val Update = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
-    const val Plus = "M12 5v14M5 12h14"
+    const val Update = AppIcons.Refresh
+    const val Plus = AppIcons.Plus
     /** An arrow out of a box: this opens Android's settings. */
     const val Outside = "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
     const val Key = "M8 14a4 4 0 1 1 3.5-6h8.5v3h-2v3h-3v-3h-3.5A4 4 0 0 1 8 14zM7 10.5v.5"
@@ -434,7 +434,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         } else {
             makersPage(
                 "lock-editor", "Samsung's editor is turned off",
-                "The shortcuts can only be changed with Samsung's app \"${editor.name}\". Turn it on there, then come back here.",
+                "The shortcuts can only be changed with Samsung's app “${editor.name}”. Turn it on there, then come back here.",
             ) { model.openLockEditor() }
         }
     }
@@ -860,7 +860,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         when (val wifi = model.wifi) {
             WifiScan.Unknown -> {}
-            WifiScan.Off -> note("wifi-off", "The Wi-Fi is off. Android lets only its own panel turn it on: \"More in Android's settings\" below.")
+            WifiScan.Off -> note("wifi-off", "The Wi-Fi is off. Android lets only its own panel turn it on: “More in Android's settings” below.")
             WifiScan.NeedsLocation -> note(
                 "wifi-location",
                 "Android shows the networks around only to an app that may use the location.",

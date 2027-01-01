@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
@@ -20,7 +21,7 @@ internal fun levelColor(level: LogLevel, dark: Boolean): Color = when (level) {
 internal object LogIcons {
     const val Follow = "M12 4v13M6.5 11.5 12 17l5.5-5.5M5 20h14"
     const val Clear = "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"
-    const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20"
+    const val Search = AppIcons.Search
     const val Open = "M3.5 7.5v10a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7z"
 }
 

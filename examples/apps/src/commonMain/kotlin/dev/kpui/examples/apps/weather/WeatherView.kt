@@ -16,6 +16,7 @@ import dev.kpui.examples.apps.titleHeight
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import dev.kpui.examples.apps.hourText
 
 /** The sun, and the bolt of a thunderstorm; also a yellow warning (WarningsView.kt). */
 internal val sunColor = rgb(0xE9A23B)
@@ -117,8 +118,7 @@ object WeatherIcons {
     /** Lines of mist under a [HighCloud]: fog. Three bare lines alone read as a menu. */
     const val Mist = "M5 17.5h14M8 20.5h8"
     const val Pin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM12 7.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
-    const val List = "M4 6.5h16M4 12h16M4 17.5h16"
-    const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
+    const val Refresh = AppIcons.Refresh
 }
 
 /** Adds a picture of [kind], by day or by night, [side] wide, its parts in their own colours. */
@@ -276,7 +276,7 @@ class WeatherView(
                     topActions {
                         bg(ground)
                         child(feedback)
-                        button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
+                        button("open-places", WeatherIcons.Pin, "Places") { model.openPlaces() }
                     }
                 }
             }
@@ -286,7 +286,7 @@ class WeatherView(
             row(); itemsCenter(); h(56.px); px(8.px); flexNone()
             button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
             div { flex1() }
-            button("open-places", WeatherIcons.List, "Places") { model.openPlaces() }
+            button("open-places", WeatherIcons.Pin, "Places") { model.openPlaces() }
         }
         div {
             col(); flex1(); center(); gap(8.px); px(32.px)
@@ -453,7 +453,7 @@ class WeatherView(
                         next.forEachIndexed { index, hour ->
                             div {
                                 col(); itemsCenter(); gap(6.px); w(column.px); flexNone()
-                                val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0') + ":00"
+                                val label = if (index == 0) "Now" else hourText(forecast.hourOf(hour.time))
                                 text(label) { size(13.px); color(Color.White.withAlpha(if (index == 0) 1f else GLASS_MUTED)) }
                                 weatherIcon(hour.kind, hour.day, 26.px, Color.White, 1.5f)
                                 text(units.degrees(hour.temperature)) { size(16.px); color(Color.White) }

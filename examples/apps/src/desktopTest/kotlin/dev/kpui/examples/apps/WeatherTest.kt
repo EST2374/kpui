@@ -412,7 +412,13 @@ class WeatherTest {
         // Noon UTC is one o'clock in Vienna, the hour under way first.
         assertEquals(13, forecast.hourOf(forecast.nextHours().first().time))
         assertEquals("Sun", forecast.weekday(forecast.today!!))
-        assertEquals("07:25", forecast.clock(forecast.today!!.sunrise))
+        assertEquals("7:25", forecast.clock(forecast.today!!.sunrise))
+        TimeStyle.twelveHours = { true }
+        try {
+            assertEquals("7:25 AM", forecast.clock(forecast.today!!.sunrise), "as the phone's own clock writes it")
+        } finally {
+            TimeStyle.twelveHours = { false }
+        }
         assertTrue(forecast.days.all { it.high >= it.low })
 
         val places = OpenMeteo.readPlaces(
@@ -462,7 +468,7 @@ class WeatherTest {
         }
         assertEquals("Rain likely around 18:00", line(5))
         assertEquals("Rain likely around 23:00", line(10))
-        assertEquals("Rain likely around 00:00 tomorrow", line(11))
+        assertEquals("Rain likely around 0:00 tomorrow", line(11))
         assertEquals("Rain likely around 11:00 tomorrow", line(22))
         assertNull(line(5, chance = 40), "less likely than not")
         assertNull(forecast.likelyRain(emptyList(), now))
@@ -577,7 +583,7 @@ class WeatherTest {
 
     @Test
     fun theChanceOfRainIsOnTheHoursCardHoweverLongItsTitle() {
-        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 01:00 tomorrow."
+        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 1:00 tomorrow."
         // takes two lines: the card was as high as with one, and cut off its last line.
         var twoLines = 0
         for (place in SampleWeather.PLACES) {
@@ -829,7 +835,7 @@ class WeatherTest {
         // The most severe first, in its colour, and when it holds on Graz's clock.
         assertEquals(listOf(WarningLevel.Orange, WarningLevel.Yellow), model.warningsFor(graz).map { it.level })
         assertTrue(window.shows("Wind · Orange"))
-        assertTrue(window.shows("Until 07:00 tomorrow"), "an hour before noon to 18 hours after it, at UTC+1")
+        assertTrue(window.shows("Until 7:00 tomorrow"), "an hour before noon to 18 hours after it, at UTC+1")
         assertTrue(window.shows("From 21:00 today until 13:00 tomorrow"))
         assertFalse(window.shows("What to expect"))
         window.click("warning-0")

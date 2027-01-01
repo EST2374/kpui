@@ -1946,9 +1946,10 @@ class GalleryTest {
         assertEquals("Unknown", model.sizeOf(0))
         assertEquals("830 KB", model.sizeOf(830_400))
         assertEquals("999 KB", model.sizeOf(999_499))
-        assertEquals("1.0 MB", model.sizeOf(999_500), "not 1000 KB")
+        assertEquals("999 KB", model.sizeOf(999_700), "as the files app says it, and not 1000 KB")
+        assertEquals("3 MB", model.sizeOf(3_000_000))
         assertEquals("2.4 MB", model.sizeOf(2_449_000))
-        assertEquals("999.9 MB", model.sizeOf(999_999_999))
+        assertEquals("999 MB", model.sizeOf(999_999_999))
         assertEquals("5.3 GB", model.sizeOf(5_321_000_000), "a long video, not 5321.0 MB")
     }
 

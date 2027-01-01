@@ -88,7 +88,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     }
 
     private fun askDelete(album: Album) =
-        ask("Delete the album \"${album.name}\"?", "Only the album goes. Its photos and videos stay ${if (model.source.folderName == null) "on the phone" else "where they are"}.", "Delete album") { model.deleteAlbum(album) }
+        ask("Delete the album “${album.name}”?", "Only the album goes. Its photos and videos stay ${if (model.source.folderName == null) "on the phone" else "where they are"}.", "Delete album") { model.deleteAlbum(album) }
 
     override fun render(): Element = surface(themes) {
         val shown = model.viewing
@@ -504,7 +504,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         size(44.px); center(); flexNone(); cursorPointer()
         role(Role.Button); label(label)
         onClick { onTap() }
-        icon(path) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+        // The three dots are filled, as in the other apps.
+        icon(path) { size(22.px); if (path != GalleryIcons.More) stroke(1.8f); color(theme.palette.text) }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1718,7 +1719,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             drop(ground, radius = 22f)
             role(Role.Button); label(label)
             if (!enabled) opacity(0.35f) else onClick { onTap() }
-            icon(path) { size(22.px); stroke(1.8f); color(White) }
+            icon(path) { size(22.px); if (path != GalleryIcons.More) stroke(1.8f); color(White) }
         }
     }
 
@@ -1737,7 +1738,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (editor.saving) return editor.stopSaving()
         val what = if (editor.item.video) "video" else "photo"
         if (editor.edit.isNone) model.closeEditor()
-        else asking = discardChanges("The $what stays as it was. \"${if (editor.canReplace) "Save" else "Save copy"}\" keeps what you changed.") { model.closeEditor() }
+        else asking = discardChanges("The $what stays as it was. “${if (editor.canReplace) "Save" else "Save copy"}” keeps what you changed.") { model.closeEditor() }
     }
 
     private fun Div.editorScreen(editor: PhotoEditor) {
@@ -2586,23 +2587,23 @@ private val FavouriteRed = rgb(0xFF4D5E)
 
 /** The viewer's and the editor's icons, on a 24 unit grid like [AppIcons]. */
 private object GalleryIcons {
-    const val Back = "M15 5l-7 7 7 7"
+    const val Back = AppIcons.Back
     const val Albums = "M7 4h13v13H7zM4 7v13h13"
-    const val Plus = "M12 5v14M5 12h14"
+    const val Plus = AppIcons.Plus
     const val AddToAlbum = "M20 11V4H7v13h5M4 7v13h8M18 14v7M14.5 17.5h7"
     const val TakeOut = "M20 11V4H7v13h5M4 7v13h8M14.5 17.5h7"
     const val Pin = "M9 4h6l-1 6 3.5 3.5h-11L10 10zM12 13.5V21"
-    const val Down = "M5 9l7 7 7-7"
-    const val Up = "M5 15l7-7 7 7"
-    const val Check = "M5 12.5l4.5 4.5L19 7.5"
-    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
-    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
-    const val More = "M12 5.5v.01M12 12v.01M12 18.5v.01"
+    const val Down = AppIcons.ChevronDown
+    const val Up = AppIcons.ChevronUp
+    const val Check = AppIcons.Check
+    const val Trash = AppIcons.Trash
+    const val Share = AppIcons.Share
+    const val More = AppIcons.MoreVertical
     const val Restore = "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"
-    const val Close = "M6 6l12 12M18 6 6 18"
+    const val Close = AppIcons.Close
     const val Place = "M12 21s-6.5-6.2-6.5-11.5a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21zM12 7.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"
     const val Muted = "M4 9h4l5-4.5v15L8 15H4zM16 9.5l5 5M21 9.5l-5 5"
-    const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+    const val Edit = AppIcons.Edit
     const val Undo = "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
     const val Redo = "M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"
     const val Crop = "M6 2v16h16M2 6h16v16"

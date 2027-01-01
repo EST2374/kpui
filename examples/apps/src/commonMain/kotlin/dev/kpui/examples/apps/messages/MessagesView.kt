@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.formatSize
 import dev.kpui.examples.apps.files.FileIcons
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.accessRoom
@@ -100,7 +101,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun askBlock(conversation: Conversation) {
         asking = Confirmation(
-            "Block ${conversation.title}?", "Calls and messages from this number no longer reach you, in any app. You can undo it under \"Blocked numbers\".", "Block",
+            "Block ${conversation.title}?", "Calls and messages from this number no longer reach you, in any app. You can undo it under “Blocked numbers”.", "Block",
         ) { model.block(conversation) }
     }
 
@@ -1310,7 +1311,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             icon(AppIcons.Photo) { size(22.px); stroke(2f); flexNone(); if (outgoing) color(theme.palette.onAccent) }
             div {
                 col(); gap(2.px)
-                val size = if (part.size > 0) " · ${(part.size + 1023) / 1024} KB" else ""
+                val size = if (part.size > 0) " · ${formatSize(part.size.toLong())}" else ""
                 text("Picture message$size") { size(15.px); if (outgoing) color(theme.palette.onAccent) }
                 val state = when {
                     expired -> "Expired: the network no longer keeps it"

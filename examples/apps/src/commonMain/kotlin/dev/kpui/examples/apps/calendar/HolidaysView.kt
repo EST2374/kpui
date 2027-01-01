@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.AppIcons
 
 /** The countries, and the parts of those whose parts differ, to switch the public holidays of on. */
 internal fun Div.holidaysPage(view: CalendarView) =
@@ -42,7 +43,7 @@ private fun ParentElement.country(view: CalendarView, country: HolidayPlace) {
             text(country.title) { size(16.px); ellipsis() }
             if (chosen.isNotEmpty() && !open) text(chosen.joinToString(", ").replaceFirstChar(Char::uppercase)) { size(13.px); color(palette.textMuted); ellipsis() }
         }
-        icon(if (open) "M5 15l7-7 7 7" else CalendarIcons.Open) { size(20.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+        icon(if (open) AppIcons.ChevronUp else CalendarIcons.Open) { size(20.px); stroke(1.8f); color(palette.textMuted); flexNone() }
     }
     if (open) div {
         col(); pl(16.px)

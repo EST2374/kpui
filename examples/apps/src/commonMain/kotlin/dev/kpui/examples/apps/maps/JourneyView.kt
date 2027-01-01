@@ -91,7 +91,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
                     role(Role.Button); label(spoken("$done ${if (done == 1) "step" else "steps"} done", if (journey.showsDone) "hide" else "show"))
                     onClick { journey.toggleDone() }
                     text("$done ${if (done == 1) "step" else "steps"} done") { size(12.px); color(palette.accent) }
-                    text(if (journey.showsDone) "▴" else "▾") { size(12.px); color(palette.accent) }
+                    foldSign(journey.showsDone, palette.accent)
                 }
                 if (journey.showsDone) {
                     div {

@@ -210,7 +210,7 @@ class HealthView(
                 text("See how you use the phone") { size(20.px); weight(FontWeight.Medium); textCenter() }
                 text(
                     "Android keeps a record of which app was open when, and shows it only to apps you allow to. " +
-                        "Turn on \"Usage access\" for kpui on the next page and come back. " +
+                        "Turn on “Usage access” for kpui on the next page and come back. " +
                         "What kpui reads stays on this phone: no account, no server.",
                 ) { size(15.px); color(theme.palette.textMuted); textCenter(); maxW(340.px) }
                 button("Open Android's page", ButtonVariant.Primary) { id("use-allow"); h(48.px); mt(8.px); onClick { model.askForUse() } }

@@ -913,7 +913,7 @@ object SampleLogs {
                     sb.append("\tat http.Server.handle(Server.kt:142)\n")
                 }
                 i % 23 == 7 -> sb.append("$time WARN  [worker-1] $source - Slow query: ${120 + i % 300} ms\n")
-                i % 5 == 0 -> sb.append("$time DEBUG [main] $source - Cache hit ratio ${60 + i % 40} %\n")
+                i % 5 == 0 -> sb.append("$time DEBUG [main] $source - Cache hit ratio ${60 + i % 40}%\n")
                 else -> sb.append("$time INFO  [worker-${i % 4}] $source - GET /api/notes/${i % 40} 200 ${3 + i % 60} ms\n")
             }
         }

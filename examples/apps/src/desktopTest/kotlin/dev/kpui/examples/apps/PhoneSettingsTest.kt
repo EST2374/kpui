@@ -1052,7 +1052,7 @@ class PhoneSettingsTest {
         assertFalse(window.shows("Allow usage access"))
         for (name in listOf("App", "Data", "Cache", "In all", "Today", "Last 7 days")) assertTrue(window.shows(name), name)
         assertTrue(window.shows("1 h 35 min"))
-        assertTrue(window.shows("11 h 00 min"))
+        assertTrue(window.shows("11 h"))
         assertTrue(window.shows("1.5 GB"), "260 + 820 + 410 MB")
     }
 
@@ -1089,7 +1089,7 @@ class PhoneSettingsTest {
         assertEquals("Not used", formatUse(0))
         assertEquals("Under a minute", formatUse(59_000))
         assertEquals("12 min", formatUse(12 * 60_000L + 30_000))
-        assertEquals("2 h 05 min", formatUse(125 * 60_000L))
+        assertEquals("2 h 5 min", formatUse(125 * 60_000L))
     }
 
     @Test
@@ -1252,8 +1252,8 @@ class PhoneSettingsTest {
         assertTrue(window.shows("Schedules"))
         assertTrue(window.shows("Night"))
         // The line under a schedule wraps on a phone: its start is enough to know it.
-        assertTrue(window.showsStart("Every day · 22:30 to 06:45"))
-        assertTrue(window.showsStart("Weekdays · 09:00 to 11:30"))
+        assertTrue(window.showsStart("Every day · 22:30 to 6:45"))
+        assertTrue(window.showsStart("Weekdays · 9:00 to 11:30"))
         assertTrue(window.shows("Add a schedule"))
     }
 
@@ -1279,7 +1279,7 @@ class PhoneSettingsTest {
         assertEquals(SettingsScreen.Schedule(""), model.nav.top)
         assertTrue(window.shows("New schedule"))
         assertTrue(window.shows("Starts 22:00"))
-        assertTrue(window.shows("Ends 07:00 next day"))
+        assertTrue(window.shows("Ends 7:00 next day"))
         window.click("schedule-name")
         window.window.textInput(" at home")
         // Weekdays only, from 21:15, letting through alarms.
@@ -1294,7 +1294,7 @@ class PhoneSettingsTest {
         assertEquals(SettingsScreen.Page(PhoneSetting.DoNotDisturb), model.nav.top, "back on the page once it is kept")
         val made = phone.schedulesKept.last()
         assertEquals(QuietSchedule("rule-3", "Quiet hours at home", QuietSchedule.WEEKDAYS, 21 * 60 + 15, 7 * 60, Quiet.Alarms), made)
-        assertTrue(window.showsStart("Weekdays · 21:15 to 07:00"))
+        assertTrue(window.showsStart("Weekdays · 21:15 to 7:00"))
     }
 
     @Test
@@ -1308,11 +1308,11 @@ class PhoneSettingsTest {
         window.renderFrame()
         model.setDraftTime(12, 0)
         window.renderFrame()
-        assertTrue(window.shows("Starts 09:00"), "the start stays")
+        assertTrue(window.shows("Starts 9:00"), "the start stays")
         assertTrue(window.shows("Ends 12:00"))
         model.setDraftTime(8, 0)
         window.renderFrame()
-        assertTrue(window.shows("Ends 08:00 next day"), "an end before the start is on the next day")
+        assertTrue(window.shows("Ends 8:00 next day"), "an end before the start is on the next day")
     }
 
     @Test
@@ -1432,8 +1432,14 @@ class PhoneSettingsTest {
     fun aSchedulesDaysAndTimesReadAsWords() {
         assertEquals("Mon, Wed, Fri", QuietSchedule(days = 0b0010101).daysText)
         assertEquals("Weekends", QuietSchedule(days = QuietSchedule.WEEKEND).daysText)
-        assertEquals("Every day · 22:00 to 07:00 the next day", QuietSchedule().summary)
-        assertEquals("Weekdays · 09:05 to 17:00", QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 9 * 60 + 5, end = 17 * 60).summary)
+        assertEquals("Every day · 22:00 to 7:00 the next day", QuietSchedule().summary)
+        assertEquals("Weekdays · 9:05 to 17:00", QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 9 * 60 + 5, end = 17 * 60).summary)
+        TimeStyle.twelveHours = { true }
+        try {
+            assertEquals("Every day · 10:00 PM to 7:00 AM the next day", QuietSchedule().summary)
+        } finally {
+            TimeStyle.twelveHours = { false }
+        }
     }
 
     @Test

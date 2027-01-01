@@ -429,8 +429,8 @@ class CameraTest {
         assertTrue(model.recording)
         window.advance(65_000)
         window.renderFrame()
-        assertTrue(window.shows("01:05"), "the time it runs")
-        assertFalse(window.shows("PHOTO"), "no changing modes while filming")
+        assertTrue(window.shows("1:05"), "the time it runs")
+        assertFalse(window.shows("Photo"), "no changing modes while filming")
         // Turning to the other camera waits until the video is done.
         model.switchSide()
         assertEquals(Facing.Back, model.facing)
@@ -501,7 +501,7 @@ class CameraTest {
         assertEquals("hold", camera.calls.last())
         window.advance(60_000)
         window.renderFrame()
-        assertTrue(window.shows("00:05"), "nothing goes into the video meanwhile")
+        assertTrue(window.shows("0:05"), "nothing goes into the video meanwhile")
         assertTrue(window.shows("Paused"))
         assertTrue(window.screenKeptOn)
 
@@ -661,7 +661,7 @@ class CameraTest {
     fun anotherAppsRequestHasNoVideo() {
         val (window, model) = open(request = true)
         window.renderFrame()
-        assertFalse(window.shows("VIDEO"))
+        assertFalse(window.shows("Video"))
         model.switchMode(CaptureMode.Video)
         assertEquals(CaptureMode.Photo, model.mode)
     }
@@ -802,7 +802,7 @@ class CameraTest {
         val (window, model) = open(camera, startIn = CaptureMode.Video)
         assertEquals(CaptureMode.Video, model.mode)
         window.renderFrame()
-        assertTrue(window.shows("PHOTO"), "a plain start in video can still change to photos")
+        assertTrue(window.shows("Photo"), "a plain start in video can still change to photos")
         window.click("mode-photo")
         assertEquals(CaptureMode.Photo, model.mode)
     }

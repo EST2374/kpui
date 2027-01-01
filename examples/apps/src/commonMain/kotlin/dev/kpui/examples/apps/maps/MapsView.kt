@@ -55,8 +55,8 @@ internal fun mapBox(): Size = contentSize()
 internal object MapsIcons {
     const val Locate = "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v4M12 18v4M2 12h4M18 12h4"
     const val Facing = "M12 3l7 17l-7-4l-7 4z"
-    const val Minus = "M5 12h14"
-    const val Settings = "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"
+    const val Minus = AppIcons.Minus
+    const val Settings = AppIcons.Settings
     const val Pin = "M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 0 0 0-4.6z"
     const val Work = "M4 8.5h16v11H4zM9 8.5V5h6v3.5M4 13h16M12 12v2"
     const val Recent = "M12 7v5l3 2M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5v3.5h3.5"
@@ -692,11 +692,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     found("result-${place.key}", place, place.spoken(here), open) { placeRow(place, here, recent = false) }
                 }
                 // With places to choose from, the next ones just take their place.
-                val words = shown.note ?: if (shown.searching && shown.places.results.isEmpty()) "Searching..." else null
-                if (words != null) {
+                val note = shown.note
+                if (note != null || shown.searching && shown.places.results.isEmpty()) {
                     div {
                         flexNone(); liveRegion()
-                        text(words) { p(16.px); size(14.px); color(palette.textMuted) }
+                        if (note != null) text(note) { p(16.px); size(14.px); color(palette.textMuted) } else loadingPlaces()
                     }
                 }
                 if (split) credit()

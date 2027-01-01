@@ -198,16 +198,16 @@ internal object ChatIcons {
     const val Reply = "M9 6 4 11l5 5M4 11h9a7 7 0 0 1 7 7"
     const val NotSent = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7.5v5.5M12 16.2v.1"
     const val Forward = "M15 6l5 5-5 5M20 11h-9a7 7 0 0 0-7 7"
-    const val Trash = "M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"
+    const val Trash = AppIcons.Trash
     const val Key = "M15 4a5 5 0 1 1-3.6 8.5L5 19v1.5h3V18h2v-2h2l1-1.6M16 8.2v.1"
     const val Phone = "M8 3.5h8v17H8zM11 17.5h2"
     const val Computer = "M4 5h16v11H4zM9 20h6M12 16v4"
     const val Server = "M4 5h16v6H4zM4 13h16v6H4zM7.5 8v.1M7.5 16v.1"
     const val Leave = "M10 5h9v14h-9M4 12h10M10.5 8.5 14 12l-3.5 3.5"
     const val Poll = "M5 19v-7M12 19V5M19 19v-4"
-    const val Up = "M6 15l6-6 6 6"
-    const val Down = "M6 9l6 6 6-6"
-    const val Forth = "M9 5l7 7-7 7"
+    const val Up = AppIcons.ChevronUp
+    const val Down = AppIcons.ChevronDown
+    const val Forth = AppIcons.Chevron
     const val Import = "M12 4v10M8 10.5l4 4 4-4M5 19.5h14"
     const val Link = "M10 13.5a4.5 4.5 0 0 0 6.8.5l2.7-2.7a4.5 4.5 0 0 0-6.4-6.4L11.6 6.4M14 10.5a4.5 4.5 0 0 0-6.8-.5l-2.7 2.7a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5"
 }

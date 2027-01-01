@@ -103,7 +103,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         div {
             col(); itemsCenter(); gap(4.px); px(24.px); py(18.px); drop(18f); bg(palette.surface); raisedEdge()
             text(if (chat.group) "Drop for ${chat.name}" else "Drop for ${chat.firstName}") { size(17.px); weight(FontWeight.Medium) }
-            text("Nothing is sent yet") { size(13.px); color(palette.textMuted) }
+            text("Nothing is sent yet.") { size(13.px); color(palette.textMuted) }
         }
     }
 

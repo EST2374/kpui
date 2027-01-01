@@ -75,7 +75,7 @@ class WeatherWidget(
             div {
                 row(); sizeFull(); itemsCenter(); justifyCenter(); gap(10.px); px(14.px)
                 weatherIcon(WeatherKind.PartlyCloudy, true, 28.px, ink, 1.6f)
-                text(if (place == null) "Open Weather to pick a place" else "No weather yet") { size(13.px); minW(0.px); shrink() }
+                text(if (place == null) "Open Weather to pick a place" else "No weather yet.") { size(13.px); minW(0.px); shrink() }
             }
             return@div
         }
@@ -185,7 +185,8 @@ class WeatherWidget(
             div {
                 col(); flex1(); minW(0.px)
                 if (drawClock) {
-                    text(forecast.clock(at)) { size(WeatherWidgetClock.TIME_SIZE.px); weight(FontWeight.Light); lineHeight(1.1f) }
+                    // The large clock of a home screen goes without its AM or PM, as Android's own.
+                    text(forecast.clock(at).substringBefore(' ')) { size(WeatherWidgetClock.TIME_SIZE.px); weight(FontWeight.Light); lineHeight(1.1f) }
                     text(dateLine(forecast, at)) { size(WeatherWidgetClock.DATE_SIZE.px); color(soft) }
                 }
             }
@@ -221,8 +222,6 @@ object WeatherWidgetClock {
 }
 
 
-private val Months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-private val Weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 /** "Fri, 18 Dec" for [at] on the place's clock. */
 internal fun dateLine(forecast: Forecast, at: Long): String {
@@ -236,8 +235,8 @@ internal fun dateLine(forecast: Forecast, at: Long): String {
     val mp = (5 * doy + 2) / 153
     val day = doy - (153 * mp + 2) / 5 + 1
     val month = if (mp < 10) mp + 3 else mp - 9
-    val weekday = Weekdays[(days + 3).mod(7L).toInt()]
-    return "$weekday, $day ${Months[(month - 1).toInt()]}"
+    val weekday = DateNames.English.weekdays[(days + 3).mod(7L).toInt()].take(3)
+    return "$weekday, $day ${DateNames.English.shortMonths[(month - 1).toInt()]}"
 }
 
 /** The widget's sky: the hour's gradient, its sun or moon with a halo, stars, soft clouds. */

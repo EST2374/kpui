@@ -745,7 +745,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                 // No such question on this system: its settings, then.
             }
         }
-        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for \"default apps\" in its settings")
+        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for “default apps” in its settings")
     }
 
     override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
@@ -839,7 +839,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } catch (e: RuntimeException) {
             // Removed or disabled since the menu opened (ActivityNotFoundException,
             // IllegalStateException), or no longer the home app (SecurityException).
-            tell(context, "\"${shortcut.label}\" cannot be opened. ${app.label} may have taken it away")
+            tell(context, "“${shortcut.label}” cannot be opened. ${app.label} may have taken it away")
         }
     }
 
@@ -897,7 +897,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         SettingsPage(Settings.ACTION_SOUND_SETTINGS, "Sound", listOf("Ton", "Volume", "Lautstärke", "Ringtone", "Klingelton")),
         SettingsPage(Intent.ACTION_POWER_USAGE_SUMMARY, "Battery", listOf("Akku", "Power")),
         SettingsPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Location", listOf("Standort", "GPS")),
-        SettingsPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Airplane mode", listOf("Flugmodus", "Flight")),
+        SettingsPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Aeroplane mode", listOf("Airplane mode", "Flugmodus", "Flight")),
         SettingsPage(Settings.ACTION_DATA_USAGE_SETTINGS, "Mobile data", listOf("Mobile Daten", "Data usage")),
         SettingsPage(Settings.ACTION_NFC_SETTINGS, "NFC", listOf("Contactless", "Kontaktlos")),
         SettingsPage(Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "Storage", listOf("Speicher")),
@@ -913,7 +913,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showContact(contact: Contact) =
         start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
 
-    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page \"${page.label}\" in its settings")
+    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page “${page.label}” in its settings")
 
     override suspend fun deviceValues(): List<DeviceValue> = withContext(Dispatchers.IO) { readDeviceValues(context) }
 

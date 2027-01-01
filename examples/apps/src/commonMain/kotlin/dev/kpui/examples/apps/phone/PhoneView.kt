@@ -236,7 +236,7 @@ class PhoneView(
         topActions {
             child(feedback)
             if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+                if (account != null) roundIcon("contacts-sync", AppIcons.Sync, "Sync contacts") { showAccount() }
                 roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
             }
             if (model.tab == PhoneTab.Recents && model.blocks) {
@@ -1088,7 +1088,7 @@ class PhoneView(
                                     onClick {
                                         if (isBlocked) model.unblock(call.number) else confirming = Confirmation(
                                             "Block ${call.name ?: model.contacts.format(call.number)}?",
-                                            "Calls and messages from this number no longer reach you, in any app. You can undo it under \"Blocked numbers\".",
+                                            "Calls and messages from this number no longer reach you, in any app. You can undo it under “Blocked numbers”.",
                                             "Block",
                                         ) { model.block(call.number) }
                                     }

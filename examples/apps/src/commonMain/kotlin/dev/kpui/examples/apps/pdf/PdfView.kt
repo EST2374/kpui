@@ -28,9 +28,9 @@ internal object PdfIcons {
     const val Document = "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"
     const val Pages = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val Open = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
-    const val Up = "M5 15l7-7 7 7"
-    const val Down = "M5 9l7 7 7-7"
-    const val Forward = "M9 5l7 7-7 7"
+    const val Up = AppIcons.ChevronUp
+    const val Down = AppIcons.ChevronDown
+    const val Forward = AppIcons.Chevron
 }
 
 /** Where a page of [page]'s shape lies in a box [width] × [height]: as large as fits, in its middle. */

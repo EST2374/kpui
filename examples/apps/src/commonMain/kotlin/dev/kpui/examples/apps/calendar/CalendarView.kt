@@ -36,15 +36,15 @@ object CalendarIcons {
     const val Tasks = "M3.5 7.5l2 2 3.5-4M3.5 16.5l2 2 3.5-4M12.5 8h8M12.500 17h8"
     const val List = "M9 6.5h11M9 12h11M9 17.5h11M4 6.5h1M4 12h1M4 17.5h1"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"
-    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+    const val Share = AppIcons.Share
     const val Alarm = "M12 7v5l3 2M12 4.5a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM4 5l3-2.5M20 5l-3-2.5"
     const val Place = "M12 21c-4-4.6-6.5-8-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 13 16 16.4 12 21zM12 7.500a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.600z"
     const val Notes = "M5 6.5h14M5 11h14M5 15.500h9"
-    const val Trash = "M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7"
+    const val Trash = AppIcons.Trash
     const val Person = "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4.5 20a7.5 7.5 0 0 1 15 0"
-    const val Minus = "M5 12h14"
-    const val Open = "M6 9l6 6 6-6"
-    const val Closed = "M9 6l6 6-6 6"
+    const val Minus = AppIcons.Minus
+    const val Open = AppIcons.ChevronDown
+    const val Closed = AppIcons.Chevron
     const val Calendars = "M4 7.500h16M4 12h16M4 16.500h16"
 }
 
@@ -921,16 +921,29 @@ private fun ParentElement.block(view: CalendarView, event: CalendarEvent, minute
         if (onDrag != null) onDragAfterLongPress { drag -> if (drags) onDrag(drag) else if (drag.phase == GesturePhase.End && drag.movedX == 0f && drag.movedY == 0f) model.open(event) }
         if (view.drag.held.let { it != null && it == event && it != view.drag.shown }) opacity(0.35f)
         if (drags && minutes > 0 && view.drag.hasEnd(event, WallTime.day(event.end - 1))) div { absolute(); left(0.px); right(0.px); bottom(0.px); h(7.px); cursor(Cursor.ResizeVertical) }
-        text((if (event.task != null) if (event.isDone) "✓ " else "○ " else "") + event.title.ifBlank { "Untitled" }) {
+        val letters = if (small) 10f else if (compact) 12f else 14f
+        fun ParentElement.title() = text(event.title.ifBlank { "Untitled" }) {
             if (event.isDone) lineThrough()
-            size(if (small) 10.px else if (compact) 12.px else 14.px); if (!small) weight(FontWeight.Medium); color(palette.text)
+            size(letters.px); if (!small) weight(FontWeight.Medium); color(palette.text)
             if (minutes >= 45 && compact) maxLines((minutes * HOUR / 60f / 15f).toInt().coerceAtLeast(1)) else ellipsis()
+        }
+        if (event.task == null) title() else div {
+            row(); itemsStart(); gap(3.px); minW(0.px)
+            // Beside the first line, also where the title has several.
+            div { h((SystemAppearance.fontScale.scale(letters) * 1.3f).px); row(); itemsCenter(); flexNone(); taskSign(event.isDone, letters) }
+            title().flex1().minW(0.px)
         }
         if (!compact && minutes >= 45) {
             val time = CalendarWords.hours(event, model.is24Hour)
             text(if (event.location.isBlank()) time else "$time · ${event.location}") { size(12.px); color(palette.text.withAlpha(0.8f)); ellipsis() }
         }
     }
+}
+
+// What tells a task from an event among the hours: a ring, and a tick once it is done. Drawn, since not every font has them.
+private fun ParentElement.taskSign(done: Boolean, size: Float) {
+    if (done) icon(AppIcons.Check) { size(size.px); stroke(2.4f); color(theme.palette.text) }
+    else div { size((size * 0.8f).px); roundedFull(); border(1.2.px, theme.palette.text) }
 }
 
 // The event that is dragged, or drawn, where it would be if it were let go now, with its new time.

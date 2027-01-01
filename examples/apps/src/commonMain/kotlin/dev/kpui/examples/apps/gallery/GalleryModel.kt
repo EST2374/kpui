@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.gallery
 
+import dev.kpui.examples.apps.formatSize
+import dev.kpui.examples.apps.formatDuration
 import dev.kpui.Entity
 import dev.kpui.SettingsStore
 import dev.kpui.Subscription
@@ -535,7 +537,7 @@ class GalleryModel(
     fun nameProblem(name: String, but: Album? = null): String? {
         val wanted = name.trim()
         val taken = albums.any { it.key != but?.key && it.name.equals(wanted, ignoreCase = true) }
-        return if (taken) "There is an album \"$wanted\" already." else null
+        return if (taken) "There is an album “$wanted” already." else null
     }
 
     /** Makes an album called [name] with [items] in it and returns it, or `null` for a name that cannot be. */
@@ -790,14 +792,7 @@ class GalleryModel(
     }
 
     /** A video's length as its cell shows it: "0:07", "12:40", "1:02:03". */
-    fun durationOf(millis: Long): String {
-        val seconds = (millis + 500) / 1000
-        val h = seconds / 3600
-        val m = seconds / 60 % 60
-        val s = seconds % 60
-        val ss = if (s < 10) "0$s" else "$s"
-        return if (h > 0) "$h:${if (m < 10) "0$m" else "$m"}:$ss" else "$m:$ss"
-    }
+    fun durationOf(millis: Long): String = formatDuration(((millis + 500) / 1000).toInt())
 
     /** Opens [item] full screen. */
     fun open(item: MediaItem) {
@@ -1025,14 +1020,8 @@ class GalleryModel(
         }
     }
 
-    /** A size in bytes as the details show it: "1.2 GB" (a long video), "2.4 MB", "830 KB". */
-    fun sizeOf(bytes: Long): String = when {
-        bytes <= 0 -> "Unknown"
-        bytes >= 1_000_000_000 -> "${(bytes / 100_000_000) / 10.0} GB"
-        // From where the kilobytes would round to "1000 KB".
-        bytes >= 999_500 -> "${(bytes / 100_000).coerceAtLeast(10) / 10.0} MB"
-        else -> "${(bytes + 500) / 1000} KB"
-    }
+    /** A size in bytes as the details show it, "2.4 MB"; "Unknown" where the phone's index has none. */
+    fun sizeOf(bytes: Long): String = if (bytes <= 0) "Unknown" else formatSize(bytes)
 
     private suspend fun afterTrashChange(item: MediaItem) {
         val index = trashed.indexOfFirst { it.id == item.id }
@@ -1280,7 +1269,7 @@ class GalleryModel(
 
     // A copy was saved, or the photo itself: leave the editor and show it once the media have it.
     private fun saved(id: Long) {
-        if (id == editor?.item?.id && editor?.edit?.isNone == false) tell("Saved. \"Edit\" can bring the original back.")
+        if (id == editor?.item?.id && editor?.edit?.isNone == false) tell("Saved. “Edit” can bring the original back.")
         closeEditor()
         val found = media.firstOrNull { it.id == id }
         if (found != null) viewing = found else showWhenRead = id

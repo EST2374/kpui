@@ -114,7 +114,13 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
   - Secondary / metadata / timestamps: `12–13.px`, `palette.textMuted`
   - Tab labels: `11.px`, `FontWeight.Medium`
 - **No layout jumping on changing numbers:** Whenever numeric readouts change live (counters, timers, stopwatches, percentages, track positions), either reserve width (`minW(...)` + `textEnd()` / `textCenter()`) or use the fixed-width `digits()` helper until kpui exposes tabular figures.
-- **Consistent units:** Pick one format per app and stick to it (English: `"40%"`, no space before `%`).
+- **Consistent units:** One format in all apps, from one function each (`Dates.kt` and `Sizes.kt` in the apps), which `WordingTest` holds as far as sources can show it:
+  - a time is `clockText(...)` or `Dates.time(...)`: `9:05`, without a zero before the hour, or `9:05 AM` where the phone shows twelve hours (`TimeStyle`);
+  - a date in a list is `Dates.shortDate(...)`, `30 Nov`, with the year when it is not this one; `Dates.timeOrDate(...)` is the time today and the date before;
+  - a length is `lengthText(...)`, `2 h 5 min` and `11 h`, on a player `formatDuration(...)`, `1:05:00`;
+  - a size is `formatSize(...)`, `3 MB`, with 1000 bytes to a kilobyte;
+  - `"40%"` has no space before `%`, what goes on ends in `…` and not in three dots, quotes are “curly”, and the spelling is British ("Colour", "Aeroplane mode").
+- **A sentence ends with a full stop**, also when it stands alone ("No notes yet."); a label, a button or a status of a few words does not.
 - **Consistency across views:** Checked checklist items must use the same visual treatment in both previews and editors (muted text **and** `lineThrough(true)`).
 - **Avoid orphan punctuation/emoji** in static demo copy by tightening phrasing or wrapping cleanly.
 
@@ -128,6 +134,8 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
   - Omit trailing bottom dividers on the last row of a list and around a selected/highlighted row.
 - **Disabled state:** Filled `Primary`/`Danger` buttons should switch to neutral disabled tokens (`bg = palette.track`, `text = palette.textMuted`) rather than applying bare `opacity(0.5f)` to a saturated fill.
 - **Icons:**
+  - What several apps show (trash, share, settings, sync, a chevron, the three dots) is drawn once, in `AppIcons` (`Common.kt`); an app's own set may name it again but not draw it again. One meaning has one sign: `Sync` goes to a server and back, `Repeat` comes again.
+  - A sign is drawn, never a character in a text (`✓`, `▾`, `›`): a font without it shows a box.
   - Set inherited color on the **parent container** (`textColor(muted)`) whenever a parent defines `hover { textColor(...) }`. Setting `color(...)` directly on `Icon` blocks inheritance and breaks hover feedback.
   - Document filled vs. outlined SVG paths (until `IconData(path, stroked)` exists).
   - Optically center asymmetric glyphs such as Play triangles rather than relying purely on bounding-box centers.

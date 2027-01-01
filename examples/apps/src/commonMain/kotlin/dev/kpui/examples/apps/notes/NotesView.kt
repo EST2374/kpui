@@ -45,12 +45,12 @@ private fun freeHeight(): Float = pageHeight()
 /** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
-    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
-    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+    const val Trash = AppIcons.Trash
+    const val Share = AppIcons.Share
     const val Checklist = "M4 6.5l1.8 1.8L9 5M4 13.5l1.8 1.8L9 12M12 7h8M12 14h8M12 20h8M4.5 19.5h3"
     const val Close = "M7 7l10 10M17 7 7 17"
     const val Read = "M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1zM12 6.5V20"
-    const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+    const val Edit = AppIcons.Edit
     const val Present = "M3 4h18v12H3zM12 16v4M8 20h8M10 7.5v5l4.5-2.5z"
     const val Markdown = "M3 6h18v12H3zM6.5 15V9l2.5 3 2.5-3v6M15.5 9v6M13.5 13l2 2 2-2"
     const val Components = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
@@ -364,11 +364,7 @@ class NotesView(
     }
 
     /** When a note was changed, short: the time today, the day before. */
-    private fun shortWhen(millis: Long): String {
-        val dates = model.dates
-        val day = dates.day(millis)
-        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
-    }
+    private fun shortWhen(millis: Long): String = model.dates.timeOrDate(millis)
 }
 
 /**
@@ -541,11 +537,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
     }
 
-    private fun whenText(millis: Long): String {
-        val dates = model.dates
-        val day = dates.day(millis)
-        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
-    }
+    private fun whenText(millis: Long): String = model.dates.timeOrDate(millis)
 
     private fun Div.textBlock(block: NoteBlock) {
         val field = dev.kpui.textArea(block.text, { draft.edit(block.id, it) }) {

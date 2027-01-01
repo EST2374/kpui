@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.weather
 
+import dev.kpui.examples.apps.clockText
+import dev.kpui.DateNames
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -128,7 +130,7 @@ data class Forecast(
             0L -> "today"
             1L -> "tomorrow"
             // 1 January 1970 was a Thursday.
-            else -> WEEKDAYS_IN_FULL[(day(millis) + 3).mod(7L).toInt()]
+            else -> DateNames.English.weekdays[(day(millis) + 3).mod(7L).toInt()]
         }
     }
 
@@ -144,11 +146,8 @@ data class Forecast(
     /** The minute of the day (0 to 1439) that [millis] is on this place's clock. */
     fun minuteOf(millis: Long): Int = ((millis / 1000 + offset) / 60).mod(24L * 60).toInt()
 
-    /** [millis] as this place's clock shows it: "07:42". */
-    fun clock(millis: Long): String {
-        val minutes = ((millis / 1000 + offset) / 60).mod(24L * 60).toInt()
-        return "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
-    }
+    /** [millis] as this place's clock shows it: "7:42", or "7:42 AM". */
+    fun clock(millis: Long): String = clockText(minuteOf(millis))
 
     /** Whether [millis] is on a Saturday or a Sunday in this place. */
     fun weekendAt(millis: Long): Boolean =
@@ -159,15 +158,13 @@ data class Forecast(
     fun weekday(day: Day): String {
         val number = (day.time / 1000 + offset + 43_200).floorDiv(86_400L)
         // 1 January 1970 was a Thursday.
-        return WEEKDAYS[(number + 3).mod(7L).toInt()]
+        return DateNames.English.weekdays[(number + 3).mod(7L).toInt()].take(3)
     }
 
     companion object {
         const val QUARTER = 900_000L
         const val HOUR = 3_600_000L
         const val DAY = 86_400_000L
-        private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-        private val WEEKDAYS_IN_FULL = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     }
 }
 

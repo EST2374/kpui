@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.clock
 
+import dev.kpui.examples.apps.clockText
+import dev.kpui.examples.apps.formatDuration
 import dev.kpui.Entity
 import dev.kpui.Notification
 import dev.kpui.NotificationAction
@@ -857,11 +859,7 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** [hour]:[minute] as the phone writes times: "7:05" or "7:05 AM". */
-    fun timeText(hour: Int, minute: Int): String = if (time.is24Hour) {
-        "$hour:${two(minute)}"
-    } else {
-        "${(hour + 11) % 12 + 1}:${two(minute)} ${if (hour < 12) "AM" else "PM"}"
-    }
+    fun timeText(hour: Int, minute: Int): String = clockText(hour * 60 + minute, !time.is24Hour)
 
     /** The hour of [millis] in the phone's zone. */
     fun hourOf(millis: Long): Int = ((millis + time.zone.getOffset(millis)).mod(DAY) / 3_600_000L).toInt()
@@ -970,11 +968,7 @@ fun secondsToDigits(seconds: Int): String {
 /** A length as the timer shows it: "4:05", "1:02:03". */
 fun durationText(millis: Long): String {
     // A running timer shows the second it is in, so it reads 0:01 until it ends.
-    val total = (millis + 999) / 1000
-    val h = total / 3600
-    val m = (total / 60 % 60).toInt()
-    val s = (total % 60).toInt()
-    return if (h > 0) "$h:${two(m)}:${two(s)}" else "$m:${two(s)}"
+    return formatDuration(((millis + 999) / 1000).toInt())
 }
 
 /** The stopwatch's time: "1:05.42", "1:02:03.40"; without [hundredths] "1:05". */

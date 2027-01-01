@@ -293,6 +293,15 @@ class CalendarTasksTest {
     private fun HeadlessWindow.top(text: String) = find { it.text == text }.first().bounds.y
 
     @Test
+    fun aTaskAmongTheHoursHasASignBesideItsNameThatIsDrawn() {
+        val window = window(MemoryCalendars.sample(today), CalendarPage.Day)
+        val name = window.find { it.text == "Read chapter 3" }.first().bounds
+        val block = window.find { it.key.toString().startsWith("block-") && it.bounds.contains(name.center) }.minBy { it.bounds.height }.bounds
+        assertTrue(name.x - block.x > 12f, "room for the tick before the name: $name in $block")
+        assertTrue(window.find { found -> found.text?.any { it in "✓○" } == true }.isEmpty(), "no characters that a font may lack")
+    }
+
+    @Test
     fun tasksAreTickedOff() {
         val window = window(MemoryCalendars.sample(today))
         val model = model!!

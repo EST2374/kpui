@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.health
 
 import dev.kpui.*
+import dev.kpui.examples.apps.hourText
+import dev.kpui.examples.apps.clockText
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.calendar.CalendarText
 import dev.kpui.examples.apps.clock.ClockTime
@@ -11,10 +13,10 @@ object HealthIcons {
     const val Phone = "M8.500 2.500h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18.500h2"
     const val Moon = "M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"
     const val Drop = "M12 3s6.500 7 6.500 11.500a6.500 6.500 0 0 1-13 0C5.500 10 12 3 12 3z"
-    const val Forward = "M9 5l7 7-7 7"
-    const val Plus = "M12 5v14M5 12h14"
-    const val Minus = "M5 12h14"
-    const val Settings = "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"
+    const val Forward = AppIcons.Chevron
+    const val Plus = AppIcons.Plus
+    const val Minus = AppIcons.Minus
+    const val Settings = AppIcons.Settings
 }
 
 // The pieces the pages of kpui Health are made of, the steps' among them.
@@ -157,7 +159,7 @@ internal fun weekName(start: Long, current: Long, today: Long): String {
 
 /** "14:00", or "2 PM" where the phone shows twelve hours. */
 internal fun hourName(hour: Int, time: ClockTime): String =
-    if (time.is24Hour) "$hour:00" else "${(hour + 11) % 12 + 1} ${if (hour < 12) "AM" else "PM"}"
+    hourText(hour, !time.is24Hour)
 
 /** The hour from which a night without a longer rest counts as one: before it, the night goes on. */
 internal const val MORNING = 6
@@ -166,9 +168,5 @@ internal const val MORNING = 6
 internal fun hourOf(millis: Long, time: ClockTime): Int = ((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 3_600_000L).toInt()
 
 /** The time of day at [millis]: "7:05", or "7:05 AM". */
-internal fun clockName(millis: Long, time: ClockTime): String {
-    val minutes = ((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 60_000L).toInt()
-    val hour = minutes / 60
-    val minute = (minutes % 60).toString().padStart(2, '0')
-    return if (time.is24Hour) "$hour:$minute" else "${(hour + 11) % 12 + 1}:$minute ${if (hour < 12) "AM" else "PM"}"
-}
+internal fun clockName(millis: Long, time: ClockTime): String =
+    clockText(((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 60_000L).toInt(), !time.is24Hour)

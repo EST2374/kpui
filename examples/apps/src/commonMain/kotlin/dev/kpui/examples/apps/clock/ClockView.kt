@@ -38,8 +38,8 @@ object ClockIcons {
     const val Globe = "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM3.5 12h17M12 3.5c2.5 2.4 3.5 5.2 3.5 8.5s-1 6.1-3.5 8.5c-2.5-2.4-3.5-5.2-3.5-8.5s1-6.1 3.5-8.5z"
     const val Stopwatch = "M12 7.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM12 14V11M10 3.5h4M12 3.5v4M18 7l1.5-1.5"
     const val Hourglass = "M7 3.5h10M7 20.5h10M8 3.5c0 4 8 5 8 8.5s-8 4.5-8 8.5M16 3.5c0 4-8 5-8 8.5s8 4.5 8 8.5"
-    const val Close = "M6 6l12 12M18 6 6 18"
-    const val Chevron = "M9 5l7 7-7 7"
+    const val Close = AppIcons.Close
+    const val Chevron = AppIcons.Chevron
 }
 
 /**
@@ -453,8 +453,8 @@ class ClockView(
     private fun dayText(millis: Long, zone: TimeZone): String {
         val calendar = java.util.Calendar.getInstance(zone)
         calendar.timeInMillis = millis
-        val weekday = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[Alarm.weekdayOf(calendar)]
-        val month = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[calendar.get(java.util.Calendar.MONTH)]
+        val weekday = DateNames.English.weekdays[Alarm.weekdayOf(calendar)]
+        val month = DateNames.English.months[calendar.get(java.util.Calendar.MONTH)]
         return "$weekday, ${calendar.get(java.util.Calendar.DAY_OF_MONTH)} $month"
     }
 

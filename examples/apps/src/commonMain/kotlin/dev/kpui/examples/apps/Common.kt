@@ -31,7 +31,14 @@ object AppIcons {
     const val MoreVertical = "M12 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 17.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"
 
     const val Shuffle = "M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"
+    /** Once more: a song that starts again, an event that comes every week. What goes to a server and back is [Sync]. */
     const val Repeat = "M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"
+
+    /** Two arrows after each other in a circle: kept the same on every device. */
+    const val Sync = "M19.5 10.5A7.8 7.8 0 0 0 5.6 7.6L4 9.5M4 4.5v5h5M4.5 13.5A7.8 7.8 0 0 0 18.4 16.4L20 14.5M20 19.5v-5h-5"
+
+    /** One arrow in a circle: fetched anew. */
+    const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
     const val Check = "M4.5 12.5 9 17 19.5 6.5"
 
@@ -40,6 +47,17 @@ object AppIcons {
     const val DoubleCheck = "M2 12.5 6.5 17 17 6.5M11.5 16l1 1L23 6.5"
     const val Back = "M15 5l-7 7 7 7"
     const val Plus = "M12 5v14M5 12h14"
+    const val Minus = "M5 12h14"
+
+    /** What a row opens: a page to the side, or what is folded under it. */
+    const val Chevron = "M9 5l7 7-7 7"
+    const val ChevronDown = "M5 9l7 7 7-7"
+    const val ChevronUp = "M5 15l7-7 7 7"
+    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+
+    /** Two sliders: an app's settings. */
+    const val Settings = "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"
     const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Home = "M3 11 12 3.5 21 11M5.5 9v11h13V9"
     const val Library = "M5 4v16M10 4v16M14.5 4.5l5 15"
@@ -406,10 +424,11 @@ internal fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() && it[0].isLetterOrDigit() }.take(2)
         .joinToString("") { it.take(1).uppercase() }
 
-/** Minutes and seconds, as players show them: `3:07`. */
+/** Minutes and seconds, as players and timers show them: `3:07`, and from an hour on `1:02:03`. */
 internal fun formatDuration(seconds: Int): String {
     val s = seconds.coerceAtLeast(0)
-    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    fun two(n: Int) = n.toString().padStart(2, '0')
+    return if (s < 3600) "${s / 60}:${two(s % 60)}" else "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}"
 }
 
 /**
