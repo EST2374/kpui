@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assume.assumeTrue
 
 /** The search as a command line (roadmap H13a): with a table for a shell, and with the machine's. */
 class CommandsTest {
@@ -246,7 +247,10 @@ class CommandsTest {
 
     @Test
     fun theShellRunsPipesAndEndsWhenNobodyListens() = runBlocking {
-        val home = Files.createTempDirectory("kpui-commands").toFile()
+        // The launcher offers no commands without such a shell, as on Windows.
+        assumeTrue(java.io.File("/bin/sh").canExecute())
+        // As the shell names its folder: on macOS the temporary ones are behind a link.
+        val home = Files.createTempDirectory("kpui-commands").toRealPath().toFile()
         val shell = ShellRunner("/bin/sh", java.io.File(home, "home"))
         fun List<CommandEvent>.text() = filterIsInstance<CommandEvent.Output>().joinToString("") { it.text }
         try {
