@@ -18,6 +18,28 @@ suspend fun lockWith(ways: List<LockWay>): Boolean {
 }
 
 /**
+ * Starts the first of [lockers] that is [installed] and still [running] after [settle] has passed,
+ * and tells whether one is. A lock program stays for as long as the session is locked, so one that
+ * ended at once (no compositor it knows, a broken configuration) has not locked, and the next is
+ * tried.
+ */
+suspend fun lockWithProgram(
+    lockers: List<String>,
+    installed: (String) -> Boolean,
+    start: (String) -> Unit,
+    running: (String) -> Boolean,
+    settle: suspend () -> Unit,
+): Boolean {
+    for (locker in lockers) {
+        if (!installed(locker)) continue
+        start(locker)
+        settle()
+        if (running(locker)) return true
+    }
+    return false
+}
+
+/**
  * What the lock screen is asked and shows. There is one for all the monitors, so what is typed on
  * one shows on the others. [check] asks the system, and [open] unlocks: it is called only once
  * [check] said that the password is right.

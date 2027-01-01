@@ -353,10 +353,13 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
     }
 
     /** Starts a locker of another project where one is installed. */
-    private fun otherLocker(): Boolean {
-        for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { desktop.run(locker); return true }
-        return false
-    }
+    private suspend fun otherLocker(): Boolean = lockWithProgram(
+        lockers = listOf("hyprlock", "swaylock"),
+        installed = { output("command -v $it") != null },
+        start = { desktop.run(it) },
+        running = { output("pgrep -x $it") != null },
+        settle = { delay(LOCKER_SETTLE_MILLIS) },
+    )
 
     /**
      * Has logind ask for the lock. `loginctl` only passes the wish on and says that it worked
@@ -1103,6 +1106,9 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         const val LOGIN = "org.freedesktop.login1"
         /** How long the lock screen has to say that it locked: it takes under a second where it works. */
         const val LOCK_WAIT_MILLIS = 10_000L
+
+        /** How long another lock program is given before it is asked whether it still runs. */
+        const val LOCKER_SETTLE_MILLIS = 800L
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 
