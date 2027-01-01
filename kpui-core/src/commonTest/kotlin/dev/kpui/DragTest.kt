@@ -426,9 +426,9 @@ class DragTest {
         }
         assertEquals(0f, window.pageX())
         window.touchDown(0, 150f, 50f, 0)
-        // The pager follows as long as nobody knows whose the press is.
+        // The pager waits as long as nobody knows whose the press is.
         window.touchMove(0, 144f, 50f, 10)
-        assertEquals(-6f, window.pageX())
+        assertEquals(0f, window.pageX())
         window.touchMove(0, 100f, 50f, 30)
         window.touchUp(0, 60f, 50f, 50)
         window.testNanos += 400L * 1_000_000L
@@ -450,12 +450,91 @@ class DragTest {
         window.pageX()
         window.touchDown(0, 150f, 90f, 0)
         window.touchMove(0, 145f, 88f, 10)
-        assertEquals(-5f, window.pageX())
+        assertEquals(0f, window.pageX(), "the page waits for the press to become a drag")
         window.touchMove(0, 145f, 50f, 20)
         assertTrue(window.isTouchScrolling)
         window.testNanos += 400L * 1_000_000L
         window.draw(200f, 400f)
         assertEquals(0f, window.pageX())
+    }
+
+    @Test
+    fun aDragUpOrDownOnAPageIsForWhatIsAroundThePager() {
+        val window = window {
+            div {
+                div {
+                    drags("around", DragAxis.Vertical)
+                    pager(count = 3, page = 0, onPageChange = { log += "page $it" }, block = { size(200.px) }) { index ->
+                        text("Page $index")
+                    }
+                }
+            }
+        }
+        window.pageX()
+        // A finger.
+        window.touchDown(0, 100f, 50f, 0)
+        window.touchMove(0, 102f, 80f, 20)
+        window.touchMove(0, 104f, 120f, 40)
+        assertEquals(0f, window.pageX(), "the pages stay")
+        window.touchUp(0, 104f, 120f, 400)
+        assertEquals(listOf("around Start", "around Move", "around Move", "around End"), log)
+        // The mouse.
+        log.clear()
+        window.mouseDown(100f, 50f)
+        window.mouseMove(100f, 90f)
+        window.mouseUp(100f, 90f)
+        assertEquals(listOf("around Start", "around Move", "around End"), log)
+        // And to the side the press is the pager's as before.
+        log.clear()
+        window.touchDown(0, 150f, 50f, 0)
+        window.touchMove(0, 110f, 52f, 20)
+        assertEquals(-32f, window.pageX(), "the pages follow, without the way that made the press a drag")
+        window.touchMove(0, 30f, 54f, 40)
+        window.touchUp(0, 30f, 54f, 400)
+        assertEquals(listOf("page 1"), log)
+    }
+
+    @Test
+    fun aPressOnAPageIsAlsoThatOfWhatIsAroundThePager() {
+        val window = window {
+            div {
+                div {
+                    onMouseDown { log += "down" }
+                    onMouseUp { log += "up" }
+                    pager(count = 3, page = 0, onPageChange = { log += "page $it" }, block = { size(200.px) }) { index ->
+                        div { size(100.px); onClick { log += "click $index" } }
+                    }
+                }
+            }
+        }
+        window.click(50f, 50f)
+        assertEquals(listOf("down", "up", "click 0"), log)
+    }
+
+    @Test
+    fun aTapOnPagesOnTheirWayLetsThemGoOn() {
+        val window = window {
+            div {
+                pager(count = 3, page = 0, onPageChange = { log += "page $it" }, block = { size(200.px) }) { index ->
+                    text("Page $index")
+                }
+            }
+        }
+        window.pageX()
+        window.touchDown(0, 150f, 50f, 0)
+        window.touchMove(0, 100f, 50f, 20)
+        window.touchMove(0, 60f, 50f, 40)
+        window.touchUp(0, 60f, 50f, 400)
+        // Let go of short of the middle: the pages glide back, and a tap catches them on the way.
+        window.testNanos += 30L * 1_000_000L
+        val caught = window.pageX()
+        assertTrue(caught > -82f && caught < 0f, "on their way back at $caught")
+        window.touchDown(0, 100f, 50f, 500)
+        assertEquals(caught, window.pageX(), "the pages stand under the finger")
+        window.touchUp(0, 100f, 50f, 520)
+        window.testNanos += 600L * 1_000_000L
+        assertEquals(0f, window.pageX(), "and go on to their page when it lifts")
+        assertEquals(emptyList(), log)
     }
 
     /** A list whose rows are picked up by a long press and pushed aside without one. */
