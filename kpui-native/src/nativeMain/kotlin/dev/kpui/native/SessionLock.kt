@@ -10,6 +10,8 @@ import dev.kpui.ExperimentalKpuiApi
 @ExperimentalKpuiApi
 class SessionLock internal constructor(private val open: (DesktopScreen) -> SdlWindow) {
     private val windows = HashMap<String, SdlWindow>()
+    /** The [DesktopScreen.output] each of the [windows] is on. */
+    private val outputs = HashMap<String, UInt>()
     private var state = LockState.Asked
     private var opening = false
     private var ended = false
@@ -48,10 +50,14 @@ class SessionLock internal constructor(private val open: (DesktopScreen) -> SdlW
 
     private fun followScreens() {
         val screens = desktopScreens()
-        for (gone in windows.keys - screens.map { it.name }.toSet()) windows.remove(gone)?.close()
+        for (gone in goneScreens(outputs, screens)) {
+            outputs.remove(gone)
+            windows.remove(gone)?.close()
+        }
         for (screen in screens) if (screen.name !in windows) {
             // A screen can go again before it has its window; the compositor keeps such a one covered itself.
             windows[screen.name] = try { open(screen) } catch (_: IllegalStateException) { continue }
+            outputs[screen.name] = screen.output
         }
     }
 
@@ -62,6 +68,15 @@ class SessionLock internal constructor(private val open: (DesktopScreen) -> SdlW
         endSessionLock()
         for (window in windows.values.toList()) window.close()
         windows.clear()
+        outputs.clear()
         onEnded?.invoke(unlocked)
     }
 }
+
+/**
+ * Of the screens that have a window, by their names and what [DesktopScreen.output] was then, those
+ * that are not among [screens] any more. One that went and came back between two looks has its name
+ * again, but its window went with the output it was made for.
+ */
+internal fun goneScreens(outputs: Map<String, UInt>, screens: List<DesktopScreen>): List<String> =
+    outputs.filter { (name, output) -> screens.none { it.name == name && it.output == output } }.keys.toList()

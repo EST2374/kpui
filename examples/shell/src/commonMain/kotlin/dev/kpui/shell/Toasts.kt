@@ -25,7 +25,7 @@ class ToastView(private val model: ShellModel, private val look: Themes) : View(
 fun ParentElement.noticeRow(model: ShellModel, notice: Notice, onClose: () -> Unit): Div = div {
     val palette = theme.palette
     row(); gap(12.px); p(12.px)
-    picture(model.system, notice.icon, notice.app.ifEmpty { notice.title }, 36f)
+    picture(model.system, notice.icon, PictureKind.Passing, notice.app.ifEmpty { notice.title }, 36f)
     div {
         col(); flex1(); minW(0.px); gap(2.px)
         div {

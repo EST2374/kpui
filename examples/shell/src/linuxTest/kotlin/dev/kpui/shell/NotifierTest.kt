@@ -36,6 +36,14 @@ class NotifierTest {
     }
 
     @Test
+    fun theShellsOwnNotificationsHaveNoIdForOthers() {
+        assertEquals(7, noticeId(7))
+        assertEquals(Int.MAX_VALUE, noticeId(Int.MAX_VALUE.toLong()))
+        // As 32 bits these are 0, -1, the question about a Bluetooth device, and the lowest number.
+        for (none in listOf(0L, 4_294_967_295L, 2_147_483_648L)) assertNull(noticeId(none), "$none")
+    }
+
+    @Test
     fun hintsOfOtherTypesAreLeftOut() {
         // Each of these was a cast that failed on the UI thread, which ended the shell.
         val hints = mapOf<Any?, Any?>("urgency" to "high", "desktop-entry" to 4, "image-path" to listOf("a"), "image-data" to listOf(1L, 1L, 4L, true, 8L, 4L, ByteArray(4)), 3 to 4)
@@ -44,6 +52,14 @@ class NotifierTest {
         assertEquals("", notice(notify(hints = mapOf("image-data" to listOf(1, 1, 4, true, 8, 4, "bytes")))).icon)
         assertEquals("", notice(notify(hints = mapOf("icon_data" to "picture"))).icon)
         assertEquals(emptyList(), notice(notify(actions = listOf(1, 2, listOf("a", "b")))).actions)
+    }
+
+    @Test
+    fun anAddressInTheWebIsNoPicture() {
+        val hints = mapOf("image-path" to "https://example.org/a.png", "desktop-entry" to "chat")
+        assertEquals("chat", notice(notify(icon = "http://example.org/b.png", hints = hints)).icon, "the application's own icon instead")
+        assertEquals("", notice(notify(icon = "https://example.org/b.png")).icon)
+        assertEquals("/tmp/a.png", notice(notify(hints = mapOf("image-path" to "/tmp/a.png"))).icon)
     }
 
     @Test

@@ -112,7 +112,7 @@ class LockView(private val model: ShellModel, private val lock: LockModel, priva
     private fun Div.playing(media: Media) = div {
         val palette = theme.palette
         id("playing"); row(); itemsCenter(); gap(10.px); p(10.px); w(340.px); minW(0.px); drop(16f); bg(palette.window); border(1.px, palette.border)
-        picture(model.system, media.art, media.title, 44f)
+        picture(model.system, media.art, PictureKind.Cover, media.title, 44f)
         div {
             col(); flex1(); minW(0.px)
             text(media.title) { ellipsis(); weight(FontWeight.Medium) }

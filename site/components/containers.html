@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,32 +53,44 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html" aria-current="page">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
-<p class="eyebrow">Component · <code>surface</code>, <code>card</code>, <code>divider</code>, <code>heading</code>, <code>caption</code>, <code>qrCode</code></p>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Component · <code>surface</code>, <code>card</code>, <code>divider</code>, <code>heading</code>, <code>caption</code></p>
 <h1>Surface, card and type</h1>
 <p class="lead"><code>surface</code> is the root of a view: the window's colour and text style. A <code>card</code> groups what belongs together, a <code>divider</code> separates, <code>heading</code> in three levels titles and <code>caption</code> adds small, muted text.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/containers-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/containers-light.png" width="640" height="320" alt="Surface, card and type: the live demo of this page">
+    <img src="images/containers-light.png" width="640" height="320" alt="Surface, card and type, as a picture">
   </picture>
-  <canvas data-kpui-demo="containers" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="containers" aria-label="Live demo: Surface, card and type"></canvas>
   <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
 </figure>
 
@@ -119,22 +137,9 @@
     <tr><td><code>surface</code></td><td>the root</td></tr>
     <tr><td><code>card</code></td><td>every card</td></tr>
     <tr><td><code>divider</code></td><td>the line</td></tr>
-    <tr><td><code>heading, caption</code></td><td>the text styles (also in <code>theme.typography</code>)</td></tr>
+    <tr><td><code>heading, caption</code></td><td>their text; the sizes are under <a href="../docs/styles.html#type">Type</a></td></tr>
   </tbody>
 </table>
-<h2 id="qr-code">QR code</h2>
-<p><code>qrCode(code, label)</code> shows a QR code that another device takes from the screen with its camera: an address, an invite, a Wi-Fi password. <code>QrCode.of(text)</code> makes it, or gives <code>null</code> for more than 2331 bytes; make it once and keep it, not in <code>render</code>. It is 200 pixels wide unless <code>size</code> says otherwise, its modules are whole pixels of the screen, and it stays black on white with a free edge in a dark theme too, since many readers take no other. The label is what a screen reader says.</p>
-<pre class="code"><code class="language-kotlin">class QrCodeSample : View() {
-    private val invite = QrCode.of(&quot;https://example.org/join/7Q4X&quot;)
-
-    override fun render() = surface {
-        col(); gap(2); p(4); itemsCenter()
-        invite?.let { qrCode(it, &quot;Invitation as a QR code&quot;) }
-        caption(&quot;Point another phone&#x27;s camera at it&quot;)
-    }
-}</code></pre>
-<p>Style selector: <code>qrcode</code>.</p>
-
 <p class="next">Next: <a href="lists.html">Lists and rows</a></p>
     </main>
   </div>

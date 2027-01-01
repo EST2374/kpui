@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/" aria-current="true">Docs</a>
         <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -39,7 +45,7 @@
       </ul>
       <p>Styles</p>
       <ul>
-        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/styles.html" aria-current="page">Colour, type, spacing and shape</a></li>
         <li><a href="../docs/theming.html">Themes and the three layers</a></li>
       </ul>
       <p>Components</p>
@@ -47,34 +53,46 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <h1>Colour, type, spacing and shape</h1>
 <p class="lead">What every component draws with comes from the theme: the colours of its
 <code>palette</code>, the sizes of its <code>metrics</code> and the way popups move in its
 <code>motion</code>. Use the same values in views of your own (<code>theme.palette.accent</code>,
 <code>gap(2)</code>), and they follow the light or dark theme and whatever a theme changes.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="../components/images/styles-dark.png" media="(prefers-color-scheme: dark)">
     <img src="../components/images/styles-light.png" width="640" height="320" alt="The palette, type scale and drop shape of the theme">
   </picture>
-  <canvas data-kpui-demo="styles" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="styles" aria-label="Live demo: the palette, type scale and drop shape of the theme"></canvas>
   <figcaption>Live: drawn by kpui in this page, in the theme your system asks for. Where it cannot run you see a picture of it.</figcaption>
 </figure>
 
@@ -84,7 +102,8 @@ them at once. <code>Theme.light()</code> and <code>Theme.dark()</code> are the n
 defaults below; <code>withAccent(colour)</code> gives a copy around another accent, with the
 focus ring and the text selection to match. Text and muted text on the window and on surfaces,
 and the text on accent and danger, reach a contrast of 4.5:1 (WCAG AA); that is why the dark
-theme puts dark text on its accent.</p>
+theme puts dark text on its accent. One pair stays just below it: muted text on a light surface
+under the pointer, with 4.4:1.</p>
 <div class="wide-table">
 <table>
   <thead><tr><th>Role</th><th>What it is for</th><th>Light</th><th>Dark</th></tr></thead>
@@ -109,8 +128,9 @@ theme puts dark text on its accent.</p>
 </div>
 
 <h2 id="type">Type</h2>
+<p class="since"><code>tabularNums()</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p>Text is drawn in the platform's UI font unless <code>metrics.fontFamily</code> names one
-(this site and the web gallery bring Inter). The look is light rather than heavy: body text in
+(a web page brings its own fonts; the web gallery's are Noto Sans). The look is light rather than heavy: body text in
 the normal weight, titles in <code>medium()</code> or <code>semibold()</code>, no bold display
 numbers and no titles in capitals.</p>
 <div class="wide-table">
@@ -131,6 +151,7 @@ screen readers. Numbers that change while one looks at them (a timer, a percenta
 make the text beside them move: <code>tabularNums()</code> makes all digits equally wide.</p>
 
 <h2 id="spacing">Spacing and sizes</h2>
+<p class="since"><code>dropCorner</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p>Whole numbers are steps of <code>metrics.spacingUnit</code>, 4 px as in Tailwind:
 <code>gap(2)</code> is 8 px, <code>p(4)</code> 16 px, <code>w(10)</code> 40 px. A value with a
 unit stays what it says: <code>gap(8.px)</code>. Keep to the steps and a screen lines up by
@@ -149,6 +170,7 @@ itself; a theme with another unit makes everything denser or roomier at once.</p
 <p>On a phone, give a control a touch area of at least 44 px, even where it is drawn smaller.</p>
 
 <h2 id="shape">Shape</h2>
+<p class="since"><code>corners(…)</code>, <code>dropCorner</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>rounded(radius)</code> rounds all corners, <code>rounded(topLeft, topRight,
 bottomRight, bottomLeft)</code> each its own, <code>roundedT</code> and <code>roundedB</code>
 the top or bottom ones, as a sheet along the bottom edge has, and <code>roundedFull()</code>
@@ -175,7 +197,7 @@ thin borders rather than soft shadows. Popups are the exception: menus, dialogs 
 raised with a shadow, and <code>shadowSm()</code>, <code>shadowMd()</code> and
 <code>shadowLg()</code> are there for your own.</p>
 
-<h2 id="motion">Motion</h2>
+<h2 id="motion">Motion <span class="state">on main, not in 0.1.0</span></h2>
 <p>Nothing that pops up just appears or vanishes: <code>theme.motion</code> says how menus,
 tooltips, dialogs, sheets and drawers come in and go out, and the system's wish for less motion
 is applied on top. How to make it slower, quicker or turn it off is under
