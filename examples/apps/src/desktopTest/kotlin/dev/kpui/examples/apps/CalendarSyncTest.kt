@@ -33,6 +33,7 @@ import dev.kpui.examples.apps.sync.FolderStore
 import dev.kpui.examples.apps.sync.ItemsCollection
 import dev.kpui.examples.apps.sync.ShelvesCollection
 import dev.kpui.examples.apps.sync.SyncedText
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.nio.file.Files
 import java.util.TimeZone
@@ -74,7 +75,7 @@ class CalendarSyncTest {
     private inner class Device(val name: String, desktop: Boolean = true) {
         val files = File(folder, name)
         val backend = Backend(SettingsStore.inMemory(), DeviceInfo(name, "linux"), MemoryVault()) { server.transport(name) }
-        val source = StoredCalendars(files, { zone }, { now }, Dispatchers.Unconfined, if (desktop) CalendarSync.first else null) { CalendarSync.place(backend, name) }
+        val source = StoredCalendars(JavaFolder(files), { zone }, { now }, Dispatchers.Unconfined, if (desktop) CalendarSync.first else null) { CalendarSync.place(backend, name) }
         val sync = CalendarSync(source, backend, MemorySyncStore(), { now }, listen = false)
 
         fun signIn() = runBlocking { assertTrue(backend.signIn("localhost:8080", "anna", "secret-password"), backend.signInError) }
@@ -241,7 +242,7 @@ class CalendarSyncTest {
         pc.signIn(); pc.syncNow()
         assertEquals(1, server.items(account, "calendar_items").size)
         val broken = File(folder, "pc-file").apply { writeText("not a folder") }
-        val source = StoredCalendars(broken, { zone }, { now }, Dispatchers.Unconfined)
+        val source = StoredCalendars(JavaFolder(broken), { zone }, { now }, Dispatchers.Unconfined)
         val sync = CalendarSync(source, pc.backend, MemorySyncStore(), { now }, listen = false)
         runBlocking { sync.sync.syncNow() }
         assertTrue(sync.sync.status is SyncStatus.Offline, "${sync.sync.status}")

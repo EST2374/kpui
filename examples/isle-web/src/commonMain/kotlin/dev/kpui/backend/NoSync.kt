@@ -1,7 +1,5 @@
 package dev.kpui.backend
 
-import dev.kpui.Div
-import dev.kpui.ParentElement
 import dev.kpui.Window
 import java.io.OutputStream
 import kotlin.random.Random
@@ -22,5 +20,3 @@ class Sync private constructor() {
 interface SavePlace {
     suspend fun save(window: Window, name: String, write: suspend (OutputStream) -> Unit): Boolean
 }
-
-fun ParentElement.outdatedNote(@Suppress("UNUSED_PARAMETER") sync: Sync, @Suppress("UNUSED_PARAMETER") look: Div.() -> Unit = {}) {}

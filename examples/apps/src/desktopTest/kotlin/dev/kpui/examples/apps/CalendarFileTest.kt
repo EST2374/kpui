@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.calendar.CalendarWords
 import dev.kpui.examples.apps.calendar.MemoryCalendars
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.platform.JavaFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
@@ -35,7 +36,7 @@ class CalendarFileTest {
     private fun withStored(test: (StoredCalendars) -> Unit) {
         val folder = Files.createTempDirectory("kpui-calendar-file").toFile()
         try {
-            test(StoredCalendars(folder, { vienna }, { 1_796_000_000_000L }, Dispatchers.Unconfined, CalendarInfo("", "Personal", 0x2E8B57)))
+            test(StoredCalendars(JavaFolder(folder), { vienna }, { 1_796_000_000_000L }, Dispatchers.Unconfined, CalendarInfo("", "Personal", 0x2E8B57)))
         } finally {
             folder.deleteRecursively()
         }

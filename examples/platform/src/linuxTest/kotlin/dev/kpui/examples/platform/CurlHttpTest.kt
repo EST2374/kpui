@@ -186,4 +186,13 @@ class CurlHttpTest {
         assertEquals("en", languageOf("POSIX"))
         assertEquals("en", languageOf(null))
     }
+
+    @Test
+    fun theCountryIsReadFromTheLocale() {
+        assertEquals("AT", countryOf("de_AT.UTF-8"))
+        assertEquals("ES", countryOf("ca_ES@valencia"))
+        assertEquals("", countryOf("de"))
+        assertEquals("", countryOf("C.UTF-8"))
+        assertEquals("", countryOf(null))
+    }
 }

@@ -491,7 +491,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             )
             val backend = backend()
             val stored = dev.kpui.examples.apps.contacts.stored.StoredContacts(
-                folder, starting = true, place = { dev.kpui.examples.apps.contacts.stored.ContactsSync.place(backend, "This computer") },
+                JavaFolder(folder), starting = true, place = { dev.kpui.examples.apps.contacts.stored.ContactsSync.place(backend, "This computer") },
             )
             val sync = dev.kpui.examples.apps.contacts.stored.ContactsSync(stored, backend, dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json")))
             val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, stored, settings = Kpui.settings("contacts"), contactsOnly = true)

@@ -34,6 +34,10 @@ actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.IO
 
 actual val systemLanguage: String get() = java.util.Locale.getDefault().language
 
+actual val systemCountry: String get() = java.util.Locale.getDefault().country
+
+actual fun sha1(bytes: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-1").digest(bytes)
+
 actual val systemClock: WallClock = object : WallClock {
     override fun now(): Long = System.currentTimeMillis()
 

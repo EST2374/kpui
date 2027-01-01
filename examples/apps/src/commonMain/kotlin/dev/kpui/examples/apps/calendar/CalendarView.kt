@@ -4,7 +4,6 @@ import dev.kpui.*
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
-import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.accessGate
@@ -63,7 +62,7 @@ class CalendarView(
     val model: CalendarModel,
     val themes: Themes = calendarThemes(),
     /** The sync with kpui-backend, where the host offers it: the menu opens its account screen. */
-    internal val sync: CalendarSync? = null,
+    internal val sync: CalendarAccount? = null,
 ) : View() {
     private val feedback = FeedbackButton("Calendar")
 
@@ -87,7 +86,7 @@ class CalendarView(
     private val account by lazy { sync?.view(onBack = { back() }) }
 
     init {
-        sync?.let { own(it.backend.onAccountChange(model::accountChanged)) }
+        sync?.let { own(it.onAccountChange(model::accountChanged)) }
         own(Subscription { drag.release() })
     }
 
@@ -182,7 +181,7 @@ class CalendarView(
 
     private fun Div.pagesBody(room: Px) {
         val top = topNotices(room) {
-            sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
+            sync?.apply { notice { mx(16.px); mb(8.px) } }
             whatsNew { mx(16.px); mb(8.px) }
             moving { mx(16.px); mb(8.px) }
         }

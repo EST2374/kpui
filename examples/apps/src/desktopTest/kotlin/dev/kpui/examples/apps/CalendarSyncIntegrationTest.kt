@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.RepeatUnit
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,7 @@ class CalendarSyncIntegrationTest {
 
         class App(val name: String, zone: String, desktop: Boolean) {
             val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it, System.getenv("KPUI_BACKEND_CERTIFICATE")) }
-            val source = StoredCalendars(File(folder, name), { TimeZone.getTimeZone(zone) }, io = Dispatchers.Unconfined, starting = if (desktop) CalendarSync.first else null)
+            val source = StoredCalendars(JavaFolder(File(folder, name)), { TimeZone.getTimeZone(zone) }, io = Dispatchers.Unconfined, starting = if (desktop) CalendarSync.first else null)
             val sync = CalendarSync(source, backend, MemorySyncStore(), listen = false)
 
             fun syncNow() = runBlocking {

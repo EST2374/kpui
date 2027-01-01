@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.calendar.RecordedCalendarPlatform
 import dev.kpui.examples.apps.calendar.StoredBirthdays
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.nio.file.Files
 import java.util.TimeZone
@@ -167,7 +168,7 @@ class CalendarBirthdaysTest {
 
     @Test
     fun aFolderOfCardsIsReadAgainWhenItChanged(): Unit = runBlocking {
-        val source = StoredBirthdays(folder, Dispatchers.Unconfined)
+        val source = StoredBirthdays(JavaFolder(folder), Dispatchers.Unconfined)
         assertEquals(emptyList(), source.all())
         val book = File(folder, "personal").also { it.mkdirs() }
         fun card(key: String, vararg lines: String) = File(book, "$key.vcf").writeText((listOf("BEGIN:VCARD", "VERSION:3.0") + lines + "END:VCARD").joinToString("\r\n", postfix = "\r\n"))

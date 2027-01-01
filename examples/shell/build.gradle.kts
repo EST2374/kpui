@@ -44,11 +44,11 @@ kotlin {
         all { languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi") }
 
         // The calendar's events are read by kpui Calendar's own code, compiled here once more from
-        // where it is, as examples/isle-web does it: the few classes of Java's library it uses are
-        // in src/linuxMain/kotlin/java, and what the JVM brings into a file unasked in JavaLang.kt.
+        // where it is, as examples/isle-web does it; JavaLang.kt has the little it takes from the
+        // apps' other files. The time zones and the clock it asks for are examples/platform's.
         linuxMain {
             kotlin.srcDir(rootProject.file("examples/apps/src/commonMain/kotlin"))
-            kotlin.include("java/**", "dev/kpui/shell/**", "**/JavaLang.kt")
+            kotlin.include("dev/kpui/shell/**", "**/JavaLang.kt")
             kotlin.include(
                 listOf("ICalendar", "IcalItem", "IcalTask", "EventColors", "RecurrenceRule", "Repeat", "Calendars", "CalendarText", "CalendarFile")
                     .map { "dev/kpui/examples/apps/calendar/$it.kt" },
@@ -65,9 +65,8 @@ kotlin {
             implementation(project(":kpui-native"))
             implementation(project(":kpui-components"))
         }
-        // The time zones of the calendar's events: java.util.TimeZone here stands on kotlinx-datetime.
         linuxMain.dependencies {
-            implementation(libs.datetime)
+            implementation(project(":examples:platform"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

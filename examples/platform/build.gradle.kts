@@ -8,10 +8,11 @@ plugins {
 // What the example apps need of a system and Kotlin's library does not have (roadmap M11, part 5):
 // small interfaces in commonMain and one adapter for each system. It grows with the apps that move
 // off Java's classes: the notes brought files, work in the background and the wall clock, the
-// calculator decimal numbers that stay exact (Decimal), the clock the time zones (Zone). On the JVM
-// and on Android these two are Java's own classes under another name, so nothing changes there. On
-// Linux and in a browser the decimals are written in Kotlin and held to Java's answers by the tests;
-// the zones are kotlinx-datetime's on Linux and the browser's own in a browser.
+// calculator decimal numbers that stay exact (Decimal), the clock the time zones (Zone), the
+// contacts' store a checksum (Hashes.kt). On the JVM and on Android the decimals and the zones are
+// Java's own classes under another name, so nothing changes there. On Linux and in a browser the
+// decimals are written in Kotlin and held to Java's answers by the tests; the zones are
+// kotlinx-datetime's on Linux and the browser's own in a browser.
 kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -62,6 +63,11 @@ kotlin {
         // @js-joda/timezone.
         linuxMain.dependencies {
             implementation(libs.datetime)
+            // SHA-1 where there is no Java to ask (Hashes.kt).
+            implementation(libs.okio)
+        }
+        wasmJsMain.dependencies {
+            implementation(libs.okio)
         }
     }
 }

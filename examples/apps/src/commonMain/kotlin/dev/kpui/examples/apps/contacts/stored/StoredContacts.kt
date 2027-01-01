@@ -2,7 +2,6 @@ package dev.kpui.examples.apps.contacts.stored
 
 import dev.kpui.Image
 import dev.kpui.Subscription
-import dev.kpui.backend.Sync
 import dev.kpui.decodeImage
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactDraft
@@ -11,11 +10,11 @@ import dev.kpui.examples.apps.contacts.DraftEmail
 import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 import dev.kpui.examples.apps.sync.FolderStore
-import java.io.File
-import java.nio.ByteBuffer
-import java.security.MessageDigest
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.sha1
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -25,9 +24,9 @@ import kotlinx.coroutines.withContext
  * kpui-backend. A person keeps everything another program wrote into the card.
  */
 class StoredContacts(
-    folder: File,
-    private val now: () -> Long = System::currentTimeMillis,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    folder: Folder,
+    private val now: () -> Long = systemClock::now,
+    private val io: CoroutineDispatcher = waitingDispatcher,
     /** Whether there is an address book from the start. */
     starting: Boolean = true,
     /** What the app calls the place where these contacts are kept. */
@@ -92,7 +91,7 @@ class StoredContacts(
         if (!store.ready()) return null
         val clean = draft.copy(name = draft.name.trim(), numbers = draft.numbers.filter { it.number.isNotBlank() }, emails = draft.emails.filter { it.address.isNotBlank() })
         val old = draft.id?.let { kept(it) ?: return null }
-        val key = old?.key ?: Sync.uuid7(now())
+        val key = old?.key ?: FolderStore.newKey(now())
         val book = old?.shelf ?: store.sorted.firstOrNull()?.key ?: return null
         return store.writing {
             store.write(key, book, old?.item?.with(clean, now()) ?: VCard.create(clean, key, now()))
@@ -114,6 +113,6 @@ class StoredContacts(
 
         /** The number an app knows the person of the file [key] by: the same after a restart. */
         fun idOf(key: String): Long =
-            ByteBuffer.wrap(MessageDigest.getInstance("SHA-1").digest(key.toByteArray())).long and Long.MAX_VALUE
+            sha1(key.encodeToByteArray()).take(8).fold(0L) { number, byte -> (number shl 8) or (byte.toLong() and 0xFF) } and Long.MAX_VALUE
     }
 }

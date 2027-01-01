@@ -19,6 +19,7 @@ import dev.kpui.backend.FileSyncStore
 import dev.kpui.examples.apps.contacts.stored.ContactsSync
 import dev.kpui.examples.apps.contacts.stored.PhoneBridge
 import dev.kpui.examples.apps.contacts.stored.StoredContacts
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +40,7 @@ import kotlinx.coroutines.withContext
 class OwnContacts private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val folder = File(context.filesDir, "contacts")
-    private val stored = StoredContacts(folder, starting = false)
+    private val stored = StoredContacts(JavaFolder(folder), starting = false)
     private val book = AndroidPhoneBook(context, { phoneBackend(context).account?.username ?: "kpui" }, ::exchangeSoon)
 
     /** The sync, for the phone app's account screen. */

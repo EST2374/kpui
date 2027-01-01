@@ -19,6 +19,7 @@ import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okio.ByteString.Companion.toByteString
 import platform.posix.LC_TIME
 import platform.posix.getenv
 import platform.posix.localtime_r
@@ -69,6 +70,17 @@ actual val systemLanguage: String by lazy {
 
 internal fun languageOf(locale: String?): String =
     locale.orEmpty().takeWhile { it in 'a'..'z' || it in 'A'..'Z' }.lowercase().takeIf { it.length in 2..3 } ?: "en"
+
+actual val systemCountry: String by lazy {
+    // LC_ADDRESS is the C library's own word for where the user lives; most systems say it with LANG alone.
+    countryOf(listOf("LC_ALL", "LC_ADDRESS", "LANG").firstNotNullOfOrNull { name -> getenv(name)?.toKString()?.takeIf { it.isNotEmpty() } })
+}
+
+/** The country in a locale's name: "AT" in `de_AT.UTF-8@euro`, nothing in `C` and in `de`. */
+internal fun countryOf(locale: String?): String =
+    locale.orEmpty().substringBefore('.').substringBefore('@').substringAfter('_', "").uppercase().takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }.orEmpty()
+
+actual fun sha1(bytes: ByteArray): ByteArray = bytes.toByteString().sha1().toByteArray()
 
 actual val systemClock: WallClock = object : WallClock {
     override fun now(): Long = Clock.System.now().toEpochMilliseconds()

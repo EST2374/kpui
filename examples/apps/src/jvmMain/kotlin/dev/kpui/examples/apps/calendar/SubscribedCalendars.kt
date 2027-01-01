@@ -1,6 +1,5 @@
 package dev.kpui.examples.apps.calendar
 
-import dev.kpui.Entity
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.sync.FolderStore
 import java.io.File
@@ -95,7 +94,7 @@ class SubscribedCalendars(
     private val zone: () -> TimeZone = TimeZone::getDefault,
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-) : CalendarSource {
+) : CalendarSubscriptions {
     private data class Kept(
         val key: String,
         val address: String,
@@ -122,7 +121,7 @@ class SubscribedCalendars(
     private var listeners = emptyList<() -> Unit>()
 
     /** Whether there is any, without reading them. */
-    val any: Boolean get() = if (read) kept.isNotEmpty() else folder.list()?.any { !it.startsWith(".") } == true
+    override val any: Boolean get() = if (read) kept.isNotEmpty() else folder.list()?.any { !it.startsWith(".") } == true
 
     private suspend fun load() = reading.withLock {
         val zone = zone()
@@ -167,11 +166,7 @@ class SubscribedCalendars(
     // Subscribing
     // -----------------------------------------------------------------------------------------
 
-    /**
-     * Subscribes to the calendar at [address] and returns its id. Throws an [IOException] whose
-     * message says in words what went wrong. One that is subscribed to already is fetched again.
-     */
-    suspend fun subscribe(address: String): String {
+    override suspend fun subscribe(address: String): String {
         val given = addressOf(address) ?: throw IOException("That is not the address of a calendar.")
         // Old links still say `http:` where the server has long been protected, and Android fetches nothing else.
         val safe = if (given.startsWith("http://") && host(given) != "localhost") "https://" + given.substring(7) else given
@@ -239,8 +234,7 @@ class SubscribedCalendars(
         return kept.values.any { it.leads.any }
     }
 
-    /** Reminds of the events of the calendar [id] as [leads] says, on this device; answers whether that could be kept. */
-    suspend fun remind(id: String, leads: CalendarLeads): Boolean {
+    override suspend fun remind(id: String, leads: CalendarLeads): Boolean {
         load()
         val old = kept[id] ?: return false
         if (old.leads == leads) return true
@@ -258,8 +252,7 @@ class SubscribedCalendars(
         return true
     }
 
-    /** Fetches every calendar that was not fetched in the last [age] milliseconds; one that cannot be reached stays as it was. */
-    suspend fun refresh(age: Long = 0L) {
+    override suspend fun refresh(age: Long) {
         load()
         for (calendar in kept.values.toList()) if (now() - calendar.at !in 0 until age) refresh(calendar)
     }
@@ -402,15 +395,4 @@ class SubscribedCalendars(
         private fun hash(text: String): String =
             MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(12).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }
-}
-
-/** What the dialog that subscribes to a calendar holds: the [address], and what went wrong with it. */
-class CalendarSubscribing internal constructor(address: String) : Entity() {
-    var address: String by state(address)
-    var problem: String? by state(null)
-        internal set
-
-    /** Whether the calendar is being fetched. */
-    var busy: Boolean by state(false)
-        internal set
 }

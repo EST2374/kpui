@@ -12,7 +12,8 @@ extra["webAppSources"] = listOf(
 )
 
 // Of these apps, what keeps contacts, calendars and notes in step with a server, contacts with a phone's, chats in a file,
-// and what starts programs: it needs the JVM's files and sockets, and No*.kt stand in for what the views name of it.
+// what fetches calendars from the web and what starts programs: it needs the JVM's files and sockets. The views name
+// interfaces, which nothing fills in a page; NoChatExport.kt stands in for what the chat names of it.
 extra["webJvmSources"] = listOf(
     "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "chat/ChatExport.kt",
     "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",

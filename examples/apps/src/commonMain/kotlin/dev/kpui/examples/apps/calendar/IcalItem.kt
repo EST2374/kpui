@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.calendar
 
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.name
+
 
 /**
  * One item of a calendar as a server keeps it: an iCalendar object with an event, or with a
@@ -11,7 +13,7 @@ import java.util.TimeZone
  * An object with a [task] says that instead. One that is neither (nothing that can be read) has no
  * times and is only kept.
  */
-internal class IcalItem(val text: String, private val device: TimeZone) {
+internal class IcalItem(val text: String, private val device: Zone) {
     private val root: IcalComponent? = ICalendar.parse(text)
     private val events: List<IcalComponent> = root?.children.orEmpty().filter { it.name == "VEVENT" }
     private val clock = PlatformZone(device)
@@ -171,7 +173,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         val (off, moved) = changed.partition { calledOff(it.first) }
         return FileEvent(
             uid = uid ?: return null, text = text,
-            event = event.copy(zone = (first.zone as? PlatformZone)?.zone?.id?.takeIf { first.form == TimeForm.Zoned }),
+            event = event.copy(zone = (first.zone as? PlatformZone)?.zone?.name?.takeIf { first.form == TimeForm.Zoned }),
             changed = moved.mapNotNull { (time, instead) -> draft(time)?.copy(repeat = null, otherRule = null, occurrence = instead.wall(clock)) },
             without = (master.all(EXCEPT).flatMap(::starts) + off.map { it.second.wall(clock) }).distinct(),
             also = master.all(DATES).flatMap(::starts).filter { it != event.start }.distinct(),
@@ -208,7 +210,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         val named = shared.flatMap { event -> event.lines.mapNotNull { it.parameter("TZID") } }.distinct()
         val zones = named.mapNotNull { name ->
             root.children.firstOrNull { it.name == "VTIMEZONE" && it.line("TZID")?.value?.trim() == name }
-                ?: PlatformZone.named(name)?.takeIf { it.id == name }?.let { describeZone(it, CalendarText.year(WallTime.day(start))) }
+                ?: PlatformZone.named(name)?.takeIf { it.name == name }?.let { describeZone(it, CalendarText.year(WallTime.day(start))) }
         }
         return ICalendar.write(IcalComponent("VCALENDAR", listOf(IcalLine("VERSION", "2.0"), IcalLine("PRODID", PRODUCT)), zones + shared))
     }
@@ -466,11 +468,11 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         private fun stampOf(time: IcalTime): String = if (time.allDay) time.text() else IcalTime.moment(time.utc) + "Z"
 
         // How a new event's time is written on a device in [device]: with the name of its zone, or in UTC where it has none.
-        private fun deviceTime(device: TimeZone): IcalTime =
-            if ('/' in device.id && PlatformZone.named(device.id) != null) IcalTime(0L, TimeForm.Zoned, PlatformZone(device), device.id) else IcalTime(0L, TimeForm.Utc, UtcZone)
+        private fun deviceTime(device: Zone): IcalTime =
+            if ('/' in device.name && PlatformZone.named(device.name) != null) IcalTime(0L, TimeForm.Zoned, PlatformZone(device), device.name) else IcalTime(0L, TimeForm.Utc, UtcZone)
 
-        private fun withZone(root: IcalComponent, device: TimeZone, day: Long, named: (String) -> Boolean): IcalComponent {
-            if (!named(device.id) || root.children.any { it.name == "VTIMEZONE" && it.line("TZID")?.value?.trim() == device.id }) return root
+        private fun withZone(root: IcalComponent, device: Zone, day: Long, named: (String) -> Boolean): IcalComponent {
+            if (!named(device.name) || root.children.any { it.name == "VTIMEZONE" && it.line("TZID")?.value?.trim() == device.name }) return root
             return root.copy(children = listOf(describeZone(device, CalendarText.year(day))) + root.children)
         }
 
@@ -502,7 +504,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         }
 
         /** A new item for [draft], made at [now] (milliseconds) on a device in [device]. */
-        fun create(draft: EventDraft, uid: String, device: TimeZone, now: Long): String {
+        fun create(draft: EventDraft, uid: String, device: Zone, now: Long): String {
             val empty = IcalComponent("VEVENT", listOf(IcalLine("UID", uid)))
             val item = IcalItem("", device)
             val nothing = EventDraft(start = 0L, end = 0L)

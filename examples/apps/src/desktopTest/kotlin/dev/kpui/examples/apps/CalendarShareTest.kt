@@ -16,6 +16,7 @@ import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.calendarThemes
 import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.nio.file.Files
 import java.util.TimeZone
@@ -42,7 +43,7 @@ class CalendarShareTest {
         folder.deleteRecursively()
     }
 
-    private fun calendars(name: String, zone: TimeZone = vienna) = StoredCalendars(File(folder, name), { zone }, { now }, io = Dispatchers.Unconfined)
+    private fun calendars(name: String, zone: TimeZone = vienna) = StoredCalendars(JavaFolder(File(folder, name)), { zone }, { now }, io = Dispatchers.Unconfined)
         .also { runBlocking { it.saveCalendar(null, "Mine", 0x2E8B57) } }
 
     private suspend fun StoredCalendars.mine() = calendars().first().id

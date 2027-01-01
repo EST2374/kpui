@@ -6,6 +6,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import okio.ByteString.Companion.toByteString
 
 actual open class IOException actual constructor(message: String?, cause: Throwable?) : Exception(message, cause) {
     actual constructor(message: String?) : this(message, null)
@@ -47,6 +48,11 @@ private fun readsTwelveHours(): Boolean = js("new Intl.DateTimeFormat(undefined,
 private fun browserLanguage(): String = js("navigator.language || ''")
 
 actual val systemLanguage: String get() = browserLanguage().substringBefore('-').lowercase().ifEmpty { "en" }
+
+// "de-AT", and "zh-Hant-TW" with how it is written in between.
+actual val systemCountry: String get() = browserLanguage().split('-').drop(1).firstOrNull { it.length == 2 }?.uppercase().orEmpty()
+
+actual fun sha1(bytes: ByteArray): ByteArray = bytes.toByteString().sha1().toByteArray()
 
 internal actual suspend fun get(address: String, agent: String, headers: Map<String, String>, wait: Duration): HttpAnswer =
     throw IOException("A page asks through its browser: $address")

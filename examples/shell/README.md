@@ -239,8 +239,8 @@ changed, synced and reminded of in the app, which a click on one opens at it. Ca
 off in the app do not show; the birthdays it takes from the contacts are not shown yet.
 
 `CalendarFolder` reads them with the app's own code for calendar files, series, exceptions and
-time zones, compiled into the shell from `examples/apps`. That code asks Java's library for time zones,
-so `java.util.TimeZone` is here once more, on kotlinx-datetime, which reads the system's `/usr/share/zoneinfo`. The files are looked at only while the
+time zones, compiled into the shell from `examples/apps`. The time zones are those of `examples/platform`,
+as in the app: kotlinx-datetime's, which reads the system's `/usr/share/zoneinfo`. The files are looked at only while the
 page is open, every five seconds, and parsed again only once they changed: 3000 events take a third of
 a second the first time and 6 ms after that, on a thread that draws nothing.
 
