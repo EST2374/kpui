@@ -1,6 +1,6 @@
 package dev.kpui.examples.apps
 
-import java.io.IOException
+import dev.kpui.examples.platform.IOException
 
 /**
  * Why [failure] happened, in a sentence or two for whoever uses the app: what is wrong and, where

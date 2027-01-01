@@ -11,6 +11,8 @@ import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.statusbar.Backdrop
+import dev.kpui.examples.apps.statusbar.BarGround
+import dev.kpui.examples.apps.statusbar.BarGrounds
 import dev.kpui.examples.apps.statusbar.BarMedia
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
@@ -69,8 +71,12 @@ class StatusBarTest {
         }
     }
 
+    // The phone's time, which the virtual clock moves: 09:41 on the day the samples are of.
+    private val clock = VirtualClock()
+    private val nineFortyOne = 1_766_310_060_000L
+
     private fun open(mode: ThemeMode = ThemeMode.Dark, height: Int = 844): Pair<StatusBarModel, HeadlessWindow> {
-        val model = StatusBarModel(phone, platform)
+        val model = StatusBarModel(phone, platform, now = { nineFortyOne + clock.nowMillis })
         model.status = BarStatus("09:41", "Mon, 21 December", battery = 78, wifi = 3, mobile = 4)
         model.torch = false
         model.cutout = Cutout(180f, 210f)
@@ -80,7 +86,7 @@ class StatusBarTest {
             BarNotification("b", "Calendar", "Dentist", "Tomorrow, 08:30", "12 min"),
             BarNotification("c", "Files", "Copying 214 photos", "61 %", clearable = false),
         )
-        val window = HeadlessWindow(390, height, scale = 2f, clock = VirtualClock()) { Phone(model, kpuiThemes(mode)) }
+        val window = HeadlessWindow(390, height, scale = 2f, clock = clock) { Phone(model, kpuiThemes(mode)) }
         window.renderPng()
         host = window
         return model to window
@@ -156,6 +162,48 @@ class StatusBarTest {
         model.notifications = before
         window.settle()
         assertFalse(window.shows("2 stops") && window.find { it.key == "live-pill" }.single().bounds.width > 0f)
+    }
+
+    @Test
+    fun aCallCountsBesideTheClockAndInThePanel() {
+        val (model, window) = open()
+        val before = model.notifications
+        // Android counts a call's notification from `when`; the phone app posts it once, when
+        // the call is answered, and its words do not change after.
+        val call = BarNotification(
+            "call", "kpui Phone", "Anna", "Ongoing call", glyph = dot(), clearable = false, actions = listOf("Hang up"),
+            counting = nineFortyOne - 65_000L,
+        )
+        model.notifications = listOf(call) + before
+        window.settle()
+        assertTrue(window.shows("1:05"), "the call's length stands beside the clock")
+        window.advance(1000)
+        window.renderPng()
+        assertTrue(window.shows("1:06"), "and goes on")
+        window.screenshot(File("build/statusbar/call-pill.png"))
+
+        window.advance(60_000)
+        window.renderPng()
+        assertTrue(window.shows("2:06"))
+        model.openPanel()
+        window.settle()
+        assertTrue(window.shows("kpui Phone · 2:06"), "the panel counts it too")
+        window.screenshot(File("build/statusbar/call-panel.png"))
+        model.close()
+        window.settle()
+
+        // A timer counts down, and stands still at 0:00 once it is over.
+        model.notifications = listOf(call.copy(key = "timer", app = "Clock", title = "Timer", text = "", actions = emptyList(), counting = nineFortyOne + clock.nowMillis + 10_000L, countsDown = true)) + before
+        window.settle()
+        assertTrue(window.shows("0:10"))
+        window.advance(4000)
+        window.renderPng()
+        assertTrue(window.shows("0:06"))
+
+        // With nothing that counts, nothing ticks any more.
+        model.notifications = before
+        window.settle()
+        assertTrue(clock.isIdle, "no tick is left once nothing counts")
     }
 
     @Test
@@ -278,6 +326,61 @@ class StatusBarTest {
         model.backdrop = null
         window.renderFrame()
         assertTrue(shot("bar-app").luminance(300, 6) < 40)
+    }
+
+    @Test
+    fun overAnAppTheBarHasTheAppsColourAndSignsThatCanBeReadOnIt() {
+        val (model, window) = open()
+        fun shot(name: String): java.awt.image.BufferedImage {
+            window.settle()
+            val file = File("build/statusbar/$name.png")
+            window.screenshot(file)
+            return javax.imageio.ImageIO.read(file)
+        }
+        fun java.awt.image.BufferedImage.bar(): Color = Color(getRGB(300, 6))
+        fun java.awt.image.BufferedImage.clock(): List<Int> =
+            (36 until 110).flatMap { x -> (0 until (model.barHeight * 2).toInt()).map { y -> getRGB(x, y) shr 8 and 0xFF } }
+
+        // The weather's sky at night, and a page as light as paper, whatever the phone's mode is.
+        val night = rgb(0x101733)
+        model.ground = BarGround(night, dark = true)
+        val dark = shot("bar-weather-night")
+        assertEquals(night, dark.bar())
+        assertTrue(dark.clock().max() > 200, "white signs on the night")
+        val paper = rgb(0xF4F1EA)
+        model.ground = BarGround(paper, dark = false)
+        val light = shot("bar-paper")
+        assertEquals(paper, light.bar())
+        assertTrue(light.clock().min() < 60, "dark signs on paper")
+
+        // The home screen's wallpaper goes before it, and without either the theme's colour is back.
+        model.backdrop = Backdrop(light = false, uneven = false)
+        assertTrue(shot("bar-app-left").bar() != paper)
+        model.backdrop = null
+        model.ground = null
+        assertTrue(shot("bar-app").bar().let { it != paper && it != night })
+    }
+
+    @Test
+    fun onlyTheAppInFrontSaysWhichColourTheBarHas() {
+        val said = ArrayList<BarGround?>()
+        val grounds = BarGrounds { said += it }
+        val weather = BarGround(rgb(0x101733), dark = true)
+        val notes = BarGround(rgb(0xFFFFFF), dark = false)
+        grounds.tell("weather", weather)
+        // The next app is there before the last one is gone.
+        grounds.tell("notes", notes)
+        grounds.left("weather")
+        assertEquals(listOf<BarGround?>(weather, notes), said)
+        grounds.left("notes")
+        assertEquals(null, said.last())
+        // A process that ends takes the word of its apps with it, and only theirs.
+        grounds.tell("camera", weather)
+        grounds.leftIf { it == "photos" }
+        assertEquals(weather, said.last())
+        grounds.leftIf { it == "camera" }
+        assertEquals(null, said.last())
+        assertEquals(5, said.size)
     }
 
     @Test
@@ -429,6 +532,9 @@ class StatusBarTest {
         model.openPanel(); window.settle()
         window.drag("stack-files", 220f, 0f); window.settle()
         assertEquals(2, model.notifications.size)
+        // Nor is it a tap, however short it was.
+        window.drag("stack-files", 30f, 0f, holdMillis = 200); window.settle()
+        assertTrue(model.unfolded.isEmpty())
         assertFalse(done.any { it.startsWith("dismiss") })
     }
 

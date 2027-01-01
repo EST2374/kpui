@@ -5,6 +5,8 @@ import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -36,7 +38,7 @@ class LottieTest {
         var sum = 0f
         var n = 0
         for (i in 2 until op.path.coordinateCount step 2) { sum += op.path.coordinate(i); n++ }
-        return sum / n
+        return op.x + sum / n
     }
 
     @Test
@@ -61,6 +63,48 @@ class LottieTest {
     }
 
     @Test
+    fun aLayerWhoseShapesRestKeepsItsPathsAndMovesThem() {
+        val animation = Lottie.parse(mover())
+        val early = vectors(animation, 5f).single()
+        val late = vectors(animation, 20f).single()
+        assertSame(early.path, late.path)
+        assertTrue(late.x > early.x + 10f)
+        assertEquals(middleX(vectors(Lottie.parse(mover()), 20f).single()), middleX(late), 0.001f)
+        // Another size is another path, and does not cost the first one its own.
+        assertNotSame(early.path, vectors(animation, 5f, 200f, 100f).single().path)
+        assertSame(early.path, vectors(animation, 6f).single().path)
+    }
+
+    @Test
+    fun aPropertyRestsBetweenKeyframesOfTheSameValue() {
+        fun key(time: Float, start: Float?, hold: Boolean = false, end: Float? = null, bend: FloatArray? = null) = LottieKey(
+            time, start?.let { floatArrayOf(it, 0f) }, end?.let { floatArrayOf(it, 0f) }, hold,
+            FloatArray(0), FloatArray(0), FloatArray(0), FloatArray(0), bend, bend,
+        )
+        fun rests(vararg keys: LottieKey) = LottieTimes().also { it.add(LottieProp(floatArrayOf(0f, 0f), arrayOf(*keys))) }.rests()
+        fun LottieRests.at(vararg frames: Float) = frames.map { at(it) }
+
+        val moving = LottieRests.MOVING
+        // Moves from 10 to 20, waits until 30, jumps there and stays.
+        val some = rests(key(10f, 1f), key(20f, 2f), key(25f, 2f, hold = true), key(30f, 5f))
+        val (before, first, on, waiting, held) = some.at(9.9f, 10f, 15f, 20f, 25f)
+        assertEquals(listOf(moving, moving), listOf(first, on))
+        val after = some.at(30f)
+        assertEquals(after, some.at(1000f))
+        assertTrue(listOf(before, waiting, held, after).all { it != moving })
+        assertEquals(4, setOf(before, waiting, held, after).size, "each rest is one of its own")
+        // The old form of the file, in which each keyframe says where it ends.
+        assertEquals(moving, rests(key(0f, 1f, end = 2f), key(10f, null)).at(5f))
+        assertTrue(rests(key(0f, 1f, end = 1f), key(10f, null)).at(5f) != moving)
+        // From a place back to the same place, but around a curve.
+        assertEquals(moving, rests(key(0f, 1f, bend = floatArrayOf(9f, 9f)), key(10f, 1f)).at(5f))
+        // Nothing moves, and a damaged file, of which nothing is sure.
+        assertEquals(LottieTimes().rests().at(0f), LottieTimes().rests().at(1e9f))
+        assertEquals(moving, rests(key(10f, 1f), key(0f, 1f), key(5f, 1f)).at(100f))
+        assertEquals(moving, rests(key(0f, null), key(10f, 1f), key(20f, 1f)).at(100f))
+    }
+
+    @Test
     fun easingIsCssCubicBezier() {
         assertEquals(0.5f, cubicEase(0.42f, 0f, 0.58f, 1f, 0.5f), 1e-4f)
         // ease-in-out at a quarter: 0.129 by the browsers' tables.
@@ -77,7 +121,7 @@ class LottieTest {
         val square = vectors(animation, 15f, 200f, 200f).single()
         assertEquals(100f, middleX(square), 0.01f)
         var top = Float.MAX_VALUE
-        for (i in 1 until square.path.coordinateCount step 2) top = minOf(top, square.path.coordinate(i))
+        for (i in 1 until square.path.coordinateCount step 2) top = minOf(top, square.y + square.path.coordinate(i))
         assertEquals(50f + 25f * 2f - 10f, top, 0.01f)
     }
 
@@ -260,6 +304,57 @@ class LottieTest {
         assertTrue(paths(file(doubling, """${uses("c0").dropLast(1)},"td":1},$matted""")) <= 100_000)
     }
 
+    @Test
+    fun aFileGetsOnlySoManyLayersOfTheScene() {
+        class Layers(json: String) : SceneVisitor by Nothing {
+            var opened = 0
+            var deepest = 0
+            var soft = 0
+            private var open = 0
+
+            init { Scene().also { Lottie.parse(json).paint(it, 0f, 0f, 0f, 100f, 100f) }.replay(this) }
+
+            private fun push() {
+                opened++
+                open++
+                deepest = maxOf(deepest, open)
+            }
+
+            override fun pushLayer(opacity: Float) = push()
+            override fun pushLayer(opacity: Float, blend: BlendMode) = push()
+            override fun popLayer() { open-- }
+            override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+                soft += paint.clips.count { it.isSoft } + if (path.blur > 0f) 1 else 0
+            }
+            override fun vector(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, fill: Color, stroke: Color, strokeWidth: Float) {
+                if (path.blur > 0f) soft++
+            }
+        }
+        val shapes = """"shapes":[{"ty":"rc","p":{"k":[50,50]},"s":{"k":[10,10]},"r":{"k":0}},{"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}]"""
+        fun square(extra: String = "") = """{"ty":4,"ip":0,"op":30,"st":0,"ks":{"o":{"k":50}}$extra,$shapes}"""
+        fun file(assets: String, layers: String) = """{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[$assets],"layers":[$layers]}"""
+        fun uses(id: String) = """{"ty":0,"ip":0,"op":30,"st":0,"refId":"$id","ks":{"o":{"k":50}},"w":100,"h":100}"""
+
+        // Three hundred see-through layers side by side, more than any animation has, all come.
+        assertEquals(300, Layers(file("", List(300) { square() }.joinToString(","))).opened)
+        // Ten thousand do not: each is a picture as large as the animation. What is in them counts too.
+        val opened = Layers(file("", List(10_000) { square() }.joinToString(","))).opened
+        assertTrue(opened in 450..500, "$opened layers")
+        // Nor thirty in each other, which are in memory all at once.
+        val nested = (0 until 30).joinToString(",") { """{"id":"c$it","layers":[${square()},${uses("c${it + 1}")}]}""" } +
+            "," + """{"id":"c30","layers":[${square()}]}"""
+        assertEquals(16, Layers(file(nested, uses("c0"))).deepest)
+        // A soft edge is a picture too, on a shape and on what cuts one.
+        val feathered = ""","masksProperties":[{"mode":"a","o":{"k":100},"f":{"k":[9,9]},
+            "pt":{"k":{"c":true,"v":[[0,0],[99,0],[99,99]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}}}]"""
+        val blurred = ""","ef":[{"ty":29,"ef":[{"v":{"k":9}},{"v":{"k":1}},{"v":{"k":0}}]}]"""
+        for (extra in listOf(feathered, blurred)) {
+            val many = Layers(file("", List(10_000) { square(extra) }.joinToString(",")))
+            assertTrue(many.soft in 1..500, "${many.soft} soft edges")
+            assertTrue(many.opened + many.soft <= 500, "${many.opened} layers and ${many.soft} soft edges")
+        }
+    }
+
     /** The paths that [layers] fill, with their paints. */
     private fun painted(layers: String, frame: Float = 0f): List<Pair<Path, PathPaint>> {
         val scene = Scene()
@@ -388,13 +483,48 @@ class LottieTest {
         assertEquals(0, ops(square(black, extra = shadow(opacity = 255))).filterIsInstance<DrawOp.PushLayer>().size)
     }
 
+    private fun styled(vararg styles: String) = ""","sy":[${styles.joinToString(",")}]"""
+
+    @Test
+    fun theStylesOfALayerLieUnderAndOverItInTheirOrder() {
+        val red = """"c":{"k":[1,0,0,1]},"o":{"k":100}"""
+        val shadow = """{"ty":1,$red,"a":{"k":180},"d":{"k":7},"s":{"k":10}}"""
+        val glow = """{"ty":3,$red,"s":{"k":20},"ch":{"k":25}}"""
+        val stroke = """{"ty":0,"c":{"k":[0,0,1,1]},"s":{"k":5}}"""
+        val all = ops(square(black, extra = styled(stroke, glow, shadow)))
+        assertEquals(0, all.count { it is DrawOp.PushLayer })
+        val drawn = all.filterIsInstance<DrawOp.Vector>()
+        assertEquals(listOf<Color?>(rgb(0xFF0000), rgb(0xFF0000), rgb(0x0000FF), Color.Black), drawn.map { it.fill })
+        // The light comes from the left, so the shadow falls to the right. A quarter of the glow is the shape grown.
+        for ((at, place) in listOf(37f, 25f, 25f, 30f).withIndex()) assertEquals(place, left(drawn[at].path), 0.02f, "$at")
+        for ((at, blur) in listOf(6f, 9f, 0f, 0f).withIndex()) assertEquals(blur, drawn[at].path.blur, 0.01f, "$at")
+        // In the page's pixels, whatever the layer's own size is.
+        val large = square(black, extra = styled(stroke)).replace(""""ks":{}""", """"ks":{"s":{"k":[200,200]}}""")
+        assertEquals(60f - 5f, left(ops(large).filterIsInstance<DrawOp.Vector>().first().path), 0.02f)
+        assertEquals(1, ops(square(black, extra = styled("""{"ty":5,$red}""", """{"ty":1}"""))).filterIsInstance<DrawOp.Vector>().size)
+    }
+
+    @Test
+    fun aStyleInsideALayerIsCutOutOfItsColourAndThenByIt() {
+        val glow = """{"ty":4,"c":{"k":[1,0,0,1]},"o":{"k":50},"s":{"k":10}"""
+        fun layers(style: String, more: String = "") = ops(square(black, extra = styled(style) + more)).filterIsInstance<DrawOp.PushLayer>()
+        val edge = layers("$glow}")
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Cut, BlendMode.Mask), edge.map { it.blend })
+        assertEquals(listOf(0.5f, 1f, 1f), edge.map { it.opacity })
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask, BlendMode.Mask), layers("$glow,\"sr\":{\"k\":2}}").map { it.blend })
+        // Its shadow has nothing inside.
+        val shadow = ""","ef":[${effect(25, "[0,0,0,1]", "255", "90", "10", "5", "1")}]"""
+        assertEquals(edge.size, layers("$glow}", shadow).size)
+        val colors = ops(square(black, extra = styled("""{"ty":7,"c":{"k":[1,1,1,1]},"so":{"k":100}}"""))).filterIsInstance<DrawOp.Vector>()
+        assertEquals(listOf<Color?>(Color.White), colors.map { it.fill })
+    }
+
     @Test
     fun aBlurIsMeasuredWhereAfterEffectsMeasuresIt() {
         fun blur(layer: String, size: Float = 1f) = ops(layer, size).filterIsInstance<DrawOp.Vector>().single().path.blur
         fun soft(vararg values: String) = ""","ef":[${effect(29, *values)}]"""
         assertEquals(6f, blur(square(black, extra = soft("10", "1"))), 0.01f)
         assertEquals(12f, blur(square(black, extra = soft("10", "1")), size = 2f), 0.01f)
-        assertEquals(0f, blur(square(black, extra = soft("10", "2"))), "in one direction only it is left out")
         // A shape is blurred as it stands on the stage, a solid layer before it is sized.
         val half = """"ks":{"s":{"k":[50,50]}}"""
         assertEquals(6f, blur(square(black, extra = soft("10", "1")).replace(""""ks":{}""", half)), 0.01f)
@@ -402,6 +532,30 @@ class LottieTest {
         // Two after each other are one, as wide as the way across both.
         val twice = ""","ef":[${effect(29, "30", "1")},${effect(29, "40", "1")}]"""
         assertEquals(30f, blur(square(black, extra = twice)), 0.01f)
+    }
+
+    @Test
+    fun aBlurInOneDirectionIsDrawnAsAPicture() {
+        val smear = ""","ef":[${effect(29, "10", "2")}]"""
+        fun made(layer: String) = ops(layer)
+        fun layers(ops: List<DrawOp>) = ops.filterIsInstance<DrawOp.PushLayer>().map { it.blend }
+        val plain = made(square(black, extra = smear))
+        val picture = plain.filterIsInstance<DrawOp.Picture>().single()
+        assertEquals(emptyList(), layers(plain))
+        assertEquals(0, plain.count { it is DrawOp.Vector })
+        // As high as the shape is, but for a clear line above and below, and wider on both sides.
+        assertTrue(picture.bounds.height <= 42f && picture.bounds.width > 40f + 2 * 3f * 2, "${picture.bounds}")
+        val mask = ""","masksProperties":[{"mode":"a","inv":false,"o":{"k":100},
+            "pt":{"k":{"v":[[40,40],[60,40],[60,60]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}}}]"""
+        assertEquals(emptyList(), layers(made(square(black, extra = smear + mask))), "its mask is in the picture")
+        val gradient = """{"ty":"gf","o":{"k":100},"t":1,"s":{"k":[30,0]},"e":{"k":[70,0]},"g":{"p":2,"k":{"k":[0,1,0,0, 1,0,0,1]}}}"""
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask), layers(made(square(gradient, extra = smear))), "a gradient keeps its colours in place")
+        // What a matte cuts is not smeared with the layer, and no path cuts a picture.
+        val matted = made(square(black, ""","td":1""") + "," + square(black, ""","tt":1$smear""", ind = 2))
+        assertEquals(listOf(BlendMode.Normal, BlendMode.Mask), layers(matted))
+        // As a matte it cuts as it is drawn, too.
+        val matte = made(square(black, ""","td":1$smear""") + "," + square(black, ""","tt":1""", ind = 2))
+        assertEquals(1, matte.count { it is DrawOp.Picture })
     }
 
     @Test
@@ -455,6 +609,40 @@ class LottieTest {
         assertEquals(0, paint.colorAt(1f).alpha)
         assertEquals(30f, paint.tx)
         assertEquals(40f, paint.a)
+    }
+
+    @Test
+    fun aMatteThatIsNoPlainShapeCutsAsItIsDrawn() {
+        fun gradient(opacity: String) = """{"ty":"gf","o":{"k":100},"t":1,"s":{"k":[30,0]},"e":{"k":[70,0]},
+            "g":{"p":2,"k":{"k":[0,1,0,0, 1,0,0,1$opacity]}}}"""
+        val fading = gradient(", 0,1, 1,0")
+        fun cuts(matte: String, type: Int, extra: String = "") =
+            pushed(square(matte, ""","td":1$extra""") + "," + square(black, ""","tt":$type""", ind = 2)).map { it.second }
+        assertEquals(emptyList(), cuts(black, 1), "one colour cuts as a path")
+        assertEquals(emptyList(), cuts(gradient(""), 1), "and so does a gradient that is nowhere see-through")
+        val modes = listOf(BlendMode.Mask, BlendMode.Cut, BlendMode.MaskByBrightness, BlendMode.CutByBrightness)
+        for ((i, mode) in modes.withIndex()) assertEquals(listOf(BlendMode.Normal, mode), cuts(fading, i + 1))
+        assertEquals(listOf(BlendMode.Normal, BlendMode.MaskByBrightness), cuts(gradient(""), 3))
+        // Two that are each other's matte: it ends.
+        assertTrue(cuts(fading, 1, ""","tt":1,"tp":2""").size < 40)
+    }
+
+    @Test
+    fun aMatteKeepsItsOwnColoursUnderTheEffectsOfWhatItCuts() {
+        val gradient = """{"ty":"gf","o":{"k":100},"t":1,"s":{"k":[30,0]},"e":{"k":[70,0]},"g":{"p":2,"k":{"k":[0,1,1,1, 1,0,0,0]}}}"""
+        val fill = ""","ef":[${effect(21, "0", "0", "[1,0,0,1]", "0", "0", "0", "1")}]"""
+        val inner = square(gradient, ""","td":1""") + "," + square(black, ""","tt":3""", ind = 2)
+        val scene = Scene()
+        Lottie.parse(
+            """{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[{"id":"in","layers":[$inner]}],"layers":[
+                {"ty":0,"ind":1,"refId":"in","w":100,"h":100,"ip":0,"op":30,"st":0,"ks":{}$fill}]}""",
+        ).paint(scene, 0f, 0f, 0f, 100f, 100f)
+        val colors = ArrayList<Color>()
+        scene.replay(object : SceneVisitor by Nothing {
+            override fun vector(path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float, fill: Color, stroke: Color, strokeWidth: Float) { colors.add(fill) }
+            override fun path(path: Path, x: Float, y: Float, paint: PathPaint) { colors.add(paint.gradient!!.stops[0].color) }
+        })
+        assertEquals(listOf(rgb(0xFF0000), Color.White), colors)
     }
 
     /** What [shapes] draw as plain fills and strokes. */

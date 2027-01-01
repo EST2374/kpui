@@ -5,3 +5,6 @@ launcher Launcher
 calculator Calculator
 clock Alarm Clock, Clock, Stopwatch, Timer
 photos Gallery
+calendar Calendar & Agenda
+maps Navigation, Public Transport
+notes Note

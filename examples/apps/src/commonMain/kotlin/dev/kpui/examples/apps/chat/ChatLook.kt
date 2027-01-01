@@ -190,10 +190,13 @@ internal class ChatColors(
 
 /** The glyphs only the messenger uses, as outlines on a 24-unit grid like [AppIcons]. */
 internal object ChatIcons {
+    const val Save = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"
+    const val File = "M6 3.5h8l4 4v13H6zM14 3.5v4h4"
     const val People = "M9 5a3.2 3.2 0 1 1 0 6.4A3.2 3.2 0 0 1 9 5zM3 19.5a6 6 0 0 1 12 0M15.5 5.3a3.2 3.2 0 0 1 0 5.8M17.5 14a6 6 0 0 1 3.5 5.5"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"
     const val BellOff = "M6 16.5V11a6 6 0 0 1 9.5-4.9M18 11v5.5l1.5 1.5h-11M10 20.5h4M4 4l16 16"
     const val Reply = "M9 6 4 11l5 5M4 11h9a7 7 0 0 1 7 7"
+    const val NotSent = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7.5v5.5M12 16.2v.1"
     const val Forward = "M15 6l5 5-5 5M20 11h-9a7 7 0 0 0-7 7"
     const val Trash = "M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7"
     const val Key = "M15 4a5 5 0 1 1-3.6 8.5L5 19v1.5h3V18h2v-2h2l1-1.6M16 8.2v.1"
@@ -206,6 +209,7 @@ internal object ChatIcons {
     const val Down = "M6 9l6 6 6-6"
     const val Forth = "M9 5l7 7-7 7"
     const val Import = "M12 4v10M8 10.5l4 4 4-4M5 19.5h14"
+    const val Link = "M10 13.5a4.5 4.5 0 0 0 6.8.5l2.7-2.7a4.5 4.5 0 0 0-6.4-6.4L11.6 6.4M14 10.5a4.5 4.5 0 0 0-6.8-.5l-2.7 2.7a4.5 4.5 0 0 0 6.4 6.4l1.5-1.5"
 }
 
 /** A small heading over a group of rows. */

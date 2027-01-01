@@ -29,7 +29,11 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
-tasks.test { jvmArgs("--enable-native-access=ALL-UNNAMED") }
+tasks.test {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    // StartScriptTest runs what is in it.
+    inputs.dir("src/main/dist").withPathSensitivity(PathSensitivity.RELATIVE)
+}
 
 application {
     mainClass.set("dev.kpui.editor.desktop.MainKt")
@@ -40,6 +44,17 @@ application {
         "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
         "--add-exports=java.desktop/$awtPeers=ALL-UNNAMED",
     )
+}
+
+// `bin/kpui-editor` hands the start script Java's options in DESKTOP_OPTS. They are for this one
+// program, not for what is started in the editor's terminal.
+tasks.startScripts {
+    doLast {
+        val start = "exec \"\$JAVACMD\" \"\$@\""
+        val text = unixScript.readText()
+        check(start in text) { "The start script of this Gradle ends in another way" }
+        unixScript.writeText(text.replace(start, "unset DESKTOP_OPTS\n$start"))
+    }
 }
 
 // `./gradlew :examples:editor:desktop:run --args=path/to/folder` opens a project (or a file in its folder); a relative path
@@ -58,6 +73,8 @@ tasks.named<JavaExec>("run") {
 //  - for GNOME's Files (Nautilus) a script, "Open in kpui Editor" under Scripts in the menu of
 //    a folder, a file or the folder shown, and the same as an entry of that menu itself where
 //    the package nautilus-python is installed.
+// Both start it with `bin/kpui-editor` (src/main/dist), which has Java keep the classes of the
+// first run for the next ones.
 // What a double click on a folder or a text file does stays as it was: the program that opened
 // them before is written down as their default first, since the newest entry would otherwise
 // take its place in some desktops. `-Pkpui.editor.openWith=false` leaves the entry without
@@ -116,7 +133,7 @@ tasks.register("installEditor") {
             null
         }
 
-        val launcher = home.get() + "/bin/desktop"
+        val launcher = home.get() + "/bin/kpui-editor"
         // Folders, text, and the languages the editor colours: some desktops offer a program
         // only for the types it names, although each of these is a kind of text/plain.
         val types = if (!openWith.get()) emptyList() else listOf(

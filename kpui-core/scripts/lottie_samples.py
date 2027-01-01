@@ -6,15 +6,19 @@ eased keyframes, a path that changes its shape, trim paths, a repeater, parents,
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
 at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
-the even-odd rule, merged paths, blend modes, effects, soft masks and shadows.
+the even-odd rule, merged paths, blend modes, effects, soft masks and shadows, also of images, and mattes
+that are images or gradients, and blurs in one direction.
 
     python3 kpui-core/scripts/lottie_samples.py
 
 rewrites kpui-core/src/desktopTest/resources/lottie/*.json.
 """
+import base64
 import json
 import math
 import os
+import struct
+import zlib
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "src", "desktopTest", "resources", "lottie")
 
@@ -729,9 +733,270 @@ def shadows():
     return with_letters(comp("shadows", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=assets))
 
 
+def png(width, height, pixel):
+    """A picture as it is in a file: pixel(x, y) gives red, green, blue and alpha up to 255."""
+    rows = b"".join(b"\0" + bytes(v for x in range(width) for v in pixel(x, y)) for y in range(height))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+    return "data:image/png;base64," + base64.b64encode(data).decode()
+
+
+def effect(kind, *values):
+    still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+    return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
+
+
+PICTURE_SIZES = {"photo": (60, 40), "ring": (60, 60), "small": (30, 20)}
+
+
+def picture_assets(images):
+    """Three images. Skottie shows none in a test, so it gets the same pictures drawn with shapes: images=False."""
+    # A photo's stand-in, which covers all of its box, and a ring with clear corners.
+    def block(x, y):
+        return 60 + 35 * x, 200 - 40 * y, 230 if (x + y) % 2 else 90
+
+    def ring(x, y):
+        inside = sum(12 <= math.hypot(x + i / 8 - 29.9375, y + j / 8 - 29.9375) <= 28 for i in range(8) for j in range(8))
+        return 232, 87, 79, round(255 * inside / 64)
+
+    def blocks(wide, high):
+        return [group(box(10 * x + 5, 10 * y + 5, 10, 10), fill(*(c / 255 for c in block(x, y)))) for x in range(wide) for y in range(high)]
+
+    def drawing(name, width, height, body):
+        if images:
+            return {"id": name, "w": width, "h": height, "u": "", "e": 1, "p": body}
+        return {"id": name, "layers": [shape_layer(1, name, body, layer_transform())]}
+
+    photo = lambda x, y: (*block(x // 10, y // 10), 255)
+    round_shape = [group(circle(30, 30, 56), circle(30, 30, 24), {**fill(232 / 255, 87 / 255, 79 / 255), "r": 2})]
+    assets = [drawing("photo", 60, 40, png(60, 40, photo) if images else blocks(6, 4)),
+              drawing("ring", 60, 60, png(60, 60, ring) if images else round_shape),
+              drawing("small", 30, 20, png(30, 20, photo) if images else blocks(3, 2))]
+    return assets
+
+
+def picture_layer(images, index, name, at, efs=(), **more):
+    """One of picture_assets in the middle of the tile at."""
+    width, height = PICTURE_SIZES[name]
+    where = {"p": (50 + 100 * (at % 4), 50 + 100 * (at // 4)), "a": (width / 2, height / 2), **more}
+    layer = {"ddd": 0, "ind": index, "ty": 2 if images else 0, "nm": f"tile {index}", "refId": name, "sr": 1, "ao": 0, "ip": 0,
+             "op": 600, "st": 0, "bm": 0, "ks": layer_transform(**where)}
+    if efs:
+        layer["ef"] = list(efs)
+    if not images:
+        layer["w"], layer["h"] = width, height
+    return layer
+
+
+def pictures(images=True):
+    """Images under effects: blurred, with shadows, in other colours, turned, larger and smaller than they are."""
+    def shadow(color=(0, 0, 0, 1), opacity=160, direction=135, distance=10, softness=12, only=0):
+        return effect(25, color, opacity, direction, distance, softness, only)
+
+    def blur(amount):
+        return effect(29, amount, 1, 0)
+
+    def tile(index, name, *efs, a=(30, 30), **more):
+        return picture_layer(images, index, name, index - 1, efs, a=a, **more)
+
+    flat = (30, 20)
+    teal, navy, cream = (0.1, 0.6, 0.6, 1), (0.1, 0.12, 0.3, 1), (1, 0.95, 0.8, 1)
+    layers = [
+        tile(1, "photo", blur(moving((0, 0), (59, 40))), a=flat),
+        tile(2, "ring", blur(8)),
+        tile(3, "photo", shadow(), a=flat),
+        tile(4, "ring", shadow(softness=moving((0, 0), (59, 30)))),
+        tile(5, "ring", shadow(color=(0.35, 0.2, 0.55, 1), direction=90, opacity=255), r=moving((0, 0), (59, 90)), s=(120, 120)),
+        tile(6, "photo", effect(21, 0, 0, teal, 0, 0, 0, 1), a=flat),
+        tile(7, "photo", effect(20, navy, cream, 100), a=flat),
+        tile(8, "ring", shadow(only=1)),
+        tile(9, "small", blur(moving((0, 1), (59, 6))), a=(15, 10), s=(200, 200)),
+        tile(10, "photo", blur(20), shadow(distance=14), a=flat, o=80),
+        tile(11, "ring", blur(6), effect(21, 0, 0, teal, 0, 0, 0, 0.6), s=(60, 60)),
+        tile(12, "photo", shadow(softness=0, distance=6), a=flat, r=-20),
+    ]
+    return comp("pictures" if images else "pictures-drawn", 400, 300, layers + [solid(20, "#ffffff", 400, 300)], assets=picture_assets(images))
+
+
+def pictures_drawn():
+    return pictures(images=False)
+
+
+def shaded_mattes(images=True):
+    """Mattes that let more through in one place than in another: images, see-through ones too, and gradients."""
+    layers = []
+
+    def picture(name, size=130, **more):
+        return lambda index, at: picture_layer(images, index, name, at, s=(size, size), **more)
+
+    def shape(*items, **more):
+        return lambda index, at: shape_layer(index, f"tile {index}", list(items), layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+
+    def tile(at, matte, shown, kind):
+        index = 2 * at + 1
+        layers.append({**matte(index, at), "td": 1})
+        layers.append({**shown(index + 1, at), "tt": kind})
+
+    def sliding(index, at):
+        layer = picture("ring")(index, at)
+        x, y = layer["ks"]["p"]["k"]
+        layer["ks"]["p"] = moving((0, [x - 20, y]), (59, [x + 20, y]))
+        return layer
+
+    grey = lambda *place, t=1: gradient("gf", fixed(*place[:2]), fixed(*place[2:]), [(0, 0, 0, 0), (1, 1, 1, 1)], t=t)
+    fading = group(box(0, 0, 80, 80), gradient("gf", fixed(-40, 0), fixed(40, 0), [(0, 1, 0, 0), (1, 0, 0, 1)], [(0, 0), (0.5, 1), (1, 0.2)]))
+    red = shape(group(box(0, 0, 90, 90), fill(0.85, 0.25, 0.2)))
+    two = shape(group(circle(-15, 0, 60), fill(0.2, 0.4, 0.9)),
+                group(box(0, 0, 90, 70), gradient("gf", fixed(-40, 0), fixed(40, 0), [(0, 1, 0.8, 0.2), (1, 0.1, 0.6, 0.4)])))
+    tile(0, picture("ring"), red, 1)
+    tile(1, picture("ring", r=20), two, 2)
+    tile(2, picture("photo"), red, 3)
+    tile(3, picture("photo"), two, 4)
+    tile(4, picture("ring", o=50), two, 1)
+    tile(5, sliding, picture("photo", 140), 1)
+    tile(6, shape(fading), red, 1)
+    tile(7, shape(fading), two, 2)
+    tile(8, shape(group(box(0, 0, 80, 80), grey(-40, 0, 40, 0))), red, 3)
+    tile(9, shape(group(circle(0, 0, 40), fill(0, 0, 0, o=50)), group(box(0, 0, 80, 80), grey(0, 0, 40, 0, t=2))), two, 4)
+    tile(10, shape(group(circle(-10, 0, 40), fill(1, 1, 1)), group(box(0, 0, 80, 80), grey(-40, 0, 40, 0))), picture("photo", 150), 3)
+    tile(11, picture("small", 150), red, 4)
+    name = "shadedmattes" if images else "shadedmattes-drawn"
+    return comp(name, 400, 300, layers + [solid(99, "#ffffff", 400, 300)], assets=picture_assets(images))
+
+
+def shaded_mattes_drawn():
+    return shaded_mattes(images=False)
+
+
+def smears(images=True):
+    """Blurs in one direction only: of shapes, gradients, strokes and images, turned, cut, and one in the other."""
+    layers = []
+
+    def blur(amount, directions):
+        return effect(29, amount, directions, 0)
+
+    def add(at, layer, *efs, **more):
+        layers.append({**layer, "ind": len(layers) + 1, "ef": list(efs), **more})
+
+    def shape(at, *items, **more):
+        return shape_layer(0, f"tile {at}", list(items), layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+
+    def picture(at, name, **more):
+        return picture_layer(images, 0, name, at, **more)
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    pair = [group(circle(-10, -8, 30), fill(*red)), group(box(8, 8, 36, 30), fill(*blue))]
+    add(0, shape(0, *pair), blur(moving((0, 0), (59, 40)), 2))
+    add(1, shape(1, *pair), blur(moving((0, 3), (59, 50)), 3))
+    add(2, shape(2, group(box(0, 0, 50, 30), fill(*green))), blur(30, 2), blur(8, 1))
+    add(3, shape(3, group(box(0, 0, 60, 60), gradient("gf", fixed(-30, 0), fixed(30, 0), SUNSET))), blur(30, 3))
+    add(4, picture(4, "photo"), blur(moving((0, 0), (59, 40)), 2))
+    add(5, picture(5, "ring"), blur(20, 3))
+    add(6, picture(6, "photo", r=30), blur(20, 2))
+    add(7, picture(7, "small", s=(200, 200)), blur(moving((0, 1), (59, 12)), 3))
+    # A layer's own mask is smeared with it, a matte is not.
+    add(8, shape(8, group(box(0, 0, 90, 90), fill(*blue))), blur(20, 2), hasMask=True, masksProperties=[round_mask("a", 0, 0, 24)])
+    add(9, shape(9, group(circle(0, 0, 60), fill(0, 0, 0))), td=1)
+    add(9, shape(9, *pair), blur(30, 2), tt=1)
+    turned = shape(10, group(box(0, 0, 50, 24), fill(*red)), group(circle(0, 0, 60), stroke(*green, 6)))
+    add(10, solid(0, "#4fa37a", 60, 40), blur(24, 2), ks=layer_transform(p=(250, 250), a=(30, 20), r=moving((0, 0), (59, 80))))
+    inside = [{**turned, "ks": layer_transform(p=(50, 50)), "ind": 1, "ef": [blur(24, 3)]}]
+    add(11, {"ddd": 0, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600, "st": 0,
+             "bm": 0, "ks": layer_transform(p=(350, 250), a=(50, 50), s=(80, 80))}, blur(24, 2))
+    name = "smears" if images else "smears-drawn"
+    return comp(name, 400, 300, layers + [solid(99, "#ffffff", 400, 300)], assets=picture_assets(images) + [{"id": "inside", "layers": inside}])
+
+
+def smears_drawn():
+    return smears(images=False)
+
+
+def style(kind, **values):
+    """A layer style: 0 stroke, 1 drop shadow, 2 inner shadow, 3 outer glow, 4 inner glow, 7 colour overlay."""
+    still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+    return {"ty": kind, "nm": "style", **{name: still(v) for name, v in values.items()}}
+
+
+def styles(images=True):
+    """The layer styles that Skottie draws too, one on each layer: shadows and glows, outside and inside."""
+    layers = []
+
+    def add(at, layer, made, **more):
+        layers.append({**layer, "ind": len(layers) + 1, "sy": [made], **more})
+
+    def shape(at, *items, **more):
+        return shape_layer(0, f"tile {at}", list(items), layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+
+    def picture(at, name, **more):
+        return picture_layer(images, 0, name, at, **more)
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    black, gold, night = (0, 0, 0, 1), (1, 0.75, 0.1, 1), (0.05, 0.05, 0.3, 1)
+    pair = [group(circle(-10, -8, 36), fill(*red)), group(box(10, 8, 40, 34), fill(*blue))]
+    add(0, shape(0, *pair), style(1, c=black, o=75, a=moving((0, 0), (59, 180)), s=20, d=10))
+    add(1, shape(1, *pair), style(3, c=gold, o=100, s=moving((0, 0), (59, 40))))
+    add(2, shape(2, *pair), style(2, c=black, o=75, a=120, s=14, d=8))
+    add(3, shape(3, *pair), style(4, c=gold, o=90, s=moving((0, 4), (59, 40)), sr=1))
+    add(4, shape(4, *pair, r=20), style(4, c=(1, 1, 1, 1), o=80, s=30, sr=2))
+    add(5, text_layer(0, says("LOTTO", 26), layer_transform(p=(116, 160))), style(1, c=(0.35, 0.2, 0.55, 1), o=100, a=120, s=6, d=5))
+    # Lengths are the page's, however large the layer is drawn: also those of an image.
+    add(6, picture(6, "ring", s=(130, 130), r=30), style(1, c=night, o=100, a=90, s=16, d=8))
+    add(7, picture(7, "photo"), style(2, c=night, o=100, a=135, s=20, d=6))
+    add(8, picture(8, "ring"), style(3, c=(*blue, 1), o=100, s=30))
+    # The layer's opacity and its own mask come before, a matte after.
+    add(9, shape(9, group(box(0, 0, 80, 80), fill(*blue)), o=60), style(2, c=black, o=100, a=120, s=20, d=8),
+        hasMask=True, masksProperties=[round_mask("a", 0, 0, 28)])
+    layers.append({**shape(10, group(circle(0, 0, 70), fill(0, 0, 0))), "ind": len(layers) + 1, "td": 1})
+    add(10, shape(10, group(box(10, 10, 50, 50), fill(*red))), style(3, c=black, o=100, s=30), tt=1)
+    # A matte made of a layer and its shadow.
+    layers.append({**shape(11, group(box(0, -10, 50, 30), fill(0, 0, 0))), "ind": len(layers) + 1, "td": 1,
+                   "sy": [style(1, c=black, o=100, a=90, s=10, d=20)]})
+    layers.append({**shape(11, group(box(0, 0, 90, 90), fill(*green))), "ind": len(layers) + 1, "tt": 1})
+    name = "styles" if images else "styles-drawn"
+    return with_letters(comp(name, 400, 300, layers + [solid(99, "#f2efe9", 400, 300)], assets=picture_assets(images)))
+
+
+def styles_drawn():
+    return styles(images=False)
+
+
+def outlines():
+    """The layer styles that Skottie does not draw: strokes around everything a layer can hold, spread shadows, a colour."""
+    layers = []
+
+    def add(at, layer, *made, **more):
+        layers.append({**layer, "ind": len(layers) + 1, "sy": list(made), **more})
+
+    def shape(at, *items, **more):
+        return shape_layer(0, f"tile {at}", list(items), layer_transform(p=(50 + 100 * (at % 4), 50 + 100 * (at // 4)), **more))
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    white, black, gold = (1, 1, 1, 1), (0, 0, 0, 1), (1, 0.75, 0.1, 1)
+    pair = [group(circle(-10, -8, 36), fill(*red)), group(box(10, 8, 40, 34), fill(*blue))]
+    around = style(0, c=white, s=5)
+    add(0, shape(0, *pair), style(0, c=white, s=moving((0, 0), (59, 12))))
+    # Into a hole as well, and a star's points come out round.
+    add(1, shape(1, group(circle(0, 0, 60), circle(0, 0, 36), {**fill(*red), "r": 2})), around)
+    add(2, shape(2, group(polyline((-24, -20), (24, 20)), {**stroke(*green, 8), "lc": 1}), group(polyline((-24, 20), (24, -20)), stroke(*blue, 8))), around)
+    add(3, solid(0, "#4fa37a", 60, 40), around, ks=layer_transform(p=(350, 50), a=(30, 20), r=moving((0, 0), (59, 90))))
+    add(4, picture_layer(True, 0, "ring", 4, r=20), style(0, c=(*blue, 1), s=5))
+    add(5, picture_layer(True, 0, "photo", 5), style(0, c=(*blue, 1), s=moving((0, 0), (59, 16))))
+    add(6, text_layer(0, says("LOTTO", 26), layer_transform(p=(216, 160))), around)
+    add(7, shape(7, group(box(0, 0, 80, 80), fill(*blue))), around, hasMask=True, masksProperties=[round_mask("a", 0, 0, 28), round_mask("s", 0, 0, 10)])
+    inside = [{**shape(0, *pair), "ind": 1}]
+    add(8, {"ddd": 0, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 60, "h": 100, "ip": 0, "op": 600, "st": 0, "bm": 0,
+            "ks": layer_transform(p=(50, 250), a=(50, 50))}, around)
+    add(9, shape(9, *pair), style(1, c=black, o=60, a=135, s=20, d=10, ch=moving((0, 0), (59, 100))))
+    add(10, shape(10, *pair), style(3, c=gold, o=100, s=24, ch=50), around, style(1, c=black, o=60, a=135, s=10, d=14))
+    add(11, shape(11, *pair), style(7, c=(*green, 1), so=moving((0, 0), (59, 100))), style(4, c=white, o=80, s=16, sr=1))
+    return comp("outlines", 400, 300, layers + [solid(99, "#8f9db0", 400, 300)], assets=picture_assets(True) + [{"id": "inside", "layers": inside}])
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects, soft_masks, shadows, pictures, pictures_drawn,
+                 shaded_mattes, shaded_mattes_drawn, smears, smears_drawn, styles, styles_drawn, outlines):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

@@ -17,6 +17,9 @@ import dev.kpui.knownExtensionsOf
 import dev.kpui.pickFiles
 import dev.kpui.shareFiles
 import dev.kpui.text
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,6 +65,21 @@ class FilesTest {
 
     private fun window(model: FileAsking) =
         HeadlessWindow(240, 120, clock = VirtualClock()) { FileAskingView(model) }.also { model.window = it.window }
+
+    @Test
+    fun droppedFilesCanBeReadAndFoldersAreOnlyPaths() = runBlocking {
+        val folder = Files.createTempDirectory("kpui-drop").toFile()
+        try {
+            val note = File(folder, "note.txt").apply { writeText("hello") }
+            File(folder, "inside").mkdir()
+            val files = droppedFiles(listOf(note.path, File(folder, "inside").path, File(folder, "gone").path))
+            assertEquals(listOf("note.txt"), files.map { it.name })
+            assertEquals(5L, files[0].size)
+            assertEquals("hello", files[0].read().decodeToString())
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
 
     @Test
     fun pickingAnswersWithTheFilesTheHostAnswered() {

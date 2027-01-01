@@ -5,7 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
 /** The panel that is open below the bar; one at a time. */
-enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Settings, Tray }
+enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Settings, Tray, Widget }
 
 /** The pages of the control center. */
 enum class Page(val title: String) {
@@ -17,6 +17,11 @@ enum class Page(val title: String) {
 class ShellModel(val system: ShellSystem) : Entity() {
     var clock by state(ClockTime(1970, 1, 1, 3, 0, 0))
     var workspaces by state(emptyList<Workspace>())
+    /**
+     * Whether workspaces 1 to [SHOWN] can be gone to before they exist, as in Hyprland and Sway;
+     * niri makes them as they are needed, and a desktop that tells none has none to show.
+     */
+    var fixedWorkspaces by state(true)
     var activeWorkspace by state(1)
     var windows by state(emptyList<OpenWindow>())
     /** The keyboard's layout, empty while there is only one. */
@@ -80,6 +85,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var monitors by state(emptyList<Monitor>())
     var monitorRules by state(emptyList<MonitorRule>())
     var monitorTrouble by state("")
+    /** What the monitor panel says about where its changes go, where that is not the compositor's configuration. */
+    var monitorNote by state("")
     /** Seconds left to say that the monitors are fine as they are now; 0 while nobody asks. */
     var confirmSeconds by state(0)
 
@@ -130,6 +137,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
     fun close() {
         if (panel == null) return
         panel = null
+        stopBrowsing()
         monthsAway = 0
         chosenDay = null
         if (bluetooth?.searching == true) system.searchBluetooth(false)
@@ -163,20 +171,21 @@ class ShellModel(val system: ShellSystem) : Entity() {
     // Workspaces and applications
     // -----------------------------------------------------------------------------------------
 
-    /** The workspaces to show: the first [SHOWN] always, further ones while they exist. */
+    /** The workspaces to show: the first [SHOWN] always, further ones while they exist; without [fixedWorkspaces] only those. */
     val shownWorkspaces: List<Workspace>
         get() {
-            val known = workspaces.filter { it.id > 0 }.associateBy { it.id }
-            return ((1..SHOWN) + known.keys + activeWorkspace.coerceAtLeast(1)).distinct().sorted()
-                .map { known[it] ?: Workspace(it, 0) }
+            val known = workspaces.filter { it.listed }
+            if (!fixedWorkspaces) return known.sortedBy { it.shown }
+            val missing = ((1..SHOWN) + activeWorkspace.coerceAtLeast(1)).distinct().filter { id -> known.none { it.id == id } }
+            return (known + missing.map { Workspace(it, 0) }).sortedBy { it.shown }
         }
 
     /** The workspaces for the bar on [screen]: those on it, where there are several monitors. */
     fun workspacesOn(screen: String): List<Workspace> {
         val here = screens.find { it.name == screen }?.takeIf { screens.size > 1 } ?: return shownWorkspaces
-        val known = workspaces.filter { it.id > 0 && it.screen == screen }
-        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.id }
-        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.id }
+        val known = workspaces.filter { it.listed && it.screen == screen }
+        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.shown }
+        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.shown }
     }
 
     fun workspaceOn(screen: String): Int = screens.find { it.name == screen }?.workspace ?: activeWorkspace
@@ -356,10 +365,132 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     fun toggleWidget(which: DesktopWidget) {
         desktop = if (which in desktop) desktop - which else desktop + (which to (which.x to which.y))
+        if (desktop.isEmpty()) arranging = false
+        if (which.moves) system.watchAway(desktop.keys.any { it.moves })
+        if (which == DesktopWidget.Animation && which in desktop) readAnimation()
+        if (which == DesktopWidget.Sound) followSound()
         saveDesktop()
     }
 
-    fun move(which: DesktopWidget, to: Pair<Float, Float>) { if (which in desktop) desktop = desktop + (which to to) }
+    var widgetGround by state(WidgetGround.Full)
+
+    fun chooseWidgetGround(which: WidgetGround) {
+        widgetGround = which
+        system.save("widgetGround", which.name)
+    }
+
+    /** Nobody touched the keyboard or the pointer for a while; known only while a widget is there that [moves][DesktopWidget.moves]. */
+    var away by state(false)
+
+    /**
+     * Whether the weather's scene and the animation move on [screen]. It costs a picture of the whole background each
+     * time, so only while somebody can see it: no window on the workspace, somebody there, and no
+     * wish to save power. Else it stands still.
+     */
+    fun sceneMoves(screen: String): Boolean {
+        val here = workspaceOn(screen)
+        return !away && profile != "power-saver" && (workspaces.find { it.id == here }?.windows ?: 0) == 0
+    }
+
+    /** Nobody touched anything for minutes: whoever listened without looking is gone, too. Known as [away] is. */
+    var gone by state(false)
+
+    /**
+     * The heights of the bars for what the speakers play, each from 0 to 1 and the low sounds first;
+     * null while nobody listens or nothing is heard. Read it only in a view that draws nothing
+     * else: it changes thirty times a second.
+     */
+    var heard by state<FloatArray?>(null)
+        private set
+
+    /** What [ShellSystem.listen] heard; null once that is silence. */
+    fun hear(heights: FloatArray?) { if (listening) heard = heights }
+
+    /**
+     * Whether the widget with the bars follows the sound: while something plays and a screen
+     * shows the desktop without a window over it, as for [sceneMoves]. Whoever listens to music
+     * does not touch anything for a while, so it goes on until nobody did for minutes ([gone]).
+     * Listening keeps the speakers awake and the bars cost a picture of the background each
+     * time, so nothing is listened to that would not be seen. The wish to save power counts only
+     * on the battery ([soundSaves]): plugged in, there is nothing to save it for.
+     */
+    val soundMoves: Boolean
+        get() = DesktopWidget.Sound in desktop && media?.playing == true && !gone && !soundSaves &&
+            (if (screens.size < 2) listOf(activeWorkspace) else screens.map { it.workspace }).any { shown -> (workspaces.find { it.id == shown }?.windows ?: 0) == 0 }
+
+    /** Whether the bars stand still to spare the battery, which the widget says: else they look broken while music plays. */
+    val soundSaves: Boolean get() = profile == "power-saver" && battery?.charging == false
+
+    private var listening = false
+    private var soundWatch: Subscription? = null
+
+    /** Starts and stops listening as [soundMoves] says from now on, or no longer once the widget is gone. To call once the desktop was read, too. */
+    fun followSound() {
+        // Whatever of the many things that decide it changes.
+        if (DesktopWidget.Sound in desktop) { if (soundWatch == null) soundWatch = observe { tuneSound() } }
+        else { soundWatch?.cancel(); soundWatch = null }
+        tuneSound()
+    }
+
+    private fun tuneSound() {
+        val wanted = soundMoves
+        if (wanted == listening) return
+        listening = wanted
+        if (!wanted) heard = null
+        system.listen(wanted)
+    }
+
+    /** The names of the Lottie files somebody put into [animationFolder], and the one that plays; empty for the one that is built in. */
+    var animations by state(emptyList<String>())
+    var animation by state("")
+    var animationFolder by state("")
+
+    private val sunset by lazy { Lottie.parse(SUNSET) }
+    private var ownAnimation by state<Lottie?>(null)
+
+    /** The file that was chosen cannot be read, or is no Lottie. */
+    var animationFailed by state(false)
+        private set
+
+    val animated: Lottie get() = ownAnimation ?: sunset
+
+    fun chooseAnimation(name: String) {
+        animation = name
+        system.save("animation", name)
+        readAnimation()
+    }
+
+    fun readAnimation() {
+        val name = animation
+        if (name.isEmpty()) { ownAnimation = null; animationFailed = false; return }
+        system.readAnimation(name) { found ->
+            // Another one may have been chosen meanwhile.
+            if (name == animation) { ownAnimation = found; animationFailed = found == null }
+        }
+    }
+
+    /** The widget whose menu is open while [panel] is [Panel.Widget], and which it was after that. */
+    var widgetMenu by state<DesktopWidget?>(null)
+        private set
+
+    fun openWidgetMenu(which: DesktopWidget, on: String = focusedScreen) {
+        widgetMenu = which
+        open(Panel.Widget, on)
+    }
+
+    /** Whether the widgets can be moved now; else the pointer goes over them without a grip on them. */
+    var arranging by state(false)
+        private set
+
+    /** Lets the widgets be moved, or fixes them where they are. */
+    fun arrangeWidgets(now: Boolean) {
+        if (now == arranging || now && desktop.isEmpty()) return
+        // The panel's surface would take the pointer.
+        if (now) close()
+        arranging = now
+    }
+
+    fun move(which: DesktopWidget, to: Pair<Float, Float>) { if (arranging && which in desktop) desktop = desktop + (which to to) }
 
     fun saveDesktop() = system.save("desktop", desktop.entries.joinToString(" ") { "${it.key.name}:${it.value.first}:${it.value.second}" })
 
@@ -492,18 +623,34 @@ class ShellModel(val system: ShellSystem) : Entity() {
     /** Where several monitors have pictures of their own, the one for all of them gives the colour, else the first. */
     private val colorSource: Wallpaper? get() = wallpaper ?: ownWallpapers.values.firstOrNull()
 
-    fun readWallpaperColor() {
+    fun readWallpaperColor() = readColorOf(colorSource)
+
+    /** The picture whose colour was asked for last. */
+    private var coloring: Wallpaper? = null
+
+    private fun readColorOf(source: Wallpaper?) {
         if (scheme != WALLPAPER_SCHEME) return
-        val source = colorSource ?: return takeWallpaperColor(null)
-        // Another picture may have been chosen while this one was looked at.
-        system.findColor(source) { if (source == colorSource && scheme == WALLPAPER_SCHEME) takeWallpaperColor(it) }
+        coloring = source
+        if (source == null) return takeWallpaperColor(null)
+        // Another picture may have come while this one was looked at.
+        system.findColor(source) { if (source == coloring && scheme == WALLPAPER_SCHEME) takeWallpaperColor(it) }
+    }
+
+    /** The monitors whose wallpaper the shell draws itself; there it says when one comes. */
+    private val drawnOn = HashSet<String>()
+
+    fun wallpaperIsDrawn(screen: String, drawn: Boolean) { if (drawn) drawnOn.add(screen) else drawnOn.remove(screen) }
+
+    /** The wallpaper [which] was read and fades in on [screen] now, and its colours with it: chosen it was before, perhaps with others after it. */
+    fun wallpaperComes(which: Wallpaper?, screen: String) {
+        if (if (wallpaper != null) screen !in ownWallpapers else screen == ownWallpapers.keys.firstOrNull()) readColorOf(which)
     }
 
     private fun takeWallpaperColor(color: Color?) {
         if (color == wallpaperColor) return
         wallpaperColor = color
         system.save("wallpaperColor", color?.hex().orEmpty())
-        worn?.let(::wear)
+        worn?.let(::glide)
         tellApps()
     }
 
@@ -537,9 +684,34 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     /** Gives [look] what was chosen here. */
     fun wear(look: Themes) {
+        gliding?.cancel()
         worn = look
-        look.use(schemeInUse, accent, shape)
+        dress(look, schemeInUse)
     }
+
+    private fun dress(look: Themes, colors: Scheme) {
+        dressed = colors
+        look.use(colors, accent, shape)
+    }
+
+    /** As [wear], but the colours go over into the new ones, as the wallpaper they come from does. */
+    private fun glide(look: Themes) {
+        val from = dressed ?: return wear(look)
+        val to = schemeInUse
+        gliding?.cancel()
+        gliding = launch {
+            for (step in 1 until GLIDE_STEPS) {
+                val part = step.toFloat() / GLIDE_STEPS
+                dress(look, from.mix(to, part * part * (3f - 2f * part)))
+                delay(FADE_MILLIS.toLong() / GLIDE_STEPS)
+            }
+            dress(look, to)
+        }
+    }
+
+    /** The colours everything has now, also on the way from one scheme to another. */
+    private var dressed: Scheme? = null
+    private var gliding: Job? = null
 
     /** What was dressed last: a new wallpaper changes its colours without anybody choosing them. */
     private var worn: Themes? = null
@@ -641,6 +813,43 @@ class ShellModel(val system: ShellSystem) : Entity() {
         if (device.paired) system.connect(device, !device.connected) else system.pair(device)
     }
 
+    /** What a Bluetooth device that is being paired waits for, null while nothing is asked. */
+    var pairing by state<Pairing?>(null)
+        private set
+
+    /**
+     * Asks the user about [question]. The control center shows it on whichever page is open; while
+     * it is closed a notification does, since the device may have begun this and not the user.
+     */
+    fun ask(question: Pairing) {
+        val same = pairing?.let { it.path == question.path && it.kind == question.kind && it.code == question.code } == true
+        pairing = question
+        if (same || panel == Panel.Control) return
+        val (body, buttons) = when (question.kind) {
+            Pairing.Kind.Compare -> "Does it show ${question.spoken}?" to listOf(YES to "Yes, pair", NO to "No")
+            Pairing.Kind.Show -> "Type ${question.spoken} on it, then Enter" to emptyList()
+            Pairing.Kind.Pin, Pairing.Kind.Number -> "It asks for a code" to listOf(CODE to "Enter the code", NO to "Refuse")
+            Pairing.Kind.Allow -> "It wants to pair with this computer" to listOf(YES to "Pair", NO to "Refuse")
+            Pairing.Kind.Connect -> "It wants to connect to this computer" to listOf(YES to "Allow", NO to "Refuse")
+        }
+        notify(Notice(PAIRING, "Bluetooth", question.name, body, "bluetooth", actions = buttons + (DEFAULT to ""), millis = 0))
+    }
+
+    /** Yes to [pairing], with the [code] where it wants one, or no with null. */
+    fun answerPairing(code: String?) {
+        val question = pairing ?: return
+        if (code != null && !question.takes(code)) return
+        endPairing()
+        system.answer(question, code)
+    }
+
+    /** Nothing is asked any more: the device [path], or any, was paired or gave up. */
+    fun endPairing(path: String? = null) {
+        if (path != null && pairing?.path != path) return
+        pairing = null
+        leave(PAIRING, CloseReason.ClosedByApp)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Notifications
     // -----------------------------------------------------------------------------------------
@@ -649,9 +858,9 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var toasts by state(emptyList<Notice>())
         private set
 
-    /** The [toasts], or none while a panel is open in their corner: they would cover it, and come up again after it. */
+    /** The [toasts], or none while a panel is open on their side: they would cover it, and come up again after it. */
     val shownToasts: List<Notice>
-        get() = if (panel == null || panelSide != BarSide.End) toasts else emptyList()
+        get() = if (panel == null || panelSide != toastCorner.side) toasts else emptyList()
     var history by state(emptyList<Notice>())
         private set
     var quiet by state(false)
@@ -659,7 +868,43 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var unread by state(0)
         private set
 
+    var toastCorner by state(ToastCorner.TopRight)
+    /** How many seconds a notification shows, one of [TOAST_SECONDS]; 0 until it is closed. */
+    var toastSeconds by state(5)
+    /** Whether [toastSeconds] goes for those too whose application asked for another time. */
+    var toastsAlike by state(false)
+
+    fun changeToasts(corner: ToastCorner = toastCorner, seconds: Int = toastSeconds, alike: Boolean = toastsAlike) {
+        toastCorner = corner
+        toastSeconds = seconds
+        toastsAlike = alike
+        system.save("toasts", "$corner $seconds $alike")
+    }
+
+    private fun millisOf(notice: Notice): Long = when {
+        // What cannot wait, and a question, are there until somebody saw to them.
+        notice.urgent || notice.id == PAIRING -> notice.millis ?: 0
+        else -> notice.millis?.takeUnless { toastsAlike } ?: (toastSeconds * 1_000L)
+    }
+
     private val expiries = HashMap<Int, Job>()
+    private var held = false
+
+    /** None goes by itself while the pointer is on them ([hold]); after that each has its whole time again. */
+    fun holdToasts(hold: Boolean) {
+        if (hold == held) return
+        held = hold
+        for (toast in toasts) expire(toast)
+    }
+
+    private fun expire(notice: Notice) {
+        expiries.remove(notice.id)?.cancel()
+        val millis = millisOf(notice)
+        if (millis > 0 && !held) expiries[notice.id] = launch {
+            delay(millis)
+            leave(notice.id, CloseReason.Expired)
+        }
+    }
 
     /** Shows [notice]; one with the id of an earlier one takes its place. */
     fun notify(notice: Notice) {
@@ -671,10 +916,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
         // While quiet, only what cannot wait comes up.
         if (quiet && !notice.urgent) return
         toasts = (listOf(timed) + toasts).take(MOST_TOASTS)
-        if (notice.millis > 0) expiries[notice.id] = launch {
-            delay(notice.millis)
-            leave(notice.id, CloseReason.Expired)
-        }
+        expire(timed)
     }
 
     private val looking: Boolean get() = panel == Panel.Control && page == Page.Notifications
@@ -687,11 +929,23 @@ class ShellModel(val system: ShellSystem) : Entity() {
         val toast = toasts.find { it.id == id }
         toasts = toasts.filter { it.id != id }
         if (reason == CloseReason.ClosedByApp) history = history.filter { it.id != id }
-        if (toast != null) system.closed(toast, reason)
+        if (toast != null && id != PAIRING) system.closed(toast, reason)
     }
 
+    /** Called when an app was told that one of its notifications was tapped: it may come to the front now. */
+    var onInvoke: () -> Unit = {}
+
     fun invoke(notice: Notice, action: String) {
+        if (notice.id == PAIRING) {
+            when (action) {
+                YES -> answerPairing("")
+                NO -> answerPairing(null)
+                else -> if (pairing != null) toggle(Page.Bluetooth, "status")
+            }
+            return
+        }
         system.invoke(notice, action)
+        onInvoke()
         leave(notice.id, CloseReason.Dismissed)
         close()
     }
@@ -791,7 +1045,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
         system.save("wallpaper", wallpaper?.path.orEmpty())
         system.save("wallpapers", ownWallpapers.entries.joinToString("\t") { "${it.key}=${it.value.path}" })
         waited = 0
-        readWallpaperColor()
+        // Where the shell draws it, its colours come with it.
+        if (drawnOn.isEmpty()) readWallpaperColor()
     }
 
     /** Another picture for the monitor [on], or for all: then those with one of their own get one of their own again. */
@@ -802,6 +1057,35 @@ class ShellModel(val system: ShellSystem) : Entity() {
         // Where every monitor has its own there may be none for all of them, and none is needed.
         if (own.isEmpty() || wallpaper != null) other(wallpaper)?.let(::chooseWallpaper)
         for ((screen, was) in own) other(was)?.let { chooseWallpaper(it, screen) }
+    }
+
+    /** The folder the [wallpapers] are from, empty where there is none; [ownFolder] where somebody chose it. */
+    var wallpaperFolder by state("")
+    var ownFolder by state(false)
+
+    /** The folder being looked into for another one, null while nobody does. */
+    var browsing by state<Folder?>(null)
+        private set
+    /** What was typed names no folder that can be read. */
+    var noFolder by state(false)
+        private set
+
+    fun browse(path: String = wallpaperFolder.ifEmpty { "~" }) = system.readFolder(path) { found ->
+        noFolder = found == null
+        if (found != null && panel == Panel.Wallpapers) browsing = found
+    }
+
+    fun stopBrowsing() {
+        browsing = null
+        noFolder = false
+    }
+
+    /** Takes the wallpapers from [path] from now on, or from the usual folder. The picture shown stays until another is chosen. */
+    fun takeWallpapersFrom(path: String?) {
+        stopBrowsing()
+        ownFolder = path != null
+        system.save("wallpaperFolder", path.orEmpty())
+        system.readWallpapers()
     }
 
     /** After how many minutes the wallpaper changes by itself, 0 for never. */
@@ -822,10 +1106,19 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     companion object {
         const val SHOWN = 5
+
+        /** Every step draws all that is shown anew; so many are smooth to the eye. */
+        const val GLIDE_STEPS = 18
         const val HISTORY = 60
         const val OSD_MILLIS = 1_400L
         const val MOST_NOTICES = 50
         const val MOST_TOASTS = 4
+
+        /** The notification of the shell's own, which no application's can be: theirs count from 1. */
+        const val PAIRING = -1
+        const val YES = "yes"
+        const val NO = "no"
+        const val CODE = "code"
         const val MOST_CLIPS = 30
     }
 }

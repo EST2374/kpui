@@ -209,9 +209,9 @@ def riser(who):
     """In her pyjamas, a mug and a slice of toast in reach: she stretches beside the bed, and has breakfast in the kitchen."""
     body = Body("Riser", BONES + [("Mug", None, (0, 0.8, 0.4), (0, 0.9, 0.4)), ("Toast", None, (0, 0.8, 0.5), (0, 0.9, 0.5))])
     model = Model("RiserBody")
-    pyjamas(model, who, body)
     slippers(model, who)
-    hands(model, who)
+    pyjamas(model, who, body)
+    hands(model, who, curl=0.85)
     night_head(model, who)
     mug = only("Mug")
     model.add(lathe([(0, 0), (0.042, 0), (0.046, 0.015), (0.046, 0.1), (0.038, 0.1), (0.038, 0.082), (0, 0.082)], 12, (0, 0.8, 0.4)),

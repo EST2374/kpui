@@ -21,7 +21,8 @@ internal data class IsleWorld(
     val front: Int,
     val apps: List<LauncherApp>,
     val pixels: AppPixels,
-    val minute: Int,
+    /** The minute of the day; parts of one count, for whoever lets a day go by in seconds. */
+    val minute: Float,
     val playing: Boolean,
     val weather: IsleWeather,
     val season: IsleSeason,
@@ -65,13 +66,23 @@ internal class Glide(var value: Float) {
 }
 
 /**
+ * [speed], or the nearest to it that goes through a [whole] so and so many times in [round]
+ * seconds, at least once: what moves that way is then where it was. It is [speed] if [round] is 0.
+ */
+internal fun inRounds(speed: Float, round: Float, whole: Float = 2f * PI.toFloat()): Float =
+    if (round == 0f) speed else max(1, (speed * round / whole).roundToInt()) * whole / round
+
+/**
  * The island and the ring of apps about it, in 3D, with the sky behind and the lights in front.
  *
  * The camera, the ring and the weather glide towards what an [IsleWorld] says, frame by frame,
  * so that the launcher's three pages are one place looked at from three sides. The stage also
  * answers what is under a finger, from where things were last drawn.
+ *
+ * With [round], a film's length in seconds, everything that moves by itself is after that long
+ * where it was, so the film's end goes over into its beginning; and nothing moves in steps.
  */
-internal class IsleStage {
+internal class IsleStage(private val round: Float = 0f) {
     // --- The camera -------------------------------------------------------------------------
     // Turned by the finger, freely; the rest is where the page wants it.
     private var yaw = 0f
@@ -145,7 +156,8 @@ internal class IsleStage {
 
     private val land = Mesh()
     private val sea = Mesh()
-    private val gulls = Mesh()
+    private val farSea = Mesh()
+    private var farSeaCold = -1f
     private val falling = Mesh()
     private val at = Transform3D()
     private val part = Transform3D()
@@ -278,6 +290,10 @@ internal class IsleStage {
 
     // --- Drawing ----------------------------------------------------------------------------
 
+    /** The sky's colour at the status bar's lower edge in the last frame, `null` before the first. */
+    var skyBehindBar: Color? = null
+        private set
+
     fun draw(scope: PaintScope, world: IsleWorld) = with(scope) {
         val now = frameTimeNanos
         val first = minute < 0f
@@ -387,7 +403,8 @@ internal class IsleStage {
                     if (abs(yaw - home) < 0.001f) turningHome = false
                 }
                 if (w.ringTurns && w.moves && !studio) {
-                    place += dt * 0.085f
+                    // In a film to and fro: once about the island would be a carousel.
+                    place += dt * if (round == 0f) 0.085f else 0.2f * cos(phase * FULL / round)
                     placeGlide.jump(place)
                 }
             }
@@ -395,7 +412,7 @@ internal class IsleStage {
 
         // The hour runs to the one that is set, the shorter way round the clock; a day that is
         // played sets it so often that it is simply followed.
-        val target = w.minute.toFloat()
+        val target = w.minute
         if (first || !w.glides) minute = target else {
             val off = (target - minute + 720f).mod(1440f) - 720f
             if (abs(off) < 0.4f) minute = target else {
@@ -429,7 +446,7 @@ internal class IsleStage {
             val blow = w.wind + 0.5f * storm.value
             phase += dt
             seaPhase += dt * (0.7f + 1.1f * blow)
-            bladeTurn += dt * (12f + 260f * blow)
+            bladeTurn += dt * inRounds(12f + 260f * blow, round, 360f)
             fallen += dt * if (snow.value > rain.value) 1.1f else 11f
         }
         return busy
@@ -479,7 +496,7 @@ internal class IsleStage {
         if (world.campfire) {
             val p = IsleMeshes.FireAt
             // By day nobody sees it flicker, and what it shines on can stay as it is lit.
-            val flicker = 0.82f + if (sky.dark > 0.02f) 0.12f * sin(phase * 11f) + 0.06f * sin(phase * 23f) else 0f
+            val flicker = 0.82f + if (sky.dark > 0.02f) 0.12f * sin(phase * inRounds(11f, round)) + 0.06f * sin(phase * inRounds(23f, round)) else 0f
             points += PointLight(Point3D(p.x, 0.5f, p.z), rgb(0xFF9A4A).dimmed(flicker * (0.25f + 0.75f * sky.dark)), range = 3.4f)
         }
         // From near, a little light of the viewer's own on the app in front.
@@ -506,6 +523,12 @@ internal class IsleStage {
         val up = lift.value
         val low = sky.horizon.mix(rgb(0xDDE6FF), flash * 0.3f).mix(rgb(0x1A2350), up)
         val top = sky.top.mix(rgb(0xDDE6FF), flash * 0.22f).mix(rgb(0x05081A), up)
+        // Where the bar ends, so that no step is seen below one that has a single colour.
+        val behindBar = if (horizon <= 0f) low else top.mix(low, SystemAppearance.safeArea.top / horizon)
+        if (behindBar != skyBehindBar) {
+            skyBehindBar = behindBar
+            reportContentBehindBars(dark = true, color = behindBar)
+        }
         quad(Rect(0f, 0f, width, height), low)
         if (horizon <= 0f) return
         quad(Rect(0f, 0f, width, horizon), linearGradient(90f, top, low))
@@ -518,16 +541,18 @@ internal class IsleStage {
             for (i in 0 until STARS) {
                 val x = (scatter(i * 2 + 900) - yaw * 0.32f).mod(1f) * width
                 val y = scatter(i * 2 + 901).pow(1.25f) * horizon * 0.96f
-                val twinkle = 0.62f + 0.38f * sin(phase * (0.8f + scatter(i)) + i)
+                val twinkle = 0.62f + 0.38f * sin(phase * inRounds(0.8f + scatter(i), round) + i)
                 val side = 1f + 1.6f * scatter(i + 77).pow(3f)
                 quad(Rect(x, y, side, side), Color.White.withAlpha(night * twinkle * (1f - 0.75f * y / horizon)), radius = side / 2f)
             }
         }
 
         if (up > 0.6f) return
-        val discs = shown * (1f - up / 0.6f)
         val length = (IsleSky.SUNSET - IsleSky.SUNRISE).toFloat()
         val way = if (sky.sun) (minute - IsleSky.SUNRISE) / length else (minute - IsleSky.SUNSET).mod(1440f) / (1440f - length)
+        // Sun and moon come out of the haze and go into it: one follows the other in the same minute.
+        val risen = min(1f, min(way, 1f - way) / 0.06f)
+        val discs = shown * (1f - up / 0.6f) * risen
         val turned = (yaw + PI.toFloat()).mod(FULL) - PI.toFloat()
         val x = width * (0.5f - 0.40f * cos(PI.toFloat() * way) - turned * 0.8f)
         val y = horizon * (1.02f - 0.80f * sin(PI.toFloat() * way))
@@ -568,9 +593,10 @@ internal class IsleStage {
 
     private fun Scene3DScope.put(
         mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true, layer: Int = ISLAND, shadow: Boolean = false,
+        opacity: Float = 1f,
     ) {
         triangles += mesh.triangleCount
-        mesh(mesh, transform, lit, layer, castsShadow = shadow)
+        mesh(mesh, transform, lit, layer, castsShadow = shadow, tint = Color.White.withAlpha(opacity))
     }
 
     private fun Scene3DScope.put(model: Model3D, transform: Transform3D? = null, lit: Boolean = true, layer: Int = ISLAND) {
@@ -587,54 +613,64 @@ internal class IsleStage {
         val m = IsleMeshes
         val blow = world.wind + 0.5f * storm.value
 
-        m.sea(sea, seaPhase, 0.07f + 0.1f * blow, if (seasonTo == IsleSeason.Winter) seasonPart else 0f)
+        val cold = if (seasonTo == IsleSeason.Winter) seasonPart else 0f
+        if (cold != farSeaCold) {
+            m.farSea(farSea, cold)
+            farSeaCold = cold
+        }
+        put(farSea, layer = FAR_SEA)
+        // The sea's own clock goes faster than the others the more the wind blows.
+        val seaRound = round * (0.7f + 1.1f * blow)
+        m.sea(sea, seaPhase, seaRound, 0.07f + 0.1f * blow, cold)
         put(sea, layer = UNDER)
         triangles += land.triangleCount
         ground(land)
-        put(m.things)
+        // Snow lies on what stands on the island while its plants are winter's.
+        val winter = (if (seasonPart < 0.5f) seasonFrom else seasonTo) == IsleSeason.Winter
+        put(if (winter) m.thingsSnowy else m.things)
         castShadow(m.thingsShadow)
         put(m.jetty, at.reset().translate(m.JettyAt.x, m.JettyAt.y, m.JettyAt.z).rotateY(m.JETTY_TURN))
 
         // The lighthouse, and its beam once it is dark enough to see one.
         val tower = m.LighthouseAt
         at.reset().translate(tower.x, tower.y, tower.z)
-        put(m.lighthouse, at)
+        put(if (winter) m.lighthouseSnowy else m.lighthouse, at)
         castShadow(m.lighthouseShadow, at)
         val burns = world.lighthouse && sky.dark > 0.02f
         if (burns) {
             put(m.lampLit, at, lit = false)
-            val beam = m.beams[(sky.dark * (m.beams.size - 1)).roundToInt()]
             for (side in 0 until 2) {
-                put(beam, part.reset().translate(tower.x, m.LAMP, tower.z).rotateY(phase * 26f + 180f * side), lit = false, layer = DECALS)
+                val turned = part.reset().translate(tower.x, m.LAMP, tower.z).rotateY(phase * inRounds(26f, round, 180f) + 180f * side)
+                put(m.beam, turned, lit = false, layer = DECALS, opacity = sky.dark)
             }
         }
 
         val mill = m.WindmillAt
         at.reset().translate(mill.x, mill.y, mill.z).rotateY(16f)
-        put(m.windmill, at)
+        put(if (winter) m.windmillSnowy else m.windmill, at)
         castShadow(m.windmillShadow, at)
         put(m.blades, part.set(at).translate(0f, m.HUB, m.SAILS).rotateZ(bladeTurn))
         castShadow(m.bladesShadow, part)
 
         val home = m.HouseAt
         at.reset().translate(home.x, home.y, home.z)
-        put(m.house, at)
+        put(if (winter) m.houseSnowy else m.house, at)
         castShadow(m.houseShadow, at)
         // The windows are in the walls; lit ones are a hair before them, so nothing shows through.
         if (sky.dark > 0.3f) put(m.houseLights, at, lit = false)
         for (k in 0 until 7) {
-            val t = (phase * 0.16f + k / 7f).mod(1f)
+            val t = (phase * inRounds(0.16f, round, 1f) + k / 7f).mod(1f)
             val size = 0.05f + 0.17f * t
             at.reset().translate(
                 home.x + m.Chimney.x + blow * 1.5f * t * t + 0.05f * sin(k + t * 7f), m.Chimney.y + 1.35f * t * (1f - 0.35f * blow), home.z + m.Chimney.z,
             ).scale(size)
-            put(m.puffs[min(m.puffs.size - 1, (t * m.puffs.size).toInt())], at)
+            put(m.puff, at, opacity = 1f - t)
         }
 
         val fire = m.FireAt
         if (world.campfire) {
-            val lick = 1f + 0.2f * sin(phase * 9f) + 0.12f * sin(phase * 17f + 1f)
-            at.reset().translate(fire.x, 0.05f, fire.z).rotateZ(-14f * blow + 5f * sin(phase * 6f)).rotateY(phase * 70f)
+            val lick = 1f + 0.2f * sin(phase * inRounds(9f, round)) + 0.12f * sin(phase * inRounds(17f, round) + 1f)
+            at.reset().translate(fire.x, 0.05f, fire.z).rotateZ(-14f * blow + 5f * sin(phase * inRounds(6f, round))).rotateY(phase * inRounds(70f, round, 360f))
             put(m.flame, part.set(at).scale(1f, lick, 1f), lit = false)
             // The flame's core is inside it and would be drawn first: it stands as far towards
             // the eye as the flame is thick, where it looks the same and is the nearer one.
@@ -653,7 +689,7 @@ internal class IsleStage {
             val grown = if (seasonFrom == seasonTo) 1f else max(0.04f, abs(2f * t - 1f))
             // By a fifth of a degree at a time, less than a pixel at its top: in most frames of a
             // calm day the plant is where it was, and is copied.
-            val sway = steps(blow * 3.2f * sin(phase * (1.6f + blow) + i * 1.3f) + blow * -2.5f, 0.2f)
+            val sway = steps(blow * 3.2f * sin(phase * inRounds(1.6f + blow, round) + i * 1.3f) + blow * -2.5f, 0.2f)
             at.reset().translate(plant.x, 0f, plant.z).rotateZ(sway).scale(grown)
             put(m.plant(i, season), at.rotateY(m.plantTurn(i)).scale(plant.size))
             // Its shadow is its outline's, sways in steps nobody sees, and mostly stands.
@@ -661,16 +697,34 @@ internal class IsleStage {
         }
 
         // The boat sails about the island.
-        val sail = phase * 0.07f + 0.35f
+        val sail = phase * inRounds(0.07f, round) + 0.35f
         val bx = 4.3f * sin(sail)
         val bz = 4.3f * cos(sail)
-        val by = m.SEA + 0.05f + 0.05f * sin(seaPhase * 1.6f)
-        at.reset().translate(bx, by, bz).rotateY(sail / RAD).rotateX(5f * sin(seaPhase * 1.1f)).rotateZ(3f * sin(seaPhase * 1.7f))
+        val by = m.SEA + 0.05f + 0.05f * sin(seaPhase * inRounds(1.6f, seaRound))
+        at.reset().translate(bx, by, bz).rotateY(sail / RAD).rotateX(5f * sin(seaPhase * inRounds(1.1f, seaRound))).rotateZ(3f * sin(seaPhase * inRounds(1.7f, seaRound)))
         put(m.boat, at)
 
         if (rain.value < 0.3f && snow.value < 0.3f && sky.dark < 0.6f) {
-            m.gulls(gulls, phase)
-            put(gulls)
+            for (k in 0 until m.GULLS) {
+                // Each flies its own circle about the island, leaning into it, beats its wings a
+                // few times and glides with them bent.
+                val turn = phase * inRounds(0.16f + 0.03f * k, round) + k * 1.7f
+                val r = 2.6f + 0.55f * k
+                val beats = 0.5f + 0.5f * sin(phase * inRounds(0.6f, round) + k)
+                val beat = phase * inRounds(7f, round) + k * 2f
+                at.reset().translate(r * sin(turn), 2.5f + 0.35f * k + 0.2f * sin(phase * inRounds(0.7f, round) + k), r * cos(turn))
+                    .rotateY(turn / RAD).rotateX(-10f)
+                put(m.gullBody, at)
+                for (wing in 0 until 2) {
+                    val side = if (wing == 0) 1f else -1f
+                    // The hand follows the arm a little later, as a wing that is not stiff does.
+                    part.set(at).translate(m.GullShoulder.x, m.GullShoulder.y, side * m.GullShoulder.z)
+                        .rotateX(-side * (10f + 28f * beats * sin(beat)))
+                    put(m.gullArms[wing], part)
+                    part.translate(0f, 0f, side * m.GULL_ARM).rotateX(side * (12f - 18f * beats * sin(beat - 1f)))
+                    put(m.gullHands[wing], part)
+                }
+            }
         }
 
         val models = if (rain.value > 0.3f) m.stormClouds else m.clouds
@@ -678,7 +732,8 @@ internal class IsleStage {
             // More of them the more the sky is covered; a clear one has a few far away.
             val size = ((0.28f + cover.value * 1.1f) * CLOUDS - i).coerceIn(0f, 1f) * (0.75f + 0.5f * scatter(i * 5))
             if (size <= 0.01f) continue
-            val drift = (scatter(i) + phase * (0.0035f + 0.008f * blow)).mod(1f)
+            val drifted = if (round == 0f) phase * (0.0035f + 0.008f * blow) else 0.03f * sin(phase * FULL / round + i)
+            val drift = (scatter(i) + drifted).mod(1f)
             // They stay behind the island for whoever looks at it, or they would hide it.
             val angle = yaw + PI.toFloat() + (drift - 0.5f) * 2.5f
             val r = 15f + 14f * scatter(i * 3 + 1)
@@ -720,7 +775,7 @@ internal class IsleStage {
             size * size * IsleMeshes.TILE_DEPTH / 2f
     }
 
-    private fun steps(value: Float, step: Float): Float = (value / step).roundToInt() * step
+    private fun steps(value: Float, step: Float): Float = if (round == 0f) (value / step).roundToInt() * step else value
 
     /** How many logical pixels one unit is at ([x], 0, [z]). */
     private fun Scene3DScope.pixelsPerUnit(x: Float, z: Float): Float {
@@ -769,12 +824,12 @@ internal class IsleStage {
             if (app.id == pressed) size *= 0.93f
             if (size < 0.02f) continue
             val a = yaw + angle
-            val bob = 0.07f * sin(phase * 1.3f + slot * 0.9f) * (1f - 0.7f * focus.value)
+            val bob = 0.07f * sin(phase * inRounds(1.3f, round) + slot * 0.9f) * (1f - 0.7f * focus.value)
             val y = 0.62f * (1f - focus.value) + RING_FOCUS_Y * focus.value + bob
             val x = RING * sin(a)
             val z = RING * cos(a)
             // Leaning back a little, towards a camera that looks down.
-            at.reset().translate(x, y, z).rotateY(a / RAD + 4f * sin(phase * 0.9f + slot)).rotateX(-8f * (1f - focus.value)).scale(size)
+            at.reset().translate(x, y, z).rotateY(a / RAD + 4f * sin(phase * inRounds(0.9f, round) + slot)).rotateX(-8f * (1f - focus.value)).scale(size)
             val layer = if (inFront) before else behind
             // In the dark the signs shine by themselves, or one could not tell the apps apart.
             // Those that turn their back show only the plate: no icon, which is most of a tile.
@@ -822,7 +877,7 @@ internal class IsleStage {
             glow(lamp, unit * 0.62f, rgb(0xFFE3A0).withAlpha(0.42f * sky.dark))
         }
         if (world.campfire) {
-            val flicker = 0.85f + 0.15f * sin(phase * 11f)
+            val flicker = 0.85f + 0.15f * sin(phase * inRounds(11f, round))
             glow(landmarks[IsleLandmark.Campfire.ordinal], unit * 0.55f, rgb(0xFF9A4A).withAlpha((0.1f + 0.3f * sky.dark) * flicker))
         }
     }
@@ -868,6 +923,7 @@ internal class IsleStage {
         private const val KEPT = 60
 
         // The layers, back to front: the ring's far half, the island, the ring's near half.
+        private const val FAR_SEA = -5
         private const val UNDER = -4
         private const val SKY = -3
         private const val TILE_LAYERS = 4

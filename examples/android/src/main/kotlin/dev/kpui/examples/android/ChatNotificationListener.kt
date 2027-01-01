@@ -15,7 +15,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
-import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -274,7 +273,7 @@ class AndroidChatAccess(private val activity: Activity) : ChatAccess {
     /** The phone's own messages app by its usual name: the default SMS app, or the one installed while kpui is the default. */
     override val systemApp: String
         get() {
-            val default = Telephony.Sms.getDefaultSmsPackage(activity)
+            val default = smsApp(activity)
             val known = listOf("com.google.android.apps.messaging" to "Google Messages", "com.samsung.android.messaging" to "Samsung Messages")
             known.firstOrNull { it.first == default }?.let { return it.second }
             return known.firstOrNull { installed(it.first) }?.second ?: "Google Messages"

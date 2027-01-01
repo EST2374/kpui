@@ -77,6 +77,20 @@ final class dev.kpui.native/DesktopScreen { // dev.kpui.native/DesktopScreen|nul
     final fun toString(): kotlin/String // dev.kpui.native/DesktopScreen.toString|toString(){}[0]
 }
 
+final class dev.kpui.native/FileSettingsHost : dev.kpui/SettingsHost { // dev.kpui.native/FileSettingsHost|null[0]
+    constructor <init>(kotlin/String) // dev.kpui.native/FileSettingsHost.<init>|<init>(kotlin.String){}[0]
+
+    final val folder // dev.kpui.native/FileSettingsHost.folder|{}folder[0]
+        final fun <get-folder>(): kotlin/String // dev.kpui.native/FileSettingsHost.folder.<get-folder>|<get-folder>(){}[0]
+
+    final fun read(kotlin/String): kotlin.collections/Map<kotlin/String, kotlin/String> // dev.kpui.native/FileSettingsHost.read|read(kotlin.String){}[0]
+    final fun write(kotlin/String, kotlin/String, kotlin/String?) // dev.kpui.native/FileSettingsHost.write|write(kotlin.String;kotlin.String;kotlin.String?){}[0]
+
+    final object Companion { // dev.kpui.native/FileSettingsHost.Companion|null[0]
+        final fun forApp(kotlin/String): dev.kpui.native/FileSettingsHost // dev.kpui.native/FileSettingsHost.Companion.forApp|forApp(kotlin.String){}[0]
+    }
+}
+
 final class dev.kpui.native/FreeTypeGlyphRasterizer : dev.kpui.gpu/GlyphRasterizer { // dev.kpui.native/FreeTypeGlyphRasterizer|null[0]
     constructor <init>() // dev.kpui.native/FreeTypeGlyphRasterizer.<init>|<init>(){}[0]
 
@@ -225,6 +239,7 @@ final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native
     final fun ask(dev.kpui/PlatformRequest<*>, kotlin/Function1<kotlin/Any?, kotlin/Unit>) // dev.kpui.native/SdlWindow.ask|ask(dev.kpui.PlatformRequest<*>;kotlin.Function1<kotlin.Any?,kotlin.Unit>){}[0]
     final fun close() // dev.kpui.native/SdlWindow.close|close(){}[0]
     final fun closeWindow() // dev.kpui.native/SdlWindow.closeWindow|closeWindow(){}[0]
+    final fun performHaptic(dev.kpui/Haptic) // dev.kpui.native/SdlWindow.performHaptic|performHaptic(dev.kpui.Haptic){}[0]
     final fun requestFrame() // dev.kpui.native/SdlWindow.requestFrame|requestFrame(){}[0]
     final fun requestFrameAfter(kotlin/Long) // dev.kpui.native/SdlWindow.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]
     final fun resetInputMethod() // dev.kpui.native/SdlWindow.resetInputMethod|resetInputMethod(){}[0]
@@ -233,6 +248,19 @@ final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native
     final fun setLayerInput(dev.kpui/Rect?) // dev.kpui.native/SdlWindow.setLayerInput|setLayerInput(dev.kpui.Rect?){}[0]
     final fun setLayerKeyboard(dev.kpui.native/LayerKeyboard) // dev.kpui.native/SdlWindow.setLayerKeyboard|setLayerKeyboard(dev.kpui.native.LayerKeyboard){}[0]
     final fun setTextInputActive(kotlin/Boolean) // dev.kpui.native/SdlWindow.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
+}
+
+final class dev.kpui.native/SecretServiceSecrets : dev.kpui/SecretsHost { // dev.kpui.native/SecretServiceSecrets|null[0]
+    constructor <init>(kotlin/String) // dev.kpui.native/SecretServiceSecrets.<init>|<init>(kotlin.String){}[0]
+
+    final val app // dev.kpui.native/SecretServiceSecrets.app|{}app[0]
+        final fun <get-app>(): kotlin/String // dev.kpui.native/SecretServiceSecrets.app.<get-app>|<get-app>(){}[0]
+    final val available // dev.kpui.native/SecretServiceSecrets.available|{}available[0]
+        final fun <get-available>(): kotlin/Boolean // dev.kpui.native/SecretServiceSecrets.available.<get-available>|<get-available>(){}[0]
+
+    final suspend fun delete(kotlin/String) // dev.kpui.native/SecretServiceSecrets.delete|delete(kotlin.String){}[0]
+    final suspend fun read(kotlin/String): kotlin/String? // dev.kpui.native/SecretServiceSecrets.read|read(kotlin.String){}[0]
+    final suspend fun write(kotlin/String, kotlin/String) // dev.kpui.native/SecretServiceSecrets.write|write(kotlin.String;kotlin.String){}[0]
 }
 
 final class dev.kpui.native/SessionLock { // dev.kpui.native/SessionLock|null[0]
@@ -278,9 +306,20 @@ final class dev.kpui.native/WgpuRenderer { // dev.kpui.native/WgpuRenderer|null[
 
 final object dev.kpui.native/FreeTypeFonts : dev.kpui/FontSystem { // dev.kpui.native/FreeTypeFonts|null[0]
     final fun covers(dev.kpui/FontId, kotlin/Int): kotlin/Boolean // dev.kpui.native/FreeTypeFonts.covers|covers(dev.kpui.FontId;kotlin.Int){}[0]
+    final fun emoji(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui.native/FreeTypeFonts.emoji|emoji(dev.kpui.FontId;kotlin.Int){}[0]
     final fun fallback(dev.kpui/FontId, kotlin/Int): dev.kpui/FontId? // dev.kpui.native/FreeTypeFonts.fallback|fallback(dev.kpui.FontId;kotlin.Int){}[0]
     final fun font(kotlin/String?, dev.kpui/FontWeight, kotlin/Boolean): dev.kpui/FontId // dev.kpui.native/FreeTypeFonts.font|font(kotlin.String?;dev.kpui.FontWeight;kotlin.Boolean){}[0]
     final fun metrics(dev.kpui/FontId, kotlin/Float): dev.kpui/FontMetrics // dev.kpui.native/FreeTypeFonts.metrics|metrics(dev.kpui.FontId;kotlin.Float){}[0]
+}
+
+final object dev.kpui.native/NativeNotifications { // dev.kpui.native/NativeNotifications|null[0]
+    final fun host(kotlin/String, kotlin/String = ..., kotlin/String = ..., kotlin/Function1<dev.kpui/NotificationResponse, kotlin/Unit> = ...): dev.kpui/FreedesktopNotifications? // dev.kpui.native/NativeNotifications.host|host(kotlin.String;kotlin.String;kotlin.String;kotlin.Function1<dev.kpui.NotificationResponse,kotlin.Unit>){}[0]
+    final fun install(kotlin/String, kotlin/String = ..., kotlin/String = ...): kotlin/Boolean // dev.kpui.native/NativeNotifications.install|install(kotlin.String;kotlin.String;kotlin.String){}[0]
+}
+
+final object dev.kpui.native/NativeStorage { // dev.kpui.native/NativeStorage|null[0]
+    final fun configFolder(kotlin/String): kotlin/String // dev.kpui.native/NativeStorage.configFolder|configFolder(kotlin.String){}[0]
+    final fun install(kotlin/String) // dev.kpui.native/NativeStorage.install|install(kotlin.String){}[0]
 }
 
 final fun dev.kpui.native/application(kotlin/Boolean = ..., kotlin/Function1<dev.kpui.native/ApplicationScope, kotlin/Unit>) // dev.kpui.native/application|application(kotlin.Boolean;kotlin.Function1<dev.kpui.native.ApplicationScope,kotlin.Unit>){}[0]

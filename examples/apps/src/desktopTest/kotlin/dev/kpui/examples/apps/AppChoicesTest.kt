@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.choicesThatCount
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -265,5 +266,22 @@ class AppChoicesTest {
     fun theChoicesAreSavedWithTheLayout() {
         val layout = LauncherLayout(listOf("a"), choices = mapOf("Clock" to "kpui.clock"), before = mapOf("Clock" to "sample.clock"))
         assertEquals(layout, LauncherLayout.parse(layout.write()))
+    }
+
+    @Test
+    fun theHomeScreenInUseSaysWhatWasChosen() {
+        val mine = mapOf(AppJob.Maps.name to "mine")
+        val theirs = mapOf(AppJob.Maps.name to "theirs")
+        fun count(own: Map<String, String>, home: String?, vararg others: Pair<String, Map<String, String>>) =
+            choicesThatCount(own, "kpui.all", others.toMap(), home)
+
+        assertEquals(theirs, count(mine, "kpui.launcher", "kpui.launcher" to theirs))
+        assertEquals(emptyMap(), count(mine, "kpui.launcher", "kpui.launcher" to emptyMap()), "nothing chosen there")
+        assertNull(count(mine, "kpui.all", "kpui.launcher" to theirs))
+        // Another maker's home screen, or none chosen yet.
+        assertNull(count(mine, "maker.home", "kpui.launcher" to theirs))
+        assertEquals(theirs, count(emptyMap(), "maker.home", "kpui.other" to emptyMap(), "kpui.launcher" to theirs))
+        assertEquals(theirs, count(emptyMap(), null, "kpui.launcher" to theirs))
+        assertNull(count(emptyMap(), "maker.home"))
     }
 }

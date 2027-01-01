@@ -106,12 +106,8 @@ internal class SettingsLauncherStore(private val settings: SettingsStore) : Laun
 /** The body of [url] as text; the apps' services take whatever goes wrong as "no answer". */
 internal suspend fun fetchText(url: String): String = jsFetchText(url).await<JsString>().toString()
 
-/** The bytes of [url], a file beside the page. */
-internal suspend fun fetchBytes(url: String): ByteArray {
-    // A string holds a byte a character, which crosses into WebAssembly in one step.
-    val text = jsFetchLatin(url).await<JsString>().toString()
-    return ByteArray(text.length) { text[it].code.toByte() }
-}
+/** The bytes of [url]: a file beside the page, or what a service answers that sends no text. */
+internal suspend fun fetchBytes(url: String): ByteArray = bytesOf(jsFetchLatin(url).await<JsString>().toString())
 
 /** Opens a web page or writes a mail; nothing else a document or a note may name. */
 internal fun openAddress(address: String) {

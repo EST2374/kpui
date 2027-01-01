@@ -79,6 +79,7 @@ class WeatherWidget(
             }
             return@div
         }
+        role(Role.Image); label(spoken(place, f))
         when (kind) {
             WeatherWidgetKind.Forecast -> forecastWidget(place, f)
             WeatherWidgetKind.Small -> smallWidget(place, f)
@@ -86,6 +87,21 @@ class WeatherWidget(
             WeatherWidgetKind.Strip -> stripWidget(place, f)
         }
     }
+
+    /** The widget in words, for a screen reader: it hears neither the pictures nor what the arrows mean. */
+    private fun spoken(place: Place, forecast: Forecast): String = buildString {
+        append(place.name).append(", ").append(units.degrees(forecast.now.temperature)).append(", ").append(forecast.now.kind.label)
+        if (kind == WeatherWidgetKind.Strip) return@buildString
+        forecast.today?.let { append(", ").append(range(it)) }
+        if (kind == WeatherWidgetKind.Forecast) for (day in nextDays(forecast)) {
+            append(". ").append(forecast.weekday(day)).append(", ").append(day.kind.label).append(", ").append(range(day))
+        }
+    }
+
+    private fun range(day: Day) = "${units.degrees(day.low)} to ${units.degrees(day.high)}"
+
+    private fun nextDays(forecast: Forecast): List<Day> =
+        forecast.days.dropWhile { it != forecast.today }.drop(1).take(4).ifEmpty { forecast.days.take(4) }
 
     private fun Div.placeLine(place: Place, size: Float) {
         div {
@@ -113,10 +129,9 @@ class WeatherWidget(
                     placeLine(place, 12f)
                 }
             }
-            val next = forecast.days.dropWhile { it != today }.drop(1).take(4).ifEmpty { forecast.days.take(4) }
             div {
                 col(); flexWeight(1.25f); minW(0.px); justifyAround()
-                next.forEachIndexed { index, day ->
+                nextDays(forecast).forEachIndexed { index, day ->
                     div {
                         row(); itemsCenter(); gap(6.px); flex1()
                         if (index > 0) { borderT(1.px); borderColor(ink.withAlpha(0.18f)) }
@@ -211,17 +226,17 @@ private val Weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 /** "Fri, 18 Dec" for [at] on the place's clock. */
 internal fun dateLine(forecast: Forecast, at: Long): String {
-    val days = Math.floorDiv(at / 1000 + forecast.offset, 86_400L)
+    val days = (at / 1000 + forecast.offset).floorDiv(86_400L)
     // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
     val z = days + 719_468
-    val era = Math.floorDiv(z, 146_097L)
+    val era = z.floorDiv(146_097L)
     val doe = z - era * 146_097
     val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
     val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
     val mp = (5 * doy + 2) / 153
     val day = doy - (153 * mp + 2) / 5 + 1
     val month = if (mp < 10) mp + 3 else mp - 9
-    val weekday = Weekdays[Math.floorMod(days + 3, 7L).toInt()]
+    val weekday = Weekdays[(days + 3).mod(7L).toInt()]
     return "$weekday, $day ${Months[(month - 1).toInt()]}"
 }
 

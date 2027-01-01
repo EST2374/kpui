@@ -53,7 +53,8 @@ What people are used to, not a brand colour:
   with `#0A1F14` on it in dark ones (`KpuiGreen` and `kpuiThemes()` in the apps' `Common.kt`;
   the first green, `#2E8B57`, stayed under 4.5:1 for text). In the phone app it marks calling
   (the call button, outgoing calls); other apps may pick another calm accent, never a loud one.
-- The chosen tab is a neutral raised block in the drop shape, not a coloured one.
+- The chosen tab is a neutral raised block in the drop shape, not a coloured one, in the bar at a
+  phone's foot and in the rail that takes its place on a low or wide window (`navigationBeside()`).
 - Red only for what is wrong or missed (`palette.danger`).
 
 ### The user's own shape and colour
@@ -71,7 +72,7 @@ For an app that means:
   look they take (a page over a picture or a wallpaper keeps its surfaces).
 - An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)
   for the choice and watches it, as the keyboard does (`KeyboardLook`).
-- The calculator, the clock and the photos, released as APKs of their own, do so by themselves
+- The apps that are released as APKs of their own do so by themselves
   (`LookFollower`): they ask the APK with all apps and the released launcher. Their page "Shape
   and colour" (`LookView`), where the user can also turn that off, is in the menu of the app's icon and
   behind "Additional settings in the app" on Android's page about the app. A new one needs
@@ -83,9 +84,7 @@ For an app that means:
 - Every shade passes 4.5:1 on both windows (`AppColor.of`, `LookTest`). So a yellow is ochre on
   a light page and a red is a light one on a dark page.
 
-### Later: a glow in the colour of what heads a screen
-
-Issue #174.
+### A glow in the colour of what heads a screen
 
 Where one strongly coloured thing heads a screen, the background behind it takes a faint wash
 of that thing's own colour: strongest right behind it, fading into the window colour within
@@ -93,16 +92,81 @@ about twice its size. The thing itself stays flat. Samsung's contact editor show
 avatar without it (the "M" sits on plain black); a profile header with the avatar's blue
 fading into the dark window is the look wanted.
 
-- Where it fits, not only behind circles: a contact's or profile's avatar, the call screen,
-  the cover art in the music player, a photo opened in the gallery, an app's icon in a detail
-  page. Wherever a screen has one picture or colour that says what it is about.
+- `headGlow` (`Common.kt` in examples/apps) draws it: on a contact's page, the call screen, the
+  page about a chat, and an app's page in the settings. A list's page in the music player has a
+  background of its cover's hue instead. Other places it fits, not only behind circles: wherever
+  a screen has one picture or colour that says what it is about.
 - The colour comes from that thing: the hue of an initial, the dominant colour of a picture
-  (computed once when the image is decoded, not per frame).
+  (`Image.mainColor`, worked out once for each image, not per frame). A grey picture gives none,
+  and then there is no glow.
 - Low opacity (roughly 15–25 % in dark, less in light), so it reads as light, not as a
   gradient fill; this stays clear of the purple-blue gradients avoided below.
 - Only once per screen, for the one large thing at its head; never for items in lists.
-- Needs a radial (or soft-edged) gradient the renderers can draw (Skia, Android, the GPU path);
-  check whether `Scene` has one before adding it.
+- It scrolls away with the thing it belongs to, and lies under the top bar, which has no
+  background of its own.
+
+### The top is the page's
+
+No app has a bar at its top, neither one of a colour of its own nor a shade that dims what passes
+below it. The top is open, as the weather's is: what the page shows runs on up under the phone's
+status bar as it is, and only what one needs at any place of the page floats over it, each part on
+its own: the buttons, the search field, on a page behind the first one its title.
+
+- `underTop` (`kpui-components`) builds it: the screen reaches up behind the status bar, the bar
+  lies over the content, and the content's scroll container begins at the window's top and
+  leaves the room of both at rest (`pt(room)`). A `topBar` in it has its parts float by itself; a
+  bar built by hand uses `topTitle`, `topHeading { }` and `topActions { }`.
+- The name of an app ("Files", "Notes") belongs to its page: `topTitle` stands at the top left at
+  rest, goes up with what is scrolled and fades out before it reaches the clock. It says where one
+  is when the app opens; after that the content does. Nothing passes behind it, so it has no
+  ground and no words ever lie over others.
+- The title of a page behind the first one stays (`topHeading`), since there one wants to see
+  which album, person or folder is open: in one pill with the way back, not beside it, so that the
+  two read as one thing.
+- The buttons stand together on one ground (`topActions`), the search field below on another. Both
+  and a title that stays are cut in the shape the user picked, the drop unless told otherwise
+  ("The user's own shape and colour"). Every such ground, called a pill here whatever its corners,
+  has the surface colour, opaque, since words that shine through would mix with its own, and an
+  edge (`floatingEdge()`): a hairline, on a light page a little stronger and with a soft low
+  shadow, since the cards that pass below are white too. All of it stands 12 px from the window's
+  edges. The one filled button of an editor ("Save") needs no pill around it.
+- Four buttons are the most in a pill, the menu included; what is rarer goes into the menu. A menu
+  is there only where it holds something.
+- A search field stands in the bar where searching is how one gets about in the app (files, notes,
+  messages, contacts, settings). Where one looks through the page itself first (a calendar,
+  photos, a document), search is a button that opens a page with the field in the bar.
+- Only behind the status bar lies a shade, of the page's own colour or of what heads the page (the
+  sky of the weather, black behind a photo), so that the clock and the signs can be read: 80 % of
+  it at the window's edge, about 70 % behind the clock (4.5 to 1 at the least, over black or
+  white), and gone 44 px below the status bar. It is one long fade, eased at both ends. A nearly
+  opaque one that ended within 20 px lay over a picture like a strip of fog. The Android host
+  reads the colour there and gives the status bar light or dark signs to match. A screen whose bar
+  is placed by itself, over a picture or a map, lays `topShade` there.
+- What says something once (what's new, a missing permission) begins below the bar and stays;
+  what belongs to the page (a line above a list, the time above the cities) scrolls with it.
+- The pages behind an app's first screen have the same top: an event, an editor, a trash, a
+  search, the settings. On a page with a colour of its own, as a coloured note, the shade has that
+  colour. A search keeps its field, and what narrows it, in the bar; what it found runs on under
+  both.
+- A page whose content does not scroll from its top (a month, a dial pad, a framed log) keeps its
+  bar on the page's colour; that is the same look standing still. A camera has no page: its
+  picture fills the whole screen, and what works it floats over the picture.
+- The room of the bar is a padding, and an element has one: a second `pt` on it takes the room
+  away. The clock's large time lay under its title that way; what has a padding of its own goes
+  into a box of its own.
+- Buttons beside each other stand on one line by their middle, also where one is smaller
+  (`itemsCenter()`, which `topActions` has). A sign is drawn around the middle of its grid of 24.
+- The foot is the page's too. What scrolls to the window's foot runs on behind the system's three
+  buttons and fades into the page's colour, from 16 px above them to that colour alone where their
+  signs begin; with gestures it shows to the edge. `overflowYScroll` and the lists do this by
+  themselves: a page only has to end at the bar, without a border, a round corner or a box of
+  another colour around what scrolls.
+- Above a bar of the app's own that stays (tabs, a message's field, the actions for chosen photos)
+  what scrolls ends there, and does not run on behind it: the bar has no colour of its own, and
+  its signs would stand on what passes below them. It fades into the page's colour over the last
+  24 px instead of being cut: `fadeFoot()` on the scroll container or the list. The fade is there
+  only while something is below, so the last row stands whole. Such a bar needs no line above it.
+  Where the bar goes (the keyboard is up, the app has no tabs) the rule above takes over by itself.
 
 ## Motion: nothing just pops up
 
@@ -124,6 +188,7 @@ What "natural" means here:
   | Tooltip | 100 ms | 75 ms | fades only |
   | Menu, context menu, completion popup, text toolbar | 150 ms | 100 ms | fades, and unfolds from 95 % out of the side it hangs from |
   | Dialog, command palette | 200 ms | 150 ms | fades and grows from 96 % around its middle; the scrim fades with it |
+  | Page over the whole window | 200 ms | 150 ms | fades only |
   | Sheet, drawer | 250 ms | 200 ms | slides from its edge; the scrim fades with the distance |
   | Snackbar | 200 ms | 150 ms | slides up from the bottom edge and fades |
 
@@ -167,12 +232,12 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   like part of the same family.
 - Every popover comes in and goes out (roadmap I3b, done 2026-12-19): `PopoverMotion` in
   `kpui-core` is the motion of one popover (`fade`, `shift`, `grow`, `slide`, `None`), `Theme.motion`
-  in `kpui-components` holds the table above for tooltips, menus, dialogs and sheets, and a
+  in `kpui-components` holds the table above for tooltips, menus, dialogs, sheets and pages, and a
   popover that was told nothing fades out of its anchor's side. A popup's hitboxes are in
   place from its first frame; on its way out it is a picture that takes no input.
 - What a finger lets go of goes on at the finger's speed on a `Spring` (2026-12-23):
   `animate(target, Spring(), held = dragging, velocity = speed)` for an app's own panels, and
-  kpui's sheets, drawers and pagers by themselves. It never swings past its target, turns
+  kpui's sheets, drawers, pagers and standing sheets by themselves. It never swings past its target, turns
   round without a jerk when the target changes, and is on its way in the first frame after the
   finger lifted. A spring's time runs until it is a thousandth from its target, so one of
   320 ms looks as quick as an ease-out of 240 ms: take about four thirds of the times above.
@@ -180,8 +245,9 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
 - The system's wish for less motion is read on Android (an animator duration scale of 0), in
   the browser (`prefers-reduced-motion`) and on the JVM desktop (GNOME's and macOS's
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
-- An app's own overlays that are not popovers (the launcher's folder, for one) still have to
-  bring their own motion. A `snackbar` fades in within 150 ms by itself; it has no line in
+- An app's own overlays that are not popovers have to bring their own motion, as the launcher's
+  folder does (a finger lifts an app out of it and goes on over the pages, and a press in a
+  popover ends there). A `snackbar` fades in within 150 ms by itself; it has no line in
   `Theme.motion` and no motion on its way out yet.
 - Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
   picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);
@@ -205,6 +271,16 @@ The four directions were drawn as phone screens first (design canvas, not in the
 Avoided on purpose in all of them: purple-blue gradients, frosted glass, soft drop shadows,
 rounded cards with a coloured left border, emoji as icons.
 
+### The site is two looks, on purpose
+
+The project's site keeps to that list everywhere but on its start page. The guides, the
+components' pages and the guide to the apps (`site/style.css`) are flat as the apps are:
+hairlines, no shadow, no blur behind the header, the accent only as a colour of words, and every
+colour of words at 4.5:1 or more against each ground it stands on. The start page
+(`site/landing.css`) is an advertisement, a night on Isle's island: its bar is frosted over the
+film and what can be pressed glows in the hour's colours. That is the web's way of lifting
+things and stays there; it is no model for an app's screen.
+
 ## Where it stands
 
 Every default app has the look. The shape is `Metrics.cornerStyle` in `kpui-components`, the
@@ -219,5 +295,5 @@ which is done, and the rules for new screens are in [DESIGN-STANDARDS.md](DESIGN
 2. Done: buttons, fields, cards, menus and dialogs take it from there.
 3. Done: one shared theme for the default apps, `kpuiThemes()`; each app keeps only its accent.
 4. Done: every app is over, the launcher and the keyboard too.
-5. Open: a glow in the colour of what heads a screen (above).
+5. Done: a glow in the colour of what heads a screen (above).
 6. Open: an app icon or logo from the same shape: a drop with the "k" in it.

@@ -1,10 +1,11 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.CalendarDate
+import dev.kpui.DatePart
 import dev.kpui.Entity
 
-/** Which of the editor's dates and times is open to be picked. */
-enum class Picking { StartDay, StartTime, EndDay, EndTime, Until }
+/** Which of the editor's dates and times is open to be picked, or its colour. */
+enum class Picking { StartDay, StartTime, EndDay, EndTime, Until, Color }
 
 /** What the editor writes: something that takes a while, a moment to remind of, or something to tick off. */
 enum class EventKind(val label: String) { Event("Event"), Reminder("Reminder"), Task("Task") }
@@ -47,6 +48,9 @@ class EventEditorModel(
     /** The date or time open to be picked. */
     var picking: Picking? by state(null)
         private set
+
+    /** What the open date picker shows to choose from, such as the years on the way to a birthday. */
+    var part: DatePart by state(DatePart.Days)
 
     /** The month the open date picker shows. */
     var month: CalendarDate by state(CalendarDate.ofEpochDay(WallTime.day(original.start)))
@@ -92,6 +96,9 @@ class EventEditorModel(
     }
     fun setLocation(text: String) { draft = draft.copy(location = text.replace('\n', ' ')) }
     fun setNotes(text: String) { draft = draft.copy(notes = text) }
+
+    /** Shows it in [color], or in its calendar's with `null`. */
+    fun setColor(color: Int?) { draft = draft.copy(color = color) }
 
     /** Puts it into the calendar [id]; only a new event can choose, since no store moves one. */
     fun setCalendar(id: String) { if (isNew) draft = draft.copy(calendar = id) }
@@ -172,18 +179,17 @@ class EventEditorModel(
             val last = if (now.end > now.start) WallTime.day(now.end - 1) else first
             draft = now.copy(
                 allDay = true, start = first * WallTime.DAY, end = (last + 1) * WallTime.DAY,
-                // Minutes before midnight mean nothing to anyone: 9:00 on the day instead.
-                notify = if (now.notify.isEmpty()) now.notify else listOf(MORNING),
+                notify = now.notify.map(::wholeDay).distinct(),
             )
-            if (ring != null) ring = MORNING
+            ring = ring?.let(::wholeDay)
         } else {
             val start = firstDay * WallTime.DAY + timeOfDay
             draft = now.copy(
                 allDay = false, start = start,
                 end = if (reminder) start else start + length.coerceAtLeast(5L) + (lastDay - firstDay - (length - 1) / WallTime.DAY).coerceAtLeast(0L) * WallTime.DAY,
-                notify = if (now.notify.isEmpty()) now.notify else listOf(if (reminder) 0 else 15),
+                notify = now.notify.map { timed(it, if (reminder) 0 else 15) }.distinct(),
             )
-            if (ring != null) ring = 0
+            ring = ring?.let { timed(it, 0) }
         }
     }
 
@@ -198,9 +204,17 @@ class EventEditorModel(
             Picking.EndDay -> month = CalendarDate.ofEpochDay(lastDay)
             Picking.Until -> month = CalendarDate.ofEpochDay(draft.repeat?.until ?: firstDay)
             Picking.EndTime -> spanBefore = draft.start..draft.end
-            Picking.StartTime -> {}
+            Picking.StartTime, Picking.Color -> {}
         }
+        part = DatePart.Days
         picking = which
+    }
+
+    /** Closes the picker that is open; returns whether one was. */
+    fun closePicker(): Boolean {
+        if (picking == null) return false
+        picking = null
+        return true
     }
 
     /** Starts on [day]; the end keeps its distance. */
@@ -314,17 +328,36 @@ class EventEditorModel(
     // Reminding
     // -----------------------------------------------------------------------------------------
 
-    /** The notification's leads the editor offers, the one set among them. */
-    val leads: List<Int?> get() = CalendarWords.choices(draft.notify.firstOrNull(), draft.allDay)
+    /** The leads the editor offers for the notification [index], the one set among them, without those of the others. */
+    fun leads(index: Int): List<Int?> {
+        val set = draft.notify.getOrNull(index)
+        return CalendarWords.choices(set, draft.allDay).filter { it == null || it == set || it !in draft.notify }
+    }
+
+    /** What one more notification begins with, or `null` when there is none to add to, or no room for more. */
+    val nextLead: Int?
+        get() {
+            if (draft.notify.isEmpty() || draft.notify.size >= MOST_NOTIFICATIONS) return null
+            return (if (draft.allDay) NEXT_DAY_LEADS else NEXT_LEADS).firstOrNull { it !in draft.notify }
+        }
 
     /** The alarm's leads the editor offers. */
     val ringLeads: List<Int?> get() = CalendarWords.choices(ring, draft.allDay)
 
-    /** Notifies [minutes] before the start, or not at all; further notifications the event has stay. */
-    fun notifyBefore(minutes: Int?) {
-        val rest = draft.notify.drop(1)
-        draft = draft.copy(notify = if (minutes == null) emptyList() else (listOf(minutes) + rest).distinct())
+    /** Lets the notification [index] come [minutes] before the start, or takes it away; one behind the last is added. */
+    fun notifyBefore(minutes: Int?, index: Int = 0) {
+        val all = draft.notify.toMutableList()
+        if (index in all.indices) all.removeAt(index)
+        if (minutes != null) all.add(index.coerceAtMost(all.size), minutes)
+        draft = draft.copy(notify = all.distinct())
     }
+
+    // The same day before, for an event that takes whole days now: at 9:00, since minutes before
+    // midnight mean nothing to anyone.
+    private fun wholeDay(minutes: Int): Int = (minutes / 1440).coerceAtLeast(0) * 1440 + MORNING
+
+    // And back, for one that has a time again. What came on the day itself comes when it [usually] does.
+    private fun timed(minutes: Int, usually: Int): Int = (-(-minutes).floorDiv(1440)).let { if (it > 0) it * 1440 else usually }
 
     // -----------------------------------------------------------------------------------------
     // Saving
@@ -360,6 +393,13 @@ class EventEditorModel(
     companion object {
         // 9:00 on the day, in minutes before its midnight.
         private const val MORNING = -540
+
+        /** As many as other programs and servers keep for an event. */
+        private const val MOST_NOTIFICATIONS = 5
+
+        // An hour and a day before go best with the usual quarter of an hour.
+        private val NEXT_LEADS = listOf(60, 1440, 15, 0, 10080, 30)
+        private val NEXT_DAY_LEADS = listOf(360, 9540, MORNING, 900, 2 * 1440 + MORNING)
 
         /** [event] from [start] to [end], with the days of its repeat turned along. */
         fun moved(event: EventDraft, start: Long, end: Long): EventDraft {

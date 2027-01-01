@@ -12,7 +12,8 @@ import kotlin.math.roundToInt
  * axis it is shifted to stay inside the window. [Center], [Top] and [Bottom] ignore the
  * anchor: they are for dialogs, for a command palette or a search near the window's top edge
  * (centred, a little below it), and for sheets that slide up from a phone's bottom edge (full
- * width). [Start] ignores it too: a drawer along the window's left edge, the whole height.
+ * width). [Start] ignores it too: a drawer along the window's left edge, the whole height; and
+ * [Fill], a page over everything.
  */
 enum class Placement {
     BelowStart, BelowCenter, BelowEnd,
@@ -22,6 +23,16 @@ enum class Placement {
 
     /** Along the window's left edge, as tall as the window: a drawer that slides in from it. */
     Start,
+
+    /** Over the whole window, from edge to edge and under the system's bars: a page of its own. */
+    Fill,
+
+    /**
+     * In the window's room for floating things, placed by the box's own insets as an
+     * `absolute()` box is in its container: what the system's bars, the on-screen keyboard and
+     * the elements that [Div.keepClear] leave. A snackbar, a floating button; see [floating].
+     */
+    Floating,
 }
 
 /**
@@ -85,8 +96,8 @@ class PopoverMotion private constructor(
          * Fades, and travels [distance] logical pixels into its place from where it belongs: a
          * popover below its anchor moves down out of it, one above (also one that was flipped
          * there) moves up, one beside it moves away from it, and one that hangs from no anchor
-         * ([Placement.Center], [Placement.Top], [Placement.Bottom]) rises into place. Going
-         * out, it goes back the same way. A menu, a dialog.
+         * ([Placement.Center], [Placement.Top], [Placement.Bottom], [Placement.Fill]) rises
+         * into place. Going out, it goes back the same way. A menu, a dialog.
          */
         fun shift(inMillis: Int, outMillis: Int, distance: Float): PopoverMotion =
             PopoverMotion(max(0, inMillis), max(0, outMillis), max(0f, distance), SHIFT)
@@ -96,7 +107,7 @@ class PopoverMotion private constructor(
          * belongs: the side that faces its anchor stays where it is, at the point nearest the
          * anchor's middle, so a menu unfolds from its button and a context menu from the point
          * that was pressed; one that hangs from no anchor grows around its middle
-         * ([Placement.Center]) or out of the window's edge it lies along. Going out, it
+         * ([Placement.Center], [Placement.Fill]) or out of the window's edge it lies along. Going out, it
          * shrinks back the same way. Its box and what can be pressed in it are in place from
          * the first frame: only the picture grows. A dialog, a menu.
          *
@@ -107,7 +118,7 @@ class PopoverMotion private constructor(
 
         /**
          * Travels its own size without fading, from the window's edge it lies along
-         * ([Placement.Bottom] from below, [Placement.Start] from the left, [Placement.Top] from
+         * ([Placement.Bottom] and [Placement.Fill] from below, [Placement.Start] from the left, [Placement.Top] from
          * above) or else from its anchor's side; the scrim of a modal one fades with the
          * distance. A sheet, a drawer.
          */
@@ -154,6 +165,12 @@ class Popover internal constructor(
         // here, before the builder's block, which may change it.
         it.style.shrink = 1f
         it.style.minHeight = Px(0f)
+        if (placement == Placement.Fill) {
+            it.style.width = Fraction(1f)
+            it.style.height = Fraction(1f)
+        }
+        // Placed by its own insets in the room, as an absolute box is in its container.
+        if (placement == Placement.Floating) it.style.position = Position.Absolute
     }
 
     private val scrim: Div? = if (modal) {
@@ -415,10 +432,9 @@ class Popover internal constructor(
             val style = Style(display = Display.Flex, direction = FlexDirection.Column)
             // A sheet spans the window's width and a drawer its height; everything else is as
             // large as its content.
-            if (sideways) {
-                style.direction = FlexDirection.Row
-                style.height = Fraction(1f)
-            }
+            if (sideways) style.direction = FlexDirection.Row
+            if (sideways || placement == Placement.Fill || placement == Placement.Floating) style.height = Fraction(1f)
+            if (placement == Placement.Fill || placement == Placement.Floating) style.width = Fraction(1f)
             style.alignItems = if (placement == Placement.Bottom || sideways) Align.Stretch else Align.Start
             root = LayoutNode(style, listOf(boxNode))
             wrapper = root
@@ -614,6 +630,43 @@ fun Div.popoverOnHover(
     return add(popover)
 }
 
+/**
+ * Adds a box that floats over the window, clear of what lies along its edges: a snackbar, a
+ * floating button, a bar of actions for a selection. The window places it in its room for
+ * floating things, which is the window less what the system's bars, a camera cutout and the
+ * on-screen keyboard cover ([SystemAppearance.safeArea]) and less every bar along an edge that
+ * says [Div.keepClear], as a screen's bottom bar, its tabs and a composer at the foot do. In
+ * that room the box is placed by its own insets, as an `absolute()` box is in its container:
+ *
+ * ```
+ * model.copied?.let { count ->
+ *     floating { left(16.px); right(16.px); bottom(16.px); bg(dark); p(12.px); text("$count files copied") }
+ * }
+ * ```
+ *
+ * So it needs no number for the height of a bar or of the keyboard, and stays above them as
+ * they come and go. It shows while it is in the tree, so the model decides when it comes and
+ * goes; it comes in and goes out with a short motion ([Popover.motion]). It is painted above
+ * the tree and below the open popovers, a dialog's scrim covers it, and its hitboxes come before
+ * the tree's: a press on it does not reach what is below. It takes no focus and nothing closes
+ * it; Tab reaches what in it takes focus after the rest of the window. For focus and for events
+ * that bubble it is still inside the element it was added to, as a popover is.
+ *
+ * It is a [Popover] that is always open, with [Placement.Floating]. Where the element it is
+ * added to is hidden by a clip (scrolled out of view), it does not show.
+ */
+fun ParentElement.floating(block: Div.() -> Unit): Popover = add(dev.kpui.floating(block))
+
+/** Makes a [floating] box without adding it anywhere; add it where it belongs. */
+fun floating(block: Div.() -> Unit): Popover {
+    val popover = Popover(
+        open = true, onClose = {}, placement = Placement.Floating, at = null, modal = false, scrimColor = null,
+        takesFocus = false, dismissible = false, gap = 0f, hoverDelayMillis = -1L, lingerMillis = 0L,
+    )
+    popover.box.apply(block)
+    return popover
+}
+
 /** The slot of an anchor's state that holds its [HeldPopover]. */
 private const val HELD = "kpui.popoverHeld"
 
@@ -772,6 +825,9 @@ internal fun placePopover(
             Rect(window.x, window.bottom - h, width, h)
         }
         Placement.Start -> Rect(window.x, window.y, min(width, window.width), window.height)
+        Placement.Fill -> window
+        // Placed by the layout of its insets; the window does not ask.
+        Placement.Floating -> Rect(area.x, area.y, width, height)
         Placement.RightStart, Placement.LeftStart -> {
             val right = area.right - (anchor.right + gap)
             val left = (anchor.left - gap) - area.left

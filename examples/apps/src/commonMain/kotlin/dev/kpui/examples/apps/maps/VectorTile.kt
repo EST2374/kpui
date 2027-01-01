@@ -1,8 +1,8 @@
 package dev.kpui.examples.apps.maps
 
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.util.zip.GZIPInputStream
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.isGzip
+import dev.kpui.examples.platform.unpacked
 
 /**
  * A vector tile as tile servers send it (the
@@ -22,10 +22,10 @@ class VectorTile(val layers: Map<String, VectorLayer>) {
          * [IllegalArgumentException] for bytes that are no tile.
          */
         fun decode(bytes: ByteArray, wanted: Set<String>? = null): VectorTile {
-            val plain = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            val plain = if (isGzip(bytes)) {
                 try {
-                    GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
-                } catch (e: java.io.IOException) {
+                    unpacked(bytes)
+                } catch (e: IOException) {
                     throw IllegalArgumentException("Not a gzipped tile", e)
                 }
             } else {
@@ -255,7 +255,7 @@ private class ProtoReader(val bytes: ByteArray, var position: Int, val end: Int)
     fun string(): String {
         val length = varint().toInt()
         if (length < 0 || position + length > end) throw IndexOutOfBoundsException()
-        val text = String(bytes, position, length, Charsets.UTF_8)
+        val text = bytes.decodeToString(position, position + length)
         position += length
         return text
     }
@@ -415,15 +415,21 @@ class VectorTileWriter {
 }
 
 private class ProtoWriter {
-    private val out = ByteArrayOutputStream()
+    private var out = ByteArray(64)
+    private var size = 0
+
+    private fun put(byte: Int) {
+        if (size == out.size) out = out.copyOf(size * 2)
+        out[size++] = byte.toByte()
+    }
 
     fun raw(value: Long) {
         var rest = value
         while (rest and 0x7fL.inv() != 0L) {
-            out.write(((rest and 0x7f) or 0x80).toInt())
+            put(((rest and 0x7f) or 0x80).toInt())
             rest = rest ushr 7
         }
-        out.write(rest.toInt())
+        put(rest.toInt())
     }
 
     fun varint(field: Int, value: Long) {
@@ -434,16 +440,18 @@ private class ProtoWriter {
     fun double(field: Int, value: Double) {
         raw(((field shl 3) or 1).toLong())
         val bits = value.toRawBits()
-        for (i in 0 until 8) out.write((bits ushr (8 * i)).toInt() and 0xff)
+        for (i in 0 until 8) put((bits ushr (8 * i)).toInt() and 0xff)
     }
 
     fun bytes(field: Int, value: ByteArray) {
         raw(((field shl 3) or 2).toLong())
         raw(value.size.toLong())
-        out.write(value)
+        if (size + value.size > out.size) out = out.copyOf(maxOf(out.size * 2, size + value.size))
+        value.copyInto(out, size)
+        size += value.size
     }
 
-    fun string(field: Int, value: String) = bytes(field, value.toByteArray(Charsets.UTF_8))
+    fun string(field: Int, value: String) = bytes(field, value.encodeToByteArray())
 
     fun packed(field: Int, values: IntArray) {
         val inner = ProtoWriter()
@@ -451,5 +459,5 @@ private class ProtoWriter {
         bytes(field, inner.toByteArray())
     }
 
-    fun toByteArray(): ByteArray = out.toByteArray()
+    fun toByteArray(): ByteArray = out.copyOf(size)
 }

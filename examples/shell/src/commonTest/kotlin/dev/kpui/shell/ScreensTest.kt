@@ -29,12 +29,40 @@ class ScreensTest {
         // A special one, below zero, is none to go to.
         assertEquals(listOf(2), model.workspacesOn("right").map { it.id })
         assertEquals("Editor", model.titleOn("left"))
+        // One with a name in place of a number has a number to show.
+        val usual = model.workspaces
+        model.workspaces = listOf(Workspace(-1337, 1, screen = "left", shown = 6, named = true)) + usual
+        assertEquals(listOf(1, 3, 6), model.workspacesOn("left").map { it.shown })
+        assertEquals(listOf(2), model.workspacesOn("right").map { it.id })
+        model.workspaces = usual
         // One that is empty and shown exists for nobody but its monitor.
         model.screens = listOf(ScreenState("left", 5), ScreenState("right", 2))
         assertEquals(listOf(1, 3, 5), model.workspacesOn("left").map { it.id })
         // Alone, a monitor shows the first few whether they exist or not.
         model.screens = listOf(ScreenState("left", 1))
         assertEquals(listOf(1, 2, 3, 4, 5), model.workspacesOn("left").map { it.id })
+    }
+
+    @Test
+    fun aWorkspaceWithANameLooksLikeAnyOther() {
+        // As a rule in Hyprland's configuration sends games to "name:gaming".
+        model.workspaces = listOf(Workspace(-1337, 1, screen = "left", shown = 6, named = true), Workspace(1, 1, screen = "left"), Workspace(-98, 1, screen = "left"))
+        model.screens = listOf(ScreenState("left", 1, "Editor"))
+        model.activeWorkspace = 1
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), model.workspacesOn("left").map { it.shown })
+        val bar = bar("left")
+        bar.render()
+        bar.clickText("6")
+        assertEquals(listOf("workspace -1337"), system.calls)
+        // Once it is the one in use, the wheel goes from it to the one before.
+        model.activeWorkspace = -1337
+        model.screens = listOf(ScreenState("left", -1337, "Celeste"))
+        bar.render()
+        platform.posix.mkdir("build", 0x1FFu)
+        platform.posix.mkdir("build/shell", 0x1FFu)
+        assertTrue(bar.screenshot("build/shell/bar-named-workspace.png"))
+        model.stepWorkspace(-1, "left")
+        assertEquals("workspace 5", system.calls.last())
     }
 
     @Test

@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -123,6 +124,9 @@ child renders again only when its data differs.</p>
 <p>A keyed child lives while a window shows it. When a render leaves its key out, it is
 released: its coroutines end and its subscriptions are cancelled. A child that has to survive
 being hidden is kept in a field of the parent and embedded with <code>child(view)</code>.</p>
+<p>On Android the view that <code>setKpuiContent { }</code> shows is released with its activity,
+unless the activity is only made anew, for a rotation. A model the activity holds is released
+by you, in <code>onDestroy</code>.</p>
 <div class="note"><strong>Views are classes.</strong> Do not declare a child as
 <code>object : View()</code> inside a block such as <code>div { }</code>. The block's element is
 still an implicit receiver in the object's <code>render</code>, so its <code>div { }</code> and
@@ -170,7 +174,8 @@ not exist on the native desktop.</p>
 view that reads the class renders again when a resize crosses a breakpoint; views that read
 neither are reused through a resize. <code>windowActive()</code> says whether the window is the
 one the user works in; a view that reads it renders again when another window comes in front
-or this one comes back.</p>
+or this one comes back. <code>windowDensity()</code> is how many of the screen's pixels a logical
+one is, for what an app loads in pixels, a sharper map tile for instance.</p>
 <p><code>windowSize()</code> is all of the window; on a phone that includes the system's bars,
 which <code>surface { }</code> keeps the content clear of. <code>contentSize()</code> is what
 they and the keyboard leave, for what an app lays out by numbers: a map, a sheet half as high as

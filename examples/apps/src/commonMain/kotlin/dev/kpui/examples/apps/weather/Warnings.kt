@@ -1,8 +1,7 @@
 package dev.kpui.examples.apps.weather
 
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import dev.kpui.CalendarDate
+import dev.kpui.examples.platform.IOException
 
 /** How severe a warning is, in the colours Europe's weather services warn in. */
 enum class WarningLevel(val label: String) {
@@ -100,8 +99,8 @@ class GeoSphereWarnings(private val get: suspend (url: String) -> String) : Warn
         fun url(place: Place): String =
             "https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=${place.longitude}&lat=${place.latitude}&lang=en"
 
-        private val VIENNA: ZoneId = ZoneId.of("Europe/Vienna")
-        private val LOCAL = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+        // "24.12.2026 18:00"
+        private val LOCAL = Regex("""(\d\d)\.(\d\d)\.(\d{4}) (\d\d):(\d\d)""")
 
         /**
          * Reads an answer of `getWarningsForCoords`: a GeoJSON feature whose `properties` hold
@@ -153,8 +152,27 @@ class GeoSphereWarnings(private val get: suspend (url: String) -> String) : Warn
             return s * 1000
         }
 
-        private fun local(value: Any?): Long? = (value as? String)?.let {
-            runCatching { LocalDateTime.parse(it.trim(), LOCAL).atZone(VIENNA).toInstant().toEpochMilli() }.getOrNull()
+        private fun local(value: Any?): Long? {
+            val (day, month, year, hour, minute) = LOCAL.matchEntire((value as? String)?.trim() ?: return null)?.destructured ?: return null
+            val date = runCatching { CalendarDate(year.toInt(), month.toInt(), day.toInt()) }.getOrNull() ?: return null
+            if (hour.toInt() > 23 || minute.toInt() > 59) return null
+            return viennaMillis(date, hour.toInt() * 60 + minute.toInt())
+        }
+
+        /**
+         * The moment Vienna's clocks show [minutes] of the day [date]. Central European time is an hour
+         * ahead of UTC, and two from the last Sunday of March to that of October, changing at 1:00 UTC.
+         * As Java has it, the hour that comes twice in October is its first time, and a time in the
+         * one left out in March is as long after the change as it is into that hour.
+         */
+        internal fun viennaMillis(date: CalendarDate, minutes: Int): Long {
+            fun change(month: Int): Long {
+                val last = CalendarDate(date.year, month, 31).epochDay
+                return (last - (last + 4).mod(7)) * 86_400_000L + 3_600_000
+            }
+            val winter = (date.epochDay * 1440L + minutes - 60) * 60_000
+            val summer = winter - 3_600_000
+            return if (summer >= change(3) && summer < change(10)) summer else winter
         }
 
         // The texts come with line breaks of their own and the odd list marker; one paragraph
@@ -182,7 +200,7 @@ class SampleWarnings(private val now: () -> Long) : WarningService {
     override fun covers(place: Place): Boolean = place.latitude in 46.3..49.1 && place.longitude in 9.4..17.2
 
     override suspend fun fetch(place: Place): String {
-        if (offline) throw java.io.IOException("offline")
+        if (offline) throw IOException("offline")
         fetches++
         return text(place, now())
     }

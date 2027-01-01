@@ -2,11 +2,13 @@ package dev.kpui.examples.apps.phone
 
 import dev.kpui.Entity
 import dev.kpui.PermissionRequest
+import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 import dev.kpui.examples.apps.contacts.PhoneNumbers
+import dev.kpui.examples.apps.messages.Sim
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -23,6 +25,21 @@ interface PhoneLine {
      */
     fun call(number: String, mayCall: Boolean)
 
+    /**
+     * The SIMs the phone can call with (T6), in the order of their slots; [Sim.default] marks
+     * the one the phone's settings call with when nobody chose. Fewer than two leave no choice.
+     */
+    fun sims(): List<Sim> = emptyList()
+
+    /** Calls [number] as [call] does, with the SIM whose [Sim.id] is [sim] where it is not `null`. */
+    fun call(number: String, mayCall: Boolean, sim: Int?) = call(number, mayCall)
+
+    /** Whether the network told the phone a mailbox to call (T6). */
+    val hasVoicemail: Boolean get() = false
+
+    /** Calls the mailbox of the network, of SIM [sim] where the phone has several. */
+    fun callVoicemail(mayCall: Boolean, sim: Int?) {}
+
     /** Whether [number] is an emergency number where the phone is. */
     fun isEmergency(number: String): Boolean = PhoneNumbers.digits(number) in PhoneNumbers.emergency
 
@@ -36,8 +53,8 @@ interface PhoneLine {
     fun message(number: String) {}
 }
 
-/** A call a [SampleLine] was asked to place. */
-data class PlacedCall(val number: String, val mayCall: Boolean)
+/** A call a [SampleLine] was asked to place, with the SIM asked for where the phone has several. */
+data class PlacedCall(val number: String, val mayCall: Boolean, val sim: Int? = null)
 
 /** A made-up line for the desktop and the tests: it notes the calls and formats German numbers. */
 class SampleLine : PhoneLine {
@@ -51,8 +68,26 @@ class SampleLine : PhoneLine {
         messages += number
     }
 
+    /** The SIMs of the made-up phone: none, so that nothing asks which one. */
+    var simCards: List<Sim> = emptyList()
+
+    /** The mailbox of the made-up network, or `null` for a SIM that knows none. */
+    var voicemail: String? = "+49 151 3311"
+
     override fun call(number: String, mayCall: Boolean) {
         calls += PlacedCall(number, mayCall)
+    }
+
+    override fun sims(): List<Sim> = simCards
+
+    override fun call(number: String, mayCall: Boolean, sim: Int?) {
+        calls += PlacedCall(number, mayCall, sim)
+    }
+
+    override val hasVoicemail: Boolean get() = voicemail != null
+
+    override fun callVoicemail(mayCall: Boolean, sim: Int?) {
+        voicemail?.let { calls += PlacedCall(it, mayCall, sim) }
     }
 
     // Enough of Germany's numbering plan for the made-up contacts: the area or mobile code,
@@ -156,6 +191,8 @@ class DialModel(
     private val line: PhoneLine,
     private val contacts: ContactsModel,
     private val asker: PlatformAsker,
+    /** Where the SIM chosen for a number is kept (T6). */
+    private val settings: SettingsStore = SettingsStore.inMemory(),
 ) : Entity() {
     /** The digits and signs typed, without the formatting. */
     var typed: String by state("")
@@ -166,6 +203,79 @@ class DialModel(
         private set
 
     private var holding: Job? = null
+
+    /** The SIMs the phone can call with; a choice is offered from two on. */
+    var sims: List<Sim> by state(emptyList())
+        private set
+
+    // The SIM picked on the pad for the next call, until that call is placed.
+    private var picked: Int? by state(null)
+
+    /** Where the pad says that something did not work; the phone app shows it for a few seconds. */
+    var onSay: (String) -> Unit = {}
+
+    init {
+        refreshSims()
+    }
+
+    /** Reads the phone's SIMs again: when the app starts and each time it comes to the front. */
+    fun refreshSims() {
+        sims = line.sims()
+        if (sims.none { it.id == picked }) picked = null
+    }
+
+    /**
+     * The SIM a call to [number] goes with, `null` where the phone has no choice: the one picked
+     * on the pad for this call, else the one this number was called with after a choice, else
+     * the phone's default, else the first.
+     */
+    fun simFor(number: String = typed): Sim? {
+        if (sims.size < 2) return null
+        sims.firstOrNull { it.id == picked }?.let { return it }
+        remembered(number)?.let { id -> sims.firstOrNull { it.id == id }?.let { return it } }
+        return sims.firstOrNull { it.default } ?: sims.first()
+    }
+
+    /** Takes the next SIM for the call that is being typed; the number keeps it once it is called. */
+    fun nextSim() {
+        val now = simFor() ?: return
+        picked = sims[(sims.indexOf(now) + 1) % sims.size].id
+    }
+
+    // "number<tab>sim id" per line, the latest choice first; numbers match in any of their forms.
+    private fun remembered(number: String): Int? {
+        if (number.isBlank()) return null
+        for (line in settings.lines(SIMS)) {
+            val at = line.lastIndexOf('\t')
+            if (at > 0 && PhoneNumbers.sameAnywhere(line.substring(0, at), number)) return line.substring(at + 1).toIntOrNull()
+        }
+        return null
+    }
+
+    private fun remember(number: String, sim: Int) {
+        val others = settings.lines(SIMS).filter { line ->
+            val at = line.lastIndexOf('\t')
+            at > 0 && !PhoneNumbers.sameAnywhere(line.substring(0, at), number)
+        }
+        settings.setLines(SIMS, (listOf("$number\t$sim") + others).take(REMEMBERED))
+    }
+
+    /**
+     * Calls the network's mailbox, as holding `1` does. A SIM that knows no mailbox number says
+     * so instead of doing nothing.
+     */
+    fun callVoicemail() {
+        if (!line.hasVoicemail) {
+            onSay("Your SIM has no mailbox number. Your network operator can tell you which number to call.")
+            return
+        }
+        val sim = simFor("")?.id
+        picked = null
+        launch {
+            val answer = asker.ask(PermissionRequest(listOf(PhonePermissions.CallPhone)))
+            line.callVoicemail(answer.allGranted, sim)
+        }
+    }
 
     /** [typed] as the phone's country writes it. */
     val shown: String get() = line.formatTyping(typed)
@@ -179,6 +289,13 @@ class DialModel(
         typed += key
         line.keyFeedback(key)
         if (key == '0') hold { if (typed.endsWith('0')) typed = typed.dropLast(1) + '+' }
+        // Held as the first key, `1` calls the mailbox, as on every phone.
+        if (key == '1' && typed == "1") hold {
+            if (typed == "1") {
+                typed = ""
+                callVoicemail()
+            }
+        }
     }
 
     /** The backspace went down: removes the last sign, and all of them when held. */
@@ -216,14 +333,18 @@ class DialModel(
             return
         }
         lastCalled = dialed
+        // A SIM picked on the pad stays this number's from now on: "per contact".
+        val sim = simFor(dialed)?.id
+        if (sim != null && sim == picked) remember(dialed, sim)
+        picked = null
         if (dialed == typed) typed = ""
         if (line.isEmergency(dialed)) {
-            line.call(dialed, mayCall = false)
+            line.call(dialed, mayCall = false, sim = sim)
             return
         }
         launch {
             val answer = asker.ask(PermissionRequest(listOf(PhonePermissions.CallPhone)))
-            line.call(dialed, mayCall = answer.allGranted)
+            line.call(dialed, mayCall = answer.allGranted, sim = sim)
         }
     }
 
@@ -238,5 +359,7 @@ class DialModel(
 
     private companion object {
         const val HOLD_MILLIS = 500L
+        const val SIMS = "sims-of-numbers"
+        const val REMEMBERED = 300
     }
 }

@@ -10,7 +10,9 @@ import kotlin.math.sin
 /**
  * What the person of the weather's scene does at a time of the day (the maintainer's idea, after
  * Samsung's animated weather): wakes up, has breakfast, takes the train to work, works, takes it
- * home, does some sport, reads, sleeps, and so round again the next day.
+ * home, does some sport, reads, sleeps, and so round again the next day. At the weekend there is
+ * no work: a longer night, a late breakfast and a walk in the forest (the maintainer: not to work,
+ * since they have the day off; an outing into the woods or to the beach).
  */
 enum class Activity(val label: String) {
     Sleep("Asleep"),
@@ -21,11 +23,12 @@ enum class Activity(val label: String) {
     Home("On the way home"),
     Sport("Out for a run"),
     Read("Reading"),
+    Outing("In the woods"),
     ;
 
     companion object {
-        /** The activity at [minute] of the day (0 to 1439), the place's own clock. */
-        fun at(minute: Int): Activity = when (minute) {
+        /** The activity at [minute] of the day (0 to 1439), the place's own clock, on a Saturday or Sunday when [weekend]. */
+        fun at(minute: Int, weekend: Boolean = false): Activity = if (weekend) weekendAt(minute) else when (minute) {
             in 0 until 6 * 60 + 30 -> Sleep
             in 6 * 60 + 30 until 7 * 60 + 15 -> WakeUp
             in 7 * 60 + 15 until 8 * 60 -> Breakfast
@@ -36,62 +39,16 @@ enum class Activity(val label: String) {
             in 19 * 60 + 30 until 22 * 60 + 30 -> Read
             else -> Sleep
         }
-    }
-}
 
-/**
- * The weather's animated background: the sky of the place's hour (night, dawn, day, dusk) with
- * its sun or moon and stars, the weather in it (clouds, rain, snow, fog, a flash of lightning),
- * and down on the ground a [ScenePerson] at an [Activity], whose day follows the place's clock.
- *
- * The look follows Samsung's weather, which the maintainer named: soft layers in the sky's own
- * colours, glowing lights, mist and hills, everything on the ground tinted by the hour's air,
- * and the bottom flowing into [Sky.base], the colour of the page below. It moves at [FPS] frames
- * a second while it is in sight, and not at all in [still] (screenshots, tests): scrolled away,
- * behind another app or with the screen off it asks for no frame and costs nothing.
- */
-class DayScene(
-    private val model: WeatherModel,
-    private val placeId: String,
-    private val still: Boolean = false,
-    /** How far up from its bottom the ground lies: room for what the page lays over it. */
-    private val under: Float = 0f,
-) : View() {
-    /** The moment shown; the weather's view moves it on by the minute. */
-    var at: Long by state(0L)
-
-    // The 3D ground, which keeps what it fills each frame, and the outlines of the hills.
-    private val stage = DayStage()
-    private val land = Landscape()
-
-    // Seconds of animation, counted while the scene is painted: the canvas reads the frames'
-    // time and asks for the next one itself, so nothing ticks while nobody sees it. A still
-    // scene stops where the train and the runner are in sight.
-    private var phase = if (still) 4f else 0f
-    private var paintedNanos = 0L
-
-    override fun render(): Element = canvas({ absolute(); left(0.px); top(0.px); right(0.px); bottom(0.px) }) {
-        if (!still) {
-            // What a frame adds is bounded: after a pause the scene goes on where it was.
-            val now = frameTimeNanos
-            if (paintedNanos != 0L) phase += ((now - paintedNanos) / 1e9f).coerceIn(0f, MAX_STEP)
-            paintedNanos = now
-            nextFrame(1000L / FPS)
+        // Out before noon and home before it gets dark in winter, when the forest has no lamp.
+        private fun weekendAt(minute: Int): Activity = when (minute) {
+            in 0 until 8 * 60 -> Sleep
+            in 8 * 60 until 8 * 60 + 45 -> WakeUp
+            in 8 * 60 + 45 until 10 * 60 -> Breakfast
+            in 10 * 60 until 16 * 60 -> Outing
+            in 16 * 60 until 22 * 60 + 30 -> Read
+            else -> Sleep
         }
-        if (!inSight) return@canvas
-        val forecast = model.forecasts[placeId] ?: return@canvas
-        val today = forecast.today
-        val sunrise = today?.let { forecast.minuteOf(it.sunrise) } ?: (6 * 60)
-        val sunset = today?.let { forecast.minuteOf(it.sunset) } ?: (18 * 60)
-        drawDay(stage, model.personAt(placeId), land, forecast.minuteOf(at), sunrise, sunset, model.sceneEffect.kind ?: forecast.now.kind, phase, under)
-    }
-
-    companion object {
-        /** How often the scene moves: smooth enough for drifting clouds, cheap on a phone. */
-        const val FPS = 24
-
-        // The most a frame moves the scene on, in seconds: three frames' worth.
-        private const val MAX_STEP = 3f / FPS
     }
 }
 
@@ -136,17 +93,6 @@ fun skyAt(minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind): Sky {
     return Sky(top, low, night)
 }
 
-/** The sky of this forecast's place at [millis], in [kind] of weather (its own now). */
-fun Forecast.skyAt(millis: Long, kind: WeatherKind = now.kind): Sky {
-    val day = today
-    return skyAt(
-        minuteOf(millis),
-        day?.let { minuteOf(it.sunrise) } ?: (6 * 60),
-        day?.let { minuteOf(it.sunset) } ?: (18 * 60),
-        kind,
-    )
-}
-
 // -----------------------------------------------------------------------------------------
 // Drawing
 // -----------------------------------------------------------------------------------------
@@ -160,6 +106,18 @@ private fun PaintScope.shape(path: Path, color: Color) = path(path, fill = color
 internal fun PaintScope.glow(x: Float, y: Float, r: Float, color: Color, strength: Float) {
     soft(Rect(x - r * 0.6f, y - r * 0.6f, r * 1.2f, r * 1.2f), color.withAlpha(strength * 0.22f), r * 0.8f)
     soft(Rect(x - r * 0.25f, y - r * 0.25f, r * 0.5f, r * 0.5f), color.withAlpha(strength * 0.3f), r * 0.4f)
+}
+
+/**
+ * The sun at ([x], [y]), [veil] of it coming through the clouds: light in layers that thins out
+ * into the sky, from a wide warm air over a corona to a disc without a hard rim and a hotter
+ * middle. One flat disc looked stuck onto the sky beside the shaded scene below it.
+ */
+internal fun PaintScope.sun(x: Float, y: Float, veil: Float) {
+    glow(x, y, 120f, rgb(0xFFE6A8), veil)
+    soft(Rect(x - 30f, y - 30f, 60f, 60f), rgb(0xFFE3A0).withAlpha(0.42f * veil), 18f)
+    soft(Rect(x - 15f, y - 15f, 30f, 30f), rgb(0xFFEFC6).withAlpha(veil), 4f)
+    soft(Rect(x - 8f, y - 8f, 16f, 16f), rgb(0xFFFBEF).withAlpha(0.85f * veil), 7f)
 }
 
 // A number between 0 and 1 for [i], the same each frame: where a star or a drop is.
@@ -208,7 +166,25 @@ internal class Landscape {
     }
 }
 
-private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Landscape, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f) {
+/** Whether the day's picture at [minute] ([weekend] as for [Activity.at]) is a house, which looks well without what is around it; a train, a park and a forest do not end at the picture's edge. */
+internal fun standsAlone(minute: Int, weekend: Boolean = false): Boolean = when (Activity.at(minute, weekend)) {
+    Activity.ToWork, Activity.Home, Activity.Sport, Activity.Outing -> false
+    else -> true
+}
+
+/** What stands in the day's picture ([drawDay]) and nothing around it, no sky and no lawn: over whatever is there already. */
+internal fun PaintScope.drawDayAlone(stage: DayStage, person: ScenePerson, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, turn: Float = 0f, weekend: Boolean = false) {
+    val clear = kind == WeatherKind.Clear || kind == WeatherKind.MostlyClear || kind == WeatherKind.PartlyCloudy
+    val snow = kind == WeatherKind.Snow || kind == WeatherKind.SnowShowers
+    stage.draw(this, height - 46f, minute, sunrise, sunset, Activity.at(minute, weekend), person, phase, skyAt(minute, sunrise, sunset, kind), clear, snow, turn, lawn = false)
+}
+
+/**
+ * One picture of the day at [minute], [phase] seconds into its movements; [stage] and [land] keep
+ * what they fill for the next one, [turn] is by how many degrees it is turned, [weekend] on a
+ * Saturday or Sunday. The desktop shell's widget draws it too (examples/shell).
+ */
+internal fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Landscape, minute: Int, sunrise: Int, sunset: Int, kind: WeatherKind, phase: Float, under: Float = 0f, turn: Float = 0f, weekend: Boolean = false) {
     val w = width
     val h = height
     val sky = skyAt(minute, sunrise, sunset, kind)
@@ -231,11 +207,9 @@ private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Lands
         val f = (minute - sunrise) / dayLength.toFloat()
         val x = w * (0.45f + 0.45f * f)
         val y = groundTop * 0.72f - sin(PI.toFloat() * f) * groundTop * 0.5f
-        val veil = if (clear) 1f else 0.35f
-        glow(x, y, 90f, rgb(0xFFE6A8), veil)
-        circle(x, y, 16f, rgb(0xFFEDC2).withAlpha(veil))
+        sun(x, y, if (clear) 1f else 0.35f)
     } else if (sky.night > 0.5f) {
-        val f = Math.floorMod(minute - sunset, 1440) / (1440 - dayLength).toFloat()
+        val f = (minute - sunset).mod(1440) / (1440 - dayLength).toFloat()
         val x = w * (0.45f + 0.45f * f)
         val y = groundTop * 0.7f - sin(PI.toFloat() * f) * groundTop * 0.48f
         val veil = if (clear) 1f else 0.3f
@@ -293,7 +267,7 @@ private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Lands
     }
 
     // The ground and what the person does on it, in 3D, seen through the hour's air.
-    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute), person, phase, sky, clear, snow)
+    stage.draw(this, groundTop, minute, sunrise, sunset, Activity.at(minute, weekend), person, phase, sky, clear, snow, turn)
 
     // Weather in front of everything.
     when (kind) {
@@ -306,7 +280,7 @@ private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Lands
             val y = groundTop - 60f + i * 22f
             soft(Rect(-40f + sin(phase * 0.2f + i) * 30f, y, w + 80f, 30f), Color.White.withAlpha(0.16f), 24f)
         }
-        else -> if (kind.wet) fallingRain(kind, phase, sky)
+        else -> if (kind.wet) fallingRain(kind, phase, sky, h - under)
     }
     if (kind == WeatherKind.Thunder && (phase % 7f) < 0.12f) quad(Rect(0f, 0f, w, h), Color.White.withAlpha(0.3f))
 
@@ -320,17 +294,23 @@ private fun PaintScope.drawDay(stage: DayStage, person: ScenePerson, land: Lands
     quad(Rect(0f, fade, w, h - fade + 1f), linearGradient(90f, sky.base.withAlpha(0f), sky.base))
 
     // When it rains, drops land on the glass the scene is seen through, as on a window.
-    if (kind.wet && kind != WeatherKind.Snow && kind != WeatherKind.SnowShowers) dropsOnGlass(kind, phase, sky)
+    if (kind.wet && kind != WeatherKind.Snow && kind != WeatherKind.SnowShowers) dropsOnGlass(kind, phase, sky, h - under)
 }
+
+/** How far down and across the scene the page's large type stands, as parts of its height and width. */
+private const val TYPE_BELOW = 0.5f
+private const val TYPE_ACROSS = 0.62f
 
 /**
  * Rain falling through the scene: streaks at many depths, the near ones faster, longer,
  * brighter and wider than the far ones, each blurred by its own motion (a faint long tail and a
  * brighter head), all slanted by a wind that comes in gusts.
  */
-private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
+private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky, floor: Float = height) {
     val w = width
-    val h = height
+    // It falls to the ground and no further: what the page lays over the scene's foot, the
+    // card of the hours, is not rained through.
+    val h = floor
     val heavy = kind == WeatherKind.HeavyRain || kind == WeatherKind.Thunder
     val count = when (kind) {
         WeatherKind.Drizzle -> 50
@@ -345,10 +325,12 @@ private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
         val near = hash(i, 16)
         val speed = (if (kind == WeatherKind.Drizzle) 200f else 360f) + near * 520f + hash(i, 14) * 80f
         val length = (if (kind == WeatherKind.Drizzle) 5f else 9f) + near * (if (heavy) 30f else 22f) + hash(i, 17) * 6f
-        val alpha = 0.1f + near * 0.32f
         val width = 0.6f + near * 1.1f
         val y = (hash(i, 13) * span + phase * speed) % span - 30f
         val x = ((hash(i, 15) * (w + 120f) + y * wind) % (w + 120f)) - 60f
+        // Fainter where the place's name and the temperature stand, at the top left: the thin
+        // figures are to be read through the rain, not the rain through them.
+        val alpha = (0.1f + near * 0.32f) * (if (y < height * TYPE_BELOW && x < w * TYPE_ACROSS) 0.4f else 1f)
         val tailX = x - length * wind
         val tailY = y - length
         line(tailX, tailY, x, y, rain.withAlpha(alpha * 0.45f), width)
@@ -363,9 +345,10 @@ private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
  * darker rim below, a bright spot where the light comes in and a glint where it gathers. Every
  * drop lives through cycles of its own, each in another place, so the glass never empties.
  */
-internal fun PaintScope.dropsOnGlass(kind: WeatherKind, phase: Float, sky: Sky) {
+internal fun PaintScope.dropsOnGlass(kind: WeatherKind, phase: Float, sky: Sky, floor: Float = height) {
     val w = width
-    val h = height
+    // The glass ends where the page's own card begins.
+    val h = floor
     val count = when (kind) {
         WeatherKind.Drizzle -> 14
         WeatherKind.HeavyRain, WeatherKind.Thunder -> 34

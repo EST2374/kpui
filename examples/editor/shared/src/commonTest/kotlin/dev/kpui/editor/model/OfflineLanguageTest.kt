@@ -18,6 +18,18 @@ class OfflineLanguageTest {
     }
 
     @Test
+    fun aStyleSheetsNamesHaveDashes() {
+        val rope = Rope.of(".btn-primary { color: var(--btn-back) }\n.btn-\n")
+        val at = rope.toString().lastIndexOf("btn-")
+        assertEquals(listOf("btn-primary"), Words.complete("btn-", rope, at, dashes = true))
+        assertEquals(listOf("--btn-back"), Words.complete("--b", rope, at, dashes = true))
+        // Elsewhere a dash takes away.
+        val code = Rope.of("total-tax")
+        assertEquals(listOf("tax"), Words.complete("ta", Rope.of("ta"), 0, listOf(code)))
+        assertEquals(listOf("total-tax"), Words.complete("to", Rope.of("to"), 0, listOf(code), dashes = true))
+    }
+
+    @Test
     fun theOutlineOfAKotlinFile() {
         val code = """
             package demo
@@ -65,6 +77,36 @@ class OfflineLanguageTest {
         )
         val point = outline.first()
         assertEquals("Point", code.substring(point.offset, point.offset + 5))
+    }
+
+    @Test
+    fun bracesInAConstructorsDefaultsAreNotTheClasssBody() {
+        val code = """
+            class Keymap(block: Keymap.() -> Unit = {}) {
+                private val bindings = ArrayList<KeyBinding>()
+                fun bind(keys: String) { val local = 1 }
+                fun context(name: String, block: Keymap.() -> Unit = {}) { fun helper() = 1 }
+            }
+
+            class Timer(
+                val clock: Clock = object : Clock {
+                    override fun now(): Long { return 0 }
+                },
+                onEnd: () -> Unit = { class Local { val a = 1 } },
+            ) : Base({ 1 }) {
+                fun start() {}
+            }
+
+            class Plain(block: () -> Unit = {})
+            fun after() { val local = 1 }
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                "Class Keymap 0", "Property bindings 1", "Function bind 1", "Function context 1",
+                "Class Timer 0", "Function start 1", "Class Plain 0", "Function after 0",
+            ),
+            Outline.of(Rope.of(code), KotlinTokenizer).map { "${it.kind} ${it.name} ${it.depth}" },
+        )
     }
 
     @Test

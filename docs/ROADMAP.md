@@ -101,6 +101,12 @@ in parallel on branches of their own.
    the messenger loses none of their contacts. From there on the apps also aim at privacy
    (added 2026-12-14): as little data as possible to Samsung and Google, the rest to EU or
    self-hosted services, as far as a stock phone allows (X4 to X6).
+7. **Phones without Google, and Linux phones (added 2026-12-27).** The same apps on Android
+   without Google's services (X6) and on Linux phones (M11). In this order: the small repairs
+   named in both items and a check on a phone with GrapheneOS or /e/OS; then FuriOS as the
+   first Linux phone, since it is a Debian with Phosh; Ubuntu Touch and Sailfish OS last. The
+   repairs need no phone and can start at any time, the abort without Vulkan (M11, part 2)
+   first, because a Linux computer can meet it too.
 
 Deferred again by the maintainer on 2026-12-04: macOS and Windows (M5b, M6 part 6). Until a Mac
 and a Windows machine are part of the work, the builds leave out their targets, which slowed
@@ -1525,7 +1531,7 @@ findings:
 - **The same renderer a third time.** `WebGlRenderer` takes the same `GpuFrame`s, uploads the
   same atlas rectangles and makes one instanced draw call per draw command, as `WebGpuRenderer`
   does. Its shaders are the WGSL ones written again in GLSL ES 3.00, function for function
-  (`GlslShaders.kt` in `kpui-web`, until a second OpenGL back end wants them in `kpui-gpu`).
+  (`GlslShaders.kt`, since M11 part 4 in `kpui-gpu` with the renderer itself, `GlRenderer`).
 - **What WebGL 2 lacks.** No storage buffers: the instances go into textures of four floats a
   texel, 1024 texels wide, which the shaders read with `texelFetch`, as GPUI's WebGL shaders do
   ([GPUI-REFERENCE.md](GPUI-REFERENCE.md)); float textures need no extension to be read this
@@ -1684,6 +1690,14 @@ ARM64 in every distribution named above.
   neither, such as the original PinePhone's Mali-400, uses the CPU reference
   (`KPUI_RENDERER=cpu` chosen automatically, as without an adapter today). Which devices get
   which path is measured and listed, not assumed.
+  Found on 2026-12-27: OpenGL ES through wgpu is no way out on Mali. kpui's shaders read their
+  instances from a storage buffer in the vertex stage, which
+  [Arm's OpenGL ES drivers do not offer](https://community.arm.com/support-forums/f/graphics-gaming-and-vr-forum/52064/do-you-have-a-plan-to-support-ssbo-at-vertex-shader-on-opengl-es),
+  while Vulkan does. And the CPU is for emergencies only: a gallery page takes it 390 to 710 ms
+  in the browser (PERFORMANCE.md). Hence part 4, which draws there with OpenGL ES 3.0.
+- **Phones with Android's drivers.** FuriOS, Ubuntu Touch and Sailfish OS run on the vendor's
+  Android kernel and reach its GPU driver through libhybris, not through Mesa. What such a
+  driver offers a Wayland window has to be measured on each phone.
 - **Phones (part 3).** A phone's Linux is a Wayland session (Phosh, Plasma Mobile, Sxmo) and
   needs from the SDL host what Android's host already does: touch through I4's common
   `Window.touchDown/Move/Up` (SDL's `SDL_EVENT_FINGER_*`; SDL's synthesised mouse events give
@@ -1744,6 +1758,20 @@ on-screen keyboard work in the gallery's text field.
   tarball. The JVM gallery on the same board as a side check (Skiko ships a `linux-arm64`
   runtime, which `gradle/skiko-runtime.gradle.kts` already picks; `kpui-wgpu` needs the
   `aarch64` archive from part 1).
+  - First, without a phone (small): a Wayland window on a machine without Vulkan. `WgpuContext`
+    asks for its instance and adapter without naming the window, gets an OpenGL ES adapter that
+    cannot draw into it, and `WgpuWindowSurface` configures the surface although it lists no
+    format. A C program with the same calls and the same wgpu-native aborts there (2026-12-27,
+    Mesa's software drivers; kpui itself was not run). To do: create the surface first, give
+    the instance the Wayland display and the adapter request the surface, and take a surface
+    without formats or a refused device as "no GPU", so that the CPU draws. `kpui-wgpu`'s
+    `WgpuDesktopSurface` assumes a format in the same way and is checked with it.
+  - The measurement that decides the order of parts 4 and 5: does wgpu-native open a window on
+    a FuriLabs FLX1s (Mali-G68)? A project on its sister model reports
+    [Vulkan 1.1 without a render node](https://github.com/x-vlad-x/sorrel). If it does, part 5
+    comes first; if not, part 4.
+  - An easier first phone is one with an Adreno GPU, a mainline kernel and Mesa, such as a
+    Fairphone 5: touch, keyboard and window can be checked there before Mali is solved.
 - [ ] Part 3, phone input: touch, on-screen keyboard, insets and rotation in the SDL host, after
   I4 has moved touch handling into common code. Then a package (Flatpak or the distribution's),
   decided with the maintainer.
@@ -1765,6 +1793,77 @@ on-screen keyboard work in the gallery's text field.
     keyboard's exclusive zone as the compositor's resize; rotation and fractional scale drawing
     at the new size and scale, and whether the screen reader's tree needs its scale again after
     a change of the display's scale; the platform's touch slop and long-press time.
+  - Left in the host (added 2026-12-27): the kind of field for the on-screen keyboard is told
+    since 2026-12-29: `TextKind` through `SDL_StartTextInputWithProperties` (`TextInputKind.kt`,
+    as Android's `KpuiInputConnection` chooses), started again when the focus goes to a field of
+    another kind, since SDL's Wayland driver sends the content type only when text input comes
+    on; a number or an e-mail kind waits for `TextKind` to have one. Whether squeekboard and
+    Maliit follow it is checked on a phone, as above. `SystemAppearance.safeArea`
+    and `keyboardHeight`, which `SdlWindow` does not set. Settings that are kept (K7)
+    and notifications (K6) landed on 2026-12-27 and 2026-12-29.
+  - The package: the program links Debian sid's libraries, with ICU 78 in the name of the file it
+    looks for. FuriOS (Debian forky) is close to that; other systems need Flatpak or the
+    libraries packed along.
+- [x] Part 4, a renderer for OpenGL ES 3.0 (added 2026-12-27, landed 2026-12-29): for GPUs without
+  a usable Vulkan.
+  - **One renderer for both OpenGLs.** WebGL 2 is OpenGL ES 3.0 with other words, so not only the
+    shaders (`GlslShaders`) moved from `kpui-web` to `kpui-gpu` but the whole renderer
+    (`GlRenderer`). A `GlDevice` gives it the API's calls: `WebGlDevice` in the browser,
+    `GlesDevice` on Kotlin/Native, whose functions `gles.def` looks up through SDL at run time.
+  - **The order at start-up** (`openDrawnWindow`): a GPU through Vulkan; else OpenGL ES; else
+    Vulkan in software (lavapipe, which phones have installed beside a GPU it does not know);
+    else the CPU. wgpu's own way through OpenGL ES is not taken any more. `KPUI_RENDERER=gles`
+    asks for OpenGL ES. A machine with neither API got no window at all: wgpu ends a program that
+    asks it for a surface then, so it is asked for its adapters first.
+  - **A context comes with the first frame.** Mesa takes a window's buffer when its context is
+    made, and a Wayland layer is one pixel large until the compositor gave it a size: the
+    shell's wallpaper made before that stayed black until its screen changed size.
+  - **Checked** on an Intel GPU with Mesa: every scene of the WebGPU renderer's test against the
+    CPU (a row more pixels differs on the edges of triangles, OpenGL counting rows from the
+    bottom), again with Mesa held to 3.0 and on the CPU; the gallery and the shell's layers in a
+    nested sway and under Xwayland, resized, pixel for pixel as Vulkan draws them. The gallery at
+    2200 × 1520 costs 2.3 to 2.7 ms a frame, with Vulkan 2.9 to 3.5, on the CPU 780 to 970 (a busy
+    machine). Not checked: a Mali, an Adreno, a Raspberry Pi and vendor drivers through libhybris;
+    that is part 3's check on a phone. On Windows windows without Vulkan and D3D12 stay with wgpu.
+- [ ] Part 5, the example apps as native programs (added 2026-12-27; medium per group of apps):
+  `examples/apps` builds for the JVM and Android only, and over fifty files of its `commonMain` use
+  `java.*`. `examples/isle-web` and `examples/shell` therefore compile the same files again with
+  stand-ins for Java's classes, each with its own.
+  - A module `examples/platform` with small interfaces for what the apps need from a system
+    (files, time and time zones, HTTP, location, notifications, secrets) and one adapter per
+    system. Until an app has moved, the stand-ins live in one place.
+  - `examples/apps` and `examples/keyboard` get `linuxX64` and `linuxArm64`, later `wasmJs`, so
+    that the compiler keeps `java.*` out of common code.
+  - App by app: notes and weather first (one and two files), then the calculator and the clock;
+    the calendar and maps last (12 and 14 files).
+  - Code asks what a system can do (layer shell, Vulkan, ModemManager), not what it is called;
+    what belongs to one desktop, such as Hyprland's sockets, stays in `examples/shell`.
+  - Done 2026-12-30: `examples/platform` with files, work in the background, the wall clock with
+    its offset from UTC, and the feedback form's request (on the JVM only so far), for the JVM,
+    Android, Linux and the browser. The notes use it and nothing of Java's any more: they are in
+    `movedApps` of `examples/apps`, which builds those for `linuxX64` and `linuxArm64` too, and
+    `examples/apps-native` makes the program `kpui-notes` of them. Their sync stays with the JVM
+    until `examples/backend-client` moves.
+  - Done 2026-12-31: the weather, as the program `kpui-weather`: forecast, warnings, the search
+    for places and the scenes. `examples/platform` got requests over https, on Linux through the
+    system's libcurl, which is loaded when the first one is made, and the system's language.
+  - Done 2026-12-31: the weather's rain radar, and with it the first of the maps: their vector
+    tiles, the store that keeps them and the look they are drawn in (`movedFiles` in
+    `examples/apps`). `TilePainter` draws a tile in Kotlin alone, close to what Skia draws, but
+    not the streets' names, which the radar never comes near enough for.
+  - Next: the calculator and the clock; named time zones
+    ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
+- [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
+  Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
+  [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
+  Phone's Mali needs part 4 unless its Vulkan works; until then the APK can be tried in its
+  Android support. On Ubuntu Touch
+  [Wayland is still limited](https://forums.ubports.com/topic/12474/changes-in-ubuntu-touch-24.04-2.0-for-app-developers)
+  and Ubuntu 24.04 has no SDL3 package, so the package brings its libraries.
+- Later, each a project of its own (large) and started only when the maintainer decides: kpui's
+  keyboard as a Wayland input method (`input-method-v2`), phone calls and SMS through
+  ModemManager or oFono, and the launcher on Phosh. On these systems kpui offers single apps
+  first and does not replace the system's own shell.
 
 ### Layout track (independent)
 
@@ -2008,8 +2107,8 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K2 Platform views
 - [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
-- [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
-- [x] K7 Secrets and a key-value store for settings (the native desktop open, and the keyrings of Windows and macOS) ([#225](https://github.com/EST2374/kpui/issues/225))
+- [x] K6 System notifications (Windows, macOS and the browser open) ([#224](https://github.com/EST2374/kpui/issues/224))
+- [x] K7 Secrets and a key-value store for settings (the keyrings of Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
 - [x] K8 Loading images
 - [x] K9 Zoom and pan ([#226](https://github.com/EST2374/kpui/issues/226))
 - [x] K10 Asking the platform and waiting for its answer
@@ -2017,6 +2116,8 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
 - [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+- [x] K19 A sheet that stays open over what it lies on
+- [x] K20 The room for what floats ([#573](https://github.com/EST2374/kpui/issues/573))
 
 **K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
 27 and 56 to 58).
@@ -2045,6 +2146,60 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
   editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
   of a field, which a view's `onMouseDown` still replaces.
+
+**K19 · A sheet that stays open over what it lies on** (for the maps; `examples/apps/FEEDBACK.md` 196).
+- A popover's `sheet` is a dialog: a scrim, the focus inside, closed by a tap beside it. The
+  maps' sheets are not. The list of routes and the card of a place lie over the map and leave
+  it usable, rest at more than one height, and are thrown down or kept. The maps followed the
+  finger by hand for each of them (`SheetDrag`), four times.
+- **Done** (2026-12-27). `standingSheet(stops, stop, onStopChange) { … }` in `kpui-core`, beside
+  the pager, whose way of painting its content elsewhere it shares (`pushChildTransform`): a
+  drag costs no layout. It lies along the foot of the `relative()` box it is in, as tall as
+  what it holds unless it is given a height.
+- A stop is how much of the sheet shows where it rests: pixels (a header's height) or a part
+  of its own height. The stop is controlled state, as a pager's page is: a release reports the
+  one it decided on, the nearest, or after a flick the next one that way, and a caller that
+  refuses sees the sheet go back. A stop set from outside takes it there on a `Spring`.
+- Past its last stop it gives 20 px at the most. With `onDismiss` it goes on down instead and
+  asks to be closed; `open = false` lets it leave below the edge, where nothing of it is
+  painted and what it holds keeps its state, and `true` brings it up. It comes up that way
+  when it first shows, unless the system asks for less motion.
+- A list in it scrolls, but a finger moving up raises the sheet first while it can rise, and
+  one moving down lowers it once the list is at its top, as the sheets of map apps do. This
+  is the one place where an element around a list comes before it; without it a list in a
+  sheet at half its height took every finger (`Window.canScroll`).
+- The maps' four sheets are built on it and `SheetDrag` is gone. `StandingSheetTest` has 22
+  cases: the stops, coming up, the drag without a jump, the nearest stop and the flick, a
+  refused report, the ends that give, the throw and its refusal, closing from outside, a
+  button that is not pressed, the list and the sheet taking turns, and the mouse.
+- Not done: the keyboard (its caller gives the header an `onClick`), a wheel over the header,
+  and a stop named after the header's own height, which the maps do not need since they
+  know theirs.
+
+**K20 · The room for what floats** (C2 of the apps' roadmap; `examples/apps/FEEDBACK.md` 87 and 146).
+- A snackbar, an undo bar, a paste bar and a notice float over a screen and must stay clear of
+  the system's bars, the keyboard and the app's own bars at the foot. Eight apps worked that
+  out with numbers, `bottom(BAR + safeArea.bottom + 16)`, or with a `relative()` box without a
+  height just before their bar. The numbers were wrong as soon as a bar changed its height or
+  the keyboard came, and a picture showed it where a test would not.
+- **Done** (2026-12-28). `floating { }` in `kpui-core` adds a box that the window places in its
+  room for floating things by the box's own insets, and `Div.keepClear()` (after Android's
+  `View.setPreferKeepClear`) makes a bar one of those that the room leaves out. The room is the
+  window less the safe area, keyboard included, less the visible bars that keep clear and lie
+  along one of its edges; it comes from the frame's hitboxes, so bars in views kept from the
+  last frame count, and the box is laid out after the tree, so it follows a bar in the same
+  frame ([ARCHITECTURE.md](ARCHITECTURE.md), "The room for floating things").
+- It is a popover that is always open (`Placement.Floating`), below every other one: a
+  dialog's scrim covers it. It takes no focus, holds no Tab, is closed by nothing but its
+  caller, and comes in and goes out with motion.
+- `navigationBar` and `topBar` keep clear, and the floating `snackbar` floats in the room. The
+  calendar, chat, files, gallery, Isle and notes lost their numbers and their boxes for it; the
+  chat's composer, the notes' bar under a note and the photo viewer's bar keep clear.
+  `FloatingTest` (ten cases: the bars, the keyboard, sides and tops, a hidden bar, a kept view,
+  presses, Tab, a dialog over it, the motion) and `SnackbarTest`.
+- Not done: what floats does not move out of the way of another floating box (a snackbar and a
+  floating button side by side say `right(96.px)`), and floating boxes inside a page popover
+  stay clear of the bars of the tree under the page as well.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from
@@ -2229,8 +2384,9 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   a double tap zooms one step about the tap and a second goes back, a drag pans and
   rubber-bands past the edges, and a lift glides the picture back to where its content covers
   the box. At a zoom of 1 the drag belongs to the container around it; zoomed in, it is the
-  viewer's until the picture's edge, where it hands the press to the pager, which adopts it
-  where the finger is and turns the page as its own drag would.
+  viewer's until the picture's edge, where it hands the press to the pager
+  (`Window.handPressOver`), whose drag begins where the finger is and turns the page as any
+  other drag of it would.
 - Paint transforms compose: a zoom inside a pager's page inside a zoom paints right, and
   `Styled.translate(x, y)` moves a single element's paint the same way, without laying it out
   again (the `translate` FEEDBACK and launcher 10 ask for).
@@ -2240,6 +2396,13 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   handoff at both zooms, the hitbox, the translate) beside the pager's nine. Not done: the
   tiles a 200 MP picture needs once zoomed in (the viewer's `BitmapRegionDecoder`, with K8's
   cache).
+- **With a mouse** (2026-12-26). Ctrl and the wheel zoom about the pointer, a notch by a
+  quarter whatever distance the platform gives it, glided to; smaller steps are a touchpad's
+  pinch, which browsers send as the wheel with Ctrl, and follow the fingers without a glide. A
+  double click does what a double tap does. Zoomed, the wheel alone moves the content to its
+  edge, and from there on, as at a zoom of 1, it is for the container around. Four more cases
+  in `ZoomPanTest`. Not done: keys for the zoom, and a touchpad's pinch on the JVM and the
+  native desktop, where AWT and SDL do not tell of it.
 
 **K6 · System notifications.**
 - Notifications in the system's status bar and shade, posted from common code, with buttons,
@@ -2263,9 +2426,17 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   declined from the notification, and hung up from the ongoing one, beside a build of `main`.
   The name of the roadmap's sketch, `Kpui.notify`, became `Kpui.notifications.post`, next to
   `Kpui.images`, since `notify()` already redraws an entity.
-- Not done: the desktop (`org.freedesktop.Notifications` needs a D-Bus client on the JVM and
-  on Kotlin/Native; posting does nothing there so far), the browser (the Notifications API)
-  and group summaries. Pictures and conversations came with S5 (2026-12-14):
+- **The Linux desktop followed** (2026-12-29), on the JVM and in native programs from one
+  implementation: `FreedesktopNotifications` over a small D-Bus client in common code (`Bus.kt`),
+  installed with `DesktopNotifications.install(app, name)` or `NativeNotifications.install`.
+  Buttons and clicks come back as responses, a conversation shows its messages and its picture, a
+  reply has its field where the desktop offers one (KDE's `inline-reply`). Nine cases in `BusTest`,
+  fifteen in `FreedesktopNotificationsTest` with a made-up desktop, and on a real `dbus-daemon` of
+  the tests' own three in `DesktopNotificationsTest` and one in `NativeNotificationsTest`. The
+  messenger dropped its own host, which started `notify-send` once per notification.
+- Not done: Windows, macOS and the browser (the Notifications API), group summaries, and raising
+  the window after a click on Wayland, which takes the desktop's activation token
+  (`ActivationToken`, not read yet). KDE's field was tried with messages only, not on a KDE desktop. Pictures and conversations came with S5 (2026-12-14):
   `NotificationMessage.senderIcon`, and `NotificationStyle.Conversation`'s `key` and `icon`,
   which make it a conversation of its own in Android's shade and settings (a long-lived
   shortcut); a reply was tried on the emulator there.
@@ -2302,7 +2473,15 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   `Kpui.secrets`, again after a force-stop.
 - The browser followed: `BrowserStorage.install(app)` keeps the settings in the page's
   `localStorage` (`LocalStorageSettingsHost`); it has no place for secrets.
-- Not done: the native desktop (files, and libsecret through cinterop), the Keychain and the Credential Manager with
+- The native desktop followed (2026-12-27): `NativeStorage.install(app)` in kpui-native keeps the
+  settings in the JVM's files (`FileSettingsHost`; the properties format in common code,
+  `PropertiesText`, held against Java's own class with 300 made-up files in each direction) and the
+  secrets in the JVM's keyring entries (`SecretServiceSecrets`). It starts `secret-tool` as the JVM
+  does instead of linking libsecret, which this item first named: a program then starts where
+  the library is missing, and the ARM64 sysroot needs no further packages. Six cases in
+  `NativeStorageTest`, four in `SecretServiceSecretsTest`, one of them against a GNOME Keyring on
+  a D-Bus of the test's own. Windows gets the files (`%APPDATA%`), compiled there only.
+- Not done: the Keychain and the Credential Manager with
   M5b, and the editor server's own token, which stays in a file only its user can read: it runs
   over SSH too, where no keyring is unlocked.
 
@@ -2359,9 +2538,10 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   reaches the model, the fallback, sharing, the one-at-a-time queue, the filter table); the
   dialogs themselves are checked on the platform, not in the headless tests, and the Android
   round-trip was not driven on a phone for this item.
-- Not done: the browser (the web host answers with its fallback, an empty answer — the File
-  System Access API wants a user gesture inside the page, which a window call has none of), a
-  saver (`ACTION_CREATE_DOCUMENT`, SDL's save dialog), and sharing *into* an app on the desktop
+- The browser came later: a file input, which browsers open for some seconds after a press or a
+  key, long enough for a handler's `launch`, and `navigator.share`, or a download where the
+  browser shares no files of that kind (`BrowserFiles.kt`, `BrowserFilesTest`).
+- Not done: a saver (`ACTION_CREATE_DOCUMENT`, SDL's save dialog), and sharing *into* an app on the desktop
   (none has a share sheet).
 
 **K11 · A pager.**
@@ -2664,7 +2844,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
 - Phone: one file at a time in full screen, the project in a drawer, quick switching between open
   files, editing by touch with the soft keyboard or with a hardware keyboard. Not the desktop IDE
   made smaller: no tool windows and no splits on a phone.
-- Its own name, icons and themes; no JetBrains assets, icons or branding. Non-goals: debugger,
+- Its own name, icons and themes; no JetBrains assets, icons or branding. Non-goals:
   build-system integration, VCS beyond read-only gutter markers (stretch), plugins, and running
   builds or language servers on the phone.
 
@@ -2883,8 +3063,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `editorTypePhone` composes at 1.48 ms a frame (95th percentile 1.91 ms) and deletes at
     1.25 ms on the JVM. The manual test steps are in `docs/ARCHITECTURE.md`, "Input methods";
     what was hard in `examples/editor/FEEDBACK.md`, points 37 to 41.
-  - [ ] By hand: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a keyboard), and
-    a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test).
+  - [x] The toolbar over a selected name also offers Rename and, in a project, Go to declaration and Find usages, as the
+    menu of the right button does, which a finger cannot open; in a second row, since a phone is
+    too narrow for one.
+  - [x] The keyboard does not cover what a finger chose: when it comes up, the row of the caret or of the selected word
+    goes up over it, with the handles and the toolbar, and typing in the last row in view scrolls. Where kpui's own
+    keyboard is up, whose row over a field of code has Esc, Tab, Ctrl, the arrows and the brackets, the editor's row leaves
+    these out (`EditorView.keyboardHasCodeKeys`; Android says which keyboard is chosen).
+  - [ ] By hand, on a real phone: Gboard and Japanese input, swipe typing (`adb` cannot swipe on a
+    keyboard), and a real Bluetooth keyboard (steps 2, 6 and 7 of the manual test). Nothing else
+    of EM1 is open.
 
 **EM2 · Phone shell.**
 - The editor in full screen, the project tree in a drawer that opens with a swipe from the edge,
@@ -2907,6 +3095,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     persistable permission and opens it again on the next start; on pause it saves every
     changed file and writes the open files with their carets (`IdeSession`), which come back
     after the process was killed.
+  - [x] A folder that is gone at the next start is said by its name, with "Open folder" and "Try again",
+    where there was an editor without files before. It is kept until another one is chosen, since a
+    provider does not say whether a folder was deleted or its memory card is out of the phone. Android 17
+    takes the right to a deleted folder back; then there is nothing to try again.
   - [x] Checked on the Galaxy S24 Ultra: a folder opened through the picker, a file opened from
     the drawer by tapping, edited with Samsung Keyboard and saved when the editor went to the
     background; the open files came back in a new activity. With 3 buttons the whole edge
@@ -2963,6 +3155,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     if it had held for a while, else when the editor is in front again, another file opens or
     someone types, and less often while that fails. The host says when a server stopped
     (`saysEnd`), and such a one is not started again by itself: it would hide why it stopped.
+  - [x] A network that goes away says nothing, and TCP waits a quarter of an hour for it: reading
+    and saving hung after the phone had left the wireless network. A request that hears nothing
+    asks whether anyone is there and connects again after 30 seconds, and the first one after a
+    pause does so within 3 (`Patience`). The host ends what the same client still had of a
+    language server, since a project's index is for one at a time.
   - [x] Checked on the Galaxy S24 Ultra against this laptop through `adb reverse`: the tree,
     go-to-file and a Kotlin file came from the laptop, kotlin-lsp started there and its
     diagnostics showed on the phone, the file was written back when the editor went to the
@@ -2979,6 +3176,22 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
+    what is missing when it was refused. Not yet tried on a phone.
+  - [x] The connection is sealed (version 2 of the protocol): after the proofs every message
+    is encrypted with ChaCha20-Poly1305 (RFC 8439), one key per direction, and numbered. The
+    keys come from the token and from an X25519 exchange (RFC 7748) of two numbers that each
+    side makes for one connection and forgets with it; both ciphers are in common code as
+    SHA-256 is, checked against the standards' vectors and the JDK's. The network between
+    phone and computer could read the code before, and with `--listen=` put itself in between
+    and write files in the phone's name; now it can neither read a message nor change, drop,
+    repeat or reorder one, the client's proof covers what it asks for, and whoever gets the
+    token later cannot open a connection that was recorded before. The host no longer sends a
+    proof: that the phone can open its answer is one. An editor from before and a new one
+    refuse each other, the new phone with words that say which side to update, so nobody can
+    talk a side into the open protocol. Left: a token that a person made up can be guessed by
+    a machine that pretends to be the host (no longer from a recording); the token `--serve`
+    makes cannot.
+  - The phone keeps the token in the framework's secrets since K7.
 
 **E5 · Closer to IntelliJ.**
 - What someone who works in IntelliJ every day reaches for without thinking, with IntelliJ's
@@ -3007,7 +3220,21 @@ renderer. It is where the input track and M7's Android part get their acceptance
     bar's options (regular expression, case, words); the matches are listed by file in the tool
     window under the editors, each with its line and the match marked, and Enter opens one
     with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
-    most). Picture `ide-find-in-files`.
+    most). Several files are read and searched at a time, a text without a regular expression
+    (`TextScan`), and no more than the start of a picture is read (`ProjectFs.readIfText`): this
+    repository's 1,900 files take 0.05 s on the JVM and 0.2 s in the native program on 4 cores,
+    after 1.4 s and 2.1 s. Picture `ide-find-in-files`.
+  - [x] What reads the whole project the first time reads several files at a time (`readAtOnce`):
+    Go to Class and Go to Symbol, the names for imports, the hierarchy of types, what follows a
+    move, the classes for Generate. Reading a file from top to bottom tokenizes each line once
+    (`Highlighter`), not twice. For this repository (1,000 Kotlin files, 4 cores) the symbols
+    take 0.2 s on the JVM and 0.5 s in the native program, after 0.9 s and 1.2 s; the imports
+    0.25 s and 0.65 s, after 1.7 s and 2.7 s.
+  - [x] The JVM program starts faster from its second run on: `bin/kpui-editor`, which the menu
+    entry starts, has Java 25 keep the classes that the first window loaded (an AOT cache) and
+    hands them to the next ones. 0.65 s instead of 1.12 s until a file is painted and 34 MB less,
+    on 4 cores (`docs/PERFORMANCE.md`). Closing that first window takes Java about 2 s more, out
+    of sight.
   - [x] Replace in Files: Ctrl+Shift+R opens the same tool window with a field for what
     replaces each match (`$1` and the like for a regular expression's groups); the list shows
     what each match becomes, and Replace all changes the open files in their editors, as one
@@ -3048,8 +3275,40 @@ renderer. It is where the input track and M7's Android part get their acceptance
     list where they come first, and Tab visits their stops: `prop`, `propg`, `ctor`, `efctor`,
     `class`, `record`, `fact`, `throws`, `foreach`, `try` and the like, and EF Core's `unique`,
     `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
-    Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
-    with warnings as errors and its grading tests pass. Picture `ide-generate`.
+    Checked on an EF Core exercise with grading tests: the generated code compiles
+    with warnings as errors and the tests pass. Picture `ide-generate`.
+  - [x] The right mouse button in the code opens a menu, as in IntelliJ: context actions, cut,
+    copy, paste, declaration, usages, rename, Generate, reformat, comment and run. What
+    Generate makes is now asked in a dialog that ticks the members and shows the code they
+    make; C# fields can get properties, with or without a setter. Pictures `ide-code-menu`,
+    `ide-generate-dialog`.
+  - [x] Java without a language server: colours (`JavaTokenizer`), the structure and Go to
+    Class, imports by themselves (the JDK, JUnit, JPA and the project's own classes), live
+    templates (`psvm`, `sout`, `fori`), and Generate as in IntelliJ: constructor with
+    `super(...)`, getters and setters, equals and hashCode, toString (`JavaCode`). Checked
+    with `javac`. Pictures `ide-generate-java`, `ide-generate-java-menu`.
+  - [x] Surround with (Ctrl+Alt+T, the right click, the Code menu): `if`, loops, `try`, `using`,
+    `lock` and the like around the selected lines, or around the statement that begins at the
+    caret's line, in Kotlin, Java, C#, C, C++, JavaScript, TypeScript, Rust, Go and Python
+    (`SurroundWith`). Whole lines go in, as many as it takes for the brackets to have their
+    partners, in Python for each statement to have its block (`PythonBlocks`); Tab goes through
+    the gaps. Not done: a part of a line. Pictures `surround-*`.
+  - [x] Unwrap or remove (Ctrl+Shift+Delete, the right click, the Code menu): takes an `if`, a
+    loop, a `try` or a plain block away from around the caret and leaves what is in it, or takes
+    an `else`, `catch` or `else if` out with it, in the same languages (`Unwrap`). In Kotlin also a
+    call with a block, as `run { }`. Not done: a body without braces, or in Python on the line of
+    its `if`, and an `if` whose value is used. Pictures `unwrap-*`.
+  - [x] Java with a language server: the editor starts Eclipse's `jdtls` where it is installed,
+    for problems, completion, usages and renaming, also in a folder without a build file
+    (`JdtlsTest`, skipped without it). Its newest builds need Java 25.
+  - [x] Bookmarks: F11, or the menu of the code, marks the caret's line with a ribbon in the
+    gutter; Shift+F11 lists the marked lines of all files, open or not, by what they say.
+    A mark goes along with its line, also when the line is moved or another program changes
+    the file, and outlives a restart (`Bookmarks`, `IdeSession`). Pictures
+    `ide-bookmarks`, `ide-bookmarks-gutter`.
+  - [x] The gutter stays at the left edge while long lines scroll sideways, and what is pressed
+    there means the line, not the code under it (`GutterTest`; pictures `gutter-light`,
+    `gutter-dark`).
   - [x] Imports without a server, and Generate in every language with classes: a name typed
     that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
     extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),
@@ -3105,7 +3364,7 @@ renderer. It is where the input track and M7's Android part get their acceptance
     order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
     each with a letter for its kind, the class it is in and its file, and Enter puts the caret
     on the name, as a jump Back returns from. The declarations come from the editor's own
-    outline (`ProjectSymbols`, Kotlin, C#, C and C++), so they are there without a language server:
+    outline (`ProjectSymbols`), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
     `workspace/symbol` for the languages without an outline, later. Pictures
@@ -3118,6 +3377,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     its shape; of an `#if` and its `#else` a half function counts once. Compared with
     `ctags` on Redis, HarfBuzz, GoogleTest and nlohmann/json: what is missing are nearly always
     names inside functions and the macros of tests. Pictures `ide-structure-cpp-*`.
+  - [x] The same for JavaScript, TypeScript, Python, Rust and Go (`ScriptOutline`, `PythonOutline`,
+    `RustOutline`, `GoOutline`, on `CodeTokens`). What an `impl` or a function with a receiver holds
+    knows its type; a constant that holds a function is one; Ctrl+Q reads a Python function's own
+    string. A project's packages and what Cargo and Maven build (`.venv`, `target`) are not listed.
+    Compared on 2,000 files with `typescript`, `ast`, `go/ast` and rust-analyzer: what is missing
+    are second statements on a line in Python, Go fields named like a built-in type, and on
+    purpose `mod a;` and an `impl`'s own types. Pictures `ide-structure-ts-light`, `ide-structure-rs-dark`.
   - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
     tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
     lists a few of each kind under its title, a tab of its own thirty; before anything is
@@ -3134,9 +3400,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     this file's first, and on to the next of the same name when pressed on
     one; Ctrl+Q and the pointer show the declaration's line and the comment above it
     (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
-    every place the name is written as a whole word, in the Usages tool window. They go by
+    every place the name is written as a whole word, in the Usages tool window, but not where
+    a comment only has the word in a sentence (`[put]` and `@param put` count). They go by
     the name alone, which a server does better, so a server's answers take their place where
-    one runs. Rename says that it needs a server: a search by name cannot tell which places
+    one runs. Rename needs one for what other files know, since a search by name cannot tell which places
     mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
@@ -3179,6 +3446,114 @@ renderer. It is where the input track and M7's Android part get their acceptance
     it can, one from before offers nothing), and in a folder on the phone itself: Android
     gives its files ids that change with their names, `DocumentProjectFs` gives them paths. Pictures
     `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
+  - [x] A file or folder goes to another folder of the project with "Move…" in the same menu (F6
+    in the tree, as in IntelliJ): the folders by a few letters, or a path for a new one
+    (`FileMover`). Or the mouse pulls it there (`TreePull`): the folder under it is marked, a
+    folded one opens when the mouse rests on it, and what was let go is asked about first.
+    Nothing is replaced on the way. In the phone's own folders it rests on
+    `DocumentsContract.moveDocument`, which was not tried on a phone. Pictures `move-*`.
+    Not done: the tree does not scroll by itself at its edges.
+  - [x] Several files and folders at once (`TreeChoice`): Ctrl and Shift with a click, Shift with
+    the arrows, Home and End, Ctrl+A. The mouse pulls all of them, "Move…", "Delete…" and "Copy
+    path" are about all of them with one question, and Enter opens the files among them. What is
+    in a folder that is chosen as well goes with the folder. A name that two of them have, or
+    that is taken where they go, is said before anything moves; where the disk refuses one, the
+    question goes on about it and the rest. Packages and imports change once for all. Pictures
+    `tree-several-*`. Not done: a finger chooses one, so on a phone it is one at a time.
+  - [x] Colours for what else lies in a project (`Tokenizer.forFile`): JavaScript and TypeScript
+    with tags, Python, Rust, Go, HTML, XML, CSS, SCSS, JSON, YAML, TOML, settings files, SQL, shells,
+    Dockerfiles and Markdown, whose fenced code is read in its own language as a page's script and
+    style are. Ctrl+/ writes the comment of the language at the caret, `<!-- -->` where there is
+    no other; Enter goes deeper after `if x:`, `key:`, `then` and `<div>`. They are scanners of a
+    line with a number as state, so a minified file costs its length. "Reformat code" no longer
+    pushes a file to the left whose indentation has a meaning: it says that this needs a language
+    server. Pictures `language-*`. Not done: Vue's and Razor's own
+    code in a page.
+  - [x] Tags close themselves (`Tags`) in HTML, XML, Vue and JSX: `<div>` gets its `</div>` behind the
+    caret unless it has one, and `</` gets the name of the element it is in. Undo takes back only
+    what was added.
+  - [x] The two names of an element stay the same (`TwinTags`): while one is edited the other
+    follows, in one step to undo, also when all of the name goes first. Not done: with a soft
+    keyboard that composes words, and with several carets.
+  - [x] Everything folds, not brackets alone (`Blocks`): elements between tags, with their attributes
+    where these take lines of their own, comments between tags, what is below a heading and the code in
+    Markdown and AsciiDoc, and in Python, YAML and shell scripts the lines that stand further in.
+    "Collapse" once more takes the block around.
+  - [x] Language servers for JavaScript, TypeScript, Python, Rust and Go, started where they are
+    installed: `tsc` of TypeScript 7 (or `vtsls`, `typescript-language-server`), pyright (or
+    `basedpyright`, `pylsp`, `jedi-language-server`), `rust-analyzer`, `gopls`. For them the editor
+    asks for a file's problems (`textDocument/diagnostic`) where a server does not tell them by
+    itself, asks for the import of a proposal once it is chosen, and tells pyright of the packages
+    in the project's `.venv`. A project's own programs are never started (`InstalledServersTest`, each
+    skipped without its server).
+  - [x] Language servers hear of files that change on the disk, whoever writes them: another branch,
+    a build, a package manager (`workspace/didChangeWatchedFiles`, `ProjectWatch`). The project's
+    folders are watched from when the first server asks for it, without what a build writes
+    (`FileIndex.skipped`) and folders behind links. Not done: a phone in a computer's project.
+  - [x] Ctrl+Alt+B goes to what implements a type or a function, several are listed under the editors
+    as usages are, and the menus go to the type of a name (`textDocument/implementation`,
+    `typeDefinition`), where a language server says so.
+  - [x] What a language server adds for the reader stands between the characters, as in IntelliJ: the name
+    of a parameter before a literal, and the types that the code leaves out (`textDocument/inlayHint`,
+    `InlayHints`, `RowHints`). A setting turns it off. Of a file of more than 5,000 lines only the
+    beginning has them.
+  - [x] Ctrl+Alt+H shows who calls the function at the caret, who calls those and so on, or what it
+    calls, as a tree that asks the language server for each step when it is unfolded (`HierarchyTree`).
+  - [x] Ctrl+H shows what extends the type at the caret, or what it extends (`textDocument/prepareTypeHierarchy`;
+    clangd, gopls, csharp-ls and Java's answer it). Where no server does, and for the subtypes that
+    Kotlin's never names, the headers of the project's types are read (`TypeHeaders`, `ProjectTypes`; by
+    name, so without imports; not in Go, and without types inside functions). Ctrl+Alt+B on a type goes by
+    them too. Pictures `ide-type-hierarchy`, `ide-type-hierarchy-offline`.
+  - [x] Language servers for HTML, CSS, JSON, YAML and shell scripts, those of VS Code, as extras: where
+    one is missing the status bar says nothing. Their proposals have places to fill in that Tab goes
+    through (`ServerSnippet`), and a `-` belongs to a name in these languages. Not done: the schemas
+    VS Code brings for files such as `package.json`.
+  - [x] A file keeps its own indentation (`Indentation`): two, four or another number of spaces or
+    tabs, taken from its lines, for Enter, Tab, Backspace, templates, "Reformat code" and the
+    lines that show the levels. The status bar says which. The tab size of the settings counts
+    for files that have none yet, but for YAML, which begins with two.
+  - [x] The project's `.editorconfig` files say how its files are written (`EditorConfig`): spaces or
+    tabs, how wide a level and a tab are, what ends the first line of a new file, spaces at the ends
+    of lines and the line break at the end of the file when it is saved. That comes before what a
+    file's lines tell and before the settings. A file that saves itself keeps the spaces of the line
+    somebody types in. Not done: turning the line endings of a file that has some already into
+    others, `charset`, `max_line_length`, a file changed by another program before a file is opened
+    again.
+  - [x] Markdown and AsciiDoc files show as pages beside their text: "Text", "Both" and
+    "Page" over the file choose, and the choice is kept. The page follows the text as it is typed
+    and scrolled, links open files, headings and the web, a task is ticked on the page, and
+    pictures of the project show; those of the web stay their description, since nothing is loaded
+    unasked. AsciiDoc has its colours. Not done: files that an AsciiDoc file includes, selecting
+    text on the page.
+  - [x] An SVG file shows as a picture beside its text, with the same buttons, and follows what is
+    typed; pages show such pictures too. The editor draws it itself (`VectorPicture`): shapes,
+    lines with their ends, corners and dashes, gradients, groups, symbols, style rules, clips,
+    arrowheads and text. What it leaves out stands over the picture. Not done: filters, masks that
+    fade, patterns, pictures inside a picture, movement.
+  - [x] So does one of Android's vector drawables, a `res/drawable` file that begins with `<vector>`
+    (`DrawableReader` says the same as an SVG file would). Its colours come from `values/colors.xml`
+    beside it; one of a theme is grey, and the line over the picture says so. A picture that would
+    not be seen on the editor's ground, such as a white icon, gets the other one. Not done: other
+    drawables (`<shape>`, `<layer-list>`), `trimPath`, colours that go around a point.
+    Pictures `page-ic_weather.xml-*`.
+  - [x] A PDF shows its pages (`PdfView`), sharp in any size, and stays at its page when another
+    program makes it anew. poppler's `pdfinfo` and `pdftoppm` draw it on Linux, where they are
+    installed, and `PdfRenderer` on Android (`Pdfs`). On Linux its text (`PdfText`, from poppler's
+    `pdftotext`) is selected with the mouse over lines and pages, copied and searched (Ctrl+F,
+    F3), also where a line's end divides a word, and web addresses in it open. Not done: the
+    browser, text on Android, links that only the file knows, locked files.
+  - [x] After a move, or a folder's new name, the code follows (`MovedCode`): the package of a
+    Kotlin or Java file is the one of its folder, imports, stars, aliases and full names in the
+    other files change with it, what was seen without an import gets one, and what is in the
+    same package now loses it; `#include`s follow a header. Open files change in their editor
+    (one step to undo), the others on disk, and the status bar says how many. A tick turns it
+    off. It looks at names, not types. Tried on this repository: with `Color.kt` and
+    `Geometry.kt` of kpui-core, `Rope.kt` and three packages in other places it still compiled.
+    Not done: C# namespaces, class names in quotes, manifests and build files.
+  - [x] The same for languages whose server knows it (`workspace/willRenameFiles`: TypeScript 7's,
+    rust-analyzer, Pyright for folders), asked before a file or folder is moved or gets another
+    name. A server that takes more than ten seconds or fails holds nothing up; the status bar
+    says so. Only a server that runs is asked, so one file of the language must have been open.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held
@@ -3187,6 +3562,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     "Load from disk". A word an input method is composing goes on through a save. "Save
     changes?" is asked only with the setting off, or where a file could not be written.
     Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
+  - [x] PNG, JPEG, WebP and GIF files show as pictures instead of code (`PictureView`,
+    `PictureFile`), moving ones play: whole at first, then larger and smaller with the buttons over
+    them, Ctrl and the wheel, two fingers or the keys `+`, `-`, `0` and `1`. They are only looked
+    at, never written, and shown anew when another program changes them. A file is refused by what
+    its header says before it is decoded, above 16 MB, 8192 pixels a side or 26 million in all. Not
+    done: SVG, which opens as the text it is, and pictures in Git's differences. Pictures `picture-*`.
   - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
     and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
     `name=value` a line, and in the app's preferences on Android.
@@ -3232,8 +3613,40 @@ renderer. It is where the input track and M7's Android part get their acceptance
     the count and the tree grow by what the tool prints (`TestOutput`): Gradle names what failed
     and counts the rest, .NET names every test, Maven's files are read class by class.
     Alt+Shift+F10 shows the command to change it, for arguments or variables; the arrow uses the
-    changed one from then on. What ran last is kept with the project's open files. Not done: a
-    debugger. Pictures `run-*`.
+    changed one from then on. What ran last is kept with the project's open files. Pictures `run-*`.
+  - [x] Debugging Kotlin and Java, where there is a terminal: a click on a line's number or
+    Ctrl+F8 sets a breakpoint (the next line that does something, `Breakpoints`), which moves
+    with the text and is kept with the project. The beetle beside the run arrow and Shift+F9 start
+    what ran last so that it stops there, Ctrl+Shift+F9 what the caret is in. The command is
+    the one that runs it, told to wait for a debugger (`DebugCommands`: Gradle's `--debug-jvm`,
+    Maven's Surefire, `java` itself; port 5005), so it needs nothing installed. The line it is held at is
+    coloured, with what the variables are behind the lines (`InlineValues`) and in the card
+    under the pointer; the tool window (`DebugTool`) has the calls, the libraries' folded, the
+    threads, and the variables with what is in them, those that changed coloured. F8, F7 and
+    Shift+F8 step over, into and out, F9 goes on, Alt+F9 runs to the caret, Alt+F10 goes back
+    to the line. `JvmDebugger` speaks the JVM's wire protocol (JDWP) itself, in common code
+    over a plain socket (`SocketLinks`, `PosixLinks` in the native program), and finds the
+    lines of Kotlin's inline functions by their source map (`SourceMap`).
+    A right click on the dot, a long press or Ctrl+Shift+F8 asks for a condition, `items.size > 10`;
+    Alt+F8 goes to the field over the variables that works out an expression where the program is
+    held, or changes something with `=`; what is pinned there is asked again at each stop. It
+    understands what Kotlin and Java have in common, with `?.`, `?:`, `is` and `in`, calls the
+    program's functions, Kotlin's extensions among them (`Expressions`, `Evaluator`), and knows no
+    lambdas. The program always stops at an exception that nothing catches, and with the
+    lightning in the tool window at each that comes through its own code. "Attach to a program…"
+    in the Run menu (Ctrl+Alt+F5) debugs one that runs already: at a port, with the option it has
+    to be started with to copy, or an app on a phone or an emulator, which `adb` finds
+    (`AndroidApps`; debug builds only). Stop lets go of it then, and it runs on.
+    Pictures `debug-*`.
+  - [x] Debugging Python, C and C++, JavaScript and TypeScript with the same keys and the same window
+    (`Debugger`): breakpoints with conditions, steps, variables, expressions, exceptions. Python goes through
+    debugpy and C and C++ through gdb and `gdbserver`, by the protocol that debug adapters share (DAP,
+    `AdapterDebugger`); what is missing is said in the terminal with the command that installs it. Node.js
+    needs nothing: `NodeDebugger` speaks its inspector's protocol (`WebSocketLink`). A Python, JavaScript or
+    TypeScript file without a `main` runs from the menu too, TypeScript where Node runs it as it is (22.18 on).
+    Not done: these languages' tests, attaching to one of them that runs already, C# (its free adapter,
+    netcoredbg, is for a later part), source maps. An error while an ES module is loaded never counts as
+    uncaught for Node: only "every exception" stops there. Pictures `debug-python-*`.
   - [x] Committing (Ctrl+K, the stripe's "C", the Git menu): the changed and the new files with
     ticks take the place of the tree, over the message and the button; new files are not ticked
     by themselves. The file that is selected shows what changed in it, over the editors: gone
@@ -3249,8 +3662,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     that goes in is made from the committed one (`FileDiff.part`) and put into an index of its
     own, so that hooks run and what waits in the repository's index stays there; the same from a
     phone in a project on a computer. The choice follows the file while it is edited; where it
-    is no longer clear what was left out, the commit asks to look again. Not done: single lines of a
-    change, a part of a new file.
+    is no longer clear what was left out, the commit asks to look again. A click on the numbers of
+    a line does the same for this line alone, with Shift for all from the last one on; on a phone
+    a long press. A line that is gone and stays out is in the commit, a new one is not, each in
+    its place. Of a new file some lines can go in too. Pictures `commit-lines-*`, `commit-new-file`.
+  - [x] Stash: a button beside the commit puts the ticked files away as a whole, new ones too, with
+    the message as their name; the list under the files shows what is in each and what was changed
+    in it, brings it back or deletes it after a question. What would be written over keeps it
+    from coming back before anything is touched, since Git itself would stop half-way; where a
+    commit changed the same lines, the files say so and the stash stays. The same from a phone in
+    a project on a computer. Not done: putting away single changes or lines. Pictures `stash-*`,
+    `git-phone-stash-*`.
   - [x] Branches (a click on the branch in the status bar, Ctrl+Shift+B, the Git menu): those
     here and those that only a remote has, the last committed to first, found by a few letters
     of the name; a name that is not there makes a new branch. The open files are saved before
@@ -3258,13 +3680,30 @@ renderer. It is where the input track and M7's Android part get their acceptance
     Fetch run in the terminal. The dots of a line, or the right arrow key, merge the branch into
     the current one, rename or delete it; where commits are on no other branch, it says how many
     are lost first. A merge that stops at a conflict goes on where the commit is made, or is
-    given up there. Not done: deleting a branch on the remote, rebasing. Pictures `branches-*`.
+    given up there. The current branch can also be rebased onto another one: at a conflict the
+    commit's panel says at which commit it stands and goes on or gives up, and mine is what the
+    own commit has, though Git writes it as what comes in. Commits that are pushed already are
+    asked about first; the push after it replaces what is there, only after a question and only
+    where nobody else pushed since (`--force-with-lease --force-if-includes`). A branch on the
+    remote can be deleted there, always after a question. Pictures `branches-*`, `rebase-*`,
+    `force-push-*`.
+  - [x] A changed picture shows as one (PNG, JPEG, WebP, GIF): what it was beside what it is, on a
+    phone one over the other, each with its size and the buttons of a picture; in the commit, in a
+    stash and in the log, also from a phone. Where Git LFS keeps one, whose place Git fills with a
+    text, that side says so. An SVG file still shows the lines that changed. Not done: one over the
+    other to slide between, both looked at closer in one go. Pictures `git-pictures-*`.
   - [x] The conflicts of a merge, a pull or a rebase in the text itself (`Conflict`): in a file that
     Git has as one in conflict the lines of the two sides lie on two colours, and a bar over the
     text goes from one place to the next and keeps mine, theirs or both of the one at the caret
     (Alt+Enter there has the same), each as one step to undo. The commit's panel says which files
-    are still open and which are solved. Not done: the version before both, and a view of the
-    three side by side. Pictures `conflicts-*`, `git-phone-solve-*`.
+    are still open and which are solved. "Before" in the bar shows what stood in the place of the
+    conflict at the caret before both sides changed it, from the text that Git keeps of it while
+    the merge waits, or from the marks where Git was told to write it there (`merge.conflictStyle`).
+    "Side by side" shows mine, the result and theirs beside each other in the place of the text
+    (`ThreeSides`), each place on the same rows in all three: an arrow at a side's lines takes them,
+    and what came of the merge can be compared with both sides until it is committed. Not done:
+    typing in the middle there, a phone. Pictures `conflicts-*`, `git-phone-solve-*`,
+    `git-phone-before-*`.
   - [x] Git from a phone in a project on a computer: committing, branches, the log and who wrote
     a line go over the remote protocol (`RemoteGit`, `GitHost`), and the computer's `git` does
     them, with its name, keys and hooks. From the drawer, each fills the phone's screen, and back
@@ -3280,8 +3719,144 @@ renderer. It is where the input track and M7's Android part get their acceptance
     commits with the branches and tags at them, found by a word of their message or by their id;
     the selected one's message and files, and what it changed in a file over the editors. "Git
     history" in the tree's menu and in the Git menu shows one file's commits, through its
-    renames. Not done: the lines between the commits, other branches than the current one,
-    taking a commit back. Pictures `log-*`.
+    renames. Another branch's commits show too, all of them or only those that the current one
+    does not have ("Show its commits" at a branch, or the list in the log). A commit can be taken
+    back ("Revert", also a merge) or brought over from another branch ("Cherry-pick"), each in a new
+    commit; one that does not fit goes on in the commit's panel, as a merge does. Lines beside the
+    commits lead from each to those before it (`CommitLines`), and "All branches" in the list
+    shows those of every branch and tag in one. Several commits are selected with Ctrl and Shift as
+    files are: they show what they changed together, or how two of them differ, and are taken
+    back, brought over or joined in one go. Pictures `log-*`.
+  - [x] The texts that a file had before, with Git or without, since the editor saves by itself
+    ("Local history" in the File menu and in the tree's; `LocalHistory`, `RecordedFs`): what was
+    there before the editor changed the file, at most one in a minute, before another program or
+    Git did, and before it was deleted. Each is compared with the file as it is and brought back
+    as a change that undo takes back; "Deleted files" lists those. They are kept for thirty days,
+    the older the fewer, in `~/.local/state/kpui-editor/history/` or in the app's own folder. Not
+    done: the web page; from a phone those of a project on a computer, which the computer keeps.
+    Pictures `history-*`.
+  - [x] Templates behind a value, IntelliJ's postfix completion (`Postfixes`): `users.for` and Tab
+    write a loop over `users`, `a == b.if` an `if`, `load().val` a variable with a name that fits.
+    For Kotlin, Java, C#, C and C++, JavaScript and TypeScript, Go, Rust and Python; those that
+    make a statement are offered only where the value is one. What stands before the dot is read
+    from the tokens, no types are known: `count.for` is offered as well. Picture `postfix-dark`.
+  - [x] What is still to be done, IntelliJ's TODO ("TODO" in the View menu; `Todos`, `TodoTool`):
+    the comments of the project's files that say `TODO` or `FIXME`, and Kotlin's `TODO()`, file by
+    file in the tool window. The list follows the files while it is open, and in the code such a
+    comment has a colour of its own from its mark on. Not done: marks of one's own choice.
+    Pictures `todo-*`.
+  - [x] Two texts of one's own choice beside each other (`OwnComparison`): the clipboard and what
+    is selected in the file in front or all of it ("Compare with clipboard" in the Edit menu and
+    the code's), two files chosen in the tree, or the one there and the file in front. Not done:
+    taking single changes over. Pictures `compare-*`.
+  - [x] Columns: dragging with Alt held selects a rectangle over the lines (`Document.selectColumns`),
+    each line a selection of its own that the keys work in; straight down it is a caret in each.
+    Lines that end before the rectangle stay out. Alt+click still adds a caret, and with Shift as
+    well the drag selects from that caret on. Picture `columns-light`.
+  - [x] Sticky lines: the lines that begin the class, the function and the other blocks in view stay
+    at the top while the code scrolls (`StickyLines`, from the blocks that fold, so in every language
+    and for a page's headings). At most five and no more than a quarter of the rows, the outermost
+    first; a click goes there, and the caret never hides behind them. A box in the settings turns
+    them off. Pictures `sticky-*`.
+  - [x] Extract Variable (Ctrl+Alt+V, `ExtractVariable`): the selected expression, or one of those
+    around the caret, becomes a variable before its statement, on request in every place of the
+    block; a caret in each of its names lets the user name it. For the nine languages with postfix
+    templates, from their tokens. Where the variable would need braces first, or a loop works the
+    value out each time, it says so. Tried at 2,763 places of real code: the parsers of Kotlin, Go,
+    Rust, Python, JavaScript and Java accept what it wrote.
+    Pictures `extract-*`, `extracted-*`.
+  - [x] Extract Method (Ctrl+Alt+M, `ExtractMethod`): the selected statements, or an expression, become a method
+    behind the one around them, and a call stands in their place. It is given the variables that the code uses and gives
+    back what the lines below need, up to three values. For Kotlin, Java, C#, JavaScript, TypeScript, Go and Python, from
+    their tokens (`CodeShape`, `LocalNames`, `ValueTypes`). Types come from the text, the project's declarations and the
+    language server's hints. The caret stands in both names; Tab goes on to each type that nobody knows. Where a `return`,
+    a `break` or a value would mean something else, it says so instead. Tried at about 4,500 places of real
+    code: the compilers of Go and Python accept 99 % of what it wrote, Kotlin's 97 %. Not done: C, C++ and Rust,
+    and calling the method from other places with the same code. Pictures `extract-method-*`.
+  - [x] Inline Variable (Ctrl+Alt+N, `InlineVariable`): the way back from Extract Variable, in the same
+    languages. The value stands where the variable was, in parentheses where it needs them and in the
+    `${ }` of strings too, and the declaration goes; from one of several uses for that one alone as well.
+    It refuses where the variable, or something its value is made of, gets another value in between, and
+    says so first where a call would be made several times. Pictures `inline-*`.
+  - [x] Rename without a language server (Shift+F6, `RenameLocal`): parameters, variables and functions that only a
+    function knows, in the languages of Extract Method, by where the brackets and declarations say that a name is known.
+    It changes them in strings, in `@param` of the comment and in the calls of this file that say a parameter's name, and
+    writes `{ size: cups }` where the name was a field's too. The field says at once when the new name means something else
+    already; where another file says the parameter's name, or others know it, it leaves it alone. Tried with 24,000 names
+    in real code: the compilers of Kotlin, Java, C#, Go and Python and TypeScript's own service find the same meanings
+    as before. Not done: names that a whole file or class knows, and C, C++ and Rust.
+    Pictures `ide-rename-offline*`.
+  - [x] Long lines go on below (IntelliJ's soft wrap, `WrapRows`): by default in Markdown, AsciiDoc and
+    plain text, for all other files by a setting, for one file by "Wrap long lines" in the View menu. A
+    line breaks behind a space and goes on as far in as it begins, behind the sign of a list. Rows
+    are what the view, the carets, Home and End, the folds and a screen reader count with. After an
+    edit only the lines that changed are counted again: 0.2 ms in a text of half a megabyte. Texts of more
+    than 2 million characters and lines of more than 100,000 are not wrapped. Pictures `wrap-*`.
+  - [x] What random input finds: `RandomInputTest` does whatever comes to a document and checks after each step that
+    the selections, the rows, the marks, the colours and the history are whole. It found that joining lines did nothing
+    in files from Windows and left two words without a space over a blank line, that cutting from carets on the last lines
+    failed, and that a keyboard could delete half of an emoji. Damaged files of twenty languages, given to everything that
+    reads code, found two failures and two stretches of seconds, which are gone.
+  - [x] Very large files, such as logs: a file of a megabyte and more is read in parts by all cores at once, straight into
+    the pieces of a `Rope` (`ProjectFs.readRope`, `FileText`), and what it is compared with on the disk is worked out only
+    when something is saved. 100 MB took 0.5 s to read on the JVM and 0.9 s in the native program, now 0.1 s in both.
+    Typing at the end of a log no longer reads all lines above it (1.4 s for the first character of 100 MB), and finding a
+    text in it reads piece by piece (`SearchQuery.findAll`) instead of copying the whole file into one string.
+  - [x] What a find field opens with is selected: typing takes its place, in the editor's bar, in a PDF's and in Find in
+    Files, also when they are asked for again while they are open, from the code or from the field itself (`focusAnew`).
+  - [x] Matches of Find in Files edited where they are found: "Edit in place" shows them with the
+    lines around them, file under file, in one text (`Excerpts`, `PlacesEditor`). Several carets,
+    undo and the rest go across the files; each change goes to the file's own editor, which saves
+    it, and what changes there comes back. The files' names cannot be changed; a click on one, or
+    Ctrl+B in a place, opens the file.
+  - [x] Find and Replace in Files on a phone: over the whole screen, with rows for a finger; a tap opens the match, and
+    "Edit in place" is there too. The magnifier's search for a file has a row that looks for the typed text inside the
+    files, since a phone has no Ctrl+Shift+F. Pictures `find-phone-*`.
+  - [x] Find Usages, implementations, calls, types and problems on a phone: each fills the screen as Find in Files does.
+    A tap opens a place, without calling the keyboard over it, and Back returns to the list where it was scrolled to, so
+    that one can go through the places.
+    Find usages stands in the toolbar over a selected name, the others in the command palette where the file's language
+    or its server knows them, and the drawer counts the problems. A search that takes a while says so at the name.
+    Pictures `places-phone-*`. Not done: the terminal, running and debugging on a phone.
+  - [x] 44 more languages: Lua, Ruby, PHP, Swift, Dart, Zig, Scala, Groovy, Haskell, OCaml, F#, Elixir, Erlang, R, Julia,
+    Perl, Terraform, Nix, CMake, Protocol Buffers, GraphQL, PowerShell, shaders and others, with their colours, comments,
+    folding, indentation, outline and Go to Symbol. Most are data, a `LanguageDescription` in `Languages`, which one tokenizer
+    (`DescribedTokenizer`) and one outline (`DescribedOutline`) read; PHP in its pages, Makefiles, patches and LaTeX have
+    a tokenizer each. They are coloured between a Markdown text's fences too, where Rust and Go were left out before, and a
+    script without an ending is known by its first line (`#!/usr/bin/env ruby`). Ruby, PHP and Perl were compared with
+    their own parsers. Not done: their language servers by themselves (`--lsp=` takes one), running their files. Pictures
+    `language-*`.
+  - [x] Languages of the user's own, described in files (what Zed needs an extension for): a JSON file with the keys of a
+    `LanguageDescription` gives a language its colours, comments, folding, indentation, outline and Go to Symbol
+    (`LanguageFile`, `OwnLanguages`). One file per language in the project's `.kpui-editor/languages`, which goes along with
+    the project to every platform, and `~/.config/kpui-editor/languages.json` for every project on the desktop. They come
+    before the editor's own, so that one of those can be described anew; `"like": "Lua"` starts from one. "Describe a
+    language…" in the File menu asks for the files' ending and opens the description, made from an example or from what the
+    editor knows of that language. Saving it colours the open files at once, also between a Markdown text's fences, and the
+    status bar says what is wrong in a file, whose other keys still count. Sixty thousand descriptions thrown together at
+    random were read without a failure; they found that a Ruby `%` quote with a sign beyond ASCII left a state too large
+    for a text's fences. The keys are explained in `examples/editor/LANGUAGES.md`, whose examples a test reads. Not done:
+    marking what is wrong in the file itself, completion of the keys, tokenizers of the user's own (a description cannot
+    say what a word means from where it stands). Pictures `own-language-*`.
+  - [x] CSV and TSV files as tables: beside the text, as the page of a Markdown file is, with the same three buttons
+    (Text, Both, Table). `TableText` finds what parts the values (comma,
+    semicolon, tab or bar, from the first rows), reads values in quotes with line breaks in them, and keeps only where
+    each value is in the text, so that half a million rows cost two numbers a value. The row that names the columns
+    stays at the top; a click on a name sorts by it, numbers as numbers (also `1.234,5` and `1,5` where semicolons
+    part the values), a second one the other way round, a third one puts the rows back. A value that is clicked or
+    gone to with the arrow keys is selected in the text, Ctrl+C copies it, Enter goes to it in the text, and the table
+    follows the text while it is scrolled or typed in. In the text each column has a colour of its own
+    (`ValuesTokenizer`). Not done: changing a value in the table itself, a filter, hiding columns, more than 60
+    columns (the rest are counted), a header that the file does not have is not asked for. Pictures `table-*`.
+  - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
+    folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
+    one that starts there. Deleting such a folder asks first where something in it is in no commit.
+  - [x] The last commits made anew before they are pushed ("Edit…" at a commit in the log; Git's
+    `rebase --interactive`, `RewritePlan`): in a list from that commit to the last one, each can get
+    another message, go into the one below, change its place or be left out. It says how many of them
+    are pushed already. Git does all of it in one go; a commit that does not fit in its new place
+    stops as in a rebase, and the new messages still come when it goes on, also from a terminal. Not
+    done: across a merge, splitting a commit. Pictures `rewrite-*`, `git-phone-rewrite-*`.
   - [x] Who wrote a line ("Annotate with Git blame" in the Git menu): the day and the author in a
     column before the line numbers, which stay at their lines while something is typed; a line
     that no commit has yet is left empty. The commit's message shows under the pointer, and a
@@ -3290,8 +3865,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] In the browser: `examples/editor/web` is the same IDE as a web page, published under
     `/editor/`. Its projects are folders of the computer, read and written in place in browsers
     based on Chromium (the File System API; the page asks once and remembers the folder), and
-    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. The
-    first visit opens a small sample project. Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
+    copies kept in the browser's own storage elsewhere, which can be downloaded as a ZIP. A
+    folder or files dropped onto the page open the same two ways. A public repository opens by
+    its address, only to be read (`?repo=github.com/owner/name` links to one): from GitHub,
+    GitLab, and Forgejo where its server lets web pages ask it, but not from Bitbucket. GitHub and
+    GitLab give their files one by one, so a search looks into those opened before. The
+    first visit opens a small sample project. Once it was open, the page starts without a network
+    and can be installed; the system then offers it for source files ("Open with", Chromium only). Keys the browser keeps for itself (Ctrl+N, Ctrl+W,
     Ctrl+Tab) have others there, and the menus name them. Not done: a terminal, Git and
     language servers, which need a program beside the page; Safari, which nobody has checked.
 
@@ -3343,7 +3923,8 @@ Play Services, no Firebase), the metadata and screenshots in the repository (fas
 and a signed release per tag. Until F-Droid has accepted them, a repository of the project's own
 that F-Droid's client can add. Each app is its own package, so a person installs only the ones
 they want. How updates reach people, and what an update must keep, is planned in
-[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R11).
+[UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) (R0 to R13): at first only through F-Droid (decided
+2026-12-28), and from a computer over the cable on phones that Google's check would stop (R12).
 
 **X2 · Replacing Samsung's and Google's apps and services.** A list of what a phone uses every
 day and the kpui app or open service that takes its place: launcher, phone, messages, contacts,
@@ -3429,6 +4010,39 @@ location accuracy, backup to Samsung Cloud or Google Drive. What kpui can do:
 - Checked on the maintainer's Galaxy S24 (One UI) and on a Pixel; Samsung's switches move
   between One UI versions, so each line names the version it was checked on.
 
+The check, first part (2026-12-29): "Privacy" in kpui Settings is a page of its own
+(`PrivacyCheck.kt`, Android's side in `PhonePrivacy.kt`). It says how many of the phone's switches
+share something and lists them, each with what goes out, what changes without it, and the way to
+the switch; private DNS comes with three European servers to copy. Below stand the apps that may
+use the location, the microphone, the camera and the contacts, those that know the location while
+closed first. It is private by design: it asks for no permission, not the one for advertising nor
+the one that shows every app; it reads only while the page shows, and keeps and sends nothing.
+What Android does not tell an app is said as such.
+
+What an ordinary app may read, measured on Android 17 (emulator with Google Play) by moving each
+switch and reading again; none of the names is public API:
+
+| Switch | Read from | Page |
+| --- | --- | --- |
+| Advertising ID | nothing (needs the permission for advertising) | `com.google.android.gms.settings.ADS_PRIVACY` |
+| Usage and diagnostics | global `multi_cb`, 1 on, 2 or 0 off | `android.settings.PRIVACY_ADVANCED_SETTINGS` (Google's own page is not exported) |
+| Samsung's diagnostics | system `samsung_errorlog_agree` | `com.samsung.settings.ReportDiagnosticinfo` |
+| Samsung's customization service | whether its app, `com.samsung.android.rubin.app`, is turned off; its switch is not told | `com.samsung.android.rubin.CS_SETTINGS`, or the page about the app while it is turned off (`com.samsung.settings.PERSONALIZATION_SERVICES_SETTINGS` is Android's own service) |
+| Google's location accuracy | whether the network's location provider is on | `com.google.android.gms.location.settings.LOCATION_ACCURACY` |
+| Wi-Fi and Bluetooth scanning | global `wifi_scan_always_enabled`, `ble_scan_always_enabled` | `android.settings.LOCATION_SCANNING_SETTINGS` |
+| Backup | secure `backup_enabled` | `com.android.settings.action.ACCOUNTS_AND_BACKUP_SETTINGS` |
+| Private DNS | global `private_dns_mode`, `private_dns_specifier` | `com.samsung.android.settings.MORE_CONNECTION_SETTINGS`, `android.settings.WIRELESS_SETTINGS` (its dialog has no page) |
+
+On the S24 (One UI 9, 2026-12-30) the page showed what adb read there, Samsung's values among them,
+and every page was opened; no switch was moved. The customization service is turned off on it, so
+its own page was not seen.
+
+- [x] The check on Google's Android
+- [x] The check on the S24: whether an app may read Samsung's values, and whether each page is the right one
+- [ ] Smart suggestions and Samsung Cloud, which it does not list yet
+- [ ] Offering to disable the app a kpui app has replaced, and the guide to removing system apps
+- [ ] The firewall, or the decision to leave it to NetGuard and RethinkDNS
+
 **X6 · Complete on phones without Google's services.** On /e/OS, LineageOS (without GApps) and
 GrapheneOS (without sandboxed Play) every kpui app works fully: no crash when Play Services are
 missing, push through UnifiedPush, location from the system (no fused location provider), maps,
@@ -3437,6 +4051,27 @@ the docs lists which phones can run such a system: Pixels and many older or mid-
 can; recent Samsung phones mostly cannot, since their bootloaders are locked in many regions
 and unlocking trips Knox for good, so on them X5 is as far as it goes. Checked on an emulator
 image without Google APIs and, when one is at hand, a real phone with /e/OS or GrapheneOS.
+
+What a reading of the code found (2026-12-27, no phone was tried): nothing stands in the way on
+GrapheneOS, /e/OS (Fairphone), ShiftOS-L or Volla OS. No app calls a Google library, `<queries>`
+is set without `QUERY_ALL_PACKAGES`, no code is loaded at run time, and the framework and the
+released apps carry no native code. Left, each small unless it says otherwise:
+
+- [ ] The check on a phone: GrapheneOS with memory tagging (MTE) on, and /e/OS. Launcher,
+  keyboard, clock, notes, weather, photos; navigation by gestures; an app ended in the
+  background.
+- [ ] Storage Scopes and Contact Scopes: an app believes it has the permission and sees only
+  what the user picked, so Files, the database viewer and Contacts look empty. They say so and
+  offer the system's picker.
+- [ ] Weather's location: `WeatherActivity` asks one source and waits; when the network's
+  location gives nothing, it goes on to GPS.
+- [ ] Notification access: after the system disconnects `BadgeListener` or
+  `ChatNotificationListener`, they ask for it again (`requestRebind`).
+- [ ] State after the process ended: find with "Don't keep activities" what is really lost in the
+  activities that register no `keepState`, and keep it (small to medium).
+- [ ] The messenger's native libraries (SQLCipher and vodozemac, with C4) under MTE and
+  hardened_malloc. The apps that are released one by one stay without native code.
+- [ ] Android's private space in the launcher, which people on these systems use (medium).
 
 ## Performance expectations
 

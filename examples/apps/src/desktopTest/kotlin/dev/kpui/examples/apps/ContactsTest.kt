@@ -86,8 +86,8 @@ class ContactsTest {
         assertFalse(jonas.matches("0151"))
         assertFalse(anna.matches("5"))
         // National form in another country, without knowing its code.
-        val austrian = Contact(3, "Lena Gruber", listOf(PhoneNumber("+43 650 4201076")))
-        assertTrue(austrian.matches("0650 420"))
+        val austrian = Contact(3, "Lena Gruber", listOf(PhoneNumber("+43 650 1234567")))
+        assertTrue(austrian.matches("0650 123"))
         assertTrue(austrian.matches("0043650"))
         assertFalse(austrian.matches("0660"))
     }
@@ -273,7 +273,12 @@ class ContactsTest {
         window.click("editor-number-0")
         window.window.textInput("0660 1234567")
         window.click("editor-label-0-Work")
+        // The whole row takes the tap, and so does its switch.
+        window.click("editor-star-row")
+        assertTrue(editor.starred)
         window.click("editor-star")
+        assertFalse(editor.starred)
+        window.click("editor-star-row")
         assertTrue(editor.canSave)
         window.click("editor-save")
         window.advance(0)
@@ -530,6 +535,44 @@ class ContactsTest {
     }
 
     @Test
+    fun aContactsPageTakesTheColourOfWhatHeadsIt() {
+        fun photo(color: Int): Image {
+            val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(96, 96)
+            surface.canvas.clear(color)
+            return Image(96, 96, surface.makeImageSnapshot())
+        }
+        val numbers = List(9) { PhoneNumber("0650 123456$it", "Mobile") }
+        val source = SampleContacts(
+            listOf(
+                Contact(1, "Anna Sky", numbers, photo = photo(0xFF2060D0.toInt())),
+                Contact(2, "Bert Grey", numbers, photo = photo(0xFF808080.toInt())),
+                Contact(3, "Cora Plain", numbers),
+            ),
+        )
+        val (window, model) = openPhone(source)
+
+        /** The page beside the portrait on the left, clear of any text. */
+        fun beside(id: Long, before: () -> Unit = {}): Color {
+            model.open(model.contacts.contacts.first { it.id == id })
+            window.advance(0)
+            before()
+            val picture = org.jetbrains.skia.Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(window.renderPng()))
+            val scale = picture.width / 390
+            return Color(picture.getColor(115 * scale, 124 * scale))
+        }
+        fun strength(color: Color) = maxOf(color.red, color.green, color.blue) - minOf(color.red, color.green, color.blue)
+
+        val plain = beside(2)
+        val blue = beside(1)
+        assertTrue(blue.blue - blue.red > 15, "the photo's blue: $blue")
+        assertTrue(strength(plain) < 10, "a grey photo gives none: $plain")
+        assertTrue(strength(beside(3)) > 15, "the colour of the initials")
+        // The light goes with the portrait when the page scrolls.
+        val scrolled = beside(1) { window.window.scroll(200f, 500f, 0f, 400f); window.advance(16) }
+        assertTrue(strength(scrolled) < 10, "$scrolled")
+    }
+
+    @Test
     fun deletingAContactAsksFirst() {
         val source = SampleContacts()
         val (window, model) = openPhone(source)
@@ -692,10 +735,10 @@ class ContactsTest {
     fun aNumberFromTheCallLogStartsANewContact() {
         val source = SampleContacts()
         val (window, model) = openPhone(source)
-        model.edit(null, "+43 660 1072131")
+        model.edit(null, "+43 660 1234567")
         window.advance(0)
         val editor = model.editor!!
-        assertEquals(listOf("+43 660 1072131"), editor.numbers.map { it.number })
+        assertEquals(listOf("+43 660 1234567"), editor.numbers.map { it.number })
         assertTrue(editor.canSave, "a number is enough")
         window.click("editor-name")
         window.window.textInput("Lena")
@@ -722,9 +765,9 @@ class ContactsTest {
     @Test
     fun callsMatchAContactInAnotherCountrysForm() {
         // An Austrian phone: the log has "0650 …", the contact "+43 650 …".
-        assertTrue(PhoneNumbers.sameAnywhere("0650 4201076", "+43 650 4201076"))
+        assertTrue(PhoneNumbers.sameAnywhere("0650 1234567", "+43 650 1234567"))
         assertTrue(PhoneNumbers.sameAnywhere("+49 151 23456789", "0151 23456789"))
-        assertFalse(PhoneNumbers.sameAnywhere("0650 4201076", "+43 660 4201076"))
+        assertFalse(PhoneNumbers.sameAnywhere("0650 1234567", "+43 660 1234567"))
         assertFalse(PhoneNumbers.sameAnywhere("112", "+49112"))
     }
 }

@@ -5,8 +5,10 @@ import dev.kpui.Cursor
 import dev.kpui.Haptic
 import dev.kpui.Found
 import dev.kpui.Kpui
+import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
+import dev.kpui.Point
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.SemanticsTree
@@ -22,6 +24,8 @@ import dev.kpui.clickText
 import dev.kpui.find
 import dev.kpui.hoverText
 import dev.kpui.kpuiTest
+import dev.kpui.onlyText
+import dev.kpui.scrollTo
 import dev.kpui.settleFrames
 import dev.kpui.shows
 import java.io.File
@@ -69,6 +73,11 @@ class HeadlessWindow(
 
     override val textSystem = SkiaTextSystem()
     override var clipboardText: String? = null
+
+    /** The picture a test puts on the clipboard, for a field that takes pictures. */
+    var copiedPicture: PickedFile? = null
+    override val clipboardHasPicture: Boolean get() = copiedPicture != null
+    override fun clipboardPicture(): PickedFile? = copiedPicture
 
     /** Width in logical pixels; change it with [resize]. */
     var width: Int = width
@@ -295,14 +304,44 @@ class HeadlessWindow(
     /** Clicks the text that reads [text], [within] an element if given, and what is under it; see [Window.clickText]. */
     fun clickText(text: String, within: Any? = null) = input { current().clickText(text, within) }
 
+    /**
+     * Presses a finger on the element that was given `id(key)` until the window takes it for a
+     * long press, and lifts it: a selection begins, a menu opens.
+     */
+    fun longPress(key: Any) = longPress(current().boundsOf(key).center)
+
+    /** A finger's long press on the text that reads [text], as [clickText] clicks it. */
+    fun longPressText(text: String, within: Any? = null) = longPress(current().onlyText(text, within).center)
+
+    /** A finger's long press at [at], where neither an element nor a text says the place: a word in a text field. */
+    fun longPress(at: Point) {
+        window.touchDown(DRAG_POINTER, at.x, at.y, touchMillis())
+        advance(window.touchSettings.longPressMillis)
+        // The window looks for a long press before it draws.
+        renderFrame()
+        input { window.touchUp(DRAG_POINTER, at.x, at.y, touchMillis()) }
+    }
+
+    /**
+     * Scrolls the containers around the element that was given `id(key)` so that it shows, for a
+     * [click] on a row further down. A row that a virtualised list has not built is not there
+     * yet: ask its [ListHandle] for it.
+     */
+    fun scrollTo(key: Any) = input { current().scrollTo(key) }
+
     /** Moves the pointer onto the line of text that reads [text]. */
     fun hoverText(text: String) = input { current().hoverText(text) }
 
     /** Drags files over the element that was given `id(key)` without letting go; see [Window.dragFiles]. */
     fun dragFiles(key: Any) = input { current().dragFiles(key) }
 
-    /** Lets go of dragged files over the element that was given `id(key)`; see [Window.dropFiles]. */
-    fun dropFiles(key: Any, vararg paths: String) = input { current().dropFiles(key, *paths) }
+    /**
+     * Lets go of dragged files over the element that was given `id(key)`; see [Window.dropFiles].
+     * Those of [paths] that are there can be read, as in a real window; pass [files] alone for a
+     * drop as a browser tells of it.
+     */
+    fun dropFiles(key: Any, vararg paths: String, files: List<PickedFile> = droppedFiles(paths.asList())) =
+        input { current().dropFiles(key, *paths, files = files) }
 
     /** Clicks at ([x], [y]), in logical pixels. */
     fun click(x: Float, y: Float) = input { current().click(x, y) }
@@ -312,6 +351,9 @@ class HeadlessWindow(
      * moves there in [steps] even steps over [millis] (the clock moves with it, and each step
      * draws a frame, so what follows the finger is laid out under it), rests [holdMillis] and
      * is lifted. A slider's drag, a reorder, a pull; [swipe] is the quick one.
+     *
+     * With [longPress] it rests first until the window takes that for a long press, and picks up
+     * what waits for one ([dev.kpui.Div.onDragAfterLongPress]) instead of scrolling.
      */
     fun drag(
         fromX: Float,
@@ -321,9 +363,15 @@ class HeadlessWindow(
         millis: Long = 300,
         steps: Int = 10,
         holdMillis: Long = 0,
+        longPress: Boolean = false,
     ) {
         require(steps > 0) { "a drag takes at least one step" }
         current().touchDown(DRAG_POINTER, fromX, fromY, touchMillis())
+        if (longPress) {
+            advance(window.touchSettings.longPressMillis)
+            // The window looks for a long press before it draws.
+            renderFrame()
+        }
         for (step in 1..steps) {
             advance(millis * step / steps - millis * (step - 1) / steps)
             val x = fromX + (toX - fromX) * step / steps

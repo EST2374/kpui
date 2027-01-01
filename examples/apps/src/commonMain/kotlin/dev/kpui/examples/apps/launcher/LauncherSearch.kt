@@ -12,10 +12,25 @@ import java.math.BigDecimal
  */
 data class SettingsPage(val id: String, val label: String, val keywords: List<String> = emptyList())
 
+/**
+ * Something about the device that changes and that someone who develops on it looks up, such as
+ * its IP address: [value] as it is now. [keywords] are other words that find it.
+ */
+data class DeviceValue(val label: String, val value: String, val keywords: List<String> = emptyList()) {
+    /** Whether [query] begins one of the words that name this. */
+    fun matches(query: String): Boolean {
+        val q = plain(query)
+        return q.length >= 2 && (keywords + label + label.split(' ')).any { plain(it).startsWith(q) }
+    }
+}
+
 /** What the drawer's search finds besides apps, in the order it shows them under the apps. */
 sealed interface SearchResult {
     /** The query is arithmetic: [text] is its answer as the search shows it. */
     data class Calculation(val text: String) : SearchResult
+
+    /** Something about the device that the query names; a tap copies its value. */
+    data class Device(val value: DeviceValue) : SearchResult
 
     /** A contact whose name or number matches; a tap shows it in the contacts app. */
     data class Person(val contact: Contact) : SearchResult

@@ -11,6 +11,7 @@ import dev.kpui.native.sdl.SDL_PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_DISPLAY_POINTER
+import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_SCREEN_NUMBER
 import dev.kpui.native.sdl.SDL_PROP_WINDOW_X11_WINDOW_NUMBER
 import dev.kpui.native.wgpu.*
 import kotlinx.cinterop.*
@@ -45,6 +46,23 @@ internal actual fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, op
     return WaylandLayer(layer)
 }
 
+internal actual fun pacesFrames(): Boolean = waylandDisplay() != null && kpui_wl_load() != 0
+
+internal actual fun framePacing(window: CPointer<cnames.structs.SDL_Window>): FramePacing? {
+    if (!pacesFrames()) return null
+    val surface = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null)
+    return WaylandPacing(kpui_pace_create(surface, wakeLoop) ?: return null)
+}
+
+/** wl_surface.frame, see layershell.def. */
+private class WaylandPacing(private val pace: CPointer<kpui_pace>) : FramePacing {
+    override var waiting: Boolean
+        get() = pace.pointed.waiting != 0
+        set(value) = if (value) kpui_pace_ask(pace) else pace.pointed.waiting = 0
+
+    override fun close() = kpui_pace_destroy(pace)
+}
+
 internal actual fun desktopScreens(): List<DesktopScreen> {
     if (kpui_desktop_open(waylandDisplay() ?: return emptyList(), wakeLoop) == 0) return emptyList()
     return List(kpui_screen_count) { index ->
@@ -56,6 +74,24 @@ internal actual fun desktopScreens(): List<DesktopScreen> {
             DesktopScreen(screen.pointed.name.toKString(), screen.pointed.description.toKString(), width.value, height.value)
         }
     }
+}
+
+internal actual fun windowCutouts(window: CPointer<cnames.structs.SDL_Window>): WindowCutouts? {
+    val surface = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null)
+    return WaylandCutouts(kpui_cutouts_create(waylandDisplay() ?: return null, surface, wakeLoop) ?: return null)
+}
+
+/** An xx_cutouts_v1, see layershell.def. */
+private class WaylandCutouts(private val cutouts: CPointer<kpui_cutouts>) : WindowCutouts {
+    override val boxes: List<Rect>
+        get() = List(cutouts.pointed.count) { index ->
+            fun side(at: Int) = cutouts.pointed.boxes[index * 4 + at].toFloat()
+            Rect(side(0), side(1), side(2), side(3))
+        }
+
+    override fun takeChange(): Boolean = kpui_cutouts_take(cutouts) != 0
+
+    override fun close() = kpui_cutouts_destroy(cutouts)
 }
 
 internal actual fun desktopScreensChanged(): Boolean = kpui_screens_take() != 0
@@ -79,10 +115,6 @@ private class WaylandLayer(private val layer: CPointer<kpui_layer>) : LayerSurfa
     override val height: Int get() = layer.pointed.height.toInt()
     override val closed: Boolean get() = layer.pointed.closed != 0
 
-    override var waiting: Boolean
-        get() = layer.pointed.waiting != 0
-        set(value) = if (value) kpui_layer_ask_frame(layer) else layer.pointed.waiting = 0
-
     override fun takeResize(): Boolean = kpui_layer_take(layer) != 0
 
     override fun setSize(width: Int, height: Int) { if (!lock) kpui_layer_resize(layer, width.convert(), height.convert()) }
@@ -95,6 +127,17 @@ private class WaylandLayer(private val layer: CPointer<kpui_layer>) : LayerSurfa
     override fun setKeyboard(keyboard: LayerKeyboard) { if (!lock) kpui_layer_set_keyboard(layer, keyboard.ordinal.convert()) }
 
     override fun close() = kpui_layer_destroy(layer)
+}
+
+internal actual fun windowDisplay(window: CPointer<cnames.structs.SDL_Window>): WindowDisplay? {
+    val properties = SDL_GetWindowProperties(window)
+    return when (videoDriver()) {
+        "wayland" -> SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null)
+            ?.let { WindowDisplay(WGPUNativeDisplayHandleType_Wayland, it) }
+        "x11" -> SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, null)
+            ?.let { WindowDisplay(WGPUNativeDisplayHandleType_Xlib, it, SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_SCREEN_NUMBER, 0).toInt()) }
+        else -> null
+    }
 }
 
 internal actual fun hasSurfaceSource(): Boolean = videoDriver().let { it == "wayland" || it == "x11" }

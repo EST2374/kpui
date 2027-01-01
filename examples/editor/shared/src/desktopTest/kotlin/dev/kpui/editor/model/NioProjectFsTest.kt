@@ -5,8 +5,10 @@ import java.io.IOException
 import java.nio.file.Files
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
@@ -29,6 +31,33 @@ class NioProjectFsTest {
         assertEquals("val b = 3\nüber", NioProjectFs.read(file))
         root.toFile().deleteRecursively()
         Unit
+    }
+
+    @Test
+    fun readsAFileAsItIs() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor")
+        val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0, -1)
+        val file = root.resolve("logo.png").also { it.writeBytes(bytes) }
+        assertContentEquals(bytes, NioProjectFs.readBytes(file.toString(), 6))
+        val refused = assertFailsWith<IOException> { NioProjectFs.readBytes(file.toString(), 5) }
+        assertEquals("Cannot read $file: it is larger than 5 B", refused.message)
+        assertEquals("Cannot read $root/no.png: it is not there", assertFailsWith<IOException> { NioProjectFs.readBytes("$root/no.png", 5) }.message)
+    }
+
+    @Test
+    fun onlyATextIsReadForASearch() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor")
+        val path = "$root/file"
+        // Longer than what is looked at, with a letter of two bytes across its end.
+        val long = "x".repeat(BINARY_START - 1) + "ü".repeat(200_000)
+        for (text in listOf("", "short", long, "x".repeat(BINARY_START), "x".repeat(BINARY_START) + "\u0000 far behind")) {
+            NioProjectFs.write(path, text)
+            assertEquals(text, NioProjectFs.readIfText(path))
+        }
+        for (binary in listOf("\u0000", "PNG\u0000", "x".repeat(BINARY_START - 1) + "\u0000" + long)) {
+            NioProjectFs.write(path, binary)
+            assertNull(NioProjectFs.readIfText(path))
+        }
     }
 
     @Test
@@ -129,6 +158,11 @@ class NioProjectFsTest {
             NioProjectFs.rename(root.resolve("ui").toString(), root.resolve("view").toString())
             assertEquals("val x = 1", NioProjectFs.read(root.resolve("view/widgets/Knopf ß.kt").toString()))
             assertEquals(null, NioProjectFs.isFolder(root.resolve("ui").toString()))
+            // To another folder and back; a folder does not go into itself.
+            NioProjectFs.rename(root.resolve("view/widgets").toString(), root.resolve("docs/widgets").toString())
+            assertEquals("val x = 1", NioProjectFs.read(root.resolve("docs/widgets/Knopf ß.kt").toString()))
+            assertFailsWith<IOException> { NioProjectFs.rename(root.resolve("docs").toString(), root.resolve("docs/widgets/docs").toString()) }
+            NioProjectFs.rename(root.resolve("docs/widgets").toString(), root.resolve("view/widgets").toString())
 
             // A link in a deleted folder goes; what it points to stays.
             root.resolve("kept.txt").writeText("kept")
@@ -157,6 +191,9 @@ class NioProjectFsTest {
             root.toFile().deleteRecursively()
             Files.createDirectory(root)
             checkCommits(NioProjectFs, root.toString(), shell)
+            root.toFile().deleteRecursively()
+            Files.createDirectory(root)
+            checkWorktrees(NioProjectFs, root.toString(), shell)
         } finally {
             root.toFile().deleteRecursively()
         }
@@ -172,6 +209,28 @@ class NioProjectFsTest {
         // The service polls on some systems: up to ten seconds.
         val path = seen.poll(10, java.util.concurrent.TimeUnit.SECONDS)
         assertEquals(root.resolve("New.kt").toString(), path)
+        watch.close()
+        root.toFile().deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun manyFilesAtOnceAreAllReported() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor-watch")
+        val names = (1..3_000).map { "File$it.kt" }
+        for (name in names) root.resolve(name).writeText("1")
+        val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val blocked = java.util.concurrent.CountDownLatch(1)
+        // Java keeps 512 events of a folder for one who does not come to fetch them.
+        val watch = NioProjectFs.watch(root.toString()) { path ->
+            blocked.await()
+            seen.add(path.substringAfterLast('/'))
+        }!!
+        for (name in names) root.resolve(name).writeText("22")
+        blocked.countDown()
+        val until = System.nanoTime() + 10_000_000_000
+        while (seen.size < names.size && System.nanoTime() < until) Thread.sleep(20)
+        assertEquals(emptyList(), names - seen)
         watch.close()
         root.toFile().deleteRecursively()
         Unit

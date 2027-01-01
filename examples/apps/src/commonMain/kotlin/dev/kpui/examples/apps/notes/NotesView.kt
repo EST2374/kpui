@@ -1,21 +1,37 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
-import dev.kpui.backend.outdatedNote
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.pageHeight
+import dev.kpui.examples.apps.pageWidth
+import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
 
-/** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
+
+/** The search field's row under the list's title: the 44 px field and 8 px under it. */
+private const val SEARCH_ROW = 52f
+
+/** How high the bar over an open note is, and the one over the trash. */
+private const val NOTE_BAR = 64f
+private const val TRASH_BAR = 64f
 
 /** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
 private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
@@ -24,8 +40,9 @@ private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
 private const val PAGE_ROOM = 60f + 52f + FAB_CLEARANCE + 40f
 
 /** The height between the system's bars, or the keyboard: little on a phone on its side that is typed on. */
-private fun freeHeight(): Float = windowSize().height - SystemAppearance.safeArea.vertical
+private fun freeHeight(): Float = pageHeight()
 
+/** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
@@ -40,20 +57,29 @@ private object NoteIcons {
 }
 
 /** What a note tinted [color] shows in this theme: its card, its page, its swatch. */
-private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
+internal fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
     NoteColor.None -> theme.palette.surface
     else -> rgb(if (theme.isDark) color.dark else color.light)
 }
 
+/** What the app shows of a sync with an account, where the host has one ([NotesView]); the notes do without. */
+interface NotesAccount {
+    /** The account screen, with the back arrow of the notes' screens. */
+    fun view(onBack: () -> Unit): View
+
+    /** Adds what the user has to know before the sync goes on, if there is anything; [look] changes its box. */
+    fun ParentElement.notice(look: Div.() -> Unit)
+}
+
 /**
  * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
- * note open for writing, and the trash. On a wide window the list shows two columns of cards.
+ * note open for writing, and the trash. On a tablet the list stays beside the note.
  */
 class NotesView(
     val model: NotesModel,
     val themes: Themes = notesThemes(),
     /** The sync with kpui-backend, where the host offers it: the list's menu opens its account screen. */
-    private val sync: NotesSync? = null,
+    private val sync: NotesAccount? = null,
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Notes")
@@ -74,10 +100,18 @@ class NotesView(
         editor?.takeIf { it.draft === draft } ?: NoteEditorView(model, draft).also { editor = it }
 
     override fun render(): Element = surface(themes) {
-        col(); bg(theme.palette.window)
-        navHost(model.nav, back = model::back) { screen ->
+        bg(theme.palette.window)
+        // Slides have the whole window.
+        val beside = sideBySide() && model.nav.top !is NotesScreen.Present
+        if (beside) {
+            row()
+            listHalf { listScreen() }
+        } else {
+            col()
+        }
+        navHost(model.nav, back = model::back, style = { minW(0.px) }) { screen ->
             when (screen) {
-                NotesScreen.List -> listScreen()
+                NotesScreen.List -> if (beside) nothingOpen(NoteIcons.Edit, "Choose a note, or write a new one.") else listScreen()
                 is NotesScreen.Open -> model.draft?.takeIf { it.name == screen.name }?.let { child(editorFor(it)) }
                 NotesScreen.Trash -> trashScreen()
                 is NotesScreen.Present -> child(presentation)
@@ -103,69 +137,44 @@ class NotesView(
     private fun Div.listScreen() {
         val palette = theme.palette
         // The screen's box is absolute already, which places the button and the bar below.
-        div {
-            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
-            text("Notes") { size(24.px); weight(FontWeight.Medium) }
-            div { flex1() }
-            child(feedback)
-            iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
-            // The menu hangs from its button, so it opens below it.
-            iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
-                menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                    item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
-                    if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
-                }
-            }
-        }
-        div {
-            px(16.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Search notes", style = {
-                includeComposition(); id("note-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-                border(0.px, Color.Transparent)
-            }) { model.query = it }
-        }
-        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
-        val columns = if (windowSize().width >= 640f) 2 else 1
-        val pinned = model.pinnedNotes
-        val others = model.otherNotes
-        val entries = ArrayList<Entry>()
-        if (pinned.isNotEmpty()) {
-            entries += Entry.Heading("Pinned")
-            pinned.chunked(columns).forEach { entries += Entry.Cards(it) }
-            if (others.isNotEmpty()) entries += Entry.Heading("Others")
-        }
-        others.chunked(columns).forEach { entries += Entry.Cards(it) }
-        when {
-            !model.loaded -> div { flex1() }
-            entries.isEmpty() -> div {
-                col(); flex1(); center(); px(32.px)
-                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
-                text(text) { color(palette.textMuted); textCenter() }
-            }
-            else -> list(
-                count = entries.size,
-                key = { i -> entries[i].let { if (it is Entry.Heading) "h-${it.text}" else "n-${(it as Entry.Cards).notes.first().name}" } },
-                estimatedHeight = 120.px,
-                block = { flex1(); pb(96.px) },
-            ) { index ->
-                when (val entry = entries[index]) {
-                    is Entry.Heading -> {
-                        px(24.px); pt(12.px); pb(4.px)
-                        text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                    }
-                    is Entry.Cards -> {
-                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
-                        for (note in entry.notes) noteCard(note)
-                        repeat(columns - entry.notes.size) { div { flex1() } }
+        // The title and the search stay at the top; the notes run on under them and under the
+        // status bar (docs/LOOK.md, "The top is the page's").
+        val title = titleHeight()
+        underTop(height = (title + SEARCH_ROW).px, bar = {
+            div {
+                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+                row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+                topTitle("Notes")
+                topActions {
+                    child(feedback)
+                    if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
+                    iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
+                    // The menu hangs from its button, so it opens below it.
+                    iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
+                        menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                            item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                            if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
+                        }
                     }
                 }
             }
+            div {
+                px(12.px); pb(8.px); flexNone()
+                searchPill(model.query, "Search notes", "note-search") { model.query = it }
+            }
+        }) { room ->
+            val top = topNotices(room) {
+                sync?.apply { notice { mx(16.px); mb(8.px) } }
+                whatsNew { mx(16.px); mb(8.px) }
+                moving { mx(16.px); mb(8.px) }
+            }
+            notesList(top)
         }
         // A new note, at the bottom on the right where the thumb is. It makes way where it would
-        // lie on the search field that is being typed in.
+        // lie on the search field that is being typed in. Beside an open note it is at the top:
+        // that one has a plus of its own there, which adds something to it.
         val fits = freeHeight() >= LIST_ROOM
-        div {
+        if (!sideBySide()) div {
             id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
             // No soft shadow (docs/LOOK.md): the accent stands out from the page by itself, and
             // in the dark a faint edge keeps it apart from what scrolls under it.
@@ -183,18 +192,61 @@ class NotesView(
         }
         val trashed = model.trashed
         val exported = model.exported
-        if (trashed != null) undoBar(trashed) else if (exported != null) exportBar(exported)
+        if (trashed != null) undoBar(trashed) else if (model.unsaved != null) unsavedBar(model) else if (exported != null) exportBar(exported) else pictureBar(model)
+    }
+
+    private fun Div.notesList(top: Px) {
+        val palette = theme.palette
+        val columns = if (pageWidth() >= 640f && !sideBySide()) 2 else 1
+        val pinned = model.pinnedNotes
+        val others = model.otherNotes
+        val entries = ArrayList<Entry>()
+        if (pinned.isNotEmpty()) {
+            entries += Entry.Heading("Pinned")
+            pinned.chunked(columns).forEach { entries += Entry.Cards(it) }
+            if (others.isNotEmpty()) entries += Entry.Heading("Others")
+        }
+        others.chunked(columns).forEach { entries += Entry.Cards(it) }
+        when {
+            !model.loaded -> div { flex1() }
+            entries.isEmpty() -> div {
+                col(); flex1(); center(); px(32.px); pt(top)
+                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
+                text(text) { color(palette.textMuted); textCenter() }
+            }
+            else -> list(
+                count = entries.size,
+                key = { i -> entries[i].let { if (it is Entry.Heading) "h-${it.text}" else "n-${(it as Entry.Cards).notes.first().name}" } },
+                estimatedHeight = 120.px,
+                block = { flex1(); pt(top); pb(96.px); scrollPadding(top = top) },
+            ) { index ->
+                when (val entry = entries[index]) {
+                    is Entry.Heading -> {
+                        px(24.px); pt(12.px); pb(4.px)
+                        text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                    }
+                    is Entry.Cards -> {
+                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
+                        for (note in entry.notes) noteCard(note)
+                        repeat(columns - entry.notes.size) { div { flex1() } }
+                    }
+                }
+            }
+        }
     }
 
     private fun ParentElement.noteCard(note: Note) = div {
         val palette = theme.palette
         id("note-${note.name}"); col(); gap(6.px); flex1(); minW(0.px); p(14.px); cursorPointer()
         drop(18f); bg(tinted(theme, model.colorOf(note.name)))
+        // Beside the list, the open note's card says that it is the one.
+        if (sideBySide()) border(2.px, if (model.nav.top == NotesScreen.Open(note.name)) palette.accent else Color.Transparent)
         active { opacity(0.7f) }
         onClick { model.open(note) }
         val (title, body) = NoteText.split(note.text)
         if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
-        for (line in NoteText.preview(body, if (title.isEmpty()) 5 else 4)) {
+        val lines = NoteText.preview(body, if (title.isEmpty()) 5 else 4)
+        for (line in lines) {
             if (line.item) {
                 div {
                     row(); itemsCenter(); gap(8.px)
@@ -205,12 +257,28 @@ class NotesView(
                 text(line.text) { size(14.px); color(palette.textMuted); maxLines(2) }
             }
         }
+        val (done, all) = NoteText.progress(body)
+        // The count below is of the whole list. Where the card shows only its start, a line says
+        // how many more there are and how many of those are done: "2/5" under four items with
+        // one tick looked like a wrong count. A list that begins further down has the count alone.
+        val shown = lines.count { it.item }
+        val hidden = all - shown
+        if (shown > 0 && hidden > 0) {
+            // Under the items' words, past their boxes.
+            text(moreItems(hidden, done - lines.count { it.item && it.checked })) { size(13.px); color(palette.textMuted); pl(22.px); ellipsis() }
+        }
         div {
             row(); itemsCenter(); gap(8.px); pt(2.px)
             text(shortWhen(note.modified)) { size(12.px); color(palette.textMuted) }
-            val (done, all) = NoteText.progress(body)
             if (all > 0) text("$done/$all") { size(12.px); weight(FontWeight.Medium); color(if (done == all) palette.accent else palette.textMuted) }
         }
+    }
+
+    // What a card says of the [hidden] checklist items it does not show, [done] of them ticked.
+    private fun moreItems(hidden: Int, done: Int): String = "+$hidden more" + when (done) {
+        0 -> ""
+        hidden -> if (hidden == 1) ", done" else ", all done"
+        else -> ", $done done"
     }
 
     /** "Moved to trash" with an undo, at the bottom while the move can be undone. */
@@ -228,15 +296,16 @@ class NotesView(
     // -----------------------------------------------------------------------------------------
 
 
-    private fun Div.trashScreen() {
+    private fun Div.trashScreen() = underTop(height = TRASH_BAR.px, bar = { trashBar() }) { room -> trashList(room) }
+
+    private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(64.px); px(8.px); flexNone(); gap(4.px)
-            iconButton("trash-back", AppIcons.Back, "Back") { model.back() }
-            text("Trash") { flex1(); size(22.px) }
-            if (model.trash.isNotEmpty()) {
+            row(); itemsCenter(); h(TRASH_BAR.px); px(12.px); flexNone(); gap(6.px)
+            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") { size(22.px) } }
+            if (model.trash.isNotEmpty()) topActions {
                 div {
-                    id("empty-trash"); h(44.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
+                    id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
                     active { bg(palette.surfacePressed) }
                     onClick {
                         asking = Confirmation(
@@ -247,18 +316,28 @@ class NotesView(
                 }
             }
         }
-        text("Notes are deleted ${NotesModel.TRASH_DAYS} days after they were moved here.") {
+    }
+
+    private fun Div.trashList(room: Px) {
+        val palette = theme.palette
+        // In the list and not over it, so that the notes run on under the bar.
+        fun ParentElement.rule() = text("Notes are deleted ${NotesModel.TRASH_DAYS} days after they were moved here.") {
             px(24.px); pb(8.px); size(13.px); color(palette.textMuted)
         }
         val trash = model.trash
         if (trash.isEmpty()) {
+            div { col(); flexNone(); pt(room); rule() }
             div {
                 col(); flex1(); center()
                 text("The trash is empty.") { color(palette.textMuted) }
             }
         } else {
-            list(count = trash.size, key = { "t-${trash[it].name}" }, estimatedHeight = 110.px, block = { flex1() }) { index ->
-                val note = trash[index]
+            list(count = trash.size + 1, key = { if (it == 0) "rule" else "t-${trash[it - 1].name}" }, estimatedHeight = 110.px, block = { id("trash-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
+                if (index == 0) {
+                    rule()
+                    return@list
+                }
+                val note = trash[index - 1]
                 col(); gap(6.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
                 val (title, body) = NoteText.split(note.text)
                 if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
@@ -312,68 +391,88 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
         confirmDialog(asking, onClose = { asking = null })
+        // The note runs on under its bar and the status bar, in its own colour (docs/LOOK.md, "The top is the page's").
+        underTop(height = titleHeight(NOTE_BAR).px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
+            if (draft.reading) readingPage(room) else writingPage(room)
+        }
+        if (draft.reading) {
+            exportedAbove()
+            edited()
+            return@div
+        }
+        exportedAbove()
+        bottomBar()
+        insertFab(fabInBar())
+    }
+
+    // Whether the insert button lies in the bar above the keyboard, for want of room over it.
+    private fun fabInBar(): Boolean = freeHeight() < PAGE_ROOM
+
+    private fun Div.noteBar(color: NoteColor) {
+        val palette = theme.palette
         div {
-            row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
-            iconButton("note-back", AppIcons.Back, "Back") { model.close() }
+            row(); itemsCenter(); h(NOTE_BAR.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+            if (!sideBySide()) topActions { iconButton("note-back", AppIcons.Back, "Back") { model.close() } }
             div { flex1() }
-            if (draft.reading) {
-                iconButton("edit-note", NoteIcons.Edit, "Edit") { model.readMode(false) }
-            } else {
-                iconButton("read-note", NoteIcons.Read, "Read") { model.readMode(true) }
-            }
-            iconButton("present", NoteIcons.Present, "Present") { model.present() }
-            val pinned = model.isPinned(draft.name)
-            iconButton("pin", NoteIcons.Pin, if (pinned) "Unpin" else "Pin", active = pinned) { model.togglePin(draft.name) }
-            iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
-            // The menu hangs from its button, so it opens below it.
-            iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
-                menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
-                    section("Colour")
-                    div {
-                        row(); itemsCenter(); gap(6.px); px(10.px); pb(8.px); pt(2.px)
-                        for (swatch in NoteColor.entries) {
-                            div {
-                                id("color-${swatch.name}"); size(28.px); roundedFull(); flexNone(); cursorPointer()
-                                label(swatch.label)
-                                bg(tinted(theme, swatch))
-                                when {
-                                    swatch == color -> border(2.px, palette.text)
-                                    swatch == NoteColor.None -> border(1.5.px, palette.border)
-                                }
-                                active { opacity(0.7f) }
-                                onClick {
-                                    model.setColor(draft.name, swatch)
-                                    menuOpen = false
+            topActions {
+                if (draft.reading) {
+                    iconButton("edit-note", NoteIcons.Edit, "Edit") { model.readMode(false) }
+                } else {
+                    iconButton("read-note", NoteIcons.Read, "Read") { model.readMode(true) }
+                }
+                val pinned = model.isPinned(draft.name)
+                iconButton("pin", NoteIcons.Pin, if (pinned) "Unpin" else "Pin", active = pinned) { model.togglePin(draft.name) }
+                iconButton("share", NoteIcons.Share, "Share") { model.shareOpen() }
+                // The menu hangs from its button, so it opens below it.
+                iconButton("note-menu", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
+                    menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                        section("Colour")
+                        div {
+                            row(); itemsCenter(); gap(6.px); px(10.px); pb(8.px); pt(2.px)
+                            for (swatch in NoteColor.entries) {
+                                div {
+                                    id("color-${swatch.name}"); size(28.px); roundedFull(); flexNone(); cursorPointer()
+                                    touchOutset(3.px, 8.px)
+                                    label(swatch.label)
+                                    bg(tinted(theme, swatch))
+                                    when {
+                                        swatch == color -> border(2.px, palette.text)
+                                        swatch == NoteColor.None -> border(1.5.px, palette.border)
+                                    }
+                                    active { opacity(0.7f) }
+                                    onClick {
+                                        model.setColor(draft.name, swatch)
+                                        menuOpen = false
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (draft.hasItems) {
-                        item("Untick all") { draft.uncheckAll() }
-                        item("Remove ticked items") { draft.removeChecked() }
-                    }
-                    item(if (model.exporting) "Exporting…" else "Export to a folder") {
-                        menuOpen = false
-                        model.export(draft.name)
-                    }.id("note-export")
-                    item("Move to trash") {
-                        menuOpen = false
-                        asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
+                        item("Present") { menuOpen = false; model.present() }.id("present")
+                        if (draft.hasItems) {
+                            item("Untick all") { draft.uncheckAll() }
+                            item("Remove ticked items") { draft.removeChecked() }
+                        }
+                        item(if (model.exporting) "Exporting…" else "Export to a folder") {
+                            menuOpen = false
+                            model.export(draft.name)
+                        }.id("note-export")
+                        item("Move to trash") {
+                            menuOpen = false
+                            asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
+                        }
                     }
                 }
             }
         }
-        if (draft.reading) {
-            readingPage()
-            model.exported?.let { exportBar(it, above = 52f) }
-            return@div
-        }
-        val fabInBar = freeHeight() < PAGE_ROOM
+    }
+
+    private fun Div.writingPage(room: Px) {
+        val palette = theme.palette
         div {
-            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
+            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); px(20.px); pt(room); pb(24.px)
             // The insert button floats over the page's lower right corner: the line being
             // written in stays above it, and the last one can scroll there.
-            scrollPadding(bottom = (if (fabInBar) 8f else FAB_CLEARANCE).px)
+            scrollPadding(top = room, bottom = (if (fabInBar()) 8f else FAB_CLEARANCE).px)
             // The title breaks into lines as the body does, so a long one shows from its start:
             // a one-line field kept its caret, at the end, in view and hid the start (W3). Enter
             // goes on to the text below instead of breaking the title, which is one line.
@@ -389,27 +488,34 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                     // A block that is exactly a table shows as a grid of cells, as a checklist
                     // item shows as a row; text before or after it keeps it a field.
                     val table = Markdown.tableOf(block.text)
-                    if (table == null) textBlock(block) else tableBlock(block, table)
+                    val picture = NoteText.pictureOf(block.text)
+                    when {
+                        picture != null -> pictureBlock(block, picture)
+                        table != null -> tableBlock(block, table)
+                        else -> textBlock(block)
+                    }
                 }
             }
             // A tap below the text writes at its end.
             div { flex1(); minH(80.px) }
         }
-        bottomBar()
-        insertFab(fabInBar)
-        // Above the bar with "Checklist" and the time of the last edit.
+    }
+
+    /** How an export went, floating over the bar that comes next, which keeps clear of it. */
+    private fun Div.exportedAbove() {
         val removed = draft.removed
         val exported = model.exported
-        if (removed != null) {
-            snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(64.px) })
-        } else if (exported != null) exportBar(exported, above = 64f)
+        if (removed != null && !draft.reading) {
+            snackbar(removed, action = "Undo", onAction = draft::undoRemoval, style = { id("undo-removal"); right(96.px); bottom(12.px) })
+        } else if (model.unsaved != null) unsavedBar(model, above = 12f)
+        else if (exported != null) exportBar(exported, above = 12f) else pictureBar(model, above = 12f)
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
-    private fun Div.readingPage() {
+    private fun Div.readingPage(room: Px) {
         val palette = theme.palette
         div {
-            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt(8.px); pb(48.px)
+            id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pt((room.value + 8f).px); pb(48.px); scrollPadding(top = room)
             // The page is as wide as a page reads well, also on a wide window.
             div {
                 col(); wFull(); maxW(720.px); selfCenter()
@@ -421,6 +527,11 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 markdown(blocks, MdLook(palette, onToggle = draft::toggleLine, onLink = model::openLink, image = model::image, toggles = toggles))
             }
         }
+    }
+
+    /** Under the note that is read: when it was changed last. */
+    private fun Div.edited() {
+        val palette = theme.palette
         val saved = model.notes.firstOrNull { it.name == draft.name }
         if (saved != null) {
             div {
@@ -447,10 +558,35 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                 val edit = NoteText.listEnter(event.text, event.selectionStart, event.selectionEnd)
                 if (edit == null) event.propagate() else event.replace(edit.start, edit.end, edit.replacement)
             }
+            takesPictures(block)
             onFocusChange { if (it) draft.focused = block.id }
             if (draft.focusOnShow == block.id) autoFocus()
         }
         add(field)
+    }
+
+    /** A picture pasted into the field of [block] goes into the note at the caret. */
+    private fun TextInput.takesPictures(block: NoteBlock) = onPastePicture { event ->
+        model.addPictures(listOf(event.picture), PicturePlace(block.id, event.text, event.selectionStart, event.selectionEnd))
+    }
+
+    /** A picture as the note shows it when read, with a button to take it out. */
+    private fun Div.pictureBlock(block: NoteBlock, picture: NotePicture) = div {
+        val palette = theme.palette
+        id("picture-${block.id}"); relative(); py(6.px)
+        markdown(
+            listOf(MdBlock.Image(0, picture.alt, picture.source)),
+            MdLook(palette, image = model::image),
+        )
+        div {
+            // On a disc of the page's colour, to be seen on a picture of any.
+            id("remove-${block.id}"); absolute(); top(10.px); right(4.px); size(40.px); row(); center(); cursorPointer(); roundedFull()
+            bg(palette.window.withAlpha(0.8f)); keepFocus()
+            label("Remove picture")
+            active { bg(palette.surfacePressed) }
+            onClick { draft.remove(block.id) }
+            icon(NoteIcons.Close) { size(18.px); stroke(1.6f); color(palette.text) }
+        }
     }
 
     /**
@@ -529,6 +665,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             bareField(palette, "Item")
             // Ticked as the list shows it: muted and struck out.
             if (block.checked) { textColor(palette.textMuted); lineThrough() }
+            takesPictures(block)
             onFocusChange { if (it) draft.focused = block.id }
             if (draft.focusOnShow == block.id) autoFocus()
         })
@@ -545,6 +682,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun Div.bottomBar() = div {
         val palette = theme.palette
         row(); itemsCenter(); h(52.px); px(8.px); flexNone(); bg(palette.surface)
+        // How an export went floats above it.
+        keepClear()
         // The field being written in keeps the focus, and the keyboard stays.
         keepFocus()
         div {
@@ -576,6 +715,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
      */
     private fun ParentElement.insertFab(inBar: Boolean) = div {
         val palette = theme.palette
+        val window = Kpui.currentWindow()
         id("insert"); absolute(); right(16.px); row(); center(); cursorPointer()
         if (inBar) { bottom(4.px); size(44.px) } else { bottom(FAB_CLEARANCE.px); size(52.px) }
         drop(18f); bg(palette.accent)
@@ -599,8 +739,17 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         menu(componentsOpen, onClose = { componentsOpen = false }, placement = Placement.AboveEnd) {
             section("Components")
             item("Checklist item") { draft.addItem() }
+            if (model.picksPictures) item("Picture") { pickPictures(window) }.id("insert-picture")
             for ((label, snippet) in ComponentSnippets) item(label) { draft.insert(snippet) }
         }
+    }
+
+    /** Asks for pictures and puts them where the caret's text ends. */
+    private fun pickPictures(window: Window?) {
+        window ?: return
+        // Where they go is where the focus was: the picker may take it away.
+        val place = draft.endOfFocused()
+        launch { model.addPictures(window.pickFiles(types = listOf("image/*"), multiple = true), place) }
     }
 
     /** One of the unfolded choices: its name on a pill with its icon. */
@@ -668,6 +817,31 @@ private fun ParentElement.iconButton(key: String, path: String, label: String, a
         id(key); size(48.px); p(12.px); keepFocus()
         onClick { onTap() }
     })
+
+/** That a picture is being added, or why it was not, at the bottom over the list or a note. */
+private fun Div.pictureBar(model: NotesModel, above: Float = 28f) {
+    val problem = model.pictureProblem
+    if (problem == null && model.adding == 0) return
+    snackbar(if (problem == null) "Adding the picture…" else "The picture was not added", style = { id("picture-bar"); right(96.px); bottom(above.px) }) {
+        if (problem != null) text(problem) { size(12.px); color(rgb(0xBBBBBB)); maxLines(4) }
+    }
+}
+
+/** That changes are not on the disk, and why, at the bottom over the list or a note until they are. */
+private fun Div.unsavedBar(model: NotesModel, above: Float = 28f) {
+    val unsaved = model.unsaved ?: return
+    val name = unsaved.names.singleOrNull()
+    val title = (model.notes + model.trash).firstOrNull { it.name == name }?.title.orEmpty()
+    val message = when {
+        model.savingAgain -> "Saving…"
+        name == null -> "${unsaved.names.size} notes are not saved"
+        title.isEmpty() -> "A note is not saved"
+        else -> "$title is not saved"
+    }
+    snackbar(message, action = "Try again", onAction = model::saveAgain, style = { id("unsaved-bar"); right(96.px); bottom(above.px) }) {
+        text("The changes are kept only while the app is open. ${unsaved.reason}") { size(12.px); color(rgb(0xBBBBBB)); maxLines(8) }
+    }
+}
 
 /** How an export went, at the bottom for a few seconds after it, over the list or a note. */
 private fun Div.exportBar(result: ExportResult, above: Float = 28f) {

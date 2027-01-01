@@ -3,7 +3,8 @@ package dev.kpui.editor.model
 /**
  * A project's folders as the IDE's tree shows them (stage E2): which folders are unfolded, what
  * each one holds once it was listed, and the rows that show, in order. A folder is listed
- * through [fs] the first time it is unfolded and kept; [reload] lists it again.
+ * through [fs] the first time it is unfolded and kept; [reload] lists it again. What version
+ * control and file managers keep for themselves ([hidden]) is left out.
  */
 class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
     /** A row of the tree: an [entry], how deep it is under the root, and whether it is unfolded. */
@@ -20,7 +21,7 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
     var onFolderChange: ((folder: String) -> Unit)? = null
 
     private suspend fun list(folder: String) {
-        listed[folder] = fs.list(folder)
+        listed[folder] = fs.list(folder).filter { it.name !in hidden }
         if (folder !in watches) fs.watch(folder) { onFolderChange?.invoke(folder) }?.let { watches[folder] = it }
     }
 
@@ -86,7 +87,7 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
         flatten()
     }
 
-    /** Follows a file or folder that was renamed from [from] to [to]: what was unfolded in it stays unfolded. */
+    /** Follows a file or folder that was renamed or moved from [from] to [to]: what was unfolded in it stays unfolded. */
     suspend fun moved(from: String, to: String) {
         val open = expanded.mapNotNull { PathText.moved(it, from, to) }.sorted()
         forget(from)
@@ -94,6 +95,9 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
             list(folder)
             expanded.add(folder)
         }
+        // Where it was shows it no longer.
+        val left = PathText.parent(from)
+        if (left != null && left in listed && left != PathText.parent(to)) list(left)
         reveal(to)
     }
 
@@ -119,6 +123,14 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
         }
         add(root, 0)
         rows = out
+    }
+
+    companion object {
+        /**
+         * Nobody edits these, and a slip in `.git` can cost the project's history. It is a file
+         * in a second working tree of a repository.
+         */
+        val hidden = setOf(".git", ".hg", ".svn", ".DS_Store", "Thumbs.db")
     }
 }
 
@@ -188,6 +200,9 @@ class OpenFiles {
 /** Which look the editor has: the system's, or always light or dark. */
 enum class Appearance { System, Light, Dark }
 
+/** What shows of a file that can be read as a page (Markdown, AsciiDoc): its text, the page, or both beside each other where there is room. */
+enum class PageSide { Text, Both, Page }
+
 /** What the editor's settings dialog changes, for every open file. */
 data class EditorSettings(
     val fontSize: Float = 13f,
@@ -195,6 +210,16 @@ data class EditorSettings(
     val appearance: Appearance = Appearance.System,
     /** Whether files are written back by themselves a moment after they changed, and when they are left. */
     val autoSave: Boolean = true,
+    /** What shows of files that can be read as a page; the buttons over such a file change it. */
+    val pageSide: PageSide = PageSide.Both,
+    /** Whether what a language server adds for the reader shows in the code: names of parameters, types. */
+    val hints: Boolean = true,
+    /** Whether the lines that begin the class and the function in view stay at the top while the code scrolls. */
+    val stickyLines: Boolean = true,
+    /** Whether long lines go on below in files that are written to be read: Markdown, AsciiDoc, plain text. */
+    val wrapText: Boolean = true,
+    /** Whether they do in all other files. */
+    val wrapCode: Boolean = false,
 ) {
     init {
         require(fontSize in MIN_FONT..MAX_FONT) { "fontSize $fontSize outside $MIN_FONT..$MAX_FONT" }
@@ -204,8 +229,11 @@ data class EditorSettings(
     /** One step larger or smaller, within the limits. */
     fun zoom(steps: Int): EditorSettings = copy(fontSize = (fontSize + steps).coerceIn(MIN_FONT, MAX_FONT))
 
+    /** Whether long lines go on below in the file [name]. */
+    fun wraps(name: String): Boolean = if (name.substringAfterLast('.', "").lowercase() in TEXT_FILES) wrapText else wrapCode
+
     /** The settings as text, one `name=value` a line, for keeping them across starts. */
-    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n"
+    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n$PAGE_SIDE=${pageSide.name}\n$HINTS=$hints\n$STICKY_LINES=$stickyLines\n$WRAP_TEXT=$wrapText\n$WRAP_CODE=$wrapCode\n"
 
     companion object {
         const val MIN_FONT = 8f
@@ -215,6 +243,12 @@ data class EditorSettings(
         private const val TAB_SIZE = "tabSize"
         private const val APPEARANCE = "appearance"
         private const val AUTO_SAVE = "autoSave"
+        private const val PAGE_SIDE = "pageSide"
+        private const val HINTS = "hints"
+        private const val STICKY_LINES = "stickyLines"
+        private const val WRAP_TEXT = "wrapText"
+        private const val WRAP_CODE = "wrapCode"
+        private val TEXT_FILES = setOf("md", "markdown", "txt", "rst", "adoc", "asciidoc")
 
         /**
          * Reads what [encode] wrote. A setting that is missing or that this version does not
@@ -229,6 +263,11 @@ data class EditorSettings(
                 tabSize = values[TAB_SIZE]?.toIntOrNull()?.takeIf { it in 1..16 } ?: default.tabSize,
                 appearance = Appearance.entries.firstOrNull { it.name == values[APPEARANCE] } ?: default.appearance,
                 autoSave = values[AUTO_SAVE]?.toBooleanStrictOrNull() ?: default.autoSave,
+                pageSide = PageSide.entries.firstOrNull { it.name == values[PAGE_SIDE] } ?: default.pageSide,
+                hints = values[HINTS]?.toBooleanStrictOrNull() ?: default.hints,
+                stickyLines = values[STICKY_LINES]?.toBooleanStrictOrNull() ?: default.stickyLines,
+                wrapText = values[WRAP_TEXT]?.toBooleanStrictOrNull() ?: default.wrapText,
+                wrapCode = values[WRAP_CODE]?.toBooleanStrictOrNull() ?: default.wrapCode,
             )
         }
     }

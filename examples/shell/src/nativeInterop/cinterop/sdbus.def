@@ -1,7 +1,9 @@
 # sd-bus, systemd's D-Bus library, as far as Bus.kt uses it. The few functions are declared here
 # rather than read from its headers, which want more of the system's than Kotlin/Native brings along.
 headerFilter = kpui_shell_none
-linkerOpts = -lsystemd --allow-shlib-undefined -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib
+linkerOpts.linux_x64 = -lsystemd --allow-shlib-undefined -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib
+# The arm64 sysroot has the library itself, which others there need, without its development files.
+linkerOpts.linux_arm64 = -l:libsystemd.so.0 --allow-shlib-undefined
 
 ---
 
@@ -29,7 +31,9 @@ sd_bus *sd_bus_flush_close_unref(sd_bus *bus);
 
 int sd_bus_message_new_method_call(sd_bus *bus, sd_bus_message **m, const char *destination, const char *path, const char *interface, const char *member);
 int sd_bus_message_new_method_return(sd_bus_message *call, sd_bus_message **m);
+int sd_bus_message_new_method_error(sd_bus_message *call, sd_bus_message **m, const sd_bus_error *e);
 int sd_bus_message_new_signal(sd_bus *bus, sd_bus_message **m, const char *path, const char *interface, const char *member);
+sd_bus_message *sd_bus_message_ref(sd_bus_message *m);
 sd_bus_message *sd_bus_message_unref(sd_bus_message *m);
 int sd_bus_message_get_type(sd_bus_message *m, uint8_t *type);
 const char *sd_bus_message_get_path(sd_bus_message *m);

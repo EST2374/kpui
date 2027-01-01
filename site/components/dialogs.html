@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html" aria-current="page">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -144,13 +145,36 @@
     <tr><td><code>sheet.handle</code></td><td>its drag handle</td></tr>
   </tbody>
 </table>
+<h2 id="page">Page</h2>
+<p>A <code>page</code> covers the whole window: settings over whatever is open, or a form that a tap beside it should not close. It behaves like a dialog (focus, Escape, the back button) and fades in and out. It keeps clear of the system's bars; <code>style = { p(0.px) }</code> lets it draw under them. Screens that follow each other belong in a <a href="navigation.html"><code>navHost</code></a> instead.</p>
+<pre class="code"><code class="language-kotlin">class PageSample : View() {
+    private var settingsOpen by state(false)
+    private var sounds by state(true)
+
+    override fun render() = surface {
+        p(4)
+        button(&quot;Settings&quot;) {
+            onClick { settingsOpen = true }
+            page(settingsOpen, onClose = { settingsOpen = false }) {
+                topBar(&quot;Settings&quot;, onBack = { settingsOpen = false })
+                div {
+                    row(); itemsCenter(); justifyBetween(); px(5)
+                    text(&quot;Sounds&quot;)
+                    switch(sounds, style = { label(&quot;Sounds&quot;) }) { sounds = it }
+                }
+            }
+        }
+    }
+}</code></pre>
+<p>Style selector: <code>page</code> for its box.</p>
+
 <h2 id="snackbar">Snackbar</h2>
-<p>A short message about what just happened, at the bottom of the screen, with at most one action: “Note moved to trash · Undo”. Unlike a dialog it asks for nothing and blocks nothing beside itself. It shows while it is in the tree, so the model decides when it comes and how long it stays (a coroutine that clears the message after a few seconds). It floats 16 pixels above the bottom of the nearest positioned box, such as a screen of <code>navHost</code>; <code>floating = false</code> lays it out where it is added.</p>
+<p>A short message about what just happened, at the bottom of the screen, with at most one action: “Note moved to trash · Undo”. Unlike a dialog it asks for nothing and blocks nothing beside itself. It shows while it is in the tree, so the model decides when it comes and how long it stays (a coroutine that clears the message after a few seconds). It floats over the window, 16 pixels above what the system's bars, the on-screen keyboard and the bars along the screen's edges leave: above a <code>navigationBar</code> or the keyboard without a number for their height. A bar of your own says so with <code>keepClear()</code>, as a composer or a toolbar at the foot does; <code>floating { }</code> places anything else in the same room by its insets, such as a floating button. <code>floating = false</code> lays the snackbar out where it is added.</p>
 <pre class="code"><code class="language-kotlin">class SnackbarSample : View() {
     private var trashed by state&lt;String?&gt;(null)
 
     override fun render() = surface {
-        col(); relative(); p(4)
+        col(); p(4)
         button(&quot;Move to trash&quot;) { onClick { trashed = &quot;Shopping list&quot; } }
         trashed?.let { name -&gt;
             snackbar(&quot;$name moved to trash&quot;, action = &quot;Undo&quot;, onAction = { trashed = null })

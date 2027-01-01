@@ -7,10 +7,20 @@ package dev.kpui.editor.model
  */
 data class FileMark(val length: Int, val hash: Long) {
     companion object {
-        fun of(text: String): FileMark {
-            var hash = -0x340d631b7bdddcdbL
-            for (char in text) hash = (hash xor char.code.toLong()) * 0x100000001b3L
-            return FileMark(text.length, hash)
+        fun of(text: String): FileMark = FileMark(text.length, hash(BASIS, text))
+
+        fun of(rope: Rope): FileMark {
+            var hash = BASIS
+            rope.forEachPiece { hash = hash(hash, it) }
+            return FileMark(rope.length, hash)
         }
+
+        private fun hash(start: Long, text: String): Long {
+            var hash = start
+            for (char in text) hash = (hash xor char.code.toLong()) * 0x100000001b3L
+            return hash
+        }
+
+        private const val BASIS = -0x340d631b7bdddcdbL
     }
 }

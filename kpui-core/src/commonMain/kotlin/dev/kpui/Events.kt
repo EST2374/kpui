@@ -55,7 +55,10 @@ class MouseEvent(
     val button: MouseButton = MouseButton.Left,
     val modifiers: Modifiers = Modifiers.None,
     val clickCount: Int = 1,
-    /** `true` for move events while the left button is held, i.e. during a drag. */
+    /**
+     * `true` for a move while the left button is held or a finger is down, and for the release of
+     * a press that moved too far to be a tap, whether or not anything took it as a drag.
+     */
     val isDragging: Boolean = false,
     /**
      * What moved the pointer: a text field places its caret on a finger's tap and selects on a
@@ -98,14 +101,23 @@ typealias ClickEvent = MouseEvent
 
 /**
  * Files and folders that were dragged out of another program, a file manager as a rule, and let
- * go over the window: what [Div.onFileDrop] hears. The desktop hosts send it
- * ([Window.dropFiles]); a phone and a browser's page have no such paths and send nothing.
+ * go over the window: what [Div.onFileDrop] hears. The desktop hosts and the browser's send it
+ * ([Window.dropFiles]), Android does not. [files] is what works on all of them.
  */
 class FileDropEvent(
     position: Point,
-    /** The absolute paths of what was dropped, in the order the other program gave them. Never empty. */
+    /**
+     * The absolute paths of what was dropped, in the order the other program gave them. Empty in a
+     * browser, which tells a page no paths.
+     */
     val paths: List<String>,
     val modifiers: Modifiers = Modifiers.None,
+    /**
+     * The files among what was dropped, to be read, as [Window.pickFiles] answers them. On the
+     * desktop a folder is not among them, only among the [paths]; in a browser the files in it are
+     * here instead of it, with those of the folders below, up to a thousand.
+     */
+    val files: List<PickedFile> = emptyList(),
 ) : InputEvent() {
     /** Where the pointer let go, in window coordinates; for an element painted turned ([rotate]), where it is before the turn. */
     var position: Point = position
@@ -153,6 +165,9 @@ class ScrollEvent(
     /** See [deltaX]. */
     var deltaY: Float = deltaY
         internal set
+
+    /** The element that took the first step of the gesture this is a step of; `null` for the first. */
+    internal var takenBy: ElementId? = null
 
     override var point: Point?
         get() = position
@@ -229,6 +244,27 @@ class EnterEvent internal constructor(
         edit(start, end, replacement)
     }
 }
+
+/**
+ * A picture pasted into a text field, given to [TextInput.onPastePicture]: one from the clipboard
+ * (a screenshot, a picture copied in a browser or a file manager), or one that a soft keyboard
+ * offers from its own clipboard. Its bytes are read with [PickedFile.read], which suspends.
+ *
+ * The offsets count UTF-16 code units of [text], the field's text when the picture came; the
+ * selection runs from [selectionStart] to [selectionEnd], the same offset twice for a caret. The
+ * field changes nothing itself. A handler that does not want the picture calls [propagate], and
+ * the clipboard's text is pasted, if it has any.
+ */
+class PictureEvent internal constructor(
+    /** The picture; its [PickedFile.type] says which format it has, `image/png` for example. */
+    val picture: PickedFile,
+    /** The field's text as the picture found it, without what an input method still composes. */
+    val text: String,
+    /** Where the selection starts; the caret's offset when nothing is selected. */
+    val selectionStart: Int,
+    /** Where the selection ends, never before [selectionStart]. */
+    val selectionEnd: Int,
+) : InputEvent()
 
 /**
  * The focused text field as an input method reads it, from [Window.imeText]: its text with

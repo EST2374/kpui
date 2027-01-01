@@ -10,9 +10,13 @@ import android.os.Bundle
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.maps.UrlHttp
+import dev.kpui.examples.apps.weather.DwdRadar
+import dev.kpui.examples.apps.weather.GeoSphereRadar
 import dev.kpui.examples.apps.weather.GeoSphereWarnings
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
+import dev.kpui.examples.apps.weather.RadarModel
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
 import dev.kpui.examples.apps.weather.WeatherView
@@ -39,6 +43,14 @@ class WeatherActivity : Activity() {
             AndroidLocation(applicationContext),
             AndroidAsker(this) { view },
             warningService = weatherWarnings(),
+            // The map under the rain is the maps app's, from the same tiles on the disk.
+            radar = RadarModel(
+                listOf(
+                    DwdRadar({ weatherGet(it, RADAR_TIMEOUT_MILLIS) }, System::currentTimeMillis),
+                    GeoSphereRadar({ weatherBytes(it, 15_000) }),
+                ),
+                tiles = RadarModel.ground(UrlHttp(), MapsHolder.store(this), ::drawTile),
+            ),
         )
     }
 
@@ -59,6 +71,7 @@ class WeatherActivity : Activity() {
     // What the app fetched shows on the home screen's widgets as it goes.
     override fun onPause() {
         super.onPause()
+        model.pause()
         WeatherWidgets.updateAll(this)
     }
 
@@ -127,15 +140,22 @@ internal fun weatherService(): OpenMeteo = OpenMeteo(::weatherGet, Locale.getDef
 /** The warnings beside the forecast: GeoSphere Austria's, for places in Austria. */
 internal fun weatherWarnings(): GeoSphereWarnings = GeoSphereWarnings(::weatherGet)
 
-private suspend fun weatherGet(url: String): String = withContext(Dispatchers.IO) {
+/** Germany's radar answers with a megabyte of text. */
+private const val RADAR_TIMEOUT_MILLIS = 30_000
+
+private suspend fun weatherGet(url: String): String = weatherGet(url, 15_000)
+
+private suspend fun weatherGet(url: String, readMillis: Int): String = weatherBytes(url, readMillis).toString(Charsets.UTF_8)
+
+private suspend fun weatherBytes(url: String, readMillis: Int): ByteArray = withContext(Dispatchers.IO) {
     val connection = URL(url).openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = 10_000
-        connection.readTimeout = 15_000
+        connection.readTimeout = readMillis
         connection.setRequestProperty("User-Agent", "kpui-weather-example")
         val code = connection.responseCode
         if (code !in 200..299) throw java.io.IOException("HTTP $code")
-        connection.inputStream.bufferedReader().use { it.readText() }
+        connection.inputStream.use { it.readBytes() }
     } finally {
         connection.disconnect()
     }

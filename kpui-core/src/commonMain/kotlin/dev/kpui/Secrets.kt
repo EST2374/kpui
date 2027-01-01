@@ -10,8 +10,9 @@ import kotlin.concurrent.Volatile
  * - Android: encrypted with an AES key in the Android Keystore, which never leaves it, and kept
  *   in the app's private files (`dev.kpui.android.AndroidSecrets`). Found without any setup.
  * - Linux desktop: the Secret Service (GNOME Keyring, KWallet), which the user's login unlocks,
- *   once the app names itself (`dev.kpui.desktop.DesktopStorage.install(app)`).
- * - Elsewhere (the native desktop, the browser, Windows and macOS for now): nothing; [available]
+ *   once the app names itself (`dev.kpui.desktop.DesktopStorage.install(app)`, in a native
+ *   program `dev.kpui.native.NativeStorage.install(app)`).
+ * - Elsewhere (the browser, Windows and macOS for now): nothing; [available]
  *   says so, [read] finds nothing and [write] fails.
  *
  * The calls suspend, since a keyring may answer slowly or ask the user to unlock it; call them
@@ -29,7 +30,8 @@ class Secrets internal constructor() {
 
     /**
      * Keeps the secrets. Android's `KpuiView` (and the process's start) installs
-     * `AndroidSecrets`; `DesktopStorage.install` the Secret Service; a test a [MemorySecrets].
+     * `AndroidSecrets`; `DesktopStorage.install` and `NativeStorage.install` the Secret Service;
+     * a test a [MemorySecrets].
      */
     @ExperimentalKpuiApi
     var host: SecretsHost
@@ -75,8 +77,8 @@ class Secrets internal constructor() {
 class SecretsUnavailableException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 /**
- * Keeps [Secrets]: `dev.kpui.android.AndroidSecrets`, `dev.kpui.desktop.SecretServiceSecrets`,
- * or [MemorySecrets] in tests. Called on any thread; a host that blocks moves to a background
+ * Keeps [Secrets]: `dev.kpui.android.AndroidSecrets`, `SecretServiceSecrets` (in
+ * `dev.kpui.desktop` and `dev.kpui.native`), or [MemorySecrets] in tests. Called on any thread; a host that blocks moves to a background
  * dispatcher itself.
  */
 @ExperimentalKpuiApi

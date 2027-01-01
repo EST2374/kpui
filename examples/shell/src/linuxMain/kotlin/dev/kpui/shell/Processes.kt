@@ -145,6 +145,16 @@ internal fun writeText(path: String, text: String): Boolean {
     return written == bytes.size && rename(whole, path) == 0
 }
 
+/** Adds [text] to the end of a file that only the user can read, and makes the file where there is none. */
+internal fun appendText(path: String, text: String): Boolean {
+    val fd = open(path, O_WRONLY or O_CREAT or O_APPEND or O_CLOEXEC, 0x180 /* 0600 */)
+    if (fd < 0) return false
+    val bytes = text.encodeToByteArray()
+    val written = if (bytes.isEmpty()) 0 else bytes.usePinned { write(fd, it.addressOf(0), bytes.size.convert()) }.toInt()
+    close(fd)
+    return written == bytes.size
+}
+
 internal fun exists(path: String): Boolean = access(path, F_OK) == 0
 
 /** Makes [path] with everything above it. */
@@ -162,3 +172,24 @@ internal fun usedAndSize(path: String): Pair<Double, Double>? = memScoped {
 }
 
 internal fun environment(name: String): String? = getenv(name)?.toKString()?.takeIf { it.isNotEmpty() }
+
+/** Where the shell writes down what failed without ending it, see [Faults]: a file to look into or to send along. */
+internal val faultsFile: String get() = (environment("XDG_STATE_HOME") ?: "${environment("HOME").orEmpty()}/.local/state") + "/kpui-shell/faults.log"
+
+/**
+ * The program's [Faults]: each is printed, for whoever started the shell from a terminal, and
+ * kept in [faultsFile].
+ */
+@OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+internal val faults = Faults(giveUp = { terminateWithUnhandledException(it) }) { report ->
+    println(report)
+    fflush(stdout)
+    keepFault(faultsFile, report)
+}
+
+/** Adds [report] to [file] with the time, in seconds since 1970. A file that grew past [most] characters over many runs loses its older half first. */
+internal fun keepFault(file: String, report: String, most: Int = 200_000) {
+    makeDirectories(file.substringBeforeLast('/'))
+    readText(file)?.takeIf { it.length > most }?.let { writeText(file, it.takeLast(most / 2).substringAfter('\n')) }
+    appendText(file, "${time(null)} $report\n")
+}

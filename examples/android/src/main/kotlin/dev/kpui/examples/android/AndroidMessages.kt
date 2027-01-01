@@ -20,6 +20,7 @@ import dev.kpui.examples.apps.messages.Conversation
 import dev.kpui.examples.apps.messages.Delivery
 import dev.kpui.examples.apps.messages.Fetch
 import dev.kpui.examples.apps.messages.IncomingSms
+import dev.kpui.examples.apps.messages.MESSAGES_PAGE
 import dev.kpui.examples.apps.messages.Message
 import dev.kpui.examples.apps.messages.MessageArchive
 import dev.kpui.examples.apps.messages.MessageHit
@@ -123,10 +124,12 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         out
     }
 
-    override suspend fun messages(id: Long): List<Message> = withContext(Dispatchers.IO) {
+    override suspend fun messages(id: Long): List<Message> = messagesBefore(id, Long.MAX_VALUE)
+
+    override suspend fun messagesBefore(id: Long, before: Long): List<Message> = withContext(Dispatchers.IO) {
         val out = ArrayList<Message>()
         val sms = arrayOf("_id", "body", "date", "type", "status", "read", Telephony.Sms.SUBSCRIPTION_ID)
-        resolver.query(Telephony.Sms.CONTENT_URI, sms, "thread_id = ?", arrayOf(id.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
+        resolver.query(Telephony.Sms.CONTENT_URI, sms, "thread_id = ? AND date <= ?", arrayOf(id.toString(), before.toString()), "date DESC LIMIT $MESSAGES_PAGE")?.use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(3)
                 if (type == Telephony.Sms.MESSAGE_TYPE_DRAFT) continue
@@ -144,19 +147,20 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 )
             }
         }
-        out += mms(id)
+        out += mms(id, before)
         out.sortBy { it.at }
-        if (out.size > LIMIT) out.subList(out.size - LIMIT, out.size).toList() else out
+        if (out.size > MESSAGES_PAGE) out.subList(out.size - MESSAGES_PAGE, out.size).toList() else out
     }
 
-    private suspend fun mms(thread: Long): List<Message> {
+    private suspend fun mms(thread: Long, before: Long): List<Message> {
         val subjects = HashMap<Long, String>()
         class Found(val id: Long, val at: Long, val box: Int, val read: Boolean, val notice: MessagePart.NotFetched?, val sim: Int?)
         val found = ArrayList<Found>()
         val projection = arrayOf("_id", "date", "msg_box", "read", "m_type", "m_size", "exp", "sub", Telephony.Mms.SUBSCRIPTION_ID)
         // Messages only: delivery and read reports have rows of their own, which show nothing.
         val types = "$M_SEND_REQ, $M_NOTIFICATION_IND, $M_RETRIEVE_CONF"
-        resolver.query(Telephony.Mms.CONTENT_URI, projection, "thread_id = ? AND m_type IN ($types)", arrayOf(thread.toString()), "date DESC LIMIT $LIMIT")?.use { c ->
+        val where = "thread_id = ? AND m_type IN ($types) AND date <= ?"
+        resolver.query(Telephony.Mms.CONTENT_URI, projection, where, arrayOf(thread.toString(), (before / 1000).toString()), "date DESC LIMIT $MESSAGES_PAGE")?.use { c ->
             while (c.moveToNext()) {
                 // An announcement that is not fetched yet has no parts, only its size and expiry.
                 val notice = if (c.getInt(4) == M_NOTIFICATION_IND) {
@@ -780,9 +784,6 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         val THREADS: Uri = Uri.parse("content://mms-sms/conversations?simple=true")
         val CANONICAL: Uri = Uri.parse("content://mms-sms/canonical-addresses")
         val MMS_PARTS: Uri = Uri.parse("content://mms/part")
-
-        /** The messages of a conversation that are read, the latest. */
-        const val LIMIT = 500
 
         /** The SMS a backup keeps: received, sent and failed ones; not drafts or the outbox. */
         val SMS_KEPT = "${Telephony.Sms.MESSAGE_TYPE_INBOX}, ${Telephony.Sms.MESSAGE_TYPE_SENT}, ${Telephony.Sms.MESSAGE_TYPE_FAILED}"

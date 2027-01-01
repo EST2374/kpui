@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.ClockAlign
+import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.IconSize
@@ -16,6 +17,7 @@ import dev.kpui.examples.apps.launcher.DragSource
 import dev.kpui.examples.apps.launcher.DrawerOrder
 import dev.kpui.examples.apps.launcher.DropSlot
 import dev.kpui.examples.apps.launcher.HomeCell
+import dev.kpui.examples.apps.launcher.IconShape
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
@@ -23,6 +25,7 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.LauncherWidgets
 import dev.kpui.examples.apps.launcher.SampleWidgets
+import dev.kpui.examples.apps.launcher.WidgetInfo
 import dev.kpui.examples.apps.launcher.WidgetProvider
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
@@ -32,12 +35,15 @@ import dev.kpui.examples.apps.launcher.PostedNotification
 import dev.kpui.examples.apps.launcher.PinRequest
 import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.countBadges
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -61,6 +67,22 @@ class LauncherTest {
         model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" })
         host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
         host.renderPng()
+    }
+
+    @Test
+    fun aTwelveHourClockStaysOnOneLine() {
+        for ((name, time) in listOf("english" to "12:28 PM", "korean" to "오후 12:28")) {
+            host.dispose()
+            model = LauncherModel(catalog, LauncherClock { time to "Wednesday, December 2" })
+            model.changeSettings { it.copy(clockSize = ClockSize.Large) }
+            host = HeadlessWindow(360, 780, clock = VirtualClock()) { LauncherView(model) }
+            java.io.File("build/launcher").mkdirs()
+            java.io.File("build/launcher/twelve-hours-$name.png").writeBytes(host.renderPng())
+            assertTrue(window.shows("12:28"))
+            val clock = host.boundsOf("time")
+            // One line of the large size, in whichever font: two would be twice as high.
+            assertTrue(clock.height < 160f && clock.width < 340f, "$clock")
+        }
     }
 
     @AfterTest
@@ -105,6 +127,67 @@ class LauncherTest {
     private fun centerOf(id: String): Point {
         val b = window.boundsOf(id)
         return Point(b.x + b.width / 2, b.y + b.height / 2)
+    }
+
+    @Test
+    fun theMadeUpAppsHaveSignsAndColoursOfTheirOwn() {
+        val apps = catalog.apps()
+        assertTrue(apps.all { it.sign != null }, "each has a sign")
+        assertEquals(apps.size, apps.map { it.sign }.toSet().size, "no two share one")
+
+        // What stands side by side or one above the other is far apart in colour.
+        val shown = apps.mapNotNull { app -> window.find { it.key == app.id }.firstOrNull()?.let { app to it.bounds } }
+        assertTrue(shown.size >= 12, "the home screen and the dock: ${shown.size}")
+        fun apart(a: Float, b: Float) = kotlin.math.abs(a - b).let { minOf(it, 360f - it) }
+        for ((a, at) in shown) for ((b, other) in shown) {
+            if (a === b) continue
+            val beside = kotlin.math.abs(at.y - other.y) < 4f && kotlin.math.abs(at.x - other.x) < at.width * 1.5f
+            val above = kotlin.math.abs(at.x - other.x) < 4f && kotlin.math.abs(at.y - other.y) < at.height * 1.5f
+            if (beside || above) assertTrue(apart(a.hue, b.hue) >= 30f, "${a.label} and ${b.label} are neighbours")
+        }
+
+        // The tiles show the signs: no initial is left on one, and each has its drawing.
+        val ops = host.renderFrame().ops
+        val drawn = ops.filterIsInstance<DrawOp.Vector>().filter { it.stroke != null }
+        for ((app, at) in shown) {
+            assertTrue(window.find { it.text == app.label.take(1) && !it.bounds.intersect(at).isEmpty }.isEmpty(), "${app.label} shows a letter")
+            assertTrue(drawn.any { at.contains(Point(it.x + 1f, it.y + 1f)) }, "${app.label} has no sign")
+        }
+
+        // A white sign stands 3:1 against the brightest of its tile, the yellow and green ones too.
+        // The sign is in the middle half, so the ring around it is the tile alone.
+        val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(host.renderPng()))
+        val scale = picture.width / 390f
+        val quads = ops.filterIsInstance<DrawOp.Quad>()
+        fun tileOf(at: Rect) = quads.first { it.fill != null && it.bounds.width == it.bounds.height && it.bounds.width > 40f && at.contains(it.bounds.center) }.bounds
+        fun luminance(argb: Int): Double {
+            fun channel(shift: Int) = ((argb shr shift and 0xFF) / 255.0).let { if (it <= 0.04045) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        for ((app, at) in shown) {
+            val tile = tileOf(at)
+            var brightest = 0.0
+            for (step in 0 until 40) {
+                // Along the tile's diagonal from its bright corner, outside the sign and inside the round corner.
+                val along = 0.16f + 0.08f * step / 40f
+                val x = ((tile.x + tile.width * along) * scale).toInt()
+                val y = ((tile.bottom - tile.height * along) * scale).toInt()
+                brightest = maxOf(brightest, luminance(picture.getRGB(x, y)))
+            }
+            val contrast = 1.05 / (brightest + 0.05)
+            assertTrue(contrast >= 3.0, "${app.label}'s sign on its tile: $contrast")
+        }
+
+        // A tile takes a little of the drop: its top right corner is half as round as the others.
+        val mail = shown.first { it.first.label == "Mail" }.second
+        fun tile() = host.renderFrame().ops.filterIsInstance<DrawOp.Quad>().first { it.fill != null && it.bounds.width == it.bounds.height && it.bounds.width > 40f && mail.contains(it.bounds.center) }
+        val cut = tile().radii
+        assertEquals(cut.topLeft, cut.bottomRight)
+        assertEquals(cut.topLeft / 2f, cut.topRight, 0.01f)
+        // A shape the user picked stays as picked.
+        model.changeSettings { it.copy(iconShape = IconShape.Round) }
+        val round = tile().radii
+        assertEquals(round.topLeft, round.topRight)
     }
 
     @Test
@@ -1064,6 +1147,34 @@ class LauncherTest {
     }
 
     @Test
+    fun theClockRestsWhileTheLauncherIsOutOfSightAndEndsWithIt() {
+        var reads = 0
+        var time = "09:41"
+        model = LauncherModel(catalog, LauncherClock { reads++; time to "Wednesday, 2 December" })
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        model.startClock()
+        host.advance(60_000)
+        assertTrue(reads > 5, "it is read again and again: $reads")
+
+        model.leave()
+        val before = reads
+        time = "10:30"
+        host.advance(600_000)
+        assertEquals(before, reads, "nobody sees it")
+        model.arrive()
+        assertEquals("10:30", model.time, "right from the first picture")
+        time = "10:31"
+        host.advance(60_000)
+        assertEquals("10:31", model.time)
+
+        model.release()
+        val last = reads
+        host.advance(60_000)
+        assertEquals(last, reads, "nothing goes on after the launcher")
+    }
+
+    @Test
     fun aFingerAlreadyDownWhenTheLauncherComesBackStartsNoEditMode() {
         val free = centerOf("cell-0-${LauncherModel.PAGE_SIZE - 1}")
         // Unlocking on the sensor under the screen: the finger rests there as the home screen
@@ -1285,6 +1396,116 @@ class LauncherTest {
         window.scroll(rows.center.x, rows.center.y, 0f, 800f)
         host.renderPng()
         assertTrue(window.boundsOf(apps.last().id).bottom <= rows.bottom + 1f, "the last app can be reached")
+    }
+
+    @Test
+    fun aClosingFolderGlidesOutAndTakesNoPress() {
+        withFolderOf(21)
+        // Unnamed too: its place says so in a fainter ink.
+        for (name in listOf("Full", "")) {
+            model.renameFolder("folder:full", name)
+            host.renderPng()
+            window.click("folder:full")
+            host.renderPng()
+            val rows = window.boundsOf("folder-apps")
+            window.scroll(rows.center.x, rows.center.y, 0f, 60f)
+            val open = host.renderPng()
+
+            model.closeFolder()
+            // The first frame out is the picture that was open, to the pixel.
+            assertContentEquals(open, host.renderPng(maxFrames = 1), "folder \"$name\"")
+            host.advance(60)
+            val leaving = host.renderPng(maxFrames = 1)
+            assertFalse(open.contentEquals(leaving))
+            // Under the panel there is only the page, for a finger as well.
+            assertTrue(host.find { it.key == "folder-name" || it.key == "sample.mail" }.isEmpty(), "nothing in it takes a press")
+            window.click("sample.terminal")
+            assertEquals(listOf("sample.terminal"), catalog.launched)
+            catalog.launched.clear()
+
+            host.advance(300)
+            val home = host.renderPng()
+            assertFalse(leaving.contentEquals(home), "gone in the end")
+            // Opened again it starts at its top, not where it was left.
+            window.click("folder:full")
+            host.renderPng()
+            val first = model.appsOf(model.folders.getValue("folder:full")).first().id
+            assertTrue(window.boundsOf(first).y >= window.boundsOf("folder-apps").y, "scrolled back up")
+            model.closeFolder()
+            host.advance(300)
+        }
+    }
+
+    @Test
+    fun aFolderClosedInTheEditModeKeepsItsMinusesOnTheWayOut() {
+        withFolderOf(6)
+        model.startEditing()
+        model.openFolder("folder:full")
+        val open = host.renderPng()
+        model.closeFolder()
+        assertContentEquals(open, host.renderPng(maxFrames = 1))
+    }
+
+    @Test
+    fun whatOpensOverTheHomeScreenGlidesOut() {
+        model.startEditing()
+        val rest = host.renderPng()
+        fun glides(what: String, key: String, open: () -> Unit, close: () -> Unit) {
+            open()
+            host.renderPng()
+            assertTrue(window.boundsOf(key).width > 0f, what)
+            close()
+            host.advance(50)
+            val leaving = host.renderPng(maxFrames = 1)
+            assertTrue(host.find { it.key == key }.isEmpty(), "$what takes no press on its way out")
+            assertFalse(rest.contentEquals(leaving), "$what does not vanish at once")
+            assertContentEquals(rest, host.renderPng(), "$what is gone in the end")
+        }
+        val app = model.pages.first().filterNotNull().first()
+        glides("the question", "removal", { model.askRemoval(Removal.App(app, "Mail")) }) { window.back() }
+        assertTrue(model.editing, "back said no to the question and did nothing else")
+        glides("the widgets", "widget-picker", { model.openWidgetPicker() }) { window.back() }
+        glides("the kids mode's apps", "kids-setup", { model.kids.openSetup() }) { window.back() }
+        glides("the PIN pad", "pin-pad", { model.kids.toggle(app); model.kids.choosePin() }) { window.back() }
+    }
+
+    @Test
+    fun thePlacesToDropOntoGlideInAndOut() {
+        val rest = host.renderPng()
+        val app = model.apps.first { it.id == "sample.maps" }
+        // One pixel of the bar: the dragged app is far below it.
+        fun bar(png: ByteArray): Int =
+            org.jetbrains.skia.Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(png)).getColor(60, 30)
+        model.startDrag(app, DragSource.Home, Point(195f, 700f))
+        host.renderPng(maxFrames = 1)
+        assertTrue(window.boundsOf("drop-remove").width > 0f, "takes the app from its first frame")
+        host.advance(50)
+        val coming = bar(host.renderPng(maxFrames = 1))
+        val shown = bar(host.renderPng())
+        assertFalse(coming == shown, "it does not appear at once")
+        model.cancelDrag()
+        host.renderPng(maxFrames = 1)
+        host.advance(40)
+        val leaving = bar(host.renderPng(maxFrames = 1))
+        assertTrue(host.find { it.key == "drop-remove" }.isEmpty(), "takes nothing on its way out")
+        assertFalse(leaving == shown || leaving == bar(rest), "it does not vanish at once")
+        assertContentEquals(rest, host.renderPng(), "gone in the end")
+    }
+
+    @Test
+    fun theDrawersSearchFieldComesBackAsItsDropBarGoes() {
+        openArrangedDrawer(MemoryStore())
+        val rest = host.renderPng()
+        model.startDrag(model.apps.first { it.id == "sample.terminal" }, DragSource.Drawer, Point(195f, 700f))
+        host.renderPng()
+        assertTrue(window.boundsOf("drop-home").width > 0f)
+        model.cancelDrag()
+        host.renderPng(maxFrames = 1)
+        host.advance(40)
+        val leaving = host.renderPng(maxFrames = 1)
+        assertTrue(host.find { it.key == "drop-home" }.isEmpty(), "takes nothing on its way out")
+        assertFalse(rest.contentEquals(leaving))
+        assertContentEquals(rest, host.renderPng(), "gone in the end, the field back")
     }
 
     @Test
@@ -1676,7 +1897,7 @@ class LauncherTest {
         for ((a, b) in (listOf(0f) + first).zipWithNext()) {
             assertTrue(a - b in -0.5f..5.5f, "5 pixels a frame at most, as the finger: $first")
         }
-        assertEquals(-90f, first.last(), 0.5f)
+        assertEquals(-92f, first.last(), 0.5f)
         fingerUp(200f, 600f)
         assertEquals(1, model.page)
 
@@ -1692,7 +1913,7 @@ class LauncherTest {
         val held = stripLeft()
         fingerMove(289f, 600f)
         host.renderFrame()
-        assertEquals(held - 1f, stripLeft(), 0.5f)
+        assertEquals(held - 3f, stripLeft(), 0.5f)
         fingerMove(150f, 600f)
         fingerUp(150f, 600f)
         settle()
@@ -1750,7 +1971,7 @@ class LauncherTest {
         settle()
         fingerDown(300f, 600f)
         val past = swipeFrames(300f, 100f, steps = 20)
-        assertEquals(-780f - 190f / 3f, past.last(), 0.5f)
+        assertEquals(-780f - 192f / 3f, past.last(), 0.5f)
         fingerUp(100f, 600f)
         settle()
         assertEquals(2, model.page)
@@ -2315,9 +2536,11 @@ class LauncherTest {
         model.openSettings()
         host.renderPng()
         for (key in listOf("clock-shown", "icon-size-small", "badges-off", "search-top")) {
+            host.scrollSettingsTo(key)
             // The track around a choice belongs to it as far as the eye goes: 44 with it.
             assertTrue(window.boundsOf(key).height >= 38f, key)
         }
+        host.scrollSettingsTo("search-engine")
         assertTrue(window.boundsOf("search-engine").height >= 44f)
     }
 
@@ -2329,6 +2552,7 @@ class LauncherTest {
         host.renderPng()
         model.openSettings()
         host.renderPng()
+        host.scrollSettingsTo("drawer-custom")
         window.click("drawer-custom")
         host.renderPng()
         assertEquals(DrawerOrder.Custom, model.settings.drawerOrder)
@@ -2346,8 +2570,8 @@ class LauncherTest {
         assertTrue(model.drawerOpen, "the drawer stays under the lifted app")
         assertTrue(model.dragInDrawer)
         assertTrue(window.shows("Home screen"))
-        val at = moveTo("drawer-cell-0-sample.browser")
-        assertNull(model.drawerEntries().first(), "the apps make room at the first cell")
+        val at = moveBeside("drawer-cell-0-sample.browser")
+        assertEquals(HomeCell.Landing, model.drawerEntries().first(), "the apps make room at the first cell")
         liftFinger(at)
         assertEquals(listOf("sample.terminal", "sample.browser", "sample.calculator"), model.visibleApps.take(3).map { it.id })
         assertTrue(model.drawerOpen)
@@ -2369,7 +2593,10 @@ class LauncherTest {
         openArrangedDrawer(MemoryStore())
         lift("sample.terminal")
         val first = window.boundsOf("drawer-cell-0-sample.browser")
-        window.mouseMove(first.x + first.width / 2, first.y + first.height / 2)
+        // Beside the icon, where the apps make room after a rest.
+        window.mouseMove(first.x + 6f, first.y + first.height / 2)
+        host.renderFrame()
+        host.advance(300)
         host.renderFrame()
         host.renderFrame()
         host.advance(16)
@@ -2380,8 +2607,265 @@ class LauncherTest {
         host.renderPng()
         val late = window.boundsOf("sample.browser")
         assertTrue(late.x > cell.x && late.right < cell.right, "and arrives there")
-        window.mouseUp(first.x + first.width / 2, first.y + first.height / 2)
+        window.mouseUp(first.x + 6f, first.y + first.height / 2)
         host.renderPng()
+    }
+
+    /** What the drawer shows from its first cell on: apps by id, folders with their apps. */
+    private fun drawer(count: Int, of: LauncherModel = model) = of.drawerEntries().take(count).map { cell ->
+        when (cell) {
+            is HomeCell.App -> cell.app.id.removePrefix("sample.")
+            is HomeCell.Folder -> cell.apps.map { it.id.removePrefix("sample.") }
+            else -> null
+        }
+    }
+
+    /** Draws the window, into `build/launcher-drawer/` to look at. */
+    private fun picture(name: String) =
+        File("build/launcher-drawer").apply { mkdirs() }.resolve("$name.png").writeBytes(host.renderPng())
+
+    /** Drops [id] onto the icon of [onto] in the drawer. */
+    private fun dropOntoInDrawer(id: String, onto: String) {
+        lift(id)
+        liftFinger(moveTo(keyOfDrawerCell(onto)))
+    }
+
+    private fun keyOfDrawerCell(id: String): String =
+        "drawer-cell-${model.drawerEntries().indexOfFirst { it is HomeCell.App && it.app.id == id || it is HomeCell.Folder && it.folder.id == id }}-$id"
+
+    @Test
+    fun appsOnOneAnotherInTheDrawerBecomeAFolderThere() {
+        val store = MemoryStore()
+        openArrangedDrawer(store)
+        val home = model.pages
+        assertEquals(listOf("browser", "calculator", "calendar"), drawer(3))
+        lift("sample.terminal")
+        val onto = moveTo("drawer-cell-1-sample.calculator")
+        assertEquals(DropSlot.DrawerFolder("sample.calculator"), model.drag?.over)
+        val entries = model.drawerEntries()
+        assertTrue(HomeCell.Landing in entries, "the place it came from stays while it is over an icon")
+        picture("drawer-onto")
+        liftFinger(onto)
+        assertEquals(listOf("browser", listOf("calculator", "terminal"), "calendar"), drawer(3))
+        assertTrue(model.drawerOpen)
+        assertEquals(home, model.pages, "the home screen is as it was")
+        assertTrue(model.folders.isEmpty())
+        val folder = (model.drawerEntries()[1] as HomeCell.Folder).folder.id
+
+        dropOntoInDrawer("sample.browser", folder)
+        assertEquals(listOf(listOf("calculator", "terminal", "browser"), "calendar"), drawer(2))
+        picture("drawer-folder")
+
+        window.click(folder)
+        host.advance(300)
+        picture("drawer-folder-open")
+        assertEquals(folder, model.openFolder)
+        model.renameFolder(folder, "Tools & more")
+        host.renderPng()
+
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(drawer(9), drawer(9, again), "saved")
+        assertEquals("Tools & more", again.folder(folder)?.name)
+        again.search("calc")
+        assertEquals("sample.calculator", again.visibleApps.first().id, "the search looks into it")
+        again.search("")
+        again.changeSettings { it.copy(drawerOrder = DrawerOrder.Alphabetical) }
+        assertEquals(listOf("browser", "calculator", "calendar"), drawer(3, again), "by name there are no folders")
+        again.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
+        assertEquals(drawer(9), drawer(9, again), "and they are kept")
+
+        window.back()
+        host.renderPng()
+        assertNull(model.openFolder)
+        assertTrue(model.drawerOpen, "back closes the folder, not the drawer")
+    }
+
+    // Apps on a memory card
+
+    @Test
+    fun appsOnAMissingCardKeepTheirPlaces() {
+        val maps = "sample.maps"
+        val phone = "sample.phone"
+        val store = MemoryStore()
+        val first = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = store)
+        model.kids.toggle(maps)
+        val dock = model.dockIds
+        val pages = model.pages
+        assertTrue(phone in dock && pages.any { maps in it })
+
+        catalog.onMissingCard = setOf(maps, phone)
+        model.refresh()
+        host.renderPng()
+        assertEquals(dock, model.dockIds)
+        assertEquals(pages, model.pages)
+        assertTrue(window.shows("On the SD card"))
+        assertTrue(model.apps.none { it.id == maps }, "the drawer has only what can be opened")
+        picture("sd-card-missing")
+        assertEquals(listOf(maps), model.kidsApps.map { it.id })
+        model.openMenu(model.kidsApps.single(), Point(100f, 300f))
+        host.renderPng()
+        assertTrue(window.shows("Remove from home") && !window.shows("Name and icon"))
+        model.closeMenu()
+
+        // The phone was started, and the launcher is there before the card is.
+        first.refresh()
+        first.startEditing()
+        first.addPage()
+        val later = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = store)
+        assertEquals(dock, later.dockIds)
+        assertEquals(pages.first(), later.pages.first())
+        catalog.onMissingCard = emptySet()
+        later.refresh()
+        assertEquals("Phone", later.dock.first().label)
+        assertFalse(later.isAbsent(phone))
+    }
+
+    // Work apps
+
+    @Test
+    fun workAppsHaveATabOfTheirOwnInTheDrawer() {
+        openDrawer()
+        assertFalse(window.shows("Personal"), "no tabs without a work profile")
+        val own = model.visibleApps
+        catalog.workLabels = listOf("Mail", "Calendar", "Files")
+        model.refresh()
+        host.renderPng()
+        assertEquals(own, model.visibleApps, "the user's own apps first")
+        window.clickText("Work")
+        host.renderPng()
+        assertEquals(listOf("sample.calendar@work", "sample.files@work", "sample.mail@work"), model.visibleApps.map { it.id })
+        assertTrue(window.shows("Files") && !window.shows("Browser"))
+        picture("drawer-work")
+        window.click("sample.files@work")
+        assertEquals("sample.files@work", catalog.launched.last())
+
+        model.search("mail")
+        host.renderPng()
+        assertEquals(setOf("sample.mail", "sample.mail@work"), model.visibleApps.map { it.id }.toSet(), "the search finds both")
+        assertFalse(window.shows("Personal"))
+        assertNotNull(window.semantics().find("Mail, work"), "a screen reader tells them apart")
+        model.search("")
+        host.renderPng()
+
+        catalog.workLabels = emptyList()
+        model.refresh()
+        host.renderPng()
+        assertEquals(own, model.visibleApps, "the profile is gone, and its tab with it")
+        assertFalse(window.shows("Personal"))
+    }
+
+    @Test
+    fun workAppsArePausedAndTurnedOnInTheirTab() {
+        catalog.workLabels = listOf("Mail")
+        model.refresh()
+        openDrawer()
+        assertFalse(window.shows("Turn on"))
+        window.clickText("Work")
+        host.renderPng()
+        window.click("pause-work")
+        // The system tells the launcher once it has done it.
+        model.refresh()
+        host.renderPng()
+        assertTrue(window.shows("Work apps are paused"))
+        assertFalse(window.shows("Mail"))
+        picture("drawer-work-paused")
+        window.clickText("Personal")
+        host.renderPng()
+        assertTrue(window.shows("Mail"), "the user's own go on")
+        window.clickText("Work")
+        host.renderPng()
+        window.clickText("Turn on")
+        model.refresh()
+        host.renderPng()
+        assertTrue(window.shows("Mail"))
+    }
+
+    @Test
+    fun workAppsAndTheUsersOwnAreArrangedEachByThemselves() {
+        catalog.workLabels = listOf("Mail", "Calendar", "Files", "Maps")
+        val store = MemoryStore()
+        openArrangedDrawer(store)
+        dropOntoInDrawer("sample.terminal", "sample.browser")
+        val own = drawer(30)
+        assertEquals(listOf("browser", "terminal"), own.first())
+        model.showWork(true)
+        host.renderPng()
+        assertEquals(listOf("calendar@work", "files@work", "mail@work", "maps@work"), drawer(9))
+        lift("sample.maps@work")
+        liftFinger(moveBeside("drawer-cell-0-sample.calendar@work"))
+        dropOntoInDrawer("sample.mail@work", "sample.files@work")
+        assertEquals(listOf("maps@work", "calendar@work", listOf("files@work", "mail@work")), drawer(9))
+        model.showWork(false)
+        assertEquals(own, drawer(30), "arranging the one leaves the other as it was")
+
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(own, drawer(30, again))
+        again.showWork(true)
+        assertEquals(listOf("maps@work", "calendar@work", listOf("files@work", "mail@work")), drawer(9, again), "both are saved")
+    }
+
+    @Test
+    fun anAppLeavesTheDrawersFolderAndTheLastOneIsAnAppAgain() {
+        openArrangedDrawer(MemoryStore())
+        val all = model.drawerEntries().size
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        assertEquals(all - 1, model.drawerEntries().size)
+        val folder = (model.drawerEntries()[1] as HomeCell.Folder).folder.id
+
+        // Lifted out and let go over nothing it goes back.
+        window.click(folder)
+        host.advance(300)
+        host.renderPng()
+        val at = lift("sample.terminal")
+        assertNull(model.openFolder, "the folder closes under it")
+        assertTrue(model.dragInDrawer)
+        fingerMove(at.x, 4f)
+        model.cancelDrag()
+        liftFinger(at)
+        assertEquals(listOf("browser", listOf("calculator", "terminal")), drawer(2))
+
+        window.click(folder)
+        host.advance(300)
+        host.renderPng()
+        lift("sample.terminal")
+        liftFinger(moveBeside("drawer-cell-0-sample.browser"))
+        assertEquals(listOf("terminal", "browser", "calculator", "calendar"), drawer(4))
+        assertEquals(all, model.drawerEntries().size)
+        assertNull(model.folder(folder))
+    }
+
+    @Test
+    fun aFolderOfTheDrawerMovesThereAndCanBeTakenApart() {
+        openArrangedDrawer(MemoryStore())
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        val folder = (model.drawerEntries()[1] as HomeCell.Folder).folder.id
+        lift(folder)
+        assertFalse(window.shows("Home screen"), "it is the drawer's")
+        assertTrue(window.shows("Remove folder"))
+        val at = moveTo("drawer-cell-0-sample.browser")
+        assertEquals(DropSlot.Drawer(0), model.drag?.over, "a folder goes into no other")
+        picture("drawer-folder-moved")
+        liftFinger(at)
+        assertEquals(listOf(listOf("calculator", "terminal"), "browser", "calendar"), drawer(3))
+        lift(folder)
+        liftFinger(moveTo("drop-ungroup"))
+        assertEquals(listOf("calculator", "terminal", "browser", "calendar"), drawer(4))
+    }
+
+    @Test
+    fun anUninstalledAppLeavesTheDrawersFolder() {
+        val store = MemoryStore()
+        openArrangedDrawer(store)
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        val fewer = object : AppCatalog by catalog {
+            var gone = false
+            override fun apps() = catalog.apps().filter { !gone || it.id != "sample.terminal" }
+        }
+        val other = LauncherModel(fewer, LauncherClock { "" to "" }, store = store)
+        assertEquals(listOf("browser", listOf("calculator", "terminal")), drawer(2, other))
+        fewer.gone = true
+        other.refresh()
+        assertEquals(listOf("browser", "calculator", "calendar"), drawer(3, other))
     }
 
     @Test
@@ -2550,7 +3034,9 @@ class LauncherTest {
 
         override fun providers() = samples.providers()
         override fun create(provider: WidgetProvider, done: (String?) -> Unit) = samples.create(provider, done)
-        override fun describe(id: String) = if (known) samples.describe(id)?.copy(configurable = configurable) else null
+        val gone = HashSet<String>()
+
+        override fun describe(id: String) = if (known && id !in gone) samples.describe(id)?.copy(configurable = configurable) else null
         override fun configure(id: String) { configured.add(id) }
         override fun show(ids: Set<String>) {
             samples.show(ids)
@@ -2812,6 +3298,217 @@ class LauncherTest {
             WidgetSpot(0, 1, 2),
             LauncherLayout.parse("kpui-launcher 2\ndock a\nwidgets w:0:1:2\n")?.widgets?.get("w"),
         )
+    }
+
+    @Test
+    fun hiddenAppsAreNotInTheDrawerNorItsSearch() {
+        val store = MemoryStore()
+        openWith(store, RecordingWidgets())
+        val home = model.pages
+        val all = model.visibleApps.size
+        model.openSettings()
+        host.advance(400)
+        host.renderPng()
+        host.scrollSettingsTo("hidden-apps-open")
+        window.click("hidden-apps-open")
+        host.advance(400)
+        host.renderPng()
+        window.click("hide-sample.calculator")
+        host.renderPng()
+        assertTrue(window.semantics().toString().contains("Checkbox \"Calculator\" checked"), window.semantics().toString())
+        window.click("hide-sample.browser")
+        picture("hidden-apps")
+        assertEquals("Browser", model.appsToHide[0].label, "the rows stay where they are under the finger")
+        window.back()
+        host.advance(400)
+        host.renderPng()
+        assertTrue(window.shows("Hidden apps") && model.hiddenCount == 2)
+
+        model.closeSettings()
+        assertEquals(all - 2, model.visibleApps.size)
+        assertEquals(listOf("calendar", "camera"), drawer(2))
+        model.search("calc")
+        assertTrue(model.visibleApps.none { it.id == "sample.calculator" }, "the search does not give it away")
+        model.search("")
+        assertEquals(home, model.pages)
+        assertTrue("sample.browser" in model.dockIds, "the dock keeps it")
+
+        val again = LauncherModel(catalog, LauncherClock { "" to "" }, store = store)
+        assertEquals(setOf("sample.calculator", "sample.browser"), again.settings.hiddenApps, "saved")
+        again.openHiddenApps()
+        assertEquals(listOf("sample.browser", "sample.calculator"), again.appsToHide.take(2).map { it.id }, "the hidden ones first")
+        again.setHidden("sample.browser", false)
+        again.setHidden("sample.calculator", false)
+        assertEquals(all, again.visibleApps.size)
+        assertFalse("hidden-apps" in store.load().orEmpty())
+    }
+
+    @Test
+    fun aHiddenAppLeavesTheDrawersOrderAndItsFolder() {
+        openArrangedDrawer(MemoryStore())
+        dropOntoInDrawer("sample.terminal", "sample.calculator")
+        assertEquals(listOf("browser", listOf("calculator", "terminal"), "calendar"), drawer(3))
+        model.setHidden("sample.terminal", true)
+        model.setHidden("sample.calendar", true)
+        assertEquals(listOf("browser", "calculator", "camera"), drawer(3), "a folder of one is that app")
+        lift("sample.camera")
+        liftFinger(moveBeside("drawer-cell-0-sample.browser"))
+        assertEquals(listOf("camera", "browser", "calculator"), drawer(3))
+        model.setHidden("sample.terminal", false)
+        assertEquals("terminal", drawer(99).last(), "it comes last again")
+        assertFalse("calendar" in drawer(99))
+    }
+
+    /** Pulls the [edge] of widget [id] by [cells] cells and lets go; [before] looks at it while the finger is down. */
+    private fun pullEdge(id: String, edge: String, cells: Float, before: () -> Unit = {}) {
+        val spot = model.widgets.getValue(id)
+        val box = window.boundsOf("widget-$id")
+        val width = (box.width + 20f) / spot.cols
+        val height = box.height / spot.rows
+        val at = centerOf("resize-$edge-$id")
+        val sideways = edge == "left" || edge == "right"
+        fingerDown(at.x, at.y)
+        val steps = 8
+        for (i in 1..steps) {
+            val by = cells * i / steps
+            fingerMove(at.x + if (sideways) by * width else 0f, at.y + if (sideways) 0f else by * height)
+            host.renderPng()
+        }
+        before()
+        liftFinger(Point(at.x + if (sideways) cells * width else 0f, at.y + if (sideways) 0f else cells * height))
+    }
+
+    @Test
+    fun aWidgetsHandlesGiveItAnotherSize() {
+        val store = MemoryStore()
+        openWith(store, RecordingWidgets())
+        model.addPage()
+        pickWidget("SmallWeather")
+        val id = "sample-SmallWeather-1"
+        assertTrue(model.editing)
+        host.advance(400)
+        picture("widget-handles")
+        val was = window.boundsOf("widget-$id")
+        pullEdge(id, "right", 1f) {
+            assertEquals(3, model.widgetResize?.to?.cols, "it shows while the finger is down")
+            assertEquals(2, model.widgets.getValue(id).cols)
+            host.advance(300)
+            picture("widget-wider")
+            assertTrue(window.boundsOf("widget-$id").width > was.width * 1.3f)
+        }
+        assertEquals(WidgetSpot(1, 0, 2, 0, 3), model.widgets[id])
+        pullEdge(id, "bottom", 2f)
+        assertEquals(WidgetSpot(1, 0, 4, 0, 3), model.widgets[id])
+        pullEdge(id, "top", 1f)
+        assertEquals(WidgetSpot(1, 1, 3, 0, 3), model.widgets[id])
+        pullEdge(id, "left", 2f)
+        assertEquals(WidgetSpot(1, 1, 3, 2, 1), model.widgets[id])
+        pullEdge(id, "left", 3f)
+        assertEquals(WidgetSpot(1, 1, 3, 2, 1), model.widgets[id], "never less than a cell")
+        pullEdge(id, "right", 5f)
+        assertEquals(WidgetSpot(1, 1, 3, 2, 2), model.widgets[id], "never off the page")
+        assertEquals(model.widgets[id], LauncherLayout.parse(store.load())?.widgets?.get(id), "saved")
+
+        // A pull too short for a cell, and one that is taken away, leave it.
+        pullEdge(id, "bottom", 0.4f)
+        assertEquals(3, model.widgets.getValue(id).rows)
+        pullEdge(id, "bottom", 1f) { window.back() }
+        assertEquals(3, model.widgets.getValue(id).rows)
+        assertTrue(model.editing, "back ended the pull only")
+    }
+
+    @Test
+    fun appsAndWidgetsMakeRoomForAWidgetThatGrows() {
+        val apps = "sample.mail sample.calendar sample.maps sample.notes"
+        val store = MemoryStore(
+            "kpui-launcher 3\ndock sample.phone\nwidgets sample-SmallWeather-1:0:0:2:0:2 sample-SmallWeather-2:0:0:2:2:2\n" +
+                "page - - - - - - - - $apps - - - - - - - -\n",
+        )
+        openWith(store, RecordingWidgets())
+        model.startEditing()
+        host.renderPng()
+        val first = "sample-SmallWeather-1"
+        val second = "sample-SmallWeather-2"
+        // Down over two of the apps, which move on.
+        pullEdge(first, "bottom", 1f) {
+            host.advance(300)
+            picture("widget-over-apps")
+        }
+        assertEquals(WidgetSpot(0, 0, 3, 0, 2), model.widgets[first])
+        val ids = model.pages[0]
+        for (app in apps.split(' ')) assertTrue(app in ids, "$app is still there")
+        assertTrue(ids[8] == null && ids[9] == null, "under the widget is nothing")
+        // To the right over the other widget, which moves below.
+        pullEdge(first, "right", 1f)
+        assertEquals(WidgetSpot(0, 0, 3, 0, 3), model.widgets[first])
+        val moved = model.widgets.getValue(second)
+        assertTrue(moved.row >= 3 && moved.rows == 2 && moved.cols == 2, "$moved")
+        for (app in apps.split(' ')) assertTrue(app in model.pages[0], "$app is still there")
+    }
+
+    @Test
+    fun aWidgetGoesWithItsApp() {
+        val store = MemoryStore()
+        val widgets = RecordingWidgets()
+        openWith(store, widgets)
+        pickWidget("Weather")
+        pickWidget("SmallWeather")
+        val (weather, small) = model.widgets.keys.filter { it != LauncherModel.CLOCK }
+        val spot = model.widgets.getValue(weather)
+        host.renderPng()
+        model.dropGoneWidgets()
+        assertEquals(3, model.widgets.size, "all there")
+
+        widgets.gone += weather
+        model.startWidgetDrag(Point(200f, 400f), weather)
+        model.refresh()
+        assertNull(model.widgetDrag)
+        assertEquals(setOf(LauncherModel.CLOCK, small), model.widgets.keys)
+        assertEquals(setOf(LauncherModel.CLOCK, small), LauncherLayout.parse(store.load())!!.widgets!!.keys)
+        assertEquals(setOf(small), widgets.shown.last(), "the host lets go of its view")
+        model.stopEditing()
+        host.renderPng()
+        val cells = model.pageCells(spot.page).filterIndexed { i, _ -> spot.covers(i, LauncherModel.COLUMNS) }
+        assertTrue(cells.all { it == HomeCell.Free }, "its place is free: $cells")
+    }
+
+    @Test
+    fun aWidgetSetUpWhileTheLauncherWasGoneStillComes() {
+        val store = MemoryStore()
+        val widgets = RecordingWidgets()
+        openWith(store, widgets)
+        model.addPage()
+        val weather = widgets.providers().first { it.id == "sample-Weather" }
+        model.addMadeWidget("sample-Weather-7", weather.id, from = 1)
+        assertEquals(WidgetSpot(1, 0, weather.rows, 0, LauncherModel.COLUMNS), model.widgets["sample-Weather-7"])
+        assertTrue("sample-Weather-7" in LauncherLayout.parse(store.load())!!.widgets!!, "it is kept")
+        // The app was uninstalled in the meantime.
+        model.addMadeWidget("sample-Weather-8", "gone", from = 0)
+        assertTrue("sample-Weather-8" !in model.widgets)
+        assertEquals(listOf("sample-Weather-8"), widgets.deleted)
+    }
+
+    @Test
+    fun aWidgetIsNoSmallerThanItsAppCanDrawIt() {
+        val widgets = object : LauncherWidgets by SampleWidgets() {
+            override fun describe(id: String) =
+                if (id.endsWith("-1")) WidgetInfo("Wide", leastWidth = 150f, leastHeight = 40f)
+                else WidgetInfo("Fixed", resizesWide = false, resizesHigh = false)
+        }
+        openWith(MemoryStore(), widgets)
+        model.addPage()
+        pickWidget("Weather")
+        host.advance(400)
+        host.renderPng()
+        pullEdge("sample-Weather-1", "right", -3f)
+        assertEquals(WidgetSpot(1, 0, 2, 0, 3), model.widgets["sample-Weather-1"], "two cells leave it less than 150")
+        pullEdge("sample-Weather-1", "bottom", -1f)
+        assertEquals(1, model.widgets.getValue("sample-Weather-1").rows)
+        pickWidget("Weather")
+        host.advance(400)
+        host.renderPng()
+        assertTrue(model.editing)
+        assertTrue(window.find { it.key == "resize-right-sample-Weather-2" }.isEmpty(), "a widget of one size has no handles")
     }
 
     @Test

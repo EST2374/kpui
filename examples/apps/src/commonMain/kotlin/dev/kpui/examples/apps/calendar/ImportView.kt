@@ -2,26 +2,35 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 
 /** The events of a calendar file, and the calendar they are to be added to. */
-internal fun Div.importPage(view: CalendarView, file: CalendarImport) {
+internal fun Div.importPage(view: CalendarView, file: CalendarImport) =
+    underTop(height = HEADER.px, bar = { importBar(view, file) }) { room -> importBody(view, file, room) }
+
+private fun Div.importBar(view: CalendarView, file: CalendarImport) {
     val model = view.model
-    val palette = theme.palette
     val calendars = model.writable
     val new = file.new.size
     div {
-        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(4.px); flexNone()
-        iconButton("import-cancel", AppIcons.Close, "Cancel") { view.back() }
-        text("Add to calendar") { flex1(); minW(0.px); size(20.px); ellipsis() }
+        row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+        topHeading(back = { iconButton("import-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text("Add to calendar") { minW(0.px); size(20.px); ellipsis() } }
         button(if (new > 1) "Add $new" else "Add", ButtonVariant.Primary, enabled = new > 0 && !file.adding && calendars.isNotEmpty()) {
             id("import-add"); h(44.px)
             onClick { view.openSelect = null; model.importAll() }
         }
     }
+}
+
+private fun Div.importBody(view: CalendarView, file: CalendarImport, room: Px) {
+    val model = view.model
+    val palette = theme.palette
+    val calendars = model.writable
+    val new = file.new.size
     val there = file.there
     // A timetable of a year has hundreds: the list lays out the ones in sight.
-    list(count = file.events.size + 1, key = { if (it == 0) "top" else file.events[it - 1].uid }, estimatedHeight = 70.px, block = { id("import"); flex1(); px(sides()); pb(24.px) }) { index ->
+    list(count = file.events.size + 1, key = { if (it == 0) "top" else file.events[it - 1].uid }, estimatedHeight = 70.px, block = { id("import"); flex1(); px(sides()); pt(room); pb(24.px); scrollPadding(top = room) }) { index ->
         if (index == 0) {
             col(); gap(12.px); pt(4.px); pb(16.px)
             if (calendars.size > 1) group {

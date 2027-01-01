@@ -76,14 +76,23 @@ data class Motion(
     val dialog: PopoverMotion = PopoverMotion.grow(200, 150, 0.96f),
     /** Sheets and drawers: they slide from their edge, and their scrim fades with the distance. */
     val sheet: PopoverMotion = PopoverMotion.slide(250, 200),
+    /** Pages over the whole window: they only fade, as something this large moves too much of what is seen. */
+    val page: PopoverMotion = PopoverMotion.fade(200, 150),
+    /** What floats over a screen ([floating]), a snackbar: it fades while it rises a few pixels into place. */
+    val floating: PopoverMotion = PopoverMotion.shift(150, 100, 8f),
 ) {
     /** The same motions with every duration multiplied by [factor]: 2 is half as fast, 0 is none. */
-    fun scaled(factor: Float): Motion =
-        Motion(tooltip.scaled(factor), menu.scaled(factor), dialog.scaled(factor), sheet.scaled(factor))
+    fun scaled(factor: Float): Motion = Motion(
+        tooltip.scaled(factor), menu.scaled(factor), dialog.scaled(factor), sheet.scaled(factor), page.scaled(factor),
+        floating.scaled(factor),
+    )
 
     companion object {
         /** No motion: every popup is there at once and gone at once. */
-        val None = Motion(PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None)
+        val None = Motion(
+            PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None, PopoverMotion.None,
+            PopoverMotion.None,
+        )
     }
 }
 
@@ -167,7 +176,10 @@ data class Theme(
                 onDanger = rgb(0x150A0A),
                 focusRing = rgb(0x4C8DFF).withAlpha(0.45f),
                 selection = rgb(0x4C8DFF).withAlpha(0.35f),
-                track = rgb(0x34373F),
+                // Lighter than `border`, not darker: a switch that is off and the rest of a
+                // slider are things of their own on a surface (1.8:1), where a hairline only
+                // parts two areas (1.4:1). The two were nearly the same grey.
+                track = rgb(0x4A4E58),
             ),
         )
     }
@@ -183,9 +195,11 @@ data class Theme(
  * `radio.indicator`, `radio.indicator.selected`, `switch`, `switch.on`, `switch.thumb`, `switch.thumb.on`,
  * `slider`, `slider.track`, `slider.fill`, `slider.thumb`, `textfield`, `progress`,
  * `progress.fill`, `card`, `divider`, `menu`, `menu.item`, `menu.item.danger`, `menu.separator`,
- * `tooltip`, `dialog`, `sheet`, `sheet.handle`, `snackbar`, `snackbar.action`, `iconbutton`,
+ * `tooltip`, `dialog`, `sheet`, `sheet.handle`, `drawer`, `page`, `snackbar`, `snackbar.action`, `iconbutton`,
  * `iconbutton.selected`, `chip`, `chip.selected`, `navigationbar`, `navigationitem`,
- * `navigationitem.selected`, `timepicker`, `timepicker.part`, `timepicker.part.selected`,
+ * `navigationitem.selected`, `navigationrail`, `navigationdrawer`, `navigationheading`,
+ * `navigationaction`, `listitem`, `listitem.selected`, `listitem.title`, `listitem.detail`, `listgroup`,
+ * `listgroup.title`, `swipeactions`, `swipeaction`, `timepicker`, `timepicker.part`, `timepicker.part.selected`,
  * `timepicker.dial`, `timewheels`, `timewheels.band`, `timewheels.wheel`, `datepicker`,
  * `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
  * `datepicker.day.today`, `datepicker.day.selected`, `segmented`, `segmented.segment`,
@@ -252,6 +266,7 @@ class StyleSheetBuilder internal constructor() {
     fun dialog(style: Div.() -> Unit) = rule("dialog", style)
     fun sheet(style: Div.() -> Unit) = rule("sheet", style)
     fun drawer(style: Div.() -> Unit) = rule("drawer", style)
+    fun page(style: Div.() -> Unit) = rule("page", style)
 }
 
 /** Which theme of a [Themes] applies: the one the operating system's setting asks for, or one of the two. */

@@ -54,6 +54,36 @@ class QuickDocTest {
         """.trimIndent()
         assertEquals("fun twice(x: Int) = 2 * x\n\nTwice the number,\nas the name says.", doc(text, "twice"))
         assertEquals("public void Add(int a)\n\nAdds  to the total.", doc(text, "Add(int"))
+        assertEquals("fn first(of: Vec<T>) -> T\n\nThe first of a `Vec<T>`.", doc("/// The first of a `Vec<T>`.\n#[inline]\nfn first(of: Vec<T>) -> T {\n}", "first(of"))
         assertEquals("val plain = 1", doc(text, "plain"), "a declaration without a comment is its line alone")
+    }
+
+    @Test
+    fun pythonSaysItInside() {
+        val text = """
+            # How many.
+            LIMIT = 3
+            class Cup(Base):  # why
+                '''
+                Holds tea.
+
+                    A lot.
+                '''
+                # Fills it.
+                @cached
+                def fill(
+                    self, n: int,
+                ) -> str:
+                    pass
+                def drink(self): return 1
+                def drop(self):
+                    r'''Lets it fall.'''
+        """.trimIndent()
+        fun doc(name: String) = QuickDoc.of(Rope.of(text), text.indexOf(name), isPython = true)
+        assertEquals("LIMIT = 3\n\nHow many.", doc("LIMIT"))
+        assertEquals("class Cup(Base)\n\nHolds tea.\n\nA lot.", doc("Cup"))
+        assertEquals("def fill( self, n: int, ) -> str\n\nFills it.", doc("fill("))
+        assertEquals("def drink(self): return 1", doc("drink"), "not what the next one says")
+        assertEquals("def drop(self)\n\nLets it fall.", doc("drop"))
     }
 }

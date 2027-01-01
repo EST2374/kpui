@@ -2,6 +2,7 @@ package dev.kpui.examples.desktop
 
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.calculatorSkins
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.SampleCamera
@@ -23,20 +24,28 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.ShellRunner
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.weather.DwdRadar
+import dev.kpui.examples.apps.weather.GeoSphereRadar
 import dev.kpui.examples.apps.weather.OpenMeteo
+import dev.kpui.examples.apps.weather.RadarModel
+import dev.kpui.examples.apps.weather.SampleRadar
 import dev.kpui.examples.apps.weather.SampleWeather
 import dev.kpui.examples.apps.weather.WeatherModel
+import dev.kpui.examples.apps.weather.WEATHER_AGENT
 import dev.kpui.examples.apps.weather.WeatherView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import dev.kpui.examples.gallery.FirstFrameProbe
 import dev.kpui.examples.gallery.GalleryView
+import dev.kpui.examples.platform.JavaFolder
+import dev.kpui.examples.platform.httpGet
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -44,7 +53,7 @@ import kotlin.system.exitProcess
 
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
- * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
+ * `~/Pictures`), `--app=calculator` (in the skin of `--skin=...`, a manifest it follows while it is edited), `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend and remind
  * of their events, for which a timer starts it with `--remind`),
  * `--app=contacts` (an address book in `--folder=...`, which syncs with kpui-backend too),
@@ -55,6 +64,8 @@ import kotlin.system.exitProcess
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
  * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
+ * `--app=installer` puts the kpui apps onto a phone over the cable (R12): this checkout's debug build of
+ * the released apps, or with `--repo=... --fingerprint=...` an F-Droid repository's;
  * `--app=editor` the code editor of examples/editor on the folder of `--folder=...`;
  * `--app=toolbox` shows them all on one page and opens each in a window of its own (Toolbox.kt);
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -89,9 +100,10 @@ fun main(args: Array<String>) {
         remindOfEvents(calendars.absoluteFile, backend())
         exitProcess(0)
     }
-    // One toolbox for the session, and one calendar for a folder: started again, it tells the one that runs and ends here.
+    // One toolbox for the session, one calendar for a folder and one chat for its store: started again, it tells the one that runs and ends here.
     val instance = when {
         app == "toolbox" -> ToolboxInstance.claim() ?: exitProcess(0)
+        app == "chat" && "--matrix" in args -> ToolboxInstance.claim(ToolboxInstance.socketPath("kpui-chat")) ?: exitProcess(0)
         calendars != null -> ToolboxInstance.claim(DesktopCalendars.socket(calendars), calendarAsked(args)) ?: exitProcess(0)
         else -> null
     }
@@ -99,6 +111,11 @@ fun main(args: Array<String>) {
     val done = args.firstOrNull { it.startsWith("--done=") }
     if (calendars != null && done != null) {
         tickOff(calendars.absoluteFile, backend(), done.substringAfter('='))
+        exitProcess(0)
+    }
+    val later = args.firstOrNull { it.startsWith("--later=") }
+    if (calendars != null && later != null) {
+        remindLater(calendars.absoluteFile, backend(), later.substringAfter('='))
         exitProcess(0)
     }
     application {
@@ -114,7 +131,22 @@ fun main(args: Array<String>) {
 internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instance: ToolboxInstance? = null): DesktopWindow {
     return when (app) {
         "chat" -> run {
-            val model = dev.kpui.examples.apps.chat.ChatModel()
+            // The made-up chats, or with `--matrix` the user's own on a server. Nothing on the screen offers
+            // those yet: too much of an app for people to write in is still missing (MESSENGER-ROADMAP).
+            val account = backend()
+            if ("--matrix" in args) {
+                val chats = DesktopChats(
+                    this,
+                    dev.kpui.examples.messenger.MatrixChats(
+                        SystemDates, account, dev.kpui.examples.messenger.LoopbackBrowser { java.awt.Desktop.getDesktop().browse(java.net.URI(it)) },
+                        store = dev.kpui.examples.messenger.FileChatStore(File(System.getProperty("user.home"), ".local/share/kpui-examples/chats")),
+                    ),
+                    account,
+                )
+                instance?.onStartedAgain = { javax.swing.SwingUtilities.invokeLater { chats.open() } }
+                return@run chats.open()!!
+            }
+            val model = dev.kpui.examples.apps.chat.ChatModel(place = account.savePlace)
             window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
         }
         "music" -> run {
@@ -138,7 +170,18 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "calculator" -> run {
             val model = CalculatorModel(Kpui.settings("calculator"))
-            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
+            val skins = calculatorSkins(Kpui.settings("calculator"))
+            // `--skin=my-skin.json` shows a designer's manifest and follows it as it is saved (docs/SKINS.md).
+            args.firstOrNull { it.startsWith("--skin=") }?.substringAfter('=')?.let { path ->
+                skins.follow(read = { withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() } }) { check ->
+                    println(if (check.isClean) "$path: ${check.skin?.name} is fine" else "$path:")
+                    check.issues.forEach { println("  $it") }
+                }
+            }
+            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }.whenClosed {
+                skins.release()
+                model.release()
+            }
         }
         "camera" -> run {
             val model = CameraModel(SampleCamera(), Kpui.settings("camera"))
@@ -179,10 +222,12 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     } ?: return null
                     return object : dev.kpui.examples.apps.notes.NotesFolder {
                         override fun write(name: String, text: String) = File(dir, name).writeText(text)
+                        override fun write(name: String, bytes: ByteArray) = File(dir, name).writeBytes(bytes)
                     }
                 }
             }
-            val model = if (folder != null) NotesModel(FolderNoteStore(File(folder)), Kpui.settings("notes"), SystemDates, platform)
+            val store = folder?.let { FolderNoteStore(JavaFolder(File(it))) }
+            val model = if (store != null) NotesModel(store, Kpui.settings("notes"), SystemDates, platform)
             else NotesModel(platform = platform)
             // A folder of the user's can sync with their kpui-backend (its roadmap B4); the
             // made-up notes never leave this program.
@@ -190,9 +235,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
             window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
-                // The note being written is saved by it.
+                // The note being written is saved by it, and is on the disk before the program ends.
                 model.release()
                 sync?.release()
+                store?.flush()
             }
         }
         "files" -> run {
@@ -243,14 +289,26 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         "weather" -> run {
             // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
             val sample = "--sample" in args
-            val get: suspend (String) -> String = { url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } }
+            val get: suspend (String) -> String = { url -> httpGet(url, WEATHER_AGENT).textOrThrow() }
             val service = if (sample) SampleWeather(System::currentTimeMillis) else OpenMeteo(get)
             val warnings = if (sample) {
                 dev.kpui.examples.apps.weather.SampleWarnings(System::currentTimeMillis)
             } else {
                 dev.kpui.examples.apps.weather.GeoSphereWarnings(get)
             }
-            val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings)
+            val radar = if (sample) {
+                RadarModel(SampleRadar(System::currentTimeMillis))
+            } else {
+                val store = dev.kpui.examples.apps.maps.TileStore(File(System.getProperty("user.home"), ".cache/kpui-maps/tiles"))
+                RadarModel(
+                    listOf(
+                        DwdRadar(get, System::currentTimeMillis),
+                        GeoSphereRadar({ url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readBytes() } }),
+                    ),
+                    tiles = RadarModel.ground(dev.kpui.examples.apps.maps.UrlHttp(), store, ::drawTile),
+                )
+            }
+            val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings, radar = radar)
             window(title = "Weather", width = 420, height = 820) { WeatherView(model) }.also { model.resume() }.whenClosed { model.release() }
         }
         "settings" -> run {
@@ -313,7 +371,11 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "launcher" -> run {
             // Made-up apps: the desktop has none a phone launcher could show.
-            val model = LauncherModel(SampleCatalog(suite = true), systemClock, store = PreferencesStore, guideNewUsers = true)
+            val model = LauncherModel(
+                SampleCatalog(suite = true), systemClock, store = PreferencesStore, guideNewUsers = true,
+                // Windows has no such shell, and so no commands.
+                commandRunner = if (File("/bin/sh").canExecute()) ShellRunner("/bin/sh", File(System.getProperty("user.home"))) else null,
+            )
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
         }
         "isle" -> run {
@@ -365,6 +427,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     asked == "show" -> {}
                     asked.startsWith("--event=") -> model.openLink(asked.substringAfter('='))
                     asked.startsWith("--done=") -> model.doneLink(asked.substringAfter('='))
+                    asked.startsWith("--later=") -> laterAsked(asked.substringAfter('='))?.let { (link, minutes) -> reminders?.later(link, minutes) }
                     asked.startsWith("webcal", ignoreCase = true) -> if (calendars != null) model.askSubscribe(asked)
                     else -> {
                         val file = File(asked)
@@ -386,8 +449,8 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 open(calendarAsked(args))
                 instance?.onStartedAgain = { asked ->
                     javax.swing.SwingUtilities.invokeLater {
-                        // A tick needs no window.
-                        if (!asked.startsWith("--done=")) raise(it)
+                        // A tick needs no window, and neither does a reminder that is put off.
+                        if (!asked.startsWith("--done=") && !asked.startsWith("--later=")) raise(it)
                         open(asked)
                     }
                 }
@@ -407,9 +470,16 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             }
         }
         "phone" -> run {
-            // A made-up phone: its contacts and calls, and a line that calls nobody.
-            val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, settings = Kpui.settings("phone"))
-            window(title = "Phone", width = 420, height = 820) { dev.kpui.examples.apps.phone.PhoneView(model) }.also { model.resume() }
+            // A made-up phone: its contacts and calls, which are of today, and a line whose calls
+            // are made up too, timed by the computer's clock.
+            val dates = SystemDates
+            val log = dev.kpui.examples.apps.phone.SampleCalls(dates.now())
+            lateinit var model: dev.kpui.examples.apps.phone.PhoneModel
+            val line = dev.kpui.examples.apps.phone.MadeUpCalls(dates, log) { model.contacts.contacts }
+            model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, line = line, callLog = log, dates = dates, settings = Kpui.settings("phone"))
+            window(title = "Phone", width = 420, height = 820) {
+                dev.kpui.examples.apps.phone.PhoneWithCalls(dev.kpui.examples.apps.phone.PhoneView(model), line)
+            }.also { model.resume() }
         }
         "contacts" -> run {
             // The user's contacts in a folder (`--folder=`), as the calendar's: vCards that khard and
@@ -452,6 +522,22 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 model.pause()
                 model.release()
             }
+        }
+        "installer" -> run {
+            // The apps of an F-Droid repository whose key is given; in a checkout the debug build
+            // of the released apps, to try a change before it is released; elsewhere (the toolbox
+            // from the application menu) the project's repository, whose key is built in.
+            val repo = args.firstOrNull { it.startsWith("--repo=") }?.substringAfter('=')
+            val key = args.firstOrNull { it.startsWith("--fingerprint=") }?.substringAfter('=') ?: dev.kpui.examples.apps.installer.PROJECT_REPOSITORY_KEY
+            val checkout = dev.kpui.examples.apps.installer.BuildShelf.checkoutAbove(File("."))
+            val shelf = when {
+                repo != null -> dev.kpui.examples.apps.installer.FdroidShelf(repo, key)
+                checkout != null -> dev.kpui.examples.apps.installer.BuildShelf(checkout)
+                else -> dev.kpui.examples.apps.installer.FdroidShelf(dev.kpui.examples.apps.installer.PROJECT_REPOSITORY, key)
+            }
+            val model = dev.kpui.examples.apps.installer.InstallerModel(shelf, dev.kpui.examples.apps.installer.AdbBridge())
+            window(title = "kpui apps for your phone", width = 1040, height = 720) { dev.kpui.examples.apps.installer.InstallerView(model) }
+                .also { model.start() }.whenClosed { model.release() }
         }
         "viewer" -> run {
             // The files and folders named on the command line, as a file manager's "Open with"
@@ -516,11 +602,11 @@ internal object MadeUpPhone : PlatformAsker {
 /**
  * What a start of the calendar asks it to open: a calendar file by its path or the `file:` address the
  * desktop hands one over with, to be added; a `webcal:` link, to subscribe to; an event, `--event=...`, as
- * its reminder names it; a task to tick off, `--done=...`; or nothing but the calendar, "show". The one that
+ * its reminder names it; a task to tick off, `--done=...`; a reminder to show again, `--later=...`; or nothing but the calendar, "show". The one that
  * runs is told so too.
  */
 private fun calendarAsked(args: Array<String>): String {
-    args.firstOrNull { it.startsWith("--event=") || it.startsWith("--done=") }?.let { return it }
+    args.firstOrNull { it.startsWith("--event=") || it.startsWith("--done=") || it.startsWith("--later=") }?.let { return it }
     val named = args.firstOrNull { !it.startsWith("--") } ?: return "show"
     return when {
         named.startsWith("webcal", ignoreCase = true) && "://" in named -> named

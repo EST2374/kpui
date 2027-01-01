@@ -26,13 +26,20 @@ class PhoneActivity : Activity() {
     private val own by lazy { OwnContacts.of(this) }
     private val onPhone by lazy { PhoneContacts(own.bridge, AndroidAsker(this) { view }) }
     private val model by lazy {
-        PhoneModel(AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this), Kpui.settings("phone"))
+        PhoneModel(
+            AndroidAsker(this) { view }, AndroidContacts(this), line, AndroidCalls(this), AndroidDates(this), Kpui.settings(CallScreener.STORE),
+            blocker = AndroidBlockedNumbers(this), isDefault = { line.holdsDialerRole() },
+        )
     }
 
-    private val screen by lazy { PhoneView(model, account = own.sync.account(onPhone)) }
+    // A call can go on behind this app: after the call screen's "Add call", or when it is opened beside one.
+    private val screen by lazy {
+        PhoneView(model, account = own.sync.account(onPhone), call = PhoneCalls.model, onShowCall = { CallActivity.open(this) })
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PhoneCalls.appContext = applicationContext
         view = setKpuiContent { screen }
         dialFrom(intent)
     }

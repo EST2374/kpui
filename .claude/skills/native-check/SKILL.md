@@ -20,7 +20,8 @@ Read `kpui-native/AGENTS.md` first.
    `./gradlew :examples:native:runReleaseExecutableLinuxX64 -PrunArgs=--bench` and
    `./gradlew :benchmarks:runNative`. Run the same on `main` (in another worktree) and give
    both numbers; one run is noise, so run each twice.
-5. **The CPU reference** still works: `KPUI_RENDERER=cpu` with step 3.
+5. **OpenGL ES and the CPU reference** still work: `KPUI_RENDERER=gles` and `KPUI_RENDERER=cpu`
+   with step 3.
 6. **Other targets** compile when `desktopNativeMain` changed:
    `./gradlew :kpui-core:compileKotlinMingwX64 -Pkpui.allNativeTargets`. Linux-only APIs do not
    belong there.

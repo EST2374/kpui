@@ -3,7 +3,7 @@ package dev.kpui.editor.model
 /**
  * Where the names of the standard libraries come from, for imports without a language server:
  * the classes, functions and macros one writes every day, in Kotlin (the JDK, kotlinx.coroutines,
- * kotlin.test), C# (.NET, EF Core, xUnit, ASP.NET Core), C and C++. A key is a name as
+ * kotlin.test), Java (the JDK, JUnit, JPA), C# (.NET, EF Core, xUnit, ASP.NET Core), C and C++. A key is a name as
  * [Imports.missing] asks for it: `File`, `.Where` for an extension method, `[Key` for an
  * attribute (which is no name where a type stands), `std::vector`. A name that two libraries
  * have is listed under both, so that nobody is given one of them without being asked.
@@ -12,6 +12,7 @@ object StandardImports {
     /** What imports [key] in [language]; empty when it is not known. */
     fun targets(language: ImportLanguage, key: String): List<String> = when (language) {
         ImportLanguage.Kotlin -> KOTLIN[key]
+        ImportLanguage.Java -> JAVA[key]
         ImportLanguage.CSharp -> CSHARP[key]
         ImportLanguage.C -> C[key]?.let { listOf(it.first) }
         ImportLanguage.Cpp -> CPP[key] ?: C[key]?.let { listOf(it.second) }
@@ -23,14 +24,15 @@ object StandardImports {
      */
     fun names(language: ImportLanguage, attribute: Boolean = false): Collection<String> = when (language) {
         ImportLanguage.Kotlin -> KOTLIN.keys
+        ImportLanguage.Java -> JAVA.keys
         ImportLanguage.CSharp ->
             if (attribute) CSHARP.keys.filter { it.startsWith("[") }.map { it.substring(1) }
             else CSHARP.keys.filter { !it.startsWith(".") && !it.startsWith("[") }
         ImportLanguage.C, ImportLanguage.Cpp -> C.keys
     }
 
-    /** Whether the names of the Kotlin package [name] are listed here, so that a star import of it is no riddle. */
-    fun knowsPackage(name: String): Boolean = name in KOTLIN_PACKAGES || name.startsWith("java.") || name.startsWith("kotlin.")
+    /** Whether the names of the Kotlin or Java package [name] are listed here, so that a star import of it is no riddle. */
+    fun knowsPackage(name: String): Boolean = name in KOTLIN_PACKAGES || name in JAVA_PACKAGES || name.startsWith("java.") || name.startsWith("kotlin.")
 
     /**
      * Whether [name] is a function of C's library, which is meant only where it is called:
@@ -105,6 +107,46 @@ object StandardImports {
     }
 
     private val KOTLIN_PACKAGES: Set<String> = KOTLIN.values.flatMap { all -> all.map { it.substringBeforeLast('.') } }.toSet()
+
+    // Java: what Kotlin's table has of the JDK and JUnit, and what Kotlin has of its own instead.
+    private val JAVA: Map<String, List<String>> = run {
+        val out = HashMap<String, MutableList<String>>()
+        for ((name, targets) in KOTLIN) for (t in targets) {
+            if (t.startsWith("java.") || t.startsWith("javax.") || t.startsWith("org.junit")) out.getOrPut(name) { ArrayList() } += t
+        }
+        val more = listOf(
+            "java.io" to "FileReader FileWriter FileInputStream FileOutputStream InputStreamReader OutputStreamWriter ByteArrayInputStream ByteArrayOutputStream " +
+                "ObjectInputStream ObjectOutputStream PrintStream EOFException",
+            "java.util" to "List ArrayList LinkedList Map HashMap LinkedHashMap TreeMap SortedMap NavigableMap EnumMap Set HashSet LinkedHashSet TreeSet SortedSet EnumSet " +
+                "Queue Deque ArrayDeque PriorityQueue Stack Vector Collection Iterator ListIterator Comparator OptionalInt OptionalDouble OptionalLong " +
+                "NoSuchElementException InputMismatchException ConcurrentModificationException StringJoiner StringTokenizer TimerTask IntSummaryStatistics DoubleSummaryStatistics",
+            "java.util.function" to "Function BiFunction Supplier Consumer BiConsumer Predicate BiPredicate UnaryOperator BinaryOperator IntFunction IntPredicate IntUnaryOperator " +
+                "IntBinaryOperator IntConsumer IntSupplier ToIntFunction ToDoubleFunction ToLongFunction BooleanSupplier DoubleUnaryOperator",
+            "java.util.stream" to "Stream IntStream LongStream DoubleStream Collectors",
+            "java.util.concurrent" to "Callable Future ConcurrentMap CopyOnWriteArrayList BlockingQueue ArrayBlockingQueue ThreadLocalRandom ScheduledExecutorService ExecutionException " +
+                "TimeoutException CyclicBarrier ForkJoinPool RecursiveTask",
+            "java.util.concurrent.locks" to "Lock ReentrantLock Condition ReadWriteLock ReentrantReadWriteLock",
+            "java.time" to "OffsetDateTime YearMonth DateTimeException",
+            "java.time.format" to "DateTimeParseException FormatStyle",
+            "java.time.temporal" to "ChronoUnit TemporalAdjusters",
+            "java.text" to "SimpleDateFormat DecimalFormat NumberFormat ParseException MessageFormat",
+            "java.nio.file" to "StandardCopyOption NoSuchFileException",
+            "java.sql" to "Statement",
+            "java.net.http" to "HttpClient HttpRequest HttpResponse",
+            "javax.swing" to "JFrame JPanel JButton JLabel JTextField JTextArea JCheckBox JComboBox JScrollPane JOptionPane SwingUtilities",
+            "java.awt" to "Color Graphics Graphics2D Dimension BorderLayout FlowLayout GridLayout",
+            "java.awt.event" to "ActionEvent ActionListener KeyEvent KeyListener KeyAdapter MouseEvent MouseListener MouseAdapter WindowAdapter WindowEvent",
+            "org.junit.jupiter.api" to "BeforeAll AfterAll Nested RepeatedTest",
+            "org.junit.jupiter.params" to "ParameterizedTest",
+            "org.junit.jupiter.params.provider" to "ValueSource CsvSource MethodSource EnumSource",
+            "jakarta.persistence" to "Entity Id GeneratedValue GenerationType Table Column OneToMany ManyToOne OneToOne ManyToMany JoinColumn JoinTable Enumerated EnumType " +
+                "Embeddable Embedded EntityManager CascadeType FetchType MappedSuperclass",
+        )
+        for ((pkg, names) in more) for (name in names.split(' ')) out.getOrPut(name) { ArrayList() } += "$pkg.$name"
+        out
+    }
+
+    private val JAVA_PACKAGES: Set<String> = JAVA.values.flatMap { all -> all.map { it.substringBeforeLast('.') } }.toSet()
 
     // C#: the namespace of each name; `.Name` is an extension method, which needs its namespace
     // too, and `[Name` an attribute, written without its `Attribute`: no name where a type stands,

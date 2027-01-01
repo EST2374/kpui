@@ -1,7 +1,13 @@
-# hyprland-ctm-control-v1: a colour matrix per monitor, for the night light. As in kpui-native's
-# layershell.def the protocol is written out and libwayland-client loaded at run time. It has a
-# connection of its own: a compositor that takes offence at it ends this one, not the bar's, and
-# the colours go back to normal when it closes.
+# The monitors' colours, for the night light, and their power. As in kpui-native's layershell.def
+# the protocols are written out and libwayland-client loaded at run time.
+#
+# The night light is hyprland-ctm-control-v1 (a colour matrix per monitor) where the compositor
+# has it, else wlr-gamma-control-unstable-v1 (a curve per colour), which Sway, niri, river, labwc
+# and Wayfire have. It has a connection of its own: a compositor that takes offence at it ends
+# this one, not the bar's, and the colours go back to normal when it closes.
+#
+# The power is wlr-output-power-management-unstable-v1, on a connection that is closed again at
+# once: the screens stay as they were set.
 headerFilter = kpui_shell_none
 linkerOpts = -ldl
 
@@ -9,7 +15,10 @@ linkerOpts = -ldl
 
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 struct night_interface;
 struct night_message { const char *name; const char *signature; const struct night_interface **types; };
@@ -31,12 +40,30 @@ static const struct night_interface night_manager_interface = {
     "hyprland_ctm_control_manager_v1", 2, 3, night_requests, 1, night_events,
 };
 
-static struct {
-    void *library;
+static const struct night_message gamma_requests[] = { { "set_gamma", "h", night_none }, { "destroy", "", night_none } };
+static const struct night_message gamma_events[] = { { "gamma_size", "u", night_none }, { "failed", "", night_none } };
+static const struct night_interface gamma_interface = { "zwlr_gamma_control_v1", 1, 2, gamma_requests, 2, gamma_events };
+static const struct night_interface *gamma_get_types[] = { &gamma_interface, NULL };
+static const struct night_message gamma_manager_requests[] = { { "get_gamma_control", "no", gamma_get_types }, { "destroy", "", night_none } };
+static const struct night_interface gamma_manager_interface = { "zwlr_gamma_control_manager_v1", 1, 2, gamma_manager_requests, 0, NULL };
+
+static const struct night_message power_requests[] = { { "set_mode", "u", night_none }, { "destroy", "", night_none } };
+static const struct night_message power_events[] = { { "mode", "u", night_none }, { "failed", "", night_none } };
+static const struct night_interface power_interface = { "zwlr_output_power_v1", 1, 2, power_requests, 2, power_events };
+static const struct night_interface *power_get_types[] = { &power_interface, NULL };
+static const struct night_message power_manager_requests[] = { { "get_output_power", "no", power_get_types }, { "destroy", "", night_none } };
+static const struct night_interface power_manager_interface = { "zwlr_output_power_manager_v1", 1, 2, power_manager_requests, 0, NULL };
+
+/* A connection and what it found on it. */
+struct night_link {
     void *display;
-    struct night_proxy *manager;
+    struct night_proxy *ctm, *gamma, *power;
     struct night_proxy *outputs[16];
     int count;
+};
+
+static struct {
+    void *library;
     void *(*connect)(const char *);
     void (*disconnect)(void *);
     int (*roundtrip)(void *);
@@ -46,49 +73,139 @@ static struct {
     const struct night_interface *output;
 } night;
 
+/* The night light's connection, open while it is on. */
+static struct night_link night_on_link;
+/* The size of each monitor's curves, or -1 where the compositor refused. */
+static int night_sizes[16];
+
 static void night_global(void *data, struct night_proxy *registry, uint32_t name, const char *interface, uint32_t version) {
+    struct night_link *link = data;
     if (!strcmp(interface, night_manager_interface.name)) {
         uint32_t bound = version < 2 ? version : 2;
-        night.manager = night.marshal(registry, 0, &night_manager_interface, bound, 0, name, interface, bound, NULL);
-    } else if (!strcmp(interface, "wl_output") && night.count < 16) {
-        night.outputs[night.count++] = night.marshal(registry, 0, night.output, 1, 0, name, "wl_output", 1, NULL);
+        link->ctm = night.marshal(registry, 0, &night_manager_interface, bound, 0, name, interface, bound, NULL);
+    } else if (!strcmp(interface, gamma_manager_interface.name)) {
+        link->gamma = night.marshal(registry, 0, &gamma_manager_interface, 1, 0, name, interface, 1, NULL);
+    } else if (!strcmp(interface, power_manager_interface.name)) {
+        link->power = night.marshal(registry, 0, &power_manager_interface, 1, 0, name, interface, 1, NULL);
+    } else if (!strcmp(interface, "wl_output") && link->count < 16) {
+        link->outputs[link->count++] = night.marshal(registry, 0, night.output, 1, 0, name, "wl_output", 1, NULL);
     }
 }
 static void night_global_remove(void *data, struct night_proxy *registry, uint32_t name) {}
 static void (*night_listener[])(void) = { (void (*)(void)) night_global, (void (*)(void)) night_global_remove };
 
+static void night_gamma_size(void *data, struct night_proxy *control, uint32_t size) { *(int *) data = (int) size; }
+static void night_gamma_failed(void *data, struct night_proxy *control) { *(int *) data = -1; }
+static void (*night_gamma_listener[])(void) = { (void (*)(void)) night_gamma_size, (void (*)(void)) night_gamma_failed };
+
+static int night_load(void) {
+    if (night.library) return night.connect && night.marshal;
+    night.library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!night.library) return 0;
+    *(void **) &night.connect = dlsym(night.library, "wl_display_connect");
+    *(void **) &night.disconnect = dlsym(night.library, "wl_display_disconnect");
+    *(void **) &night.roundtrip = dlsym(night.library, "wl_display_roundtrip");
+    *(void **) &night.marshal = dlsym(night.library, "wl_proxy_marshal_flags");
+    *(void **) &night.listen = dlsym(night.library, "wl_proxy_add_listener");
+    night.registry = dlsym(night.library, "wl_registry_interface");
+    night.output = dlsym(night.library, "wl_output_interface");
+    return night.connect && night.marshal;
+}
+
+/* Connects and learns what the compositor offers; 0 if there is no compositor. */
+static int night_open(struct night_link *link) {
+    memset(link, 0, sizeof *link);
+    if (!night_load() || !(link->display = night.connect(NULL))) return 0;
+    struct night_proxy *registry = night.marshal(link->display, 1, night.registry, 1, 0, NULL);
+    night.listen(registry, night_listener, link);
+    night.roundtrip(link->display);
+    return 1;
+}
+
+static void night_close(struct night_link *link) {
+    if (link->display) night.disconnect(link->display);
+    memset(link, 0, sizeof *link);
+}
+
 /* Back to normal colours. */
-static void night_off(void) {
-    if (night.display) night.disconnect(night.display);
-    night.display = NULL;
-    night.manager = NULL;
-    night.count = 0;
+static void night_off(void) { night_close(&night_on_link); }
+
+/* A file with the curves, which the compositor reads from its start; -1 if none could be made. */
+static int night_curves(int size, double red, double green, double blue) {
+    const char *folder = getenv("XDG_RUNTIME_DIR");
+    char path[4096];
+    snprintf(path, sizeof path, "%s/kpui-shell-night-XXXXXX", folder && *folder ? folder : "/tmp");
+    int fd = mkstemp(path);
+    if (fd < 0) return -1;
+    unlink(path);
+    uint16_t *table = malloc(sizeof(uint16_t) * 3 * size);
+    if (!table) { close(fd); return -1; }
+    double scale[3] = { red, green, blue };
+    for (int c = 0; c < 3; c++)
+        for (int i = 0; i < size; i++)
+            table[c * size + i] = (uint16_t) (65535.0 * i / (size > 1 ? size - 1 : 1) * scale[c] + 0.5);
+    size_t bytes = sizeof(uint16_t) * 3 * size, at = 0;
+    while (at < bytes) {
+        ssize_t wrote = write(fd, (char *) table + at, bytes - at);
+        if (wrote <= 0) break;
+        at += wrote;
+    }
+    free(table);
+    if (at < bytes || lseek(fd, 0, SEEK_SET) != 0) { close(fd); return -1; }
+    return fd;
 }
 
 /* Scales the three colours on every monitor; 0 if this compositor cannot. */
 static int night_on(double red, double green, double blue) {
     night_off();
-    if (!night.library) {
-        night.library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
-        if (!night.library) return 0;
-        *(void **) &night.connect = dlsym(night.library, "wl_display_connect");
-        *(void **) &night.disconnect = dlsym(night.library, "wl_display_disconnect");
-        *(void **) &night.roundtrip = dlsym(night.library, "wl_display_roundtrip");
-        *(void **) &night.marshal = dlsym(night.library, "wl_proxy_marshal_flags");
-        *(void **) &night.listen = dlsym(night.library, "wl_proxy_add_listener");
-        night.registry = dlsym(night.library, "wl_registry_interface");
-        night.output = dlsym(night.library, "wl_output_interface");
+    struct night_link *link = &night_on_link;
+    if (!night_open(link)) return 0;
+    if (link->ctm) {
+        /* Fixed point with 8 bits after the point, as Wayland sends fractions. */
+        int32_t r = (int32_t) (red * 256), g = (int32_t) (green * 256), b = (int32_t) (blue * 256);
+        for (int i = 0; i < link->count; i++)
+            night.marshal(link->ctm, 0, NULL, 1, 0, link->outputs[i], r, 0, 0, 0, g, 0, 0, 0, b);
+        night.marshal(link->ctm, 1, NULL, 1, 0);
+    } else if (link->gamma) {
+        /* The curves stay while their objects do, so the connection stays open until night_off. */
+        struct night_proxy *controls[16];
+        for (int i = 0; i < link->count; i++) {
+            night_sizes[i] = 0;
+            controls[i] = night.marshal(link->gamma, 0, &gamma_interface, 1, 0, NULL, link->outputs[i]);
+            night.listen(controls[i], night_gamma_listener, &night_sizes[i]);
+        }
+        if (night.roundtrip(link->display) < 0) { night_off(); return 0; }
+        int set = 0;
+        for (int i = 0; i < link->count; i++) {
+            if (night_sizes[i] <= 0) continue;
+            int fd = night_curves(night_sizes[i], red, green, blue);
+            if (fd < 0) continue;
+            /* libwayland sends a copy of the descriptor. */
+            night.marshal(controls[i], 0, NULL, 1, 0, fd);
+            close(fd);
+            set = 1;
+        }
+        if (!set) { night_off(); return 0; }
+    } else {
+        night_off();
+        return 0;
     }
-    if (!night.connect || !night.marshal || !(night.display = night.connect(NULL))) return 0;
-    struct night_proxy *registry = night.marshal(night.display, 1, night.registry, 1, 0, NULL);
-    night.listen(registry, night_listener, NULL);
-    night.roundtrip(night.display);
-    if (!night.manager) { night_off(); return 0; }
-    /* Fixed point with 8 bits after the point, as Wayland sends fractions. */
-    int32_t r = (int32_t) (red * 256), g = (int32_t) (green * 256), b = (int32_t) (blue * 256);
-    for (int i = 0; i < night.count; i++)
-        night.marshal(night.manager, 0, NULL, 1, 0, night.outputs[i], r, 0, 0, 0, g, 0, 0, 0, b);
-    night.marshal(night.manager, 1, NULL, 1, 0);
-    if (night.roundtrip(night.display) < 0) { night_off(); return 0; }
+    if (night.roundtrip(link->display) < 0) { night_off(); return 0; }
     return 1;
+}
+
+/* Switches every monitor on (1) or off (0); 0 if this compositor cannot. */
+static int screens_power(int on) {
+    struct night_link link;
+    if (!night_open(&link)) return 0;
+    int done = 0;
+    if (link.power) {
+        for (int i = 0; i < link.count; i++) {
+            struct night_proxy *power = night.marshal(link.power, 0, &power_interface, 1, 0, NULL, link.outputs[i]);
+            night.marshal(power, 0, NULL, 1, 0, (uint32_t) (on ? 1 : 0));
+        }
+        done = night.roundtrip(link.display) >= 0;
+    }
+    night_close(&link);
+    return done;
 }

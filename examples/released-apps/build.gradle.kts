@@ -15,7 +15,7 @@ val kpuiDevKeyAlias: String by extra
 val kpuiDevKeyPassword: String by extra
 
 /** The apps that are released (docs/UPDATES-ROADMAP.md, R1), each a flavor with its own src/<app>. */
-val releasedApps = listOf("launcher", "calculator", "clock", "photos")
+val releasedApps = listOf("launcher", "calculator", "clock", "photos", "calendar", "maps", "notes")
 
 /** The version of [app] from src/<app>/version.properties, its versionCode checked against the rule. */
 fun versionOf(app: String): Pair<String, Int> {

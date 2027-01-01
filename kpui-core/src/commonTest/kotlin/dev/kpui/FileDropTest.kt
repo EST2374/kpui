@@ -51,6 +51,21 @@ class FileDropTest {
     }
 
     @Test
+    fun filesToReadComeWithPathsOrWithout() {
+        val heard = ArrayList<FileDropEvent>()
+        val window = Window(FakeHost(), object : View() {
+            override fun render(): Element = div { id("all"); size(200.px, 100.px); onFileDrop { heard += it } }
+        })
+        window.draw(200f, 100f)
+        val note = PickedFile("a.txt", 3) { ByteArray(3) }
+        assertTrue(window.dropFiles("all", files = listOf(note)), "as a browser tells of it")
+        window.dropFiles("all", "/home/me/Notes", "/home/me/a.txt", files = listOf(note))
+        window.dropFiles("all", "/home/me/a.txt")
+        assertEquals(listOf(listOf(note), listOf(note), emptyList()), heard.map { it.files })
+        assertEquals(listOf(0, 2, 1), heard.map { it.paths.size })
+    }
+
+    @Test
     fun aHandlerThatPropagatesLetsTheOnesAroundItHearToo() {
         val (window, view) = desk()
         view.passesOn = true

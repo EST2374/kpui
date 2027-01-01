@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -88,11 +89,17 @@ assigned. Two screens that keep the same key follow each other:</p>
 Outside an entity the same values are at <code>Kpui.settings["reader.size"]</code> and
 <code>Kpui.settings.int("reader.size")</code>, and <code>Kpui.settings("history")</code> is a store of its own.</p>
 <p>Android keeps the settings without any setup. A desktop program and a web page have no name the
-system would give them, so each says one at the start. Without it, and in a native program, the
-settings last until the program ends.</p>
+system would give them, so each says one at the start. Without it the settings last until the
+program ends.</p>
 <pre class="code" data-untested><code class="language-kotlin">// A desktop program: ~/.config/my-app/settings.properties on Linux.
 fun main() {
     DesktopStorage.install(&quot;my-app&quot;)
+    application { window(title = &quot;My app&quot;) { ReaderSettings() } }
+}
+
+// A native program (kpui-native): the same folder and files.
+fun main() {
+    NativeStorage.install(&quot;my-app&quot;)
     application { window(title = &quot;My app&quot;) { ReaderSettings() } }
 }
 
@@ -102,7 +109,7 @@ BrowserStorage.install(&quot;my-app&quot;)</code></pre>
 <h2 id="secrets">Secrets</h2>
 <p>An access token or a password does not belong in the settings. <code>Kpui.secrets</code> keeps it encrypted:
 on Android with a key that never leaves the phone's Keystore, on a Linux desktop in the user's
-keyring. A native program, a web page, Windows and macOS have no place for one yet: <code>read</code> finds
+keyring, also from a native program. A web page, Windows and macOS have no place for one yet: <code>read</code> finds
 nothing and <code>write</code> throws a <code>SecretsUnavailableException</code>. Tell the user what that means for
 them:</p>
 <pre class="code"><code class="language-kotlin">class SignIn(private val connect: suspend (token: String) -&gt; Unit) : View() {
@@ -217,8 +224,18 @@ fun listenForTea(brewAgain: () -&gt; Unit) = Kpui.notifications.onResponse(teaCh
 <p>Register the handler where the process starts (an <code>Application</code>'s <code>onCreate</code>): Android may start
 the app only to hand over a pressed button. From Android 13 on the user has to agree first, so ask
 for <code>Kpui.notifications.permissions</code> as above, unless that list is empty, and put
-<code>POST_NOTIFICATIONS</code> into the manifest. Android is the only platform that shows them so far; elsewhere
-<code>post</code> does nothing, so show what matters in the window too.</p>
+<code>POST_NOTIFICATIONS</code> into the manifest.</p>
+<p>A program on the desktop says once at its start who it is, by the name of its <code>.desktop</code> file
+and the name the user reads:</p>
+<pre class="code" data-untested><code class="language-kotlin">fun main() {
+    DesktopNotifications.install(&quot;tea-timer&quot;, &quot;Tea timer&quot;)
+    application { window(title = &quot;Tea timer&quot;) { TeaView() } }
+}</code></pre>
+<p>In a native program that is <code>NativeNotifications.install</code>. On Linux whatever shows notifications
+there then shows these, with their buttons; a field for an answer (<code>NotificationAction(reply = …)</code>) only
+where the desktop has one, as KDE does. A click comes back only while the program runs, so its notifications go
+when it ends. Windows, macOS and the browser show none so far: there <code>post</code> does nothing, so show what
+matters in the window too.</p>
 
 <h2 id="screen-readers">Screen readers</h2>
 <p>The components say what they are, and a button reads the texts inside it. What is left to you:

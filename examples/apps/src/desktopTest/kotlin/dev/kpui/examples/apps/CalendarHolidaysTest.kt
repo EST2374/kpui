@@ -219,6 +219,13 @@ class CalendarHolidaysTest {
         window.click("holidays-AT")
         window.advance(1000)
         assertEquals(setOf("AT"), model.holidayPlaces)
+        // The whole row takes the tap, the name as well as the switch.
+        window.clickText("Austria")
+        window.advance(1000)
+        assertEquals(emptySet(), model.holidayPlaces)
+        window.click("holidays-AT-row")
+        window.advance(1000)
+        assertEquals(setOf("AT"), model.holidayPlaces)
         model.nav.pop()
         window.advance(1000)
         window.clickText("Immaculate Conception")

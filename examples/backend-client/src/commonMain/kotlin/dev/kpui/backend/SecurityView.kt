@@ -24,7 +24,6 @@ internal class SecurityView(private val backend: Backend) : View() {
     // Made with the setup, not anew for each digit typed below it.
     private var setupCode: QrCode? = null
     private var codes: List<String> by state(emptyList())
-    private var copied by state(false)
     private var busy by state(false)
     private var error: String? by state(null)
 
@@ -108,7 +107,7 @@ internal class SecurityView(private val backend: Backend) : View() {
         }
         text("Is the app on this device? Then enter this key there by hand:") { size(13.px); color(palette.textMuted) }
         text(made.secret.chunked(4).joinToString(" ")) { size(15.px); weight(FontWeight.SemiBold) }
-        copyButton("Copy the key", made.secret)
+        copyButton(made.secret, "Copy the key") { id("security-copy"); selfStart() }
         text("Code that the app shows now") { size(13.px); color(palette.textMuted) }
         textField(code, placeholder = "Six digits", enabled = !busy, style = {
             id("security-code"); minW(0.px); trackFocus(firstField); onSubmit { go() }
@@ -128,18 +127,8 @@ internal class SecurityView(private val backend: Backend) : View() {
         }
         div {
             row(); gap(10.px); wrap()
-            copyButton("Copy", codes.joinToString("\n"))
+            copyButton(codes.joinToString("\n"), "Copy") { id("security-copy"); selfStart() }
             button("I have kept them", ButtonVariant.Primary) { id("codes-kept"); onClick { close() } }
-        }
-    }
-
-    private fun Div.copyButton(name: String, what: String) {
-        button(if (copied) "Copied" else name, ButtonVariant.Default) {
-            id("security-copy"); selfStart()
-            onClick {
-                it.window.clipboardText = what
-                copied = true
-            }
         }
     }
 
@@ -178,7 +167,7 @@ internal class SecurityView(private val backend: Backend) : View() {
         setup = null
         setupCode = null
         codes = emptyList()
-        shown = false; others = false; copied = false
+        shown = false; others = false
         error = null
     }
 

@@ -144,7 +144,10 @@ internal class FinishPixel {
             if (length >= number(row, 3) || length == 0f) continue
             toX /= length; toY /= length; toZ /= length
             val left = 1f - length / number(row, 3)
-            val fade = left * left
+            val aim = 8 + 2 * FinishLight.LAMPS + lamp
+            val along = toX * number(aim, 0) + toY * number(aim, 1) + toZ * number(aim, 2)
+            val cone = (1f + number(aim, 3) - along * number(row + 1, 3)).coerceIn(0f, 1f)
+            val fade = left * left * cone
             val facing = max(n[0] * toX + n[1] * toY + n[2] * toZ, 0f)
             for (i in 0 until 3) lit[i] += number(row + 1, i) * fade * facing
             shine(toX, toY, toZ, nv, a, number(row + 1, 0) * fade, number(row + 1, 1) * fade, number(row + 1, 2) * fade)

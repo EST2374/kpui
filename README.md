@@ -82,7 +82,8 @@ start from.
 
 **Elements** (`kpui-core`): `div`, `text`, `img`, `icon` (SVG path data), `canvas` (custom
 drawing), `uniformList` and `list` (virtualised, with one row height or rows of any height,
-tested with 100,000 rows), `textInput`, `pager` (pages to swipe through), `zoomPan`, `lottie`
+tested with 100,000 rows), `textInput`, `pager` (pages to swipe through), `standingSheet` (a sheet
+that stays open over a map or a player), `zoomPan`, `lottie`
 (animations from After Effects), `terminalGrid`, and `platformView` for a native Android view
 among kpui's elements. Pictures are PNG, JPEG, WebP and GIF, the moving ones too, and a canvas
 draws 3D scenes, with models from Blender (glTF).
@@ -130,8 +131,9 @@ the app in the background.
 - Text: `heading`, `caption`, `textField`, `textArea`, `searchField`, `selectableText`.
 - Around the content: `surface`, `card`, `divider`, `badge`, `progressBar`, `progressCircle`,
   `splitPane`, `tree`, `snackbar`.
-- Getting around: `topBar`, `navigationBar`, `tabBar`, `drawer`, and `Nav` with `navHost` for
-  screens with a back stack.
+- Lists: `listItem`, `switchItem`, `listGroup`, `swipeActions` for rows to push aside.
+- Getting around: `topBar`, `navigationBar`, `navigationRail`, `navigationDrawer`,
+  `tabBar`, `drawer`, and `Nav` with `navHost` for screens with a back stack.
 - On popovers, which are drawn above the page, placed against their anchor and come and go with
   a short motion: `menu`, `contextMenu`, `menuBar`, `commandPalette`, `tooltip`, `dialog`,
   `sheet`.
@@ -319,3 +321,6 @@ The example keyboard's word lists (`examples/keyboard-android/src/main/assets/ke
 made from the Android Open Source Project's LatinIME dictionaries, also under the Apache License
 2.0, and its list of emoji from emojibase-data (MIT License) with the names of Unicode CLDR
 (Unicode License v3); their `NOTICE.txt` says where they come from and how they were changed.
+The page of the example apps (`examples/isle-web`) serves [PDF.js](https://mozilla.github.io/pdf.js/)
+(Apache License 2.0) unchanged, for its PDF reader, with the licence files of the library and
+of the fonts, character maps and decoders it brings beside it.

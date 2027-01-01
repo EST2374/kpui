@@ -6,6 +6,304 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
+  page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
+  it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
+  finger pushes aside for one of two `SwipeAction`s, with their colour, icon and name behind it. New
+  style rules `listitem`, `listitem.selected`, `listitem.title`, `listitem.detail`, `listgroup`,
+  `listgroup.title`, `swipeactions` and `swipeaction`.
+- `kpui-core`: `swipeRow(start, end) { }` is the gesture under it, with a `SwipeSide` behind either
+  side: the row follows the finger, leaves when it is let go of far enough or flicked, and its
+  place closes before the action runs.
+- `kpui-components`: `navigationRail(expanded, onExpandedChange, header) { }` switches an app's main
+  pages at the side of a wide or low window, with the same `navigationItem`s as a `navigationBar`:
+  80 pixels wide with the labels under the icons, or expanded with them beside, gliding between the
+  two. `navigationDrawer(open, onClose) { }` shows them in a `drawer` that closes when one is chosen.
+  `navigationHeading` names a group of them, `navigationAction` is the rail's main button, and
+  `navigationItem` takes a number, `badge`. New style rules `navigationrail`, `navigationdrawer`,
+  `navigationheading` and `navigationaction`; new icon `Icons.Menu`.
+- `kpui-core`: `fadeFoot(height)` on a scroll container or a list lets what goes on below its foot
+  fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
+  stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,
+  and what is revealed (a caret, a focused control) stays above it.
+- `kpui-core`, Android: a `KpuiView` that is in no activity, a keyboard's or an overlay's, goes on
+  showing what changes when the last activity of its process is closed. Phones with One UI 9 run no
+  animation callbacks from then on, and its frames waited for one.
+- `kpui-components`: `underTop(height, shade, bar) { room -> }` is a screen whose content runs on
+  under its top bar and the phone's status bar instead of ending below them. The bar has no
+  ground: its buttons and a search field float over the content, cut in the theme's corner style,
+  the app's name goes up with the content, and the title of a page behind the first one stays in
+  one pill with the way back. A `topBar` in it does so by itself, a bar built by hand uses
+  `topTitle`, `topHeading { }` and `topActions { }`, and `floatingEdge()` is the edge of what
+  floats. `Div.scrollAway()` lets any element that is laid over a scrolling content go with it
+  like that title. The content's scroll container leaves `room` at its top. Only behind the status
+  bar lies a shade of the page's colour; `topShade(color)` is that shade alone, for a bar placed
+  over a picture or a map.
+- `kpui-core`: a screen reader finds what is in a sheet where it came to rest. The bounds it was
+  told stayed those of a frame on the way in, and what was below the window's edge then had none.
+- `kpui-core`: `Div.focusBeforeSiblings()` puts what is in an element before what is in the ones
+  beside it for Tab and for the focus of a popover that opens, whatever order they are painted in:
+  for a bar that floats over the content it heads. `underTop` gives it to its bar.
+- `kpui-core`: a `list` or a `uniformList` with padding at its top builds the rows that are
+  scrolled up into it, not only the few above its first row: under a bar that floats over the list
+  they are seen.
+- `kpui-core`: `floating { }` adds a box that floats over the window in what the system's bars,
+  the on-screen keyboard and the bars along its edges leave, placed there by its own insets
+  (`left(16.px); right(16.px); bottom(16.px)`). A bar says `Div.keepClear()` to be one of them; an
+  element wider than tall counts for the top or the foot, a taller one for a side. It is a popover
+  that is always open, with the new `Placement.Floating`: painted above the tree and below the
+  other popovers, it takes no focus, holds no Tab and does not count for `Window.hasOpenPopover`.
+- `kpui-components`: the floating `snackbar` floats in that room: above a `navigationBar`, a
+  screen's own bar that keeps clear and the keyboard, without a number for their height, where it
+  floated in the nearest positioned box before. It comes in and goes out with the new
+  `Motion.floating` instead of only fading in. `navigationBar` and `topBar` keep clear.
+  A caller that moved it by a bar's height, `bottom(64.px)`, drops that number.
+- `kpui-core`: what scrolls on behind the system's three buttons fades out sooner and wholly: from
+  16 pixels above the bar to the page's colour alone where the buttons' signs begin. The fade
+  began at the bar and never closed, so half-cut lines stood right at the buttons and a ghost of
+  the content behind their signs (seen on a Galaxy S24 Ultra).
+- `kpui-core`, `kpui-native`: `Kpui.notifications` are shown on a Linux desktop, over D-Bus by
+  whatever shows notifications there, once the program has said who it is:
+  `DesktopNotifications.install("my-app", "My App")` on the JVM, `NativeNotifications.install` in a
+  native program. Clicks and buttons come back to `onResponse`, a conversation shows its messages and
+  its picture, a reply has a field where the desktop offers one. `FreedesktopNotifications` is the host
+  (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
+- `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
+  windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
+- `kpui-core` (desktop), `kpui-native`: a drawing that moves by itself (`nextFrame` with a time,
+  a `scene3d`, a Lottie file) no longer stands still now and then until something else brings a
+  frame. A frame that came for something else just before the time the window had asked for made
+  the host drop the time asked for next.
+- `kpui-native`: a program goes on working while its window cannot be seen. On Wayland an animated
+  window on another workspace, below another one or on a screen that is off stopped the whole UI
+  thread until it was seen again, timers and network answers included. Its frames now wait for the
+  compositor to ask for them, and nothing else does.
+- `kpui-native`: a focused field tells the on-screen keyboard what kind of text it takes, as on
+  Android: a password is hidden and sensitive (no suggestions, nothing learnt), a text area
+  capitalises sentences and breaks lines, code is neither corrected nor capitalised. SDL passes it
+  to Wayland's text-input-v3, where squeekboard and Maliit read it.
+- `kpui-native`: on Linux machines without a usable Vulkan windows are drawn with OpenGL ES 3.0
+  instead of on the CPU, among them phones whose drivers wgpu cannot use. `KPUI_RENDERER=gles`
+  asks for it.
+- `kpui-native`: a program on a machine with neither Vulkan nor OpenGL ES 3.0 draws on the CPU, as
+  it was meant to; wgpu ended it before its first window.
+- `kpui-native`: `SystemAppearance.safeArea` keeps a window clear of the display's notch or camera
+  hole on Linux phones whose compositor tells of them (`xx-cutouts-v1`, which Phosh's phoc has).
+  The on-screen keyboard is not in it: the compositor makes the window smaller for that.
+- `kpui-gpu`: `GlRenderer` draws a `GpuFrame` with OpenGL ES 3.0 or WebGL 2 through a `GlDevice`,
+  which gives it the API's calls; `GlslShaders`, its shaders, moved here from `kpui-web`.
+- `kpui-native`: `Window.performHaptic` is felt on Linux phones with feedbackd (Phosh and others),
+  as strong as the phone's theme has it and not at all where the user turned it off. On a desktop
+  nothing happens, as before.
+- `kpui-native`: native programs open their windows through Wayland where there is one, also
+  where XWayland runs beside it. SDL 3.4 took X11 there when the compositor lacked fifo-v1 (Sway,
+  labwc, Wayfire, Phosh), so text fields could tell an on-screen keyboard nothing. `SDL_VIDEO_DRIVER`
+  in the environment still decides.
+- `kpui-components`: the dark theme's `track` is `#4A4E58` instead of `#34373F`. It was nearly the
+  grey of `border` (1.1:1 between them), so a switch that is off, the rest of a slider and an empty
+  progress bar looked like outlines. It now stands out from a surface at 1.8:1, a hairline at 1.4:1.
+  The light theme is unchanged.
+- `kpui-core`: `standingSheet(stops, stop, onStopChange) { }` is a sheet that stays open at the foot
+  of the box it is in and leaves the rest of it usable, as a map's list of routes or a player's
+  "now playing": no scrim, no focus of its own. It rests at one of its stops (`72.px` of it,
+  `50.percent` of its height), follows a finger from one to the next and reports where it was let
+  go; with `onDismiss` it is thrown down out of the box, and `open = false` lets it leave. A list
+  in it scrolls once the sheet is all the way up.
+- `kpui-native`: native programs keep their settings and secrets. `NativeStorage.install("my-app")`
+  at the start puts `Kpui.settings` into `~/.config/my-app/` (`%APPDATA%` on Windows) and, on
+  Linux, `Kpui.secrets` into the user's keyring through `secret-tool`. Folder, files and keyring
+  entries are those of `DesktopStorage.install` on the JVM, so a program built both ways under one
+  name shares them. Until now a native program forgot its settings when it ended and had no place
+  for secrets. New, experimental: `FileSettingsHost` and `SecretServiceSecrets` in
+  `dev.kpui.native`.
+- `kpui-native`: a window under Wayland or X11 on a machine without Vulkan no longer ends the
+  program. wgpu found an OpenGL adapter there that could not draw into the window, and setting up
+  the surface aborted. The first window now opens the device for its own display and with its
+  surface, so such a machine draws with OpenGL. Where no adapter can show anything in the window,
+  or its driver has no storage buffers for vertex shaders (OpenGL ES before 3.1, Arm's driver for
+  Mali), the window is drawn on the CPU and a line says why. `WgpuContext.open()` returns `null`
+  for an adapter that gives no device instead of throwing.
+- `kpui-wgpu`: `KPUI_RENDERER=gpu` on a Linux machine without Vulkan no longer ends the JVM when
+  the window appears; the window is drawn with Skia and a line says why.
+- `kpui-core`: a hidden element no longer keeps the views that were inside it. A view in a `hidden()`
+  element that is built again under another `id` left its element state behind, and that state held
+  the view's old elements for as long as the hidden element lived. A launcher with a closed drawer
+  grew by a copy of the drawer's pages with every return to the home screen, until Android ended it
+  for lack of memory after two days.
+- `kpui-core`: a `pager` takes only a drag to the side. A drag up or down that begins on one of
+  its pages now goes to what is around the pager, a sheet or a box with a vertical `onDrag`, which
+  heard nothing of it before; a press on a page also reaches an `onMouseDown` around the pager.
+  The pages no longer move before the press is a drag (8 px with a finger), and they leave that
+  way out instead of following from the first pixel. A `zoomPan` that is zoomed takes its press:
+  no drag around it begins on it until the picture's edge gives the press to the pager.
+- `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
+  the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
+  keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On
+  the desktop a copied picture file counts too. `Window.clipboardHasPicture` and
+  `clipboardPicture()` are for a paste button of the app's own. A host of your own can override
+  `WindowHost.clipboardHasPicture` and `clipboardPicture()`; without them it pastes text, as before.
+- `kpui-core` on the desktop with the JVM: a notch of the mouse wheel scrolls its way over the next
+  frames, in about a seventh of a second, instead of jumping there. A touchpad on Linux, which AWT
+  only tells in whole notches, moves the page smoothly this way. A handler (`onScrollWheel`) still gets
+  the whole distance at once.
+- `kpui-components`: a finger that scrolls a page and happens to start on a `slider` leaves its
+  value as it is. The slider took the value under the finger as soon as it came down. It now
+  waits until the finger moves to the side or lifts without having moved; the mouse still picks
+  where it is pressed.
+  The new `onChangeEnd` of a slider is called once the pointer lets go or a key was pressed. An
+  element around the slider no longer hears `onMouseUp` after a finger's drag; use this instead.
+- `kpui-components`: the hand of `timePicker`'s dial follows a finger on a page that scrolls. A
+  drag that began up or down changed the time once and then scrolled the page instead.
+- `kpui-core`: `MouseEvent.isDragging` is `true` as well for the release of a press that moved too
+  far to be a tap, so an `onMouseUp` can tell the two apart without keeping where it began.
+- `kpui-core` on the desktop: `ApplicationScope.keepRunning()` keeps a program running without a
+  window, until the subscription it returns is cancelled. A messenger can tell of new messages with
+  its window closed, and open one again.
+- `kpui-web`: `BrowserWindow.addPlatformView(key, element)` shows an element of the page, such as a
+  `<video>`, where the UI has a `platformView(key)`. It lies behind the canvas, so kpui's own
+  elements show over it. So far a page showed only what the view paints itself.
+- `kpui-gpu`: `SceneBatcher.isBehind` and `GpuFrame.DRAW_HOLES`, the holes in the picture that this
+  needs. A renderer that never sets the first gets none of the second.
+- `kpui-web`: `Window.pickFiles` opens the browser's file picker and `Window.shareFiles` its share
+  sheet, or downloads the files where the browser shares none of that kind. So far both did
+  nothing in a page.
+- `kpui-core`, `kpui-web`: files dropped onto a page reach `Div.onFileDrop { }`. The new
+  `FileDropEvent.files` has them to be read, on the desktop as well; `paths` stays empty in a
+  browser, which tells none. So far the browser left the page and showed the file. In a test,
+  `Window.dropFiles("id", files = listOf(...))` drops as a browser does.
+- `kpui-core` on Android: the signs of the status bar and of the three buttons follow pictures,
+  maps, videos and 3D scenes that come to lie behind them, not only colours and gradients: white
+  over a dark photo, dark over a bright one, while it is swiped or panned. The host looks at the
+  pixels there, a few times a second while they change and not at all while nothing moves. A page
+  says its theme with the new `reportPageBehindBars(dark, color)`, as `surface { }` does; a view
+  that calls `reportContentBehindBars` keeps the last word, as before.
+- `kpui-core` on Android: `KpuiView.onStatusBarGround` (experimental) hears the colour that the
+  activity in front shows behind the status bar, whenever it changes, for a status bar of one's own
+  that is to look like the app below it. kpui's own status bar uses it: over the weather at night
+  it is as dark blue as the sky, where it had the theme's grey over every app.
+- `kpui-components`: a `datePicker` that keeps `part` and `onPartChange` in state goes to a day far
+  away in a few taps: its head is a button to the year's months, and to twelve years at a time.
+  Style rules `datepicker.title`, `datepicker.month` and `datepicker.year`.
+- `kpui-core`: `renderWidget(context, size, open, tap) { dark -> view }` (`dev.kpui.android`) makes the
+  `RemoteViews` of an Android home-screen widget from a kpui view: its picture for the light and the
+  dark theme, a tap on every element with an `id` and an `onClick`, and what a screen reader says.
+  `widgetSize(options)` is the size the home screen gives it, `@layout/kpui_widget` an empty one for
+  the provider's `initialLayout`.
+- `kpui-core` on Android: a 3D scene in which something without a picture is drawn after
+  something with one, such as a glTF model of which only some parts have a texture, no longer
+  ends the app.
+- `kpui-core`: `mesh(..., tint = )` in a 3D scene multiplies the mesh's colours, or its picture's,
+  by a colour as it is drawn: `Color.White.withAlpha(0.5f)` fades it to half. So far a mesh that
+  faded needed a copy for every step.
+- `kpui-core`: `Mesh.picture(image, width, height)`, an image on a flat rectangle in a 3D scene: a
+  sign, an icon, a photo in its frame. It takes the scene's light and shows what is behind it
+  where it is clear. Before Android 10 it shows one colour instead.
+- `kpui-core`: `Image.mainColor`, the colour a picture is remembered by, for a light behind a
+  portrait or the background of a page that a cover heads. `null` for a picture of greys.
+- `kpui-web`: on a phone, closing the keyboard or pressing its Done leaves the text field, and a
+  tap elsewhere no longer opens the keyboard again.
+- `kpui-core`: a text field left with `Window.blur()` or a `FocusHandle` stays left when its handle
+  for a finger or its toolbar closes.
+- `kpui-core`: pictures shown together that take more than `Kpui.images.maxBytes` no longer drive
+  each other out. A zoomed photo flickered between sharp and blurred for as long as it was zoomed.
+- `kpui-core` on Android: a permission whose question the user closed without an answer (back, or
+  a tap beside it) is `Denied`, not `DeniedForGood`: the app may ask again. So far it sent the
+  user to the settings instead.
+- `kpui-core`: `drag.scrollAtEdges()` on the start of an `onDrag` or `onDragAfterLongPress` scrolls the
+  list around while something is held near its edge; `DragEvent.scrolledX` and `scrolledY` say how far.
+- `kpui-core`: a character followed by U+FE0F ("❤️", "☀️", "1️⃣") is drawn in colour on the desktop
+  and in the browser too, where the text's own font has a black sign for it. A `FontSystem` of
+  your own says where such a picture comes from with `emoji`.
+- `kpui-components`: `navHost(takesBack = ...)` decides on the first screen as well, so that back
+  closes a search or a card that is open over it before it leaves the app. It is `nav.canPop` unless
+  given; whoever passed a condition of their own adds that to it.
+- `kpui-components`: a `searchField` keeps its glass and its clear button in the middle at any height.
+- `kpui-core` for tests: `HeadlessWindow.drag(..., longPress = true)` picks up what waits for a long press.
+- `kpui-core`: the layer styles of a Lottie are drawn (roadmap K17): Drop Shadow, Inner Shadow,
+  Outer Glow, Inner Glow, Color Overlay and Stroke, on shapes, images, text and compositions. Such
+  a layer was drawn without them.
+- `kpui-core`: `Camera.framing(center, radius, width, height, into, yaw, pitch, fieldOfView)`
+  makes a 3D camera from what it should show, a ball of the scene that fills the canvas or a
+  part of it, and `Camera.pixelsPerUnit(distance, height)` tells how many pixels a unit of the
+  scene takes at a distance.
+- `kpui-core`: `opacity(...)` and `rotate(...)` work on a `text`, an `img`, an `icon` and a
+  `canvas`. They compiled there and did nothing: only a `div` faded and turned. Each paints
+  into a layer now, as a `div` does, turned around the middle of its box; text or an icon that
+  is only meant fainter is cheaper with a colour that has the alpha.
+- `kpui-core`: a glTF model's vertices hang on all the bones the file lists for them, up to 32,
+  and no longer on the first four alone.
+- `kpui-core`: 3D lamps with a cone. `SpotLight(position, target, color, range, angle, softness)`
+  goes into `Lighting.points` like the `PointLight` it extends, which is an open class now; the
+  spots of a glTF file are ones, where they shone to all sides before.
+- `kpui-core`: a glTF model brings its cameras and lights (roadmap K17). `Model3D.cameras` has the
+  cameras of the file, `ModelPose.camera(camera)` what one sees, also while an animation moves
+  it; `ModelPose.lighting(base)` lights a scene with the file's suns and lamps
+  (`KHR_lights_punctual`) where `Model3D.hasLights`. The animation viewer has buttons for both.
+- `kpui-core`: a `scene3d` in a page that scrolls keeps what it worked out. The size a `canvas`
+  draws on (`PaintScope.width`, `height`) differed in its last digits from one place of the page to
+  the next, which made it another canvas for the scene and had all of it projected and sorted
+  again; and Android was handed all of its triangles in every frame, also in those in which the
+  scene did not move. Nothing to do for an app.
+- `kpui-core` on Android 12 and later: a page that scrolls is no longer recorded anew in every
+  frame. Stretches of it that are what they were but for their place, its cards with their text and
+  shadows, are recorded once and moved. Nothing to do for an app; what an app draws in a `canvas`
+  that changes is drawn as before.
+- `kpui-core`: a `scene3d` in which much goes by costs less: the triangles are sorted in two passes
+  instead of three, what stands still between two things that move is not written again, and with
+  `smoothEdges` upright and level edges of what is four pixels or more further in every frame go
+  without their soft band, which nobody sees there. A frame of the weather's train takes 0.6 ms
+  of 3D instead of 0.9 on a desktop JVM.
+- `kpui-core`: a `ModelPose` of which nothing moved by a quarter of a pixel since it was last
+  worked out is drawn as it was, so somebody who breathes or reads in a `scene3d` costs next to
+  nothing in most frames; and what rests between its movements no longer has the scene around it
+  sorted anew. The 3D of the weather's bedroom takes 0.03 ms a frame instead of 0.19 on a desktop
+  JVM, on average, that of its living room half.
+- `kpui-core`: what stands still before and behind the moving part of a `scene3d` is no longer
+  written again in every frame, and Android records it once instead of taking it in anew. The
+  picture is the same; the 3D of the weather's rooms takes half the time on a desktop JVM. A
+  renderer of your own can make use of it too: `SceneVisitor.triangles` comes with an `edition`,
+  which says that the same arrays hold what they did.
+- `kpui-gpu`: a path with a gradient or a clip (a Lottie's layers) costs the processor less in every
+  frame it changes. Of a shape wider than the clip it is seen through only what the clip's shapes
+  can show is worked on and kept in the atlas, colours that run straight down or straight across a
+  shape are looked up once for a row or a column, and the colours of a gradient are not laid out
+  again while they are the same. The pixels are the same as before.
+- `kpui-components`: a `switch` that a style rule or its own style makes larger slides its thumb to
+  the end of the track. It always moved by 16 px, so in kpui Chat, whose switches are 48 px wide, the
+  thumb of one that is on stood 6 px from the right end instead of 2.
+- `kpui-core`: `zoomPan` zooms with a mouse and a touchpad. Ctrl and the wheel zoom about the
+  pointer, a notch a quarter more or a fifth less; a touchpad's pinch does where the platform
+  sends it as the wheel with Ctrl (a browser); a double click does what a double tap does.
+  Zoomed, the wheel alone moves the content, and what it cannot move goes on to what is around.
+  Until now only two fingers and a double tap zoomed, so on a computer nothing did.
+- `kpui-core` on Android: an activity that is closed gives its memory back. Its window stayed in
+  kpui's list of open windows until the process ended, and the activity, its views, models and
+  pictures with it. `KpuiView` lets go of all of that when it leaves its window and takes it up
+  again if it comes back, and the view `setKpuiContent { }` made is released with its activity
+  (not when the activity is only made anew, for a rotation), which ends its coroutines and
+  subscriptions.
+- `kpui-core`: a frame allocates less, a fifth less where a list or a page of text scrolls
+  (docs/PERFORMANCE.md). A text is laid out once instead of twice where it gets the room it
+  asked for, which is most texts; `list` and `uniformList` keep the boxes that stand for the
+  rows out of sight; a pointer resting over the window costs a frame nothing; the desktop's
+  renderer shares the corners of boxes that have the same. Nothing looks or behaves differently.
+- `kpui-core`: a column or a block that takes its width from its content, or from `minW`, lays its
+  children out as high as they are at that width. A `dialog` or a `popover` with a row whose text
+  is `flex1()` beside a button was as high as that text with a letter on each line, and had empty
+  room under its content; `maxLines(1)` on such a text or a width for the box, set to get round
+  it, can go.
+- `kpui-native`: `decodeImage` refuses a PNG whose header claims more pixels than its data can
+  hold before it takes the memory for them; a file of a hundred bytes could ask for two gigabytes.
+- `kpui-native`: a text of emoji alone has a line's height. Where the machine's colour emoji are a
+  font of bitmaps (Noto Color Emoji on most Linux desktops) such a line had no height at all: a
+  label of one emoji took no room, and a text field that held only emoji could not be clicked.
+- `kpui-web`: a damaged PNG no longer ends or hangs the page. A header that claims more pixels
+  than the file's data can hold had the page ask for more memory than a browser gives, which ends
+  it for good, and a chunk with a length that cannot be was read without end. Both are no picture
+  now: `decodeImage` throws `IllegalArgumentException`, as it does for other damaged files.
+- `kpui-web`: a font file with a damaged `CFF ` or `CBLC` table no longer holds the page up, for
+  seconds to minutes a font, while it looked for hints and bitmaps where the table has none.
+  Such a face is drawn without its own hints.
 - `kpui-native`: screen readers in native Windows windows (roadmap M8): AccessKit's Windows
   adapter answers UI Automation, which NVDA and Narrator read, through the same tree as AT-SPI
   on Linux. `accesskit.dll` is loaded at run time; without it a program runs as before.
@@ -18,6 +316,25 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Precompositions that each use the next one twice, or repeaters in a row, made a file of thirty
   lines draw a thousand million shapes, so the picture never came and the memory ran out. A
   picture ends after 100,000 layers and shapes now, far beyond what animations hold.
+- `kpui-core`: a matte of a Lottie that is an image, a gradient or text in a system font cuts exactly
+  as it looks (roadmap K17), by its opacity or its brightness, no longer by the box around it.
+- `kpui-core`: a Gaussian Blur of a Lottie that goes in one direction only, level or upright, is
+  drawn (roadmap K17), for shapes, images and compositions. Before, such a layer stayed sharp.
+- `kpui-core`: `BlendMode.Cut`, `MaskByBrightness` and `CutByBrightness` join `BlendMode.Mask` as
+  layers that cut what is under them, on every renderer; `BlendMode.cuts` tells them from the
+  others. A `when` over all blend modes needs the new ones.
+- `kpui-core`: a blur of a Lottie's image that moves costs a fraction of what it did: the image is
+  read once and blurred from kept smaller copies of itself, and a blur that comes back in a loop is
+  not worked out again.
+- `kpui-core`: a playing Lottie makes less garbage: the shapes of a layer that does not change keep
+  their paths from frame to frame, also while the layer moves across the stage.
+- `kpui-core`: the effects of a Lottie's layers work on images too (roadmap K17): Gaussian Blur,
+  Drop Shadow in the image's own shape, Fill, Tint and Tritone. An image under them was drawn as
+  it is, without a shadow.
+- `kpui-core`: a Lottie file gets only so many layers of the scene, 500 in a picture and 16 in each
+  other, soft edges counted like layers. Each is a picture as large as the animation, and a file
+  could ask for enough of them to use up a graphics card's memory. The fullest animation of the
+  tests has 29, three in each other.
 - `kpui-core`: a Lottie animation whose file leaves a number out of a curve's handle (`"to":[5]`
   on a position that moves along a path) is drawn, the missing number read as 0. Painting it
   ended in an `IndexOutOfBoundsException`.
@@ -48,10 +365,38 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   snows, snow lies on the roofs, the trees and the ground.
 - The weather's models are cleaner: round trees and bushes, a roof and a ceiling without shards,
   window frames of the train in one piece, and stripes on clothes with a sharp edge.
+- The weather has room for larger text: with the phone's font size set up, the hours no longer
+  run into each other, a day of the ten stays on one line, and the scene keeps its ground above
+  the hours' card however high that gets.
+- The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
+  smooth lines instead of teeth, and nobody sinks into a seat.
+- The weather's people have hands with a thumb and four fingers, and fists where they run,
+  stretch or hold a mug.
+- A bun and a ponytail in the weather's scenes end at the head, with a band around their foot,
+  instead of going through it.
+- The weather's people have a clean line where the neck meets the collar, also while the head
+  turns or bows.
+- The weather's park is cleaner: the kerb is one even row of stones beside a path of sand, and
+  the bench's iron no longer shows through its slats and its seat.
+- The weather app has a rain radar for Austria, Germany and the places around them (roadmap W5):
+  a map of where it rains in the next hours, with a slider through its moments and a line that
+  says when it rains at the place itself. In Austria the rain is GeoSphere Austria's, three
+  hours in quarters of an hour; in Germany the Deutscher Wetterdienst's, two hours in steps of
+  five minutes, through Bright Sky.
+- The weather's rain radar for Austria loads in half a second where it took three and a half, and no
+  longer waits out a request that its service leaves hanging: it fetches 80 kilobytes instead
+  of two and a half megabytes, and asks again after two seconds without an answer.
 - Isle's island is modelled in Blender too: the house, the lighthouse, the mill, trees, rocks,
   the jetty, the boat and the clouds. Windows and doors are part of their walls, and the mill's
   sails, the smoke and the lamp are drawn with everything else, so nothing shows through a
   building from behind any more.
+- Isle's island is cleaner from every side: no slivers of wall in the roof or of rock in the
+  lighthouse's foot, a jetty and a boat whose planks and deck stay in place, firs with clear
+  tiers, and mill sails without teeth.
+- In Isle's winter snow lies on the house's roof, the mill's cap, the lighthouse, the rocks and
+  the bench, and its gulls are birds with a body, a beak and wings that bend as they beat.
+- Isle's shore is a curve, its meadow has soft patches in place of triangles in two greens,
+  and its sea has a line of foam at the beach and lies still far out, where it was blotchy.
 - `kpui-core`: `Model3D.recolored { place, normal, color -> ... }` is the same model in other
   colours, so that one file gives the red car and the blue one, or a tree and that tree under snow.
 - `kpui-core`: of what moves through a `scene3d`, triangles beside the canvas are no longer lit and
@@ -74,6 +419,30 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
   done, with the question as a value (`Confirmation`: title, detail, the name of the action and
   what it does). The focus starts on the button that leaves things as they are.
+- `kpui-core`: `Window.copy(text)` puts a text on the clipboard and `justCopied(text)` tells `render`
+  for a moment that it did; `kpui-components`: `copyButton(text)` says "Copied" with them, and
+  `Icons.Copy`.
+- `kpui-core`: `focusWithin { }` styles an element while it or anything in it has focus;
+  `kpui-components`: `bare()` in a text field's `style` takes the field's own look away, for one
+  that sits in a frame of the app's.
+- `kpui-core` for tests: `FrameStats.rendered` names the views a frame rendered.
+- `kpui-core`: `ColorMatrix` and `img(photo) { colorFilter(ColorMatrix.Sepia) }`, also for loaded and
+  animated pictures and in a `canvas`: a photo's filters and its sliders for light and colour,
+  drawn by every renderer without making new pixels. `Scene.picture` and `SceneVisitor.picture` take
+  one too.
+- `kpui-core`: `windowDensity()` beside `windowSize()`, how many of the screen's pixels a logical one
+  is, for what is loaded in pixels.
+- `kpui-core`: `Div.touchOutset(...)` lets an element take input around its box too, for a small
+  icon or the gaps in a row of keys: a gap goes to the nearest, and a box beside it keeps its own.
+- `kpui-core`: `Placement.Fill` for a popover over the whole window; `kpui-components`: `page`, a
+  page of its own over whatever is open, with `Motion.page` and the style rule `page`.
+- `kpui-core`: a view that reads `ListHandle.firstVisibleIndex`, the new `lastVisibleIndex` or
+  `isAtEnd` renders again when they change, for a page number or a scroll bar beside a list; and
+  `uniformList` takes a `ListHandle` too, to go to a row and to tell which are in view.
+- `kpui-core` on Android: `AndroidFiles.received(intent)` also answers with the file of an "open
+  with" (`ACTION_VIEW`).
+- `kpui-core` for tests: `HeadlessWindow.longPress` (an id or a place) and `longPressText` hold a
+  finger down, and `scrollTo(key)` scrolls a row further down into view.
 - `kpui-core`: `inert()` takes an element and what is in it out of input while it is still drawn: a
   panel that fades out no longer takes the taps meant for what is under it.
 - `kpui-core`: `contentSize()` is the room an app has in its window, `windowSize()` less the system's
@@ -111,6 +480,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   turns, with the one in the middle chosen. A flick lets it spin on, a tap takes the item under it.
 - `kpui-components`: `timeWheels(hour, minute) { h, m -> }`, a time of day on two such wheels, beside
   the dial of `timePicker`. Style rules `timewheels`, `timewheels.band` and `timewheels.wheel`.
+- `kpui-core`: two fingers moving sideways on a touchpad, a wheel that tilts and Shift with the
+  wheel turn the pages of a `pager`, one page for each gesture. So far only a drag did.
 - `kpui-core`: a slow swipe between the pages of a `pager` no longer clicks what it began on. The
   page follows the finger, so the button that was pressed was still under it when it lifted.
 - `kpui-core`: swipes between pages that got lost. Where a finger lifts counts as the end of its
@@ -125,6 +496,34 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
   at the entity's first launch. An app that sets it once sees no difference; a test's clock now
   also reaches a model made before it.
+- `kpui-core` on Android: `KpuiView.takeSafeArea()`, for an input method whose settings are an activity
+  of the same process. That activity's edges stayed in the shared safe area, and an empty strip as tall as
+  the navigation bar stood under the keys afterwards. Call it from `onStartInputView`.
+- `kpui-core`: a keyed `list` keeps its place when items come or go above it in the same frame as it
+  is scrolled. It used to land as many items off as there were new ones, so a chat that reads its
+  older messages while a finger or a fling moves it jumped.
+- `kpui-components`: `confirmDialog(asking, onClose)`, a dialog that asks before something is
+  done, with the question as a value (`Confirmation`: title, detail, the name of the action and
+  what it does). The focus starts on the button that leaves things as they are.
+- `kpui-core`: a space typed into an element that takes text and clicks alike
+  (`textInputHandler` and `onClick`, as a code view has) is text and no longer clicks it. In the
+  browser the space was lost.
+- `kpui-web`: `fontFamily("monospace")` is the first family of fixed width among the page's
+  fonts, as it is the system's on the other platforms. It was the page's first font.
+- `kpui-core`: links in a terminal's output: `TerminalGrid.links { line -> listOf(TerminalLink(...)) }`
+  says what in a line opens something. The one under the pointer is underlined, over the
+  rows its line was wrapped into, and a click opens it.
+- `kpui-core` on Linux with the JVM: two fingers moving sideways on a touchpad, or a wheel that
+  tilts, scroll sideways. AWT passes them on as buttons, and the one to the left was taken for the
+  mouse's back button; that one works now.
+- `kpui-core`: `TextInput.literal()` for a field whose text is meant to the letter (a command, an
+  address, a user name): a phone's keyboard neither corrects nor capitalises it. Input methods
+  read it as the new `TextKind.Literal`; a `when` over `TextKind` needs a branch for it.
+- `kpui-core` on Android: while nothing but a slow canvas moves (`nextFrame(afterMillis)`), the
+  whole screen refreshes less often, on phones too that pass over the rate a view asks for: 30
+  times a second for a scene at 30 frames, 48 for one at 24, instead of 120. A touch, or anything
+  else that moves, has the fast screen back at once. An app that sets its window's
+  `preferredRefreshRate` keeps its own.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
@@ -136,6 +535,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   color)`.
   Nothing to do for an app that uses `surface { }`. Under an input method's keys the strip with
   the buttons has the colour the keys lie on.
+- `kpui-core`: on a phone held sideways the pages beside a `pager`'s page no longer show behind
+  the camera and the system's buttons.
+- `kpui-components`: a `dialog` taller than the window scrolls, as a form is on a phone held
+  sideways with its keyboard open. Its ends lay outside the window.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
@@ -1076,8 +1479,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   others instead.
 - `kpui-components`: a `slider` that is given a height (`style = { h(44.px) }`, a finger's size)
   keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
+- `kpui-gpu`, `kpui-native`, `kpui-wgpu`, `kpui-web`: an area of one colour with straight edges on
+  whole pixels, which most of a window is, is drawn without working out its corners, its border and
+  its clip for each pixel. Scrolling takes the graphics unit less time.
+- `kpui-core` on Linux: a window on a workspace that is not shown no longer holds up its program
+  on Wayland. Every frame waited there for a screen that never came, about a second each on the
+  event thread, so a program that was started unseen loaded its data at that pace. Such a window
+  now draws four frames a second at most and does not wait for them.
+- `kpui-core`: `Path.svg` says that a number behind `z` is a mistake (`IllegalArgumentException`), as
+  for any other. It never ended and took all memory.
 - `kpui-core`: a tab in a text is a gap up to the next stop, one every eight spaces, as in a
   browser. So far it was drawn as the box of a missing glyph.
+- `kpui-core`: a `list` made again while its box gets lower, as in a view that reads `windowSize()`
+  when a phone is turned on its side, keeps its place. It jumped to its end if all its rows had
+  fitted in the height before.
 
 ## 0.1.0
 

@@ -2,6 +2,7 @@ package dev.kpui.shell
 
 import dev.kpui.*
 import dev.kpui.native.*
+import dev.kpui.shell.phone.PhoneModel
 import kotlin.math.ceil
 import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
@@ -14,6 +15,9 @@ import kotlinx.coroutines.runBlocking
  * Ctrl+C. `kpui-shell msg <command>` tells the one that runs to do something, for key bindings:
  * a panel's or a page's name opens and closes it, and [COMMANDS] are the others.
  * `kpui-shell lock` locks the session, see [lockSession].
+ *
+ * With `--phone` it is the shell of a phone instead, see [PhoneSurfaces]; `kpui-shell phone-demo`
+ * shows that one in a window. `kpui-shell pin` sets the PIN it opens to beside the password.
  */
 @OptIn(NativeRuntimeApi::class)
 fun main(args: Array<String>) {
@@ -22,21 +26,31 @@ fun main(args: Array<String>) {
         if (panelNamed(command) == null && command !in COMMANDS) return@runBlocking println("One of: ${(PANELS.keys + COMMANDS.keys).joinToString()}")
         if (Bus(system = false).call("dev.kpui.Shell", "/dev/kpui/Shell", "dev.kpui.Shell", "Do", "s", command) == null) println("kpui-shell is not running")
     }
+    // Layers and the lock are Wayland's alone. SDL 3 takes X11 instead, where XWayland is there and
+    // the compositor lacks fifo-v1 and commit-timing-v1 (Sway, labwc, Wayfire): then nothing opens.
+    platform.posix.setenv("SDL_VIDEO_DRIVER", "wayland", 1)
     // _exit and not a return, as at the end.
     if (args.firstOrNull() == "lock") platform.posix._exit(lockSession(args.drop(1)))
     if (args.firstOrNull() == LOCK_SCREEN) platform.posix._exit(showLockScreen(args.drop(1)))
+    if (args.firstOrNull() == "pin") platform.posix._exit(setPin(args.drop(1)))
+    if (args.firstOrNull() == "phone-demo") { showPhoneDemo(); platform.posix._exit(0) }
     // Kotlin collects garbage every ten seconds even where nothing made any, which was most of what
     // the shell did while nothing happened. What does make some is collected by its amount, as before.
     // The lock screen's process keeps the ten seconds: what was typed there should not stay for long.
     GC.regularGCInterval = 10.minutes
     val look = shellThemes()
-    val system = LinuxShell()
+    val system = LinuxShell(phone = "--phone" in args)
     val model = ShellModel(system)
-    // A wallpaper as large as the screen has to fit beside the icons.
-    Kpui.images.maxBytes = 160L * 1024 * 1024
     // Its screens may all go for a while, as when the monitors are switched off.
     application(quitWithLastWindow = false) {
         system.restore(model, look)
+        if ("--phone" in args) {
+            val phone = PhoneModel(model, locked = true)
+            val surfaces = PhoneSurfaces(this, phone, look, system)
+            onScreensChange { surfaces.followScreens() }
+            system.start { act(phone, it) }
+            return@application
+        }
         val surfaces = Surfaces(this, model, look, "--wallpaper" in args)
         onScreensChange { surfaces.followScreens() }
         system.start { act(model, it) }
@@ -48,7 +62,7 @@ fun main(args: Array<String>) {
 }
 
 private val PANELS: Map<String, (ShellModel) -> Unit> =
-    Panel.entries.filter { it != Panel.Control && it != Panel.Tray }.associate { panel -> panel.name.lowercase() to { model: ShellModel -> model.toggle(panel) } } +
+    (Panel.entries - setOf(Panel.Control, Panel.Tray, Panel.Widget)).associate { panel -> panel.name.lowercase() to { model: ShellModel -> model.toggle(panel) } } +
         Page.entries.associate { page -> page.name.lowercase() to { model: ShellModel -> model.toggle(page, if (page == Page.Calendar) "clock" else "status") } }
 
 private fun panelNamed(name: String) = PANELS[name.lowercase()]
@@ -69,6 +83,7 @@ private val COMMANDS: Map<String, (ShellModel) -> Unit> = mapOf(
     "windows" to { it.nextWindow(1) },
     "windows-back" to { it.nextWindow(-1) },
     "dock" to { it.toggleDock() },
+    "arrange-widgets" to { it.arrangeWidgets(!it.arranging) },
     "wallpaper-next" to { it.nextWallpaper() },
     "keyboard-layout" to { it.system.nextLayout() },
     "play-pause" to { it.media(MediaCommand.PlayPause) },
@@ -81,6 +96,17 @@ private val COMMANDS: Map<String, (ShellModel) -> Unit> = mapOf(
 )
 
 private fun act(model: ShellModel, command: String) { (panelNamed(command) ?: COMMANDS[command])?.invoke(model) }
+
+/** What `kpui-shell msg` can do on a phone, before what it does everywhere. */
+private fun act(phone: PhoneModel, command: String) = when (command) {
+    "home" -> phone.goHome()
+    "notifications" -> phone.shade.show()
+    "launcher" -> { phone.goHome(); phone.drawer.show() }
+    "windows" -> phone.showOverview()
+    "close" -> { phone.shade.hide(); phone.leaveDrawer(); phone.overview.hide() }
+    "lock" -> phone.lockNow()
+    else -> COMMANDS[command]?.invoke(phone.shell) ?: Unit
+}
 
 /** Wider than any screen. */
 private const val WIDE = 100_000f
@@ -112,6 +138,7 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     private var toasts: SdlWindow? = null
     private var osd: SdlWindow? = null
     private var shown = emptyList<Notice>()
+    private var corner = model.toastCorner
 
     init {
         followScreens()
@@ -130,6 +157,8 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
             docks.remove(gone)?.close()
             if (model.panelScreen == gone) model.close()
         }
+        // Until the compositor says which one is in use, and where it never does: a panel opened with a key needs one to be on.
+        if (screens.none { it.name == model.focusedScreen }) model.focusedScreen = screens.first().name
         for (screen in screens) {
             // One that is only being set up has no size yet.
             if (screen.height <= 0) continue
@@ -181,18 +210,27 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     private val inUse: String? get() = model.focusedScreen.takeIf { it.isNotEmpty() && it in bars }
 
     private fun followToasts() {
-        if (model.shownToasts == shown) return
+        if (model.shownToasts == shown && model.toastCorner == corner) return
         shown = model.shownToasts
         // Not here: the press that closed the last one is still being handled by its window.
         launch { fitToasts() }
     }
 
     private suspend fun fitToasts() {
-        if (shown.isEmpty()) {
+        if (shown.isEmpty() && model.toasts.isNotEmpty()) {
+            // A panel is in their place now. The compositor may fade a surface out as it was last drawn, and that
+            // would be over the panel: so they are drawn away before it goes.
+            kotlinx.coroutines.delay(50)
+            if (shown.isNotEmpty()) return
+        }
+        if (shown.isEmpty() || model.toastCorner != corner) {
             toasts?.close()
             toasts = null
-            return
+            corner = model.toastCorner
+            // A window that is gone does not tell that the pointer left it.
+            model.holdToasts(false)
         }
+        if (shown.isEmpty()) return
         // A first guess, since the compositor would scale what it shows on the way from a small
         // window to the right size: most have one line of text and no buttons.
         val window = toasts ?: openToasts(8 + shown.sumOf { notice -> if (notice.actions.any { it.first != "default" }) 121 else 87 }) ?: return
@@ -204,7 +242,8 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     }
 
     private fun openToasts(height: Int): SdlWindow? {
-        val options = LayerOptions("kpui-notifications", LayerLevel.Overlay, setOf(LayerEdge.Top, LayerEdge.Right), TOAST_WIDTH, height, screen = inUse)
+        val edges = setOf(if (corner.bottom) LayerEdge.Bottom else LayerEdge.Top, if (corner.side == BarSide.Start) LayerEdge.Left else LayerEdge.Right)
+        val options = LayerOptions("kpui-notifications", LayerLevel.Overlay, edges, TOAST_WIDTH, height, screen = inUse)
         return layer(options) { ToastView(model, look) }?.also { window ->
             toasts = window
             window.onClosed = { if (toasts === window) toasts = null }

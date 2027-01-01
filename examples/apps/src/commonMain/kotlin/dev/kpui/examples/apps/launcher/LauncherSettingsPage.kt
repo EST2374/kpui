@@ -1,8 +1,11 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.Moving
+import dev.kpui.examples.apps.cover
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.settings.SettingsIcons
 import dev.kpui.examples.apps.settings.card
@@ -15,8 +18,22 @@ import dev.kpui.examples.apps.whatsNew
 /** The narrowest a settings row's choices get, the same in every row. */
 private const val CHOICES_WIDTH = 176f
 
+/** How wide the icon's shapes are drawn. */
+private const val SHAPE_SIDE = 26f
+
+private const val PhoneIcon = "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2"
+
 /** The widest the settings' cards get: across a phone on its side a label would lose its choices. */
 private const val PAGE_WIDTH = 640f
+
+/** How high a row of a pack's pictures is, and at least as wide a place in it. */
+private const val PICTURE_CELL = 72f
+private const val PICTURE_SIDE = 48f
+private const val PICTURES_PAD = 12f
+
+/** What is above and below the search field over a pack's pictures. */
+private const val SEARCH_GAPS = 12f
+private const val ROWS_WHILE_READING = 12
 
 /** The pages of the launcher's settings, as [LauncherModel.settingsNav] stacks them. */
 enum class LauncherSettingsPage {
@@ -28,6 +45,18 @@ enum class LauncherSettingsPage {
 
     /** Which app does what: kpui's or the phone's own. */
     Apps,
+
+    /** The icon packs that are installed. */
+    IconPacks,
+
+    /** The apps that the drawer leaves out. */
+    HiddenApps,
+
+    /** The name and the icon of one app ([LauncherModel.appLook]), opened from its menu. */
+    AppLook,
+
+    /** An icon pack's pictures, to pick that app's icon from. */
+    PackPictures,
 }
 
 /**
@@ -58,27 +87,34 @@ internal class LauncherSettingsView(
                 LauncherSettingsPage.List -> list()
                 LauncherSettingsPage.Look -> {
                     id("launcher-look")
-                    topBar("Shape and colour", onBack = { model.closeLook() })
-                    div { lookPage("For the launcher and every kpui app installed with it. Open apps change right away.") }
+                    underTop(height = HEADER.px, bar = { topBar("Shape and colour", onBack = { model.closeLook() }) }) { room ->
+                        div { lookPage("For the launcher and every kpui app installed with it.", top = room) }
+                    }
                 }
                 LauncherSettingsPage.Apps -> {
                     id("launcher-apps")
-                    topBar("Your apps", onBack = { model.closeChoices() })
-                    appChoicesPage(model.choices, PAGE_WIDTH, glyph)
+                    underTop(height = HEADER.px, bar = { topBar("Your apps", onBack = { model.closeChoices() }) }) { room ->
+                        appChoicesPage(model.choices, PAGE_WIDTH, room, glyph)
+                    }
                 }
+                LauncherSettingsPage.IconPacks -> iconPacks()
+                LauncherSettingsPage.HiddenApps -> hiddenApps()
+                LauncherSettingsPage.AppLook -> model.appLook?.let { appLook(it) }
+                LauncherSettingsPage.PackPictures -> model.appLook?.let { packPictures(it) }
             }
         }
     }
 
     private fun Div.list() {
-        topBar("Settings", onBack = { model.closeSettings() }) { child(feedback) }
-        div {
-            id("settings-rows"); col(); flex1(); minH(0.px); overflowYScroll()
+        underTop(height = HEADER.px, bar = { topBar("Settings", onBack = { model.closeSettings() }) { child(feedback) } }) { room ->
             div {
-                col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pb(24.px)
-                whatsNew { mx(16.px); mt(4.px); mb(8.px) }
-                moving { mx(16.px); mt(4.px); mb(8.px) }
-                groups()
+                id("settings-rows"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
+                div {
+                    col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pb(24.px)
+                    whatsNew { mx(16.px); mt(4.px); mb(8.px) }
+                    moving { mx(16.px); mt(4.px); mb(8.px) }
+                    groups()
+                }
             }
         }
     }
@@ -98,12 +134,219 @@ internal class LauncherSettingsView(
         card { screenRows() }
         heading("More")
         card { moreRows() }
+        if (model.commands != null) {
+            heading("For developers")
+            card { commandRows() }
+        }
     }
 
     private fun appsSummary(): String {
         val kpui = model.choices.byKpuiCount
         val all = model.choices.jobs.size
         return if (kpui == 0) "Clock, camera, messages and more: keep yours or use kpui's" else "kpui does $kpui of $all, the rest is yours"
+    }
+
+    /** The installed icon packs, one of them or none to pick. */
+    private fun Div.iconPacks() {
+        id("icon-packs")
+        underTop(height = HEADER.px, bar = { topBar("Icon pack", onBack = { model.settingsNav.pop() }) }) { room ->
+            div {
+                id("icon-packs-rows"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
+                div {
+                    col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pt(8.px); pb(24.px)
+                    val packs = model.iconPacks.orEmpty()
+                    // A pack that was removed gives no icons: the apps' own are what shows.
+                    val chosen = packs.find { it.id == model.settings.iconPack }
+                    card {
+                        packRow("none", "The apps' own icons", null, chosen == null) { model.changeSettings { it.copy(iconPack = null) } }
+                        for (pack in packs) packRow(pack.id, pack.label, pack, chosen == pack) { model.changeSettings { it.copy(iconPack = pack.id) } }
+                    }
+                    val palette = theme.palette
+                    text(
+                        if (packs.isEmpty()) "No icon pack is installed. They are apps: look for “icon pack” where you get yours. Packs for Nova, ADW and most other launchers work here."
+                        else "Apps the pack has no icon for keep their own, in the pack's frame if it brings one.",
+                    ) { size(13.px); color(palette.textMuted); mx(24.px); mt(12.px) }
+                }
+            }
+        }
+    }
+
+    private fun ParentElement.packRow(key: String, label: String, pack: IconPack?, chosen: Boolean, pick: () -> Unit) = div {
+        val palette = theme.palette
+        id("icon-pack-$key"); selected(chosen); label(label)
+        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(60.px); cursorPointer(); bg(palette.surface)
+        active { bg(palette.surfacePressed) }
+        onClick { if (!chosen) pick() }
+        val icon = pack?.icon
+        if (icon != null) img(icon) { size(40.px); flexNone() }
+        else div {
+            size(40.px); flexNone(); row(); center(); rounded(12.px); bg(palette.track)
+            icon(PhoneIcon) { size(20.px); stroke(1.8f); color(palette.textMuted) }
+        }
+        text(label) { size(15.px); flex1(); minW(0.px) }
+        if (chosen) icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(palette.accent); flexNone() }
+    }
+
+    /** Every app, to pick the ones that the drawer leaves out. */
+    private fun Div.hiddenApps() {
+        id("hidden-apps")
+        underTop(height = HEADER.px, bar = { topBar("Hidden apps", onBack = { model.settingsNav.pop() }) }) { room ->
+            div {
+                id("hidden-apps-rows"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
+                div {
+                    col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pb(24.px)
+                    val palette = theme.palette
+                    text("The app list and its search leave them out. The home screen keeps them.") {
+                        size(13.px); color(palette.textMuted); mx(24.px); mt(4.px); mb(12.px)
+                    }
+                    card { for (app in model.appsToHide) hiddenRow(app) }
+                }
+            }
+        }
+    }
+
+    private fun ParentElement.hiddenRow(app: LauncherApp) = div {
+        val palette = theme.palette
+        val hidden = app.id in model.settings.hiddenApps
+        id("hide-${app.id}"); role(Role.Checkbox); checked(hidden); label(app.label)
+        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+        active { bg(palette.surfacePressed) }
+        onClick { model.setHidden(app.id, !hidden) }
+        appIcon(app, 36f)
+        text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
+        div {
+            size(22.px); roundedFull(); flexNone(); row(); center()
+            if (hidden) bg(palette.accent) else border(2.px, palette.textMuted.withAlpha(0.6f))
+            if (hidden) icon(AppIcons.Check) { size(14.px); stroke(2.6f); color(palette.onAccent) }
+        }
+    }
+
+    private fun ParentElement.appIcon(app: LauncherApp, side: Float) {
+        val icon = app.icon
+        if (icon != null) img(icon) { size(side.px); flexNone() }
+        else cover(app.label, app.hue, app.hue + 40f, side.px, sign = app.sign).rounded((side * 0.28f).px)
+    }
+
+    /** One app's name and where its icon comes from. */
+    private fun Div.appLook(page: AppLookPage) {
+        id("app-look")
+        underTop(height = HEADER.px, bar = { topBar("Name and icon", onBack = { model.closeSettingsPage() }) }) { room ->
+            val app = model.apps.firstOrNull { it.id == page.id } ?: return@underTop
+            val look = model.looks[page.id] ?: AppLook()
+            div {
+                id("app-look-rows"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
+                div {
+                    col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pt(8.px); pb(24.px)
+                    val palette = theme.palette
+                    div {
+                        row(); itemsCenter(); gap(16.px); mx(24.px); mb(4.px)
+                        appIcon(app, 64f)
+                        textField(look.name.orEmpty(), placeholder = page.ownLabel, style = { id("app-name"); flex1(); minW(0.px) }) {
+                            model.renameApp(page.id, it)
+                        }
+                    }
+                    // Where there is nothing to choose from, the name is all there is.
+                    if (model.iconPacks == null && !model.takesPictures) return@div
+                    heading("Icon")
+                    card {
+                        choiceRow("icon-own", "The usual one", look.icon == null) { model.setIcon(page.id, null) }
+                        for (pack in model.iconPacks.orEmpty()) {
+                            val chosen = look.icon?.pack == pack.id
+                            choiceRow("icon-from-${pack.id}", pack.label, chosen, pack.icon, leads = true) { model.openPackPictures(pack) }
+                        }
+                        if (model.takesPictures) choiceRow("icon-picture", "Your own picture", look.icon?.let { it.pack == null } == true, leads = true) {
+                            model.pickPicture(it.window)
+                        }
+                    }
+                    val note = when {
+                        page.pictureFailed -> "That file is not a picture the launcher can read."
+                        model.iconPacks?.isEmpty() == true -> "Icon packs that you install are offered here too."
+                        else -> null
+                    }
+                    if (note != null) text(note) { size(13.px); color(if (page.pictureFailed) palette.danger else palette.textMuted); mx(24.px); mt(12.px) }
+                }
+            }
+        }
+    }
+
+    /**
+     * A row that is one of several to pick, with the [icon] of its pack; one that [leads] on to a
+     * choice of its own can be tapped again when it is the one chosen.
+     */
+    private fun ParentElement.choiceRow(
+        key: String,
+        label: String,
+        chosen: Boolean,
+        icon: Image? = null,
+        leads: Boolean = false,
+        pick: (ClickEvent) -> Unit,
+    ) = div {
+        val palette = theme.palette
+        id(key); selected(chosen); label(label)
+        row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+        active { bg(palette.surfacePressed) }
+        onClick { if (leads || !chosen) pick(it) }
+        if (icon != null) img(icon) { size(32.px); flexNone() }
+        text(label) { size(15.px); flex1(); minW(0.px); ellipsis() }
+        if (chosen) icon(AppIcons.Check) { size(18.px); stroke(2.2f); color(palette.accent); flexNone() }
+        if (leads) icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+    }
+
+    /** The pictures of the icon pack that was opened, in rows of as many as the page has room for. */
+    private fun Div.packPictures(page: AppLookPage) {
+        id("pack-pictures")
+        val search = theme.metrics.controlHeight.value + SEARCH_GAPS
+        underTop(height = (HEADER + search).px, bar = {
+            topBar(page.pack?.label.orEmpty(), onBack = { model.closeSettingsPage() })
+            div {
+                h(search.px); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); flexNone(); px(12.px); pt(4.px); pb(8.px)
+                searchField(page.query, "Search icons", field = { includeComposition() }, style = { id("pictures-search") }) { page.query = it }
+            }
+        }) { room -> packGrid(page, room) }
+    }
+
+    private fun Div.packGrid(page: AppLookPage, room: Px) {
+        val palette = theme.palette
+        val width = minOf(contentSize().width, PAGE_WIDTH) - 2 * PICTURES_PAD
+        val columns = maxOf(1, (width / PICTURE_CELL).toInt())
+        // Read for its own sake: the rows below ask for pictures that are there only later.
+        page.readings
+        val names = page.shown()
+        div {
+            col(); flex1(); minH(0.px); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter()
+            if (names?.isEmpty() == true) {
+                text(if (page.query.isBlank()) "This pack does not say what icons it has." else "No icon is called that.") {
+                    size(14.px); color(palette.textMuted); mx(24.px); mt((room.value + 12f).px)
+                }
+                return@div
+            }
+            // While the pack is read, the places its icons will take.
+            val rows = names?.let { (it.size + columns - 1) / columns } ?: ROWS_WHILE_READING
+            uniformList(rows, PICTURE_CELL.px, block = { id("pictures"); flex1(); minH(0.px); px(PICTURES_PAD.px); pt(room); scrollPadding(top = room) }) { index ->
+                row(); w((width / columns * columns).px)
+                for (i in index * columns until (index + 1) * columns) picture(page, names?.getOrNull(i), width / columns, names == null)
+            }
+        }
+    }
+
+    private fun ParentElement.picture(page: AppLookPage, name: String?, side: Float, reading: Boolean) = div {
+        val palette = theme.palette
+        w(side.px); h(PICTURE_CELL.px); flexNone(); row(); center()
+        val picture = name?.let(page::pictureOf)
+        if (picture == null) {
+            // A name without a picture leaves its place empty.
+            if (reading || (name != null && !page.isMissing(name))) div { size(PICTURE_SIDE.px); rounded(14.px); bg(palette.surface) }
+            return@div
+        }
+        val chosen = model.looks[page.id]?.icon?.let { it.pack == page.pack?.id && it.picture == name } == true
+        id("picture-$name"); role(Role.Button); selected(chosen); label(pictureWords(name)); cursorPointer(); rounded(16.px)
+        if (chosen) bg(palette.accent.withAlpha(0.35f))
+        active { opacity(0.6f) }
+        onClick {
+            page.pack?.let { model.setIcon(page.id, OwnIcon(it.id, name)) }
+            model.closeSettingsPage()
+        }
+        img(picture) { size(PICTURE_SIDE.px) }
     }
 
     private fun ParentElement.clockRows() {
@@ -138,6 +381,18 @@ internal class LauncherSettingsView(
         settingRow("Icon size") {
             for (size in IconSize.entries) {
                 choice("icon-size-${size.name.lowercase()}", size.name, settings.iconSize == size) { model.changeSettings { it.copy(iconSize = size) } }
+            }
+        }
+        shapeRow()
+        model.iconPacks?.let { packs ->
+            val chosen = packs.find { it.id == settings.iconPack }
+            linkRow("icon-packs-open", "Icon pack", chosen?.label ?: "None: every app has its own icon") { model.openIconPacks() }
+        }
+        settingRow("Apps in the dock") {
+            for (size in LauncherSettings.DOCK_SIZES) {
+                choice("dock-size-$size", if (size == 0) "Off" else "$size", settings.dockSize == size, if (size == 0) "No dock" else "Up to $size") {
+                    model.changeSettings { it.copy(dockSize = size) }
+                }
             }
         }
         settingRow("Notification badges") {
@@ -179,6 +434,8 @@ internal class LauncherSettingsView(
                 model.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
             }
         }
+        val hidden = model.hiddenCount
+        linkRow("hidden-apps-open", "Hidden apps", if (hidden == 0) "None" else "$hidden") { model.openHiddenApps() }
     }
 
     private fun ParentElement.screenRows() {
@@ -213,6 +470,21 @@ internal class LauncherSettingsView(
         }
     }
 
+    private fun ParentElement.commandRows() {
+        val on = model.settings.commands
+        settingRow("Developer search") {
+            choice("commands-on", "On", on) { model.changeSettings { it.copy(commands = true) } }
+            choice("commands-off", "Off", !on) { model.changeSettings { it.copy(commands = false) } }
+        }
+        if (on) div {
+            val palette = theme.palette
+            px(16.px); py(12.px); bg(palette.surface)
+            text("Type > and a command, such as > df -h. It may do what the launcher may. A search for IP, battery or memory shows the value.") {
+                size(13.px); color(palette.textMuted); lineHeight(1.35f)
+            }
+        }
+    }
+
     private fun ParentElement.moreRows() {
         linkRow("look-open", "Shape and colour", lookSummary()) { model.openLook() }
         linkRow("kids-setup-open", "Kids mode", "Large tiles of the apps you pick, behind a PIN") { model.openKidsSetup() }
@@ -222,7 +494,7 @@ internal class LauncherSettingsView(
         if (Moving.exports) {
             val said = Moving.problem
                 ?: if (Moving.exported) "Saved. Each new app asks for the file on its first screen, the new launcher here."
-                else "Saves this test build's settings to a file for them"
+                else "Saves this test build's settings and notes to a file for them"
             linkRow("move-export", "Move to the new apps", said) { event -> Moving.export(event.window) }
         }
     }
@@ -266,6 +538,43 @@ internal class LauncherSettingsView(
             }
         }
         add(chip)
+    }
+
+    /** The icon's shapes, each drawn as it is: their names would not fit beside each other. */
+    private fun ParentElement.shapeRow() = div {
+        val palette = theme.palette
+        val chosen = model.settings.iconShape
+        col(); gap(8.px); px(12.px); py(12.px); bg(palette.surface)
+        div {
+            row(); itemsCenter(); gap(12.px); px(4.px)
+            text("Icon shape") { size(15.px); flex1(); minW(0.px) }
+            text(chosen.title) { size(13.px); color(palette.textMuted); flexNone() }
+        }
+        div {
+            row(); gap(2.px); p(3.px); rounded(20.px); bg(palette.track)
+            for (shape in IconShape.entries) shapeChoice(shape, shape == chosen)
+        }
+    }
+
+    private fun ParentElement.shapeChoice(shape: IconShape, selected: Boolean) = div {
+        val palette = theme.palette
+        val ink = if (selected) palette.onAccent else palette.text
+        id("icon-shape-${shape.name.lowercase()}"); selected(selected); label(shape.title)
+        flex1(); minW(0.px); row(); center(); h(46.px); rounded(17.px); cursorPointer()
+        if (selected) bg(palette.accent) else active { opacity(0.6f) }
+        onClick { if (!selected) model.changeSettings { it.copy(iconShape = shape) } }
+        div {
+            val corners = shape.corners(SHAPE_SIDE)
+            size(SHAPE_SIDE.px); flexNone(); row(); center()
+            rounded(corners.topLeft.px, corners.topRight.px, corners.bottomRight.px, corners.bottomLeft.px)
+            // What the phone cuts is not known here: an outline with a phone in it.
+            if (shape == IconShape.System) {
+                border(1.6f.px, ink)
+                icon(PhoneIcon) { size(16.px); stroke(1.8f); color(ink) }
+            } else {
+                bg(ink)
+            }
+        }
     }
 
     /** What a setting above it still waits for; a tap goes to where Android asks for it. */

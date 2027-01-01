@@ -14,26 +14,25 @@ import dev.kpui.examples.apps.drop
 internal class JourneyPanels(val model: MapsModel, private val routes: DirectionsPanels) {
     private val journey get() = model.journey
 
-    // A view of its own: while a finger drags it, and when the traveller gets on, it renders
+    // A view of its own: when it goes up or down, and when the traveller gets on, it renders
     // again and the map's buttons do not.
-    private val drag = SheetDrag()
     private val sheet = JourneySheet()
     private val steps = JourneySteps()
 
     /** How far the map's buttons move up, out of the sheet's way. */
-    fun lift(width: Float, height: Float): Float = if (width >= DirectionsPanels.WIDE) 0f else shownSheet(height, journey.sheetOpen)
+    fun lift(width: Float, height: Float): Float = if (DirectionsPanels.beside(width, height)) 0f else shownSheet(height, journey.sheetOpen)
 
     fun Div.panels(width: Float, height: Float) {
-        val wide = width >= DirectionsPanels.WIDE
+        val wide = DirectionsPanels.beside(width, height)
         if (wide) {
-            model.cover(DirectionsPanels.PANEL_WIDTH + 24f, 0f, 0f, DirectionsPanels.BUTTONS)
+            model.cover(DirectionsPanels.column(width) + 24f, 0f, 0f, DirectionsPanels.BUTTONS)
         } else {
             model.cover(0f, CARD + 12f + if (journey.trouble != null) TROUBLE else 0f, shownSheet(height, journey.sheetOpen), DirectionsPanels.BUTTONS)
         }
         div {
             id("journey"); absolute(); left(12.px); top(12.px); col(); gap(8.px)
             if (wide) {
-                w(DirectionsPanels.PANEL_WIDTH.px); bottom(12.px)
+                w(DirectionsPanels.column(width).px); bottom(12.px)
             } else {
                 right(12.px)
             }
@@ -50,43 +49,28 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         if (!wide) child(sheet)
     }
 
-    /** The sheet along a phone's bottom edge, dragged and drawn as the directions' sheet of routes. */
+    /** The sheet along a phone's bottom edge, a `standingSheet` as the directions' sheet of routes: all of it, or its bar. */
     private inner class JourneySheet : View() {
-        override fun render(): Element = div {
-            val height = mapBox().height
-            val full = sheetHeight(height)
-            val rest = if (journey.sheetOpen) 0f else full - BAR
-            val offset = DirectionsPanels.sheetOffset(full, rest + drag.pull, BAR)
-            absolute(); left(0.px); right(0.px); bottom(0.px); h(full.px); col()
-            animate(offset, SNAP, held = drag.dragging, velocity = drag.speed, from = offset + 24f) { y -> translate(0.px, y.px) }
-            animate(1f, IN, from = 0f) { t -> opacity(t) }
+        override fun render(): Element = standingSheet(
+            stops = listOf(BAR.px, 100.percent),
+            stop = if (journey.sheetOpen) 1 else 0,
+            onStopChange = { if (it == 0) journey.lower() else journey.raise() },
+            block = {
+                h(sheetHeight(mapBox().height).px)
+                animate(1f, IN, from = 0f) { t -> opacity(t) }
+            },
+        ) {
+            val palette = theme.palette
+            id("journey-sheet")
+            rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
             div {
-                val palette = theme.palette
-                id("journey-sheet"); flex1(); minH(0.px); col()
-                rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
-                div {
-                    id("journey-sheet-top"); col(); flexNone(); h(BAR.px)
-                    role(Role.Button); label(spoken(journey.arrival, journey.remaining.replace(" · ", ", "), if (journey.sheetOpen) null else "show the route"))
-                    drag.dragZone(this) { pull, velocity ->
-                        // Below its header the sheet gives only a little, whatever the finger's speed.
-                        if (rest + pull > full - BAR) drag.stand()
-                        letGo(full, rest + pull, velocity)
-                    }
-                    onClick { if (!drag.wasDrag && !journey.sheetOpen) journey.raise() }
-                    div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); bg(palette.borderStrong) }
-                    bar()
-                }
-                child(steps)
+                id("journey-sheet-top"); col(); flexNone(); h(BAR.px)
+                role(Role.Button); label(spoken(journey.arrival, journey.remaining.replace(" · ", ", "), if (journey.sheetOpen) null else "show the route"))
+                onClick { if (!journey.sheetOpen) journey.raise() }
+                div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); bg(palette.borderStrong) }
+                bar()
             }
-        }
-
-        private fun letGo(full: Float, at: Float, velocity: Float) {
-            when {
-                velocity > SheetDrag.FLING -> journey.lower()
-                velocity < -SheetDrag.FLING -> journey.raise()
-                at > (full - BAR) / 2f -> journey.lower()
-                else -> journey.raise()
-            }
+            child(steps)
         }
     }
 
@@ -219,8 +203,8 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
             text(journey.arrival) { size(17.px); weight(FontWeight.Medium) }
             if (journey.remaining.isNotEmpty()) text(journey.remaining) { size(12.px); color(palette.textMuted); ellipsis() }
         }
-        if (!journey.arrived) button("Next") { id("journey-next"); onClick { if (!drag.wasDrag) journey.next() } }
-        button("End", ButtonVariant.Primary) { id("journey-end"); onClick { if (!drag.wasDrag) journey.end() } }
+        if (!journey.arrived) button("Next") { id("journey-next"); onClick { journey.next() } }
+        button("End", ButtonVariant.Primary) { id("journey-end"); onClick { journey.end() } }
     }
 
     // The leg's sign: its way of going in a round plate of its colour.
@@ -249,6 +233,5 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         fun shownSheet(height: Float, open: Boolean): Float = if (open) sheetHeight(height) else BAR
 
         private const val IN = 200
-        private val SNAP = Spring(300)
     }
 }

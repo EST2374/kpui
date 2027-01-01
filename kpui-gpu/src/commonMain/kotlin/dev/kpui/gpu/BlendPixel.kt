@@ -29,8 +29,10 @@ internal object BlendPixel {
             out[0] = min(1f, br + r); out[1] = min(1f, bg + g); out[2] = min(1f, bb + b); out[3] = min(1f, ba + a)
             return
         }
-        if (mode == BlendMode.Mask) {
-            out[0] = br * a; out[1] = bg * a; out[2] = bb * a; out[3] = ba * a
+        if (mode.cuts) {
+            val covers = if (mode >= BlendMode.MaskByBrightness) 0.2126f * r + 0.7152f * g + 0.0722f * b else a
+            val stays = if (mode == BlendMode.Cut || mode == BlendMode.CutByBrightness) 1f - covers else covers
+            out[0] = br * stays; out[1] = bg * stays; out[2] = bb * stays; out[3] = ba * stays
             return
         }
         out[0] = r * (1f - ba) + br * (1f - a)

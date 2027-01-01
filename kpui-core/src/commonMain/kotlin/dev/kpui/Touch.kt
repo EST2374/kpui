@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /** What moved the pointer of a [MouseEvent]: a mouse or touchpad, a finger, or a pen. */
@@ -75,6 +76,44 @@ class DragEvent internal constructor(
 
     /** Where the pointer is, relative to the top-left corner of the element as it is painted now. */
     val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+
+    /**
+     * How far what the element lies in has scrolled since the drag began, under a drag that
+     * called [scrollAtEdges]; positive when the content went to the left. On the content the
+     * pointer is [movedX] + [scrolledX] from where it was pressed.
+     */
+    var scrolledX: Float = 0f
+        internal set
+
+    /** See [scrolledX]; positive when the content went up. */
+    var scrolledY: Float = 0f
+        internal set
+
+    internal var edgeZone = 0f
+
+    /**
+     * Called on [GesturePhase.Start]: while the pointer is less than [zone] from an edge of the
+     * scroll container around the element, or past it, the container scrolls that way, the
+     * faster the nearer. What is picked up can so be carried to a place that is not in view.
+     *
+     * ```
+     * onDragAfterLongPress { drag ->
+     *     if (drag.phase == GesturePhase.Start) drag.scrollAtEdges()
+     *     hour = pressedHour + (drag.movedY + drag.scrolledY) / hourHeight
+     * }
+     * ```
+     *
+     * The drag gets a [GesturePhase.Move] whenever the content has passed under it, also from a
+     * pointer that rests. It scrolls once the pointer has moved, so a long press beside an edge
+     * does not. Of several containers around the element the innermost one that can still go that
+     * way scrolls; one that is painted turned ([rotate]) does not.
+     *
+     * An element that scrolls out of a [VirtualList] is gone, and its drag with it: put the
+     * handler on the list, or on what the list lies in.
+     */
+    fun scrollAtEdges(zone: Px = 56.px) {
+        edgeZone = max(0f, zone.value)
+    }
 }
 
 /**

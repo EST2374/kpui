@@ -2,6 +2,7 @@ package dev.kpui.editor.model
 
 import kotlin.concurrent.AtomicReference
 import dev.kpui.editor.model.lsp.PosixLspTransport
+import dev.kpui.editor.pdf.Printed
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
@@ -42,6 +43,7 @@ import platform.linux.posix_spawn_file_actions_destroy
 import platform.linux.posix_spawn_file_actions_init
 import platform.linux.posix_spawn_file_actions_t
 import platform.posix.DT_DIR
+import platform.posix.DT_LNK
 import platform.posix.DT_REG
 import platform.posix.EEXIST
 import platform.posix.EINTR
@@ -64,11 +66,13 @@ import platform.posix.fclose
 import platform.posix.fcntl
 import platform.posix.fflush
 import platform.posix.fileno
+import platform.posix.fstat
 import platform.posix.fwrite
 import platform.posix.lstat
 import platform.posix.mkdir
 import platform.posix.opendir
 import platform.posix.pipe
+import platform.posix.pread
 import platform.posix.readdir
 import platform.posix.rewind
 import platform.posix.rmdir
@@ -101,7 +105,7 @@ object PosixProjectFs : ProjectFs {
                     DT_REG -> false
                     else -> isDirectory(child)
                 }
-                entries.add(FsEntry(name, child, folder))
+                entries.add(FsEntry(name, child, folder, isLink = folder && type == DT_LNK))
             }
         } finally {
             closedir(dir)
@@ -109,11 +113,55 @@ object PosixProjectFs : ProjectFs {
         entries.sortedForListing()
     }
 
-    override suspend fun read(path: String): String = withContext(Dispatchers.IO) {
+    override suspend fun read(path: String): String = withContext(Dispatchers.IO) { bytesOf(path, Int.MAX_VALUE) { bytes, size -> bytes.decodeToString(0, size) } }
+
+    override suspend fun readRope(path: String): FileText = withContext(Dispatchers.IO) {
         val fd = platform.posix.open(path, O_RDONLY or O_CLOEXEC)
         if (fd < 0) fail("Cannot read", path)
         try {
-            var bytes = ByteArray(64 * 1024)
+            val size = memScoped {
+                val info = alloc<stat>()
+                if (fstat(fd, info.ptr) == 0) info.st_size else 0L
+            }
+            if (size < FileText.LARGE) null else FileText.readInParts(size) { at, bytes, count ->
+                var done = 0
+                while (done < count) {
+                    val read = bytes.usePinned { pread(fd, it.addressOf(done), (count - done).convert(), at + done) }
+                    if (read < 0L && errno == EINTR) continue
+                    if (read <= 0L) break
+                    done += read.toInt()
+                }
+                done
+            }
+        } finally {
+            close(fd)
+        }
+    } ?: FileText(read(path))
+
+    override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
+        bytesOf(path, Int.MAX_VALUE, textOnly = true) { bytes, size -> if (looksBinary(bytes, size)) null else bytes.decodeToString(0, size) }
+    }
+
+    private fun looksBinary(bytes: ByteArray, size: Int): Boolean {
+        for (i in 0 until minOf(size, BINARY_START)) if (bytes[i] == 0.toByte()) return true
+        return false
+    }
+
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { bytesOf(path, atMost) { bytes, size -> bytes.copyOf(size) } }
+
+    // Hands the file to [use] in the array it was read into, which is longer than the file; with
+    // [textOnly] no more than the start of one that is no text.
+    private inline fun <T> bytesOf(path: String, atMost: Int, textOnly: Boolean = false, use: (bytes: ByteArray, size: Int) -> T): T {
+        val fd = platform.posix.open(path, O_RDONLY or O_CLOEXEC)
+        if (fd < 0) fail("Cannot read", path)
+        try {
+            // One byte more than the file has, so that its end is seen without a larger array. A file
+            // that says it is empty may be one of the kernel's.
+            val expected = memScoped {
+                val info = alloc<stat>()
+                if (fstat(fd, info.ptr) == 0) info.st_size.coerceIn(0, atMost.toLong().coerceAtMost(LARGEST_AT_ONCE)) else 0L
+            }
+            var bytes = ByteArray(maxOf(expected.toInt() + 1, BINARY_START))
             var size = 0
             while (true) {
                 if (size == bytes.size) bytes = bytes.copyOf(bytes.size * 2)
@@ -123,9 +171,12 @@ object PosixProjectFs : ProjectFs {
                     fail("Cannot read", path)
                 }
                 if (count == 0L) break
+                val isStart = size == 0
                 size += count.toInt()
+                if (textOnly && isStart && looksBinary(bytes, size)) break
+                if (size > atMost) throw IllegalStateException("Cannot read $path: ${largerThan(atMost)}")
             }
-            bytes.decodeToString(0, size)
+            return use(bytes, size)
         } finally {
             close(fd)
         }
@@ -265,6 +316,8 @@ object PosixProjectFs : ProjectFs {
         fd
     }
 
+    override val watchesProjects: Boolean get() = events >= 0
+
     override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? {
         val fd = events
         if (fd < 0) return null
@@ -284,16 +337,25 @@ object PosixProjectFs : ProjectFs {
     }
 
     /** Through the `git` on the `PATH`. */
-    override val git: Git = GitProgram(remove = { path -> withContext(Dispatchers.IO) { unlink(path) } }) { call ->
+    override val git: Git = GitProgram(
+        remove = { path -> withContext(Dispatchers.IO) { unlink(path) } },
+        read = { path -> if (isFolder(path) == false) read(path) else null },
+    ) { call ->
         withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { answerOf(it, call) } }
     }
 
-    // How the program ends and what it prints, or null when it does not start.
-    private fun answerOf(program: String, call: GitCall): GitAnswer? = memScoped {
-        val command = listOf(program) + call.arguments
+    private fun answerOf(program: String, call: GitCall): GitAnswer? =
+        printed(program, call.arguments, call.input?.encodeToByteArray(), call.complaints, call.environment)
+            ?.let { GitAnswer(it.isFine, it.bytes) }
+
+    /** Starts [program], the path of one, and waits for its end: what it printed, or `null` when it does not start. */
+    internal fun printed(
+        program: String, arguments: List<String>, given: ByteArray?, complaints: Boolean, environment: Map<String, String> = emptyMap(),
+    ): Printed? = memScoped {
+        val command = listOf(program) + arguments
         // What it reads comes from a file without a name, not from a pipe: a program that ends
         // before it has read all of it would end this one, too.
-        val input = call.input?.let { text -> unnamed(text.encodeToByteArray()) ?: return null }
+        val input = given?.let { bytes -> unnamed(bytes) ?: return null }
         val fds = allocArray<IntVar>(2)
         if (pipe(fds) != 0) {
             input?.let { fclose(it) }
@@ -309,11 +371,11 @@ object PosixProjectFs : ProjectFs {
         if (input == null) posix_spawn_file_actions_addopen(actions.ptr, 0, "/dev/null", O_RDONLY, 0u)
         else posix_spawn_file_actions_adddup2(actions.ptr, fileno(input), 0)
         posix_spawn_file_actions_adddup2(actions.ptr, to, 1)
-        if (call.complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
+        if (complaints) posix_spawn_file_actions_adddup2(actions.ptr, to, 2)
         else posix_spawn_file_actions_addopen(actions.ptr, 2, "/dev/null", O_WRONLY, 0u)
         val argv = allocArrayOf(command.map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
         val child = alloc<IntVar>()
-        val started = posix_spawn(child.ptr, program, actions.ptr, null, argv, environmentWith(call.environment))
+        val started = posix_spawn(child.ptr, program, actions.ptr, null, argv, environmentWith(environment))
         posix_spawn_file_actions_destroy(actions.ptr)
         input?.let { fclose(it) }
         close(to)
@@ -333,7 +395,7 @@ object PosixProjectFs : ProjectFs {
         close(from)
         val status = alloc<IntVar>()
         while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) return null
-        GitAnswer(status.value == 0, bytes.decodeToString(0, size))
+        Printed(status.value == 0, bytes.copyOf(size))
     }
 
     // This program's environment with [more] in it.
@@ -404,6 +466,9 @@ object PosixProjectFs : ProjectFs {
 
     private fun fail(what: String, path: String): Nothing =
         throw IllegalStateException("$what $path: ${strerror(errno)?.toKString() ?: "error $errno"}")
+
+    // How much room a file gets at once for the size it says it has.
+    private const val LARGEST_AT_ONCE = 64L * 1024 * 1024
 
     // 0777, less the umask.
     private const val FOLDER_MODE = 511u

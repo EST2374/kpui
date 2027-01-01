@@ -14,12 +14,14 @@ import dev.kpui.examples.apps.drop
  * without a colour picked.
  */
 internal fun Div.lookPage(
-    reaches: String = "For all kpui apps and the launcher. Open apps change right away.",
+    reaches: String = "For all kpui apps and the launcher.",
     unpicked: String = "Each app its own",
     unpickedAbout: String = "As designed, mostly kpui's green",
+    top: Px = 0.px,
 ) {
     val palette = theme.palette
-    id("look-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt(4.px); pb(24.px)
+    // [top] is the room of the bar the page runs under ([underTop]).
+    id("look-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt((top.value + 4f).px); pb(24.px); scrollPadding(top = top)
     text(reaches) {
         px(24.px); size(13.px); color(palette.textMuted); lineHeight(1.35f)
     }

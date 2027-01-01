@@ -1,5 +1,8 @@
 package dev.kpui.examples.apps
 
+import dev.kpui.examples.platform.WallClock
+import dev.kpui.examples.platform.systemClock
+
 /**
  * The phone's clock and calendar, which common code has no library for (FEEDBACK.md,
  * "Everyday apps" 9): days in the phone's time zone and their names. Android asks
@@ -28,15 +31,18 @@ interface Dates {
     fun month(day: Long): String = shortDate(day).substringAfter(' ')
 }
 
-/** [Dates] in UTC with a 24-hour clock, standing still at [now]: the desktop and the tests. */
-class SampleDates(private val now: Long = DEC_6_2026_NOON) : Dates {
-    override fun now(): Long = now
+/**
+ * [Dates] by [clock], in the apps' own language: for systems without Java's time formats. Android
+ * and the JVM's desktop write them in the user's.
+ */
+open class ClockDates(private val clock: WallClock = systemClock) : Dates {
+    override fun now(): Long = clock.now()
 
-    override fun day(millis: Long): Long = floorDiv(millis, DAY)
+    override fun day(millis: Long): Long = (millis + clock.offset(millis)).floorDiv(DAY)
 
     override fun dayName(day: Long): String {
         val (y, m, d) = civil(day)
-        val year = if (y == civil(day(now)).first) "" else " $y"
+        val year = if (y == civil(day(now())).first) "" else " $y"
         return "${weekdays[weekdayOf(day)]}, $d ${months[m - 1]}$year"
     }
 
@@ -44,7 +50,7 @@ class SampleDates(private val now: Long = DEC_6_2026_NOON) : Dates {
 
     override fun shortDate(day: Long): String {
         val (y, m, d) = civil(day)
-        val thisYear = civil(day(now)).first
+        val thisYear = civil(day(now())).first
         return "$d ${months[m - 1].take(3)}" + if (y == thisYear) "" else " $y"
     }
 
@@ -54,7 +60,7 @@ class SampleDates(private val now: Long = DEC_6_2026_NOON) : Dates {
     /** Howard Hinnant's civil_from_days: the year, month and day of a day number. */
     private fun civil(day: Long): Triple<Long, Int, Int> {
         val z = day + 719_468
-        val era = floorDiv(z, 146_097)
+        val era = z.floorDiv(146_097L)
         val doe = z - era * 146_097
         val yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
         val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
@@ -70,10 +76,29 @@ class SampleDates(private val now: Long = DEC_6_2026_NOON) : Dates {
     }
 
     override fun time(millis: Long): String {
-        val minutes = floorDiv(millis, 60_000) % (24 * 60)
+        val minutes = (millis + clock.offset(millis)).mod(DAY) / 60_000
         val h = minutes / 60
-        val m = minutes % 60
-        return "$h:${if (m < 10) "0" else ""}$m"
+        val m = (minutes % 60).toString().padStart(2, '0')
+        return if (clock.twelveHours) "${(h + 11) % 12 + 1}:$m ${if (h < 12) "AM" else "PM"}" else "$h:$m"
+    }
+
+    private companion object {
+        const val DAY = 86_400_000L
+
+        val weekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        val months = listOf(
+            "January", "February", "March", "April", "May", "June", "July", "August", "September",
+            "October", "November", "December",
+        )
+    }
+}
+
+/** [Dates] in UTC with a 24-hour clock, standing still at [now]: the desktop and the tests. */
+class SampleDates(now: Long = DEC_6_2026_NOON) : ClockDates(StillClock(now)) {
+    private class StillClock(private val now: Long) : WallClock {
+        override fun now(): Long = now
+        override fun offset(millis: Long): Long = 0
+        override val twelveHours: Boolean get() = false
     }
 
     companion object {
@@ -81,13 +106,5 @@ class SampleDates(private val now: Long = DEC_6_2026_NOON) : Dates {
 
         /** Sunday, 6 December 2026, 12:00 UTC. */
         const val DEC_6_2026_NOON = 1_796_558_400_000L
-
-        private val weekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-        private val months = listOf(
-            "January", "February", "March", "April", "May", "June", "July", "August", "September",
-            "October", "November", "December",
-        )
-
-        private fun floorDiv(a: Long, b: Long): Long = (a / b) - if ((a % b != 0L) && ((a < 0) != (b < 0))) 1 else 0
     }
 }

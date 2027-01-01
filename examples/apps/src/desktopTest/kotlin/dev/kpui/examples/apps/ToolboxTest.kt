@@ -109,9 +109,10 @@ class ToolboxTest {
     fun typingFindsAppsByNameAboutAndKeywords() {
         val model = model()
         model.query = "ca"
-        // Names that start with what was typed come first; "Phone" has "calls" among its words.
-        // The weather's "forecast" and the logs' "logcat" only hold the letters.
-        assertEquals(listOf("camera", "calculator", "calendar", "phone"), model.shown.map { it.id })
+        // Names that start with what was typed come first; "Phone" has "calls" among its words,
+        // the installer "cable" in what it is about. The weather's "forecast" and the logs'
+        // "logcat" only hold the letters.
+        assertEquals(listOf("camera", "calculator", "calendar", "phone", "installer"), model.shown.map { it.id })
         model.query = "SQLite"
         assertEquals(listOf("database"), model.shown.map { it.id })
         // Every word typed must be found, in any order.

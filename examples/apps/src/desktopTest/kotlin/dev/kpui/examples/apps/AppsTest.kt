@@ -88,33 +88,33 @@ class AppsTest {
     fun sendingFromTheComposerAddsABubbleAndBringsAReply() {
         val model = ChatModel()
         val window = open(1200, 780) { ChatView(model) }
-        val before = model.chats.first { it.id == 1 }.messages.size
+        val before = model.chats.first { it.id == "1" }.messages.size
 
         window.clickText("Message")
         window.window.textInput("See you there")
         window.window.keyDown(Keys.Enter)
         assertTrue(window.shows("See you there"))
 
-        val sent = model.chats.first { it.id == 1 }
+        val sent = model.chats.first { it.id == "1" }
         assertEquals(before + 1, sent.messages.size)
         assertEquals("See you there", sent.messages.last().text)
         assertTrue(sent.messages.last().mine)
         assertFalse(sent.messages.last().read)
-        assertEquals("9:41", sent.messages.last().time)
-        assertEquals("", model.draft(1), "the composer is empty after sending")
+        assertEquals("9:41", model.dates.time(sent.messages.last().at))
+        assertEquals("", model.draft("1"), "the composer is empty after sending")
 
         // Read after a second, and typing shortly after.
         window.advance(999)
-        assertFalse(model.chats.first { it.id == 1 }.messages.last().read)
+        assertFalse(model.chats.first { it.id == "1" }.messages.last().read)
         window.advance(501)
-        val reading = model.chats.first { it.id == 1 }
+        val reading = model.chats.first { it.id == "1" }
         assertTrue(reading.messages.last().read)
         assertTrue(reading.typing)
         assertTrue(window.shows("typing…"))
 
         // The answer three seconds after sending.
         window.advance(1_500)
-        val answered = model.chats.first { it.id == 1 }
+        val answered = model.chats.first { it.id == "1" }
         assertEquals(before + 2, answered.messages.size)
         assertFalse(answered.messages.last().mine)
         assertFalse(answered.typing)
@@ -133,20 +133,20 @@ class AppsTest {
         window.clickText("Message")
         window.window.textInput("A minute later")
         window.click("send")
-        val mine = model.chats.first { it.id == 1 }.messages.filter { it.mine }.takeLast(2)
-        assertEquals(listOf("First" to "9:41", "A minute later" to "9:42"), mine.map { it.text to it.time })
+        val mine = model.chats.first { it.id == "1" }.messages.filter { it.mine }.takeLast(2)
+        assertEquals(listOf("First" to "9:41", "A minute later" to "9:42"), mine.map { it.text to model.dates.time(it.at) })
     }
 
     @Test
     fun clickingAChatOpensItAndClearsItsUnreadCount() {
         val model = ChatModel()
         val window = open(1200, 780) { ChatView(model) }
-        assertEquals(3, model.chats.first { it.id == 2 }.unread)
+        assertEquals(3, model.chats.first { it.id == "2" }.unread)
         assertTrue(window.rowShows("chat-2", "3"))
 
         window.clickText("Weekend Crew")
-        assertEquals(2, model.selectedId)
-        assertEquals(0, model.chats.first { it.id == 2 }.unread)
+        assertEquals("2", model.selectedId)
+        assertEquals(0, model.chats.first { it.id == "2" }.unread)
         assertFalse(window.rowShows("chat-2", "3"))
     }
 
@@ -165,7 +165,7 @@ class AppsTest {
         window.advance(5_000)
 
         assertEquals("chat-3", window.chatRows().first())
-        assertEquals(1, model.chats.first { it.id == 3 }.unread)
+        assertEquals(1, model.chats.first { it.id == "3" }.unread)
         assertTrue(window.rowShows("chat-3", "1"), "the unread count")
     }
 
@@ -175,7 +175,7 @@ class AppsTest {
         val window = open(390, 800) { ChatView(model) }
 
         window.clickText("Maya Lindqvist")
-        assertEquals(1, model.selectedId)
+        assertEquals("1", model.selectedId)
         assertFalse(window.shows("Search chats and messages"), "the conversation alone")
 
         // The back arrow is the first thing in the conversation's header.
@@ -222,7 +222,7 @@ class AppsTest {
         val model = ChatModel()
         val window = open(390, 400) { ChatView(model) }
         window.clickText("Maya Lindqvist")
-        assertEquals(1, model.selectedId)
+        assertEquals("1", model.selectedId)
         // What the conversation's scrolling clips away does not show.
         assertTrue(window.shows("Lake loop it is"), "the newest message")
         assertFalse(window.shows("Are we still on"), "the oldest message")
@@ -248,9 +248,9 @@ class AppsTest {
     fun searchFindsNamesAndMessages() {
         val model = ChatModel()
         model.search = "kyoto"
-        assertEquals(listOf(8), model.visibleChats.map { it.id })
+        assertEquals(listOf("8"), model.visibleChats.map { it.id })
         model.search = "maya"
-        assertEquals(listOf(1), model.visibleChats.map { it.id })
+        assertEquals(listOf("1"), model.visibleChats.map { it.id })
     }
 
     @Test
@@ -283,6 +283,20 @@ class AppsTest {
         assertEquals(1f, model.position, 0.01f)
         assertTrue(model.playing)
         assertTrue(window.shows(model.current.title))
+    }
+
+    @Test
+    fun aPlaylistKeepsTheTabItWasOpenedFrom() {
+        val model = MusicModel()
+        assertEquals(Page.Home, model.tab)
+        model.open(Page.OfPlaylist(1))
+        assertEquals(Page.Home, model.tab, "opened from Home")
+        model.back()
+        model.open(Page.Library)
+        model.open(Page.OfPlaylist(1))
+        assertEquals(Page.Library, model.tab, "opened from the library")
+        model.open(Page.OfPlaylist(2))
+        assertEquals(Page.Library, model.tab, "and from a playlist there")
     }
 
     @Test

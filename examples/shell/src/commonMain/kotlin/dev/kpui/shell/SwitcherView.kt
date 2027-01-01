@@ -44,7 +44,8 @@ class SwitcherView(private val model: ShellModel, private val look: Themes) : Vi
         if (shown) { bg(palette.surfacePressed); border(1.5f.px, palette.accent) } else { border(1.5f.px, Color.Transparent); hover { bg(palette.surface) } }
         picture(model.system, app?.icon ?: window.app, app?.name ?: window.app, 52f)
         text(app?.name ?: window.app) { size(12.px); ellipsis(); textCenter(); wFull() }
-        muted(if (window.workspace > 0) "Workspace ${window.workspace}" else "Hidden") { size(11.px) }
+        val number = window.workspace.takeIf { it > 0 } ?: model.workspaces.find { it.id == window.workspace && it.named }?.shown
+        muted(if (number != null) "Workspace $number" else "Hidden") { size(11.px) }
         onClick { model.takeWindow(index) }
     }
 

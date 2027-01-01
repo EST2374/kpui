@@ -28,6 +28,11 @@ android {
         // The project's feedback service, for the apps' feedback buttons (docs/USER-FEEDBACK.md):
         // -Pkpui.feedbackServer=https://... ; empty while there is none, and reports go by mail.
         manifestPlaceholders["kpuiFeedbackServer"] = providers.gradleProperty("kpui.feedbackServer").orElse("").get()
+        // The Matrix library's native code (SQLCipher, vodozemac) comes for four kinds of
+        // processor, 14 MB that an APK stores as they are. This development build goes onto
+        // phones of today and onto emulators: without the two 32-bit kinds it is 6 MB smaller.
+        // The released apps have no native code.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // The animation viewer's samples, the same files the desktop program brings; the scripts that
@@ -58,6 +63,11 @@ android {
         release {
             signingConfig = signing
             vcsInfo.include = false
+            // What no app in it reaches goes, as in the released apps: the Matrix library and what
+            // it brings are most of the code here, and little of that is used. Names stay, so a
+            // crash report reads as before. The debug build keeps everything.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -78,9 +88,11 @@ android {
 }
 
 // The Kotlin and the resources next to this file are compiled by :examples:android-shared, which
-// the released apps use as well; here is only the manifest with every app in it.
+// the released apps use as well; here is only the manifest with every app in it, and what is not
+// ready to be released: the chats on a real server, before they are encrypted.
 android.sourceSets.getByName("main") {
     kotlin.directories.clear()
+    kotlin.directories.add("src/development/kotlin")
     java.directories.clear()
     res.directories.clear()
 }
@@ -90,4 +102,5 @@ dependencies {
     // Receives Shizuku's connection (SettingsActivity's ShizukuShell). Here and not in the shared
     // library, since its manifest asks for Shizuku's permission, which no released app needs.
     implementation(libs.shizuku.provider)
+    implementation(project(":examples:messenger-matrix"))
 }

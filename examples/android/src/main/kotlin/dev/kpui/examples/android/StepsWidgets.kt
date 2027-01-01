@@ -8,15 +8,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.drawable.Icon
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.util.SizeF
-import android.widget.RemoteViews
 import dev.kpui.ExperimentalKpuiApi
-import dev.kpui.android.renderBitmap
-import dev.kpui.examples.android.shared.R
+import dev.kpui.Size
+import dev.kpui.android.renderWidget
+import dev.kpui.android.widgetSize
 import dev.kpui.examples.apps.health.HealthScreen
 import dev.kpui.examples.apps.steps.StepsWidget
 import dev.kpui.examples.apps.steps.StepsWidgetContent
@@ -49,7 +46,7 @@ object StepsWidgets {
     internal const val MIDNIGHT = "dev.kpui.examples.steps.MIDNIGHT"
 
     // What each widget shows, so that a quarter of an hour at the desk draws nothing.
-    private data class Shown(val says: StepsWidgetContent, val width: Float, val height: Float, val density: Float, val night: Boolean)
+    private data class Shown(val says: StepsWidgetContent, val size: Size, val density: Float, val night: Boolean)
 
     private val shown = HashMap<Int, Shown>()
 
@@ -74,39 +71,17 @@ object StepsWidgets {
 
     @OptIn(ExperimentalKpuiApi::class)
     private fun draw(context: Context, manager: AppWidgetManager, id: Int, says: StepsWidgetContent, always: Boolean) {
-        val (width, height) = size(manager.getAppWidgetOptions(id))
+        val size = widgetSize(manager.getAppWidgetOptions(id), Size(320f, 170f))
         val density = context.resources.displayMetrics.density
         val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val now = Shown(says, width, height, density, night)
+        val now = Shown(says, size, density, night)
         if (!always && shown[id] == now) return
-        fun picture(dark: Boolean) = renderBitmap(width, height, density) { StepsWidget(says, width, height, dark) }
-
-        val views = RemoteViews(context.packageName, R.layout.steps_widget)
-        if (Build.VERSION.SDK_INT >= 31) {
-            // Both looks, of which the home screen shows the one of the hour.
-            views.setIcon(R.id.steps_widget_picture, "setImageIcon", Icon.createWithBitmap(picture(false)), Icon.createWithBitmap(picture(true)))
-        } else {
-            views.setImageViewBitmap(R.id.steps_widget_picture, picture(night))
-        }
-        views.setContentDescription(R.id.steps_widget_picture, says.spoken)
-        views.setOnClickPendingIntent(
-            android.R.id.background,
-            PendingIntent.getActivity(context, 0, HealthActivity.intent(context, HealthScreen.Steps), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+        val open = PendingIntent.getActivity(
+            context, 0, HealthActivity.intent(context, HealthScreen.Steps), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val views = renderWidget(context, size, open) { dark -> StepsWidget(says, size.width, size.height, dark) }
         manager.updateAppWidget(id, views)
         shown[id] = now
-    }
-
-    // The size the home screen gives the widget, in dp (see WeatherWidgets).
-    private fun size(options: Bundle): Pair<Float, Float> {
-        if (Build.VERSION.SDK_INT >= 31) {
-            @Suppress("DEPRECATION")
-            val first = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)?.firstOrNull()
-            if (first != null && first.width > 0f && first.height > 0f) return first.width to first.height
-        }
-        val w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-        val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-        return if (w > 0 && h > 0) w.toFloat() to h.toFloat() else 320f to 170f
     }
 
     private fun midnight(context: Context): PendingIntent = PendingIntent.getBroadcast(

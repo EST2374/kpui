@@ -146,7 +146,7 @@ internal fun ParentElement.guideCard(model: LauncherModel, visible: Boolean, bot
     }
     div {
         id("guide-card")
-        flex1(); maxW(CARD_WIDTH.px); minW(0.px); col(); gap(14.px); p(18.px); drop(28f)
+        flex1(); maxW(CARD_WIDTH.px); minW(0.px); col(); gap(14.px); p(18.px); drop(LauncherShape.Panel)
         bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.45f), 24.px)
         asControl()
@@ -206,7 +206,7 @@ private fun ParentElement.offers(model: LauncherModel) {
 
 private fun ParentElement.offer(key: String, label: String, action: String, act: () -> Unit) = div {
     id(key)
-    row(); itemsCenter(); gap(10.px); p(12.px, 14.px); minH(48.px); drop(16f); cursorPointer(); flexNone()
+    row(); itemsCenter(); gap(10.px); p(12.px, 14.px); minH(48.px); drop(LauncherShape.Card); cursorPointer(); flexNone()
     bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
     onClick { act() }
     text(label) { size(14.px); flex1() }

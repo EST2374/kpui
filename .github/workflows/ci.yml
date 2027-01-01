@@ -16,9 +16,23 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A slow runner took 35 minutes before the editor's newer tests came, which add some more.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # First, because it takes seconds. A step of this job and not a job of its own: `verify` is
+      # the one check that main's ruleset requires. Only the commits are fetched, without files.
+      - name: No commit under an AI tool's name
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git init --quiet --bare "$RUNNER_TEMP/commits"
+          git -C "$RUNNER_TEMP/commits" fetch --quiet --no-tags --filter=tree:0 \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$BASE" "$HEAD"
+          GIT_DIR="$RUNNER_TEMP/commits" .github/scripts/commit-identity.sh "$BASE" "$HEAD"
 
       - uses: actions/setup-java@v4
         with:
@@ -37,17 +51,18 @@ jobs:
       - name: Install rendering dependencies
         run: >-
           .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
-          pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev libsystemd-dev
+          pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev libsystemd-dev libegl-dev libgles-dev
 
       # SDL3 for kpui-native's window host, at the version its bindings are made from locally.
       # Built once per version and kept. The tests use SDL's offscreen driver, so it is built
-      # without X11 and Wayland, whose development packages the runner does not have.
+      # without X11 and Wayland, whose development packages the runner does not have. With EGL's
+      # headers it makes OpenGL ES contexts there too, drawn by Mesa on the CPU (GlesRendererTest).
       - name: Cache SDL3
         id: sdl3
         uses: actions/cache@v4
         with:
           path: ~/sdl3
-          key: sdl3-release-3.4.18-console-${{ runner.os }}
+          key: sdl3-release-3.4.18-console-egl-${{ runner.os }}
 
       - name: Build SDL3
         if: steps.sdl3.outputs.cache-hit != 'true'
@@ -107,6 +122,37 @@ jobs:
 
       - name: Two release builds, compared
         run: python3 examples/android/scripts/reproducible_check.py
+
+  # A pull request that raises an app's version is that app's release: once it is merged, "Apps
+  # tag" makes the tag and the release starts (docs/RELEASING.md). Here it is checked as the tag
+  # will be, and installed over the last release on an emulator, before anything is tagged.
+  apps-release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.raised.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag, to see that each version is above the released ones.
+          fetch-depth: 0
+
+      - name: Tests of the release scripts
+        run: python3 -B -m unittest discover -s examples/released-apps/scripts -p 'test_*.py'
+
+      - name: The releases it makes, checked
+        id: raised
+        if: github.event_name == 'pull_request'
+        run: python3 examples/released-apps/scripts/release.py raised "$BASE" HEAD --check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+
+  apps-upgrade:
+    needs: apps-release-check
+    if: needs.apps-release-check.outputs.apps != '' && needs.apps-release-check.outputs.apps != '[]'
+    uses: ./.github/workflows/apps-upgrade-check.yml
+    with:
+      apps: ${{ needs.apps-release-check.outputs.apps }}
 
   # 64-bit ARM Linux (roadmap M11): cross-compiled on this x86-64 runner against Debian's arm64
   # libraries (fetched by the build, kept in a cache), the tests run under qemu-aarch64.

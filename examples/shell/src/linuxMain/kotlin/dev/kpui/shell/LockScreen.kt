@@ -94,7 +94,7 @@ internal fun showLockScreen(args: List<String>): Int {
         // look into whether the desktop is dark.
         kpui_hide_memory()
         var unlock = {}
-        val lock = LockModel(user, check = { password -> Threads.aside { check(service, user, password) } }, open = { unlock() })
+        val lock = LockModel(user, check = { password -> Threads.aside { checkPassword(service, user, password) } }, open = { unlock() })
         val session = lockSession(shellBackground(look)) { screen -> LockView(model, lock, look, screen.name) }
             ?: run { println("The compositor has no ext-session-lock"); return@application quit() }
         unlock = { session.unlock() }
@@ -106,7 +106,7 @@ internal fun showLockScreen(args: List<String>): Int {
         system.startLock()
         Threads.forever("kpui-shell-lock-signal") {
             memScoped { val got = alloc<IntVar>(); while (sigwait(opening.ptr, got.ptr) != 0) Unit }
-            CoroutineScope(Kpui.uiDispatcher).launch { session.unlock() }
+            CoroutineScope(Kpui.uiDispatcher + faults.handler).launch { session.unlock() }
         }
     }
     return code
@@ -114,7 +114,7 @@ internal fun showLockScreen(args: List<String>): Int {
 
 private fun shellBackground(look: Themes): Color = look.current.palette.window
 
-private fun check(service: String, user: String, password: String): Verdict = memScoped {
+internal fun checkPassword(service: String, user: String, password: String): Verdict = memScoped {
     val said = allocArray<ByteVar>(1024)
     val result = kpui_pam_check(service, pamDirectory(), user, password, said, 1024)
     val text = said.toKString().trim()
@@ -130,7 +130,7 @@ private fun check(service: String, user: String, password: String): Verdict = me
 private fun pamDirectory(): String? = if (Platform.isDebugBinary) environment("KPUI_SHELL_PAM_DIR") else null
 
 /** The service whose rules apply: one for this shell if the system has it, else the system's for whoever is there. */
-private fun pamService(): String? {
+internal fun pamService(): String? {
     val directories = pamDirectory()?.let(::listOf) ?: listOf("/etc/pam.d", "/usr/lib/pam.d")
     return listOf("kpui-shell", "system-auth", "common-auth", "login").firstOrNull { name -> directories.any { exists("$it/$name") } }
 }

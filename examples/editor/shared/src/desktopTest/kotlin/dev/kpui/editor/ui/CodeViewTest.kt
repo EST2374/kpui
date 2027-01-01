@@ -155,7 +155,8 @@ class CodeViewTest {
         window.renderFrame()
         assertTrue(window.shows("No file open"))
         window.clickText("Open a file")
-        repeat(5) { clock.advance(10); window.renderFrame() }
+        // Read off the UI thread, which takes as long as it takes on a busy machine.
+        window.awaitUntil { shows("1 line") }
         assertEquals(1, asked)
         assertTrue(window.shows("Main.kt"))
         assertTrue(window.shows("1 line"))

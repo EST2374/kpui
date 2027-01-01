@@ -3,6 +3,8 @@ package dev.kpui.editor.model
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.measureTime
 
 /** Reading, adding, finding and tidying imports in Kotlin, C#, C and C++. */
 class ImportsTest {
@@ -133,6 +135,15 @@ class ImportsTest {
         assertEquals("using System;\nusing Xunit;\n\nnamespace T;\n", apply(csharp, listOfNotNull(Imports.optimize(csharp, ImportLanguage.CSharp))))
         val unused = Rope.of("import java.io.File\n\nfun main() {}\n")
         assertEquals("fun main() {}\n", apply(unused, listOfNotNull(Imports.optimize(unused, ImportLanguage.Kotlin))))
+    }
+
+    @Test
+    fun aLongBlankStretchTakesNoTime() {
+        // What a comment says is blank here, and one that is still open goes to the end of the file.
+        val source = Rope.of("int /*" + "x".repeat(60_000) + "*/; char *name;")
+        val took = measureTime { Imports.uses(source, ImportLanguage.Cpp) }
+        assertTrue(took.inWholeMilliseconds < 1_000, "$took")
+        assertEquals(false, Imports.uses(source, ImportLanguage.Cpp).has("name", member = false), "declared behind a star")
     }
 
     @Test
@@ -312,5 +323,14 @@ class ImportsTest {
             "#include <string>\n#include \"../include/geo/shape.hpp\"\n\nnamespace geo {}\n",
             apply(source, Imports.add(source, ImportLanguage.Cpp, listOf("<string>"), "/p/src/main.cpp")),
         )
+    }
+
+    @Test
+    fun blanksAndTabsInAHeadersLineAreReadAsOne() {
+        fun read(text: String, language: ImportLanguage) = Imports.read(Rope.of(text), language).map { listOfNotNull(it.target, it.alias).joinToString(" as ") }
+        assertEquals(listOf("a.b.C", "a.b.D as E", "a.*"), read("package  a . b\nimport   a .\tb . C\nimport a.b.D   as\t E ;\nimport\ta.*\nclass X\n", ImportLanguage.Kotlin))
+        assertEquals("a.b", Imports.ownerOf(Rope.of("package \t a .  b ;\n"), ImportLanguage.Kotlin))
+        assertEquals(listOf("static a.B.*", "a.b.C"), read("package a;\nimport   static\ta . B . * ;\nimport  a.b .C\t;\nclass X {}\n", ImportLanguage.Java))
+        assertEquals(listOf("System.Linq", "static System.Math", "System.Text as T"), read("using   System . Linq ;\nusing\tstatic   System.Math;\nusing T  =  System.Text ;\nnamespace A;\n", ImportLanguage.CSharp))
     }
 }

@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html" aria-current="page">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -95,7 +96,7 @@
 }</code></pre>
 
 <h2 id="states">States and input</h2>
-<p>The thumb grows on hover and while dragged; arrows move a slider by a step (a hundredth without one), Home and End to the ends. A slider's <code>label</code> tells a screen reader what it sets, and it reads the value.</p>
+<p>The thumb grows on hover and while dragged; arrows move a slider by a step (a hundredth without one), Home and End to the ends. A slider's <code>label</code> tells a screen reader what it sets, and it reads the value. A finger that scrolls the page over a slider leaves its value alone.</p>
 
 <h2 id="parameters">Main parameters</h2>
 <table>
@@ -106,6 +107,7 @@
     <tr><td><code>step</code></td><td>Snaps to multiples; 0 is continuous.</td></tr>
     <tr><td><code>track, fill</code></td><td>The bar's colours for this slider alone, on a coloured card for instance; the theme's otherwise.</td></tr>
     <tr><td><code>onChange</code></td><td>Called while dragging with the new value.</td></tr>
+    <tr><td><code>onChangeEnd</code></td><td>Called once the pointer lets go, and after each step of a key: the place for work too slow for every value.</td></tr>
   </tbody>
 </table>
 <p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
@@ -181,18 +183,19 @@
 <p>Style selectors: <code>timewheels</code>, <code>timewheels.band</code> behind the time that is chosen, and <code>timewheels.wheel</code> on each of the two.</p>
 
 <h2 id="date-picker">Date picker</h2>
-<p><code>datePicker(value, month, onMonthChange) { day -&gt; }</code> chooses a day on a month's calendar: the month and year over the days of the week and a grid of the month's days, with buttons to the month before and after. The chosen day is filled with the accent colour and <code>today</code> has a ring. Days are <code>CalendarDate</code>s (a year, a month from 1 and a day, without a time or a time zone), which count days with <code>plusDays</code> and <code>plusMonths</code>, know their <code>dayOfWeek</code> and turn into days since 1970 and back (<code>epochDay</code>, <code>CalendarDate.ofEpochDay</code>). Like the time picker it is controlled twice: the chosen day, and the month shown; set the month to the day when the picker opens. <code>min</code> and <code>max</code> keep days out of reach, <code>firstDayOfWeek = 7</code> starts the weeks on Sunday, and <code>names</code> takes the months and weekdays in another language. <code>below = { date -&gt; }</code> adds what the app knows of a day under its number, such as dots for its appointments, and <code>style = { wFull() }</code> makes the picker as wide as its box. With the keyboard, the arrows move the day by a day or a week, Page Up and Page Down by a month, Home and End to the month's ends; a screen reader finds each day as a button named by its date.</p>
+<p><code>datePicker(value, month, onMonthChange) { day -&gt; }</code> chooses a day on a month's calendar: the month and year over the days of the week and a grid of the month's days, with buttons to the month before and after. The chosen day is filled with the accent colour and <code>today</code> has a ring. Days are <code>CalendarDate</code>s (a year, a month from 1 and a day, without a time or a time zone), which count days with <code>plusDays</code> and <code>plusMonths</code>, know their <code>dayOfWeek</code> and turn into days since 1970 and back (<code>epochDay</code>, <code>CalendarDate.ofEpochDay</code>). Like the time picker it is controlled twice: the chosen day, and the month shown; set the month to the day when the picker opens. <code>min</code> and <code>max</code> keep days out of reach, <code>firstDayOfWeek = 7</code> starts the weeks on Sunday, and <code>names</code> takes the months and weekdays in another language. <code>below = { date -&gt; }</code> adds what the app knows of a day under its number, such as dots for its appointments, and <code>style = { wFull() }</code> makes the picker as wide as its box. <code>part</code> and <code>onPartChange</code>, a <code>DatePart</code> kept in state, make the head a button: it leads to the year's months and from there to twelve years at a time, so that a birthday years ago is a few taps off. With the keyboard, the arrows move the day by a day or a week, Page Up and Page Down by a month, Home and End to the month's ends; a screen reader finds each day as a button named by its date.</p>
 <pre class="code"><code class="language-kotlin">class DatePickerSample : View() {
     private var day by state(CalendarDate(2026, 12, 20))
     private var shown by state(day)
+    private var part by state(DatePart.Days)
 
     override fun render() = surface {
         col(); gap(3); p(4)
-        datePicker(day, shown, onMonthChange = { shown = it }) { day = it }
+        datePicker(day, shown, onMonthChange = { shown = it }, part = part, onPartChange = { part = it }) { day = it }
         caption(&quot;Booked for ${DateNames.English.spoken(day)}&quot;)
     }
 }</code></pre>
-<p>Style selectors: <code>datepicker</code>, <code>datepicker.header</code>, <code>datepicker.weekday</code> on the heads of the columns, <code>datepicker.day</code> on every day, then <code>datepicker.day.today</code> and <code>datepicker.day.selected</code>.</p>
+<p>Style selectors: <code>datepicker</code>, <code>datepicker.header</code>, <code>datepicker.weekday</code> on the heads of the columns, <code>datepicker.day</code> on every day, then <code>datepicker.day.today</code> and <code>datepicker.day.selected</code>; <code>datepicker.title</code> on the head when it is a button, <code>datepicker.month</code> with <code>datepicker.month.today</code> and <code>datepicker.month.selected</code>, and <code>datepicker.year</code> with <code>datepicker.year.today</code> and <code>datepicker.year.selected</code>.</p>
 
 <p class="next">Next: <a href="text-field.html">Text field</a></p>
     </main>

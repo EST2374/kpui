@@ -6,6 +6,7 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
@@ -21,6 +22,7 @@ import android.util.LongSparseArray
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Fill
 import dev.kpui.Finish
 import dev.kpui.FinishShader
@@ -32,8 +34,10 @@ import dev.kpui.PathClip
 import dev.kpui.PathGradient
 import dev.kpui.PathPaint
 import dev.kpui.PictureRepeat
+import dev.kpui.PieceDrawer
 import dev.kpui.Scene
 import dev.kpui.SceneParts
+import dev.kpui.ScenePiece
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
 import dev.kpui.TrianglePicture
@@ -61,6 +65,7 @@ class AndroidSceneRenderer : SceneVisitor {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var tintFilter: ColorFilter? = null
     private var tintColor = Color.Transparent
+    private val colorFilters = HashMap<ColorMatrix, ColorFilter>()
     private val glyphPaint = Paint(TEXT_PAINT_FLAGS)
     private val path = AndroidPath()
     private val rect = RectF()
@@ -106,6 +111,35 @@ class AndroidSceneRenderer : SceneVisitor {
         // A native view drawn in place shows a new picture without telling the scene.
         override fun restless(kind: Int): Boolean = super.restless(kind) || (kind == Scene.PLATFORM_VIEW && inPlace != null)
     }
+
+    // What moves as a whole, the cards of a page that scrolls, is recorded once and then drawn
+    // where it got to. Not before Android 12: a text drawn as a StaticLayout there leaves out
+    // the lines outside the clip, and there is none while a piece is recorded.
+    @delegate:TargetApi(Build.VERSION_CODES.S)
+    private val pieceDrawer by lazy(LazyThreadSafetyMode.NONE) {
+        PieceDrawer { scene, piece ->
+            val canvas = target()
+            val kept = piece.record as KeptPiece? ?: KeptPiece().also { piece.record = it }
+            if (piece.fresh || !kept.holds) {
+                val into = kept.record(piece)
+                try { drawing(into) { piece.replay(scene, this) } } finally {
+                    this.canvas = canvas
+                    kept.recorded()
+                }
+            }
+            canvas.save()
+            canvas.translate(onPixel(piece.movedX - kept.movedX), onPixel(piece.movedY - kept.movedY))
+            kept.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    // A page scrolls by whole pixels, and what lay on them has to again, not a hair beside.
+    private fun onPixel(way: Float): Float {
+        val pixels = Math.rint((way * scale).toDouble()).toFloat()
+        return if (abs(pixels - way * scale) < 0.02f) pixels / scale else way
+    }
+
     private var keptFront: KeptPicture? = null
     private var keptBack: KeptPicture? = null
 
@@ -118,6 +152,10 @@ class AndroidSceneRenderer : SceneVisitor {
      * and after it lies in two render nodes with a layer each, pictures the system keeps on the
      * GPU and lays over the window as they are: neither this thread goes through the page again
      * nor the render thread, where its type, cards and shadows cost several times as much.
+     *
+     * In a page that scrolls it is the middle that has nearly everything in it. Of that, what is
+     * the same but for its place is recorded once, each stretch in a render node without a
+     * layer, and the later frames only say where it is.
      */
     internal fun renderWindow(canvas: Canvas, scene: Scene, width: Int, height: Int, timeNanos: Long) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated || width <= 0 || height <= 0) {
@@ -140,7 +178,7 @@ class AndroidSceneRenderer : SceneVisitor {
         }
         canvas.save()
         canvas.scale(scale, scale)
-        drawing(canvas) { parts.replayMiddle(scene, this) }
+        drawing(canvas) { parts.replayMiddle(scene, this, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) pieceDrawer else null) }
         canvas.restore()
         if (parts.back > 0) {
             val picture = keptBack ?: KeptPicture("kpui back").also { keptBack = it }
@@ -161,6 +199,8 @@ class AndroidSceneRenderer : SceneVisitor {
     internal fun dropPictures(): Boolean {
         val any = parts.front > 0 || parts.back > 0
         parts.clear()
+        // What was recorded last still holds those it draws.
+        keptTriangles.clear()
         if (any && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             keptFront?.drop()
             keptBack?.drop()
@@ -455,21 +495,42 @@ class AndroidSceneRenderer : SceneVisitor {
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
     ) = picture(
         image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
-        topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+        topLeft, topRight, bottomRight, bottomLeft, null as ColorFilter?,
     )
 
-    /** A transparent [tint] stands for the image's own colours. */
     override fun picture(
         image: Image,
         x: Float, y: Float, width: Float, height: Float,
         sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         tint: Color,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, if (tint.isTransparent) null else tinting(tint),
+    )
+
+    override fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorMatrix,
+    ) = picture(
+        image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+        topLeft, topRight, bottomRight, bottomLeft, changing(filter),
+    )
+
+    private fun picture(
+        image: Image,
+        x: Float, y: Float, width: Float, height: Float,
+        sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        filter: ColorFilter?,
     ) {
         val canvas = target()
         resetPaint()
         paint.color = 0xFF000000.toInt()
-        if (!tint.isTransparent) paint.colorFilter = tinting(tint)
+        if (filter != null) paint.colorFilter = filter
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft))
@@ -489,6 +550,20 @@ class AndroidSceneRenderer : SceneVisitor {
             tintFilter = it
             tintColor = color
         }
+    }
+
+    /**
+     * The filter that changes a picture's colours by [matrix]. Kept, as a row of small pictures
+     * shows the same few in every frame; a slider leaves one behind with each step, so that not
+     * all are kept for ever.
+     */
+    private fun changing(matrix: ColorMatrix): ColorFilter {
+        colorFilters[matrix]?.let { return it }
+        if (colorFilters.size >= KEPT_COLOR_FILTERS) colorFilters.clear()
+        // Android adds the last column to channels that count to 255.
+        val m = matrix.toFloatArray()
+        for (row in 0 until 4) m[row * 5 + 4] *= 255f
+        return ColorMatrixColorFilter(m).also { colorFilters[matrix] = it }
     }
 
     override fun vector(
@@ -708,7 +783,8 @@ class AndroidSceneRenderer : SceneVisitor {
                 BlendMode.Color -> AndroidBlendMode.COLOR
                 BlendMode.Luminosity -> AndroidBlendMode.LUMINOSITY
                 BlendMode.Add -> AndroidBlendMode.PLUS
-                BlendMode.Mask -> AndroidBlendMode.DST_IN
+                BlendMode.Mask, BlendMode.MaskByBrightness -> AndroidBlendMode.DST_IN
+                BlendMode.Cut, BlendMode.CutByBrightness -> AndroidBlendMode.DST_OUT
             }
         } else {
             // What Android 9 and older have. Their "multiply" leaves nothing where only one of
@@ -719,12 +795,17 @@ class AndroidSceneRenderer : SceneVisitor {
                 BlendMode.Darken -> PorterDuff.Mode.DARKEN
                 BlendMode.Lighten -> PorterDuff.Mode.LIGHTEN
                 BlendMode.Add -> PorterDuff.Mode.ADD
-                BlendMode.Mask -> PorterDuff.Mode.DST_IN
+                BlendMode.Mask, BlendMode.MaskByBrightness -> PorterDuff.Mode.DST_IN
+                BlendMode.Cut, BlendMode.CutByBrightness -> PorterDuff.Mode.DST_OUT
                 else -> null
             }
             if (mode != null) paint.xfermode = PorterDuffXfermode(mode)
         }
+        val byBrightness = blend == BlendMode.MaskByBrightness || blend == BlendMode.CutByBrightness
+        if (byBrightness) paint.colorFilter = brightnessAsAlpha
         target().saveLayer(null, paint)
+        // The filter sees colours without their alpha: over black, what is see-through is darker.
+        if (byBrightness) target().drawColor(android.graphics.Color.BLACK)
     }
 
     override fun popLayer() { target().restore() }
@@ -765,7 +846,11 @@ class AndroidSceneRenderer : SceneVisitor {
                     Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, drawn.places, from * 6, drawn.white, 0, null, 0, 0, picturePaint,
                 )
             } else if (picture == null) {
-                canvas.drawVertices(Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, null, 0, colors, from * 3, null, 0, 0, vertexPaint)
+                // The places mean nothing without a shader, but Android wants some: it adds the
+                // offset to the array's address even where there is none, and reads there.
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, pictures.places, from * 6, colors, from * 3, null, 0, 0, vertexPaint,
+                )
             } else {
                 picturePaint.shader = pictureShaders.getOrPut(picture) { shaderOf(picture) }
                 picturePaint.isFilterBitmap = picture.smooth
@@ -796,6 +881,38 @@ class AndroidSceneRenderer : SceneVisitor {
         PictureRepeat.Mirror -> Shader.TileMode.MIRROR
     }
 
+    // The triangles that come with an edition, recorded, by their coordinates' array.
+    private val keptTriangles = WeakHashMap<FloatArray, KeptTriangles>()
+
+    /**
+     * Triangles that are what they were in the frame before are recorded once: to draw them
+     * anew, the system copies their arrays in every frame, on the thread that takes the touches.
+     * Those of a scene that moves are new in every frame while nothing else goes on, and drawn
+     * as they are then; in a page that scrolls the same come several times.
+     */
+    override fun triangles(
+        xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?, edition: Int,
+    ) {
+        val canvas = target()
+        if (edition == 0 || count == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated) {
+            return triangles(xy, colors, count, x, y, depths, pictures)
+        }
+        val kept = keptTriangles.getOrPut(xy) { KeptTriangles() }
+        kept.take(edition, count, pictures)
+        if (!kept.holds) {
+            if (!kept.worthIt) return triangles(xy, colors, count, x, y, depths, pictures)
+            val into = kept.record()
+            try { drawing(into) { triangles(xy, colors, count, 0f, 0f, depths, pictures) } } finally {
+                this.canvas = canvas
+                kept.recorded()
+            }
+        }
+        canvas.save()
+        canvas.translate(x, y)
+        kept.draw(canvas)
+        canvas.restore()
+    }
+
     override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
         if (count == 0) return
         val canvas = target()
@@ -824,6 +941,11 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private companion object {
+        /** Black with as much alpha as a colour is bright, for [BlendMode.MaskByBrightness]. */
+        val brightnessAsAlpha = ColorMatrixColorFilter(
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.2126f, 0.7152f, 0.0722f, 0f, 0f),
+        )
+
         /** Farther than anything a window shows, for what has no edge. */
         const val FAR = 1e5f
 
@@ -832,6 +954,9 @@ class AndroidSceneRenderer : SceneVisitor {
         // What a soft clip is made of: what is drawn stays only under it, or only beside it.
         val KEEP = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         val CUT = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+
+        /** How many colour filters are kept before all are let go. */
+        const val KEPT_COLOR_FILTERS = 32
 
         // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
         // its pixels, it is within a third of a hundredth of the blur itself.
@@ -866,6 +991,72 @@ class AndroidSceneRenderer : SceneVisitor {
         }
         return result
     }
+}
+
+/** Triangles of a scene as the system records them, to be drawn again without giving it their arrays. */
+@TargetApi(Build.VERSION_CODES.Q)
+private class KeptTriangles {
+    // Without a size of its own: what it draws is clipped as if it were drawn in its place.
+    private val node = RenderNode("kpui triangles").apply { setPosition(0, 0, 1, 1); setClipToBounds(false) }
+    private var edition = 0
+    private var count = 0
+    private var pictures: TrianglePictures? = null
+
+    // How often they were drawn as they are, and whether those before them were more than once.
+    private var drawn = 0
+    private var cameAgain = false
+
+    /** Whether they are recorded. The system may drop them to save memory. */
+    val holds: Boolean get() = node.hasDisplayList()
+
+    /** Whether they are worth recording: they come for the second time, or those before them did. */
+    val worthIt: Boolean get() = drawn > 1 || cameAgain
+
+    /** Says which triangles are drawn now; what is recorded of others is dropped. */
+    fun take(edition: Int, count: Int, pictures: TrianglePictures?) {
+        if (this.edition == edition && this.count == count && this.pictures === pictures) {
+            drawn++
+            return
+        }
+        cameAgain = drawn > 1
+        drawn = 1
+        this.edition = edition
+        this.count = count
+        this.pictures = pictures
+        if (node.hasDisplayList()) node.discardDisplayList()
+    }
+
+    fun record(): Canvas = node.beginRecording(1, 1)
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
+}
+
+/** A stretch of a scene as the system records it, to be drawn again elsewhere without going through its operations. */
+@TargetApi(Build.VERSION_CODES.S)
+private class KeptPiece {
+    // Without a size of its own, as KeptTriangles.
+    private val node = RenderNode("kpui piece").apply { setPosition(0, 0, 1, 1); setClipToBounds(false) }
+
+    /** How far the piece had moved when it was recorded: not at all, unless the system dropped it in between. */
+    var movedX = 0f
+        private set
+    var movedY = 0f
+        private set
+
+    /** Whether it is recorded. The system may drop it to save memory. */
+    val holds: Boolean get() = node.hasDisplayList()
+
+    fun record(piece: ScenePiece): Canvas {
+        movedX = piece.movedX
+        movedY = piece.movedY
+        return node.beginRecording(1, 1)
+    }
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
 }
 
 /** A picture of a part of a window that the system keeps on the GPU: a render node with a layer. */

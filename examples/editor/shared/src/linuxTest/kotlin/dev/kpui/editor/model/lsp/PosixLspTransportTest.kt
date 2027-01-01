@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -50,6 +51,18 @@ class PosixLspTransportTest {
     }
 
     @Test
+    fun aSpecTakesTheFirstServerThatIsThere() = runBlocking {
+        // "cat" is there, and the names in the root folder are read for the settings.
+        val server = ServerCommand("Any", mapOf(".x" to "x"), listOf("no-such-server"), others = listOf(listOf("cat", "-u")), options = { root, namesIn -> ServerOptions(mapOf("names" to namesIn(root))) })
+        val spec = PosixLspTransport.spec(server)
+        assertNotNull(spec.connect("/")).close()
+        val names = spec.options("/").settings["names"] as List<*>
+        assertTrue("tmp" in names && "." !in names, names.toString())
+        assertEquals(emptyList<String>(), spec.options("/no/such/folder").settings["names"])
+        assertNull(PosixLspTransport.spec(ServerCommand("None", mapOf(".x" to "x"), listOf("no-such-server"))).connect("/"))
+    }
+
+    @Test
     fun aServerThatStopsLeavesItsLastLines() = runBlocking {
         fun run(script: String) = PosixLspTransport(listOf("/bin/sh", "-c", script), "/tmp")
         val expired = run("echo starting >&2; echo; echo 'This build has expired.' >&2; printf 'Get a new one' >&2; exit 7")
@@ -66,6 +79,17 @@ class PosixLspTransportTest {
             assertEquals("gone", held.lastWords())
             for (transport in listOf(expired, other, held)) transport.close()
         }
+    }
+
+    @Test
+    fun whatAProgramGoesOnToPrintIsKept() = runBlocking {
+        // The blank line ends what could be a message's header: the rest comes when that was read.
+        val other = PosixLspTransport(listOf("/bin/sh", "-c", "printf 'Usage: tool\\r\\n\\r\\n'; sleep 0.3; echo file"), "/tmp")
+        withTimeout(5000) {
+            assertNull(other.receive())
+            assertEquals("Usage: tool\nfile", other.lastWords())
+        }
+        other.close()
     }
 
     @Test

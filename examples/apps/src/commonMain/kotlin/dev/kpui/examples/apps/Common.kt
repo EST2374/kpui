@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.*
+import kotlin.math.pow
 
 /**
  * The glyphs both apps use, as SVG path data on a 24×24 grid. Drawn for these examples; the
@@ -61,6 +62,8 @@ object AppIcons {
     /** A call made: an arrow to the upper right. */
     const val Outgoing = "M7 17 17 7M9 7h8v8"
     /** A call declined or blocked: a crossed-out circle. */
+    /** Two rings joined by a line: the tape of an answering machine, the sign of the mailbox. */
+    const val Voicemail = "M6.5 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM17.5 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM6.5 16h11"
     const val Declined = "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM6.5 6.5l11 11"
     const val Backspace = "M8.5 5.5H20v13H8.5L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"
     const val Mic = "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"
@@ -129,6 +132,34 @@ fun Div.drop(fill: Color, radius: Float = 14f) {
 }
 
 /**
+ * The search of a list at the top of its page: a [searchField], so with a magnifying glass before
+ * the words and a button that clears them, 44 px high in the [drop] shape. It floats over the list
+ * ([underTop]), so it has the [floatingEdge] of what does.
+ * It takes the word a keyboard is still composing; [key] is the id of the field in it.
+ */
+fun ParentElement.searchPill(value: String, placeholder: String, key: String, onChange: (String) -> Unit): Div =
+    // The glass and the button stand by the theme's height of a control.
+    themed(theme.copy(metrics = theme.metrics.copy(controlHeight = 44.px))) {
+        searchField(value, placeholder, field = {
+            includeComposition(); id(key); drop(20f)
+            floatingEdge()
+        }, onChange = onChange)
+    }
+
+/**
+ * A row that is swiped sideways and goes pale into [ground] at its right edge, so that what is cut
+ * there reads as "more follows" and not as a fault. The row ends with the fade's width of room:
+ * swiped to its end, the last item stands clear of it. [content] fills and styles the row.
+ */
+fun ParentElement.fadingRow(ground: Color, fade: Float = 32f, content: Div.() -> Unit): Div = div {
+    relative(); flexNone(); minW(0.px); maxW(100.percent)
+    val strip = Div()
+    strip.apply { row(); overflowXScroll(); scrollbars(false); content(); pr(fade.px) }
+    add(strip)
+    div { absolute(); top(0.px); bottom(0.px); right(0.px); w(fade.px); bg(linearGradient(0f, ground.withAlpha(0f), ground)) }
+}
+
+/**
  * [value], a timer, a stopwatch or a call's length, in digits that do not shift as they count.
  * [key] is its id.
  */
@@ -150,14 +181,60 @@ fun avatar(name: String, hue: Float, diameter: Px): Div = div {
 fun ParentElement.avatar(name: String, hue: Float, diameter: Px): Div =
     add(dev.kpui.examples.apps.avatar(name, hue, diameter))
 
+/** The colour of what heads a page: [picture]'s own, none for a grey one, or that of an [avatar] with [hue]. */
+fun headColor(picture: Image?, hue: Float): Color? = if (picture != null) picture.mainColor else hsla(hue, 0.60f, 0.55f)
+
+/**
+ * The light of the one thing that heads a page, in its own [color], on the page behind it
+ * (docs/LOOK.md, "a glow"): strongest behind the thing itself, which is [size] wide and has its
+ * middle [middle] below the top of this element, and gone at about twice that size. It goes first
+ * into the page, which has to be `relative()`, so that it lies under the top bar too. Where the
+ * page scrolls, [scrolled] says how far, and the light goes along. On a page that does not, it
+ * may go into a box around the thing alone: it shines out of it.
+ */
+fun ParentElement.headGlow(color: Color?, size: Float, middle: Float, scrolled: () -> Float = { 0f }) {
+    if (color == null) return
+    // Light on a white page tires sooner than on a dark one.
+    val light = color.withAlpha(if (theme.isDark) 0.20f else 0.16f)
+    val radius = size * 1.2f
+    val blur = size * 0.85f
+    canvas({ absolute(); left(0.px); right(0.px); top(0.px); h((middle + radius + blur).px) }) {
+        val y = middle - scrolled()
+        if (y + radius + blur > 0f) soft(Rect(width / 2f - radius, y - radius, 2f * radius, 2f * radius), light, blur)
+    }
+}
+
+/**
+ * The [topShade] of a page that a [headGlow] heads. At rest it is not there, since it would cut
+ * the light off under the status bar; it comes over the first [SHADE_COMES] pixels that the page is
+ * [scrolled], before anything reaches the title. It goes last into the content of an [underTop]
+ * that has no shade of its own (`shade = Color.Transparent`).
+ */
+internal fun ParentElement.shadeOnceScrolled(scrolled: () -> Float) {
+    val page = theme.palette.window
+    val whole = dev.kpui.topShade(page)
+    canvas({ absolute(); left(0.px); right(0.px); top(0.px); h(whole.style.height as Px) }) {
+        val there = (scrolled() / SHADE_COMES).coerceIn(0f, 1f)
+        val shade = if (there == 1f) whole else dev.kpui.topShade(page.withAlpha(there))
+        if (there > 0f) quad(Rect(0f, 0f, width, this.height), shade.style.background)
+    }
+}
+
+private const val SHADE_COMES = 16f
+
 /**
  * A stand-in for album art: a diagonal blend of two hues with the title's initials. The apps
- * ship no images, so every cover is drawn.
+ * ship no images, so every cover is drawn. With a [sign], an SVG path on a grid of 24, that is
+ * drawn in the initials' place.
  */
-fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div = div {
+fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px, sign: String? = null): Div = div {
     size(side); flexNone(); rounded(radius); row(); center()
-    bg(linearGradient(45f, hsla(hueA, 0.62f, 0.46f), hsla(hueB, 0.70f, 0.30f)))
-    if (side.value >= 100f) {
+    bg(linearGradient(45f, if (sign != null) signGround(hueA) else hsla(hueA, 0.62f, COVER_LIGHT), hsla(hueB, 0.70f, 0.30f)))
+    if (sign != null) {
+        // Half the tile, and a line that grows with it: the same sign on a dock's icon and on a
+        // child's large tile.
+        if (side.value >= 20f) icon(sign) { size(Px(side.value * 0.5f)); stroke(maxOf(1.5f, side.value * 0.034f)); color(Color.White.withAlpha(0.95f)) }
+    } else if (side.value >= 100f) {
         // Large covers get some art instead of giant letters: two soft discs, placed by the
         // title so each list looks its own, and small initials in the corner.
         relative(); overflowHidden(); itemsEnd(); justifyStart(); p(Px(side.value * 0.08f))
@@ -180,9 +257,149 @@ fun cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px):
     }
 }
 
+/** How light a cover's brighter end is. */
+private const val COVER_LIGHT = 0.46f
+
+/** What a white sign needs against the brightest of its tile: WCAG's 3:1 for a drawing, and a little more. */
+private const val SIGN_CONTRAST = 3.1f
+
+/**
+ * The brighter end of a cover under a white [sign][cover]: as light as any cover's where a white
+ * line stands against it, and darker for the yellows and greens, which the eye takes for
+ * brighter than their numbers say (a white line on a yellow of that lightness is at 2.1:1).
+ */
+private fun signGround(hue: Float): Color {
+    var light = COVER_LIGHT
+    while (light > 0.2f && 1.05f / (brightness(hsla(hue, 0.62f, light)) + 0.05f) < SIGN_CONTRAST) light -= 0.02f
+    return hsla(hue, 0.62f, light)
+}
+
+/** WCAG's relative luminance, 0 for black to 1 for white. */
+private fun brightness(color: Color): Float {
+    fun linear(channel: Int): Float = (channel / 255f).let { if (it <= 0.04045f) it / 12.92f else ((it + 0.055f) / 1.055f).pow(2.4f) }
+    return 0.2126f * linear(color.red) + 0.7152f * linear(color.green) + 0.0722f * linear(color.blue)
+}
+
 /** Adds a [cover] to this element. */
-fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px): Div =
-    add(dev.kpui.examples.apps.cover(title, hueA, hueB, side, radius))
+fun ParentElement.cover(title: String, hueA: Float, hueB: Float, side: Px, radius: Px = 4.px, sign: String? = null): Div =
+    add(dev.kpui.examples.apps.cover(title, hueA, hueB, side, radius, sign))
+
+/**
+ * How wide a page is between what the phone has at its sides: held sideways, the system's
+ * buttons are at one and the camera is at the other. What divides the window's width into
+ * columns divides this, or the last column lies under the buttons.
+ */
+internal fun pageWidth(): Float = contentSize().width
+
+/** How tall a page is between the system's bars, and above the keyboard while it is open. */
+internal fun pageHeight(): Float = contentSize().height
+
+/**
+ * Whether the page is that of a phone held sideways, wide and low: what stands one above the
+ * other upright, a display over its keys, goes side by side there. A keyboard changes nothing
+ * about how the phone is held.
+ */
+internal fun heldSideways(): Boolean {
+    val height = pageHeight() + SystemAppearance.keyboardHeight
+    return height < LOW_PAGE && pageWidth() > height
+}
+
+/**
+ * Keeps a page of rows or keys in the middle of a tablet, at most [most] wide: across the whole
+ * of it a row's switch is far from its words, and a dial pad's keys are as wide as a hand. On a
+ * phone nothing changes. For a [surface], or a page inside it; [within] is how wide the page is
+ * where it has only a part of the window ([besideWidth]).
+ */
+internal fun <S : Styled> S.pageColumn(most: Float = 720f, within: Float = pageWidth()): S = apply {
+    val margin = ((within - most) / 2f).coerceAtLeast(0f)
+    if (margin > 0f) style.padding = style.padding + Edges(0f, margin, 0f, margin)
+}
+
+/**
+ * Whether a list and what is opened from it stand side by side: on a tablet, upright too. A phone
+ * held sideways may be as wide, but is too low for two of everything.
+ */
+internal fun sideBySide(): Boolean = pageWidth() >= SIDE_BY_SIDE && !heldSideways()
+
+/**
+ * Whether an app's main pages are switched by a [navigationRail] at the window's side instead of a
+ * bar at its foot: held sideways, where a bar costs a sixth of the height, and from the width of a
+ * tablet or a desktop window on. A phone held upright keeps its bar.
+ */
+internal fun navigationBeside(): Boolean = heldSideways() || pageWidth() >= SIDE_BY_SIDE
+
+/** How wide the list is where it stands beside what is opened from it. */
+internal fun listWidth(): Float = (pageWidth() * 0.4f).coerceIn(NARROW_LIST, LIST_WIDTH)
+
+/** How wide what is opened from a list is beside it. */
+internal fun besideWidth(): Float = pageWidth() - listWidth()
+
+/** The left part of a page whose list stands beside what is opened from it ([sideBySide]). */
+internal fun ParentElement.listHalf(content: Div.() -> Unit): Div = div {
+    id("list-half"); col(); relative(); flexNone(); w(listWidth().px)
+    borderR(1.px); borderColor(theme.palette.border)
+    content()
+}
+
+/** The other part of it, until something of the list is chosen: [icon], and [words] that say what to do. */
+internal fun Div.nothingOpen(icon: String, words: String) {
+    id("nothing-open"); col(); flex1(); center(); gap(12.px); px(32.px)
+    icon(icon) { size(40.px); stroke(); color(theme.palette.textMuted) }
+    text(words) { color(theme.palette.textMuted) }
+}
+
+/** The colour behind the row of what is open beside its list. */
+internal fun openRow(): Color = theme.palette.accent.withAlpha(0.12f)
+
+/**
+ * Takes a page's title row away while the keyboard leaves the page next to no height, as it does
+ * on a phone held sideways: the field that is typed into and what it finds need the room. It is
+ * back as soon as the keyboard closes. Not [hidden]: a form that was opened from the title row is
+ * part of it and stays open.
+ */
+internal fun <S : Styled> S.awayWhileTyping(): S = apply {
+    if (typingAway()) {
+        h(0.px); overflowHidden()
+    }
+}
+
+/** Whether [awayWhileTyping] takes the title row away now. */
+internal fun typingAway(): Boolean = SystemAppearance.keyboardHeight > 0f && pageHeight() < TYPING_PAGE
+
+/** How high a title row of [height] is now, with [awayWhileTyping]: for the room of an [underTop]. */
+internal fun titleHeight(height: Float = HEADER): Float = if (typingAway()) 0f else height
+
+/**
+ * What [block] adds above a list at the top of an [underTop]'s content: a notice that says
+ * something once ([whatsNew], [moving]), which stays where it is while the list scrolls. It
+ * begins below the bar, [room] down; the room the list itself still has to leave at its top is
+ * returned, none when there was a notice.
+ */
+internal fun Div.topNotices(room: Px, block: Div.() -> Unit): Px {
+    val box = Div()
+    box.block()
+    if (box.children.isEmpty()) return room
+    box.apply { col(); flexNone(); pt(room) }
+    add(box)
+    return 0.px
+}
+
+/** The default apps' header, 60 px high (docs/LOOK.md). */
+internal const val HEADER = 60f
+
+// From this width on a list has company.
+private const val SIDE_BY_SIDE = 720f
+
+private const val LIST_WIDTH = 400f
+
+// As wide as a phone, for which the rows are made: a phone number is not cut off.
+private const val NARROW_LIST = 360f
+
+// Lower than any phone held upright and higher than any held sideways.
+private const val LOW_PAGE = 480f
+
+// A title, a field and two rows of what it finds.
+private const val TYPING_PAGE = 240f
 
 /** The first letters of the first two words. */
 internal fun initials(name: String): String =
@@ -214,7 +431,7 @@ fun Theme.withAppSnackbars(): Theme = copy(
 )
 
 /**
- * The apps' look for the components' [navigationBar], as style rules on top of the theme: no
+ * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: no
  * bar of its own colour, and the chosen page a drop of the surface colour in the text's colour
  * instead of a tinted icon. A tap on an item leaves the focus where it was, as the apps' own
  * bars did; the Tab key still stops at each, or an app could not be walked without a pointer.
@@ -222,6 +439,8 @@ fun Theme.withAppSnackbars(): Theme = copy(
 fun Theme.withAppNavigation(): Theme = copy(
     styles = styles.extend {
         rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
+        rule("navigationrail") { bg(Color.Transparent); borderR(0.px) }
+        rule("navigationaction") { drop(20f) }
         rule("navigationitem") { textColor(theme.palette.textMuted); keepFocus() }
         rule("navigationitem.selected") {
             drop(16f); bg(theme.palette.surface); textColor(theme.palette.text)

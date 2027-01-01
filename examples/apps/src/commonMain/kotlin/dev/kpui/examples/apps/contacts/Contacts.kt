@@ -153,8 +153,8 @@ object PhoneNumbers {
 
     /**
      * Whether [a] and [b] are the same number without knowing the phone's country: equal, or
-     * one written nationally (`0650 4201076`) and the other internationally with one to three
-     * digits of country code (`+43 650 4201076`). For matching the call log to a contact, where
+     * one written nationally (`0650 1234567`) and the other internationally with one to three
+     * digits of country code (`+43 650 1234567`). For matching the call log to a contact, where
      * a wrong country code would hide every call.
      */
     fun sameAnywhere(a: String, b: String): Boolean {

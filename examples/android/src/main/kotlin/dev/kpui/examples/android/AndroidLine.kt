@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telephony.PhoneNumberFormattingTextWatcher
 import android.telephony.TelephonyManager
@@ -17,6 +18,7 @@ import android.text.Selection
 import android.text.SpannableStringBuilder
 import android.view.View
 import dev.kpui.examples.apps.contacts.PhoneNumbers
+import dev.kpui.examples.apps.messages.Sim
 import dev.kpui.examples.apps.phone.PhoneLine
 import java.util.Locale
 
@@ -39,12 +41,60 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
 
     private var tones: ToneGenerator? = null
 
-    override fun call(number: String, mayCall: Boolean) {
-        val uri = Uri.fromParts("tel", number, null)
+    private val telecom: TelecomManager? get() = activity.getSystemService(TelecomManager::class.java)
+
+    // The accounts behind the SIMs last listed, by the id the model knows them by.
+    private var accounts: Map<Int, PhoneAccountHandle> = emptyMap()
+
+    override fun call(number: String, mayCall: Boolean) = call(number, mayCall, null)
+
+    override fun call(number: String, mayCall: Boolean, sim: Int?) =
+        place(Uri.fromParts("tel", number, null), mayCall && !isEmergency(number), sim)
+
+    /**
+     * The accounts the phone calls with (T6), each SIM one. Reading them takes
+     * `READ_PHONE_STATE`, which the default phone app holds through its role; without it there
+     * is no choice and the phone's default SIM calls, as before.
+     */
+    override fun sims(): List<Sim> = try {
+        val manager = telecom
+        val handles = manager?.callCapablePhoneAccounts.orEmpty()
+        val default = manager?.getDefaultOutgoingPhoneAccount("tel")
+        val found = LinkedHashMap<Int, PhoneAccountHandle>()
+        val sims = handles.mapIndexed { index, handle ->
+            // The subscription's id where the phone tells it: it stays when a SIM changes its slot.
+            val subscription = if (Build.VERSION.SDK_INT >= 30) telephony?.getSubscriptionId(handle) ?: -1 else -1
+            val id = if (subscription >= 0) subscription else handle.id.hashCode()
+            found[id] = handle
+            val name = manager?.getPhoneAccount(handle)?.label?.toString()?.takeIf { it.isNotBlank() } ?: "SIM ${index + 1}"
+            Sim(id, index, name, default = handle == default)
+        }
+        accounts = found
+        sims
+    } catch (e: SecurityException) {
+        accounts = emptyMap()
+        emptyList()
+    }
+
+    // Whether the SIM knows a mailbox. A phone that does not let the app ask is taken to have
+    // one: the call then says what is missing.
+    override val hasVoicemail: Boolean get() = try {
+        !telephony?.voiceMailNumber.isNullOrBlank()
+    } catch (e: SecurityException) {
+        true
+    }
+
+    // "voicemail:" is the mailbox of the account the call goes with; the app need not know its number.
+    override fun callVoicemail(mayCall: Boolean, sim: Int?) = place(Uri.fromParts("voicemail", "", null), mayCall, sim)
+
+    private fun place(uri: Uri, direct: Boolean, sim: Int?) {
+        val account = sim?.let { accounts[it] }
         if (holdsDialerRole()) {
             // The default phone app places every call itself, emergency calls included.
             try {
-                activity.getSystemService(TelecomManager::class.java).placeCall(uri, Bundle())
+                val extras = Bundle()
+                if (account != null) extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account)
+                telecom?.placeCall(uri, extras)
                 return
             } catch (e: SecurityException) {
                 // Fall through to the dialer below.
@@ -52,9 +102,10 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
         }
         // Other apps may not place emergency calls (ACTION_CALL refuses them): the system's
         // dialer opens with the number, one tap from the call.
-        val direct = mayCall && !isEmergency(number)
         try {
-            activity.startActivity(Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri))
+            val intent = Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri)
+            if (account != null) intent.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account)
+            activity.startActivity(intent)
         } catch (e: SecurityException) {
             dial(uri)
         } catch (e: ActivityNotFoundException) {
@@ -120,7 +171,8 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
         tones = null
     }
 
-    private fun holdsDialerRole(): Boolean =
+    /** Whether kpui is the phone's default phone app, which alone may block numbers. */
+    fun holdsDialerRole(): Boolean =
         Build.VERSION.SDK_INT >= 29 && activity.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
 
     private companion object {

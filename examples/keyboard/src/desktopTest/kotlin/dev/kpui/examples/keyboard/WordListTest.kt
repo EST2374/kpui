@@ -2,7 +2,6 @@ package dev.kpui.examples.keyboard
 
 import java.io.File
 import java.util.Random
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -64,8 +63,8 @@ class WordListTest {
         repeat(300) {
             val typed = words[random.nextInt(words.size)].let { word -> if (word.length < 3) word else word.removeRange(1, 2) + "s" }
             val landings = if (it % 2 == 0) emptyList() else List(typed.length) { Landing(random.nextFloat() * 30f - 15f, random.nextFloat() * 40f - 20f, 35f, 56f) }
-            val firsts = keys.near(typed[0]) + typed[0]
-            val each = words.filter { word -> word[0] in firsts && abs(word.length - typed.length) <= 1 }
+            val firsts = keys.near(typed[0]) + typed[0] + listOfNotNull(KeyNeighbours.dotted(typed[0]))
+            val each = words.filter { word -> word[0] in firsts && word.length <= typed.length + 1 }
                 .associateWith { word -> keys.distance(typed, word, WordList.MAX_COST, landings.takeIf { l -> l.isNotEmpty() }) }
                 .filterValues { cost -> cost > 0f && cost <= WordList.MAX_COST }
             val found = list.corrections(typed, keys, 10_000, landings).associate { correction -> correction.word to correction.cost }
@@ -197,6 +196,34 @@ class WordListTest {
         }
     }
 
+    /**
+     * LatinIME's German list is an encyclopedia's: the "di" of Italian names and the "do" of English titles
+     * were among its commonest words, so "du" and "so" with one key missed stayed as they stood.
+     */
+    @Test
+    fun theShortWordsOfNamesAndTitlesAreSlipsWhereTheFingerWasBesideTheKey() {
+        val list = real() ?: return
+        // The u is to the left of the i, the s of the d.
+        assertEquals("du", list.space("di", landings(2, 1, -14f)))
+        assertEquals("so", list.space("do", landings(2, 0, -14f)))
+        assertEquals("den", list.space("sen", landings(3, 0, 14f)))
+        for (word in listOf("di", "do", "de", "la", "and", "for", "one", "sen", "van", "Dr", "St", "new")) {
+            assertEquals(word, list.space(word), "typed with care")
+            assertEquals(word, list.correction(word, list.corrections(word, keys, 4))?.word ?: word, "not known where")
+        }
+        assertEquals("di", list.space("di", landings(2, 1, 14f)), "towards the o")
+        // What is said is as usual as it was.
+        for (word in listOf("na", "ne", "ha")) assertEquals(word, list.space(word, landings(2, 0, -14f)), word)
+        assertEquals("och", list.space("och"))
+        assertEquals("gender", list.space("gender"), "a word of today, which only read as \"gen\" and \"der\"")
+        val english = english() ?: return
+        val keys = KeyNeighbours.of(KeyboardLanguage.English)
+        fun space(typed: String, x: Float) = english.correction(typed, english.corrections(typed, keys, 4, landings(typed.length, 1, x)))?.word ?: typed
+        assertEquals("me", space("mr", -14f), "the e is to the left of the r")
+        assertEquals("Mr", space("Mr", 0f))
+        assertEquals("mr", space("mr", 0f))
+    }
+
     @Test
     fun aWordThatMayBeAnothersSlipIsOfferedThatOne() {
         val list = WordList(listOf("schon" to 160, "schön" to 100, "det" to 95, "der" to 216, "den" to 90))
@@ -237,5 +264,31 @@ class WordListTest {
         assertEquals("WhatsApp", list.spelled("whatsapp"))
         assertEquals(255, list.frequency("über"), "no more than the scale has")
         assertEquals(0, WordList.parse("").size)
+    }
+
+    @Test
+    fun wordsOfNowAndOfAustriaAreKnownBehindTheUsualOnes() {
+        val file = File("../keyboard-android/src/main/assets/keyboard/de.txt")
+        if (!file.exists()) return
+        val list = WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German))
+        val keys = KeyNeighbours.of(KeyboardLanguage.German)
+        fun put(typed: String) = list.capitalFor(typed) ?: list.correction(typed, list.corrections(typed, keys, 4))?.word ?: typed
+        for (word in listOf("gecheckt", "mergen", "gehostet", "chillig", "gamen", "Billa", "Schulübung", "Eierschwammerl")) assertEquals(word, put(word.lowercase()))
+        assertEquals("hatten", put("haten"), "still a slip, though some say it")
+        assertEquals("Morgen", list.completions("morg", 3).first().replaceFirstChar { it.uppercaseChar() })
+        assertTrue(list.frequency("checken") < list.frequency("schauen"))
+    }
+
+    /** LatinIME's German list is an encyclopedia's: what is only said was made into what it has. */
+    @Test
+    fun aSpokenWordTypedRightStays() {
+        val list = real() ?: return
+        for (word in listOf("geschmeckt", "leckeren", "geguckt", "konntest", "wurdest", "musstest", "solltet", "deins", "nennst", "eklig", "kapiert", "tippe", "boah", "draus", "angepisst", "scheisse")) {
+            assertEquals(word, list.space(word, List(word.length) { Landing(0f, 0f, 35f, 56f) }), word)
+        }
+        assertEquals("Mikro", list.capitalFor("mikro"))
+        assertEquals(0, list.frequency("beschissen"), "known, and never offered")
+        assertEquals("Jacke", list.space("kacke"), "mostly a slip, and one nobody wants to have sent")
+        assertEquals("nein", list.space("bein", landings(4, 0, 17f)), "the finger was between b and n")
     }
 }

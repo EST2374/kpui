@@ -152,6 +152,45 @@ class DeparturesTest {
     }
 
     @Test
+    fun aTrainOfSeveralTimetablesIsListedOnce() {
+        fun row(feed: String, display: String, short: String, headsign: String, mode: String, time: String, track: String? = null, late: Int? = null) =
+            "{\"mode\":\"$mode\",\"displayName\":\"$display\",\"tripShortName\":\"$short\",\"headsign\":\"$headsign\",\"tripId\":\"20261225_00:00_${feed}_$display$short\"," +
+                "\"realTime\":${late != null},\"place\":{\"name\":\"A\",\"lat\":1.0,\"lon\":2.0,\"scheduledDeparture\":\"2026-12-25T$time:00Z\"," +
+                "\"departure\":\"2026-12-25T$time:${if (late == null) "00" else "30"}Z\"${if (track == null) "" else ",\"track\":\"$track\""}}}"
+        // Vienna's and Salzburg's main stations on 25 December 2026.
+        val board = Transitous.readDepartures(
+            "{\"stopTimes\":[" + listOf(
+                row("sk-zsr", "RRR 7781", "7781", "Bratislava-Petržalka", "REGIONAL_RAIL", "00:10"),
+                row("at-Railway", "S60", "S 7781", "Bratislava-Petržalka", "SUBURBAN", "00:10", track = "10"),
+                row("at-Railway", "S80", "S 25080", "Wien Aspern Nord", "SUBURBAN", "00:20", track = "12"),
+                row("at-Railway", "S80", "S 25480", "Wien Aspern Nord", "SUBURBAN", "00:20", track = "4"),
+                row("at-Railway", "EN 414", "EN 414", "Stuttgart Hauptbahnhof", "NIGHT_RAIL", "02:55"),
+                row("de-DELFI", "62N", "000414", "Hauptbahnhof", "LONG_DISTANCE", "02:55", track = "5", late = 0),
+                row("si-nap", "EN 414", "EN 414", "Jesenice - Stuttgart Hbf", "REGIONAL_RAIL", "02:55", late = 0),
+                row("de-DELFI", "ICE 461", "ICE 461", "Flughafen Wien", "HIGHSPEED_RAIL", "03:11", late = 0),
+                row("de-DELFI", "90", "000461", "Flughafen Wien", "HIGHSPEED_RAIL", "03:11"),
+                // One train in two parts, and a number that comes again an hour later.
+                row("de-DELFI", "RE 7", "RE 5607", "Bonn", "REGIONAL_RAIL", "04:00"),
+                row("de-DELFI", "RE 7", "RE 5607", "Krefeld", "REGIONAL_RAIL", "04:00"),
+                row("at-Railway", "RE 7", "RE 5607", "Bonn", "REGIONAL_RAIL", "05:00"),
+                row("a", "7", "12", "Harbour", "BUS", "06:00"),
+                row("b", "7", "12", "Harbour", "BUS", "06:00"),
+            ).joinToString(",") + "]}",
+        )
+        assertEquals(
+            listOf(
+                "S60 Bratislava-Petržalka 10", "S80 Wien Aspern Nord 12", "S80 Wien Aspern Nord 4", "EN 414 Stuttgart Hauptbahnhof 5",
+                "ICE 461 Flughafen Wien null", "RE 7 Bonn null", "RE 7 Krefeld null", "RE 7 Bonn null", "7 Harbour null", "7 Harbour null",
+            ),
+            board.departures.map { "${it.line} ${it.headsign} ${it.track}" },
+        )
+        val night = board.departures.first { it.line == "EN 414" }
+        assertTrue(night.realTime)
+        assertEquals(LegMode.NightRail, night.mode)
+        assertEquals("20261225_00:00_de-DELFI_62N000414", night.trip)
+    }
+
+    @Test
     fun theSameStopIsAskedForOnceAMinute(): Unit = runBlocking {
         val asked = ArrayList<String>()
         var status = 200
@@ -461,7 +500,7 @@ class DeparturesTest {
         // Found by its name, since a card on its way out takes no input.
         fun card() = window.find { it.text == "Element Avenue 1" }.maxOf { it.bounds.y }
         val rest = card()
-        window.swipe("stop-header", 0f, 120f)
+        window.swipe("place-card", 0f, 120f)
         assertNull(opened.model.place)
         window.renderFrame()
         window.advance(60)
@@ -480,7 +519,7 @@ class DeparturesTest {
         val opened = open(SettingsStore.inMemory(mapOf("camera" to "0.5\t${0.5 - 250.0 / (256 shl 16)}\t16.0")))
         opened.tapAt(300.0, 0.0)
         assertEquals("Element Avenue 1", opened.model.place?.name)
-        val card = opened.window.boundsOf("stop-header")
+        val card = opened.window.boundsOf("place-card")
         val shown = 400f + opened.model.camera.screenY(SampleTown.point(300.0, 0.0))
         assertTrue(shown < card.top - 20f, "the stop shows at $shown, the card begins at ${card.top}")
 
@@ -541,7 +580,7 @@ class DeparturesTest {
             val x = 195f + model.camera.screenX(call.point)
             val y = 400f + model.camera.screenY(call.point)
             assertTrue(x in 0f..(390f - 64f), "${call.name} is at $x")
-            assertTrue(y > MapsModel.SEARCH_BAR && y < window.boundsOf("stop-header").top, "${call.name} is at $y")
+            assertTrue(y > MapsModel.SEARCH_BAR && y < window.boundsOf("place-card").top, "${call.name} is at $y")
         }
 
         // The stops before wait behind one line.

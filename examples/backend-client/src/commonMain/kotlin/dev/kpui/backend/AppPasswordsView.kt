@@ -26,9 +26,6 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
     private var deleting: AppPassword? by state(null)
     private var error: String? by state(null)
 
-    // What was copied last, to say so on its row.
-    private var copied: String? by state(null)
-
     init {
         if (backend.signedIn) launch { backend.loadAppPasswords() }
         own(
@@ -118,7 +115,7 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
             if (backend.server.startsWith("http://")) {
                 text("Your server has no https yet. Most programs refuse to sign in without it.") { size(13.px); color(palette.danger) }
             }
-            button("Done", ButtonVariant.Primary) { id("app-password-done"); selfEnd(); onClick { made = null; copied = null } }
+            button("Done", ButtonVariant.Primary) { id("app-password-done"); selfEnd(); onClick { made = null } }
         }
     }
 
@@ -131,10 +128,7 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
                 text(label) { size(13.px); color(palette.textMuted) }
                 text(value) { size(15.px) }
             }
-            button(if (copied == key) "Copied" else "Copy", ButtonVariant.Default) {
-                id("app-password-copy-$key"); flexNone()
-                onClick { it.window.clipboardText = value; copied = key }
-            }
+            copyButton(value, key = key) { id("app-password-copy-$key"); flexNone() }
         }
     }
 
@@ -150,7 +144,6 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
             try {
                 val secret = backend.createAppPassword(called, scopes, password)
                 close()
-                copied = null
                 made = called to secret
             } catch (e: CancellationException) {
                 throw e

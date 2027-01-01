@@ -1,0 +1,52 @@
+#!/bin/sh
+# Starts the editor with the classes of its last first run at hand. Java 25 can write down what a
+# program loaded and linked (an AOT cache, JEP 483 and 514); a start that maps that file has its
+# window in little more than half the time, and needs less memory. The file is made when the first
+# window is closed, beside the program, so that installing a new one throws it away. Java compares
+# it with the program and itself and goes without it when they differ.
+
+app=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P) || exit 1
+
+if [ -n "$JAVA_HOME" ]; then
+    release=$JAVA_HOME/release
+else
+    java=$(command -v java) && release=$(dirname "$(dirname "$(readlink -f "$java")")")/release
+fi
+version=$(sed -n 's/^JAVA_VERSION="\([0-9]*\).*/\1/p' "$release" 2>/dev/null)
+if [ "${version:-0}" -lt 25 ]; then
+    exec "$app/bin/desktop" "$@"
+fi
+
+# Another Java needs another file.
+cache=$app/aot/$(cksum < "$release" | tr -d ' ').aot
+if [ -s "$cache" ]; then
+    export DESKTOP_OPTS="$DESKTOP_OPTS \"-XX:AOTCache=$cache\""
+    exec "$app/bin/desktop" "$@"
+fi
+
+# Only a window that someone used shows what the next one needs, not a server or a measurement.
+for argument in "$@"; do
+    case $argument in --*) exec "$app/bin/desktop" "$@" ;; esac
+done
+mkdir -p "$app/aot" 2>/dev/null
+if [ ! -w "$app/aot" ]; then
+    exec "$app/bin/desktop" "$@"
+fi
+
+# What a run left that was killed while it wrote.
+find "$app/aot" -type f -mtime +0 -exec rm -f {} + 2>/dev/null
+# Under a name of its own until it is whole: a logout may end this in the middle, and a second
+# window may be open.
+export DESKTOP_OPTS="$DESKTOP_OPTS \"-XX:AOTCacheOutput=$cache.$$\""
+"$app/bin/desktop" "$@" &
+editor=$!
+trap 'kill "$editor" 2>/dev/null' HUP INT TERM
+wait "$editor"
+result=$?
+# A signal ends the first wait before the editor has ended.
+wait "$editor" 2>/dev/null
+if [ "$result" -eq 0 ] && [ -s "$cache.$$" ]; then
+    mv -f "$cache.$$" "$cache"
+fi
+rm -f "$cache.$$"*
+exit "$result"

@@ -75,7 +75,7 @@ enum class PermissionGroup(val title: String, val detail: String, val permission
     Phone("Phone", "Calls and the call log", listOf("android.permission.CALL_PHONE", "android.permission.READ_PHONE_STATE", "android.permission.READ_CALL_LOG")),
     Sms("SMS", "Messages", listOf("android.permission.READ_SMS", "android.permission.SEND_SMS", "android.permission.RECEIVE_SMS", "android.permission.RECEIVE_MMS")),
     Photos("Photos and videos", "Photos, Files", listOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO")),
-    Camera("Camera", "Camera", listOf("android.permission.CAMERA")),
+    Camera("Camera", "The Camera app", listOf("android.permission.CAMERA")),
     Microphone("Microphone", "Camera's videos", listOf("android.permission.RECORD_AUDIO")),
     Location("Location", "Weather, Maps, the Wi-Fi networks here", listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION")),
     Nearby("Nearby devices", "Bluetooth here", listOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN")),

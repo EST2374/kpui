@@ -10,6 +10,7 @@ import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
 import dev.kpui.SystemAppearance
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.SavedFormat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -137,6 +138,9 @@ class MapsModel(
     private val language: String = Locale.getDefault().language,
     zone: ZoneId = ZoneId.systemDefault(),
 ) : Entity() {
+    // Before anything below reads them.
+    init { SavedFormat.open(settings, SavedFormat.MAPS) }
+
     /** The screens, [MapsScreen.Map] at the bottom. */
     val nav = Nav(MapsScreen.Map)
 
@@ -384,6 +388,9 @@ class MapsModel(
 
     /** What leaves the stop on the card. */
     val departures = Departures(this, clock, zone)
+
+    /** The places the user saved: home, work and any other. */
+    val savedPlaces = SavedPlaces(settings)
 
     /** The routes saved for where there is no connection. */
     val savedRoutes = SavedRoutes(settings, clock)
@@ -695,12 +702,43 @@ class MapsModel(
     internal fun openStop(stop: MapPlace) {
         place = stop
         departures.open(stop)
-        val under = camera.screenY(stop.point) - (height / 2f - stopCard(height) - STOP_ROOM)
-        if (under > 0f) glide(-under)
+        uncover(stop.point, stopCard(height))
     }
 
-    // Moves the map by [dy] pixels, fast at first and slowing into place.
-    private fun glide(dy: Float) {
+    // Moves the map when a card would lie, [card] pixels tall or in a column beside it, over [point].
+    private fun uncover(point: GeoPoint, card: Float) {
+        if (DirectionsPanels.beside(width, height)) {
+            val under = DirectionsPanels.column(width) + 12f + STOP_ROOM - width / 2f - camera.screenX(point)
+            if (under > 0f) glide(under, 0f)
+        } else {
+            val under = camera.screenY(point) - (height / 2f - card - STOP_ROOM)
+            if (under > 0f) glide(0f, -under)
+        }
+    }
+
+    /** The saved places whose signs the map shows: from a town's size on, or home and work would lie on each other. */
+    internal val savedOnMap: List<SavedPlace> get() = if (camera.zoom >= SAVED_ZOOM) savedPlaces.list else emptyList()
+
+    /** Whether a tap on the sign of a saved place opens its card: not while a way is chosen or travelled. */
+    internal val canOpenSaved: Boolean get() = !directions.open && !journey.active
+
+    /** A tap on the map at [dx] and [dy], as [tapStop] takes it, on the sign of a saved place: its card opens. */
+    fun tapSaved(dx: Float, dy: Float): Boolean {
+        if (!canOpenSaved) return false
+        fun away(saved: SavedPlace) = hypot(dx - camera.screenX(saved.place.point), dy - camera.screenY(saved.place.point))
+        openSaved(savedOnMap.minByOrNull(::away)?.takeIf { away(it) <= TAP_REACH } ?: return false)
+        return true
+    }
+
+    /** Opens the card of [saved], whose sign is on the map. */
+    internal fun openSaved(saved: SavedPlace) {
+        if (saved.place.kind == PlaceKind.Stop && routes != null) return openStop(saved.place)
+        place = saved.place
+        uncover(saved.place.point, PLACE_CARD)
+    }
+
+    // Moves the map by [dx] and [dy] pixels, fast at first and slowing into place.
+    private fun glide(dx: Float, dy: Float) {
         press()
         letGo()
         val from = camera
@@ -710,7 +748,8 @@ class MapsModel(
                 delay(FRAME_MILLIS)
                 elapsed += FRAME_MILLIS
                 val t = (elapsed.toFloat() / ZOOM_MILLIS).coerceAtMost(1f)
-                camera = from.moved(0f, dy * (1f - (1f - t) * (1f - t)))
+                val way = 1f - (1f - t) * (1f - t)
+                camera = from.moved(dx * way, dy * way)
             }
             motion = null
             settle()
@@ -786,7 +825,11 @@ class MapsModel(
     internal fun showWay(box: GeoBox) {
         beforeWay = camera
         fitted = null
-        cover(0f, SEARCH_BAR, stopCard(height), DirectionsPanels.BUTTONS)
+        if (DirectionsPanels.beside(width, height)) {
+            cover(DirectionsPanels.column(width) + 24f, SEARCH_BAR, 0f, DirectionsPanels.BUTTONS)
+        } else {
+            cover(0f, SEARCH_BAR, stopCard(height), DirectionsPanels.BUTTONS)
+        }
         fitRoute(box, WAY_ZOOM)
         fitted = null
     }
@@ -981,8 +1024,16 @@ class MapsModel(
 
     /** Keeps [chosen], a place found by name, among the last places. */
     internal fun remember(chosen: MapPlace) {
+        // A saved place is offered before these anyway, and would only push another one out.
+        if (savedPlaces.of(chosen) != null) return
         recents = (listOf(chosen) + recents.filter { it.point != chosen.point }).take(MAX_RECENTS)
         settings.setLines(RECENTS, recents.map { it.line() })
+    }
+
+    /** Saves the place of [draft] as it says. The card of a point on the map takes the name it has now. */
+    internal fun savePlace(draft: PlaceDraft) {
+        val saved = savedPlaces.save(draft.place, draft.tag, draft.name)
+        if (place == draft.place) place = saved.place
     }
 
     /** Opens a web page in the system's browser. */
@@ -993,6 +1044,7 @@ class MapsModel(
     /** Takes the marker and the card away. */
     fun closePlace() {
         place = null
+        directions.unpark()
     }
 
     /** Hands the place shown to another app, as a `geo:` link: a navigation app takes it from there. */
@@ -1030,6 +1082,8 @@ class MapsModel(
 
     /** The search field took the focus: its panel opens, with the last places while there is nothing typed. */
     fun openSearch() {
+        // Another place is looked for: the route behind the card is not what back means then.
+        if (directions.parked) directions.close()
         searchOpen = true
     }
 
@@ -1059,10 +1113,22 @@ class MapsModel(
         finder.stop()
         searchOpen = false
         show(chosen)
-        if (chosen.kind == PlaceKind.Stop && routes != null) {
-            departures.open(chosen)
-            // Into the middle of what the card leaves free.
-            camera = camera.moved(0f, -stopCard(height) / 2f)
+        if (chosen.kind == PlaceKind.Stop && routes != null) board(chosen)
+    }
+
+    /** Shows [stop] and what leaves it from [time] on. */
+    internal fun showStop(stop: MapPlace, time: Long) {
+        show(stop)
+        board(stop, time)
+    }
+
+    private fun board(stop: MapPlace, time: Long = 0L) {
+        departures.open(stop, time)
+        // Into the middle of what the card leaves free.
+        camera = if (DirectionsPanels.beside(width, height)) {
+            camera.moved(DirectionsPanels.column(width) / 2f, 0f)
+        } else {
+            camera.moved(0f, -stopCard(height) / 2f)
         }
     }
 
@@ -1088,11 +1154,12 @@ class MapsModel(
 
     /**
      * The button with the crosshair: asks for the location when it may not be read yet (or,
-     * refused for good, opens the app's settings), then shows the phone's place and keeps the
+     * refused for good, opens the app's settings, unless [openSettings] says that the user did
+     * not ask for that), then shows the phone's place and keeps the
      * map on it until the user drags the map away. Pressed while the map is on it already, it
      * turns the map with the phone ([headingUp]), and pressed once more it turns it north.
      */
-    fun locate() {
+    fun locate(openSettings: Boolean = true) {
         val asker = asker ?: return
         if (platform == null) return
         val known = here
@@ -1117,12 +1184,12 @@ class MapsModel(
         }
         launch {
             location = if (location == PermissionState.DeniedForGood) {
-                asker.openSettings()
+                if (openSettings) asker.openSettings()
                 look(asker, ask = false)
             } else {
                 look(asker, ask = true)
             }
-            if (location == PermissionState.Granted) located()
+            if (location == PermissionState.Granted) located() else directions.placeDenied()
         }
     }
 
@@ -1460,7 +1527,7 @@ class MapsModel(
             }
             if (departures.unfollow()) return true
             if (place != null) {
-                place = null
+                closePlace()
                 return true
             }
         }
@@ -1473,6 +1540,7 @@ class MapsModel(
         directions.release()
         departures.release()
         savedRoutes.release()
+        savedPlaces.release()
         updates?.close()
         updates = null
         setAlarm(0L)
@@ -1539,8 +1607,17 @@ class MapsModel(
         /** How high the card of a stop is on a map [mapHeight] pixels high: room for a few departures, and for the map above. */
         internal fun stopCard(mapHeight: Float): Float = (mapHeight * 0.55f).coerceIn(200f, 380f)
 
+        /** The same where the card stands beside the map: on a phone held sideways, all below the search bar. */
+        internal fun stopCardBeside(mapHeight: Float): Float = maxOf(stopCard(mapHeight), minOf(mapHeight - SEARCH_BAR, 380f))
+
         // How far beside a stop's mark or its name a finger still means it.
         private const val TAP_REACH = 22f
+
+        // From which zoom on the saved places have their signs on the map.
+        private const val SAVED_ZOOM = 10f
+
+        /** How tall the card of a place is that is no stop. */
+        internal const val PLACE_CARD = 144f
 
         // The room a tapped stop keeps above its card.
         private const val STOP_ROOM = 56f

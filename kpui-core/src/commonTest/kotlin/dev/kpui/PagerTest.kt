@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** What the pager's pages were built from, and what the test's view made of the reports. */
@@ -72,11 +73,12 @@ class PagerTest {
         window.mouseDown(100f, 100f)
         window.mouseMove(60f, 100f)
         val dragged = window.redraw()
-        assertEquals(-40f, dragged.pageXs()["V0"], "a kept view moves with the drag")
-        assertEquals(160f, dragged.pageXs()["V1"])
+        // The 3 px that made the press a drag are left out.
+        assertEquals(-37f, dragged.pageXs()["V0"], "a kept view moves with the drag")
+        assertEquals(163f, dragged.pageXs()["V1"])
         window.mouseMove(40f, 100f)
         val further = window.redraw()
-        assertEquals(-60f, further.pageXs()["V0"], "and keeps moving")
+        assertEquals(-57f, further.pageXs()["V0"], "and keeps moving")
     }
 
     @Test
@@ -239,8 +241,9 @@ class PagerTest {
         window.redraw()
         window.mouseDown(100f, 100f)
         window.mouseMove(60f, 100f)
-        // A fifth of a page: page 1 has come 80 px towards the pager's left edge.
-        assertEquals(160f, window.redraw().pageXs()["Page 1"])
+        // Page 1 has come as far towards the pager's left edge as the mouse went since the
+        // press became a drag, 3 px after it.
+        assertEquals(163f, window.redraw().pageXs()["Page 1"])
         window.mouseUp(60f, 100f)
         // Without a flick the pager keeps the page the position is less than half into, and
         // glides back within its settle time.
@@ -335,10 +338,10 @@ class PagerTest {
         window.redraw(0L)
         window.mouseDown(150f, 100f)
         window.mouseMove(40f, 100f)
-        assertEquals(90f, window.redraw(16L).pageXs()["Page 1"])
+        assertEquals(93f, window.redraw(16L).pageXs()["Page 1"])
         window.withReleaseVelocity(-500f, 0f) { window.mouseUp(40f, 100f) }
         // 4 px in 8 ms are the finger's. A glide of a fixed length began four times as fast.
-        val moved = 90f - window.redraw(24L).pageXs()["Page 1"]!!
+        val moved = 93f - window.redraw(24L).pageXs()["Page 1"]!!
         assertTrue(moved in 3.5f..8f, "moved $moved px")
         assertEquals(0f, window.redraw(400L).pageXs()["Page 1"])
     }
@@ -443,6 +446,120 @@ class PagerTest {
         window.redraw(300L)
         assertEquals(setOf(2, 3, 4), builds.keys)
         assertTrue(builds.values.all { it == 1 }, "built $builds")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A wheel and a touchpad
+    // -----------------------------------------------------------------------------------------
+
+    private fun wheelWindow(page: Div.(Int) -> Unit = { text("Page $it") }) = window { view ->
+        pager(count = 4, page = view.page, onPageChange = { if (view.takesReports) view.take(it) else view.report(it) }, block = { h(200.px) }, content = page)
+    }
+
+    /** Scrolls sideways by each of [steps], one every 16 ms from [at] on; answers when the last came. */
+    private fun Window.wheel(at: Long, vararg steps: Float): Long {
+        var t = at
+        for (step in steps) {
+            t += 16L
+            redraw(t)
+            scroll(100f, 100f, step, 0f)
+        }
+        return t
+    }
+
+    @Test
+    fun twoFingersSidewaysTurnOnePage() {
+        val (window, view, host) = wheelWindow()
+        window.redraw()
+        // The pages follow what is not a page yet.
+        var t = window.wheel(0L, 20f)
+        assertEquals(-20f, window.redraw(t).pageXs()["Page 0"])
+        t = window.wheel(t, 20f, 20f)
+        assertEquals(1, view.page)
+        // The rest of a long swipe turns no other.
+        t = window.wheel(t, 60f, 80f, 80f, 60f, 40f, 20f, 5f)
+        assertEquals(listOf(1), view.changes)
+        assertEquals(0f, window.settleAsAHostDraws(host, t).pageXs()["Page 1"])
+        // The next one does, and one to the left goes back.
+        t = window.wheel(t + 400L, 30f, 30f)
+        assertEquals(2, view.page)
+        t = window.wheel(t + 400L, -30f, -30f)
+        assertEquals(listOf(1, 2, 1), view.changes)
+        assertEquals(0f, window.settleAsAHostDraws(host, t).pageXs()["Page 1"])
+    }
+
+    @Test
+    fun aSecondSwipeCatchesThePageOnItsWay() {
+        val (window, view, host) = wheelWindow()
+        window.redraw()
+        window.wheel(0L, 60f)
+        assertEquals(1, view.page)
+        val t = window.wheel(210L, 60f)
+        assertEquals(2, view.page)
+        assertEquals(0f, window.settleAsAHostDraws(host, t).pageXs()["Page 2"])
+    }
+
+    @Test
+    fun aLittleSidewaysGoesBackByItself() {
+        val (window, view, host) = wheelWindow()
+        window.redraw()
+        val t = window.wheel(0L, 30f)
+        assertEquals(-30f, window.redraw(t).pageXs()["Page 0"])
+        assertEquals(0f, window.settleAsAHostDraws(host, t).pageXs()["Page 0"], "nobody lifts a finger from a wheel")
+        assertEquals(emptyList(), view.changes)
+        // Once it stands still it asks for no more frames.
+        val asked = host.frames
+        window.redraw(5_000L)
+        window.redraw(5_016L)
+        assertEquals(asked, host.frames)
+    }
+
+    @Test
+    fun aRefusedWheelSeesThePagesGoBack() {
+        val (window, view, host) = wheelWindow()
+        view.takesReports = false
+        window.redraw()
+        val t = window.wheel(0L, 60f)
+        assertEquals(listOf(1), view.changes)
+        assertEquals(0, view.page)
+        view.notify()
+        assertEquals(0f, window.settleAsAHostDraws(host, t).pageXs()["Page 0"])
+    }
+
+    @Test
+    fun aWheelAtTheEndIsForWhatIsAround() {
+        val (window, view, _) = wheelWindow()
+        window.redraw()
+        assertFalse(window.scroll(100f, 100f, -60f, 0f), "there is no page before the first")
+        assertFalse(window.scroll(100f, 100f, 0f, 60f), "up and down is not the pager's")
+        assertTrue(window.scroll(100f, 100f, 60f, 0f))
+        assertEquals(listOf(1), view.changes)
+    }
+
+    @Test
+    fun aListOnThePageScrollsAfterFingersThatDriftSideways() {
+        val (window, view, _) = wheelWindow {
+            div { id("list"); h(200.px); overflowYScroll(); div { h(1000.px); shrink0() } }
+        }
+        window.redraw()
+        assertTrue(window.scroll(100f, 100f, 4f, 1f))
+        assertTrue(window.scroll(100f, 100f, 1f, 30f))
+        // From here on the gesture is the list's, and drifting far does not turn the page.
+        repeat(4) { window.scroll(100f, 100f, 30f, 10f) }
+        window.redraw()
+        assertEquals(emptyList(), view.changes)
+    }
+
+    @Test
+    fun whatScrollsSidewaysOnThePageKeepsItsGestureAtItsEnd() {
+        val (window, view, _) = wheelWindow {
+            div { id("wide"); row(); h(200.px); overflowXScroll(); div { w(260.px); shrink0() } }
+        }
+        window.redraw()
+        val t = window.wheel(0L, 40f, 40f, 40f, 40f, 40f)
+        assertEquals(emptyList(), view.changes, "the page was not meant")
+        window.wheel(t + 600L, 40f, 40f)
+        assertEquals(listOf(1), view.changes, "a new gesture at the end is")
     }
 
     // -----------------------------------------------------------------------------------------

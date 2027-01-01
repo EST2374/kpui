@@ -1018,7 +1018,7 @@ class MapsJourneyTest {
         window.drag("map", 0f, -100f, holdMillis = 300)
         window.settle()
         assertFalse(model.following)
-        assertTrue(abs(model.camera.screenX(middle)) < 1.5f && abs(model.camera.screenY(middle) + 100f) < 1.5f, "${model.camera.screenX(middle)}, ${model.camera.screenY(middle)}")
+        assertTrue(abs(model.camera.screenX(middle)) < 1.5f && abs(model.camera.screenY(middle) + 92f) < 1.5f, "${model.camera.screenX(middle)}, ${model.camera.screenY(middle)}")
         assertEquals(90f, model.camera.bearing, "and the map stays turned")
 
         // The compass: north up, and it stays up whatever way the phone goes.

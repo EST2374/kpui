@@ -5,8 +5,9 @@ package dev.kpui
  * Photoshop, After Effects, SVG and CSS (`mix-blend-mode`) share, by their names there.
  *
  * Where only one of the two has a colour, that colour shows; where both do, the mode makes one
- * of them, per channel for all but [Hue], [Saturation], [Color] and [Luminosity]. [Mask] is
- * different: it cuts.
+ * of them, per channel for all but [Hue], [Saturation], [Color] and [Luminosity]. [Mask], [Cut],
+ * [MaskByBrightness] and [CutByBrightness] are different: they cut what is under them and are
+ * not seen themselves.
  */
 @ExperimentalKpuiApi
 enum class BlendMode {
@@ -67,4 +68,19 @@ enum class BlendMode {
      * A soft mask is a layer with what is to be cut and in it, last, a layer with the mask.
      */
     Mask,
+
+    /** The opposite of [Mask]: what the group covers goes, as much of it as the group is opaque there. */
+    Cut,
+
+    /**
+     * [Mask] by how bright the group is and not by how opaque: white keeps all of what is under
+     * it, black and what the group does not cover nothing.
+     */
+    MaskByBrightness,
+
+    /** The opposite of [MaskByBrightness]: white takes all away, black and what it does not cover nothing. */
+    CutByBrightness;
+
+    /** Whether it cuts what is under it, like [Mask], instead of mixing with it. */
+    val cuts: Boolean get() = this >= Mask
 }
