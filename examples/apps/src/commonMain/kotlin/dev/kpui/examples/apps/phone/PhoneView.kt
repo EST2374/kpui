@@ -28,6 +28,7 @@ import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageHeight
+import dev.kpui.examples.apps.SEARCH_HEIGHT
 import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.contacts.Contact
@@ -962,13 +963,11 @@ class PhoneView(
         run {
             div {
                 row(); itemsCenter(); gap(8.px); px(12.px); pb(8.px); flexNone()
-                textField(calls.query, placeholder = "Search calls", style = {
-                    includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); drop(14f); px(14.px)
-                }) { calls.query = it }
+                searchPill(calls.query, "Search calls", "call-search", style = { flex1(); minW(0.px) }) { calls.query = it }
                 div {
-                    id("calls-missed"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); flexNone(); cursorPointer()
+                    id("calls-missed"); row(); itemsCenter(); gap(6.px); h(SEARCH_HEIGHT.px); px(14.px); flexNone(); cursorPointer()
                     role(Role.Button); label(if (calls.missedOnly) "Show all calls" else "Show missed calls only")
-                    drop(if (calls.missedOnly) palette.danger else palette.surface, 14f); floatingEdge()
+                    drop(if (calls.missedOnly) palette.danger else palette.surface, 20f); floatingEdge()
                     active { opacity(0.8f) }
                     onClick { calls.missedOnly = !calls.missedOnly }
                     icon(directionIcon(CallType.Missed)) { size(16.px); stroke(2f); color(if (calls.missedOnly) palette.onDanger else palette.danger) }

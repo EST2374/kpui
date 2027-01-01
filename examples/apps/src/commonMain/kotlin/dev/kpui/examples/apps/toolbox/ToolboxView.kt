@@ -3,6 +3,8 @@ package dev.kpui.examples.apps.toolbox
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.noMatch
+import dev.kpui.examples.apps.searchPill
 
 /** The toolbox's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun toolboxThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
@@ -41,9 +43,9 @@ class ToolboxView(
                     )
                 }
             }
-            searchField(
-                model.query, placeholder = "Search apps", onSubmit = { model.openFirst() },
-                field = { id("search"); includeComposition(); autoFocus() }, style = { if (narrow) wFull() else w(260.px).flexNone() },
+            searchPill(
+                model.query, "Search apps", "search", onSubmit = { model.openFirst() },
+                style = { if (narrow) wFull() else w(260.px).flexNone() }, field = { autoFocus() },
             ) { model.query = it }
         }
         div {
@@ -64,9 +66,8 @@ class ToolboxView(
             }
             if (!any) {
                 div {
-                    id("nothing"); col(); itemsCenter(); pt(48.px); gap(4.px)
-                    text("No app matches “${model.query.trim()}”") { size(15.px) }
-                    caption("Escape clears the search")
+                    id("nothing"); pt(48.px)
+                    noMatch("app")
                 }
             }
         }

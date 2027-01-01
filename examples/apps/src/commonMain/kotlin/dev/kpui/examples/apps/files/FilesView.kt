@@ -14,6 +14,7 @@ import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
+import dev.kpui.examples.apps.noMatchWords
 
 /** The files app's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
@@ -197,7 +198,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun Div.homePage(room: Px) {
         val palette = theme.palette
         if (model.query.isNotBlank()) {
-            fileList(FilesScreen.Home, empty = "No file is called like that.", top = room)
+            fileList(FilesScreen.Home, empty = noMatchWords("file"), top = room)
             return
         }
         div {
@@ -269,7 +270,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             }
             searchField("Search all files")
         }) { room ->
-            fileList(screen, empty = if (model.query.isBlank()) "No files yet." else "No file is called like that.", top = room)
+            fileList(screen, empty = if (model.query.isBlank()) "No files yet." else noMatchWords("file"), top = room)
         }
     }
 
@@ -436,7 +437,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             })
         }) { room ->
             fileList(screen, empty = when {
-                model.query.isNotBlank() -> "Nothing matches."
+                model.query.isNotBlank() -> noMatchWords("file")
                 screen is FilesScreen.Folder -> model.unreadable[screen.path] ?: "This folder is empty."
                 else -> "No files of this kind."
             }, top = room)
@@ -552,7 +553,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun Div.searchField(placeholder: String) = div {
         px(12.px); pb(8.px); flexNone()
-        searchPill(model.query, placeholder, "file-search") { model.query = it }
+        // Files that are picked are let go of before the search that found them.
+        searchPill(model.query, placeholder, "file-search", style = { if (model.selected.isNotEmpty()) onBack { model.clearSelection() } }) { model.query = it }
     }
 
     private fun Div.fileList(screen: FilesScreen, empty: String, top: Px = 0.px) {

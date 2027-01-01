@@ -2272,3 +2272,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     phone the lower cards of the calculator's skins had no place at all, so a finger could not find
     them. *Done:* a popover that slides counts as a change in each of its frames
     (`SheetSemanticsTest`).
+276. **Back leaves an app whose search has words in it (files, notes, contacts, messages, settings).**
+    `searchField` empties itself on Escape, but the system's back goes past it: on an app's first page
+    `navHost` takes none, so back closed the app instead of the search. *Done here:* `searchPill` in
+    `Common.kt` has an `onBack` while words are in the field. *Would help:* `searchField` doing so
+    itself, with a parameter for a page that is open only to search.

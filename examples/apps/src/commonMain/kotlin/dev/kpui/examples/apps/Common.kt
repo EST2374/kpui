@@ -132,19 +132,51 @@ fun Div.drop(fill: Color, radius: Float = 14f) {
 }
 
 /**
- * The search of a list at the top of its page: a [searchField], so with a magnifying glass before
+ * The search field of every app: a [searchField], so with a magnifying glass before
  * the words and a button that clears them, 44 px high in the [drop] shape. It floats over the list
  * ([underTop]), so it has the [floatingEdge] of what does.
  * It takes the word a keyboard is still composing; [key] is the id of the field in it.
+ *
+ * While words are in it, back empties it before it goes anywhere else: whoever searches the first
+ * page of an app wants the list back and not to leave the app. A page that is open only to search
+ * goes with one back, words or not, and says `backEmpties = false`; so does an app that sorts out
+ * by itself what back closes first.
+ *
+ * Enter calls [onSubmit]. [style] places the whole (`flex1()` in a bar), [field] is for the text
+ * field inside (`autoFocus()`).
  */
-fun ParentElement.searchPill(value: String, placeholder: String, key: String, onChange: (String) -> Unit): Div =
+fun ParentElement.searchPill(
+    value: String,
+    placeholder: String,
+    key: String,
+    onSubmit: (() -> Unit)? = null,
+    backEmpties: Boolean = true,
+    style: Div.() -> Unit = {},
+    field: TextInput.() -> Unit = {},
+    onChange: (String) -> Unit,
+): Div =
     // The glass and the button stand by the theme's height of a control.
-    themed(theme.copy(metrics = theme.metrics.copy(controlHeight = 44.px))) {
-        searchField(value, placeholder, field = {
+    themed(theme.copy(metrics = theme.metrics.copy(controlHeight = SEARCH_HEIGHT.px))) {
+        if (backEmpties && value.isNotEmpty()) onBack { onChange("") }
+        searchField(value, placeholder, onSubmit, field = {
             includeComposition(); id(key); drop(20f)
             floatingEdge()
+            field()
         }, onChange = onChange)
+        style()
     }
+
+/** How high a [searchPill] is, and what stands beside it. */
+internal const val SEARCH_HEIGHT = 44f
+
+/**
+ * Makes this box the page of a search that found nothing, in the same words in every app: "No note
+ * matches." for a [what] of "note". [hint] says what else to try, where there is something.
+ */
+internal fun Div.noMatch(what: String, hint: String? = null) = emptyPage(noMatchWords(what), hint)
+
+/** The words of [noMatch], where they do not have a page to themselves. */
+internal fun noMatchWords(what: String): String = "No $what matches."
 
 /**
  * A row that is swiped sideways and goes pale into [ground] at its right edge, so that what is cut

@@ -9,6 +9,8 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.noMatchWords
+import dev.kpui.examples.apps.searchPill
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlinx.coroutines.Job
@@ -1683,11 +1685,12 @@ class LauncherView(
         underDropBar()
         control()
         onKey("enter") { model.launchFirstMatch() }
-        textField(model.query, placeholder = "Search apps", style = {
-            includeComposition(); flex1(); h(44.px); px(18.px); roundedFull()
+        // Back closes the drawer, and the search with it.
+        searchPill(model.query, "Search apps", "drawer-search", backEmpties = false, style = { flex1(); minW(0.px) }, field = {
             // A command is run as it was typed: no keyboard makes "of" out of its "df".
             literal(model.typedCommand != null)
-            bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
+            // Over a wallpaper there is no page to float over: the pill lets it through, without an edge.
+            roundedFull(); shadowNone(); bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
             textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
         }) { model.search(it) }
     }
@@ -1799,7 +1802,7 @@ class LauncherView(
             if (apps.isEmpty() && model.query.isNotBlank()) {
                 div {
                     flex1(); col(); itemsCenter(); py(48.px)
-                    text("No apps match “${model.query.trim()}”") { color(Color.White.withAlpha(0.75f)) }
+                    text(noMatchWords("app")) { color(Color.White.withAlpha(0.75f)) }
                 }
             }
             child("strip", { drawerStrip }) {

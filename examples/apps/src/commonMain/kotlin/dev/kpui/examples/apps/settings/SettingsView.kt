@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.sideBySide
+import dev.kpui.examples.apps.noMatchWords
 
 // The search field's row under the list's title: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
@@ -281,7 +282,17 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun Div.noteBelow(room: Px, key: String, words: String) = div { col(); flexNone(); pt(room); note(key, words) }
 
     /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
-    private fun Div.page(setting: PhoneSetting) = screen(bar = { header(setting.title, first = true) }) { room -> pageBody(setting, room) }
+    private fun Div.page(setting: PhoneSetting) {
+        // The apps are looked through by their names: that field stays at the top, as the settings' own does.
+        val searches = setting == PhoneSetting.AllApps
+        underTop(height = (titleHeight() + if (searches) SEARCH_ROW else 0f).px, bar = {
+            header(setting.title, first = true)
+            if (searches) div {
+                px(12.px); pb(8.px); flexNone()
+                searchPill(model.appQuery, "Search apps", "apps-search") { model.appQuery = it }
+            }
+        }) { room -> pageBody(setting, room) }
+    }
 
     private fun Div.pageBody(setting: PhoneSetting, room: Px) {
         val palette = theme.palette
@@ -1011,13 +1022,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun Div.appList() {
-        div {
-            px(16.px); pb(8.px); flexNone()
-            textField(model.appQuery, placeholder = "Search apps", style = {
-                includeComposition(); id("apps-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-                border(0.px, Color.Transparent)
-            }) { model.appQuery = it }
-        }
         if (model.needsUsageAccess) {
             usageNote("apps-usage", "With usage access, the apps can be ordered by their size and by how long they were used.")
         } else if (model.usage.isNotEmpty()) {
@@ -1028,7 +1032,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         val shown = model.shownApps
         if (shown.isEmpty()) {
-            if (model.apps.isNotEmpty()) note("apps-none", "No app is called like that.")
+            if (model.apps.isNotEmpty()) note("apps-none", noMatchWords("app"))
             return
         }
         card {
@@ -1344,7 +1348,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         if (matches.isEmpty) {
             div {
                 id("no-results"); col(); itemsCenter(); gap(12.px); px(32.px); pt(48.px)
-                text("Nothing here is called like that.") { color(palette.textMuted); textCenter() }
+                text(noMatchWords("setting")) { color(palette.textMuted); textCenter() }
                 button("Search Android's settings", ButtonVariant.Ghost) {
                     id("search-system"); onClick { model.open(PhoneSetting.Everything) }
                 }

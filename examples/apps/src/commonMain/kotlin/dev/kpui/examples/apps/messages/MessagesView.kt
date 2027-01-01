@@ -22,6 +22,7 @@ import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.sideBySide
+import dev.kpui.examples.apps.noMatch
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
@@ -275,8 +276,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         if (hits.isEmpty()) {
             div {
-                id("no-hits"); col(); flex1(); center(); pt(top)
-                text("No message holds “${model.query.trim()}”.") { color(theme.palette.textMuted) }
+                id("no-hits"); pt(top)
+                noMatch("message")
             }
             return
         }

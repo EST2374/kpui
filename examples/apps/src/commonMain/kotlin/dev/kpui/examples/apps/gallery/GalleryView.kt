@@ -16,6 +16,8 @@ import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
+import dev.kpui.examples.apps.noMatch
+import dev.kpui.examples.apps.searchPill
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -651,17 +653,12 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun countRow(): Float = COUNT_ROW - COUNT_TEXT + SystemAppearance.fontScale.scale(COUNT_TEXT)
 
     private fun Div.searchBar() {
-        val palette = theme.palette
         if (model.selecting) selectionBar() else div {
             row(); itemsCenter(); gap(8.px); h(ALBUM_BAR.px); px(12.px); flexNone()
             topActions { headerButton("search-back", GalleryIcons.Back, "Back") { model.back() } }
             // What can be searched by stands in the field, where the eye is, not in a line under it.
-            val by = if (model.townNames) "Album, month, year, place or file name" else "Album, month, year or file name"
-            textField(model.query, placeholder = by, style = {
-                includeComposition(); id("search-field"); flex1(); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
-                floatingEdge()
-                autoFocus()
-            }) { model.query = it }
+            val by = if (model.townNames) "Album, date, place or file name" else "Album, date or file name"
+            searchPill(model.query, by, "search-field", backEmpties = false, style = { flex1(); minW(0.px) }, field = { autoFocus() }) { model.query = it }
         }
     }
 
@@ -694,11 +691,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             return
         }
         if (model.found.isEmpty()) {
-            div {
-                col(); flex1(); center(); gap(10.px); px(32.px); pt(room)
-                icon(AppIcons.Search) { size(40.px); stroke(1.4f); color(palette.textMuted) }
-                text("Nothing found for \"${model.query.trim()}\".") { color(palette.textMuted); textCenter() }
-            }
+            div { pt(room); noMatch("photo") }
             return
         }
         mediaGrid("search-grid", searchGridList, room) { model.foundRows(it) }

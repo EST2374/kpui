@@ -138,6 +138,7 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 - **Scrolling containers with rounded borders:** Always add `overflowHidden()` so striped rows or progress bars do not poke outside rounded corners. Inset horizontal progress bars inside rounded mini-players (`mx(8.px); roundedFull()`).
 - **Empty states:** Every mutable list or search result (to-dos, chats, notes, history, playlists) must render a calm, helpful empty message rather than blank space.
 - **Redundant handlers:** Put `onClick` on the single logical row/control container, not duplicated on nested visual indicators. The exception is the part that takes the focus: Enter and Space click only the focused element, so that part needs the handler (as the checkbox's box does).
+- **Searching:** Every app's search field is `searchPill(query, "Search notes", "note-search")` (`Common.kt`): the glass, the button that clears it, the drop and `44.px`. Its placeholder says "Search" and what for. Back empties it before it leaves the app; a page that is open only to search closes with one back (`backEmpties = false`). What finds nothing says so with `noMatch("note")`: "No note matches."
 - **Media placeholders:** Use subtle geometric/layered `canvas` artwork rather than oversized centered initials; never repeat the exact same album/playlist cover on every track row inside a playlist view.
 
 ---

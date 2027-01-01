@@ -13,6 +13,8 @@ import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.noMatch
+import dev.kpui.examples.apps.searchPill
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -616,12 +618,8 @@ class WeatherView(
         }
         div {
             px(12.px); pb(8.px); flexNone()
-            textField(model.query, placeholder = "Find a place", style = {
-                includeComposition(); id("place-search"); h(44.px); px(16.px); minW(0.px); drop(palette.surface, 20f)
-                floatingEdge()
-                // Without a place yet, looking for one is all there is to do here.
-                if (model.places.isEmpty()) autoFocus()
-            }) { model.search(it) }
+            // Without a place yet, looking for one is all there is to do here.
+            searchPill(model.query, "Search places", "place-search", field = { if (model.places.isEmpty()) autoFocus() }) { model.search(it) }
         }
     }
 
@@ -634,7 +632,7 @@ class WeatherView(
                 // The rows' own height and sides, so that the list is where the places will be.
                 model.query.isNotBlank() && results == null -> loadingRows("Searching") { mx(8.px); px(16.px); h(60.px) }
                 model.searchFailed -> text("No connection. Searching needs the internet.") { color(palette.textMuted); px(24.px); py(12.px) }
-                results != null && results.isEmpty() -> text("No place of that name.") { color(palette.textMuted); px(24.px); py(12.px) }
+                results != null && results.isEmpty() -> div { pt(48.px); noMatch("place") }
                 results != null -> for (found in results) {
                     div {
                         id("result-${found.id}"); col(); justifyCenter(); mx(8.px); px(16.px); h(60.px); cursorPointer(); drop(Color.Transparent, 14f)
