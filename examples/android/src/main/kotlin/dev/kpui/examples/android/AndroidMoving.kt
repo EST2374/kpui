@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.MovedFiles
 import dev.kpui.examples.apps.MovedLayout
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
+import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.movedLayout
 import dev.kpui.examples.platform.JavaFolder
 import java.io.File
@@ -51,6 +52,8 @@ class AndroidMoving(private val context: Context) : Moving.Host {
     }
 
     override fun layout(text: String?, installed: (String) -> Boolean): MovedLayout? = movedLayout(text, installed)
+
+    override fun layoutWithoutPin(text: String): String = LauncherLayout.withoutPin(text)
 
     override fun installed(id: String): Boolean = try {
         val screen = ComponentName.unflattenFromString(id)

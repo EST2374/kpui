@@ -113,7 +113,12 @@ only with `misc.allow_session_lock_restore`, which `install/hyprland.lua` sets. 
 lock-screen` opens the session, for a way in from another terminal.
 
 A command in `KPUI_SHELL_LOCK` locks instead; locking before sleep is then its business too.
-Without PAM, hyprlock or swaylock is used where one is installed.
+Where the lock screen cannot lock (no PAM), hyprlock or swaylock is used where one is installed,
+before sleep too. If nothing locked, a notification says "Not locked" and stays: a desk that
+only seems locked is worse than one that says it is open.
+
+Installing a new build while the shell runs changes nothing for locking: the running shell
+starts the lock screen of the new one.
 
 A session can add to the start script in `~/.config/kpui-shell/session.sh`: a program that runs
 beside the shell, what takes over when the shell crashed three times in a row, and what

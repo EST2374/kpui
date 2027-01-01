@@ -273,52 +273,103 @@ class MessagesModel(
         val conversation = (nav.top as? MessagesScreen.Thread)?.id?.let(::conversationOf) ?: return
         val text = draft.trim()
         if (!canSend || !canWrite(conversation) || recording) return
-        val sending = attachments
         val chat = repliesAsChat(conversation)
         val mms = sendsMms(conversation)
         if (chat && text.isEmpty()) return
+        // A chat takes text alone: what was attached before it became one stays.
+        val sending = if (mms) attachments else emptyList()
         draft = ""
         draftChanged = false
-        attachments = emptyList()
+        attachments = attachments - sending.toSet()
         notice = null
         launch {
-            if (!mms) {
-                // Beside the phone's own app, Android asks once whether kpui may send SMS.
-                if (!chat && role.held != true) {
-                    val answer = asker.ask(PermissionRequest(listOf(MessagePermissions.SendSms)))
-                    if (answer[MessagePermissions.SendSms] != PermissionState.Granted) {
-                        giveBack(conversation, text, sending, "kpui may not send text messages. Allow SMS for it in the phone's settings.")
-                        return@launch
-                    }
-                }
-                try {
-                    store.send(conversation.id, conversation.people.firstOrNull()?.number.orEmpty(), text)
-                } catch (e: IllegalStateException) {
-                    // The notification went while the user wrote, and no SMS can stand in.
-                    giveBack(conversation, text, sending, "Not sent: $systemApp no longer shows a notification of this chat to answer.")
-                }
-                return@launch
+            val why = try {
+                if (mms) sendMms(conversation, text, sending) else sendText(conversation, text, chat)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The notification went while the user wrote, and no SMS can stand in.
+                if (chat && e is IllegalStateException) "Not sent: $systemApp no longer shows a notification of this chat to answer."
+                else "Not sent. ${reasonOf(e)}"
             }
-            val leftOut = store.sendMms(conversation.id, conversation.people.map { it.number }, text, sending)
-            if (leftOut.isEmpty()) {
-                // The store has what it needs of the recordings: their files can go.
-                for (a in sending) forgetRecording(a)
-                return@launch
-            }
-            giveBack(conversation, text, sending, tooLarge(leftOut))
+            if (why != null) giveBack(conversation, text, sending, why)
+            // The store has what it needs of the recordings: their files can go.
+            else for (a in sending) forgetRecording(a)
         }
     }
 
-    // Nothing went: the composer gets it back with [why], unless the user moved on meanwhile.
-    private fun giveBack(conversation: Conversation, text: String, sending: List<Attachment>, why: String) {
-        if (draftOf == conversation.id && draft.isEmpty() && attachments.isEmpty()) {
-            draft = text
-            draftChanged = true
-            attachments = sending
-            notice = why
-        } else {
-            for (a in sending) forgetRecording(a)
+    // Both answer why nothing was sent, or `null` when the message is on its way.
+    private suspend fun sendText(conversation: Conversation, text: String, chat: Boolean): String? {
+        // Beside the phone's own app, Android asks once whether kpui may send SMS.
+        if (!chat && role.held != true) {
+            val answer = asker.ask(PermissionRequest(listOf(MessagePermissions.SendSms)))
+            if (answer[MessagePermissions.SendSms] != PermissionState.Granted) return "kpui may not send text messages. Allow SMS for it in the phone's settings."
         }
+        store.send(conversation.id, conversation.people.firstOrNull()?.number.orEmpty(), text)
+        return null
+    }
+
+    private suspend fun sendMms(conversation: Conversation, text: String, sending: List<Attachment>): String? =
+        store.sendMms(conversation.id, conversation.people.map { it.number }, text, sending).takeIf { it.isNotEmpty() }?.let(::tooLarge)
+
+    // What was not sent, and why, until its conversation is opened again.
+    private class Unsent(val text: String, val attachments: List<Attachment>, val why: String)
+
+    private val unsent = HashMap<Long, Unsent>()
+
+    /** The conversation whose message was not sent after the user had left it, while the list says so. */
+    var unsentTo: Conversation? by state(null)
+        private set
+
+    private var unsentJob: Job? = null
+
+    // Nothing went: the composer gets it back with [why]. What was typed meanwhile stays, below it.
+    // Where the user left the conversation it waits there, and they are told where they are now.
+    private fun giveBack(conversation: Conversation, text: String, sending: List<Attachment>, why: String) {
+        val id = conversation.id
+        val before = unsent.remove(id)
+        unsent[id] = Unsent(joined(before?.text.orEmpty(), text), before?.attachments.orEmpty() + sending, why)
+        if (draftOf == id && MessagesScreen.Thread(id) in nav.stack) {
+            takeUnsent(id)
+            return
+        }
+        // The draft shows in the list, and outlives the app.
+        launch {
+            try {
+                if (role.held == true || id < 0) store.saveDraft(id, joined(text, store.draft(id)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // [unsent] has it for as long as the app runs.
+            }
+        }
+        if (nav.top is MessagesScreen.Thread) {
+            notice = "Your message to ${conversation.title} was not sent. It is back in that conversation."
+            return
+        }
+        unsentTo = conversation
+        unsentJob?.cancel()
+        unsentJob = launch {
+            delay(UNSENT_MILLIS)
+            unsentTo = null
+        }
+    }
+
+    // Puts what was not sent back into the composer of conversation [id], which is the one it shows.
+    private fun takeUnsent(id: Long) {
+        val back = unsent.remove(id) ?: return
+        draft = joined(back.text, draft)
+        draftChanged = true
+        attachments = back.attachments + attachments
+        notice = back.why
+        if (unsentTo?.id == id) unsentTo = null
+    }
+
+    // [first] and what was written after it. A draft saved while [first] was typed is a part of it.
+    private fun joined(first: String, then: String): String = when {
+        then.isBlank() || first.startsWith(then) -> first
+        first.isBlank() || then.startsWith("$first\n") -> then
+        else -> "$first\n$then"
     }
 
     /** Lets the user pick pictures and videos for the open conversation's next message. */
@@ -613,14 +664,18 @@ class MessagesModel(
     private fun takeForwarded(id: Long) {
         val text = forwarding ?: return
         forwarding = null
-        draft = text
+        // What was not sent there, and came back when it opened, is not in its way.
+        draft = if (notice != null) joined(draft, text) else text
         draftChanged = true
         draftOf = id
     }
 
     // Keeps the draft of the conversation the user left; loads the one of [id] when it opens.
     private fun switchDraft(id: Long) {
-        if (draftOf == id) return
+        if (draftOf == id) {
+            takeUnsent(id)
+            return
+        }
         // A recording belongs to the conversation it was started in.
         cancelRecording()
         keepDraft()
@@ -628,9 +683,11 @@ class MessagesModel(
         draft = ""
         draftChanged = false
         dropAttachments()
+        takeUnsent(id)
+        val back = draft
         launch {
             val found = store.draft(id)
-            if (draftOf == id && !draftChanged) draft = found
+            if (draftOf == id && (!draftChanged || back.isNotEmpty() && draft == back)) draft = joined(back, found)
         }
     }
 
@@ -641,7 +698,16 @@ class MessagesModel(
         val text = draft
         // Only the default app may write drafts into the phone's messages.
         // A captured chat's draft (S8) is kpui's own to keep.
-        if (role.held == true || thread < 0) launch { store.saveDraft(thread, text.trimEnd()) }
+        if (role.held == true || thread < 0) launch {
+            try {
+                store.saveDraft(thread, text.trimEnd())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The composer still has it, and it is kept the next time the user leaves.
+                if (draftOf == thread) draftChanged = true
+            }
+        }
     }
 
     /** The pictures loaded so far, by key; a picture that is not here yet shows a placeholder. */
@@ -672,7 +738,7 @@ class MessagesModel(
         own(Subscription {
             voice.release()
             cancelRecording()
-            for (a in attachments) forgetRecording(a)
+            for (a in attachments + unsent.values.flatMap { it.attachments }) forgetRecording(a)
             if (notifier?.onOpen === opener) {
                 notifier.onOpen = null
                 notifier.visible = null
@@ -1470,6 +1536,9 @@ class MessagesModel(
     }
 
     private companion object {
+        /** How long the list says that a message was not sent. */
+        const val UNSENT_MILLIS = 10_000L
+
         /** How long a tap brings back a conversation that a swipe archived. */
         const val UNDO_MILLIS = 6_000L
         const val PICTURE_SIDE = 720

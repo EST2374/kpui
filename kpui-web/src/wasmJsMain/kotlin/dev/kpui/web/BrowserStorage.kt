@@ -15,7 +15,8 @@ import dev.kpui.SettingsHost
  * }
  * ```
  *
- * There is no place for secrets in a page: what a script can read, any script of the site can.
+ * A page has no place for secrets by itself: what a script can read, any script of the site can.
+ * One that serves no scripts but its own can choose [keepSecrets].
  */
 object BrowserStorage {
     /**
@@ -25,6 +26,15 @@ object BrowserStorage {
     @OptIn(ExperimentalKpuiApi::class)
     fun install(app: String) {
         Kpui.settingsHost = LocalStorageSettingsHost(app)
+    }
+
+    /**
+     * Keeps [Kpui.secrets] of the program [app] in the browser too ([BrowserSecrets], which says
+     * what that guards against and what not). Call it before the first use of [Kpui.secrets].
+     */
+    @OptIn(ExperimentalKpuiApi::class)
+    fun keepSecrets(app: String) {
+        Kpui.secrets.host = BrowserSecrets(app)
     }
 }
 
