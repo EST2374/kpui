@@ -267,7 +267,7 @@ internal class YouView(private val model: ChatModel) : View() {
 
 /** A row with a switch at its end; the whole row turns it. */
 private fun ParentElement.switchRow(icon: String, title: String, line: String, key: String, on: Boolean, change: (Boolean) -> Unit) =
-    settingRow(icon, title, line, key, onClick = { change(!on) }) { switch(on, style = { id("switch"); label(title) }) { change(it) } }
+    switchItem(title, on, line, icon, style = { id(key) }, onChange = change)
 
 /** Asks before something that can't be taken back. */
 internal fun Div.confirm(open: Boolean, title: String, line: String, yes: String, danger: Boolean = true, onClose: () -> Unit, run: () -> Unit) =

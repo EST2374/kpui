@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
@@ -255,7 +256,7 @@ class ChatView(
         row(); itemsCenter(); gap(14.px); h(ROW_HEIGHT.px); mx(8.px); px(12.px); flexNone(); drop(18f)
         cursorPointer()
         if (selected) bg(palette.surface) else hover { bg(palette.text.withAlpha(0.04f)) }
-        active { bg(palette.text.withAlpha(0.07f)) }
+        asButton(); active { bg(palette.text.withAlpha(0.07f)) }
         onClick { if (model.asksForChat) model.forwardTo(chat.id) else model.select(chat.id) }
         val unread = chat.unread > 0
         face(model, chat, 48f)

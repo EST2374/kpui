@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.HEADER
@@ -122,7 +123,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         val palette = theme.palette
         row(); itemsCenter(); gap(6.px); h(HEADER.px); flexNone(); px(12.px); awayWhileTyping()
         topHeading(back = if (compact) ({ tool(AppIcons.Back, "Back", "back") { model.closeChat() } }) else null) {
-            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); cursorPointer(); role(Role.Button); keepFocus()
+            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); cursorPointer(); asButton(); keepFocus()
             onClick { model.open(ChatPage.Info) }
             face(model, chat, 40f)
             div {
@@ -463,7 +464,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             val records = empty && editing == null && model.records
             div {
                 id(if (records) "record" else "send")
-                role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
+                asButton(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
                 size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
                 if (waits) opacity(0.5f)
                 // The field keeps the focus, and with it the keyboard and the word being typed.
@@ -537,7 +538,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             }
         }
         div {
-            id("send-recording"); role(Role.Button); label("Send the recording")
+            id("send-recording"); asButton("Send the recording")
             size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
             active { bg(palette.accent.mix(palette.text, 0.18f)) }
             onClick {

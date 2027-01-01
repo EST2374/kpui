@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.withAppRows
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.AppLook
@@ -16,7 +17,7 @@ import dev.kpui.examples.apps.withAppNavigation
  * pages and its green (docs/LOOK.md), with buttons, chips, fields and menus cut as the user
  * wants them in every app ([AppLook]), which is a drop until they pick something else.
  */
-fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode) { it.withAppNavigation().withChatControls() }
+fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode) { it.withAppNavigation().withAppRows(title = 16f, detail = 13f, height = 60f, apart = 2f).withChatControls() }
 
 /** Whether the components bring Material's colours and small corners, which stay as they are. */
 private val isMaterial: Boolean get() = AppLook.shape == AppShape.Material
@@ -26,6 +27,8 @@ private fun Theme.withChatControls(): Theme = copy(
     palette = palette.copy(track = if (isDark) rgb(0x6A6A6A) else rgb(0x8A8D88)),
     // Sizes hold for every look; what follows an `if (!isMaterial)` is the suite's own.
     styles = styles.extend {
+        // The rows lie on paper of their own, [sheetOfRows].
+        rule("listitem") { py(8.px); bg(Color.Transparent) }
         rule("button") {
             px(18.px); control(16f); border(0.px, Color.Transparent); textSize(15.px)
             if (!isMaterial) {
@@ -229,23 +232,15 @@ internal fun ParentElement.sheetOfRows(block: Div.() -> Unit) = div {
  */
 internal fun ParentElement.settingRow(
     icon: String, title: String, line: String, key: Any, danger: Boolean = false, onClick: (() -> Unit)? = null, end: Div.() -> Unit = {},
-) = div {
-    id(key)
-    row(); itemsCenter(); gap(14.px); minH(60.px); px(16.px); py(8.px); flexNone()
-    val color = if (danger) theme.palette.danger else theme.palette.text
-    if (onClick != null) {
-        role(Role.Button); cursorPointer(); focusable()
-        hover { bg(theme.palette.text.withAlpha(0.04f)) }
-        active { bg(theme.palette.text.withAlpha(0.08f)) }
-        onClick { onClick() }
-    }
-    icon(icon) { size(22.px); stroke(1.8f); flexNone(); color(if (danger) color else theme.palette.textMuted) }
-    div {
-        col(); flex1(); minW(0.px); gap(2.px)
-        text(title) { size(16.px); color(color); ellipsis() }
-        if (line.isNotEmpty()) text(line) { size(13.px); color(theme.palette.textMuted) }
-    }
-    end()
+): Div {
+    val palette = theme.palette
+    return listItem(
+        title, line,
+        // Not the item's own icon, which stays grey where the words are red.
+        start = { icon(icon) { size(22.px); stroke(1.8f); flexNone(); color(if (danger) palette.danger else palette.textMuted) } },
+        style = { id(key); if (danger) textColor(palette.danger) },
+        onClick = onClick, end = end,
+    )
 }
 
 /** The arrow at the end of a row that opens a page. */
