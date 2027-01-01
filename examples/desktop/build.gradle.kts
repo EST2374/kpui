@@ -116,6 +116,23 @@ tasks.register<JavaExec>("siteIsland") {
     systemProperty("java.awt.headless", "true")
 }
 
+// Films the gallery and the example apps for the site: the frames into build/site-films, then the
+// videos and their first pictures into site/images/films. Needs ffmpeg with x264 and SVT-AV1.
+// `-Pfilm=gallery` makes only that film, `-Pat=3,8.5` writes only the frames at those seconds.
+tasks.register<JavaExec>("siteFilms") {
+    group = "documentation"
+    description = "Films the gallery and the example apps into site/images/films."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("dev.kpui.examples.desktop.SiteFilmsKt")
+    args(
+        layout.buildDirectory.dir("site-films").get().asFile.absolutePath,
+        rootProject.layout.projectDirectory.dir("site/images/films").asFile.absolutePath,
+    )
+    providers.gradleProperty("film").orNull?.let { systemProperty("kpui.film", it) }
+    providers.gradleProperty("at").orNull?.let { systemProperty("kpui.at", it) }
+    systemProperty("java.awt.headless", "true")
+}
+
 // What the log viewer costs on a log of a million lines (roadmap W11): a Markdown table on the
 // console and in build/results/logs-bench.md. `-Plines=200000` measures a smaller log,
 // `-Psource=memory` one handed over as logcat's lines are, in place of a file.

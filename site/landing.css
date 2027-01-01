@@ -235,13 +235,15 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 
 .more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px 44px; margin: 64px 0 0; }
 .more.two-col { grid-template-columns: 1fr 1fr; margin-top: 0; }
+.more.one-col { grid-template-columns: 1fr; margin-top: 0; }
 .more dt { font: 650 1.12rem "Funnel Display", sans-serif; margin-bottom: 6px; }
 .more dd { margin: 0; color: var(--muted); font-size: 0.98rem; }
 
 /* ---- Where it runs ---- */
 .stage { position: relative; perspective: 1700px; }
-.stage .desk { width: 86%; transform-origin: 50% 100%; }
-.stage .hand { position: absolute; right: 0; bottom: -7%; width: 21.5%; border-radius: 32px 8px 32px 32px; }
+/* Side by side: the phone must not lie over what moves in the film. */
+.stage .desk { width: 80%; transform-origin: 50% 100%; }
+.stage .hand { position: absolute; right: 0; bottom: -7%; width: 18%; border-radius: 32px 8px 32px 32px; }
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     .stage .desk { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% cover 48%; }
@@ -259,6 +261,25 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 .gets article { display: flex; flex-direction: column; gap: 10px; padding: 28px; border: 1px solid var(--line); border-radius: var(--drop); background: rgb(10 14 32 / 0.8); }
 .gets p { color: #bcc7e4; font-size: 0.98rem; }
 .gets p:last-child { margin-top: auto; }
+
+/* ---- The short films, each with its button and a line that says what it shows ---- */
+.clip { margin: 0; }
+.clip video { display: block; width: 100%; height: auto; background: #14151a; cursor: pointer; }
+.clip figcaption { display: flex; align-items: center; gap: 14px; margin-top: 16px; color: var(--muted); font-size: 0.95rem; line-height: 1.45; }
+.clip button { flex: none; width: 44px; height: 44px; border: 0; border-radius: 17px 4px 17px 17px; background: rgb(138 164 255 / 0.2); color: #fff; cursor: pointer; display: grid; place-items: center; }
+.clip button:hover { background: rgb(138 164 255 / 0.36); }
+.clip svg { width: 18px; height: 18px; fill: currentColor; }
+.clip .stage + figcaption { max-width: 74%; }
+/* Filmed on a phone: shown at about half of its pixels, as a phone would be. */
+.clip.held { width: min(300px, 100%); margin-inline: auto; }
+.clip.held .frame { border-radius: 34px 8px 34px 34px; }
+.clip.wide, .clip.broad { min-width: 0; }
+.clip.broad { max-width: 960px; margin: 56px auto 0; }
+.clips { display: flex; flex-wrap: wrap; justify-content: center; gap: 44px 72px; margin-bottom: clamp(56px, 7vw, 96px); }
+.clips .held { margin-inline: 0; }
+/* A phone's film with what there is to say beside it. */
+.beside { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: clamp(36px, 6vw, 88px); align-items: center; max-width: 980px; margin-inline: auto; }
+.shell .beside { margin-top: clamp(64px, 8vw, 112px); }
 
 /* ---- Apps: a hand of phones ---- */
 .fan { display: flex; justify-content: center; perspective: 1500px; padding: 20px 0 34px; }
@@ -289,10 +310,7 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 .editor { overflow-x: clip; }
 .editor .wrap { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 60px; align-items: center; }
 .editor .frame { width: max(100%, calc(50vw + 60px)); }
-.editor .frame img { width: 100%; }
 .editor .say { display: grid; gap: 22px; }
-/* The shell: one picture as wide as the page. */
-.shell .frame img { display: block; width: 100%; height: auto; }
 .two { display: flex; flex-wrap: wrap; gap: 18px 44px; margin: 10px 0 0; }
 .two dt { color: var(--muted); font-size: 0.93rem; max-width: 15em; }
 .two dd { margin: 0; }
@@ -371,6 +389,7 @@ tbody tr:hover :is(td, th) { background: rgb(138 164 255 / 0.06); }
   .card.tall { grid-row: auto; min-height: 560px; }
   .where, .more { grid-template-columns: 1fr 1fr; }
   .gets { grid-template-columns: 1fr; }
+  .beside { grid-template-columns: minmax(0, 1fr); }
   /* A row to push with the thumb, one phone after the other. */
   .fan { justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; gap: 18px; margin-inline: -20px; padding-inline: 20px; }
   .fan figure { flex: 0 0 min(66%, 300px); margin: 0; transform: none; scroll-snap-align: center; }
@@ -400,8 +419,9 @@ tbody tr:hover :is(td, th) { background: rgb(138 164 255 / 0.06); }
   .hours { margin-inline: auto; }
   .where, .more, .more.two-col { grid-template-columns: 1fr; gap: 28px; }
   .stage .desk { width: 100%; }
-  .stage .hand { width: 32%; bottom: -34%; }
-  .where { margin-top: 150px; }
+  .stage .hand { width: 26%; bottom: -56%; }
+  .clip .stage + figcaption { max-width: 70%; }
+  .where { margin-top: 96px; }
   .card { padding: 24px; }
   .views { transform: perspective(1100px) rotateX(52deg) rotateZ(-34deg) scale(0.74); }
   pre { --letters: 25.5; --side: 14px; padding-block: 18px; tab-size: 2; }
