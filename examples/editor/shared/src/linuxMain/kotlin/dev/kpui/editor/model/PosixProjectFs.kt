@@ -76,6 +76,7 @@ import platform.posix.fclose
 import platform.posix.fcntl
 import platform.posix.fflush
 import platform.posix.fileno
+import platform.posix.free
 import platform.posix.fstat
 import platform.posix.fsync
 import platform.posix.fwrite
@@ -85,6 +86,7 @@ import platform.posix.opendir
 import platform.posix.pipe
 import platform.posix.pread
 import platform.posix.readdir
+import platform.posix.realpath
 import platform.posix.rewind
 import platform.posix.rmdir
 import platform.posix.stat
@@ -372,6 +374,23 @@ object PosixProjectFs : ProjectFs {
             val info = alloc<stat>()
             if (stat(path, info.ptr) != 0) null else (info.st_mode.toInt() and S_IFMT) == S_IFDIR
         }
+    }
+
+    override fun leadsOut(folder: String, path: String): Boolean {
+        val top = real(folder) ?: return true
+        val end = real(path) ?: return true
+        return end != top && !PathText.isInside(end, top)
+    }
+
+    // Where [path] is once every link in it is followed. Of what is not there yet that is known for the
+    // folders before it; a link to nothing is there, and has no answer, since writing to it makes a file at its end.
+    private fun real(path: String): String? = memScoped {
+        if (lstat(path, alloc<stat>().ptr) == 0) {
+            val found = realpath(path, null) ?: return null
+            return found.toKString().also { free(found) }
+        }
+        val parent = PathText.parent(path) ?: return null
+        return real(parent)?.let { PathText.child(it, PathText.name(path)) }
     }
 
     // Watched folders by inotify's watch descriptor; replaced as a whole, so the reading thread

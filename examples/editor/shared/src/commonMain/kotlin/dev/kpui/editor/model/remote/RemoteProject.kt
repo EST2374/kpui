@@ -339,14 +339,14 @@ class RemoteProject private constructor(
          * [RemoteException] with a message to show when the host cannot be reached or refuses.
          * The files' messages are read in [scope] (the UI's, in the editor: the editor's own
          * calls come from there). [randomBytes] gives the client's nonces and the secret number of
-         * each connection, which go into the keys that seal it: a program gives its platform's
-         * secure source.
+         * each connection, which go into the keys that seal it. It must be the platform's secure
+         * source, so there is none by default.
          */
         suspend fun connect(
             open: () -> LspTransport,
             token: String,
             scope: CoroutineScope,
-            randomBytes: (Int) -> ByteArray = RemoteProtocol::defaultRandom,
+            randomBytes: (Int) -> ByteArray,
         ): RemoteProject {
             val (transport, welcome) = handshake(open(), token, RemoteProtocol.FILES, null, randomBytes)
             val root = welcome["root"].asString() ?: throw RemoteException("The host named no folder")
