@@ -52,7 +52,11 @@ class ServerCommand(
          * JavaScript, pyright or another for Python, `rust-analyzer` for Rust, `gopls` for Go,
          * and as extras those that VS Code uses for pages, styles, settings and shell scripts.
          * Each is used only when installed, and only from the machine, never from a project's own
-         * folders: opening a project someone else wrote must not run a program in it.
+         * folders. That keeps a project from bringing a server along, but not from having programs
+         * of its own run: some servers build what they read, as `rust-analyzer` does with a
+         * `build.rs`, or load a Gradle, Maven or MSBuild build, which is a program too. A server
+         * starts with the first file of its language that is opened, and nothing asks before that,
+         * so such a file of a project someone else wrote is only to be opened if they are trusted.
          */
         val defaults: List<ServerCommand> = listOf(
             ServerCommand("Kotlin LSP", mapOf(".kt" to "kotlin", ".kts" to "kotlin"), listOf("kotlin-lsp", "--stdio"),

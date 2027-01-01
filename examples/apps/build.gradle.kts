@@ -8,7 +8,7 @@ plugins {
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
 val skikoRuntime: String by extra
 
-// Two apps in the style of well-known ones (a messenger and a music player) and a phone's home
+// An app in the style of a well-known one (a messenger) and a phone's home
 // screen (a launcher, which on Android replaces the system's), shared by the
 // desktop and the Android example, and more of a phone's apps and tools. They began for the JVM's
 // desktop and Android only, and most of them use Java's classes. Those that no longer do (roadmap

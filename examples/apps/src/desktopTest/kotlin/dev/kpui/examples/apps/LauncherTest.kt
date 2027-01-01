@@ -972,6 +972,39 @@ class LauncherTest {
         assertEquals(listOf("sample.maps"), LauncherLayout.parse(store.load())?.dock, "and saved without it")
     }
 
+    /** As after an update of a package that has one activity less: its others are all still there. */
+    @Test
+    fun anAppThatIsGoneLeavesItsCellFreeAndItsFolder() {
+        // Two of them: an app in a folder has no cell of its own beside it.
+        val gone = "sample.unknown"
+        val inFolder = "sample.unknown-too"
+        val text = "kpui-launcher 3\ndock sample.phone $gone\npage sample.mail $gone sample.maps folder:1\nwidgets\n" +
+            "folder folder:1 n:Day sample.clock $inFolder sample.notes\n"
+        val home = listOf("sample.mail", null, "sample.maps", "folder:1")
+
+        val store = MemoryStore(text)
+        val m = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = store)
+        assertEquals(listOf("sample.phone"), m.dockIds)
+        assertEquals(home, m.pages[0].take(4), "nothing moves up into its place")
+        assertEquals(listOf("sample.clock", "sample.notes"), m.folders.getValue("folder:1").apps)
+        m.refresh()
+        assertEquals(home, m.pages[0].take(4))
+
+        // And when it goes while the launcher runs.
+        var there = true
+        val changing = object : AppCatalog by catalog {
+            override fun apps() = catalog.apps() + if (there) listOf(gone, inFolder).map { LauncherApp(it, "Unknown", 0f) } else emptyList()
+        }
+        val running = LauncherModel(changing, LauncherClock { "09:41" to "today" }, store = MemoryStore(text))
+        assertEquals(gone, running.pages[0][1])
+        assertTrue(inFolder in running.folders.getValue("folder:1").apps)
+        there = false
+        running.refresh()
+        assertEquals(listOf("sample.phone"), running.dockIds)
+        assertEquals(home, running.pages[0].take(4))
+        assertEquals(listOf("sample.clock", "sample.notes"), running.folders.getValue("folder:1").apps)
+    }
+
     @Test
     fun aPressThatMovesIsNoLongPress() {
         openDrawer()

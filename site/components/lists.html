@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,32 +53,44 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html" aria-current="page">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <p class="eyebrow">Component · <code>listItem</code>, <code>switchItem</code>, <code>listGroup</code>, <code>swipeActions</code></p>
 <h1>Lists and rows</h1>
 <p class="lead">A <code>listItem</code> is one row: a title, a line that says more, an icon before them and whatever belongs at the end. <code>switchItem</code> is one that turns something on and off, <code>listGroup</code> puts rows together under a heading, and <code>swipeActions</code> makes a row that a finger pushes aside.</p>
+<p class="version"><span class="state">on main, not in 0.1.0</span> All of this page came after the release 0.1.0. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/lists-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/lists-light.png" width="640" height="320" alt="Lists and rows: the live demo of this page">
+    <img src="images/lists-light.png" width="640" height="320" alt="Lists and rows, as a picture">
   </picture>
-  <canvas data-kpui-demo="lists" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="lists" aria-label="Live demo: Lists and rows"></canvas>
   <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
 </figure>
 

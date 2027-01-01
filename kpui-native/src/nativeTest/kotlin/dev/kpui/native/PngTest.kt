@@ -7,6 +7,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PngTest {
     @Test
@@ -73,5 +75,53 @@ class PngTest {
         // A picture of one colour is small and no lie: 2,000 by 2,000 pixels in a few kilobytes.
         val plain = decodePng(encodePng(Pixels(2000, 2000, IntArray(4_000_000) { 0xFF336699.toInt() })))
         assertEquals(2000 to 2000, plain.width to plain.height)
+    }
+
+    /** A small PNG whose header says [width] by [height], with bytes after it that could be so many pixels. */
+    private fun claiming(width: Int, height: Int): ByteArray {
+        val bytes = encodePng(Pixels(2, 1, intArrayOf(-1, -1))) + ByteArray(10_000)
+        fun put(at: Int, value: Int) { for (i in 0 until 4) bytes[at + i] = (value ushr (24 - 8 * i)).toByte() }
+        put(16, width)
+        put(20, height)
+        // libpng holds the header against its sum.
+        var sum = -1
+        for (i in 12 until 29) {
+            sum = sum xor (bytes[i].toInt() and 0xFF)
+            repeat(8) { sum = if (sum and 1 != 0) (sum ushr 1) xor 0xEDB88320.toInt() else sum ushr 1 }
+        }
+        put(29, sum.inv())
+        return bytes
+    }
+
+    @Test
+    fun aPictureLargerThanAnAppCanHoldIsRefusedHoweverLargeItsFileIs() {
+        val message = assertFailsWith<IllegalArgumentException> { decodePng(claiming(8200, 8200)) }.message.orEmpty()
+        assertTrue("8200 × 8200 pixels is too large" in message, message)
+        val folder = TestFolder()
+        try {
+            // The second has more pixels than an Int counts: 65,536 were left of them.
+            for ((width, height) in listOf(8200 to 8200, 65_537 to 65_536)) {
+                val path = folder.at("$width.png")
+                put(path, claiming(width, height))
+                assertNull(readPng(path), "$width by $height")
+            }
+        } finally {
+            folder.clear()
+        }
+    }
+
+    // As kpui-web's own reader has it.
+    @Test
+    fun theColourThatAPictureWithoutAlphaNamesIsClear() {
+        val rgb = Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAMAAAABCAIAAACUgoPjAAAABnRSTlMA/wAAAACkwsAdAAAAEklEQVR4nGP4z8DA8J/hHwMDABD2Av3zMBnbAAAAAElFTkSuQmCC")
+        val image = decodePng(rgb)
+        val pixels = (image.platformImage as ByteArray).asList().chunked(4) { p -> p.map { it.toInt() and 0xFF } }
+        assertEquals(listOf(listOf(0, 0, 0, 0), listOf(0, 255, 0, 255), listOf(254, 0, 0, 255)), pixels)
+    }
+
+    @Test
+    fun whatIsNoPngIsRefusedInWords() {
+        val message = assertFailsWith<IllegalArgumentException> { decodePng(ByteArray(10)) }.message.orEmpty()
+        assertTrue("PNG, JPEG and WebP" in message, message)
     }
 }

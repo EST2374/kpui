@@ -524,8 +524,8 @@ internal class SemanticsBuilder(private val window: Window) {
         if (element.clickHandler != null || props?.handler(AccessibilityAction.Default) != null) actions.add(AccessibilityAction.Default)
         val scroll = if (element.scrollsY || element.scrollsX) window.scrollStateOf(elementId) else null
         if (scroll != null) {
-            if (scroll.scrollY > 0f || scroll.scrollX > 0f) actions.add(AccessibilityAction.ScrollBackward)
-            if (scroll.scrollY < scroll.maxScrollY || scroll.scrollX < scroll.maxScrollX) actions.add(AccessibilityAction.ScrollForward)
+            if (scroll.offsetY > 0.0 || scroll.scrollX > 0f) actions.add(AccessibilityAction.ScrollBackward)
+            if (scroll.offsetY < scroll.rangeY || scroll.scrollX < scroll.maxScrollX) actions.add(AccessibilityAction.ScrollForward)
         }
         props?.actions?.forEach { actions.add(it.first) }
         if (element.endsPointerChain) actions.add(AccessibilityAction.Dismiss)
@@ -533,7 +533,7 @@ internal class SemanticsBuilder(private val window: Window) {
         label.setLength(0)
         inside.clear()
         val childX = box.x - (scroll?.scrollX ?: 0f)
-        val childY = box.y - (scroll?.scrollY ?: 0f)
+        val childY = if (scroll == null) box.y else box.y - (scroll.offsetY - element.leftOutAbove).toFloat()
         if (role.merges) {
             for (child in element.children) walk(child, childX, childY, null, merging = true, visible = visible)
         }

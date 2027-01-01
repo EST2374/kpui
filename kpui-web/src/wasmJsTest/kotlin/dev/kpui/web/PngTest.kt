@@ -7,8 +7,10 @@ import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** [decodePng] on pictures that take each way through it: filters, deflate's three kinds of block, palettes. */
 class PngTest {
@@ -115,6 +117,51 @@ class PngTest {
             intArrayOf(transparent, white, halfRed, blue, transparent, blue, halfRed, white, transparent, blue),
             pixels.argb,
         )
+    }
+
+    /** A PNG of 8 bits a channel with [raw], its rows with a filter byte before each, in a stored block. */
+    private fun png(width: Int, height: Int, type: Int, raw: ByteArray, transparency: ByteArray? = null): ByteArray {
+        // Neither the check of a chunk nor that of the data is looked at.
+        fun chunk(name: String, body: ByteArray) = ByteArray(4).with32(0, body.size) + name.encodeToByteArray() + body + ByteArray(4)
+        val head = ByteArray(13).with32(0, width).with32(4, height).also { it[8] = 8; it[9] = type.toByte() }
+        val stored = byteArrayOf(0x78, 1, 1, raw.size.toByte(), (raw.size shr 8).toByte(), raw.size.inv().toByte(), (raw.size.inv() shr 8).toByte()) + raw + ByteArray(4)
+        return gradient.copyOf(8) + chunk("IHDR", head) + (transparency?.let { chunk("tRNS", it) } ?: ByteArray(0)) + chunk("IDAT", stored) + chunk("IEND", ByteArray(0))
+    }
+
+    @Test
+    fun theColourThatAPictureWithoutAlphaNamesIsClear() {
+        // Red, green, and a red that is one off.
+        val rgb = byteArrayOf(0, -1, 0, 0, 0, -1, 0, -2, 0, 0)
+        val red = byteArrayOf(0, -1, 0, 0, 0, 0)
+        val opaque = intArrayOf(0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFFFE0000.toInt())
+        assertContentEquals(intArrayOf(0) + opaque.drop(1), assertNotNull(decodePng(png(3, 1, 2, rgb, red))).argb)
+        assertContentEquals(opaque, assertNotNull(decodePng(png(3, 1, 2, rgb))).argb)
+        val grey = byteArrayOf(0, 0x10, 0x20, 0x10)
+        val greys = intArrayOf(0xFF101010.toInt(), 0xFF202020.toInt(), 0xFF101010.toInt())
+        assertContentEquals(intArrayOf(0, greys[1], 0), assertNotNull(decodePng(png(3, 1, 0, grey, byteArrayOf(0, 0x10)))).argb)
+        assertContentEquals(greys, assertNotNull(decodePng(png(3, 1, 0, grey))).argb)
+        // Too short to be a colour: nothing is clear, as with libpng.
+        assertContentEquals(opaque, assertNotNull(decodePng(png(3, 1, 2, rgb, byteArrayOf(0, -1)))).argb)
+        assertContentEquals(greys, assertNotNull(decodePng(png(3, 1, 0, grey, byteArrayOf(0x10)))).argb)
+    }
+
+    @Test
+    fun whatIsNoPngIsRefusedInWords() {
+        val message = assertFailsWith<IllegalArgumentException> { decodePngImage(ByteArray(10)) }.message!!
+        assertTrue("PNG, JPEG and WebP" in message, message)
+    }
+
+    // Rows of more bits than an Int counts, and more pixels than a Long does once they are bytes,
+    // with enough data to be believed.
+    @Test
+    fun aSizeBeyondWhatNumbersHoldIsNoPicture() {
+        val small = png(1, 1, 6, ByteArray(65_000))
+        val data = small.copyOfRange(33, small.size - 12)
+        var much = small.copyOf(33)
+        repeat(9) { much += data }
+        for ((width, height) in listOf((1 shl 26) + 8 to 1, (1 shl 27) to 1, Int.MAX_VALUE to Int.MAX_VALUE)) {
+            assertNull(decodePng(much.with32(16, width).with32(20, height)), "$width by $height")
+        }
     }
 
     @Test

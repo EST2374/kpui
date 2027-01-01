@@ -27,6 +27,8 @@ kotlin {
             entryPoint = "dev.kpui.shell.main"
             baseName = "kpui-shell"
         }
+        // Optimized for the films of the project's site (ShellFilms), of which the CPU draws every picture.
+        if (!arm64 && providers.gradleProperty("films").isPresent) binaries.test(listOf(NativeBuildType.RELEASE))
         // wgpu-native next to the program; tests and debug builds also look where the build fetched it.
         binaries.all {
             val lib = (if (arm64) wgpuNativeLinuxArm64Directory else wgpuNativeDirectory).resolve("lib")

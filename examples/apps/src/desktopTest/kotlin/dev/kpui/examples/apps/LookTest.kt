@@ -21,7 +21,6 @@ import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.launcher.launcherThemes
 import dev.kpui.examples.apps.maps.mapsThemes
 import dev.kpui.examples.apps.messages.messagesThemes
-import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.pdf.pdfThemes
 import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
@@ -55,7 +54,7 @@ class LookTest {
 
     private fun everyTheme(mode: ThemeMode): Map<String, Themes> = mapOf(
         "kpui" to kpuiThemes(mode), "calculator" to calculatorThemes(mode), "chat" to chatThemes(mode), "photos" to galleryThemes(mode),
-        "maps" to mapsThemes(mode), "messages" to messagesThemes(mode), "music" to musicThemes(mode), "pdf" to pdfThemes(mode),
+        "maps" to mapsThemes(mode), "messages" to messagesThemes(mode), "pdf" to pdfThemes(mode),
         "settings" to settingsThemes(mode), "phone" to phoneThemes(mode),
     )
 

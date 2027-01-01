@@ -24,6 +24,7 @@ import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import platform.posix.AF_INET
@@ -48,11 +49,15 @@ import platform.posix.socklen_tVar
  */
 class CurlHttpTest {
     private var listening = -1
+    private var serving: Job? = null
 
     @AfterTest
     fun stop() {
         if (listening >= 0) {
             shutdown(listening, SHUT_RDWR)
+            // Only then is its number free: the next test's socket gets the same one, and a server still
+            // on its way to `accept` would answer there in place of that test's own.
+            runBlocking { serving?.join() }
             close(listening)
         }
     }
@@ -71,7 +76,7 @@ class CurlHttpTest {
             address.sin_port.toInt().let { (it and 0xFF shl 8) or (it shr 8 and 0xFF) }
         }
         val socket = listening
-        CoroutineScope(Dispatchers.IO).launch {
+        serving = CoroutineScope(Dispatchers.IO).launch {
             while (true) {
                 val client = accept(socket, null, null)
                 if (client < 0) break
