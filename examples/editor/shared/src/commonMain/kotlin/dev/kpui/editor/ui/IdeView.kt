@@ -4087,6 +4087,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // The program that is debugged, as the terminal runs it.
     private var debugged: RunTarget? = null
+    private var debugStart: Job? = null
 
     // The path of each file that the program names: those with breakpoints, and those it was held in.
     private val pathsOf = HashMap<DebugFile, String>()
@@ -4114,10 +4115,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val debugger = debugTool(links)
         runs = (listOf(target) + runs.filterNot { it.isSame(target) }).take(RUNS_KEPT)
         saveAllUnasked()
-        launch {
+        // Asked again while the program before still ends, only the last one starts.
+        debugStart?.cancel()
+        debugStart = launch {
             settled(editors.keys.toList())
             // Two programs would wait for the debugger at the same port.
-            debugged?.let { before -> tool.tabs.firstOrNull { it.target === before } }?.let { tool.end(it) }
+            debugged?.let { before ->
+                val tab = tool.tabs.firstOrNull { it.target === before }
+                val wasRunning = tab != null && tool.isRunning(tab)
+                tab?.let { tool.end(it) }
+                if (!isLetGo(links, before, wasRunning)) return@launch
+            }
             val started = target.copy(command = start.command)
             debugged = started
             stopOnce = null
@@ -4126,6 +4134,30 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val tab = tool.tabs.firstOrNull { it.target === started }
             debugger.attach(target.name, start.kind, { tab != null && tool.isRunning(tab) }) { linesToStopAt() }
         }
+    }
+
+    // Waits until [before], whose terminal is gone, has let go of the port, and says whether it has. It may take
+    // longer to end than its shell: what Gradle started is no child of it, and a server puts away what it has.
+    // Until then the next one could not listen there, and the debugger would find the old one, which listens
+    // again once it was let go of. For some milliseconds in between nobody does, so with [wasRunning] one look
+    // is not enough.
+    private suspend fun isLetGo(links: ByteLinks, before: RunTarget, wasRunning: Boolean): Boolean {
+        suspend fun isFree(): Boolean {
+            repeat(if (wasRunning) PORT_LOOKS else 1) { look ->
+                if (look > 0) delay(PORT_STEP_MILLIS)
+                links.connect(DebugCommands.PORT)?.let { it.close(); return false }
+            }
+            return true
+        }
+        if (isFree()) return true
+        val code = activeEditor?.code
+        suspend fun becomesFree() = withTimeoutOrNull(PORT_WAIT_MILLIS) {
+            while (!isFree()) delay(PORT_STEP_MILLIS)
+            true
+        } == true
+        val isLetGo = code?.sayingSo("Waiting until ${before.name} has ended…") { becomesFree() } ?: becomesFree()
+        if (!isLetGo) code?.say("Port ${DebugCommands.PORT}, where a program waits for the debugger, is still taken by ${before.name} or another one")
+        return isLetGo
     }
 
     private fun debugTool(links: ByteLinks): DebugTool =
@@ -5878,6 +5910,12 @@ private const val FILES_WAIT_MILLIS = 10L
 
 // How long files wait for what a language server says of their new names. TypeScript's reads the whole project for it.
 private const val SERVER_WAIT_MILLIS = 10_000L
+
+// How long the next program waits for one that was debugged to let go of its port, how often it is looked, and
+// how many looks in a row have to find it free.
+private const val PORT_WAIT_MILLIS = 20_000L
+private const val PORT_LOOKS = 3
+private const val PORT_STEP_MILLIS = 100L
 
 // How long the status bar says what became of the imports.
 private const val NOTE_MILLIS = 8000L
