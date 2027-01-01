@@ -79,12 +79,11 @@ internal class Notifier(
     private fun notification(call: BusMessage): Pair<String, List<Any?>>? = when (call.member) {
         // A call with other arguments than the specification's is nobody's: sd-bus refuses it.
         "Notify" -> if (!isNotify(call.args)) null else {
-            val replaced = (call.args[1] as Long).toInt()
-            val id = if (replaced > 0) replaced else ++lastId
+            val id = noticeId(call.args[1] as Long) ?: ++lastId
             onUi { show(id, call.args) }
             "u" to listOf(id)
         }
-        "CloseNotification" -> (call.args.firstOrNull() as? Long)?.let { id -> onUi { model.leave(id.toInt(), CloseReason.ClosedByApp) }; NOTHING }
+        "CloseNotification" -> (call.args.firstOrNull() as? Long)?.let { sent -> noticeId(sent)?.let { id -> onUi { model.leave(id, CloseReason.ClosedByApp) } }; NOTHING }
         // "body-markup": it is read and left out (plainText), so a program has to write its own "<" as "&lt;".
         "GetCapabilities" -> "as" to listOf(listOf("body", "body-markup", "actions", "icon-static", "persistence"))
         "GetServerInformation" -> "ssss" to listOf("kpui-shell", "kpui", "0.1", "1.2")
@@ -150,7 +149,7 @@ internal class Notifier(
         val folder = all["IconThemePath"] as? String ?: ""
         if (name.isNotEmpty()) {
             for (path in listOf("$folder/$name.png", "$folder/$name.svg", "$folder/hicolor/scalable/apps/$name.svg")) if (folder.isNotEmpty() && exists(path)) return path
-            if (pictures.request(name) != null) return name
+            if (pictures.request(name, PictureKind.Passing) != null) return name
         }
         // Sizes to choose from, each (width, height, bytes) in ARGB; the largest shrinks best.
         val image = pixmapOf(all["${which}Pixmap"]) ?: return name
@@ -206,6 +205,9 @@ internal class Notifier(
 // What follows reads what any program on the session bus may send. Nothing in it trusts a value to be of the
 // type the specifications name: a cast that fails on the UI thread ends the shell, and with it the desktop's bar.
 
+/** The id [sent] as an application names one of its notifications; null for what is none. The shell's own have ids below zero, which only it may close. */
+internal fun noticeId(sent: Long): Int? = if (sent in 1..Int.MAX_VALUE) sent.toInt() else null
+
 /** Whether [args] are those of `Notify`: (susssasa{sv}i). */
 internal fun isNotify(args: List<Any?>): Boolean =
     args.size == 8 && args[0] is String && args[1] is Long && args[2] is String && args[3] is String && args[4] is String &&
@@ -218,9 +220,10 @@ internal fun noticeOf(id: Int, args: List<Any?>, apps: List<App>, keep: (Image) 
     val named = (args[5] as? List<*>).orEmpty().filterIsInstance<String>().chunked(2).filter { it.size == 2 }.take(MOST_ACTIONS).map { it[0] to it[1].shortened(60) }
     val entry = hints["desktop-entry"] as? String
     val app = apps.find { it.name.equals(name, ignoreCase = true) || entry != null && it.icon.equals(entry, ignoreCase = true) }
-    // A message's own picture beats its application's icon.
+    // A message's own picture beats its application's icon. An address in the web is none: whoever sends
+    // the notification may not be allowed into the network itself, and the shell does not go there for it.
     val icon = pictureOf(hints["image-data"] ?: hints["image_data"] ?: hints["icon_data"])?.let(keep)
-        ?: listOfNotNull(hints["image-path"] as? String, args[2] as? String, app?.icon, entry).firstOrNull { it.isNotEmpty() }.orEmpty()
+        ?: listOfNotNull(hints["image-path"] as? String, args[2] as? String, app?.icon, entry).firstOrNull { it.isNotEmpty() && !isWeb(it) }.orEmpty()
     val urgency = hints["urgency"] as? Int ?: 1
     val timeout = args[7] as? Int ?: -1
     return Notice(

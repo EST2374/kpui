@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,32 +53,44 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html" aria-current="page">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
-<p class="eyebrow">Component · <code>slider</code>, <code>progressBar</code></p>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Component · <code>slider</code>, <code>progressBar</code>, <code>progressCircle</code></p>
 <h1>Slider and progress</h1>
 <p class="lead">A slider picks a value in a range by dragging, by a click on the track or with the arrow keys; <code>step</code> snaps it. A progress bar shows how far a task is, from 0 to 1.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/sliders-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/sliders-light.png" width="640" height="320" alt="Slider and progress: the live demo of this page">
+    <img src="images/sliders-light.png" width="640" height="320" alt="Slider and progress, as a picture">
   </picture>
-  <canvas data-kpui-demo="sliders" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="sliders" aria-label="Live demo: Slider and progress"></canvas>
   <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
 </figure>
 
@@ -105,9 +123,9 @@
     <tr><td><code>value / progress</code></td><td>The current value; a progress from 0 to 1.</td></tr>
     <tr><td><code>range</code></td><td>The slider's range, 0 to 1 unless given.</td></tr>
     <tr><td><code>step</code></td><td>Snaps to multiples; 0 is continuous.</td></tr>
-    <tr><td><code>track, fill</code></td><td>The bar's colours for this slider alone, on a coloured card for instance; the theme's otherwise.</td></tr>
+    <tr><td><code>track, fill</code></td><td><span class="state">on main, not in 0.1.0</span> The bar's colours for this slider alone, on a coloured card for instance; the theme's otherwise.</td></tr>
     <tr><td><code>onChange</code></td><td>Called while dragging with the new value.</td></tr>
-    <tr><td><code>onChangeEnd</code></td><td>Called once the pointer lets go, and after each step of a key: the place for work too slow for every value.</td></tr>
+    <tr><td><code>onChangeEnd</code></td><td><span class="state">on main, not in 0.1.0</span> Called once the pointer lets go, and after each step of a key: the place for work too slow for every value.</td></tr>
   </tbody>
 </table>
 <p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
@@ -122,7 +140,7 @@
     <tr><td><code>progress, progress.fill</code></td><td>the bar and the done part</td></tr>
   </tbody>
 </table>
-<h2 id="progress-circle">Progress circle</h2>
+<h2 id="progress-circle">Progress circle <span class="state">on main, not in 0.1.0</span></h2>
 <p><code>progressCircle(progress)</code> shows progress as a ring filled to <code>progress</code> (0 to 1). Without a number, <code>progressCircle()</code> is an arc that turns while something is under way for a time nobody knows: fetching, sending, opening. It is <code>size</code> wide (24 pixels by default) and paints every frame only while it is shown. A screen reader hears a progress bar, with the percentage when there is one.</p>
 <pre class="code"><code class="language-kotlin">class ProgressCircleSample : View() {
     private var loading by state(true)
@@ -135,69 +153,7 @@
 }</code></pre>
 <p>Style selector: <code>progresscircle</code>.</p>
 
-<h2 id="bar-chart">Bar chart</h2>
-<p><code>barChart(values, labels)</code> shows one series of values as bars from a common ground line: the steps of a week, the hours of a day. The labels stand below, one for each bar or fewer that share the width evenly; <code>goal</code> draws a line at its height, and <code>max</code> says what fills the bars' <code>height</code>, which is otherwise the highest value. With <code>onSelect</code>, the last parameter, a bar can be chosen by a tap in its column or with the arrow keys, and <code>selected</code> is the one in the accent colour. <code>describe</code> says a bar in words, in a bubble where the pointer rests and to a screen reader, which finds each bar by it. Bars glide to new values.</p>
-<pre class="code"><code class="language-kotlin">class BarChartSample : View() {
-    private val days = listOf(&quot;Mon&quot;, &quot;Tue&quot;, &quot;Wed&quot;, &quot;Thu&quot;, &quot;Fri&quot;, &quot;Sat&quot;, &quot;Sun&quot;)
-    private val steps = listOf(6204f, 9120f, 4310f, 11020f, 7600f, 2980f, 0f)
-    private var day by state(3)
-
-    override fun render() = surface {
-        col(); gap(3); p(4)
-        text(&quot;${days[day]}: ${steps[day].toInt()} steps&quot;)
-        barChart(
-            steps, days, selected = day, goal = 8000f,
-            describe = { &quot;${days[it]}, ${steps[it].toInt()} steps&quot; },
-        ) { day = it }
-    }
-}</code></pre>
-<p>Style selectors: <code>barchart</code>, <code>barchart.bar</code>, <code>barchart.bar.selected</code> on the chosen one, <code>barchart.goal</code>, whose upper border is the line, and <code>barchart.label</code> for the line of labels.</p>
-
-<h2 id="time-picker">Time picker</h2>
-<p><code>timePicker(hour, minute, part, onPartChange) { h, m -&gt; }</code> chooses a time of day on a dial, as a phone's alarm clock does: the time in large type over a round dial with the hours on two rings (1 to 12 outside, 13 to 00 inside) or the minutes. A tap or a drag on the dial chooses, and letting go of an hour turns it to the minutes; a tap on the hours or the minutes in the time turns it back. It is controlled twice: the time, and <code>part</code>, which says whether the dial shows <code>TimePart.Hours</code> or <code>TimePart.Minutes</code>. Set the part back to the hours when the picker opens for another time. With the keyboard, Up and Down change the focused part by one, and a screen reader hears two values it can raise and lower. The clock counts 24 hours.</p>
-<pre class="code"><code class="language-kotlin">class TimePickerSample : View() {
-    private var hour by state(7)
-    private var minute by state(30)
-    private var part by state(TimePart.Hours)
-
-    override fun render() = surface {
-        col(); gap(3); p(4)
-        timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -&gt; hour = h; minute = m }
-        caption(&quot;Rings at $hour:${minute.toString().padStart(2, &#x27;0&#x27;)}&quot;)
-    }
-}</code></pre>
-<p>Style selectors: <code>timepicker</code>, <code>timepicker.part</code> for the hours and the minutes in the time, <code>timepicker.part.selected</code> on the one the dial shows, and <code>timepicker.dial</code>.</p>
-
-<h2 id="time-wheels">Time wheels</h2>
-<p><code>timeWheels(hour, minute) { h, m -&gt; }</code> sets the same time on two wheels, the other way a phone's alarm clock does it. A finger turns a wheel, a flick lets it spin on, and a tap on a number above or below takes it. The wheels go round, so 59 is followed by 00. With the keyboard, Up and Down change a wheel by one and digits set it; a screen reader hears two values it can raise and lower. <code>wheel(count, index, onIndexChange) { index -&gt; }</code> is one such wheel for items of your own.</p>
-<pre class="code"><code class="language-kotlin">class TimeWheelsSample : View() {
-    private var hour by state(7)
-    private var minute by state(30)
-
-    override fun render() = surface {
-        col(); gap(3); p(4)
-        timeWheels(hour, minute) { h, m -&gt; hour = h; minute = m }
-        caption(&quot;Rings at $hour:${minute.toString().padStart(2, &#x27;0&#x27;)}&quot;)
-    }
-}</code></pre>
-<p>Style selectors: <code>timewheels</code>, <code>timewheels.band</code> behind the time that is chosen, and <code>timewheels.wheel</code> on each of the two.</p>
-
-<h2 id="date-picker">Date picker</h2>
-<p><code>datePicker(value, month, onMonthChange) { day -&gt; }</code> chooses a day on a month's calendar: the month and year over the days of the week and a grid of the month's days, with buttons to the month before and after. The chosen day is filled with the accent colour and <code>today</code> has a ring. Days are <code>CalendarDate</code>s (a year, a month from 1 and a day, without a time or a time zone), which count days with <code>plusDays</code> and <code>plusMonths</code>, know their <code>dayOfWeek</code> and turn into days since 1970 and back (<code>epochDay</code>, <code>CalendarDate.ofEpochDay</code>). Like the time picker it is controlled twice: the chosen day, and the month shown; set the month to the day when the picker opens. <code>min</code> and <code>max</code> keep days out of reach, <code>firstDayOfWeek = 7</code> starts the weeks on Sunday, and <code>names</code> takes the months and weekdays in another language. <code>below = { date -&gt; }</code> adds what the app knows of a day under its number, such as dots for its appointments, and <code>style = { wFull() }</code> makes the picker as wide as its box. <code>part</code> and <code>onPartChange</code>, a <code>DatePart</code> kept in state, make the head a button: it leads to the year's months and from there to twelve years at a time, so that a birthday years ago is a few taps off. With the keyboard, the arrows move the day by a day or a week, Page Up and Page Down by a month, Home and End to the month's ends; a screen reader finds each day as a button named by its date.</p>
-<pre class="code"><code class="language-kotlin">class DatePickerSample : View() {
-    private var day by state(CalendarDate(2026, 12, 20))
-    private var shown by state(day)
-    private var part by state(DatePart.Days)
-
-    override fun render() = surface {
-        col(); gap(3); p(4)
-        datePicker(day, shown, onMonthChange = { shown = it }, part = part, onPartChange = { part = it }) { day = it }
-        caption(&quot;Booked for ${DateNames.English.spoken(day)}&quot;)
-    }
-}</code></pre>
-<p>Style selectors: <code>datepicker</code>, <code>datepicker.header</code>, <code>datepicker.weekday</code> on the heads of the columns, <code>datepicker.day</code> on every day, then <code>datepicker.day.today</code> and <code>datepicker.day.selected</code>; <code>datepicker.title</code> on the head when it is a button, <code>datepicker.month</code> with <code>datepicker.month.today</code> and <code>datepicker.month.selected</code>, and <code>datepicker.year</code> with <code>datepicker.year.today</code> and <code>datepicker.year.selected</code>.</p>
-
-<p class="next">Next: <a href="text-field.html">Text field</a></p>
+<p class="next">Next: <a href="pickers.html">Date and time pickers</a></p>
     </main>
   </div>
 

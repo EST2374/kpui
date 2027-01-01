@@ -1775,6 +1775,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   from `ACTION_SET_TIMER` rang after 20 seconds. The last one first rang after 5: the
   model's clock had not ticked since the screen went off, so everything that writes a time
   now takes it first.
+- **Every alarm that is due rings** (2026-12-31). Of two at the same minute, the clock's own or
+  the calendar's, the first rings and the other is snoozed for ten minutes with its
+  notification; an alarm takes over from a timer that rings. After a start of the phone an alarm
+  of the last five minutes rings at once, and an older one is a "Missed alarm", which turns one
+  for once off instead of leaving it for the next day. Tests in `ClockModelTest`, the start's
+  broadcast in `ClockAlarmsTest`; not checked on a phone. Still open: before the first unlock
+  after a restart the clock does not run at all (direct boot).
 
 ### W2 · Calculator
 
