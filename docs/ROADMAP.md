@@ -1848,10 +1848,22 @@ on-screen keyboard work in the gallery's text field.
     project of their own (below). The contacts' own store (`contacts/stored`) stays with the JVM
     until the calendar's files and `examples/backend-client` move. Left where they are: Isle and
     the toolbox, which start every other app, and the music player, which is left out for now.
-  - Next: the calendar, whose zones are there now, with the contacts' store; then the files, the
-    log viewer and the links, which read and write through `java.io`. The desktop shell's own
-    zone reader (`examples/shell/src/linuxMain/kotlin/java/util/TimeZone.kt`) can go for `Zone`
-    when the calendar moves.
+  - Done 2027-01-01: the calendar, as the program `kpui-calendar`, with the store of the
+    contacts' cards, whose birthdays it shows. Months, weeks and days, series and their
+    exceptions, tasks, holidays, and the calendars as folders of iCalendar files
+    (`StoredCalendars`, `StoredContacts` and the `FolderStore` under both) are common code now:
+    they read and write through `examples/platform`'s `Folder` and count with its `Zone`. The
+    ids of new events and cards are the standard library's (`Uuid`, version 7), a card's picture
+    is read with its `Base64`, and the number a contact is known by is a SHA-1 from okio on Linux
+    and in a browser, the same one Java gives. The desktop shell, which compiles the calendar's
+    files for its clock, takes its zones from `examples/platform` as well and lost its stand-ins
+    for Java's classes, and `examples/isle-web` lost those it had for the calendar. With the JVM
+    stay, behind two interfaces the views name (`CalendarAccount`, `CalendarSubscriptions`): the
+    sync with kpui-backend, until `examples/backend-client` moves, the calendars fetched from the
+    web, and what Android's own calendars and contacts are read with. The native program has no
+    reminders yet and opens no calendar file.
+  - Next: the files, the log viewer and the links, which read and write through `java.io`; then
+    the calendars fetched from the web, whose requests `examples/platform` can make already.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
