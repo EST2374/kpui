@@ -633,10 +633,25 @@ one tab at a time. Pictures and video stills are read and written by the browser
 chats as a ZIP archive are downloads. Played in Chromium against Tuwunel 2.1.1 with two
 accounts: both ways in, encrypted messages and a photo both ways, a second device unlocked with
 the recovery key, a reload, a second tab that waits for the first, the archive, signing out.
+Played in Firefox 162 as well, with a password: messages and a photo both ways, a reload, a
+chat read after a start and one deleted, the second tab, the archive, signing out. That Firefox
+had no graphics card and drew on the CPU; Chromium drew the same picture with WebGPU, with WebGL
+and on the CPU.
+
+The page's client has no part that works out notifications (`PageClient.kt`). In a browser's
+database Trixnity 5.13 ends its own write when it removes a room's notifications without having
+them in memory, which a chat read after a start was enough for: the client ended, nothing
+arrived any more, and every later start ended the same way, in both browsers. The chat counts
+what is unread itself, so nothing is missing. A client that ends by itself for another reason is
+started again like one that lost its server.
 
 **Left:**
 
-- Firefox, Safari and a phone's browser have not opened the page; the emoji were not compared.
+- Safari and a phone's browser have not opened the page, and Firefox has not with a graphics
+  card or through a server's own sign-in page; the emoji were not compared.
+- Trixnity does not know of its write that ends (`NotificationStore.deleteNotificationsByRoomId`
+  reads beside the write it is in): to be reported there, and the page's client gets the part
+  back with the version that mends it, which notifications while a tab is open need.
 - The project's own server: it has to allow the page's address for its redirect and for
   requests from another origin, and a kpui account has no way in on the page until then (the page
   shows only "Sign in" with a server's name).

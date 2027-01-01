@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -264,14 +265,19 @@ class MatrixChats(
         }
         val run = launch {
             launch { now.run(change) }
+            // Read from the store before anybody can leave a chat.
+            if (inPage) launch { holdNotifications(client) }
             keys.run()
         }
+        // From here a failure is one of the whole session, which starts again as after any other.
+        val over = launch { failWhenOver(client.di.get<CoroutineScope>().coroutineContext.job) }
         withContext(Kpui.uiDispatcher) {
             running.value = client
             if (!paused) client.startSync(PRESENCE)
         }
         client.loginState.first { it == MatrixClient.LoginState.LOGGED_OUT }
         run.cancel()
+        over.cancel()
         scope.launch { if (session?.token == of.token) ended() }
         Unit
     }
@@ -292,6 +298,7 @@ class MatrixChats(
             deleteRooms = MatrixClientConfiguration.DeleteRooms.OnLeave
             // Kpui.images keeps what is shown; the files would stay in memory a second time.
             cacheExpireDurations = cacheExpireDurations.copy(media = Duration.ZERO)
+            if (inPage) modulesFactories = withoutNotifications(modulesFactories)
             modulesFactories += { module { single<CustomEventContentSerializerMappings>(named("polls")) { pollEvents } } }
             modulesFactories += { module { single<CustomEventContentSerializerMappings>(named("voice")) { voiceEvents } } }
         }
