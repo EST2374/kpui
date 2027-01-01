@@ -1754,18 +1754,6 @@ class Window(private val host: WindowHost, private val root: View) {
     /** How many paint transforms are pushed; a view notes it to see whether one lies between it and a view inside. */
     internal val paintTransformDepth: Int get() = paintDepth
 
-    /**
-     * Counts the presses a window has begun, taken back, or handed to an element's own gesture
-     * ([claimPress]). An element whose press an inner gesture took reads it to find that out:
-     * the pager adopts a drag that reaches it after a zoomed photo's edge gave it over.
-     */
-    internal var pressEpoch = 0
-        private set
-
-    internal fun bumpPressEpoch() {
-        pressEpoch++
-    }
-
     // -----------------------------------------------------------------------------------------
     // Behind the system's bars
     // -----------------------------------------------------------------------------------------
@@ -4664,8 +4652,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (dragDecided || pressClaimed) return false
         val dx = x - pressX
         val dy = y - pressY
-        val slop = if (pointerKind == PointerKind.Touch) touchSettings.slop else MOUSE_DRAG_SLOP
-        if (hypot(dx, dy) <= slop) return false
+        if (hypot(dx, dy) <= dragSlop(pointerKind)) return false
         dragDecided = true
         for (hitbox in chain) {
             val element = hitbox.element
@@ -4682,6 +4669,45 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         return false
     }
+
+    /**
+     * Gives a press that the element [from] made a gesture of its own ([claimPress]) to what is
+     * around it: the innermost element there that drags the way the pointer just went, by
+     * ([dx], [dy]), has it as its drag ([Div.onDrag]) from here on, begun at ([x], [y]), where
+     * the pointer is now. A photo that is zoomed and panned to its edge gives the press to the
+     * pager that way. `false` when nothing around takes it; [from] then keeps the press.
+     */
+    internal fun handPressOver(from: ElementId, x: Float, y: Float, dx: Float, dy: Float, modifiers: Modifiers = Modifiers.None): Boolean {
+        if (pressed.isEmpty() || dragging != null) return false
+        var inside = true
+        for (id in pressed) {
+            if (inside) {
+                if (id == from) inside = false
+                continue
+            }
+            val hitbox = hitbox(id) ?: continue
+            val element = hitbox.element
+            if (!element.enabled) return false
+            if (element.dragHandler != null && dragFits(hitbox, dx, dy)) {
+                val pressedX = pressX
+                val pressedY = pressY
+                // The drag counts its way from where it takes over, not from where the finger went down.
+                pressX = x
+                pressY = y
+                if (startDrag(hitbox, held = false, modifiers)) {
+                    dragDecided = true
+                    return true
+                }
+                pressX = pressedX
+                pressY = pressedY
+            }
+            if (id == pressTaker) return false
+        }
+        return false
+    }
+
+    /** How far a press of [pointer] moves until it is a drag ([Div.onDrag]), in logical pixels. */
+    internal fun dragSlop(pointer: PointerKind): Float = if (pointer == PointerKind.Touch) touchSettings.slop else MOUSE_DRAG_SLOP
 
     /**
      * Begins the drag of the element of [hitbox] where it was pressed, with its handler for a
@@ -4892,7 +4918,6 @@ class Window(private val host: WindowHost, private val root: View) {
         val chain = chainAt(point)
         if (button == MouseButton.Left) {
             pressed = chain.map { it.id }
-            bumpPressEpoch()
             pressHeld = false
             pressX = x
             pressY = y
@@ -5026,7 +5051,6 @@ class Window(private val host: WindowHost, private val root: View) {
         focusPending = false
         pendingFocus = null
         pressClaimed = true
-        bumpPressEpoch()
     }
 
     private fun releasePress() {
@@ -5038,7 +5062,6 @@ class Window(private val host: WindowHost, private val root: View) {
         dragScrollers = emptyList()
         pressTaker = null
         pressed = emptyList()
-        bumpPressEpoch()
         if (active.isNotEmpty()) {
             for (id in active) if (elementOf(id)?.activeStyle != null) invalidate(id)
             active = emptySet()
