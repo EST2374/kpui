@@ -9,6 +9,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-web`: `BrowserStorage.keepSecrets(app)` gives a page a place for `Kpui.secrets`,
   `BrowserSecrets`: each value encrypted under a WebCrypto key that the browser hands out to no
   script, key and values in the site's IndexedDB. For pages that serve no scripts but their own.
+- `kpui-core` (desktop): a window's first picture comes sooner. `application` begins to load Skia, the
+  system's fonts and the shaper on a thread of its own while AWT starts, and a font family is asked
+  of the font manager once, not once for each weight of each text: on a desktop with two thousand
+  fonts the first frame spent 40 ms there. No API changed.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a

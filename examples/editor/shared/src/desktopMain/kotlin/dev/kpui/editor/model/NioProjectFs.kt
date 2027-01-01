@@ -1,5 +1,6 @@
 package dev.kpui.editor.model
 
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,6 +67,12 @@ object NioProjectFs : ProjectFs {
     override suspend fun readIfText(path: String): String? = withContext(Dispatchers.IO) {
         saying("Cannot read", path) { Files.newInputStream(Path.of(path)).use { it.readIfText() } }
     }
+
+    override suspend fun readIfHas(path: String, wanted: ByteScan): String? = withContext(Dispatchers.IO) {
+        saying("Cannot read", path) { Files.newInputStream(Path.of(path)).use { it.readIfHas(wanted) } }
+    }
+
+    override val readsOn: CoroutineContext get() = Dispatchers.IO
 
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) {
         saying("Cannot read", path) {
