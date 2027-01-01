@@ -17,6 +17,12 @@ val kpuiDevKeyPassword: String by extra
 /** The apps that are released (docs/UPDATES-ROADMAP.md, R1), each a flavor with its own src/<app>. */
 val releasedApps = listOf("launcher", "calculator", "clock", "photos", "calendar", "maps", "notes")
 
+/**
+ * Those of them that may reach the internet, each for what its store text names. Every other one
+ * promises there that it cannot, and its build fails if it could.
+ */
+val onlineApps = setOf("calendar", "maps", "notes")
+
 /** The version of [app] from src/<app>/version.properties, its versionCode checked against the rule. */
 fun versionOf(app: String): Pair<String, Int> {
     val file = file("src/$app/version.properties")
@@ -128,8 +134,10 @@ abstract class BundleChangelog : DefaultTask() {
 /**
  * Compares the manifest that goes into an app's APK with the two it is written after:
  *
- * - it asks for the permissions src/<app> asks for and no other, so that a library cannot bring
- *   one in (INTERNET above all) without anyone noticing;
+ * - it asks for the permissions src/<app> asks for and no other, on the same versions of Android,
+ *   so that a library cannot bring one in without anyone noticing;
+ * - an app that is not one of the [online] ones has no INTERNET, whoever asks for it;
+ * - what other apps can reach in it is what src/<app> exports, and nothing a library brings;
  * - each activity, service and receiver says the same as in the development APK's manifest, where
  *   it is tried every day, so that an intent filter added there is not forgotten here. The task
  *   affinity may differ, since the two APKs must not share a task.
@@ -147,6 +155,10 @@ abstract class CheckReleasedManifest : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val development: RegularFileProperty
 
+    /** Whether the app's store text says what it needs the internet for. */
+    @get:Input
+    abstract val online: Property<Boolean>
+
     @get:OutputFile
     abstract val report: RegularFileProperty
 
@@ -157,8 +169,15 @@ abstract class CheckReleasedManifest : DefaultTask() {
 
     private fun Element.android(name: String): String = getAttributeNS("http://schemas.android.com/apk/res/android", name)
 
-    private fun permissions(manifest: Element): Set<String> =
-        listOf("uses-permission", "uses-permission-sdk-23").flatMap { manifest.all(it) }.map { it.android("name") }.toSortedSet()
+    /** The permissions by name, each with the last Android versions it is asked for on ("" for all). */
+    private fun permissions(manifest: Element): Map<String, Set<String>> =
+        listOf("uses-permission", "uses-permission-sdk-23").flatMap { manifest.all(it) }
+            .groupBy({ it.android("name") }, { it.android("maxSdkVersion") }).mapValues { it.value.toSortedSet() }.toSortedMap()
+
+    /** What other apps can start, bind to or ask. A component with an intent filter must say whether it is exported. */
+    private fun exported(manifest: Element): Set<String> =
+        listOf("activity", "activity-alias", "service", "receiver", "provider").flatMap { manifest.all(it) }
+            .filter { it.android("exported") == "true" }.map { it.android("name") }.toSortedSet()
 
     private fun components(manifest: Element, prefix: String): Map<String, Element> =
         listOf("activity", "service", "receiver", "provider").flatMap { manifest.all(it) }
@@ -181,8 +200,20 @@ abstract class CheckReleasedManifest : DefaultTask() {
         val problems = ArrayList<String>()
         val merged = read(merged)
         val written = read(written)
-        (permissions(merged) - permissions(written)).forEach {
-            problems += "the APK asks for $it, which ${this.written.get().asFile} does not: a library's manifest brings it in"
+        val asked = permissions(written)
+        for ((permission, versions) in permissions(merged)) {
+            if (permission !in asked) {
+                problems += "the APK asks for $permission, which ${this.written.get().asFile} does not: a library's manifest brings it in"
+            } else if (versions != asked[permission]) {
+                fun said(versions: Set<String>?) = versions.orEmpty().joinToString { it.ifEmpty { "none" } }
+                problems += "the APK asks for $permission with maxSdkVersion ${said(versions)}, ${this.written.get().asFile} with ${said(asked[permission])}"
+            }
+        }
+        if (!online.get() && "android.permission.INTERNET" in permissions(merged)) {
+            problems += "the APK asks for android.permission.INTERNET, and the app's store text promises that it has no internet access"
+        }
+        (exported(merged) - exported(written)).forEach {
+            problems += "other apps can reach $it, which ${this.written.get().asFile} does not export: a library's manifest brings it in"
         }
         val development = components(read(development), "dev.kpui.examples.android")
         for ((name, element) in components(written, "")) {
@@ -191,7 +222,7 @@ abstract class CheckReleasedManifest : DefaultTask() {
             else if (text(original) != text(element)) problems += "$name differs from ${this.development.get().asFile}:\n    ${text(original)}\n    ${text(element)}"
         }
         if (problems.isNotEmpty()) throw GradleException(problems.joinToString("\n"))
-        report.get().asFile.writeText("Permissions: ${permissions(merged).joinToString().ifEmpty { "none" }}\n")
+        report.get().asFile.writeText("Permissions: ${permissions(merged).keys.joinToString().ifEmpty { "none" }}\n")
     }
 }
 
@@ -201,9 +232,10 @@ androidComponents {
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val check = tasks.register<CheckReleasedManifest>("check${name}Permissions") {
             group = "verification"
-            description = "Fails if the $name APK asks for more than src/$app says, or its activities differ from the development APK's."
+            description = "Fails if the $name APK asks for or exports more than src/$app says, or its activities differ from the development APK's."
             merged.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
             written.set(layout.projectDirectory.file("src/$app/AndroidManifest.xml"))
+            online.set(app in onlineApps)
             development.set(rootProject.layout.projectDirectory.file("examples/android/src/main/AndroidManifest.xml"))
             report.set(layout.buildDirectory.file("permissions/${variant.name}.txt"))
         }

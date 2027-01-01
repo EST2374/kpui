@@ -49,7 +49,7 @@ internal fun ParentElement.floatingAction(key: String, icon: String, label: Stri
  * [onTap]'s. [words] name what goes ("Delete alarm").
  */
 internal fun ParentElement.deleteButton(words: String, key: String, style: Div.() -> Unit = {}, onTap: () -> Unit): Div = button(words, ButtonVariant.Ghost) {
-    id(key); h(44.px); flexNone(); textColor(theme.palette.danger)
+    id(key); flexNone(); textColor(theme.palette.danger)
     onClick { onTap() }
     style()
 }
