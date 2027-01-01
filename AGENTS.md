@@ -43,7 +43,7 @@ new contributors.
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | The calculator in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
-| Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
+| Run the example chat, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runLauncher` / `runCalendar` / `runHealth` |
 | The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
 | The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |
 | Its tests, without a server, and against real ones (`ServerSignInTest` says which) | `./gradlew :examples:messenger-matrix:desktopTest` / `:examples:messenger-matrix:serverTest` |
