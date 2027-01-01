@@ -562,8 +562,7 @@ class MusicView(
                 div {
                     col(); flex1(); minW(0.px)
                     text(track.title) { ellipsis(); weight(FontWeight.Medium); size(13.px) }
-                    // On the cover's colour the theme's muted grey is not read (3.8:1).
-                    caption(track.artist) { ellipsis(); color(theme.palette.text.withAlpha(0.85f)) }
+                    caption(track.artist) { ellipsis() }
                 }
                 div {
                     id("mini-play")
