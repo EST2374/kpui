@@ -160,8 +160,9 @@ class ElementState internal constructor() {
     internal var rangeY = 0.0
 
     // How far a step of the wheel still has to go (Window.scrollInFrames); 0 at rest.
+    // As exact as the offset it is added to, or a step to the end would not end there.
     internal var glideX = 0f
-    internal var glideY = 0f
+    internal var glideY = 0.0
 
     /** Whether the scrollbars were drawn in the last paint, and so can be grabbed. */
     internal var scrollbarsShown = false
@@ -4399,7 +4400,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (vertical) {
             val before = state.offsetY
             state.offsetY = offset.coerceIn(0.0, state.rangeY)
-            state.glideY = 0f
+            state.glideY = 0.0
             return (state.offsetY - before).toFloat()
         }
         val before = state.scrollX
@@ -5471,7 +5472,7 @@ class Window(private val host: WindowHost, private val root: View) {
         // What is carried over the list learns at once what went by under it.
         val underDrag = dragging != null && hitbox.id in dragScrollers
         if (inFrames && !underDrag) {
-            glide(hitbox.id, state, newX - state.scrollX, (newY - state.offsetY).toFloat())
+            glide(hitbox.id, state, newX - state.scrollX, newY - state.offsetY)
             return true
         }
         if (gliding == hitbox.id) stopGliding()
@@ -5492,7 +5493,7 @@ class Window(private val host: WindowHost, private val root: View) {
     private var gliding: ElementId? = null
     private var glideNanos = -1L
 
-    private fun glide(id: ElementId, state: ElementState, x: Float, y: Float) {
+    private fun glide(id: ElementId, state: ElementState, x: Float, y: Double) {
         if (gliding != id) {
             finishGliding()
             gliding = id
@@ -5507,7 +5508,7 @@ class Window(private val host: WindowHost, private val root: View) {
     private fun glideBeforeFrame(timeNanos: Long) {
         val id = gliding ?: return
         val state = states[id]
-        if (state == null || state.glideX == 0f && state.glideY == 0f) {
+        if (state == null || state.glideX == 0f && state.glideY == 0.0) {
             gliding = null
             return
         }
@@ -5524,7 +5525,7 @@ class Window(private val host: WindowHost, private val root: View) {
         state.glideX -= x
         state.glideY -= y
         invalidate(id)
-        if (state.glideX == 0f && state.glideY == 0f) gliding = null else requestFrame()
+        if (state.glideX == 0f && state.glideY == 0.0) gliding = null else requestFrame()
     }
 
     // Another container is scrolled now: this one is where it was going at once.
@@ -5543,7 +5544,7 @@ class Window(private val host: WindowHost, private val root: View) {
         gliding = null
         states[id]?.let { state ->
             state.glideX = 0f
-            state.glideY = 0f
+            state.glideY = 0.0
         }
     }
 
