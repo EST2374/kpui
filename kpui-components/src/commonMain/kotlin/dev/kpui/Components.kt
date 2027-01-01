@@ -649,8 +649,11 @@ fun slider(
         focusable()
         enabled(enabled)
         // The mouse picks where it is pressed. A finger that comes down may be about to scroll the
-        // page, so it picks once it has moved to the side or lifts without having moved.
-        onMouseDown { if (it.pointer == PointerKind.Touch) it.propagate() else pick(it, it.localPosition.x) }
+        // page, so it picks once it has moved to the side or lifts without having moved. The other
+        // buttons are not the slider's: the right one opens a menu of what is around it.
+        onMouseDown {
+            if (it.pointer == PointerKind.Touch || it.button != MouseButton.Left) it.propagate() else pick(it, it.localPosition.x)
+        }
         onMouseMove { if (it.isDragging && it.pointer != PointerKind.Touch) pick(it, it.localPosition.x) else it.propagate() }
         onMouseUp {
             // A finger that moved is the drag below, or went up or down on a page that has nothing

@@ -5305,14 +5305,16 @@ class Window(private val host: WindowHost, private val root: View) {
         bubble(chainAt(point), MouseEvent(point, clickCount = 2, pointer = PointerKind.Touch)) { it.doubleTapHandler }
     }
 
-    internal fun pinchChainAt(x: Float, y: Float): List<Hitbox> {
+    /** The innermost element with [Div.onPinch] at this point and those around it; none where nothing pinches. */
+    internal fun pinchedAt(x: Float, y: Float): List<ElementId> {
         val chain = chainAt(Point(x, y))
         val first = chain.indexOfFirst { it.element.pinchHandler != null }
-        return if (first < 0) emptyList() else chain.subList(first, chain.size)
+        return if (first < 0) emptyList() else chain.subList(first, chain.size).map { it.id }
     }
 
-    internal fun dispatchPinch(chain: List<Hitbox>, event: PinchEvent) {
-        bubble(chain, event) { it.pinchHandler }
+    /** Hands a step of a pinch to the elements [pinched], as the last frame painted them. */
+    internal fun dispatchPinch(pinched: List<ElementId>, event: PinchEvent) {
+        bubble(pinched.mapNotNull { hitbox(it) }, event) { it.pinchHandler }
     }
 
     /**

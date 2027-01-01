@@ -248,7 +248,9 @@ internal class TouchRecognizer(private val window: Window) {
     private var pinchAngle = 0f
     private var pinchX = 0f
     private var pinchY = 0f
-    private var pinchChain: List<Hitbox> = emptyList()
+    // By their ids: a view that renders during the pinch has new elements, whose handlers see
+    // the state it was rendered with.
+    private var pinched: List<ElementId> = emptyList()
     private var longPressDeadline = -1L
     private var clickCount = 1
 
@@ -407,6 +409,7 @@ internal class TouchRecognizer(private val window: Window) {
         first = -1
         second = -1
         longPressDeadline = -1L
+        pinched = emptyList()
     }
 
     /** Fires a long press whose time has come, and moves a fling; before each frame. */
@@ -435,7 +438,7 @@ internal class TouchRecognizer(private val window: Window) {
     private fun startPinch(id: Int, x: Float, y: Float) {
         val fx = (lastX + x) / 2
         val fy = (lastY + y) / 2
-        val chain = window.pinchChainAt(fx, fy)
+        val chain = window.pinchedAt(fx, fy)
         if (chain.isEmpty()) {
             // Nothing zooms here: the second finger changes nothing.
             return
@@ -445,12 +448,12 @@ internal class TouchRecognizer(private val window: Window) {
         longPressDeadline = -1L
         second = id
         secondX = x; secondY = y
-        pinchChain = chain
+        pinched = chain
         pinchSpan = hypot(x - lastX, y - lastY)
         pinchAngle = pinchDegrees()
         pinchX = fx; pinchY = fy
         mode = Mode.Pinch
-        window.dispatchPinch(pinchChain, PinchEvent(Point(fx, fy), 1f, 0f, 0f, GesturePhase.Start))
+        window.dispatchPinch(pinched, PinchEvent(Point(fx, fy), 1f, 0f, 0f, GesturePhase.Start))
     }
 
     private fun pinchStep(phase: GesturePhase) {
@@ -468,7 +471,7 @@ internal class TouchRecognizer(private val window: Window) {
         if (span > 0f) pinchSpan = span
         pinchAngle = angle
         pinchX = fx; pinchY = fy
-        window.dispatchPinch(pinchChain, event)
+        window.dispatchPinch(pinched, event)
     }
 
     // Which way the second finger lies from the first, in degrees, clockwise from the right.
