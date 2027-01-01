@@ -383,6 +383,14 @@ of keys from the root: the value given to `id(...)`, or the element's index amon
 with every `View` contributing itself as a key. Positional ids are enough for static layouts;
 items of a list that can reorder should get an explicit `id`.
 
+`movableId(...)` is for an element that changes its container, as the parts of a screen do when
+another arrangement of it is chosen: its id counts from the view around it and leaves out the
+containers between, so its state, the focus and the state of everything in it go along. Such an
+`ElementId` still knows its `parent`, which keys and focus go outwards by; two equal ones can
+therefore have different elements around them (`ElementId.isPlacedAs`). A cached view inside a
+moved element renders again, since its elements hold the old way outwards, and a state holds the
+id it was asked for with last, not the one it was made with.
+
 ## Virtualised lists
 
 Two elements build only the rows in view. `uniformList` takes one row height, so the rows in
