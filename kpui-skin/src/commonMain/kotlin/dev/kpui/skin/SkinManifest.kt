@@ -1,0 +1,209 @@
+package dev.kpui.skin
+
+import dev.kpui.*
+
+/** A colour in a manifest: the [name] of a token or of one of the theme's ([ThemeColor]), or a [fixed] one. */
+data class SkinPaint(val name: String? = null, val fixed: Color = Color.Black) {
+    companion object {
+        /** No colour: what is behind it shows. */
+        val None = SkinPaint("none")
+    }
+}
+
+/** A measure in a manifest: the [name] of one of its `sizes`, or a [fixed] number of pixels. */
+data class SkinSize(val name: String? = null, val fixed: Float = 0f)
+
+/** The colours that the theme made of a skin has names for; a manifest may set and use them. */
+enum class ThemeColor(val key: String, internal val of: (Palette) -> Color) {
+    Window("window", { it.window }),
+    Surface("surface", { it.surface }),
+    Text("text", { it.text }),
+    TextMuted("textMuted", { it.textMuted }),
+    Accent("accent", { it.accent }),
+    OnAccent("onAccent", { it.onAccent }),
+    Danger("danger", { it.danger }),
+}
+
+/** What a manifest names once and uses in many places, and the colours that the theme is made of. */
+data class Tokens(
+    /** Colours in light mode, and in dark mode; a skin with one set has it in both. */
+    val light: Map<String, Color> = emptyMap(),
+    val dark: Map<String, Color> = emptyMap(),
+    val sizes: Map<String, Float> = emptyMap(),
+    /** SVG path data on a grid of 24 × 24, by the slot whose icon it is. */
+    val icons: Map<String, String> = emptyMap(),
+    /** The corners and the font of everything that says nothing else, the app's menus and dialogs too. */
+    val corners: CornerStyle? = null,
+    val font: SkinFont? = null,
+)
+
+/** The kinds of font there are on every system; a skin brings none of its own. */
+enum class SkinFont(val key: String, val family: String) { Sans("sans", "sans-serif"), Serif("serif", "serif"), Mono("mono", "monospace") }
+
+/** Which side the content of a slot keeps to. */
+enum class SkinAlign { Start, Center, End }
+
+/** How slots of one role, or a box of the skin's, look. What is `null` stays as the app has it. */
+data class SlotStyle(
+    val fill: SkinPaint? = null,
+    val text: SkinPaint? = null,
+    val size: SkinSize? = null,
+    val weight: FontWeight? = null,
+    val font: SkinFont? = null,
+    val radius: SkinSize? = null,
+    val corners: CornerStyle? = null,
+    val border: SkinPaint? = null,
+    val align: SkinAlign? = null,
+) {
+    /** This style, with [under] where it says nothing. */
+    internal fun over(under: SlotStyle?): SlotStyle = if (under == null) this else SlotStyle(
+        fill ?: under.fill, text ?: under.text, size ?: under.size, weight ?: under.weight, font ?: under.font,
+        radius ?: under.radius, corners ?: under.corners, border ?: under.border, align ?: under.align,
+    )
+}
+
+/** When an arrangement applies; without a rule it applies whenever no other does. */
+enum class SizeRule(val key: String) {
+    /** The screen is wider than it is high: a phone on its side. */
+    Wide("wide"),
+}
+
+/** One arrangement of a screen. */
+data class Arrangement(val whenSize: SizeRule?, val root: Node)
+
+/** A part of an arrangement. [weight] is its share of the room along the box it is in; without one it takes what it needs. */
+sealed interface Node {
+    val weight: Float?
+}
+
+/** Whether a [Box] puts its children under or beside each other. */
+enum class Direction(internal val key: String) { Column("column"), Row("row") }
+
+/** A box of other parts, with a [style] of the skin's own if it has one. [pad] is one number, two (top and sides) or four (from the top clockwise). */
+data class Box(
+    val direction: Direction,
+    val children: List<Node>,
+    val gap: SkinSize? = null,
+    val pad: List<SkinSize> = emptyList(),
+    val style: String? = null,
+    override val weight: Float? = null,
+) : Node
+
+/**
+ * Slots in rows and columns of the same size, drawn as in CSS's `grid-template-areas`: a name in
+ * neighbouring cells is one slot over all of them, `null` an empty cell.
+ */
+data class Grid(
+    val areas: List<List<String?>>,
+    val gap: SkinSize? = null,
+    val pad: List<SkinSize> = emptyList(),
+    override val weight: Float? = null,
+) : Node {
+    val columns: Int get() = areas.maxOfOrNull { it.size } ?: 0
+    val rows: Int get() = areas.size
+
+    /** The place of every slot; [wrong] is told of one whose cells are no rectangle. */
+    fun places(wrong: (slot: String) -> Unit = {}): List<GridPlace> {
+        val cells = LinkedHashMap<String, ArrayList<Pair<Int, Int>>>()
+        for ((y, row) in areas.withIndex()) for ((x, slot) in row.withIndex()) {
+            if (slot != null) cells.getOrPut(slot) { ArrayList() }.add(x to y)
+        }
+        return cells.map { (slot, at) ->
+            val left = at.minOf { it.first }
+            val top = at.minOf { it.second }
+            val wide = at.maxOf { it.first } - left + 1
+            val high = at.maxOf { it.second } - top + 1
+            // As many cells as the box around them has: then they fill it.
+            if (wide * high != at.size) wrong(slot)
+            GridPlace(slot, left + 1, top + 1, wide, high)
+        }
+    }
+}
+
+/** Where a slot lies in its [Grid], counted from 1. */
+data class GridPlace(val slot: String, val column: Int, val row: Int, val columns: Int, val rows: Int)
+
+/** The place of a slot. */
+data class Place(val slot: String, override val weight: Float? = null) : Node
+
+/** Nothing, as wide or high as its [weight]. */
+data class Space(override val weight: Float) : Node
+
+/**
+ * A skin as its file says it, a manifest: colours, styles and arrangements for one [app]. Data
+ * only: there is no code in it, no address and no path. `docs/SKINS.md` has it for designers.
+ */
+data class SkinManifest(
+    val app: String,
+    /** The version of the app's contract it was made for. */
+    val contract: Int,
+    val id: String,
+    val name: String,
+    val author: String = "",
+    /** Counts up with every change that is given to others. */
+    val version: Int = 1,
+    val tokens: Tokens = Tokens(),
+    /** By role, and by the names that the skin's own boxes use. */
+    val styles: Map<String, SlotStyle> = emptyMap(),
+    /** By screen. One that is missing is the app's own, in this skin's colours. */
+    val screens: Map<String, List<Arrangement>> = emptyMap(),
+) {
+    /** The manifest as JSON; reading it gives the same skin. */
+    fun write(): String = SkinJson.write(toJson())
+
+    companion object {
+        /** The id of an app's own look. */
+        const val DEFAULT = "default"
+
+        /** The format of manifests this version reads and writes. */
+        const val FORMAT = 1
+    }
+}
+
+internal val CORNERS: Map<String, CornerStyle> = CornerStyle.entries.associateBy { it.name.lowercase() }
+internal val ALIGNS: Map<String, SkinAlign> = SkinAlign.entries.associateBy { it.name.lowercase() }
+internal val FONTS: Map<String, SkinFont> = SkinFont.entries.associateBy { it.key }
+internal val WEIGHTS: Map<String, FontWeight> =
+    mapOf("light" to FontWeight.Light, "normal" to FontWeight.Normal, "medium" to FontWeight.Medium, "semibold" to FontWeight.SemiBold, "bold" to FontWeight.Bold)
+
+private fun <T> Map<String, T>.keyOf(value: T): String = entries.first { it.value == value }.key
+
+private fun hex(color: Color): String = "#" + (color.argb and 0xFFFFFF).toString(16).padStart(6, '0')
+
+private fun SkinPaint.toJson(): String = name ?: hex(fixed)
+
+private fun SkinSize.toJson(): Any = name ?: fixed
+
+// An object without what is not set.
+private fun fields(vararg fields: Pair<String, Any?>): Map<String, Any?> = LinkedHashMap<String, Any?>().apply {
+    for ((key, value) in fields) if (value != null && (value as? Map<*, *>)?.isEmpty() != true) put(key, value)
+}
+
+private fun SkinManifest.toJson(): Map<String, Any?> = fields(
+    "format" to SkinManifest.FORMAT, "app" to app, "contract" to contract,
+    "id" to id, "name" to name, "author" to author.ifEmpty { null }, "version" to version,
+    "tokens" to fields(
+        "colors" to fields("light" to tokens.light.mapValues { hex(it.value) }, "dark" to tokens.dark.mapValues { hex(it.value) }),
+        "sizes" to tokens.sizes, "icons" to tokens.icons,
+        "corners" to tokens.corners?.let(CORNERS::keyOf), "font" to tokens.font?.key,
+    ),
+    "styles" to styles.mapValues { (_, style) ->
+        fields(
+            "fill" to style.fill?.toJson(), "text" to style.text?.toJson(), "size" to style.size?.toJson(),
+            "weight" to style.weight?.let(WEIGHTS::keyOf), "font" to style.font?.key, "radius" to style.radius?.toJson(),
+            "corners" to style.corners?.let(CORNERS::keyOf), "border" to style.border?.toJson(), "align" to style.align?.let(ALIGNS::keyOf),
+        )
+    },
+    "screens" to screens.mapValues { (_, arrangements) ->
+        arrangements.map { fields("when" to it.whenSize?.key, "root" to it.root.toJson()) }
+    },
+)
+
+private fun pad(pad: List<SkinSize>): Any? = if (pad.size == 1) pad[0].toJson() else pad.map { it.toJson() }.ifEmpty { null }
+
+private fun Node.toJson(): Map<String, Any?> = when (this) {
+    is Box -> fields(direction.key to children.map { it.toJson() }, "gap" to gap?.toJson(), "pad" to pad(pad), "style" to style, "weight" to weight)
+    is Grid -> fields("grid" to areas, "gap" to gap?.toJson(), "pad" to pad(pad), "weight" to weight)
+    is Place -> fields("slot" to slot, "weight" to weight)
+    is Space -> fields("space" to weight)
+}

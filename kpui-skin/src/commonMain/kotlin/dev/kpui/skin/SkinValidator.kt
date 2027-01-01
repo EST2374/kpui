@@ -1,0 +1,244 @@
+package dev.kpui.skin
+
+import dev.kpui.*
+import kotlin.math.roundToInt
+
+/**
+ * What came of a manifest: the [skin] with every faulty part left to the app's own look, which
+ * can always be worn, and the [issues] that led there.
+ */
+class SkinCheck(val skin: ResolvedSkin, val issues: List<SkinIssue>) {
+    val errors: List<SkinIssue> get() = issues.filter { it.isError }
+
+    /** Whether it is as its designer meant it. Only such a skin may be given to others. */
+    val isClean: Boolean get() = errors.isEmpty()
+
+    /** Whether nothing of the file could be used; [skin] is the app's own look then. */
+    val isRefused: Boolean get() = issues.any { it.isError && it.part == SkinPart.Whole }
+}
+
+/**
+ * Checks skins against the [contract] of an app, in three passes: types and names, then the
+ * contrast of every text with what is behind it, then the finished layout. That one is laid out
+ * out of sight by kpui itself, with the same engine the app uses, on the smallest phone: so it
+ * holds however the boxes are nested. Texts are measured by a rule of thumb, not by a font, so
+ * that a skin passes or fails everywhere alike: on a phone, in a browser, on a server.
+ *
+ * What falls back, and how far, is in the [SkinPart] of each issue. What is left is checked
+ * again, so a skin that comes out of here can always be used. Call it on the UI thread.
+ */
+class SkinValidator(private val contract: SkinContract) {
+    /** Reads and checks a manifest. Never throws, whatever [manifest] is. */
+    fun check(manifest: String): SkinCheck {
+        val issues = ArrayList<SkinIssue>()
+        val read = SkinReader(contract, contract.defaultSkin.manifest, issues).read(manifest)
+            ?: return SkinCheck(contract.defaultSkin, issues)
+        return SkinCheck(settle(ResolvedSkin(contract, read), issues), issues)
+    }
+
+    /** Checks a skin that is there already; the app's own ones in a test. */
+    fun check(skin: ResolvedSkin): SkinCheck {
+        val issues = ArrayList<SkinIssue>()
+        return SkinCheck(settle(skin, issues), issues)
+    }
+
+    private fun settle(skin: ResolvedSkin, issues: MutableList<SkinIssue>): ResolvedSkin {
+        var left = skin
+        // Each round takes at least one part away: the styles, or a screen.
+        repeat(contract.screens.size + 2) {
+            val found = readable(left) + usable(left)
+            if (found.isEmpty()) return left
+            issues.addAll(found.filter { it !in issues })
+            if (left.isDefault) return left
+            for (part in found.mapTo(LinkedHashSet()) { it.part }) left = left.without(part)
+        }
+        return contract.defaultSkin
+    }
+
+    private fun ResolvedSkin.without(part: SkinPart): ResolvedSkin = ResolvedSkin(contract, when (part) {
+        // The names of the sizes stay: the arrangement may use them.
+        SkinPart.Styles -> manifest.copy(tokens = Tokens(sizes = manifest.tokens.sizes, icons = manifest.tokens.icons), styles = emptyMap())
+        is SkinPart.Screen -> manifest.copy(screens = manifest.screens - part.screen)
+        else -> manifest
+    }, meant)
+
+    /** What is to blame for a fault in [screen]: its arrangement if it is the skin's, else the styles. */
+    private fun ResolvedSkin.blame(screen: SkinScreen): Pair<SkinPart, String> =
+        if (arranges(screen.id)) SkinPart.Screen(screen.id) to "screens.${screen.id}" else SkinPart.Styles to "styles"
+
+    // ---- contrast -------------------------------------------------------------------------
+
+    private fun readable(skin: ResolvedSkin): List<SkinIssue> {
+        val issues = LinkedHashMap<String, SkinIssue>()
+        for (app in listOf(contract.light, contract.dark)) {
+            val worn = skin.wear(app)
+            val palette = worn.theme.palette
+            val mode = if (app.isDark) "dark" else "light"
+            fun measure(path: String, name: String, text: Color, ground: Color, least: Float) {
+                val got = contrast(text, ground)
+                // One message per place: a skin with one set of colours has each fault twice.
+                if (got < least) issues.getOrPut("$path $name") { SkinIssue(SkinPart.Styles, path, "$name, in $mode mode: contrast ${tenths(got)}, at least ${tenths(least)} is needed") }
+            }
+            // Menus, dialogs and the app's own parts write these on each other.
+            fun pair(text: ThemeColor, ground: ThemeColor, least: Float = SMALL_TEXT) =
+                measure("tokens.colors", "${text.key} on ${ground.key}", text.of(palette), ground.of(palette), least)
+            pair(ThemeColor.Text, ThemeColor.Window)
+            pair(ThemeColor.TextMuted, ThemeColor.Window)
+            pair(ThemeColor.Text, ThemeColor.Surface)
+            pair(ThemeColor.TextMuted, ThemeColor.Surface)
+            pair(ThemeColor.Accent, ThemeColor.Window, LARGE_TEXT)
+            pair(ThemeColor.OnAccent, ThemeColor.Accent)
+            pair(ThemeColor.Danger, ThemeColor.Window, LARGE_TEXT)
+            for (role in contract.roles) {
+                val look = worn.look(role)
+                look.fill?.let { measure("styles.$role", "text on its fill", look.text, it, least(look)) }
+            }
+            for (screen in contract.screens) for (wide in listOf(false, true)) {
+                if (skin.standsIn(screen.id, wide)) continue
+                skin.arrangement(screen.id, wide)?.grounds(palette.window, worn) { id, ground ->
+                    val slot = contract.slot(id) ?: return@grounds
+                    val look = worn.look(slot)
+                    // An app writes smaller text into its parts as well.
+                    if (look.fill == null) measure("styles.${slot.role}", "text on what is behind \"$id\"", look.text, ground, if (slot is AreaSlot) SMALL_TEXT else least(look))
+                }
+            }
+        }
+        return issues.values.toList()
+    }
+
+    private fun least(look: SlotLook) = if (look.size >= 24f) LARGE_TEXT else SMALL_TEXT
+
+    private fun tenths(value: Float): String = short((value * 10).toInt() / 10f)
+
+    /** Every slot of this arrangement with the colour behind it. */
+    private fun Node.grounds(ground: Color, skin: WornSkin, tell: (slot: String, ground: Color) -> Unit) {
+        when (this) {
+            is Box -> {
+                val own = style?.let { skin.look(it).fill } ?: ground
+                for (child in children) child.grounds(own, skin, tell)
+            }
+            else -> for (slot in slots()) tell(slot, ground)
+        }
+    }
+
+    // ---- layout ---------------------------------------------------------------------------
+
+    private fun usable(skin: ResolvedSkin): List<SkinIssue> = contract.screens.flatMap { screen ->
+        listOf(false, true).flatMap { wide -> if (skin.arrangement(screen.id, wide) == null) emptyList() else measure(skin, screen, wide) }
+    }
+
+    private fun measure(skin: ResolvedSkin, screen: SkinScreen, wide: Boolean): List<SkinIssue> {
+        val size = if (wide) WIDE else UPRIGHT
+        val at = if (wide) "a small phone on its side" else "a small phone"
+        val (part, path) = skin.blame(screen)
+        val issues = ArrayList<SkinIssue>()
+        fun wrong(message: String) { issues.add(SkinIssue(part, path, "$message, on $at")) }
+
+        val worn = skin.wear(contract.light)
+        val boxes = boxes(screen, worn, wide, size)
+        val there = skin.arrangement(screen.id, wide)!!.slots().mapNotNull(contract::slot)
+        for (slot in there) {
+            val box = boxes[slot.id] ?: Rect.Zero
+            val look = worn.look(slot)
+            val sizeOfIt = "${box.width.roundToInt()} × ${box.height.roundToInt()}"
+            val line = look.size * 1.2f
+            when (slot) {
+                is ActionSlot -> {
+                    val sign = if (skin.icon(slot) != null) Size(look.size, look.size) else Size(slot.sign.length * look.size * LETTER, line)
+                    if (box.width < TOUCH - ROUNDING || box.height < TOUCH - ROUNDING) wrong("\"$slot\" is $sizeOfIt, a finger needs ${TOUCH.toInt()} × ${TOUCH.toInt()}")
+                    else if (box.width < sign.width - ROUNDING || box.height < sign.height - ROUNDING) wrong("what is on \"$slot\" is larger than its $sizeOfIt")
+                }
+                is AreaSlot -> if (box.width < slot.room.width - ROUNDING || box.height < slot.room.height - ROUNDING) {
+                    wrong("\"$slot\" is $sizeOfIt and needs ${slot.room.width.roundToInt()} × ${slot.room.height.roundToInt()}")
+                }
+                is ValueSlot -> if (box.height < line - ROUNDING || box.width < minOf(slot.sample.length, SAMPLE) * look.size * LETTER - ROUNDING) {
+                    wrong("\"$slot\" is $sizeOfIt, too small for its text")
+                }
+            }
+            if (box.x < -ROUNDING || box.y < -ROUNDING || box.right > size.width + ROUNDING || box.bottom > size.height + ROUNDING) wrong("\"$slot\" leaves the screen")
+            val other = (slot as? ActionSlot)?.apartFrom?.let { boxes[it] }
+            if (other != null && between(box, other) < APART - ROUNDING) wrong("\"$slot\" is ${between(box, other).roundToInt()} from \"${slot.apartFrom}\", at least ${APART.toInt()} is needed")
+        }
+        for ((i, slot) in there.withIndex()) for (k in i + 1 until there.size) {
+            val one = boxes[slot.id] ?: continue
+            val two = boxes[there[k].id] ?: continue
+            if (between(one, two) < -ROUNDING) wrong("\"$slot\" and \"${there[k]}\" lie over each other")
+        }
+        // Ten digits that are too small are one mistake, but the designer wants to know which.
+        return if (issues.size <= MOST) issues else issues.take(MOST) + SkinIssue(part, path, "and ${issues.size - MOST} more of this kind")
+    }
+
+    /** How far two boxes are from each other along the axis they are farther apart on; below zero they overlap. */
+    private fun between(a: Rect, b: Rect): Float =
+        maxOf(maxOf(a.x, b.x) - minOf(a.right, b.right), maxOf(a.y, b.y) - minOf(a.bottom, b.bottom))
+
+    private fun boxes(screen: SkinScreen, skin: WornSkin, wide: Boolean, size: Size): Map<String, Rect> {
+        val probe = screen.bind {
+            for (slot in screen.slots) {
+                // Whatever takes clicks can be asked for its box.
+                slot does {}
+                when (slot) {
+                    is ValueSlot -> slot shows { slot.sample }
+                    is AreaSlot -> slot draws {}
+                    is ToggleSlot -> slot isOnWhen { false }
+                    is ActionSlot -> {}
+                }
+            }
+        }
+        val window = Window(Nowhere, object : View() {
+            override fun render(): Element = themed(skin.theme) { sizeFull(); col(); skinned(probe, skin, wide) }
+        })
+        return try {
+            window.draw(size.width, size.height)
+            window.find().mapNotNull { found -> (found.key as? String)?.let { it to found.bounds } }.toMap()
+        } finally {
+            window.dispose()
+        }
+    }
+
+    companion object {
+        /** The least width and height of what a finger hits (docs/LOOK.md). */
+        const val TOUCH = 44f
+
+        /** The least room between a slot and the one it must not be hit instead of. */
+        const val APART = 24f
+
+        /** A phone of 360 × 640 without its bars, upright and on its side. */
+        val UPRIGHT = Size(360f, 568f)
+        val WIDE = Size(592f, 336f)
+
+        private const val ROUNDING = 1f
+        private const val LETTER = 0.6f
+        private const val MOST = 5
+        // A longer value is cut off with an ellipsis, as it has to be anywhere.
+        private const val SAMPLE = 6
+    }
+}
+
+/** A host that shows nothing, for a layout nobody sees. */
+internal object Nowhere : WindowHost {
+    override val textSystem: TextSystem = RuleOfThumb
+    override var clipboardText: String? = null
+    override fun requestFrame() {}
+    override fun requestFrameAfter(delayMillis: Long) {}
+    override fun setCursor(cursor: Cursor) {}
+    override fun setTextInputActive(active: Boolean) {}
+}
+
+/** Text without a font: every letter 0.6 of the size wide, the widest of the usual families. */
+private object RuleOfThumb : TextSystem {
+    override fun layout(text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean): TextLayout =
+        RuledLayout(text, style, maxWidth, ellipsis)
+}
+
+internal class RuledLayout(override val text: String, val style: TextStyle, maxWidth: Float, ellipsis: Boolean) : TextLayout {
+    private val letter = style.fontSize * 0.6f
+    override val maxIntrinsicWidth = text.length * letter
+    override val width = minOf(maxIntrinsicWidth, maxWidth)
+    override val height = style.fontSize * (style.lineHeight ?: 1.2f)
+    override val minIntrinsicWidth = if (ellipsis) letter else width
+    override val lineCount = 1
+    override val firstBaseline = style.fontSize
+    override fun caretX(offset: Int) = offset * letter
+    override fun offsetAt(x: Float, y: Float) = (x / letter).roundToInt().coerceIn(0, text.length)
+}

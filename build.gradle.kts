@@ -164,7 +164,7 @@ tasks.register("verifyLinuxArm64") {
     dependsOn(":examples:shell:linkDebugExecutableLinuxArm64")
     // The apps without a JVM: what they need of the system, tried there, and their programs.
     dependsOn(":examples:platform:linuxArm64Test", ":examples:apps-native:linkNotesDebugExecutableLinuxArm64", ":examples:apps-native:linkWeatherDebugExecutableLinuxArm64")
-    dependsOn(":kpui-components:compileKotlinLinuxArm64")
+    dependsOn(":kpui-components:compileKotlinLinuxArm64", ":kpui-skin:compileKotlinLinuxArm64")
     // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
     dependsOn(":examples:desktop:screenshots")
 }
@@ -176,6 +176,9 @@ tasks.register("verify") {
     dependsOn(
         ":kpui-core:desktopTest",
         ":kpui-components:desktopTest",
+        // Skins as data: the reader, the engine and the validator, on a made-up app.
+        ":kpui-skin:desktopTest",
+        ":kpui-skin:linuxX64Test",
         ":kpui-gpu:desktopTest",
         // Draws on the GPU where there is one (or a software Vulkan); skips its checks otherwise.
         ":kpui-wgpu:test",
@@ -236,7 +239,7 @@ tasks.register("verify") {
     // kpui-web's text on the CPU, with WebGPU and with WebGL 2 against the screenshots, the
     // canvas host, and the gallery's page compiled.
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
-    dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
+    dependsOn(":kpui-components:compileKotlinWasmJs", ":kpui-skin:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
     // Isle and the example apps as a page: the part of examples/apps that is compiled for the
     // browser, and its stand-in for Java's decimals against what the JVM gives.
     dependsOn(":examples:isle-web:wasmJsBrowserTest")
