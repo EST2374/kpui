@@ -8,7 +8,7 @@ import dev.kpui.examples.apps.health.ScreenLog
 import dev.kpui.examples.apps.health.ScreenTime
 import dev.kpui.examples.apps.health.UseEvent
 import dev.kpui.examples.apps.health.UseKind
-import java.util.TimeZone
+import dev.kpui.examples.platform.zoneNamed
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -16,7 +16,7 @@ import kotlin.test.assertNull
 
 /** How kpui Health (W13) makes days of what the phone recorded, and keeps them. */
 class ScreenTimeTest {
-    private val zone = TimeZone.getTimeZone("Europe/Vienna")
+    private val zone = zoneNamed("Europe/Vienna")
     private val today = CalendarDate(2026, 12, 23).epochDay
     private val events = ArrayList<UseEvent>()
 
