@@ -355,6 +355,29 @@ class StandingSheetTest {
     }
 
     /** A header of 40 px over a list of 20 rows. */
+    @Test
+    fun aPagerInItLeavesTheWayUpAndDownToTheSheet() {
+        val turned = ArrayList<Int>()
+        val (window, view) = three {
+            pager(count = 3, page = 0, onPageChange = { turned += it }, block = { h(200.px) }) { index -> text("Page $index") }
+        }
+        view.stop = 1
+        near(200f, window.rest(0), "at its middle stop")
+        // Up on a page: the sheet rises.
+        window.pull(250f, 190f, 2_000)
+        near(100f, window.rest(3_000), "risen")
+        assertEquals(listOf(2), view.reports)
+        assertEquals(emptyList(), turned)
+        // To the side: the page turns and the sheet stays.
+        window.touchDown(0, 150f, 200f, 5_000)
+        window.touchMove(0, 100f, 202f, 5_020)
+        window.touchMove(0, 20f, 204f, 5_040)
+        window.touchUp(0, 20f, 204f, 5_400)
+        near(100f, window.rest(5_400), "where it was")
+        assertEquals(listOf(1), turned)
+        assertEquals(listOf(2), view.reports)
+    }
+
     private fun withList(handle: ScrollHandle) = three {
         div { h(40.px); shrink0() }
         div {

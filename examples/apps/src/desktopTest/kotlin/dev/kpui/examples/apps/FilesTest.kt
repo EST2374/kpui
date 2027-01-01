@@ -15,7 +15,6 @@ import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
-import dev.kpui.examples.apps.files.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -385,7 +384,7 @@ class FilesTest {
         // A name that is taken is said, not overwritten.
         model.makeFolder("Documents", "Taxes")
         window.settle()
-        assertEquals("\"Taxes\" is there already.", model.message)
+        assertEquals("“Taxes” is there already.", model.message)
     }
 
     @Test
@@ -398,9 +397,7 @@ class FilesTest {
         window.settle()
         window.click("delete")
         window.settle()
-        assertTrue(window.shows("Move 2 items to the trash?"))
-        window.click("confirm-action")
-        window.settle()
+        // At once: the trash keeps them, and the line at the foot puts them back.
         assertFalse(File(root, "Download/train-tickets.pdf").exists())
         assertTrue(window.shows("2 items moved to trash"))
         assertEquals(2, model.trash.size)

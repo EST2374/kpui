@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.Said
 import kotlin.math.abs
 
 /** What a place was saved as: the two most people have one of, or anything else, by a name of its own. */
@@ -80,6 +81,8 @@ class SavedPlaces internal constructor(private val settings: SettingsStore) : En
      * is not forgotten when one moves: it stays as any other place.
      */
     fun save(place: MapPlace, tag: PlaceTag, name: String = place.name): SavedPlace {
+        // It may be the place just taken out, or the new home in its stead: there is nothing to put back then.
+        said.dismiss()
         val saved = SavedPlace(tag, if (tag == PlaceTag.Other) name.trim().ifEmpty { place.name } else "", place)
         val others = list.filter { !it.isAt(place) }.map { old ->
             if (tag == PlaceTag.Other || old.tag != tag) old else {
@@ -90,8 +93,21 @@ class SavedPlaces internal constructor(private val settings: SettingsStore) : En
         return saved
     }
 
-    /** Takes [saved] out. */
-    fun remove(saved: SavedPlace) = write(list.filter { it !== saved })
+    /** Takes [saved] out; [said] offers to put it back. */
+    fun remove(saved: SavedPlace) {
+        val at = list.indexOf(saved)
+        if (at < 0) return
+        write(list - saved)
+        said.tell("${saved.title} removed") { write(list.toMutableList().apply { add(at.coerceAtMost(size), saved) }) }
+    }
+
+    /** What was just taken out, and the way back. */
+    val said = Said()
+
+    override fun release() {
+        said.release()
+        super.release()
+    }
 
     private fun write(places: List<SavedPlace>) {
         list = places
@@ -205,7 +221,7 @@ internal fun Div.savePlaceDialog(model: MapsModel) {
         }
         if (draft.tag == PlaceTag.Other) {
             textField(draft.name, placeholder = "Name", style = {
-                id("place-name"); label("Name"); includeComposition(); h(44.px); onSubmit { save() }
+                id("place-name"); label("Name"); includeComposition(); onSubmit { save() }
                 // A point on the map has to be called something; the others have a name that will do.
                 if (draft.name.isEmpty()) autoFocus()
             }) { draft.name = it.take(MAX_NAME) }

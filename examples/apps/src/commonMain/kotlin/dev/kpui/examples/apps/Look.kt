@@ -162,21 +162,71 @@ enum class Follows {
     Shape,
 }
 
-/** An app's light and dark theme with the user's [AppLook] on top, whenever it changes. */
+/**
+ * How high a button, a field and a menu's row are where a finger presses them (docs/DESIGN-STANDARDS.md,
+ * section 3). On a desktop's window they stay at the components' own 32.
+ */
+internal const val FINGER_CONTROL = 44f
+
+/**
+ * Whether the window is as large as a phone's, upright or held sideways, and so worked by a finger;
+ * `null` outside of a window's frame, where nobody knows. It asks for all of the window and not for
+ * what the keyboard leaves of it, or a tablet's controls would change their height while one types.
+ */
+private fun phoneWindow(): Boolean? {
+    val size = windowSize()
+    return if (size.width <= 0f) null else size.width < SIDE_BY_SIDE || size.height < LOW_PAGE
+}
+
+// What stands small among taller controls: a chip and a choice of few are looked at in a row, and
+// the finger finds them a little beside them too.
+private val fingerStyles = StyleSheet.Empty.extend {
+    rule("chip") { h(36.px); touchOutset(4.px) }
+    rule("segmented") { h(40.px); touchOutset(2.px) }
+    // An icon of 22 px, as the apps' own buttons have.
+    rule("iconbutton") { p(11.px) }
+    rule("textfield.toolbar.item") { h(FINGER_CONTROL.px) }
+}
+
+/**
+ * This theme with the components as tall as a finger needs them, unless the app has a height of
+ * its own. The app's own rules, and the caller's block, go on top of [fingerStyles].
+ */
+internal fun Theme.forFinger(): Theme =
+    if (metrics.controlHeight != Metrics().controlHeight) this
+    else copy(metrics = metrics.copy(controlHeight = FINGER_CONTROL.px), styles = fingerStyles + styles)
+
+/** [forFinger] in a phone's window, and this theme as it is in a larger one. */
+internal fun Theme.forWindow(): Theme = if (phoneWindow() == true) forFinger() else this
+
+/**
+ * An app's light and dark theme with the user's [AppLook] on top, whenever it changes, and with
+ * controls as tall as a finger needs them while the window is a phone's ([forFinger]).
+ */
 class AppThemes(light: Theme, dark: Theme, mode: ThemeMode = ThemeMode.System, private val follows: Follows = Follows.Everything) :
     Themes(light, dark, mode) {
     // The last theme made, and from what: this is asked for by every component of a frame.
     private class Made(val base: Theme, val shape: AppShape, val color: AppColor?, val theme: Theme)
 
-    private var made: Made? = null
+    // One for a phone's window and one for a larger one: two windows may show the same app.
+    private var small: Made? = null
+    private var large: Made? = null
+
+    // Which of the two was asked for last: outside of a frame it is still that one.
+    private var phone = false
 
     override val current: Theme
         get() {
             val base = super.current
             val shape = AppLook.shape
             val color = AppLook.color
-            made?.let { if (it.base === base && it.shape == shape && it.color == color) return it.theme }
-            return AppLook.on(base, follows).also { made = Made(base, shape, color, it) }
+            phone = phoneWindow() ?: phone
+            val made = if (phone) small else large
+            if (made != null && made.base === base && made.shape == shape && made.color == color) return made.theme
+            val theme = AppLook.on(if (phone) base.forFinger() else base, follows)
+            val now = Made(base, shape, color, theme)
+            if (phone) small = now else large = now
+            return theme
         }
 }
 

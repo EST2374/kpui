@@ -1,13 +1,19 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
+import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
@@ -28,6 +34,7 @@ import dev.kpui.examples.apps.shadeOnceScrolled
 import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageHeight
+import dev.kpui.examples.apps.SEARCH_HEIGHT
 import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.contacts.Contact
@@ -39,13 +46,8 @@ import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 
-/**
- * The call button's green, the same in light and dark: the light theme's kpui green, dark
- * enough for its white handset (6.1:1).
- */
-private val callGreen = KpuiGreen.Light
-
-// Buttons that call are green whatever colour the user gave the apps: a red one hangs up.
+// What calls is green whatever colour the user gave the apps, since a red one hangs up, and the
+// green follows the theme: on a dark card the light theme's is at 2.7:1, the dark one's at 6.6:1.
 private val callFill: Color get() = if (theme.isDark) KpuiGreen.Dark else KpuiGreen.Light
 private val onCallFill: Color get() = if (theme.isDark) KpuiGreen.OnDark else Color.White
 
@@ -65,11 +67,10 @@ private const val LETTER_SLOT = 17f
 private const val LEAST_LETTER_SLOT = 13f
 private const val LETTER_PAD = 6f
 
-/** The tabs at the foot, and the title and the search field above the list of contacts. */
-private const val TABS = 56f
-
 // The search field's row under a list's title: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
+
+/** The title and the search field above the list of contacts. */
 private const val ABOVE_CONTACTS = 108f
 
 /** The dial pad's keys, row by row. */
@@ -225,7 +226,7 @@ class PhoneView(
     /** What did not work, over the tabs, for a few seconds. */
     private fun ParentElement.said() {
         val said = model.said ?: return
-        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TABS + 16f).px) })
+        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TAB_BAR + 16f).px) })
     }
 
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
@@ -236,7 +237,7 @@ class PhoneView(
         topActions {
             child(feedback)
             if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+                if (account != null) roundIcon("contacts-sync", AppIcons.Sync, "Sync contacts") { showAccount() }
                 roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
             }
             if (model.tab == PhoneTab.Recents && model.blocks) {
@@ -256,7 +257,7 @@ class PhoneView(
         content = { content(accessRoom(model.access, room)) },
     )
 
-    private fun ParentElement.tabBar() = navigationBar(style = { h(TABS.px) }) {
+    private fun ParentElement.tabBar() = navigationBar {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
@@ -423,7 +424,7 @@ class PhoneView(
         if (contacts.loaded && shown.isEmpty()) {
             div {
                 pt(top)
-                if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + at the top adds one.")
+                if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + adds one.", AppIcons.Contacts)
                 else emptyPage("No contact matches.")
             }
             return
@@ -462,7 +463,7 @@ class PhoneView(
             }
             // A search narrows the list to a few rows: then there is nothing to jump between.
             // Nor where the page is too low for all letters, on a phone held sideways.
-            val room = pageHeight() - (if (model.contactsOnly) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
+            val room = pageHeight() - (if (model.contactsOnly) 0f else TAB_BAR) - ABOVE_CONTACTS - 2 * LETTER_PAD
             val slot = minOf(LETTER_SLOT, room / letters.size)
             if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot).pt(top)
         }
@@ -534,7 +535,7 @@ class PhoneView(
                 active { bg(palette.surfacePressed) }
                 label("Call ${contact.name}")
                 onClick { model.dial.call(first.number) }
-                icon(AppIcons.Call) { size(22.px); color(callGreen) }
+                icon(AppIcons.Call) { size(22.px); color(callFill) }
             }
         }
     }
@@ -542,14 +543,10 @@ class PhoneView(
     /** The starred contacts as tiles above the list, as the phone's own app shows them: a tap calls. */
     private fun Div.favouriteTiles(favourites: List<Contact>) {
         val palette = theme.palette
-        col(); gap(8.px); px(16.px); pt(4.px); pb(8.px)
+        col(); gap(CARD_GAP.px); px(CARD_EDGE.px); pt(4.px); pb(8.px)
+        groupTitle("Favourites").px(12.px)
         div {
-            row(); itemsCenter(); gap(6.px); px(4.px)
-            icon(AppIcons.Star) { size(14.px); color(palette.textMuted) }
-            text("Favourites") { size(13.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
-        }
-        div {
-            row(); wrap(); gap(10.px)
+            row(); wrap(); gap(CARD_GAP.px)
             for (contact in favourites) {
                 div {
                     id("favourite-${contact.id}"); w(104.px); h(124.px); col(); itemsCenter(); justifyCenter(); gap(6.px)
@@ -639,10 +636,7 @@ class PhoneView(
                     is Email -> copyRow("email-${row.address.number}", row.address.number, row.address.label)
                     is Birthday -> copyRow("birthday", row.words, "Birthday")
                     is CallEntry -> pageCallRow(row)
-                    else -> div {
-                        px(24.px); pt(20.px); pb(6.px)
-                        text("Calls") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                    }
+                    else -> groupHeading("Calls")
                 }
             }
         }
@@ -669,7 +663,7 @@ class PhoneView(
             underTop(height = HEADER.px, bar = {
                 div {
                     row(); itemsCenter(); gap(6.px); h(60.px); px(12.px); flexNone()
-                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { ellipsis() } }
                     // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
                     button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
                         id("editor-save"); keepFocus(); px(18.px)
@@ -685,7 +679,7 @@ class PhoneView(
                     return@underTop
                 }
                 div {
-                    id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt((room.value + 4f).px); pb(32.px); scrollPadding(top = room)
+                    id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(CARD_GAP.px); px(CARD_EDGE.px); pt((room.value + 4f).px); pb(32.px); scrollPadding(top = room)
                     textField(editor.name, placeholder = "Name", style = {
                         id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
                         // A new contact starts at its name; one made from a call already has its number.
@@ -700,13 +694,13 @@ class PhoneView(
                         text("Favourite") { flex1(); size(16.px) }
                         switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
                     }
-                    text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    groupTitle("Numbers").px(12.px).pt(12.px)
                     for (number in editor.numbers) numberEditor(editor, number)
                     addRow("editor-add-number", "Add a number") { editor.addNumber() }
-                    text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    groupTitle("E-mail").px(12.px).pt(12.px)
                     for (email in editor.emails) emailEditor(editor, email)
                     addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
-                    text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    groupTitle("Birthday").px(12.px).pt(12.px)
                     val birthday = editor.typedBirthday
                     if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
                     when (editor.problem) {
@@ -739,16 +733,11 @@ class PhoneView(
                     }
                     if (editor.id != null) {
                         // As in the clock's alarm editor: last on the page, and asked about first.
-                        div {
-                            id("editor-delete"); row(); itemsCenter(); justifyCenter(); h(48.px); mt(8.px); flexNone(); cursorPointer()
-                            role(Role.Button); label("Delete contact"); active { opacity(0.6f) }
-                            onClick {
-                                if (editor.canDelete) {
-                                    val who = editor.name.trim().ifEmpty { "This contact" }
-                                    confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
-                                }
+                        deleteButton("Delete contact", "editor-delete", style = { mt(8.px) }) {
+                            if (editor.canDelete) {
+                                val who = editor.name.trim().ifEmpty { "This contact" }
+                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
                             }
-                            text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
                         }
                     }
                 }
@@ -782,7 +771,7 @@ class PhoneView(
         div {
             row(); itemsCenter(); gap(4.px)
             textField(email.address, placeholder = "E-mail", style = {
-                id("editor-email-${email.key}"); includeComposition(); flex1(); minW(0.px); h(44.px); px(12.px); textSize(16.px)
+                id("editor-email-${email.key}"); includeComposition(); flex1(); minW(0.px); px(12.px); textSize(16.px)
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == email.key) autoFocus()
             }) { editor.setEmail(email.key, it) }
@@ -853,7 +842,7 @@ class PhoneView(
         div {
             row(); itemsCenter(); gap(4.px)
             textField(number.number, placeholder = "Number", style = {
-                id("editor-number-${number.key}"); includeComposition(); flex1(); minW(0.px); h(44.px); px(12.px); textSize(16.px)
+                id("editor-number-${number.key}"); includeComposition(); flex1(); minW(0.px); px(12.px); textSize(16.px)
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == number.key) autoFocus()
             }) { editor.setNumber(number.key, it) }
@@ -876,7 +865,7 @@ class PhoneView(
     private fun Div.copyRow(key: String, value: String, about: String) {
         val palette = theme.palette
         val copied = justCopied(value)
-        px(12.px); py(3.px)
+        px(CARD_EDGE.px); py((CARD_GAP / 2f).px)
         div {
             id(key); row(); itemsCenter(); gap(12.px); minH(64.px); pl(16.px); pr(20.px); cursorPointer()
             drop(palette.surface); active { opacity(0.6f) }
@@ -894,7 +883,7 @@ class PhoneView(
     /** One of the contact's numbers: a tap calls it, the bubble beside it writes to it. */
     private fun Div.numberRow(number: PhoneNumber) {
         val palette = theme.palette
-        px(12.px); py(3.px)
+        px(CARD_EDGE.px); py((CARD_GAP / 2f).px)
         div {
             id("number-${number.number}"); row(); itemsCenter(); gap(12.px); h(64.px); pl(16.px); pr(8.px); cursorPointer()
             drop(palette.surface); active { opacity(0.6f) }
@@ -907,7 +896,7 @@ class PhoneView(
             roundIcon("message-${number.number}", AppIcons.Chat, "Write a message") { model.message(number.number) }
             div {
                 w(44.px); h(44.px); flexNone(); row(); center()
-                icon(AppIcons.Call) { size(22.px); color(callGreen) }
+                icon(AppIcons.Call) { size(22.px); color(callFill) }
             }
         }
     }
@@ -919,7 +908,7 @@ class PhoneView(
         row(); itemsCenter(); gap(14.px); h(48.px); px(28.px)
         icon(directionIcon(call.type)) {
             size(18.px); stroke(2f); flexNone()
-            color(if (call.type.missed) palette.danger else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+            color(if (call.type.missed) palette.danger else if (call.type == CallType.Outgoing) callFill else palette.textMuted)
         }
         div {
             col(); flex1(); minW(0.px)
@@ -961,13 +950,11 @@ class PhoneView(
         run {
             div {
                 row(); itemsCenter(); gap(8.px); px(12.px); pb(8.px); flexNone()
-                textField(calls.query, placeholder = "Search calls", style = {
-                    includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); drop(14f); px(14.px)
-                }) { calls.query = it }
+                searchPill(calls.query, "Search calls", "call-search", style = { flex1(); minW(0.px) }) { calls.query = it }
                 div {
-                    id("calls-missed"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); flexNone(); cursorPointer()
+                    id("calls-missed"); row(); itemsCenter(); gap(6.px); h(SEARCH_HEIGHT.px); px(14.px); flexNone(); cursorPointer()
                     role(Role.Button); label(if (calls.missedOnly) "Show all calls" else "Show missed calls only")
-                    drop(if (calls.missedOnly) palette.danger else palette.surface, 14f); floatingEdge()
+                    drop(if (calls.missedOnly) palette.danger else palette.surface, 20f); floatingEdge()
                     active { opacity(0.8f) }
                     onClick { calls.missedOnly = !calls.missedOnly }
                     icon(directionIcon(CallType.Missed)) { size(16.px); stroke(2f); color(if (calls.missedOnly) palette.onDanger else palette.danger) }
@@ -985,9 +972,9 @@ class PhoneView(
             div {
                 pt(top)
                 when {
-                    calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.")
+                    calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.", AppIcons.Call)
                     calls.query.isNotBlank() -> emptyPage("No call matches.")
-                    else -> emptyPage("No missed calls.")
+                    else -> emptyPage("No missed calls.", icon = AppIcons.Call)
                 }
             }
             return
@@ -1006,10 +993,7 @@ class PhoneView(
             estimatedHeight = 64.px, block = { id("recents"); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
             when (val row = rows[index]) {
                 is CallGroup -> callRow(row, calls)
-                else -> div {
-                    px(24.px); pt(16.px); pb(6.px)
-                    text(calls.dayLabel(row as Long)) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                }
+                else -> groupHeading(calls.dayLabel(row as Long), first = index == 0)
             }
         }
     }
@@ -1019,7 +1003,7 @@ class PhoneView(
         val call = group.latest
         val open = calls.open == group.key
         val missedColor = palette.danger
-        px(12.px); py(3.px)
+        px(CARD_EDGE.px); py((CARD_GAP / 2f).px)
         div {
             id(group.key); col(); drop(palette.surface)
             div {
@@ -1028,7 +1012,7 @@ class PhoneView(
                 onClick { calls.toggle(group.key) }
                 icon(directionIcon(call.type)) {
                     size(18.px); stroke(2f); flexNone()
-                    color(if (call.type.missed) missedColor else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+                    color(if (call.type.missed) missedColor else if (call.type == CallType.Outgoing) callFill else palette.textMuted)
                 }
                 val who = call.name ?: if (call.number.isEmpty()) "Unknown number" else model.contacts.format(call.number)
                 val count = if (group.calls.size > 1) " (${group.calls.size})" else ""
@@ -1087,7 +1071,7 @@ class PhoneView(
                                     onClick {
                                         if (isBlocked) model.unblock(call.number) else confirming = Confirmation(
                                             "Block ${call.name ?: model.contacts.format(call.number)}?",
-                                            "Calls and messages from this number no longer reach you, in any app. You can undo it under \"Blocked numbers\".",
+                                            "Calls and messages from this number no longer reach you, in any app. You can undo it under “Blocked numbers”.",
                                             "Block",
                                         ) { model.block(call.number) }
                                     }
@@ -1130,9 +1114,9 @@ class PhoneView(
                 size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
             }
             div {
-                row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px)
+                row(); itemsCenter(); gap(8.px); px(CARD_EDGE.px); pb(8.px)
                 textField(blockTyped, placeholder = "Block a number", style = {
-                    includeComposition(); id("block-number"); flex1(); minW(0.px); h(44.px); drop(14f); px(14.px)
+                    includeComposition(); id("block-number"); flex1(); minW(0.px); drop(14f); px(14.px)
                 }) { blockTyped = it }
                 button("Block", ButtonVariant.Ghost) {
                     id("block-add")
@@ -1144,7 +1128,7 @@ class PhoneView(
             }
             val numbers = model.blocked
             if (numbers.isEmpty()) {
-                text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+                div { emptyPage("No numbers are blocked."); flexNone(); py(24.px) }
             }
             for ((i, number) in numbers.withIndex()) {
                 val person = model.contacts.contacts.firstOrNull { c -> c.numbers.any { PhoneNumbers.sameAnywhere(it.number, number) } }
@@ -1158,7 +1142,7 @@ class PhoneView(
                     button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
                 }
             }
-            text("Turn away without ringing") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(24.px); pt(24.px); pb(4.px) }
+            groupHeading("Turn away without ringing")
             screeningRow("reject-hidden", "Callers who hide their number", "They hear that you cannot be reached. The call stays in the list of calls.", model.rejectsHidden) { model.rejectsHidden = it }
             screeningRow("reject-strangers", "Numbers that are not in your contacts", "Also a doctor or a parcel service calling back: turn it on only when you are sure.", model.rejectsStrangers) { model.rejectsStrangers = it }
         }

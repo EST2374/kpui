@@ -1132,6 +1132,11 @@ class WorkbenchTest {
         assertEquals(listOf(path), ide.deleting)
         assertTrue(window.shows("Delete Util.kt?") && window.shows("It has changes that were not saved."))
         assertTrue(window.shows("The file will be deleted for good. This cannot be undone."))
+        // Enter is "Cancel", as Escape is: the focus is not on what deletes.
+        window.key(Keys.Enter)
+        assertEquals(emptyList(), ide.deleting)
+        assertTrue(path in fs.contents)
+        window.key(Keys.Delete)
         window.key(Keys.Escape)
         assertEquals(emptyList(), ide.deleting)
         assertTrue(path in fs.contents)

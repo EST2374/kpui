@@ -328,7 +328,7 @@ class FilesModel(
         if (item.folder) openFolder(item.path)
         // Not even asked: a made-up file has a name and a size and nothing in it.
         else if (source.madeUp) show("A made-up file, with nothing in it to open")
-        else if (!platform.open(item)) show("No app on this device can open \"${item.name}\"")
+        else if (!platform.open(item)) show("No app on this device can open “${item.name}”")
     }
 
     /** Goes to other files than these. */

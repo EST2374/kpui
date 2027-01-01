@@ -2057,7 +2057,7 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   outlines to find a place in. Wind, rain, snow, black ice, thunderstorms, heat and cold in
   yellow, orange and red: a card under the weather now with each warning's level colour (the
   sun's amber, the theme's danger, and between them), when it holds on the place's clock
-  ("Until 07:00 tomorrow") and its text, a tap showing what to expect and what to do; the most
+  ("Until 7:00 tomorrow") and its text, a tap showing what to expect and what to do; the most
   severe also as a line under the temperature. Fetched after the forecast and kept with it,
   so they show offline until they are over. Two cases in `WeatherTest`, pictures in
   `examples/apps/build/weather/`. Not yet checked on a phone.

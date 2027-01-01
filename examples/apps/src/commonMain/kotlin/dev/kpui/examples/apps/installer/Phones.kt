@@ -154,7 +154,7 @@ internal fun explainInstall(code: String?, output: String): String = when (code)
     "INSTALL_FAILED_INSUFFICIENT_STORAGE" ->
         "The phone has too little free space. Free some, then try again."
     "INSTALL_FAILED_USER_RESTRICTED" ->
-        "The phone refused to install over the cable. On some phones (Xiaomi, among others) that needs \"Install via USB\" in the developer options; on others, confirm it on the phone's screen."
+        "The phone refused to install over the cable. On some phones (Xiaomi, among others) that needs “Install via USB” in the developer options; on others, confirm it on the phone's screen."
     "INSTALL_FAILED_OLDER_SDK" ->
         "This app needs a newer Android than the phone has."
     "INSTALL_FAILED_NO_MATCHING_ABIS" ->

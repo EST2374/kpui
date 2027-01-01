@@ -29,8 +29,8 @@ kpui is written in lower case, and its controls follow: a little smaller and qui
 platform's usual ones, with more air around them instead of bigger blocks. As a guide, about
 one step below what the first try on the phone used:
 
-- buttons and text fields about 40 px high on the phone (instead of 48–64), keys of a dial
-  pad about 56 px;
+- buttons, text fields and the rows of a menu 44 px high on the phone (instead of 48–64), keys of
+  a dial pad about 56 px;
 - the call button about 56 px high and narrower, the tab bar about 56 px;
 - corner radii scaled with it, about 14–20 px;
 - titles about 24 px, body text 15 px.
@@ -68,6 +68,8 @@ For an app that means:
 
 - Cut surfaces with `drop(radius)`, never with a drop written out, and fill with
   `theme.palette.accent`, never with a colour of the file's own. Then it follows by itself.
+- A sheet at the foot of the screen takes the shape as a button does, at its two upper corners: the
+  component `sheet` by itself, a panel like it with `sheetCorners()`.
 - Make its themes with `kpuiThemes` or `AppThemes`, not `Themes`; `Follows` says how much of the
   look they take (a page over a picture or a wallpaper keeps its surfaces).
 - An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)

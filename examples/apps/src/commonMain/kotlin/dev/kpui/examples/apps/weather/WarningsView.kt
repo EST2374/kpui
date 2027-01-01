@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.drop
 
@@ -44,7 +46,7 @@ internal fun Div.warningsCard(
     if (warnings.isEmpty()) return
     val palette = theme.palette
     div {
-        id("warnings"); col(); mx(12.px); mb(12.px); py(12.px); flexNone(); glass()
+        id("warnings"); col(); mx(CARD_EDGE.px); mb(CARD_GAP.px); py(12.px); flexNone(); glass()
         text(counted(warnings.size, "warning")) { size(13.px); color(palette.textMuted); px(16.px); pb(4.px) }
         warnings.forEachIndexed { index, warning ->
             val color = warningColor(warning.level, palette)

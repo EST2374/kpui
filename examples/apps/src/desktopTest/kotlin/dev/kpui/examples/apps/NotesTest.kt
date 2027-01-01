@@ -147,7 +147,7 @@ class NotesTest {
     fun aNewNoteIsSavedAMomentAfterTyping() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        assertTrue(window.shows("No notes yet. Tap + to write one."))
+        assertTrue(window.shows("No notes yet."))
         window.click("new-note")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         // The body has the focus at once: typing writes the note.
@@ -229,7 +229,7 @@ class NotesTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(store.on(Shelf.Notes).isEmpty())
         assertTrue(model.notes.isEmpty())
-        assertTrue(window.shows("No notes yet. Tap + to write one."))
+        assertTrue(window.shows("No notes yet."))
     }
 
     @Test
@@ -331,9 +331,8 @@ class NotesTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.click("note-menu")
         window.renderFrame()
+        // At once: the trash keeps it, and the line at the foot puts it back.
         window.clickText("Move to trash")
-        window.renderFrame()
-        window.click("confirm-action")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(NotesScreen.List, model.nav.top)
         assertTrue(window.shows("Door code moved to trash"))

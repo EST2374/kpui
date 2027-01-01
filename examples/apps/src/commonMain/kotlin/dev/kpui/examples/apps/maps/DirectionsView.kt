@@ -1,13 +1,17 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import dev.kpui.examples.apps.TimeStyle
+import dev.kpui.examples.apps.formatSize
 
 /** The directions' icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object RouteIcons {
@@ -25,7 +29,7 @@ internal object RouteIcons {
     const val Start = "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"
     const val Save = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"
     const val Saved = "M4.5 12.5l5 5L19.5 7"
-    const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 3.5v4.2h-4.2"
+    const val Refresh = AppIcons.Refresh
     const val Go = "M12 3.5 19 20l-7-3.8L5 20z"
 }
 
@@ -422,7 +426,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         if (note != null) {
             text(note) { p(16.px); size(14.px); color(palette.textMuted) }
         } else if (directions.searching && results.isEmpty()) {
-            text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
+            loadingPlaces()
         }
         if (results.isNotEmpty()) {
             directions.searchCredit?.let { credit ->
@@ -504,7 +508,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         id("route-saved-note"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(52.px); borderB(1.px); borderColor(palette.border)
         div {
             col(); flex1(); minW(0.px); liveRegion()
-            text(note ?: "Asking how it runs now...") { size(13.px); ellipsis(); color(if (note != null && !over) palette.danger else palette.text) }
+            text(note ?: "Asking how it runs now…") { size(13.px); ellipsis(); color(if (note != null && !over) palette.danger else palette.text) }
             text("Times as of ${directions.momentOf(savedAt)}") { size(12.px); ellipsis(); color(palette.textMuted) }
         }
         when {
@@ -549,7 +553,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             val palette = theme.palette
             val collapsed = directions.collapsed
             id("routes-sheet")
-            rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
+            sheetCorners(); bg(palette.surface); shadowLg(); overflowHidden()
             val chosen = directions.chosen?.let(directions.options::getOrNull)
             div {
                 id("routes-sheet-top"); col(); flexNone()
@@ -599,8 +603,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             directions.from == null || directions.to == null -> message("Choose where to start and where to go.")
             directions.placeRefused -> placeRefused()
             directions.waiting ->
-                message(if (directions.waitingLong) "The phone still does not know where it is. Is its location switched on?" else "Waiting for the phone to say where it is...")
-            directions.planning && directions.plan == null -> message("Looking for routes...")
+                message(if (directions.waitingLong) "The phone still does not know where it is. Is its location switched on?" else "Waiting for the phone to say where it is…")
+            directions.planning && directions.plan == null -> div {
+                liveRegion(); flexNone()
+                loadingRows("Looking for routes") { gap(12.px); px(16.px); h(72.px) }
+            }
         }
         if (note != null) {
             div {
@@ -609,13 +616,13 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 if (kept != null) text("Showing the routes found at ${directions.momentOf(kept)}.") { size(12.px); color(palette.textMuted) }
             }
         }
-        if (directions.planning && directions.plan != null) text("Looking for routes...") { px(16.px); pt(10.px); size(12.px); color(palette.textMuted) }
+        if (directions.planning && directions.plan != null) text("Looking for routes…") { px(16.px); pt(10.px); size(12.px); color(palette.textMuted) }
         // Both in one row above the list, so that a phone's short sheet shows them without scrolling.
         if (directions.canPageEarlier || directions.canPageLater) {
             div {
                 row(); justifyBetween(); px(8.px); py(2.px); flexNone(); borderB(1.px); borderColor(palette.border)
-                if (directions.canPageEarlier) pageButton("route-earlier", "‹ Earlier", RouteEnd.From) { directions.earlier() } else div {}
-                if (directions.canPageLater) pageButton("route-later", "Later ›", RouteEnd.To) { directions.later() }
+                if (directions.canPageEarlier) pageButton("route-earlier", "Earlier", RouteEnd.From) { directions.earlier() } else div {}
+                if (directions.canPageLater) pageButton("route-later", "Later", RouteEnd.To) { directions.later() }
             }
         }
         for ((index, route) in directions.options.withIndex()) routeRow(index, route)
@@ -636,8 +643,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     // Earlier or later connections: one request a tap, the button busy while it is on its way.
     private fun Div.pageButton(key: String, label: String, side: RouteEnd, onTap: () -> Unit) {
         val busy = directions.paging == side
-        button(if (busy) "Looking..." else label, ButtonVariant.Ghost, enabled = directions.paging == null && !directions.planning) {
+        button(if (busy) "Looking…" else null, ButtonVariant.Ghost, enabled = directions.paging == null && !directions.planning) {
             id(key); onClick { onTap() }
+            if (!busy) pageWords(label, back = side == RouteEnd.From)
         }
     }
 
@@ -674,7 +682,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 val minutes = (leg.duration / 60_000L).toInt()
                 // Short walks between two platforms are left out of the summary.
                 if (!leg.mode.transit && minutes < 1 && route.legs.size > 1) continue
-                if (!first) text("›") { size(14.px); color(palette.textMuted) }
+                if (!first) icon(AppIcons.Chevron) { size(12.px); stroke(2f); color(palette.textMuted); flexNone() }
                 first = false
                 if (leg.mode.transit) {
                     lineBadge(leg)
@@ -800,11 +808,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         id("route-offline"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(44.px); borderB(1.px); borderColor(palette.border)
         animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
         val words = when {
-            saving -> "Saving the map · ${(offline.share * 100).roundToInt()}% · ${OfflineMap.size(offline.bytes)}"
+            saving -> "Saving the map · ${(offline.share * 100).roundToInt()}% · ${formatSize(offline.bytes)}"
             trouble != null -> trouble
             !offline.available -> "Route saved, its map needs a connection"
             offline.state != OfflineState.Kept -> "Route saved, its map not all"
-            else -> "Route and map saved · ${OfflineMap.size(offline.bytes)}"
+            else -> "Route and map saved · ${formatSize(offline.bytes)}"
         }
         text(words) { size(13.px); flex1(); minW(0.px); ellipsis(); color(if (trouble != null) palette.danger else palette.textMuted) }
         when {
@@ -853,7 +861,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                         role(Role.Button); label(spoken(label, if (open) "hide the stops" else "show the stops"))
                         onClick { directions.toggleStops(index) }
                         text(label) { size(12.px); color(palette.accent) }
-                        text(if (open) "▴" else "▾") { size(12.px); color(palette.accent) }
+                        foldSign(open, palette.accent)
                     }
                     if (open) {
                         for ((number, stop) in leg.stops.withIndex()) stopBetween(stop, key = "stop-$index-$number", onTap = onStop?.let { { it(stop, stop.arrival ?: stop.departure ?: leg.start) } })
@@ -878,7 +886,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             role(Role.Button); label(spoken(words, if (open) "hide" else "show"))
             onClick { directions.toggleNotice(key) }
             text(words) { size(12.px); color(palette.textMuted) }
-            text(if (open) "▴" else "▾") { size(12.px); color(palette.textMuted) }
+            foldSign(open, palette.textMuted)
         }
         if (open) for ((index, alert) in notices.quiet.withIndex()) notice("$key-$index", alert, loud = false)
     }
@@ -895,7 +903,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
             minH(30.px); itemsCenter()
             tappable(key!!, words, onTap)
         }
-        text(at?.let(directions::clockTime) ?: "") { w(40.px); size(12.px); color(theme.palette.textMuted) }
+        text(at?.let(directions::clockTime) ?: "") { w((TIME_WIDTH - 4f).px); size(12.px); color(theme.palette.textMuted) }
         text(stop.name) { size(12.px); flex1(); minW(0.px); ellipsis(); if (stop.cancelled) lineThrough() }
     }
 
@@ -939,7 +947,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 text("Platform $track$was") { size(12.px); color(if (stop.trackChanged) palette.danger else palette.textMuted) }
             }
         }
-        if (onTap != null) text("›") { size(16.px); flexNone(); color(palette.textMuted) }
+        if (onTap != null) icon(AppIcons.Chevron) { size(15.px); stroke(2f); flexNone(); color(palette.textMuted) }
     }
 
     // A stop that shows what leaves it.
@@ -1036,7 +1044,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         const val PASSED = 0.5f
 
         /** How wide the column with the times is. */
-        const val TIME_WIDTH = 44f
+        val TIME_WIDTH: Float get() = if (TimeStyle.twelveHours()) 66f else 44f
     }
 }
 
@@ -1069,5 +1077,5 @@ internal fun Div.noticeBox(key: String, alert: ServiceAlert, loud: Boolean, open
             }
         }
     }
-    if (more) text(if (open) "▴" else "▾") { size(12.px); flexNone(); color(ink) }
+    if (more) foldSign(open, ink)
 }

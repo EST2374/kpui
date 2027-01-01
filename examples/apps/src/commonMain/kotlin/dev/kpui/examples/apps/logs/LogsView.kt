@@ -1,10 +1,14 @@
 package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.noMatchWords
+import dev.kpui.examples.apps.saidBar
+import dev.kpui.examples.apps.searchPill
 
 /** The log viewer's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun logsThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
@@ -20,7 +24,7 @@ internal fun levelColor(level: LogLevel, dark: Boolean): Color = when (level) {
 internal object LogIcons {
     const val Follow = "M12 4v13M6.5 11.5 12 17l5.5-5.5M5 20h14"
     const val Clear = "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"
-    const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20"
+    const val Search = AppIcons.Search
     const val Open = "M3.5 7.5v10a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7z"
 }
 
@@ -54,8 +58,8 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
                     text(when {
                         model.filtering -> "Filtering"
                         model.reading -> "Reading"
-                        model.total == 0 -> "The log is empty"
-                        else -> "No line matches the filter"
+                        model.total == 0 -> "The log is empty."
+                        else -> noMatchWords("line")
                     }) { color(palette.textMuted) }
                 }
             } else {
@@ -64,6 +68,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         }
         val selected = model.selected
         if (selected in 0 until model.total) details(model.line(selected))
+        saidBar(model.said)
     }
 
     private fun Div.topBar() = div {
@@ -97,9 +102,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         row(); wrap(); itemsCenter(); gap(8.px); px(12.px); pb(10.px); flexNone()
         div {
             id("filter"); row(); flex1(); minW(180.px)
-            textField(model.query, placeholder = "Filter", style = {
-                id("filter-field"); includeComposition(); flex1(); h(40.px); drop(12f)
-            }) { model.filter(it) }
+            searchPill(model.query, "Search lines", "filter-field", style = { flex1(); minW(0.px) }) { model.filter(it) }
         }
         // Narrower than the levels themselves, a phone: they are swiped through.
         fadingRow(theme.palette.window) {
@@ -186,7 +189,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             if (line.source.isNotEmpty()) text(line.source) { size(12.px); color(palette.textMuted) }
             div { flex1() }
             text(line.time) { size(12.px); color(palette.textMuted) }
-            copyButton(line.raw, variant = ButtonVariant.Ghost, key = index) { id("line-copy"); h(30.px) }
+            copyButton(line.raw, variant = ButtonVariant.Ghost, key = index) { id("line-copy") }
         }
         div {
             overflowYScroll(); minH(0.px)

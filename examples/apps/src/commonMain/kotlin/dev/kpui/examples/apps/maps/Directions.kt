@@ -1,5 +1,8 @@
 package dev.kpui.examples.apps.maps
 
+import dev.kpui.examples.apps.lengthText
+import dev.kpui.examples.apps.clockText
+import dev.kpui.DateNames
 import dev.kpui.Entity
 import dev.kpui.TimePart
 import kotlinx.coroutines.CancellationException
@@ -9,7 +12,6 @@ import java.io.IOException
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** The two ends of a route. */
 enum class RouteEnd { From, To }
@@ -421,7 +423,7 @@ class Directions internal constructor(
     /** "Leave now", "Depart 09:15", "Arrive by 18:00 tomorrow": what the time's button says. */
     val timeLabel: String
         get() {
-            val at = String.format(java.util.Locale.US, "%02d:%02d", hour, minute) + if (day == 1) " tomorrow" else ""
+            val at = clockText(hour * 60 + minute) + if (day == 1) " tomorrow" else ""
             return when (timeMode) {
                 TimeMode.Now -> "Leave now"
                 TimeMode.DepartAt -> "Depart $at"
@@ -437,7 +439,7 @@ class Directions internal constructor(
     }
 
     /** [millis] as the clock in [zone] shows it ("09:45"). */
-    fun clockTime(millis: Long): String = TIME.format(Instant.ofEpochMilli(millis).atZone(zone))
+    fun clockTime(millis: Long): String = Instant.ofEpochMilli(millis).atZone(zone).let { clockText(it.hour * 60 + it.minute) }
 
     // -----------------------------------------------------------------------------------------
     // The routes
@@ -728,11 +730,11 @@ class Directions internal constructor(
             0L -> "Today"
             1L -> "Tomorrow"
             -1L -> "Yesterday"
-            else -> "${date.dayOfMonth} ${MONTHS[date.monthValue - 1]}"
+            else -> "${date.dayOfMonth} ${DateNames.English.shortMonths[date.monthValue - 1]}"
         }
     }
 
-    /** [millis] as [clockTime], with its day when that is not today: "09:45", "24 Dec, 09:45". */
+    /** [millis] as [clockTime], with its day when that is not today: "9:45", "24 Dec, 9:45". */
     fun momentOf(millis: Long): String {
         val day = dayOf(millis)
         return if (day == "Today") clockTime(millis) else "${day.replaceFirstChar(Char::lowercase)}, ${clockTime(millis)}"
@@ -885,20 +887,10 @@ class Directions internal constructor(
 
         /** How long the phone may take to say where it is before the user hears that it is late. */
         const val PATIENCE_MILLIS = 15_000L
-
-        private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
-        private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
         /** "2 h 42 min", "33 min", "under a minute". */
         fun duration(millis: Long): String {
-            val minutes = ((millis + 30_000L) / 60_000L).toInt()
-            return when {
-                minutes < 1 -> "under a minute"
-                minutes < 60 -> "$minutes min"
-                minutes % 60 == 0 -> "${minutes / 60} h"
-                else -> "${minutes / 60} h ${minutes % 60} min"
-            }
+            val minutes = (millis + 30_000L) / 60_000L
+            return if (minutes < 1) "under a minute" else lengthText(minutes)
         }
 
         /** "256 m", "7.2 km". */

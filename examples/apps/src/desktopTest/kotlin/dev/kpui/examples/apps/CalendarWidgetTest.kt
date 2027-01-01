@@ -45,8 +45,8 @@ class CalendarWidgetTest {
         )
         assertEquals(listOf("Birthday", "Now", "[Tomorrow]", "Tomorrow"), plan(events, at(today, 9, 30)).words())
         assertEquals(listOf("Birthday", "[Tomorrow]", "Tomorrow"), plan(events, at(today, 10)).words())
-        assertEquals(listOf("[Nothing more today]", "[Fri, 4 Dec]", "Later"), plan(listOf(event("Later", at(today + 2, 8), at(today + 2, 9))), at(today, 10)).words())
-        assertEquals(listOf("[Nothing is planned]"), plan(emptyList(), at(today, 10)).words())
+        assertEquals(listOf("[Nothing more today.]", "[Fri, 4 Dec]", "Later"), plan(listOf(event("Later", at(today + 2, 8), at(today + 2, 9))), at(today, 10)).words())
+        assertEquals(listOf("[Nothing is planned.]"), plan(emptyList(), at(today, 10)).words())
     }
 
     @Test
@@ -109,6 +109,6 @@ class CalendarWidgetTest {
         assertEquals(at(today, 16), next(at(today, 10)))
         assertEquals(at(today, 16, 1), next(at(today, 16)))
         assertEquals(at(today + 1, 0), next(at(today, 16, 1)))
-        assertEquals(listOf("[Nothing is planned]"), plan(events, at(today, 16, 1)).words())
+        assertEquals(listOf("[Nothing is planned.]"), plan(events, at(today, 16, 1)).words())
     }
 }

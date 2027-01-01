@@ -47,4 +47,38 @@ class ClockDatesTest {
         assertEquals("7:02 PM", here.time(noon + 7 * hour + 120_000))
         assertEquals("12:30 AM", here.time(noon - 11 * hour - hour / 2))
     }
+
+    @Test
+    fun aTimeIsWrittenOneWayInEveryApp() {
+        assertEquals("9:00", clockText(9 * 60, twelveHours = false))
+        assertEquals("0:05", clockText(5, twelveHours = false))
+        assertEquals("9:00 AM", clockText(9 * 60, twelveHours = true))
+        assertEquals("12:05 AM", clockText(5, twelveHours = true))
+        assertEquals("2 PM", hourText(14, twelveHours = true))
+        assertEquals("14:00", hourText(14, twelveHours = false))
+        // What the program that shows the apps says holds for all that do not name it.
+        TimeStyle.twelveHours = { true }
+        try {
+            assertEquals("7:42 PM", clockText(19 * 60 + 42))
+        } finally {
+            TimeStyle.twelveHours = { false }
+        }
+        assertEquals("19:42", clockText(19 * 60 + 42))
+    }
+
+    @Test
+    fun aLengthLeavesOutWhatIsNothing() {
+        assertEquals("45 min", lengthText(45))
+        assertEquals("2 h", lengthText(120))
+        assertEquals("2 h 5 min", lengthText(125))
+        assertEquals("3:07", formatDuration(187))
+        assertEquals("1:05:00", formatDuration(65 * 60))
+    }
+
+    @Test
+    fun aListSaysTheTimeTodayAndTheDateBefore() {
+        val here = ClockDates(Zone(0))
+        assertEquals("9:30", here.timeOrDate(noon - 150 * 60_000L))
+        assertEquals("5 Dec", here.timeOrDate(noon - 24 * hour))
+    }
 }

@@ -39,15 +39,15 @@ internal fun Div.profileDialog(model: ChatModel, open: Boolean, chat: Chat?, nam
             div {
                 col(); itemsStart(); flex1(); minW(0.px); gap(6.px)
                 button(if (picture == null) "Pick a picture" else "Another picture", enabled = !model.changingPicture) {
-                    id("pick-picture"); h(44.px); onClick { model.pickFace(of, it.window) }
+                    id("pick-picture"); onClick { model.pickFace(of, it.window) }
                 }
                 if (picture != null) button("No picture", ButtonVariant.Ghost, enabled = !model.changingPicture) {
-                    id("drop-picture"); h(44.px); onClick { model.dropFace(of) }
+                    id("drop-picture"); onClick { model.dropFace(of) }
                 }
             }
         }
         textField(name, placeholder = "Name", style = {
-            id("profile-name"); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { keep() }
+            id("profile-name"); px(16.px); bg(theme.palette.window); onSubmit { keep() }
         }) { onName(it) }
         text(if (chat == null) "Whoever you write with sees both, and so does your server." else "Everybody in the group sees both, and so does your server.") {
             size(13.px); lineHeight(1.4f); color(theme.palette.textMuted)
