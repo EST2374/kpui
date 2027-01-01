@@ -24,7 +24,7 @@ class DesktopTest {
         val asked = ArrayList<Pair<Wallpaper, (Color) -> Unit>>()
         override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) { asked.add(wallpaper to then) }
         val pictures = HashMap<String, ImageRequest>()
-        override fun picture(source: String): ImageRequest? = pictures[source]
+        override fun picture(source: String, kind: PictureKind): ImageRequest? = pictures[source]
         val animations = HashMap<String, Lottie>()
         override fun readAnimation(name: String, then: (Lottie?) -> Unit) = then(animations[name])
         override fun readWallpapers() { calls.add("read wallpapers") }

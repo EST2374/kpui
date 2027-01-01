@@ -42,7 +42,7 @@ class SwitcherView(private val model: ShellModel, private val look: Themes) : Vi
         val app = model.appOf(window)
         id("window-${window.id}"); col(); itemsCenter(); gap(8.px); w(TILE.px); p(12.px); drop(18f); minW(0.px); cursorPointer(); role(Role.Button); label(window.title)
         if (shown) { bg(palette.surfacePressed); border(1.5f.px, palette.accent) } else { border(1.5f.px, Color.Transparent); hover { bg(palette.surface) } }
-        picture(model.system, app?.icon ?: window.app, app?.name ?: window.app, 52f)
+        picture(model.system, app?.icon ?: window.app, PictureKind.Kept, app?.name ?: window.app, 52f)
         text(app?.name ?: window.app) { size(12.px); ellipsis(); textCenter(); wFull() }
         val number = window.workspace.takeIf { it > 0 } ?: model.workspaces.find { it.id == window.workspace && it.named }?.shown
         muted(if (number != null) "Workspace $number" else "Hidden") { size(11.px) }

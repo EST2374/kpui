@@ -958,7 +958,9 @@ private class LottieReader(private val json: String) {
         val k = map["k"]
         val list = k as? List<*>
         if (list != null && list.isNotEmpty() && list[0] is Map<*, *>) {
-            val keys = list.mapNotNull { key(it as? Map<*, *> ?: return@mapNotNull null) { v -> floats(v) } }
+            // Whoever asks a property for its value takes a first number to be there: a keyframe
+            // with an empty list has none, and is one that does not say its value.
+            val keys = list.mapNotNull { key(it as? Map<*, *> ?: return@mapNotNull null) { v -> floats(v)?.takeIf { it.isNotEmpty() } } }
             if (keys.isNotEmpty()) return LottieProp(keys[0].start ?: FloatArray(1) { default }, keys.toTypedArray())
         }
         val fixed = floats(k) ?: return LottieProp.constant(default)

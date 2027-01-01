@@ -2,6 +2,10 @@ package dev.kpui.examples.android
 
 import android.app.AlarmManager
 import android.app.Application
+import android.content.Intent
+import dev.kpui.Kpui
+import dev.kpui.examples.apps.clock.Alarm
+import java.util.Calendar
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -50,5 +54,26 @@ class ClockAlarmsTest {
 
         platform.wakeForTimer(null)
         assertEquals(listOf(alarm), alarms.scheduledAlarms.map { it.triggerAtMs }, "the alarm stays when the timer is stopped")
+    }
+
+    @Test
+    fun anAlarmThatFellIntoTheStartOfThePhoneRingsFromAWakeOfItsOwn() {
+        val due = Calendar.getInstance().apply {
+            add(Calendar.MINUTE, -2)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val alarm = Alarm(1, due.get(Calendar.HOUR_OF_DAY), due.get(Calendar.MINUTE), label = "Up")
+        Kpui.settings("clock").setLines("alarms", listOf(alarm.line()))
+
+        ClockReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertNull(shadowOf(app).nextStartedService, "Android lets nothing play from the broadcast of the start")
+        val wake = assertNotNull(alarms.peekNextScheduledAlarm())
+        assertEquals(due.timeInMillis, wake.triggerAtMs, "a time that has passed: Android wakes the app at once")
+
+        val intent = shadowOf(assertNotNull(wake.operation)).savedIntent
+        assertEquals(ClockReceiver.ALARM, intent.action)
+        ClockReceiver().onReceive(app, intent)
+        assertEquals(ClockRinger::class.java.name, assertNotNull(shadowOf(app).nextStartedService, "it rings").component?.className)
     }
 }

@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/" aria-current="true">Docs</a>
         <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html" aria-current="page">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,34 +53,50 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <h1>Getting started</h1>
 <p class="lead">kpui is a set of Kotlin Multiplatform libraries. An app depends on
 <code>kpui-components</code>, which brings <code>kpui-core</code> along, and on a host for each
-platform it runs on: the JVM desktop and Android hosts are part of <code>kpui-core</code>.</p>
+platform it runs on. The hosts for the JVM desktop and for Android are part of <code>kpui-core</code>;
+a native program takes <code>kpui-native</code> and a web page <code>kpui-web</code>.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 
 <h2 id="requirements">Requirements</h2>
 <ul>
-  <li>JDK 25 for building (the desktop example, the benchmarks and <code>kpui-wgpu</code> need it); the libraries run on Java 17 and later.</li>
+  <li>For your own project: Java 17 or later and Kotlin 2.4. The libraries are built with Kotlin 2.4.20.</li>
+  <li>To build this repository: JDK 25 (the desktop example, the benchmarks and <code>kpui-wgpu</code> need it). Gradle 9.7 comes with it.</li>
   <li>For Android, the Android SDK (<code>ANDROID_HOME</code>, or <code>sdk.dir</code> in
-    <code>local.properties</code>). Apps run on Android 7 (API 24) and later.</li>
+    <code>local.properties</code>); the repository uses the Android Gradle plugin 9.4. Apps run on Android 7 (API 24) and later.</li>
   <li>For the WebGPU renderer on the desktop (<code>kpui-wgpu</code>), Java 22 or later.</li>
+  <li>For native programs on Linux, the system's text libraries and SDL 3.4:
+    <a href="../downloads/#native">the list</a>.</li>
 </ul>
 
 <h2 id="adding">Adding kpui to a build</h2>
@@ -93,7 +115,9 @@ dependencies {
 <p><code>kpui-core</code> and <code>kpui-components</code> cover the JVM desktop, Android
 (API 24 and later), Kotlin/Native and the browser. <code>kpui-gpu</code>, <code>kpui-wgpu</code>
 and <code>kpui-native</code>, the GPU renderer and the native Linux host, are experimental.
-To follow <code>main</code> instead of a release, pull a clone into your build with
+<code>kpui-web</code>, the browser's host, is not on Maven Central: build it from the repository.
+<a href="../downloads/#libraries">Downloads and versions</a> has all modules in a table.</p>
+<p>To follow <code>main</code> instead of a release, pull a clone into your build with
 <code>includeBuild(&quot;../kpui&quot;)</code> in <code>settings.gradle.kts</code>: Gradle then
 replaces the coordinates <code>io.github.est2374:kpui-…</code> with the projects.</p>
 <p>The libraries expose only <code>skiko-awt</code>; an application picks the Skiko runtime for
@@ -125,8 +149,9 @@ fun main() = application {
     window(title = &quot;Counter&quot;, width = 360, height = 240) { Counter() }
 }</code></pre>
 <p>The window draws with Skia. With <code>kpui-wgpu</code> on the class path and
-<code>KPUI_RENDERER=gpu</code> it draws with WebGPU instead, on Linux and Windows. The process ends
-when the last window closes.</p>
+<code>KPUI_RENDERER=gpu</code> it draws with WebGPU instead. The <code>kpui-wgpu</code> on Maven
+Central does that on Linux only; built on Windows, it does it there too. macOS always draws with
+Skia. The process ends when the last window closes.</p>
 
 <h2 id="android">On Android</h2>
 <p>In any <code>Activity</code>, also in a project without Kotlin Multiplatform:</p>
@@ -141,6 +166,36 @@ class MainActivity : ComponentActivity() {
 <p>Text follows the system's font size, the soft keyboard keeps the focused field in view, and
 the back gesture reaches <code>onBack { }</code> handlers.</p>
 
+<h2 id="native">As a native program</h2>
+<p>On Linux the same view runs without a JVM, in an SDL3 window drawn with WebGPU. Add
+<code>kpui-native</code> to a Kotlin/Native target (<code>linuxX64</code> or <code>linuxArm64</code>); the code
+differs only in the import:</p>
+<pre class="code" data-untested><code class="language-kotlin">import dev.kpui.native.application
+
+fun main() = application {
+    window(title = &quot;Counter&quot;, width = 360, height = 240) { Counter() }
+}</code></pre>
+<p><code>kpui-native</code> is experimental. <a href="https://github.com/EST2374/kpui/tree/main/examples/native">examples/native</a> is the
+shortest complete program, its build file included.</p>
+
+<h2 id="web">In a web page <span class="state">on main, not in 0.1.0</span></h2>
+<p>A page needs a <code>&lt;canvas&gt;</code>, the host <code>kpui-web</code> and fonts, since a page cannot use those
+of the computer it is shown on:</p>
+<pre class="code" data-untested><code class="language-kotlin">import dev.kpui.web.BrowserWindow
+import dev.kpui.web.WebFonts
+
+fun main() {
+    MainScope().launch {
+        val fonts = WebFonts()
+        fonts.load(&quot;fonts/NotoSans-Regular.ttf&quot;)
+        // The page has a &lt;canvas id=&quot;counter&quot;&gt;.
+        BrowserWindow.open(&quot;counter&quot;, fonts) { Counter() }
+    }
+}</code></pre>
+<p>It draws with WebGPU, with WebGL 2 where there is no WebGPU, and on the CPU without either.
+<code>kpui-web</code> is experimental. <a href="https://github.com/EST2374/kpui/tree/main/examples/web">examples/web</a> is the
+shortest complete page.</p>
+
 <h2 id="examples">Running the examples</h2>
 <p>The repository's gallery shows most of what kpui has, and more than twenty example apps, from a
 calculator to a phone's home screen, show it in use:</p>
@@ -148,7 +203,8 @@ calculator to a phone's home screen, show it in use:</p>
 ./gradlew :examples:desktop:runChat                   # the chat app
 ./gradlew :examples:desktop:runToolbox                # every example app, opened from one page
 ./gradlew :examples:native:runReleaseExecutableLinuxX64   # the gallery without a JVM (Linux)
-./gradlew :examples:android:assembleDebug             # the gallery as an APK</code></pre>
+./gradlew :examples:web:wasmJsBrowserDevelopmentRun   # the gallery as a web page
+./gradlew :examples:android:assembleDebug             # the gallery and all example apps as one APK</code></pre>
 <p class="next">Next: <a href="state.html">Views and state</a></p>
     </main>
   </div>
