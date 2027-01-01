@@ -24,6 +24,9 @@ import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.RemoteProtocol
 import dev.kpui.editor.model.remote.SocketLspTransport
+import dev.kpui.editor.model.remote.SshAddress
+import dev.kpui.editor.model.remote.SshProject
+import dev.kpui.editor.ui.ElsewhereProject
 import dev.kpui.editor.ui.IdeView
 import dev.kpui.editor.ui.OpenedProbe
 import dev.kpui.editor.ui.Workbench
@@ -74,6 +77,11 @@ import kotlin.system.exitProcess
  * project in a window here, as the phone does. The connection is sealed with keys from the
  * token (`RemoteProtocol`), so the network it crosses cannot read or change the code.
  *
+ * Projects over SSH: File | Open over SSH… asks for `user@machine:/folder` and opens that folder
+ * with this machine's `ssh` ([SshProject]), and `--ssh=user@machine:/folder` does so at the
+ * start. Nothing of the editor runs on the other machine: its files go over SFTP, and Git, the
+ * language servers that are installed there and the terminal are started there by `ssh`.
+ *
  * With `--startup` (stage E4) the program ends once the file it was given is painted, and prints
  * the memory it held then (the time to it is measured from outside), for comparing with the
  * native program; it opens one path, the folder it was started in without one, and remembers nothing.
@@ -87,10 +95,11 @@ fun main(args: Array<String>) {
     val servers = commands.map { ProcessLspTransport.spec(it, log) }
     val startup = "--startup" in args
     val remote = args.firstOrNull { it.startsWith("--remote=") }?.removePrefix("--remote=")
+    val ssh = args.firstOrNull { it.startsWith("--ssh=") }?.removePrefix("--ssh=")
     if ("--serve" in args || startup || remote != null) {
         // One project for the whole run: served, measured, or on another machine.
         val given = paths.firstOrNull() ?: File(".").absoluteFile.normalize()
-        val folder = if (given.isDirectory) given else File(projectRoot(given.parentFile.path) { File(it).exists() })
+        val folder = if (given.isDirectory) given else File(projectRoot(given.parentFile.invariantSeparatorsPath) { File(it).exists() })
         if ("--serve" in args) {
             // Only the servers that are there: the phone offers what it is told about.
             val installed = commands.filter { ProcessLspTransport.find(it.command.first()) != null }
@@ -99,10 +108,10 @@ fun main(args: Array<String>) {
         }
         val project = remote?.let { openRemote(it, args.firstOrNull { a -> a.startsWith("--token=") }?.removePrefix("--token=").orEmpty()) }
         // The file is read while the window is made, and is in its first picture.
-        val near = ReadAhead(NioProjectFs, listOfNotNull(given.path.takeIf { project == null && given.isFile }))
+        val near = ReadAhead(NioProjectFs, listOfNotNull(given.invariantSeparatorsPath.takeIf { project == null && given.isFile }))
         application {
-            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(near, folder.path, servers)
-            val file = given.path.takeIf { given.isFile }
+            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(near, folder.invariantSeparatorsPath, servers)
+            val file = given.invariantSeparatorsPath.takeIf { given.isFile }
             window(title = titleOf(project?.root ?: folder.path), width = 1200, height = 800) {
                 if (startup) OpenedProbe(ide, file) { reportAndExit() } else ide
             }
@@ -110,8 +119,8 @@ fun main(args: Array<String>) {
         }
         return
     }
-    val plan = StartPlan.of(paths.map { it.path }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
-    val home = System.getProperty("user.home")
+    val plan = StartPlan.of(paths.map { it.invariantSeparatorsPath }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
+    val home = File(System.getProperty("user.home")).invariantSeparatorsPath
     val store = FileStore(File(home, ".config/kpui-editor"))
     // The files to show are read while the window is made, and are in its first picture.
     val near = ReadAhead(NioProjectFs, Workbench.filesAtStart(plan, store))
@@ -125,11 +134,22 @@ fun main(args: Array<String>) {
         })
         searchOnDoubleShift(window.frame, bench)
         if (LinuxShells.available) bench.shells = LinuxShells
+        bench.openElsewhere = { address -> overSsh(address, commands, log) }
         bench.links = DesktopLinks
         bench.pdfs = PopplerPdfs(ProcessConverters)
         bench.onOpenUrl = Browser::open
         bench.start(plan)
+        ssh?.let { bench.openPath(SshAddress.parse(it)?.url() ?: it) }
     }
+}
+
+// A folder on another machine as the workbench opens one: its files, and what runs there.
+private suspend fun overSsh(address: SshAddress, commands: List<ServerCommand>, log: (String) -> Unit): ElsewhereProject {
+    val project = SshProject.open(address, commands, log)
+    return ElsewhereProject(
+        project.fs, project.root, address.url(project.root), address.host, project.servers,
+        if (LinuxShells.available) project.shells(LinuxShells) else null, project.file, project::close,
+    )
 }
 
 /**
@@ -194,7 +214,7 @@ private class FileStore(private val folder: File) : EditorStore {
         }
     }
 
-    override fun pathOf(name: String): String = File(folder, name).path
+    override fun pathOf(name: String): String = File(folder, name).invariantSeparatorsPath
 }
 
 /** Serves [folder] to editors elsewhere until the program is ended. */
@@ -203,7 +223,7 @@ private fun serve(folder: File, servers: List<dev.kpui.editor.model.lsp.Language
     val listen = args.firstOrNull { it.startsWith("--listen=") }?.removePrefix("--listen=")
     val address = if (listen == null) InetAddress.getLoopbackAddress() else InetAddress.getByName(listen)
     val token = savedToken()
-    val host = RemoteHost(folder.path, recorded(System.getProperty("user.home")), token, servers, EditorServer::secureBytes) { println(it) }
+    val host = RemoteHost(folder.invariantSeparatorsPath, recorded(System.getProperty("user.home")), token, servers, EditorServer::secureBytes) { println(it) }
     val server = EditorServer(host, port, address).start()
     println("Serving ${folder.path} on ${address.hostAddress}:${server.port}")
     println("Token: $token")

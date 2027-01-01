@@ -1036,7 +1036,7 @@ class IdeTest {
         editor.code.document.type("// ")
         window.after(100)
         // What the Android editor does when it goes to the background.
-        ide.saveAll()
+        ide.saveBeforeLeaving()
         window.after(100)
         assertEquals("// fun twice(x: Int) = 2 * x\n", fs.contents.getValue("/work/kpui/src/main/Util.kt"))
         val session = ide.session()

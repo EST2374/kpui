@@ -5,7 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import dev.kpui.Image
 
-internal actual fun videoStill(bytes: ByteArray): VideoStill? {
+internal actual suspend fun videoStill(bytes: ByteArray): VideoStill? {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(Held(bytes))
