@@ -73,11 +73,12 @@ class PagerTest {
         window.mouseDown(100f, 100f)
         window.mouseMove(60f, 100f)
         val dragged = window.redraw()
-        assertEquals(-40f, dragged.pageXs()["V0"], "a kept view moves with the drag")
-        assertEquals(160f, dragged.pageXs()["V1"])
+        // The 3 px that made the press a drag are left out.
+        assertEquals(-37f, dragged.pageXs()["V0"], "a kept view moves with the drag")
+        assertEquals(163f, dragged.pageXs()["V1"])
         window.mouseMove(40f, 100f)
         val further = window.redraw()
-        assertEquals(-60f, further.pageXs()["V0"], "and keeps moving")
+        assertEquals(-57f, further.pageXs()["V0"], "and keeps moving")
     }
 
     @Test
@@ -240,8 +241,9 @@ class PagerTest {
         window.redraw()
         window.mouseDown(100f, 100f)
         window.mouseMove(60f, 100f)
-        // A fifth of a page: page 1 has come 80 px towards the pager's left edge.
-        assertEquals(160f, window.redraw().pageXs()["Page 1"])
+        // Page 1 has come as far towards the pager's left edge as the mouse went since the
+        // press became a drag, 3 px after it.
+        assertEquals(163f, window.redraw().pageXs()["Page 1"])
         window.mouseUp(60f, 100f)
         // Without a flick the pager keeps the page the position is less than half into, and
         // glides back within its settle time.
@@ -336,10 +338,10 @@ class PagerTest {
         window.redraw(0L)
         window.mouseDown(150f, 100f)
         window.mouseMove(40f, 100f)
-        assertEquals(90f, window.redraw(16L).pageXs()["Page 1"])
+        assertEquals(93f, window.redraw(16L).pageXs()["Page 1"])
         window.withReleaseVelocity(-500f, 0f) { window.mouseUp(40f, 100f) }
         // 4 px in 8 ms are the finger's. A glide of a fixed length began four times as fast.
-        val moved = 90f - window.redraw(24L).pageXs()["Page 1"]!!
+        val moved = 93f - window.redraw(24L).pageXs()["Page 1"]!!
         assertTrue(moved in 3.5f..8f, "moved $moved px")
         assertEquals(0f, window.redraw(400L).pageXs()["Page 1"])
     }

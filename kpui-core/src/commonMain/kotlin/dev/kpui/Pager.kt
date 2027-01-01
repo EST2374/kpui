@@ -37,15 +37,20 @@ internal class PagerMemory {
     /** The pager element that built [shown]; another one (after a `render`) builds its own. */
     var builtBy: Pager? = null
 
+    /** Whether a press is on the pager that has become nothing yet: no drag, of the pager or of another element, and no scroll. */
+    var pressed = false
+
+    /** Whether a finger has the pages. */
     var dragging = false
-    var dragX = 0f
+
+    /** Where the pages stood when the finger took them. */
     var dragPosition = 0f
+
+    /** The part of the finger's way that made the press a drag, which the pages leave out; NaN until the first move. */
+    var dragSkipped = Float.NaN
 
     /** How far a settle that the press caught still had to go, in pages; 0 when the pager was still. */
     var dragLead = 0f
-
-    /** The window's [Window.pressEpoch] as the press that [dragX] belongs to began. */
-    var pressEpoch = 0
 
     /** Whether a wheel's or a touchpad's gesture is in course, or was the last to move the pages. */
     var wheeling = false
@@ -85,9 +90,9 @@ internal class PagerMemory {
  * }
  * ```
  *
- * A drag moves the pages with the finger (a touch's drag that no scroll container took arrives
- * as pointer events, with the speed the finger lifted at on [MouseEvent.velocityX]); past the
- * first and the last page it stops at the edge. On release the pager snaps to a page: a flick
+ * A drag to the side moves the pages with the finger, as [Div.onDrag] with
+ * [DragAxis.Horizontal] gives it; past the first and the last page it stops at the edge. On
+ * release the pager snaps to a page: a flick
  * ([TouchSettings.minFlingVelocity] and faster) turns one page in the direction of the flick, a
  * slow release keeps the page the position is more than half into, and the glide to where it
  * goes starts at the finger's speed and slows into place on a [Spring]. The page it
@@ -101,9 +106,13 @@ internal class PagerMemory {
  *
  * The pager is a row of page-sized boxes and clips what falls outside; give it a size in
  * [block] (`flex1()` or an explicit one), as a list's block gives the list its height. Each
- * page is a column as tall as the pager: what a page holds with `flex1()` fills it. The
- * pointer handlers are the pager's own: a page whose content takes a press itself (a text
- * field) drags nothing; put handlers on a page's content rather than on the pager.
+ * page is a column as tall as the pager: what a page holds with `flex1()` fills it.
+ *
+ * Only the way to the side is the pager's. A drag up or down that begins on a page is left to
+ * what is around the pager, a sheet or a box that is pulled larger with an `onDrag` of its own,
+ * and a list on the page scrolls. A page whose content takes a press itself (a text field)
+ * drags nothing. The pointer handlers and the drag are the pager's own: put handlers on a
+ * page's content rather than on the pager.
  */
 class Pager internal constructor(
     private val count: Int,
@@ -119,10 +128,10 @@ class Pager internal constructor(
         style.overflowX = Overflow.Hidden
         style.overflowY = Overflow.Hidden
         onMouseDown(::press)
-        onMouseMove(::drag)
         onMouseUp(::release)
         onPressCancel(::letGo)
-        // Only wheels and touchpads: a finger's drag comes as the pointer events above.
+        onDrag(DragAxis.Horizontal, ::drag)
+        // Only wheels and touchpads: a finger's drag is the one above.
         onScrollWheel(fingers = false, ::wheel)
     }
 
@@ -240,41 +249,65 @@ class Pager internal constructor(
     // -----------------------------------------------------------------------------------------
 
     private fun press(event: MouseEvent) {
-        // Only the left button drags: another one would hold the pages where they are for good, if
-        // it is let go of outside.
+        // Only the left button drags: another one would stop pages on their way and leave them
+        // there for good, if it is let go of outside.
         if (event.button != MouseButton.Left) return event.propagate()
         val mem = memoryOf(event.window)
-        mem.dragging = true
-        mem.dragX = event.position.x
-        mem.dragPosition = mem.position
+        mem.pressed = true
         mem.dragLead = mem.settle.target - mem.position
-        mem.pressEpoch = event.window.pressEpoch
         // A finger down takes over from a settle, wherever it was, and from a wheel.
         mem.stay()
         mem.wheeling = false
+        // The press is only that: what a click and what is around the pager make of it stands.
+        event.propagate()
     }
 
-    private fun drag(event: MouseEvent) {
-        val mem = memoryOf(event.window)
-        if (!event.isDragging) return
-        // A press an inner gesture took (a photo its page zooms) reaches here again when that
-        // gesture hands it over at the picture's edge: the drag is adopted where the finger is
-        // now, without the jump the press's anchor would give. Only an inner element that lets
-        // the moves through (`event.propagate()`) hands a press over; one that keeps them never
-        // reaches here.
-        if (mem.pressEpoch != event.window.pressEpoch) {
-            mem.pressEpoch = event.window.pressEpoch
-            mem.dragging = true
-            mem.dragX = event.position.x
-            mem.dragPosition = mem.position
-            mem.dragLead = 0f
-            mem.stay()
-        }
-        if (!mem.dragging) return
+    private fun drag(event: DragEvent) {
+        val window = event.window
+        val mem = memoryOf(window)
         val width = mem.pageWidth
+        when (event.phase) {
+            GesturePhase.Start -> {
+                if (count <= 0 || width.isNaN() || width <= 0f) return event.propagate()
+                // The way that made the press a drag is left out, so that the pages do not jump.
+                mem.dragSkipped = Float.NaN
+                if (!mem.pressed) {
+                    // A gesture inside a page had the press and hands it over at its edge (a
+                    // photo that is zoomed): the pages go on from where they stand, with the
+                    // finger from where it is.
+                    mem.dragLead = 0f
+                    mem.dragSkipped = 0f
+                    mem.stay()
+                    mem.wheeling = false
+                }
+                mem.pressed = false
+                mem.dragging = true
+                mem.dragPosition = mem.position
+            }
+            GesturePhase.Move -> if (mem.dragging) follow(event, mem, width)
+            GesturePhase.End -> {
+                if (!mem.dragging) return
+                mem.dragging = false
+                if (width.isNaN() || width <= 0f) return
+                if (event.cancelled) {
+                    settle(window, mem, mem.followedPage, velocityX = 0f, width)
+                } else {
+                    // Where the finger lifts counts, also without a move there.
+                    follow(event, mem, width)
+                    snap(window, mem, event.velocityX, width)
+                }
+            }
+        }
+    }
+
+    /** The pages follow the finger: it moving left takes the position forward. */
+    private fun follow(event: DragEvent, mem: PagerMemory, width: Float) {
         if (width.isNaN() || width <= 0f) return
-        // The pages follow the finger: it moving left takes the position forward.
-        val moved = mem.dragPosition + (mem.dragX - event.position.x) / width
+        if (mem.dragSkipped.isNaN()) {
+            val slop = event.window.dragSlop(event.pointer)
+            mem.dragSkipped = event.movedX.coerceIn(-slop, slop)
+        }
+        val moved = mem.dragPosition - (event.movedX - mem.dragSkipped) / width
         val clamped = moved.coerceIn(0f, max(0, count - 1).toFloat())
         if (clamped != mem.position) {
             mem.position = clamped
@@ -282,41 +315,46 @@ class Pager internal constructor(
         }
     }
 
-    // What the press moved before a page's list, or a drag inside the page, took it: a few
-    // points within the slop. Without this the page stayed off its place until the next touch.
+    // A press that became nothing of the pager's: a list on the page scrolls, or what is around
+    // the pager is dragged. Pages that the press caught on their way go on to where they belong.
     private fun letGo() {
         val window = shownIn ?: return
         val mem = memoryOf(window)
-        if (!mem.dragging) return
-        mem.dragging = false
+        if (!mem.pressed) return
+        mem.pressed = false
         val width = mem.pageWidth
         if (width.isNaN() || width <= 0f) return
         settle(window, mem, mem.followedPage, velocityX = 0f, width)
     }
 
     private fun release(event: MouseEvent) {
-        if (event.button != MouseButton.Left) return event.propagate()
+        // As the press: the release is also that of what is around the pager.
+        event.propagate()
+        if (event.button != MouseButton.Left) return
         val mem = memoryOf(event.window)
-        if (!mem.dragging) return
-        mem.dragging = false
+        if (!mem.pressed) return
+        mem.pressed = false
         val width = mem.pageWidth
         if (width.isNaN() || width <= 0f) return
-        // The page followed the finger, so what was pressed is still under it: without this a
-        // slow swipe opened what it began on.
-        if (abs(mem.dragX - event.position.x) > event.window.touchSettings.slop) event.window.claimPress()
+        // A tap that caught the pages on their way: they go to the page they are nearer to.
+        snap(event.window, mem, velocityX = 0f, width)
+    }
+
+    /** The finger let the pages go at [velocityX] logical pixels a second: they snap to a page. */
+    private fun snap(window: Window, mem: PagerMemory, velocityX: Float, width: Float) {
         // A flick that catches the pager on its way turns the page it was going to: pages turned
         // quickly one after the other count each time.
-        val from = if (event.velocityX == 0f) mem.position else (mem.position + mem.dragLead).coerceIn(0f, max(0, count - 1).toFloat())
-        val target = snapTarget(from, event.velocityX, event.window.touchSettings.minFlingVelocity, count)
+        val from = if (velocityX == 0f) mem.position else (mem.position + mem.dragLead).coerceIn(0f, max(0, count - 1).toFloat())
+        val target = snapTarget(from, velocityX, window.touchSettings.minFlingVelocity, count)
         // The page the release decided on is the caller's to take; while the pager glides
         // there, it follows its own position, and a caller that refuses snaps it back.
         if (target != mem.followedPage) {
             // The page clicks into place under the finger that let it go.
-            event.window.performHaptic(Haptic.Tick)
+            window.performHaptic(Haptic.Tick)
             onPageChange?.invoke(target)
             if (onPageChange != null) mem.followedPage = target
         }
-        settle(event.window, mem, target, event.velocityX, width)
+        settle(window, mem, target, velocityX, width)
     }
 
     // -----------------------------------------------------------------------------------------
