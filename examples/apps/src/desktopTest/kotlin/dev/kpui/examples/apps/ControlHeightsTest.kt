@@ -25,6 +25,7 @@ class ControlHeightsTest {
     fun reset() {
         windows.forEach { it.dispose() }
         SystemAppearance.keyboardHeight = 0f
+        SystemAppearance.safeArea = Edges.Zero
         AppLook.keepIn(SettingsStore.inMemory())
     }
 
@@ -32,12 +33,10 @@ class ControlHeightsTest {
         HeadlessWindow(width, height, clock = VirtualClock()) { view }.also { windows += it; it.advance(0); it.renderFrame() }
 
     private class Controls(private val themes: Themes) : View() {
-        var rendered = 0
         var seen: Theme? = null
         private var open by state(false)
 
         override fun render(): Element = surface(themes) {
-            rendered++
             seen = theme
             col(); itemsStart(); gap(8.px); p(8.px)
             button("Save") { id("button") }
@@ -87,13 +86,13 @@ class ControlHeightsTest {
         large.notify(); desk.renderFrame()
         small.notify(); phone.renderFrame()
         assertSame(first, small.seen)
-        val before = small.rendered
+        // What a keyboard leaves of a tablet's window is as low as a phone held sideways.
+        val before = large.seen
+        SystemAppearance.safeArea = Edges(0f, 0f, 300f, 0f)
         SystemAppearance.keyboardHeight = 300f
-        phone.renderFrame()
-        assertEquals(44f, phone.boundsOf("button").height)
-        SystemAppearance.keyboardHeight = 0f
-        phone.renderFrame()
-        assertEquals(before, small.rendered, "a view does not render for the keyboard because of its theme")
+        desk.renderFrame()
+        assertSame(before, large.seen)
+        assertEquals(desktop, desk.heights())
     }
 
     @Test
