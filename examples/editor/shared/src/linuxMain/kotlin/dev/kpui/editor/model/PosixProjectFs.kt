@@ -1,6 +1,7 @@
 package dev.kpui.editor.model
 
 import kotlin.concurrent.AtomicReference
+import kotlin.random.Random
 import dev.kpui.editor.model.lsp.PosixLspTransport
 import dev.kpui.editor.pdf.Printed
 import kotlinx.cinterop.ByteVar
@@ -45,8 +46,11 @@ import platform.linux.posix_spawn_file_actions_t
 import platform.posix.DT_DIR
 import platform.posix.DT_LNK
 import platform.posix.DT_REG
+import platform.posix.EACCES
 import platform.posix.EEXIST
 import platform.posix.EINTR
+import platform.posix.EINVAL
+import platform.posix.EPERM
 import platform.posix.FD_CLOEXEC
 import platform.posix.FILE
 import platform.posix.F_SETFD
@@ -58,15 +62,20 @@ import platform.posix.O_TRUNC
 import platform.posix.O_WRONLY
 import platform.posix.S_IFDIR
 import platform.posix.S_IFMT
+import platform.posix.S_IFREG
+import platform.posix.W_OK
 import platform.posix.__environ
+import platform.posix.access
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.fchmod
 import platform.posix.fclose
 import platform.posix.fcntl
 import platform.posix.fflush
 import platform.posix.fileno
 import platform.posix.fstat
+import platform.posix.fsync
 import platform.posix.fwrite
 import platform.posix.lstat
 import platform.posix.mkdir
@@ -185,22 +194,69 @@ object PosixProjectFs : ProjectFs {
     override suspend fun write(path: String, text: String) {
         withContext(Dispatchers.IO) {
             val bytes = text.encodeToByteArray()
+            if (replace(path, bytes)) return@withContext
             val fd = platform.posix.open(path, O_WRONLY or O_CREAT or O_TRUNC or O_CLOEXEC, 438u /* 0666, less the umask */)
             if (fd < 0) fail("Cannot write", path)
             try {
-                var written = 0
-                while (written < bytes.size) {
-                    val count = bytes.usePinned { platform.posix.write(fd, it.addressOf(written), (bytes.size - written).convert()) }
-                    if (count < 0L) {
-                        if (errno == EINTR) continue
-                        fail("Cannot write", path)
-                    }
-                    written += count.toInt()
-                }
+                writeAll(fd, bytes, path)
             } finally {
                 close(fd)
             }
         }
+    }
+
+    private fun writeAll(fd: Int, bytes: ByteArray, path: String) {
+        var written = 0
+        while (written < bytes.size) {
+            val count = bytes.usePinned { platform.posix.write(fd, it.addressOf(written), (bytes.size - written).convert()) }
+            if (count < 0L) {
+                if (errno == EINTR) continue
+                fail("Cannot write", path)
+            }
+            written += count.toInt()
+        }
+    }
+
+    // Puts a new file with [bytes] in the place of the one at path, which has its old text until
+    // then and keeps it where that fails. False, with nothing changed, where the new file would not
+    // be the old one with another text, as in NioProjectFs: those are written in place.
+    private fun replace(path: String, bytes: ByteArray): Boolean = memScoped {
+        val old = alloc<stat>()
+        if (lstat(path, old.ptr) != 0) return false
+        if ((old.st_mode.toInt() and S_IFMT) != S_IFREG || old.st_nlink.toLong() != 1L) return false
+        // A file that may not be written is refused, though its folder would let another take its place.
+        if (access(path, W_OK) != 0) return false
+        val folder = path.substring(0, path.lastIndexOf('/') + 1)
+        var beside: String
+        var fd: Int
+        do {
+            beside = folder + WrittenBeside.START + Random.nextLong().toULong().toString(36) + WrittenBeside.END
+            // Nobody else may read it until it has the old one's rights.
+            fd = platform.posix.open(beside, O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, 384u /* 0600 */)
+        } while (fd < 0 && errno == EEXIST)
+        if (fd < 0) {
+            if (errno == EACCES || errno == EPERM) return false
+            fail("Cannot write", path)
+        }
+        var isMoved = false
+        try {
+            try {
+                val new = alloc<stat>()
+                if (fstat(fd, new.ptr) != 0 || new.st_uid != old.st_uid || new.st_gid != old.st_gid) return false
+                writeAll(fd, bytes, path)
+                if (fchmod(fd, old.st_mode and FILE_RIGHTS) != 0) fail("Cannot write", path)
+                // On the disk before the name is: after a crash the name would stand for an empty
+                // file. Some disks cannot be asked for that.
+                if (fsync(fd) != 0 && errno != EINVAL) fail("Cannot write", path)
+            } finally {
+                close(fd)
+            }
+            // A file that something is mounted on keeps its place.
+            isMoved = platform.posix.rename(beside, path) == 0
+        } finally {
+            if (!isMoved) unlink(beside)
+        }
+        isMoved
     }
 
     override val managesFiles: Boolean get() = true
@@ -324,11 +380,12 @@ object PosixProjectFs : ProjectFs {
         // The same folder gives the same descriptor; its watchers share it, as NioProjectFs's share a key.
         val wd = inotify_add_watch(fd, folder, (IN_CREATE or IN_DELETE or IN_CLOSE_WRITE or IN_MOVED_TO or IN_MOVED_FROM).convert())
         if (wd < 0) return null
-        update { it + (wd to Watch(folder, (it[wd]?.listeners ?: emptyList()) + changed)) }
+        val told: (String) -> Unit = { path -> if (!WrittenBeside.has(path)) changed(path) }
+        update { it + (wd to Watch(folder, (it[wd]?.listeners ?: emptyList()) + told)) }
         return AutoCloseable {
             var last = false
             update { all ->
-                val left = all[wd]?.listeners.orEmpty() - changed
+                val left = all[wd]?.listeners.orEmpty() - told
                 last = left.isEmpty()
                 if (last) all - wd else all + (wd to Watch(folder, left))
             }
@@ -469,6 +526,9 @@ object PosixProjectFs : ProjectFs {
 
     // How much room a file gets at once for the size it says it has.
     private const val LARGEST_AT_ONCE = 64L * 1024 * 1024
+
+    // The rights in a file's mode, 07777.
+    private const val FILE_RIGHTS = 4095u
 
     // 0777, less the umask.
     private const val FOLDER_MODE = 511u
