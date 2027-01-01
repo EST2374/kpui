@@ -132,9 +132,10 @@ internal class SshSession(private val address: SshAddress, private val options: 
         val sftp = Sftp(link, scope)
         try {
             sftp.start {
-                // Its last words come as it ends; one that goes on has said what it had to.
-                withContext(Dispatchers.IO) { process.waitFor(2, TimeUnit.SECONDS) }
-                ShellWords.reason(complaints.text(), address)
+                // Its last words come as it ends, and may still be on their way here when it has
+                // ended; one that goes on has said what it had to.
+                val said = withContext(Dispatchers.IO) { complaints.text(wait = process.waitFor(2, TimeUnit.SECONDS)) }
+                ShellWords.reason(said, address)
             }
         } catch (failure: Throwable) {
             link.close()
