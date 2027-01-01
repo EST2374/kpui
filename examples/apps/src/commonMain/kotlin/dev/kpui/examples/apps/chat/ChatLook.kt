@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppShape
 import dev.kpui.examples.apps.FINGER_CONTROL
@@ -220,7 +221,7 @@ internal fun ParentElement.section(title: String) = div {
 
 /** White paper in the drop shape that holds a few rows. */
 internal fun ParentElement.sheetOfRows(block: Div.() -> Unit) = div {
-    col(); mx(12.px); py(4.px); flexNone(); drop(18f); bg(theme.palette.surface); overflowHidden()
+    col(); mx(CARD_EDGE.px); py(4.px); flexNone(); drop(18f); bg(theme.palette.surface); overflowHidden()
     block()
 }
 

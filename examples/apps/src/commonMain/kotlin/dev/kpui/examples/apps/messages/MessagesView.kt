@@ -11,6 +11,8 @@ import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.avatar
@@ -207,7 +209,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             if (forwarding != null) {
                 div {
                     id("forwarding")
-                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f)
+                    row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(6.px); py(6.px); drop(14f)
                     bg(theme.palette.accent.withAlpha(0.12f))
                     div {
                         col(); flex1(); minW(0.px); gap(2.px)
@@ -223,7 +225,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     // The whole bar takes the tap; the button keeps its own for the keyboard.
                     id("not-default"); cursorPointer(); active { bg(theme.palette.surfacePressed) }
                     onClick { model.showBecomeDefault() }
-                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); bg(theme.palette.surface)
+                    row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(6.px); py(6.px); drop(14f); bg(theme.palette.surface)
                     text("New messages go to another app.") { flex1(); size(13.px); color(theme.palette.textMuted) }
                     button("Change", ButtonVariant.Ghost) { id("become-default-banner"); onClick { model.showBecomeDefault() } }
                 }
@@ -437,7 +439,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val last = messages.lastOrNull()
         if (last != null && conversation.at > last.at + 60_000L) {
             div {
-                id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(16.px); mb(8.px); p(12.px); drop(14f); bg(palette.surface); flexNone()
+                id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); p(12.px); drop(14f); bg(palette.surface); flexNone()
                 icon(AppIcons.Chat) { size(18.px); stroke(2f); color(palette.textMuted); flexNone() }
                 val beside = model.mode == MessagesMode.Beside
                 text(
@@ -455,7 +457,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         if (model.isSpam(conversation)) {
             div {
                 id("spam-banner")
-                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
+                row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
                 bg(palette.danger.withAlpha(0.10f))
                 text("You reported this conversation as spam. It stays out of the list, and its messages arrive silently.") { flex1(); size(13.px) }
                 button("Not spam", ButtonVariant.Ghost) { id("not-spam"); onClick { model.notSpam(conversation) } }
@@ -463,7 +465,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         } else if (model.isBlocked(conversation)) {
             div {
                 id("blocked-banner")
-                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
+                row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
                 bg(palette.danger.withAlpha(0.10f))
                 text("You blocked this number. Its messages and calls no longer reach you.") { flex1(); size(13.px) }
                 button("Unblock", ButtonVariant.Ghost) { id("unblock"); onClick { model.unblock(conversation.people.first().number) } }
@@ -933,7 +935,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
                 if (progress != null) {
                     div {
-                        id("backup-progress"); col(); gap(8.px); p(14.px); drop(14f); bg(palette.surface)
+                        id("backup-progress"); col(); gap(8.px); mx((CARD_EDGE - 24f).px); p(14.px); drop(14f); bg(palette.surface)
                         val what = if (progress.restoring) "Restoring" else "Saving"
                         val count = if (progress.total > 0) "${progress.done} of ${progress.total}" else "${progress.done}"
                         text("$what… $count") { size(14.px) }
@@ -969,7 +971,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             div {
                 id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt((room.value + 8f).px); pb(24.px); scrollPadding(top = room)
                 div {
-                    id("chat-mode"); col(); gap(4.px); p(14.px); drop(14f); bg(palette.surface)
+                    id("chat-mode"); col(); gap(4.px); mx((CARD_EDGE - 24f).px); p(14.px); drop(14f); bg(palette.surface)
                     val (title, body) = when (model.mode) {
                         MessagesMode.Default -> "Now: kpui is your messages app" to
                             "Chat is off, everything comes as SMS and MMS. To get chats back, make $app the default again."

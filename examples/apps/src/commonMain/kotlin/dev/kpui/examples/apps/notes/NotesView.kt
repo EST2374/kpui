@@ -14,6 +14,8 @@ import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
@@ -161,9 +163,9 @@ class NotesView(
             }
         }) { room ->
             val top = topNotices(room) {
-                sync?.apply { notice { mx(16.px); mb(8.px) } }
-                whatsNew { mx(16.px); mb(8.px) }
-                moving { mx(16.px); mb(8.px) }
+                sync?.apply { notice { mx(CARD_EDGE.px); mb(CARD_GAP.px) } }
+                whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+                moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             }
             notesList(top)
         }
@@ -223,7 +225,7 @@ class NotesView(
                         text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
                     }
                     is Entry.Cards -> {
-                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
+                        row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py((CARD_GAP / 2f).px); itemsStart()
                         for (note in entry.notes) noteCard(note)
                         repeat(columns - entry.notes.size) { div { flex1() } }
                     }
@@ -335,7 +337,7 @@ class NotesView(
                     return@list
                 }
                 val note = trash[index - 1]
-                col(); gap(6.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
+                col(); gap(6.px); mx(CARD_EDGE.px); my((CARD_GAP / 2f).px); p(14.px); drop(18f); bg(palette.surface)
                 val (title, body) = NoteText.split(note.text)
                 if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
                 NoteText.preview(body, 1).firstOrNull()?.let { line -> text(line.text) { size(14.px); color(palette.textMuted); ellipsis() } }

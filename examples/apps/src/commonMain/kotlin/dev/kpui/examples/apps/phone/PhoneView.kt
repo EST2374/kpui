@@ -9,6 +9,8 @@ import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
@@ -538,14 +540,14 @@ class PhoneView(
     /** The starred contacts as tiles above the list, as the phone's own app shows them: a tap calls. */
     private fun Div.favouriteTiles(favourites: List<Contact>) {
         val palette = theme.palette
-        col(); gap(8.px); px(16.px); pt(4.px); pb(8.px)
+        col(); gap(CARD_GAP.px); px(CARD_EDGE.px); pt(4.px); pb(8.px)
         div {
-            row(); itemsCenter(); gap(6.px); px(4.px)
+            row(); itemsCenter(); gap(6.px); px(8.px)
             icon(AppIcons.Star) { size(14.px); color(palette.textMuted) }
             text("Favourites") { size(13.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
         }
         div {
-            row(); wrap(); gap(10.px)
+            row(); wrap(); gap(CARD_GAP.px)
             for (contact in favourites) {
                 div {
                     id("favourite-${contact.id}"); w(104.px); h(124.px); col(); itemsCenter(); justifyCenter(); gap(6.px)
@@ -681,7 +683,7 @@ class PhoneView(
                     return@underTop
                 }
                 div {
-                    id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt((room.value + 4f).px); pb(32.px); scrollPadding(top = room)
+                    id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(CARD_GAP.px); px(CARD_EDGE.px); pt((room.value + 4f).px); pb(32.px); scrollPadding(top = room)
                     textField(editor.name, placeholder = "Name", style = {
                         id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
                         // A new contact starts at its name; one made from a call already has its number.
@@ -696,13 +698,13 @@ class PhoneView(
                         text("Favourite") { flex1(); size(16.px) }
                         switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
                     }
-                    text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(12.px); pt(12.px) }
                     for (number in editor.numbers) numberEditor(editor, number)
                     addRow("editor-add-number", "Add a number") { editor.addNumber() }
-                    text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(12.px); pt(12.px) }
                     for (email in editor.emails) emailEditor(editor, email)
                     addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
-                    text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(12.px); pt(12.px) }
                     val birthday = editor.typedBirthday
                     if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
                     when (editor.problem) {
@@ -872,7 +874,7 @@ class PhoneView(
     private fun Div.copyRow(key: String, value: String, about: String) {
         val palette = theme.palette
         val copied = justCopied(value)
-        px(12.px); py(3.px)
+        px(CARD_EDGE.px); py((CARD_GAP / 2f).px)
         div {
             id(key); row(); itemsCenter(); gap(12.px); minH(64.px); pl(16.px); pr(20.px); cursorPointer()
             drop(palette.surface); active { opacity(0.6f) }
@@ -890,7 +892,7 @@ class PhoneView(
     /** One of the contact's numbers: a tap calls it, the bubble beside it writes to it. */
     private fun Div.numberRow(number: PhoneNumber) {
         val palette = theme.palette
-        px(12.px); py(3.px)
+        px(CARD_EDGE.px); py((CARD_GAP / 2f).px)
         div {
             id("number-${number.number}"); row(); itemsCenter(); gap(12.px); h(64.px); pl(16.px); pr(8.px); cursorPointer()
             drop(palette.surface); active { opacity(0.6f) }
@@ -1015,7 +1017,7 @@ class PhoneView(
         val call = group.latest
         val open = calls.open == group.key
         val missedColor = palette.danger
-        px(12.px); py(3.px)
+        px(CARD_EDGE.px); py((CARD_GAP / 2f).px)
         div {
             id(group.key); col(); drop(palette.surface)
             div {
@@ -1126,7 +1128,7 @@ class PhoneView(
                 size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
             }
             div {
-                row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px)
+                row(); itemsCenter(); gap(8.px); px(CARD_EDGE.px); pb(8.px)
                 textField(blockTyped, placeholder = "Block a number", style = {
                     includeComposition(); id("block-number"); flex1(); minW(0.px); drop(14f); px(14.px)
                 }) { blockTyped = it }

@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
@@ -180,9 +182,9 @@ class CalendarView(
 
     private fun Div.pagesBody(room: Px) {
         val top = topNotices(room) {
-            sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
-            whatsNew { mx(16.px); mb(8.px) }
-            moving { mx(16.px); mb(8.px) }
+            sync?.let { outdatedNote(it.sync) { mx(CARD_EDGE.px); mb(CARD_GAP.px) } }
+            whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+            moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
         }
         // The app's own calendars need no permission; without it only the phone's are missing.
         if (model.reads && !model.access.allowed) page(top) else accessGate(
@@ -208,7 +210,7 @@ class CalendarView(
         val top = if (!scrolls || model.noticesPhone) 0.px else room
         // An empty day would look as if nothing were planned on the phone either.
         if (model.noticesPhone) div {
-            id("phone-missing"); row(); itemsCenter(); flexNone(); mx(12.px); mb(8.px); pl(16.px); pr(4.px); minH(52.px)
+            id("phone-missing"); row(); itemsCenter(); flexNone(); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(4.px); minH(52.px)
             drop(palette.surface, 16f)
             text("The calendars on this phone do not show here.") { flex1(); minW(0.px); py(8.px); size(14.px) }
             allowPhone(model)
@@ -596,7 +598,7 @@ private fun Div.chosenDay(view: CalendarView, top: Px) {
     val events = model.on(model.day)
     text(dayHeading(model, model.day)) { px(20.px); pt(top); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
     div {
-        id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); px(12.px); pb(88.px)
+        id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); fadeFoot(); px(CARD_EDGE.px); pb(88.px)
         val late = if (model.day == model.today) model.overdue else emptyList()
         if (events.isEmpty() && late.isEmpty() && model.loaded) text("Nothing planned.") { px(8.px); py(8.px); size(15.px); color(palette.textMuted) }
         for (task in late) eventRow(model, task, model.day, taskTime(model, task))
@@ -616,7 +618,7 @@ internal fun dayHeading(model: CalendarModel, day: Long): String = when (day - m
 internal fun ParentElement.eventRow(model: CalendarModel, event: CalendarEvent, day: Long, under: String? = null) = div {
     val palette = theme.palette
     val late = event.task?.dated == true && !event.isDone && event.lastDay < model.today
-    id("event-${event.id}-${event.start}"); row(); itemsCenter(); mb(8.px); pr(16.px); minH(52.px); flexNone(); cursorPointer()
+    id("event-${event.id}-${event.start}"); row(); itemsCenter(); mb(CARD_GAP.px); pr(16.px); minH(52.px); flexNone(); cursorPointer()
     if (event.task != null) { gap(2.px); pl(4.px); py(4.px) } else { gap(12.px); pl(16.px); py(12.px) }
     drop(palette.surface, 18f)
     active { bg(palette.surfacePressed) }
@@ -687,7 +689,7 @@ private fun Div.agendaPage(view: CalendarView, top: Px) {
     }
     list(count = days.size, key = { days[it].first }, estimatedHeight = 120.px, block = { id("agenda"); flex1(); fadeFoot(); pt(top); pb(88.px); scrollPadding(top = top) }) { index ->
         val (day, events) = days[index]
-        col(); px(12.px); pt(if (index == 0) 4.px else 12.px)
+        col(); px(CARD_EDGE.px); pt(if (index == 0) 4.px else 12.px)
         text(dayHeading(model, day)) { px(8.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (day == model.today) palette.accent else palette.textMuted) }
         if (day == model.today) for (task in model.overdue) eventRow(model, task, day, taskTime(model, task))
         for (event in events) eventRow(model, event, day)
@@ -730,7 +732,7 @@ private fun Div.tasksPage(view: CalendarView, top: Px) {
     }
     list(
         count = rows.size, key = { index -> rows[index].let { if (it is CalendarEvent) it.id else it } }, estimatedHeight = 60.px,
-        block = { id("tasks"); flex1(); fadeFoot(); px(12.px); pt(top); pb(88.px); scrollPadding(top = top) },
+        block = { id("tasks"); flex1(); fadeFoot(); px(CARD_EDGE.px); pt(top); pb(88.px); scrollPadding(top = top) },
     ) { index ->
         val palette = theme.palette
         when (val row = rows[index]) {

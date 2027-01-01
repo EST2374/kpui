@@ -397,6 +397,26 @@ internal const val HEADER = 60f
 /** The bar with the tabs at the foot of the default apps (docs/LOOK.md): the chosen one is a block of 48. */
 internal const val TAB_BAR = 56f
 
+/**
+ * How far a card stands from the window's edge, and a row or a grid of them with its first and last one
+ * (docs/DESIGN-STANDARDS.md, section 3): as far as the search field and the actions in the bar above it,
+ * so that the edges are one line from the top of the page to its foot.
+ */
+internal const val CARD_EDGE = 12f
+
+/** The gap between two cards that stand for a thing each, over one another and side by side. */
+internal const val CARD_GAP = 8f
+
+/**
+ * Rows that share a card, [CARD_EDGE] from the edge of the page, or [edge] in a column that stands
+ * there already. Each row brings its own ground: the lines between them come from the gap, through
+ * which the window shows.
+ */
+internal fun ParentElement.card(edge: Float = CARD_EDGE, rows: Div.() -> Unit): Div = div {
+    col(); gap(1.px); mx(edge.px); flexNone(); overflowHidden(); drop(20f)
+    rows()
+}
+
 // From this width on a list has company.
 internal const val SIDE_BY_SIDE = 720f
 

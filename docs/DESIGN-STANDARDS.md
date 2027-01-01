@@ -98,6 +98,10 @@ exception; a new one needs a line here.
 ## 3. Sizing, Spacing & Touch Targets
 
 - Base spacing unit: **`4.px`** (`theme.metrics.spacingUnit`). Prefer step overloads (`gap(2)`, `p(4)`) or multiples of 4 px for layout spacing.
+- **Cards** stand **`12.px`** from the window's edge (`CARD_EDGE`), as far as the search field and the actions in the
+  bar above them, so that a page has one line down each side. Rows of cards that scroll sideways and grids of tiles
+  begin there too. Single cards are **`8.px`** apart (`CARD_GAP`). Rows that belong together share one `card { }`
+  (all three in the apps' `Common.kt`). A page on a desktop, such as the toolbox, may have a wider margin.
 - **Touch targets:** Minimum **`44×44 px`** on phones (standard icon buttons `48×48 px`, those in a bar at the top `44×44 px`). Visual geometry may be smaller if the hit box keeps ≥ 44 px.
 - **Control heights:**
   - Desktop: `32.px` (`theme.metrics.controlHeight`)

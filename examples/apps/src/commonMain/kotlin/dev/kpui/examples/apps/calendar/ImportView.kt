@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 
@@ -45,9 +46,9 @@ private fun Div.importBody(view: CalendarView, file: CalendarImport, room: Px) {
                     new == 0 -> ". " + if (file.events.size == 1) "It is in $name already." else "They are all in $name already."
                     else -> ". ${there.size} of them are in $name already and are left out."
                 },
-            ) { px(4.px); size(14.px); color(palette.textMuted) }
+            ) { px(12.px); size(14.px); color(palette.textMuted) }
         } else {
-            col(); pb(8.px)
+            col(); pb(CARD_GAP.px)
             fileEvent(model, file, file.events[index - 1])
         }
     }

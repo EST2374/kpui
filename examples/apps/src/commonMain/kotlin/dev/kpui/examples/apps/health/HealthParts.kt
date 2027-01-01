@@ -2,6 +2,9 @@ package dev.kpui.examples.apps.health
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.card
 import dev.kpui.examples.apps.calendar.CalendarText
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.drop
@@ -19,8 +22,9 @@ object HealthIcons {
 
 // The pieces the pages of kpui Health are made of, the steps' among them.
 
-internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = div {
-    id(key); col(); p(16.px); drop(theme.palette.surface, 20f); block()
+/** A [card] of one thing, in the column of a [page], which stands [CARD_EDGE] from the edge already. */
+internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = card(edge = 0f) {
+    id(key); gap(0.px); p(16.px); bg(theme.palette.surface); block()
 }
 
 /**
@@ -43,7 +47,7 @@ internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> 
  */
 internal fun Div.page(key: String, top: Px = 0.px, block: Div.() -> Unit) = div {
     id(key); col(); flex1(); minH(0.px); overflowYScroll(); itemsCenter(); pt(top); scrollPadding(top = top)
-    div { col(); wFull(); maxW(560.px); px(12.px); pb(24.px); gap(8.px); flexNone(); block() }
+    div { col(); wFull(); maxW(560.px); px(CARD_EDGE.px); pb(24.px); gap(CARD_GAP.px); flexNone(); block() }
 }
 
 internal fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {

@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
@@ -184,8 +186,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.tabsBody(room: Px) {
         val notices = topNotices(room) {
             if (!model.selecting) {
-                whatsNew { mx(12.px); mb(8.px) }
-                moving { mx(12.px); mb(8.px) }
+                whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+                moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             }
         }
         accessGate(

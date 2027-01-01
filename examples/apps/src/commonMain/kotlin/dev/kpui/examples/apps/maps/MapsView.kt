@@ -3,6 +3,8 @@ package dev.kpui.examples.apps.maps
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.Moving
@@ -888,7 +890,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.settingsPage(room: Px) {
         val palette = theme.palette
         div {
-            id("map-settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pt(room); pb(24.px); gap(18.px); scrollPadding(top = room)
+            id("map-settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(CARD_EDGE.px); pt(room); pb(24.px); gap(CARD_GAP.px); scrollPadding(top = room)
             val drawn = model.defaultTiles != MapDefaults.TILES
             section(
                 "Map tiles",

@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.loadingBlock
@@ -207,7 +209,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             if (model.index == null) {
                 // Cards of the size the recent files have, so that the categories below stay where they are.
                 div {
-                    id("recent-loading"); row(); gap(10.px); px(16.px); py(4.px); overflowHidden()
+                    id("recent-loading"); row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py(4.px); overflowHidden()
                     role(Role.Image); label("Looking through the storage")
                     repeat(3) { loadingBlock { w(RECENT_WIDTH.px); h(RECENT_CARD.px); drop(16f) } }
                 }
@@ -215,7 +217,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 text("No files yet. Photos, downloads and documents show up here.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
             } else {
                 div {
-                    row(); gap(10.px); px(16.px); py(4.px); overflowXScroll()
+                    row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py(4.px); overflowXScroll()
                     for (item in recent) recentCard(item)
                 }
             }
@@ -228,7 +230,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val tiles = listOf(FileKind.Image, FileKind.Video, FileKind.Audio, FileKind.Document, null, FileKind.Apk, FileKind.Archive)
             .filter { it != null || model.downloads != null }
         div {
-            row(); wrap(); px(12.px); gap(0.px)
+            row(); wrap(); px((CARD_EDGE - CARD_GAP / 2f).px); gap(0.px)
             // Two beside each other; the last of an odd number takes its whole row instead of
             // leaving a hole beside it.
             tiles.forEachIndexed { index, kind -> categoryTile(kind, wide = index == tiles.lastIndex && tiles.size % 2 == 1) }
@@ -339,7 +341,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // A category, or the downloads (null), which is a folder rather than a kind.
     private fun ParentElement.categoryTile(kind: FileKind?, wide: Boolean = false) = div {
         val palette = theme.palette
-        w((if (wide) 100 else 50).percent); p(4.px)
+        w((if (wide) 100 else 50).percent); p((CARD_GAP / 2f).px)
         val open = placeOpen() == if (kind == null) FilesScreen.Folder(model.downloads.orEmpty()) else FilesScreen.Category(kind)
         div {
             id(if (kind == null) "downloads" else "category-${kind.name}")
@@ -374,7 +376,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val space = model.space
         val bar = space != null && space.total > 0
         // More room under the bar than over the row: the bar is the card's last thing and lay close to its edge.
-        id("storage"); col(); gap(12.px); mx(16.px); px(16.px); pt(16.px); pb(if (bar) 20.px else 16.px); cursorPointer(); drop(16f)
+        id("storage"); col(); gap(12.px); mx(CARD_EDGE.px); px(16.px); pt(16.px); pb(if (bar) 20.px else 16.px); cursorPointer(); drop(16f)
         bg(if (placeOpen() == FilesScreen.Folder("")) openRow() else palette.surface)
         active { opacity(0.7f) }
         onClick { model.goTo("") }
@@ -406,7 +408,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.navRow(key: String, path: String, color: Color, title: String, sub: String, open: Boolean = false, onTap: () -> Unit) = div {
         val palette = theme.palette
-        id(key); row(); itemsCenter(); gap(12.px); mx(16.px); mt(10.px); p(16.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface)
+        id(key); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mt(CARD_GAP.px); p(16.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface)
         active { opacity(0.7f) }
         onClick { onTap() }
         div {
@@ -701,7 +703,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         }
         list(count = trash.size, key = { "t-${trash[it].id}" }, estimatedHeight = 110.px, block = { flex1(); pb(96.px) }) { index ->
             val file = trash[index]
-            col(); gap(8.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
+            col(); gap(8.px); mx(CARD_EDGE.px); my((CARD_GAP / 2f).px); p(14.px); drop(18f); bg(palette.surface)
             div {
                 row(); itemsCenter(); gap(12.px)
                 kindTile(if (file.folder) FileKind.Folder else FileKind.of(file.name), 36f)

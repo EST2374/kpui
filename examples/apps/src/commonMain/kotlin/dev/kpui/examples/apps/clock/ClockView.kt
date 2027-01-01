@@ -9,6 +9,8 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.navigationBeside
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.withAppNavigation
@@ -162,7 +164,7 @@ class ClockView(
         val forGood = access.access == Access.DeniedForGood
         if (!rings || !forGood && access.access != Access.Denied) return
         div {
-            id("clock-notifications"); row(); itemsCenter(); gap(8.px); mx(12.px); mb(12.px); pl(16.px); pr(6.px); py(8.px); flexNone()
+            id("clock-notifications"); row(); itemsCenter(); gap(8.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(6.px); py(8.px); flexNone()
             drop(theme.palette.surface, 14f)
             text("Allow notifications. Without them nothing shows on the screen to stop what rings.") { flex1(); minW(0.px); size(14.px) }
             button(if (forGood) "Settings" else "Allow", ButtonVariant.Ghost) { id("clock-allow"); onClick { access.request() } }
@@ -186,8 +188,8 @@ class ClockView(
         val palette = theme.palette
         val next = model.nextAlarm
         val top = topNotices(room) {
-            whatsNew { mx(12.px); mb(12.px) }
-            moving { mx(12.px); mb(12.px) }
+            whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+            moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             notificationsNotice(rings = next != null)
         }
         val until = next?.let { untilText(model.now, it.second) } ?: "No alarm is on"
@@ -211,7 +213,7 @@ class ClockView(
                 val it = at - 1
                 if (it < 0) "until" else if (it < alarms.size) alarms[it].id else if (it == alarms.size) "linked" else linked[it - alarms.size - 1].id
             },
-            estimatedHeight = 92.px, block = { id("alarms"); flex1(); fadeFoot(); px(12.px); pt(top); scrollPadding(top = top) },
+            estimatedHeight = 92.px, block = { id("alarms"); flex1(); fadeFoot(); px(CARD_EDGE.px); pt(top); scrollPadding(top = top) },
         ) { at ->
             val index = at - 1
             when {
@@ -229,7 +231,7 @@ class ClockView(
     private fun Div.alarmRow(alarm: Alarm) {
         val palette = theme.palette
         div {
-            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(14.px); cursorPointer()
+            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(CARD_GAP.px); px(16.px); py(14.px); cursorPointer()
             drop(palette.surface, 20f)
             active { bg(palette.surfacePressed) }
             onClick { model.edit(alarm) }
@@ -255,7 +257,7 @@ class ClockView(
         val palette = theme.palette
         val open = model.openLinked
         div {
-            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(12.px)
+            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(CARD_GAP.px); px(16.px); py(12.px)
             drop(palette.surface, 20f)
             if (open != null) {
                 cursorPointer()
@@ -404,7 +406,7 @@ class ClockView(
             text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
             return
         }
-        list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); fadeFoot(); px(12.px); pt(room); scrollPadding(top = room) }) { index ->
+        list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); fadeFoot(); px(CARD_EDGE.px); pt(room); scrollPadding(top = room) }) { index ->
             if (index == 0) here() else cityRow(cities[index - 1])
         }
     }
@@ -423,7 +425,7 @@ class ClockView(
         }
         val minutes = ((now + zone.getOffset(now)).mod(86_400_000L) / 60_000L).toInt()
         div {
-            id("city-$id"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(14.px); cursorPointer()
+            id("city-$id"); row(); itemsCenter(); gap(12.px); mb(CARD_GAP.px); px(16.px); py(14.px); cursorPointer()
             drop(palette.surface, 20f)
             onLongPress { cityMenu = id }
             div {

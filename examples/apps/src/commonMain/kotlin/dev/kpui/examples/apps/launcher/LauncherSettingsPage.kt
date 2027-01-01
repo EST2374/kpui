@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.Moving
@@ -9,7 +11,7 @@ import dev.kpui.examples.apps.cover
 import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.settings.SettingsIcons
-import dev.kpui.examples.apps.settings.card
+import dev.kpui.examples.apps.card
 import dev.kpui.examples.apps.settings.heading
 import dev.kpui.examples.apps.settings.lookPage
 import dev.kpui.examples.apps.settings.lookSummary
@@ -112,8 +114,8 @@ internal class LauncherSettingsView(
                 id("settings-rows"); col(); flex1(); minH(0.px); overflowYScroll(); pt(room); scrollPadding(top = room)
                 div {
                     col(); flexNone(); w(100.percent); maxW(PAGE_WIDTH.px); selfCenter(); pb(24.px)
-                    whatsNew { mx(16.px); mt(4.px); mb(8.px) }
-                    moving { mx(16.px); mt(4.px); mb(8.px) }
+                    whatsNew { mx(CARD_EDGE.px); mt(4.px); mb(CARD_GAP.px) }
+                    moving { mx(CARD_EDGE.px); mt(4.px); mb(CARD_GAP.px) }
                     groups()
                 }
             }

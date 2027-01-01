@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.settings.card
+import dev.kpui.examples.apps.card
 
 /** The width of one of a row's two places for an app, under its heading. */
 private const val PLACE = 52f

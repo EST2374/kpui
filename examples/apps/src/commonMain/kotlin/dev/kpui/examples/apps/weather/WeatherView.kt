@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
@@ -37,9 +39,6 @@ private const val SCENE_STAGE = 228
 
 // The card of the next hours, which lies over the scene's lower part.
 private const val HOURS_AREA = 180
-
-// From the card of the hours to the card under it, as between the cards further down.
-private const val CARD_GAP = 12
 
 // The search field over the places: 44 px, and 8 px under it.
 private const val SEARCH_ROW = 52f
@@ -402,7 +401,7 @@ class WeatherView(
             div {
                 // At least so high, and as high as it takes: its title is two lines on a narrow
                 // phone or in a large type, and the chance of rain under the hours was cut off.
-                col(); minH(HOURS_AREA.px); flexNone(); mx(-12.px)
+                col(); minH(HOURS_AREA.px); flexNone(); mx((CARD_EDGE - 24f).px)
                 hours(forecast)
             }
         }
@@ -480,7 +479,7 @@ class WeatherView(
     private fun Div.card(key: String, title: String, block: Div.() -> Unit) {
         val palette = theme.palette
         div {
-            id(key); col(); mx(12.px); mb(CARD_GAP.px); py(12.px); flexNone(); glass()
+            id(key); col(); mx(CARD_EDGE.px); mb(CARD_GAP.px); py(12.px); flexNone(); glass()
             text(title) { size(13.px); color(palette.textMuted); px(16.px); pb(8.px) }
             block()
         }
@@ -572,7 +571,7 @@ class WeatherView(
         }
         val palette = theme.palette
         div {
-            id("details"); grid(); gridCols(2); gap(12.px); mx(12.px); mb(12.px); flexNone()
+            id("details"); grid(); gridCols(2); gap(CARD_GAP.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); flexNone()
             for ((name, value) in cells) {
                 div {
                     col(); gap(4.px); p(16.px); glass()
@@ -653,7 +652,7 @@ class WeatherView(
         val palette = theme.palette
         if (model.canLocate && model.here == null) {
             div {
-                id("use-location-row"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); px(16.px); py(8.px); minH(64.px); cursorPointer(); drop(palette.surface, 18f)
+                id("use-location-row"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(8.px); minH(64.px); cursorPointer(); drop(palette.surface, 18f)
                 active { bg(palette.surfacePressed) }
                 onClick { model.useLocation() }
                 icon(WeatherIcons.Pin) { size(22.px); stroke(1.8f); color(palette.accent) }
@@ -681,14 +680,14 @@ class WeatherView(
         val palette = theme.palette
         val now = units
         div {
-            id("units"); col(); gap(14.px); mx(12.px); mt(16.px); p(16.px); drop(palette.surface, 18f)
+            id("units"); col(); gap(14.px); mx(CARD_EDGE.px); mt(16.px); p(16.px); drop(palette.surface, 18f)
             text("Units") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
             unitRow("Temperature", TemperatureUnit.entries, now.temperature, { it.label }) { model.useUnits(now.copy(temperature = it)) }
             unitRow("Wind", WindUnit.entries, now.wind, { it.label }) { model.useUnits(now.copy(wind = it)) }
             unitRow("Rain and snow", PrecipitationUnit.entries, now.precipitation, { it.label }) { model.useUnits(now.copy(precipitation = it)) }
         }
         div {
-            id("scene-effect"); col(); gap(14.px); mx(12.px); mt(12.px); p(16.px); drop(palette.surface, 18f)
+            id("scene-effect"); col(); gap(14.px); mx(CARD_EDGE.px); mt(CARD_GAP.px); p(16.px); drop(palette.surface, 18f)
             text("Scene") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
             choices("Weather", SceneEffect.entries, model.sceneEffect, "effect", { it.label }) { model.sceneEffect = it }
             choices("Person", listOf(null) + ScenePerson.entries, model.scenePerson, "person", { it?.label ?: "By place" }) { model.usePerson(it) }
@@ -749,7 +748,7 @@ class WeatherView(
         val forecast = model.forecasts[place.id]
         val picked = place.id == model.place?.id
         div {
-            id("place-${place.id}"); row(); itemsCenter(); gap(12.px); mx(12.px); mb(8.px); pl(16.px); pr(4.px); h(76.px); cursorPointer()
+            id("place-${place.id}"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(4.px); h(76.px); cursorPointer()
             drop(if (picked) palette.accent.withAlpha(0.12f) else palette.surface, 18f)
             active { bg(palette.surfacePressed) }
             label(place.name)
