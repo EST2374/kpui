@@ -1,5 +1,7 @@
 package dev.kpui
 
+import kotlin.io.encoding.Base64
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -206,6 +208,70 @@ class AnimatedWebpTest {
         assertEquals(red, webp.pixels(1)[0], "the damaged second frame leaves the first")
         calls = 1
         assertFailsWith<IllegalArgumentException> { AnimatedImage.webp(bytes) { throw IllegalArgumentException("no WebP here") } }
+    }
+
+    // The tag, a size of nearly two thousand million, and hardly a byte of that.
+    private fun Writer.lyingChunk(t: String) { tag(t); u32(0x7FFFFFF0); u32(0) }
+
+    @Test
+    fun aChunkThatSaysItIsLargerThanTheFileEndsIt() {
+        val first = Writer().apply { header(2, 2); lyingChunk("ANMF") }.file()
+        assertTrue("ANMF" in assertFailsWith<IllegalArgumentException> { animation(first) }.message!!)
+        val still = Writer().apply { lyingChunk("VP8L") }.file()
+        assertFailsWith<IllegalArgumentException> { animation(still) }
+        // After a whole frame it is a file that was cut off there.
+        val later = Writer().apply {
+            header(2, 2)
+            frame(0, 0, 2, 2, 100, blend = false, clear = false) { _, _ -> red }
+            lyingChunk("ANMF")
+        }.file()
+        assertEquals(1, animation(later).frameCount)
+    }
+
+    @Test
+    fun aFrameWhoseImageSaysItIsLargerThanTheFrameIsLeftOut() {
+        fun Writer.lyingFrame() = chunk("ANMF") {
+            u24(0); u24(0); u24(1); u24(1); u24(100); bytes(2)
+            lyingChunk("VP8L")
+        }
+        val bytes = Writer().apply {
+            header(2, 2)
+            frame(0, 0, 2, 2, 100, blend = false, clear = false) { _, _ -> red }
+            lyingFrame()
+        }.file()
+        // It is decoded while it is painted, where nothing may be thrown.
+        assertEquals(red, animation(bytes).pixels(1)[0], "the picture before it stays")
+        val alone = Writer().apply { header(2, 2); lyingFrame() }.file()
+        assertFailsWith<IllegalArgumentException> { animation(alone) }
+    }
+
+    @Test
+    fun aDamagedFileIsRefusedOrPlaysAndNothingElse() {
+        val random = Random(29)
+        var refused = 0
+        var played = 0
+        for (sample in listOf(WebpSamples.bounce, WebpSamples.fade)) {
+            val whole = Base64.decode(sample)
+            repeat(200) { round ->
+                val bytes = if (round % 5 == 0) whole.copyOf(random.nextInt(12, whole.size)) else whole.copyOf()
+                repeat(1 + round % 3) { bytes[random.nextInt(12, bytes.size)] = random.nextInt().toByte() }
+                // A chunk's size near 2^31, which single bytes seldom make.
+                val tags = (12 until bytes.size - 8).filter { bytes.decodeToString(it, it + 4) in setOf("ANMF", "VP8L", "VP8 ", "ALPH") }
+                if (round % 2 == 0 && tags.isNotEmpty()) {
+                    val size = tags[random.nextInt(tags.size)] + 4
+                    for (i in 0 until 4) bytes[size + i] = if (i == 3) 0x7F else -1
+                }
+                val webp = try {
+                    AnimatedImage.webp(bytes, ::webpPixels)
+                } catch (_: IllegalArgumentException) {
+                    refused++
+                    return@repeat
+                }
+                for (frame in 0 until webp.frameCount) webp.pixels(frame)
+                played++
+            }
+        }
+        assertTrue(refused > 20 && played > 20, "$refused refused, $played played")
     }
 
     @Test

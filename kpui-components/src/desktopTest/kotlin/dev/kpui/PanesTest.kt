@@ -58,6 +58,27 @@ class PanesTest {
     }
 
     @Test
+    fun aRightClickSelectsARowAndFoldsNothing() {
+        host.renderFrame()
+        fun press(at: Point, button: MouseButton, clicks: Int) {
+            window.mouseDown(at.x, at.y, button, clickCount = clicks)
+            window.mouseUp(at.x, at.y, button, clickCount = clicks)
+            host.renderFrame()
+        }
+        val arrow = host.find { it.text == "▸" }.single().bounds.center
+        press(arrow, MouseButton.Right, 1)
+        assertEquals("src", view.selected, "a menu is about the row it was opened on")
+        val name = host.find { it.text == "README" }.single().bounds.center
+        press(name, MouseButton.Right, 1)
+        press(name, MouseButton.Right, 2)
+        assertEquals("README", view.selected)
+        assertEquals("", view.opened)
+        assertEquals(emptySet(), view.expanded)
+        press(arrow, MouseButton.Left, 1)
+        assertEquals(setOf("src"), view.expanded)
+    }
+
+    @Test
     fun theTreeIsWalkedWithTheKeysLikeAFileManager() {
         host.renderFrame()
         host.clickText("src")
