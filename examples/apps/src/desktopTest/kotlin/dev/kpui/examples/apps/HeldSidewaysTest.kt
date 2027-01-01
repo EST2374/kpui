@@ -230,12 +230,12 @@ class HeldSidewaysTest {
     @Test
     fun theConverterAndTheBasesAreBesideTheCalculatorsKeys() {
         val window = open { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
-        window.press("convert")
-        window.press("key-7")
-        val keys = listOf("key-7", "key-clear", "key-equals")
-        apart((keys + listOf("cat-Length", "cat-Data", "from-unit", "swap", "to-unit", "backspace")).map { window.whole(it) })
-        window.press("programmer")
-        window.press("key-7")
+        window.press("tools.converter")
+        window.press("keypad.digit.7")
+        val keys = listOf("keypad.digit.7", "keypad.clear", "keypad.equals")
+        apart((keys + listOf("cat-Length", "cat-Data", "from-unit", "swap", "to-unit", "tools.backspace")).map { window.whole(it) })
+        window.press("tools.programmer")
+        window.press("keypad.digit.7")
         apart((keys + listOf("base-Hex", "base-Dec", "base-Oct", "base-Bin", "key-hex-f")).map { window.whole(it) })
     }
 

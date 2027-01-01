@@ -45,6 +45,7 @@ kotlin {
             kotlin.include("dev/kpui/examples/platform/JavaFolder.kt")
             dependencies {
                 implementation(project(":kpui-components"))
+                implementation(project(":kpui-skin"))
                 implementation(project(":examples:platform"))
                 implementation(libs.coroutines.core)
             }

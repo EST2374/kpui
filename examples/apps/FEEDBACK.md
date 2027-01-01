@@ -2262,8 +2262,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scroll container under it when it is painted, also one in a view inside the page, whose
     scrolling alone did not paint the page around it.
 273. **No public way to measure a contrast (skins).** The validator of skins has to know whether text
-    can be read on its ground. kpui has `Color.luminance()`, but it is internal, so `skin/Skin.kt`
-    works the luminance out of `tone` again. *Would help:* a public `contrast(a, b)`.
+    can be read on its ground. kpui has `Color.luminance()`, but it is internal. *Done:* `contrast(a, b)` is
+    public in `kpui-skin`, which still works the luminance out of `tone` again.
 274. **Escape goes to the page under a sheet (calculator).** With nothing focusable in a `sheet`, the
     focus stays on the page, whose `onKeyDown` gets Escape first: it cleared the calculation and left
     the sheet open. *Done here:* the sheet's items are focusable and the page asks whether the sheet is

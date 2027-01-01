@@ -52,12 +52,12 @@ class TabletTest {
     @Test
     fun theConverterAndTheBasesAreBelowTheStatusBar() {
         val window = open(1280, 800) { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
-        window.press("convert")
-        for (key in listOf("cat-Length", "cat-Data", "from-unit", "to-unit", "key-7", "key-equals")) {
+        window.press("tools.converter")
+        for (key in listOf("cat-Length", "cat-Data", "from-unit", "to-unit", "keypad.digit.7", "keypad.equals")) {
             assertTrue(window.boundsOf(key).let { it.top >= 24f && it.bottom <= 752f }, "$key at ${window.boundsOf(key)}")
         }
-        window.press("programmer")
-        for (key in listOf("base-Hex", "base-Bin", "key-7", "key-equals")) {
+        window.press("tools.programmer")
+        for (key in listOf("base-Hex", "base-Bin", "keypad.digit.7", "keypad.equals")) {
             assertTrue(window.boundsOf(key).let { it.top >= 24f && it.bottom <= 752f }, "$key at ${window.boundsOf(key)}")
         }
     }

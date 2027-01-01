@@ -74,9 +74,10 @@ The root `AGENTS.md` applies; besides it:
   WebUSB. A change to the packets is held against what the real `adb` sent (`src/recordedTest`, run by
   `AdbProtocolTest` on the JVM and `WebInstallerTest` in the browser). Neither way ever uninstalls
   an app or installs a lower version.
-- **Skins** (`skin/`, `docs/SKINS.md`). The calculator's look and arrangement can come from a manifest. A
-  new basic key gets a slot in `CalculatorContract`, whose version goes up; colours and sizes of keys
-  come from `Skin.look`, never from the view, or the validator measures something else than is drawn.
+- **Skins** (`kpui-skin`, `docs/SKINS.md`). The calculator's basic screen is drawn by the engine from a
+  manifest, its own look too (`OWN_LOOK` in `CalculatorSkins.kt`). A new key there gets a slot in
+  `CalculatorContract`, whose version goes up, a line in `bind` and a place in every manifest. The keys'
+  ids are the slots' (`keypad.digit.7`, `tools.history`), in the arrangements the app draws itself as well.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

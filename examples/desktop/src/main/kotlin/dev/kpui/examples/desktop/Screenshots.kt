@@ -1551,9 +1551,11 @@ private fun appShots(shot: Shot) {
     skinned("calculator-skin-pocket", "Pocket", ThemeMode.Light)
     skinned("calculator-skin-pocket-landscape", "Pocket", ThemeMode.Light, 800, 390)
     skinned("calculator-skin-pocket-converter", "Pocket", ThemeMode.Light, prepare = { converter.open = true; converter.press("2") })
+    skinned("calculator-skin-till-roll", "Till roll", ThemeMode.Light, prepare = { press("="); for (key in listOf("8", "4", "÷", "7")) press(key); press("="); for (key in listOf("1", "9", "×", "3", "+", "4", "0")) press(key) })
+    skinned("calculator-skin-till-roll-history", "Till roll", ThemeMode.Dark, prepare = { press("="); historyOpen = true })
     skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
     skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
-    skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("skin") }
+    skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("tools.look") }
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {

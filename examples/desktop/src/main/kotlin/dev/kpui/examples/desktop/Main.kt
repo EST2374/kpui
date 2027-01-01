@@ -174,7 +174,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             // `--skin=my-skin.json` shows a designer's manifest and follows it as it is saved (docs/SKINS.md).
             args.firstOrNull { it.startsWith("--skin=") }?.substringAfter('=')?.let { path ->
                 skins.follow(read = { withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() } }) { check ->
-                    println(if (check.isClean) "$path: ${check.skin?.name} is fine" else "$path:")
+                    println(if (check.isClean) "$path: ${check.skin.name} is fine" else "$path:")
                     check.issues.forEach { println("  $it") }
                 }
             }
