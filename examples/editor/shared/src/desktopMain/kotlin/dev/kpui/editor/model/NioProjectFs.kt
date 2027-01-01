@@ -19,23 +19,30 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.NotDirectoryException
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
 import java.nio.file.StandardWatchEventKinds.ENTRY_DELETE
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.WatchKey
 import java.nio.file.WatchService
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isDirectory
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-/** [ProjectFs] on the desktop's file system, through `java.nio`; paths are the system's own. */
+/**
+ * [ProjectFs] on the desktop's file system, through `java.nio`. It takes paths as the system writes
+ * them and gives them with slashes, on Windows too: the editor compares and cuts paths as text, and
+ * Git and the language servers write them so.
+ */
 object NioProjectFs : ProjectFs {
     override suspend fun list(path: String): List<FsEntry> = withContext(Dispatchers.IO) {
         saying("Cannot list", path) {
             Files.list(Paths.get(path)).use { entries ->
-                entries.map { entry -> entry.isDirectory().let { FsEntry(entry.name, entry.toString(), it, isLink = it && Files.isSymbolicLink(entry)) } }.toList()
+                entries.map { entry -> entry.isDirectory().let { FsEntry(entry.name, entry.invariantSeparatorsPathString, it, isLink = it && Files.isSymbolicLink(entry)) } }.toList()
             }.sortedForListing()
         }
     }
@@ -70,8 +77,72 @@ object NioProjectFs : ProjectFs {
     }
 
     override suspend fun write(path: String, text: String) {
-        withContext(Dispatchers.IO) { saying("Cannot write", path) { Path.of(path).writeText(text) } }
+        withContext(Dispatchers.IO) {
+            saying("Cannot write", path) {
+                val file = Path.of(path)
+                val bytes = ByteBuffer.wrap(text.encodeToByteArray())
+                if (!replace(file) { while (bytes.hasRemaining()) it.write(bytes) }) file.writeText(text)
+            }
+        }
     }
+
+    /**
+     * Puts a new file with what [fill] writes in the place of [file], which has its old text until
+     * then and keeps it where [fill] fails. Returns `false`, with nothing changed, where the new
+     * file would not be the old one with another text: for a link, a file with several names, one
+     * of another user or group, and where the disk has no such marks. Those are written in place.
+     */
+    internal fun replace(file: Path, fill: (FileChannel) -> Unit): Boolean {
+        val folder = file.toAbsolutePath().parent ?: return false
+        val old = marksOf(file) ?: return false
+        // A file that may not be written is refused, though its folder would let another take its place.
+        if (!old.isPlain || old.names != 1 || !Files.isWritable(file)) return false
+        val beside = try {
+            // Nobody else may read it until it has the old one's rights.
+            Files.createTempFile(folder, WrittenBeside.START, WrittenBeside.END)
+        } catch (refused: AccessDeniedException) {
+            return false
+        }
+        var isMoved = false
+        try {
+            val new = marksOf(beside)
+            if (new == null || new.owner != old.owner || new.group != old.group) return false
+            FileChannel.open(beside, StandardOpenOption.WRITE).use {
+                fill(it)
+                Files.setAttribute(beside, "unix:mode", old.rights)
+                // On the disk before the name is: after a crash the name would stand for an empty file.
+                it.force(true)
+            }
+            isMoved = try {
+                Files.move(beside, file, StandardCopyOption.ATOMIC_MOVE)
+                true
+            } catch (refused: FileSystemException) {
+                // A file that something is mounted on keeps its place.
+                false
+            }
+        } finally {
+            if (!isMoved) runCatching { Files.deleteIfExists(beside) }
+        }
+        return isMoved
+    }
+
+    private class Marks(val isPlain: Boolean, val rights: Int, val names: Int, val owner: Any?, val group: Any?)
+
+    // Of what is at path itself, a link as one; null where nothing is, and on Windows, which has no such marks.
+    private fun marksOf(path: Path): Marks? = try {
+        val all = Files.readAttributes(path, "unix:mode,nlink,uid,gid", LinkOption.NOFOLLOW_LINKS)
+        val mode = all["mode"] as Int
+        Marks(mode and FILE_KIND == PLAIN_FILE, mode and FILE_RIGHTS, all["nlink"] as Int, all["uid"], all["gid"])
+    } catch (unknown: UnsupportedOperationException) {
+        null
+    } catch (gone: NoSuchFileException) {
+        null
+    }
+
+    // The parts of a file's mode, as stat(2) has them.
+    private const val FILE_KIND = 0xf000
+    private const val PLAIN_FILE = 0x8000
+    private const val FILE_RIGHTS = 0xfff
 
     override val managesFiles: Boolean get() = true
 
@@ -179,9 +250,10 @@ object NioProjectFs : ProjectFs {
             return null
         }
         val list = listeners.computeIfAbsent(key) { java.util.concurrent.CopyOnWriteArrayList() }
-        list.add(changed)
+        val told: (String) -> Unit = { path -> if (!WrittenBeside.has(path)) changed(path) }
+        list.add(told)
         return AutoCloseable {
-            list.remove(changed)
+            list.remove(told)
             // The same key is shared by every watcher of the folder; it goes with the last.
             if (list.isEmpty()) {
                 listeners.remove(key)
@@ -200,7 +272,7 @@ object NioProjectFs : ProjectFs {
     ) { call ->
         withContext(Dispatchers.IO) {
             try {
-                val builder = ProcessBuilder(listOf("git") + call.arguments)
+                val builder = ProcessBuilder(listOf("git") + ProcessArguments.of(call.arguments))
                 if (call.complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
                 builder.environment() += environment + call.environment
                 val process = builder.start()
@@ -230,7 +302,7 @@ object NioProjectFs : ProjectFs {
                 // More at once than are kept, as when another branch is checked out: any of the
                 // folder's files may be among them.
                 val paths = if (name != null) listOf(dir.resolve(name)) else runCatching { Files.list(dir).use { it.toList() } }.getOrDefault(emptyList())
-                for (path in paths) listeners[key]?.forEach { it(path.toString()) }
+                for (path in paths) listeners[key]?.forEach { it(path.invariantSeparatorsPathString) }
             }
             key.reset()
         }

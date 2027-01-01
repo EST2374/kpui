@@ -166,10 +166,11 @@ class EditorActivity : Activity() {
         keep()
     }
 
-    // Saves the open files and keeps what was open, with undo, for the next start.
+    // Saves the open files and keeps what was open, with undo, for the next start. Nobody asked for
+    // that: what another app wrote to a file meanwhile stays.
     private fun keep() {
         val current = ide ?: return
-        current.saveAll()
+        current.saveBeforeLeaving()
         // A project on a computer keeps its session apart, so that the folder's is there again after it.
         val onComputer = remote != null
         preferences.edit().putString(if (onComputer) REMOTE_SESSION else SESSION, current.session().encode()).apply()
@@ -300,7 +301,7 @@ class EditorActivity : Activity() {
         val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         contentResolver.takePersistableUriPermission(uri, access)
         // The folder before is let go: Android allows an app only so many kept permissions.
-        ide?.saveAll()
+        ide?.saveBeforeLeaving()
         val old = preferences.getString(FOLDER, null)?.let(Uri::parse)
         if (old != null && old != uri) runCatching { contentResolver.releasePersistableUriPermission(old, access) }
         showFolder(uri)
