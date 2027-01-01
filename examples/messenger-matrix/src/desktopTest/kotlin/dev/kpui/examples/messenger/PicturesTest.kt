@@ -10,6 +10,7 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,7 +47,7 @@ class PicturesTest {
     private fun isRed(color: Int) = Color.getR(color) > 200 && Color.getB(color) < 60
 
     @Test
-    fun aPhotoIsTurnedMadeSmallerAndSaysNothingButItself() {
+    fun aPhotoIsTurnedMadeSmallerAndSaysNothingButItself() = runBlocking<Unit> {
         val photo = asFromACamera(redAndBlue(3000, 2000), "48.2082 N 16.3738 E")
         assertTrue("48.2082" in photo.toString(Charsets.ISO_8859_1))
         val read = assertNotNull(readPicture(photo, 1000, 1000))
@@ -62,7 +63,7 @@ class PicturesTest {
     }
 
     @Test
-    fun aSmallPictureKeepsItsSizeAndASharpOneItsKind() {
+    fun aSmallPictureKeepsItsSizeAndASharpOneItsKind() = runBlocking<Unit> {
         val png = redAndBlue(40, 20, EncodedImageFormat.PNG)
         val read = assertNotNull(readPicture(png, 2048, 2048))
         assertEquals(40 to 20, read.width to read.height)
@@ -73,7 +74,7 @@ class PicturesTest {
     }
 
     @Test
-    fun whatIsNoPictureOrFarTooLargeIsNotOpened() {
+    fun whatIsNoPictureOrFarTooLargeIsNotOpened() = runBlocking<Unit> {
         assertNull(readPicture("no picture".encodeToByteArray(), 10, 10))
         assertNull(readPicture(ByteArray(0), 10, 10))
         val png = redAndBlue(40, 20, EncodedImageFormat.PNG)

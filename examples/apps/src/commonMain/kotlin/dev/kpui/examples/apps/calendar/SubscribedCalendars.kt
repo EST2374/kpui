@@ -224,7 +224,11 @@ class SubscribedCalendars(
         val temp = File(dir, ".$FILE.tmp")
         temp.writeText(calendar.text)
         val file = File(dir, FILE)
-        if (!temp.renameTo(file)) throw IOException("${file.name} cannot be written")
+        if (!temp.renameTo(file)) {
+            // Windows renames onto no file that is there.
+            file.delete()
+            if (!temp.renameTo(file)) throw IOException("${file.name} cannot be written")
+        }
         file.setLastModified(calendar.at)
         if (calendar.mark == null) File(dir, MARK).delete() else File(dir, MARK).writeText(calendar.mark)
     }

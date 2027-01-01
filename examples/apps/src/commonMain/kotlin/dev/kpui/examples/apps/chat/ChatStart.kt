@@ -132,9 +132,14 @@ internal class StartView(private val model: ChatModel) : View() {
         if (trouble != null) text(trouble) { size(15.px); lineHeight(1.4f); color(theme.palette.danger); mb(16.px); flexNone() }
         val wide: Div.() -> Unit = { wFull(); h(50.px); flexNone() }
         val busy = model.entering && asking == null
-        button(if (busy) "Signing in…" else "Sign in with your kpui account", ButtonVariant.Primary, enabled = !busy) { id("sign-in"); wide(); onClick { signIn() } }
-        button("I have an invite", enabled = !busy) { id("have-invite"); wide(); mt(10.px); onClick { if (!model.openAccount()) ask(Question.Invite) } }
-        button("Use another server", ButtonVariant.Ghost, enabled = !busy) { id("other-server"); wide(); mt(6.px); onClick { ask(Question.Server) } }
+        if (!model.inPage) {
+            button(if (busy) "Signing in…" else "Sign in with your kpui account", ButtonVariant.Primary, enabled = !busy) { id("sign-in"); wide(); onClick { signIn() } }
+            button("I have an invite", enabled = !busy) { id("have-invite"); wide(); mt(10.px); onClick { if (!model.openAccount()) ask(Question.Invite) } }
+            button("Use another server", ButtonVariant.Ghost, enabled = !busy) { id("other-server"); wide(); mt(6.px); onClick { ask(Question.Server) } }
+        } else {
+            // Where the device has no account of its own, the server's name is the way in; its own page asks for the rest.
+            button(if (busy) "Signing in…" else "Sign in", ButtonVariant.Primary, enabled = !busy) { id("other-server"); wide(); onClick { ask(Question.Server) } }
+        }
         question()
     }
 
@@ -185,17 +190,22 @@ internal class StartView(private val model: ChatModel) : View() {
             textField(answer, placeholder = "Name", enabled = !model.entering, style = { id("start-name"); autoFocus(); field() }) { answer = it }
             textField(password, placeholder = "Password", enabled = !model.entering, style = { id("start-password"); password(); field() }) { password = it }
         } else {
-            text("${server.name} asks for your name on its own page. It opens in your browser and brings you back here.") {
+            val how = if (model.inPage) "It opens in place of this one and brings you back here." else "It opens in your browser and brings you back here."
+            text("${server.name} asks for your name on its own page. $how") {
                 size(15.px); lineHeight(1.4f); color(theme.palette.textMuted)
             }
         }
         if (!server.password && !server.browser) text("This app can't sign in there from this device.") { size(15.px); color(theme.palette.danger) }
         problem()
         if (server.password && server.browser) {
-            button("Use the browser instead", ButtonVariant.Ghost, enabled = !model.entering) { id("start-browser"); selfStart(); onClick { model.signInWithBrowser(server) } }
+            button(if (model.inPage) "Use the server's page instead" else "Use the browser instead", ButtonVariant.Ghost, enabled = !model.entering) { id("start-browser"); selfStart(); onClick { model.signInWithBrowser(server) } }
         }
         if (server.password) actions(if (model.entering) "Signing in…" else "Sign in", "start-go", answer.isNotBlank() && password.isNotEmpty()) { go() }
-        else actions(if (model.entering) "Waiting for the browser…" else "Open the browser", "start-go", server.browser) { model.signInWithBrowser(server) }
+        else {
+            val go = if (model.inPage) "Go to its page" else "Open the browser"
+            val going = if (model.inPage) "Going there…" else "Waiting for the browser…"
+            actions(if (model.entering) going else go, "start-go", server.browser) { model.signInWithBrowser(server) }
+        }
     }
 
     private fun Div.problem(style: Text.() -> Unit = {}) {

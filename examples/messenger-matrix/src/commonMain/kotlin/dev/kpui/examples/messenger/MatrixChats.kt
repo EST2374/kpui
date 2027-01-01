@@ -41,7 +41,6 @@ import dev.kpui.examples.apps.chat.NoAccount
 import dev.kpui.examples.apps.chat.Person
 import dev.kpui.examples.apps.chat.ReadyFile
 import io.ktor.client.engine.HttpClientEngine
-import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
@@ -62,6 +61,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -88,7 +88,9 @@ class MatrixChats(
     private val browser: SignInBrowser? = null,
     private val vault: TokenVault = SecretsVault,
     private val store: ChatStore = NoChatStore,
-    private val engine: HttpClientEngine = OkHttp.create(),
+    private val engine: HttpClientEngine = platformEngine(),
+    /** Whether this is a page in a browser, where [account] can't be signed in and [browser] is the page itself. */
+    override val inPage: Boolean = false,
 ) : ChatBackend {
     private val matrix = MatrixServer(engine)
     private val scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
@@ -263,14 +265,19 @@ class MatrixChats(
         }
         val run = launch {
             launch { now.run(change) }
+            // Read from the store before anybody can leave a chat.
+            if (inPage) launch { holdNotifications(client) }
             keys.run()
         }
+        // From here a failure is one of the whole session, which starts again as after any other.
+        val over = launch { failWhenOver(client.di.get<CoroutineScope>().coroutineContext.job) }
         withContext(Kpui.uiDispatcher) {
             running.value = client
             if (!paused) client.startSync(PRESENCE)
         }
         client.loginState.first { it == MatrixClient.LoginState.LOGGED_OUT }
         run.cancel()
+        over.cancel()
         scope.launch { if (session?.token == of.token) ended() }
         Unit
     }
@@ -291,6 +298,7 @@ class MatrixChats(
             deleteRooms = MatrixClientConfiguration.DeleteRooms.OnLeave
             // Kpui.images keeps what is shown; the files would stay in memory a second time.
             cacheExpireDurations = cacheExpireDurations.copy(media = Duration.ZERO)
+            if (inPage) modulesFactories = withoutNotifications(modulesFactories)
             modulesFactories += { module { single<CustomEventContentSerializerMappings>(named("polls")) { pollEvents } } }
             modulesFactories += { module { single<CustomEventContentSerializerMappings>(named("voice")) { voiceEvents } } }
         }

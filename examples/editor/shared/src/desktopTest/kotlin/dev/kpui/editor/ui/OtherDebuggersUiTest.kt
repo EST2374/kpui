@@ -106,13 +106,13 @@ class OtherDebuggersUiTest {
         if (try { ProcessBuilder("python3", "-c", "import debugpy").start().waitFor() } catch (missing: java.io.IOException) { 1 } != 0) return
         for ((name, theme) in listOf("light" to Theme.light(), "dark" to Theme.dark())) {
             val file = File(root, "shop.py").apply { writeText(source) }
-            val ide = IdeView(NioProjectFs, root.path)
+            val ide = IdeView(NioProjectFs, root.invariantSeparatorsPath)
             ide.mainMenu = true
             ide.shells = PlainShells()
             ide.links = DesktopLinks
             val window = HeadlessWindow(1200, 800, scale = 2f, clock = VirtualClock()) { Themed(theme, ide) }
             host = window
-            ide.open(file.path)
+            ide.open(file.invariantSeparatorsPath)
             window.until("the file") { ide.activeEditor?.loading == false }
             val code = ide.activeEditor!!.code
             val add = source.lines().indexOfFirst { "out +=" in it }
