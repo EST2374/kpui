@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
 import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.bareRow
 import dev.kpui.examples.apps.withAppRows
 import dev.kpui.examples.apps.toggleItem
 import dev.kpui.examples.apps.barButton
@@ -318,7 +319,7 @@ class ClockView(
                 model.changeDraft { it.copy(label = text.replace('\n', ' ').replace('\t', ' ')) }
             }
             settingRow("edit-sound", "Sound", model.soundName(alarm.sound)) { model.pickSound() }
-            toggleItem("edit-vibrate-row", "edit-vibrate", "Vibrate", alarm.vibrate, style = { onThePage() }) { on -> model.changeDraft { it.copy(vibrate = on) } }
+            toggleItem("edit-vibrate-row", "edit-vibrate", "Vibrate", alarm.vibrate, style = { bareRow() }) { on -> model.changeDraft { it.copy(vibrate = on) } }
             if (!model.draftIsNew) {
                 deleteButton("Delete alarm", "edit-delete") {
                     pickingMinutes = false
@@ -329,14 +330,11 @@ class ClockView(
     }
 
     private fun ParentElement.settingRow(key: String, label: String, value: String, onTap: () -> Unit) =
-        listItem(label, style = { id(key); onThePage() }, onClick = onTap) {
+        listItem(label, style = { id(key); bareRow(gap = 4f) }, onClick = onTap) {
             text(value) { maxW(220.px); size(15.px); color(theme.palette.accent); ellipsis() }
             // It opens a list to choose from.
             icon(ClockIcons.Chevron) { size(18.px); stroke(2f); color(theme.palette.textMuted); flexNone() }
         }
-
-    // The editor's rows lie on the page itself and not on a card, in line with the fields above them.
-    private fun Div.onThePage() { px(0.px); gap(4.px); bg(Color.Transparent); rounded(12.px) }
 
     private fun ParentElement.daysRow(alarm: Alarm) = div {
         id("edit-days"); row(); justifyBetween()
@@ -454,7 +452,7 @@ class ClockView(
         }
         list(count = found.size, key = { found[it] }, estimatedHeight = 56.px, block = { id("city-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
             val id = found[index]
-            listItem(ClockModel.cityName(id), id.substringBefore('/'), style = { id("add-$id"); minH(56.px); px(20.px); bg(Color.Transparent) }, onClick = { model.addCity(id) }) {
+            listItem(ClockModel.cityName(id), id.substringBefore('/'), style = { id("add-$id"); h(56.px); px(20.px); bg(Color.Transparent) }, onClick = { model.addCity(id) }) {
                 val zone = TimeZone.getTimeZone(id)
                 val minutes = ((model.now + zone.getOffset(model.now)).mod(86_400_000L) / 60_000L).toInt()
                 text(model.timeText(minutes / 60, minutes % 60)) { size(15.px); color(palette.textMuted) }
@@ -508,7 +506,7 @@ class ClockView(
         val palette = theme.palette
         id(key); flex1(); h(60.px); row(); center()
         // Also while it is off: a screen reader then says that it is there and cannot be used yet.
-        role(Role.Button); label(label); enabled(enabled)
+        asButton(label); enabled(enabled)
         // Off is neutral, as the components' disabled buttons are, not a faded accent with
         // text that no longer reads on it.
         drop(if (!enabled) palette.track else if (primary) palette.accent else palette.surface, 22f)
@@ -608,7 +606,7 @@ class ClockView(
                     for (key in row) {
                         div {
                             id("timer-key-$key"); flex1(); row(); center(); roundedFull(); cursorPointer()
-                            label(if (key == "⌫") "Delete" else key)
+                            asButton(if (key == "⌫") "Delete" else key)
                             active { bg(palette.surfacePressed) }
                             onClick { model.timerKey(key) }
                             if (key == "⌫") icon(AppIcons.Backspace) { size(26.px); stroke(1.8f) }
@@ -690,7 +688,7 @@ private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
             val (second, secondLabel) = if (ringing is Ringing.AlarmRings) "ring-snooze" to "Snooze" else "ring-more" to "+1 min"
             div {
                 id(second); flex1(); h(64.px); row(); center(); cursorPointer()
-                label(secondLabel)
+                asButton(secondLabel)
                 drop(palette.surface, 24f)
                 active { opacity(0.8f) }
                 onClick { if (ringing is Ringing.AlarmRings) model.snooze() else model.timerAddMinute() }
@@ -699,7 +697,7 @@ private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
             div {
                 id("ring-dismiss"); flex1(); h(64.px); row(); center(); cursorPointer()
                 val label = if (ringing is Ringing.AlarmRings) "Dismiss" else "Stop"
-                label(label)
+                asButton(label)
                 drop(palette.accent, 24f)
                 active { opacity(0.8f) }
                 onClick { model.dismiss() }

@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.pageWidth
 
@@ -84,7 +85,7 @@ internal fun Div.notificationRows(view: CalendarView, editor: EventEditorModel) 
     }
     val next = editor.nextLead ?: return
     div {
-        id("notify-add"); row(); itemsCenter(); gap(10.px); h(48.px); cursorPointer(); role(Role.Button)
+        id("notify-add"); row(); itemsCenter(); gap(10.px); h(48.px); cursorPointer(); asButton()
         active { opacity(0.6f) }
         onClick { editor.notifyBefore(next, set.size) }
         icon(AppIcons.Plus) { size(20.px); stroke(1.8f); color(palette.accent); flexNone() }

@@ -2,6 +2,9 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.toggleItem
+import dev.kpui.examples.apps.bareRow
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.AppIcons
@@ -38,7 +41,7 @@ private fun ParentElement.country(view: CalendarView, country: HolidayPlace) {
     val chosen = country.parts.filter { it.id in view.model.holidayPlaces }.map { it.title } + listOfNotNull("everywhere".takeIf { country.id in view.model.holidayPlaces })
     div {
         id("country-${country.id}"); row(); itemsCenter(); minH(52.px); gap(12.px); cursorPointer()
-        role(Role.Button); expanded(open); label(country.title)
+        asButton(country.title); expanded(open)
         onClick { view.openCountry = if (open) null else country.id }
         div {
             col(); flex1(); minW(0.px)
@@ -54,14 +57,5 @@ private fun ParentElement.country(view: CalendarView, country: HolidayPlace) {
     }
 }
 
-private fun ParentElement.place(model: CalendarModel, place: HolidayPlace, title: String, more: String? = null) = div {
-    // The whole row takes the tap; the switch keeps its own for the keyboard.
-    id("holidays-${place.id}-row"); row(); itemsCenter(); minH(52.px); gap(12.px); cursorPointer()
-    onClick { model.showHolidays(place, place.id !in model.holidayPlaces) }
-    div {
-        col(); flex1(); minW(0.px)
-        text(title) { size(16.px); ellipsis() }
-        if (more != null) text(more) { size(13.px); color(theme.palette.textMuted); ellipsis() }
-    }
-    switch(place.id in model.holidayPlaces, style = { id("holidays-${place.id}"); label(title) }) { model.showHolidays(place, it) }
-}
+private fun ParentElement.place(model: CalendarModel, place: HolidayPlace, title: String, more: String? = null) =
+    toggleItem("holidays-${place.id}-row", "holidays-${place.id}", title, place.id in model.holidayPlaces, more, style = { bareRow() }) { model.showHolidays(place, it) }

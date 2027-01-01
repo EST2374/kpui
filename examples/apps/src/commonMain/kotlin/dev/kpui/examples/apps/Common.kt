@@ -541,11 +541,22 @@ private fun Div.rowPressed() {
  * in place of the texts in it.
  */
 internal fun Div.asButton(spoken: String? = null, flush: Boolean = false): Div = apply {
-    role(Role.Button); focusable()
+    role(Role.Button); takesFocus(flush)
     if (spoken != null) label(spoken)
+}
+
+/** What [asButton] does for the keyboard alone, for a box to tick or one of a few to choose, which have a role of their own. */
+internal fun Div.takesFocus(flush: Boolean = false): Div = apply {
+    focusable()
     val ring = theme.palette.focusRing
     focusVisible { if (flush) bg(ring) else shadow(ring, blur = 0.px, spread = 2.px) }
 }
+
+/**
+ * For a [listItem] that lies on the page or in a box with a margin of its own, and not in a [card]: without
+ * a ground, in line with what stands over and under it, and round where a press or the keyboard shows it.
+ */
+internal fun Div.bareRow(gap: Float = 12f) { px(0.px); py(0.px); gap(gap.px); bg(Color.Transparent); rounded(12.px) }
 
 /**
  * The round button with a sign in an app's bars and rows: an [iconButton] as large as a finger needs it in
@@ -609,9 +620,10 @@ fun Theme.withAppSnackbars(): Theme = copy(
 /**
  * The apps' look for the components' [listItem] and [switchItem], as style rules on top of the theme: white
  * rows that share a [card], the title over a smaller line. An app whose pages are written larger gives
- * its own [title], [detail] and [height]; what one row alone has differently stays with that row.
+ * its own [title], [detail] and [height], and what the two lines stand [apart]; what one row alone has
+ * differently stays with that row.
  */
-internal fun Theme.withAppRows(title: Float = 15f, detail: Float = 12f, height: Float = 56f): Theme = copy(
+internal fun Theme.withAppRows(title: Float = 15f, detail: Float = 12f, height: Float = 56f, apart: Float = 0f): Theme = copy(
     styles = styles.extend {
         rule("listitem") {
             gap(14.px); px(16.px); py(10.px); minH(height.px); bg(theme.palette.surface)
@@ -623,8 +635,8 @@ internal fun Theme.withAppRows(title: Float = 15f, detail: Float = 12f, height: 
             bg(open); hover { bg(open) }
         }
         rule("listitem.title") { textSize(title.px) }
-        // The component keeps the lines 2 px apart; the apps' stand as close as a text's own.
-        rule("listitem.detail") { textSize(detail.px); mt((-2).px) }
+        // The component itself keeps the lines 2 px apart.
+        rule("listitem.detail") { textSize(detail.px); mt((apart - 2f).px) }
     },
 )
 

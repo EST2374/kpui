@@ -2,6 +2,11 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.toggleItem
+import dev.kpui.examples.apps.bareRow
+import dev.kpui.examples.apps.takesFocus
+import dev.kpui.examples.apps.asButton
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.deleteButton
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AppIcons
@@ -62,19 +67,19 @@ private fun Div.eventBar(view: CalendarView) {
     val event = model.opened
     div {
         row(); itemsCenter(); h(60.px); px(12.px); flexNone()
-        topActions { iconButton("back", AppIcons.Back, "Back") { view.back() } }
+        topActions { barButton("back", AppIcons.Back, "Back") { view.back() } }
         div { flex1() }
         // A task is one's own; hardly any calendar would know what to do with it.
         val shares = event != null && event.task == null
         val edits = event != null && model.canEditOpened
         if (event != null && (shares || edits || model.canCopyOpened)) topActions {
-            if (shares) iconButton("event-share", CalendarIcons.Share, "Share") {
+            if (shares) barButton("event-share", CalendarIcons.Share, "Share") {
                 if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
             }
-            if (model.canCopyOpened) iconButton("event-copy", AppIcons.Copy, "Make a copy") { model.copyOpened() }
+            if (model.canCopyOpened) barButton("event-copy", AppIcons.Copy, "Make a copy") { model.copyOpened() }
             if (edits) {
-                iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
-                iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
+                barButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
+                barButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
             }
         }
     }
@@ -136,7 +141,7 @@ private fun ParentElement.line(path: String, words: String, key: String? = null,
     if (key != null) id(key)
     row(); gap(14.px); px(8.px); py(12.px); minH(44.px)
     if (onTap != null) {
-        cursorPointer(); rounded(12.px); active { bg(palette.surfacePressed) }
+        cursorPointer(); rounded(12.px); asButton(); active { bg(palette.surfacePressed) }
         onClick { onTap() }
     }
     icon(path) { size(20.px); stroke(1.8f); color(palette.textMuted); flexNone() }
@@ -164,7 +169,7 @@ private fun Div.editorBar(view: CalendarView, editor: EventEditorModel) {
     div {
         row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
         val what = editor.kind.label.lowercase()
-        topHeading(back = { iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text(if (editor.isNew) "New $what" else "Edit $what") { minW(0.px); ellipsis() } }
+        topHeading(back = { barButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text(if (editor.isNew) "New $what" else "Edit $what") { minW(0.px); ellipsis() } }
         button("Save", ButtonVariant.Primary, enabled = !editor.saving) {
             id("edit-save")
             onClick {
@@ -243,7 +248,7 @@ private fun ParentElement.suggestion(model: CalendarModel, editor: EventEditorMo
         text(words) { flex1(); minW(0.px); size(16.px); ellipsis() }
         text("Set") { size(16.px); weight(FontWeight.Medium); color(palette.accent); flexNone() }
         if (!shown) return@div
-        cursorPointer(); role(Role.Button)
+        cursorPointer(); asButton()
         active { bg(palette.accent.withAlpha(0.22f)) }
         onClick { editor.take() }
     }
@@ -256,13 +261,8 @@ internal fun ParentElement.group(content: Div.() -> Unit) = div {
     content()
 }
 
-private fun ParentElement.switchRow(key: String, words: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
-    // The whole row takes the tap, as a settings row does; the switch keeps its own for the keyboard.
-    id("$key-row"); row(); itemsCenter(); minH(52.px); gap(12.px); cursorPointer()
-    onClick { onChange(!on) }
-    text(words) { flex1(); minW(0.px); size(16.px) }
-    switch(on, style = { id(key); label(words) }) { onChange(it) }
-}
+private fun ParentElement.switchRow(key: String, words: String, on: Boolean, onChange: (Boolean) -> Unit) =
+    toggleItem("$key-row", key, words, on, style = { bareRow() }, onChange = onChange)
 
 private fun ParentElement.whenRow(view: CalendarView, editor: EventEditorModel, words: String, dayPart: Picking, timePart: Picking, day: Long, minute: Int) {
     val model = view.model
@@ -310,7 +310,7 @@ private fun largeText(): Boolean = SystemAppearance.fontScale.scale(16f) >= 20f 
 private fun ParentElement.value(key: String, words: String, open: Boolean, onTap: () -> Unit) = div {
     id(key); row(); center(); h(44.px); px(12.px); cursorPointer(); drop(14f); flexNone()
     if (open) bg(theme.palette.accent.withAlpha(0.14f))
-    active { bg(theme.palette.surfacePressed) }
+    asButton(); active { bg(theme.palette.surfacePressed) }
     onClick { onTap() }
     text(words) { size(16.px); color(theme.palette.accent) }
 }
@@ -334,10 +334,7 @@ private fun Div.colorRows(model: CalendarModel, editor: EventEditorModel) {
     val own = editor.draft.color
     val calendars = model.calendar(editor.draft.calendar)?.color ?: model.colorOf(CalendarEvent("", "", "", 0L, 0L))
     val open = editor.picking == Picking.Color
-    div {
-        id("edit-color"); row(); itemsCenter(); minH(52.px); gap(10.px); cursorPointer(); role(Role.Button)
-        onClick { editor.pick(Picking.Color) }
-        text("Colour") { flex1(); minW(0.px); size(16.px) }
+    listItem("Colour", style = { id("edit-color"); bareRow(gap = 10f) }, onClick = { editor.pick(Picking.Color) }) {
         div { size(16.px); roundedFull(); flexNone(); bg(eventColor(own ?: calendars)) }
         text(if (own == null) "The calendar's" else EventColors.words(own)) { size(16.px); color(theme.palette.accent); flexNone() }
     }
@@ -349,7 +346,7 @@ private fun Div.colorRows(model: CalendarModel, editor: EventEditorModel) {
             wFull(); row()
             div {
                 id("color-calendar"); h(44.px); row(); itemsCenter(); gap(10.px); pl(7.px); pr(18.px); roundedFull(); cursorPointer()
-                role(Role.RadioButton); checked(own == null)
+                role(Role.RadioButton); checked(own == null); takesFocus()
                 if (own == null) border(2.px, theme.palette.text)
                 onClick { editor.setColor(null) }
                 div { size(30.px); roundedFull(); flexNone(); bg(eventColor(calendars)) }
@@ -366,7 +363,7 @@ private fun Div.colorRows(model: CalendarModel, editor: EventEditorModel) {
 
 private fun ParentElement.colorDot(key: String, words: String, color: Int, chosen: Boolean, onChoose: () -> Unit) = div {
     id(key); size(44.px); row(); center(); roundedFull(); cursorPointer()
-    role(Role.RadioButton); checked(chosen); label(words)
+    role(Role.RadioButton); checked(chosen); label(words); takesFocus()
     if (chosen) border(2.px, theme.palette.text)
     onClick { onChoose() }
     div { size(30.px); roundedFull(); bg(eventColor(color)) }
@@ -378,13 +375,7 @@ private fun Div.repeatRows(view: CalendarView, editor: EventEditorModel) {
     val repeat = editor.draft.repeat
     val units = listOf<RepeatUnit?>(null) + RepeatUnit.entries
     if (editor.draft.otherRule != null) {
-        div {
-            row(); itemsCenter(); minH(52.px); gap(12.px)
-            div {
-                col(); flex1(); minW(0.px)
-                text("Repeats") { size(16.px) }
-                text("By a rule this editor cannot show; it stays as it is.") { size(13.px); color(palette.textMuted) }
-            }
+        listItem("Repeats", "By a rule this editor cannot show; it stays as it is.", style = { bareRow() }) {
             value("edit-rule-remove", "Remove", false) { editor.repeatBy(null) }
         }
         return
@@ -399,7 +390,7 @@ private fun Div.repeatRows(view: CalendarView, editor: EventEditorModel) {
             val on = editor.repeatDays and (1 shl day) != 0
             div {
                 id("repeat-$day"); size(40.px); row(); center(); roundedFull(); cursorPointer(); selected(on)
-                label(WEEKDAY_SHORT[day])
+                asButton(WEEKDAY_SHORT[day])
                 if (on) bg(palette.accent) else border(1.px, palette.border)
                 onClick { editor.toggleDay(day) }
                 text(WEEKDAY_LETTER[day]) { size(14.px); weight(FontWeight.Medium); color(if (on) palette.onAccent else palette.text) }
@@ -425,9 +416,9 @@ private fun Div.repeatRows(view: CalendarView, editor: EventEditorModel) {
 internal fun ParentElement.stepper(key: String, words: String, shown: String, count: Int, onChange: (Int) -> Unit) = div {
     row(); itemsCenter(); minH(48.px)
     text(words) { flex1(); size(16.px) }
-    iconButton("$key-less", CalendarIcons.Minus, "Less") { onChange(count - 1) }
+    barButton("$key-less", CalendarIcons.Minus, "Less") { onChange(count - 1) }
     text(shown) { size(16.px); minW(64.px); textCenter() }
-    iconButton("$key-more", AppIcons.Plus, "More") { onChange(count + 1) }
+    barButton("$key-more", AppIcons.Plus, "More") { onChange(count + 1) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -440,7 +431,7 @@ private fun Div.searchBar(view: CalendarView) {
     val model = view.model
     div {
         row(); itemsCenter(); h(60.px); px(12.px); gap(8.px); flexNone()
-        topActions { iconButton("back", AppIcons.Back, "Back") { view.back() } }
+        topActions { barButton("back", AppIcons.Back, "Back") { view.back() } }
         searchPill(
             model.query, if (model.keepsTasks) "Search events, tasks and places" else "Search events and places", "search-field",
             backEmpties = false, style = { flex1(); minW(0.px) }, field = { autoFocus() },
@@ -578,7 +569,7 @@ internal fun Div.calendarsPage(view: CalendarView) =
 /** The bar of a page that has only a [title] and the way back. */
 internal fun Div.titledBar(view: CalendarView, title: String) = div {
     row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-    topHeading(back = { iconButton("back", AppIcons.Back, "Back") { view.back() } }) { text(title) { ellipsis() } }
+    topHeading(back = { barButton("back", AppIcons.Back, "Back") { view.back() } }) { text(title) { ellipsis() } }
 }
 
 private fun Div.calendarsBody(view: CalendarView, room: Px) {
@@ -595,7 +586,7 @@ private fun Div.calendarsBody(view: CalendarView, room: Px) {
                     div {
                         col(); flex1(); minW(0.px); minH(44.px); justifyCenter()
                         if (info.own) {
-                            id("name-${info.id}"); cursorPointer(); role(Role.Button); label("Change ${info.name}")
+                            id("name-${info.id}"); cursorPointer(); asButton("Change ${info.name}")
                             onClick { view.naming = CalendarNaming(info) }
                         }
                         text(info.name) { size(16.px); ellipsis() }

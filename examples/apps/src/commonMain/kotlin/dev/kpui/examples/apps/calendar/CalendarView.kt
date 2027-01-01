@@ -2,6 +2,10 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.withAppRows
+import dev.kpui.examples.apps.takesFocus
+import dev.kpui.examples.apps.asButton
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.floatingAction
 import dev.kpui.examples.apps.emptyPage
@@ -26,7 +30,7 @@ import kotlinx.coroutines.delay
 
 /** The calendar's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun calendarThemes(mode: ThemeMode = ThemeMode.System): Themes =
-    kpuiThemes(mode, style = { it.withAppNavigation().withPickers() })
+    kpuiThemes(mode, style = { it.withAppNavigation().withAppRows(title = 16f, detail = 13f, height = 52f).withPickers() })
 
 /** The band behind the time that is chosen as a drop, the apps' shape, seen on the editor's surface. */
 private fun Theme.withPickers(): Theme = styled {
@@ -223,7 +227,7 @@ class CalendarView(
             drop(palette.surface, 16f)
             text("The calendars on this phone do not show here.") { flex1(); minW(0.px); py(8.px); size(14.px) }
             allowPhone(model)
-            iconButton("phone-missing-close", AppIcons.Close, "Leave it so") { model.hidePhoneNotice() }
+            barButton("phone-missing-close", AppIcons.Close, "Leave it so") { model.hidePhoneNotice() }
         }
         when (model.page) {
             CalendarPage.Month -> monthPage(this@CalendarView)
@@ -249,15 +253,19 @@ class CalendarView(
         } else topHeading { goTo() }
         topActions {
             // Today's number on a sheet of a calendar, which takes back to it.
-            iconButton("today", null, "Today, " + CalendarText.long(model.today, model.thisYear)) { model.show(model.today) }.apply {
+            div {
+                id("today"); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone(); keepFocus()
+                asButton("Today, " + CalendarText.long(model.today, model.thisYear))
+                active { bg(theme.palette.surfacePressed) }
+                onClick { model.show(model.today) }
                 div {
                     size(24.px); row(); center(); rounded(4.px); border(1.8.px, theme.palette.text)
                     text(CalendarDate.ofEpochDay(model.today).day.toString()) { size(11.px); weight(FontWeight.SemiBold) }
                 }
             }
-            iconButton("search", AppIcons.Search, "Search") { model.openSearch() }
+            barButton("search", AppIcons.Search, "Search") { model.openSearch() }
             child(feedback)
-            iconButton("more", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
+            barButton("more", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
                 menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                     item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
                     item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
@@ -276,7 +284,7 @@ class CalendarView(
         val palette = theme.palette
         val months = model.page == CalendarPage.Month
         id("go-to"); row(); itemsCenter(); gap(4.px); h(44.px); minW(0.px); px(10.px); mx((-10).px); drop(14f)
-        cursorPointer(); role(Role.Button); label(title() + ", go to another " + if (months) "month" else "day")
+        cursorPointer(); asButton(title() + ", go to another " + if (months) "month" else "day")
         active { bg(palette.surfacePressed) }
         onClick {
             goMonth = CalendarDate.ofEpochDay(model.day)
@@ -314,15 +322,6 @@ class CalendarView(
         val name = CalendarText.month(date)
         return if (date.year == model.thisYear) name else "${name.take(3)} ${date.year}"
     }
-}
-
-/** A round button of the headers. */
-internal fun ParentElement.iconButton(key: String, path: String?, label: String, filled: Boolean = false, onTap: () -> Unit) = div {
-    id(key); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-    label(label)
-    active { bg(theme.palette.surfacePressed) }
-    onClick { onTap() }
-    if (path != null) icon(path) { size(22.px); if (!filled) stroke(1.8f) }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -623,7 +622,7 @@ internal fun ParentElement.eventRow(model: CalendarModel, event: CalendarEvent, 
     val late = event.task?.dated == true && !event.isDone && event.lastDay < model.today
     id("event-${event.id}-${event.start}"); row(); itemsCenter(); mb(CARD_GAP.px); pr(16.px); minH(52.px); flexNone(); cursorPointer()
     if (event.task != null) { gap(2.px); pl(4.px); py(4.px) } else { gap(12.px); pl(16.px); py(12.px) }
-    drop(palette.surface, 18f)
+    drop(palette.surface, 18f); asButton()
     active { bg(palette.surfacePressed) }
     onClick { model.open(event) }
     if (event.task != null) tickBox(model, event) else div { size(10.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(event))) }
@@ -648,7 +647,7 @@ private fun ParentElement.tickBox(model: CalendarModel, task: CalendarEvent) = d
     id("tick-${task.id}"); size(44.px); row(); center(); flexNone(); roundedFull()
     role(Role.Checkbox); checked(task.isDone); label("Done: " + task.title.ifBlank { "Untitled" })
     if (writes) {
-        cursorPointer(); active { bg(palette.surfacePressed) }
+        cursorPointer(); takesFocus(); active { bg(palette.surfacePressed) }
         onClick { model.tick(task) }
     }
     div {
@@ -752,7 +751,7 @@ private fun Div.tasksPage(view: CalendarView, top: Px) {
             }
             NOTHING_OPEN -> text("Everything is done.") { px(12.px); pt(12.px); pb(4.px); size(15.px); color(palette.textMuted) }
             DONE -> div {
-                id("show-done"); row(); itemsCenter(); gap(6.px); h(48.px); px(12.px); cursorPointer(); role(Role.Button); expanded(view.showsDone)
+                id("show-done"); row(); itemsCenter(); gap(6.px); h(48.px); px(12.px); cursorPointer(); asButton(); expanded(view.showsDone)
                 onClick { view.showsDone = !view.showsDone }
                 text("Done · ${done.size}") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
                 icon(if (view.showsDone) CalendarIcons.Open else CalendarIcons.Closed) { size(16.px); stroke(2f); color(palette.textMuted) }
