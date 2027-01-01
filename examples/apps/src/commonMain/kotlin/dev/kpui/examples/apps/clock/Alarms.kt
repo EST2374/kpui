@@ -1,7 +1,8 @@
 package dev.kpui.examples.apps.clock
 
-import java.util.Calendar
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.moment
+import dev.kpui.examples.platform.wall
 
 /**
  * One alarm of the clock app (APPS-ROADMAP.md, W1): when it rings, on which days, what it says
@@ -57,17 +58,15 @@ data class Alarm(
      * one before. A time that the change skips (2:30 on the night clocks go from 2:00 to 3:00)
      * rings when the clock jumps, at 3:00.
      */
-    fun next(now: Long, zone: TimeZone): Long? {
+    fun next(now: Long, zone: Zone): Long? {
         if (!on) return null
         var regular: Long? = null
         if (date != null) {
             regular = moment(date, hour, minute, zone).takeIf { it > now }
         } else for (ahead in 0..7) {
-            val day = Calendar.getInstance(zone)
-            day.timeInMillis = now
-            day.add(Calendar.DAY_OF_MONTH, ahead)
+            val day = zone.wall(now).floorDiv(DAY) + ahead
             if (repeats && !ringsOn(weekdayOf(day))) continue
-            val at = atTime(day, hour, minute)
+            val at = moment(day, hour, minute, zone)
             if (at > now) {
                 regular = at
                 break
@@ -119,37 +118,23 @@ data class Alarm(
             }.getOrNull()
         }
 
-        /** The moment the clock in [zone] shows [hour]:[minute] on the epoch day [date], as [atTime] has it. */
-        internal fun moment(date: Long, hour: Int, minute: Int, zone: TimeZone): Long {
-            val day = Calendar.getInstance(zone)
-            // Noon by the zone's own time is on that date, whatever summer time adds.
-            day.timeInMillis = date * 86_400_000L + 43_200_000L - zone.rawOffset
-            return atTime(day, hour, minute)
-        }
-
-        /** The weekday of [calendar], 0 for Monday to 6 for Sunday. */
-        fun weekdayOf(calendar: Calendar): Int = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7
-
         /**
-         * [hour]:[minute] on [day]'s date, by the clock of its zone. A time the change to
-         * summer time skips comes out as the moment the clock jumps.
+         * The moment the clock in [zone] shows [hour]:[minute] on the epoch day [date]. A time the
+         * change to summer time skips comes out as the moment the clock jumps.
          */
-        internal fun atTime(day: Calendar, hour: Int, minute: Int): Long {
-            val at = day.clone() as Calendar
-            at.isLenient = true
-            at.set(Calendar.HOUR_OF_DAY, hour)
-            at.set(Calendar.MINUTE, minute)
-            at.set(Calendar.SECOND, 0)
-            at.set(Calendar.MILLISECOND, 0)
-            val millis = at.timeInMillis
-            // A lenient calendar moves a skipped 2:30 an hour on, to 3:30; the clock showed 3:00.
-            if (at.get(Calendar.HOUR_OF_DAY) != hour || at.get(Calendar.MINUTE) != minute) {
-                val jump = at.clone() as Calendar
-                jump.set(Calendar.MINUTE, 0)
-                return jump.timeInMillis
-            }
-            return millis
+        internal fun moment(date: Long, hour: Int, minute: Int, zone: Zone): Long {
+            val wall = date * DAY + hour * HOUR + minute * 60_000L
+            val at = zone.moment(wall)
+            val shown = zone.wall(at)
+            // A skipped 2:30 is moved an hour on, to 3:30; the clock showed 3:00 when it jumped.
+            return if (shown != wall) zone.moment(shown - shown.mod(HOUR)) else at
         }
+
+        /** The weekday of the epoch day [day], 0 for Monday to 6 for Sunday. */
+        fun weekdayOf(day: Long): Int = (day + 3).mod(7) // 1 January 1970 was a Thursday.
+
+        private const val HOUR = 3_600_000L
+        private const val DAY = 24 * HOUR
     }
 }
 
