@@ -157,7 +157,7 @@ One screen, `basic`: the one the calculator opens with, on a phone held upright.
 The modes (history, converter, programmer's, scientific) and the phone on its side keep the app's own
 arrangement for now, in the skin's colours, corners and sizes.
 
-JSON and not TOML: the reader is small enough to be in the module, and TOML would be a new dependency.
+JSON and not TOML: it is read with kotlinx.serialization, which the apps have already.
 
 ## The validator
 
