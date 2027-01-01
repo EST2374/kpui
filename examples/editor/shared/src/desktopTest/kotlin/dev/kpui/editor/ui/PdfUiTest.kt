@@ -85,10 +85,10 @@ class PdfUiTest {
     private val paper = Paper()
 
     private fun put(name: String, vararg pages: String): String =
-        File(root, name).apply { writeText("%PDF-1.7\n" + pages.joinToString("\n")) }.path
+        File(root, name).apply { writeText("%PDF-1.7\n" + pages.joinToString("\n")) }.invariantSeparatorsPath
 
     private fun window(width: Int = 1000, pdfs: Pdfs? = paper): Pair<IdeView, HeadlessWindow> {
-        val ide = IdeView(NioProjectFs, root.path)
+        val ide = IdeView(NioProjectFs, root.invariantSeparatorsPath)
         ide.pdfs = pdfs
         val window = HeadlessWindow(width, 700, clock = clock) { ide }
         host = window
@@ -152,7 +152,7 @@ class PdfUiTest {
         assertTrue(before.contentEquals(File(path).readBytes()))
         // The code is back with a file that has some, and closed is what nobody looks at.
         File(root, "Main.kt").writeText("fun main() {}\n")
-        assertNull(open(ide, window, File(root, "Main.kt").path).pdf)
+        assertNull(open(ide, window, File(root, "Main.kt").invariantSeparatorsPath).pdf)
         assertTrue(window.shows("UTF-8"))
         ide.open(path)
         pass(window)
@@ -399,7 +399,7 @@ class PdfUiTest {
         assertEquals(0, paper.open)
         // What Git LFS leaves in its place is text.
         File(root, "large.pdf").writeText("version https://git-lfs.github.com/spec/v1\noid sha256:4d7a\nsize 12345\n")
-        val pointer = open(ide, window, File(root, "large.pdf").path)
+        val pointer = open(ide, window, File(root, "large.pdf").invariantSeparatorsPath)
         assertNull(pointer.error)
         assertTrue(window.shows("git-lfs"))
         host?.dispose()
