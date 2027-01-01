@@ -14,6 +14,7 @@ import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.moving
@@ -21,17 +22,13 @@ import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
 
 /** The search field's row under the list's title: the 44 px field and 8 px under it. */
 private const val SEARCH_ROW = 52f
-
-/** How high the bar over an open note is, and the one over the trash. */
-private const val NOTE_BAR = 64f
-private const val TRASH_BAR = 64f
 
 /** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
 private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
@@ -296,13 +293,13 @@ class NotesView(
     // -----------------------------------------------------------------------------------------
 
 
-    private fun Div.trashScreen() = underTop(height = TRASH_BAR.px, bar = { trashBar() }) { room -> trashList(room) }
+    private fun Div.trashScreen() = underTop(height = HEADER.px, bar = { trashBar() }) { room -> trashList(room) }
 
     private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(TRASH_BAR.px); px(12.px); flexNone(); gap(6.px)
-            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") { size(22.px) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone(); gap(6.px)
+            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") }
             if (model.trash.isNotEmpty()) topActions {
                 div {
                     id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
@@ -392,7 +389,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         if (color != NoteColor.None) bg(tinted(theme, color))
         confirmDialog(asking, onClose = { asking = null })
         // The note runs on under its bar and the status bar, in its own colour (docs/LOOK.md, "The top is the page's").
-        underTop(height = titleHeight(NOTE_BAR).px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
+        underTop(height = titleHeight().px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
             if (draft.reading) readingPage(room) else writingPage(room)
         }
         if (draft.reading) {
@@ -411,7 +408,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun Div.noteBar(color: NoteColor) {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(NOTE_BAR.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
             if (!sideBySide()) topActions { iconButton("note-back", AppIcons.Back, "Back") { model.close() } }
             div { flex1() }
             topActions {
@@ -811,10 +808,10 @@ private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     }
 }
 
-/** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
+/** The components' icon button at the size of the other apps' bars: 44 pixels, a 24 pixel icon. */
 private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit): Div =
     add(dev.kpui.iconButton(path, label, selected = active, filled = filled) {
-        id(key); size(48.px); p(12.px); keepFocus()
+        id(key); size(44.px); p(10.px); keepFocus()
         onClick { onTap() }
     })
 

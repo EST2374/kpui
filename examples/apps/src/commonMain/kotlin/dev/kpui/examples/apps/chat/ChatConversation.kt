@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
@@ -67,7 +68,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             val looking = searching == chat.id
             // The messages run on under the header and the status bar (docs/LOOK.md, "The top is the page's").
             underTop(
-                height = (if (looking) HEADER_HEIGHT.toFloat() else titleHeight(HEADER_HEIGHT.toFloat())).px,
+                height = (if (looking) HEADER else titleHeight()).px,
                 bar = { if (looking) searchBar(chat) else header(chat) },
             ) { room ->
                 timeline(chat, topNotices(room) { if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat) })
@@ -113,16 +114,16 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun Div.header(chat: Chat) = div {
         val palette = theme.palette
-        row(); itemsCenter(); gap(6.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px); awayWhileTyping()
+        row(); itemsCenter(); gap(6.px); h(HEADER.px); flexNone(); px(12.px); awayWhileTyping()
         topHeading(back = if (compact) ({ tool(AppIcons.Back, "Back", "back") { model.closeChat() } }) else null) {
-            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); minH(48.px); cursorPointer(); role(Role.Button); keepFocus()
+            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); cursorPointer(); role(Role.Button); keepFocus()
             onClick { model.open(ChatPage.Info) }
             face(model, chat, 40f)
             div {
                 col(); minW(0.px); gap(1.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 div {
-                    row(); itemsCenter(); gap(4.px)
+                    row(); itemsCenter(); gap(4.px); fontWeight(FontWeight.Normal)
                     when {
                         chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
                         chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); minW(0.px) }
@@ -154,7 +155,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // Render's window: a field's change comes without one.
         val window = Kpui.currentWindow()
         val hits = hits(chat, words)
-        row(); itemsCenter(); gap(8.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px)
+        row(); itemsCenter(); gap(8.px); h(HEADER.px); flexNone(); px(12.px)
         onBack { searching = null }
         topActions { tool(AppIcons.Back, "Close the search", "close-search") { searching = null } }
         textField(words, placeholder = "Search this chat", style = {
@@ -800,8 +801,6 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     private companion object {
-        const val HEADER_HEIGHT = 64
-
         /** The composer's field and the button beside it. */
         const val CONTROL_HEIGHT = 50
 

@@ -14,7 +14,7 @@ import dev.kpui.examples.apps.withAppNavigation
  * pages and its green (docs/LOOK.md), with buttons, chips, fields and menus cut as the user
  * wants them in every app ([AppLook]), which is a drop until they pick something else.
  */
-fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true) { it.withAppNavigation().withChatControls() }
+fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode) { it.withAppNavigation().withChatControls() }
 
 /** Whether the components bring Material's colours and small corners, which stay as they are. */
 private val isMaterial: Boolean get() = AppLook.shape == AppShape.Material

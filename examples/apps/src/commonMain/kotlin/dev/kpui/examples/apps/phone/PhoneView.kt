@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
@@ -39,13 +40,8 @@ import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 
-/**
- * The call button's green, the same in light and dark: the light theme's kpui green, dark
- * enough for its white handset (6.1:1).
- */
-private val callGreen = KpuiGreen.Light
-
-// Buttons that call are green whatever colour the user gave the apps: a red one hangs up.
+// What calls is green whatever colour the user gave the apps, since a red one hangs up, and the
+// green follows the theme: on a dark card the light theme's is at 2.7:1, the dark one's at 6.6:1.
 private val callFill: Color get() = if (theme.isDark) KpuiGreen.Dark else KpuiGreen.Light
 private val onCallFill: Color get() = if (theme.isDark) KpuiGreen.OnDark else Color.White
 
@@ -65,11 +61,10 @@ private const val LETTER_SLOT = 17f
 private const val LEAST_LETTER_SLOT = 13f
 private const val LETTER_PAD = 6f
 
-/** The tabs at the foot, and the title and the search field above the list of contacts. */
-private const val TABS = 56f
-
 // The search field's row under a list's title: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
+
+/** The title and the search field above the list of contacts. */
 private const val ABOVE_CONTACTS = 108f
 
 /** The dial pad's keys, row by row. */
@@ -225,7 +220,7 @@ class PhoneView(
     /** What did not work, over the tabs, for a few seconds. */
     private fun ParentElement.said() {
         val said = model.said ?: return
-        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TABS + 16f).px) })
+        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TAB_BAR + 16f).px) })
     }
 
     private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
@@ -256,7 +251,7 @@ class PhoneView(
         content = { content(accessRoom(model.access, room)) },
     )
 
-    private fun ParentElement.tabBar() = navigationBar(style = { h(TABS.px) }) {
+    private fun ParentElement.tabBar() = navigationBar {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
@@ -463,7 +458,7 @@ class PhoneView(
             }
             // A search narrows the list to a few rows: then there is nothing to jump between.
             // Nor where the page is too low for all letters, on a phone held sideways.
-            val room = pageHeight() - (if (model.contactsOnly) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
+            val room = pageHeight() - (if (model.contactsOnly) 0f else TAB_BAR) - ABOVE_CONTACTS - 2 * LETTER_PAD
             val slot = minOf(LETTER_SLOT, room / letters.size)
             if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot).pt(top)
         }
@@ -535,7 +530,7 @@ class PhoneView(
                 active { bg(palette.surfacePressed) }
                 label("Call ${contact.name}")
                 onClick { model.dial.call(first.number) }
-                icon(AppIcons.Call) { size(22.px); color(callGreen) }
+                icon(AppIcons.Call) { size(22.px); color(callFill) }
             }
         }
     }
@@ -670,7 +665,7 @@ class PhoneView(
             underTop(height = HEADER.px, bar = {
                 div {
                     row(); itemsCenter(); gap(6.px); h(60.px); px(12.px); flexNone()
-                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { ellipsis() } }
                     // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
                     button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
                         id("editor-save"); keepFocus(); px(18.px)
@@ -908,7 +903,7 @@ class PhoneView(
             roundIcon("message-${number.number}", AppIcons.Chat, "Write a message") { model.message(number.number) }
             div {
                 w(44.px); h(44.px); flexNone(); row(); center()
-                icon(AppIcons.Call) { size(22.px); color(callGreen) }
+                icon(AppIcons.Call) { size(22.px); color(callFill) }
             }
         }
     }
@@ -920,7 +915,7 @@ class PhoneView(
         row(); itemsCenter(); gap(14.px); h(48.px); px(28.px)
         icon(directionIcon(call.type)) {
             size(18.px); stroke(2f); flexNone()
-            color(if (call.type.missed) palette.danger else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+            color(if (call.type.missed) palette.danger else if (call.type == CallType.Outgoing) callFill else palette.textMuted)
         }
         div {
             col(); flex1(); minW(0.px)
@@ -1029,7 +1024,7 @@ class PhoneView(
                 onClick { calls.toggle(group.key) }
                 icon(directionIcon(call.type)) {
                     size(18.px); stroke(2f); flexNone()
-                    color(if (call.type.missed) missedColor else if (call.type == CallType.Outgoing) callGreen else palette.textMuted)
+                    color(if (call.type.missed) missedColor else if (call.type == CallType.Outgoing) callFill else palette.textMuted)
                 }
                 val who = call.name ?: if (call.number.isEmpty()) "Unknown number" else model.contacts.format(call.number)
                 val count = if (group.calls.size > 1) " (${group.calls.size})" else ""

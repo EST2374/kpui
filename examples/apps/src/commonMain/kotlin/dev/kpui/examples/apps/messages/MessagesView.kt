@@ -7,7 +7,6 @@ import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.searchPill
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.FeedbackButton
@@ -22,16 +21,14 @@ import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.sideBySide
+import dev.kpui.examples.apps.kpuiThemes
 
 /** The accent of the messages app: a calm blue, as in the phone's own messages apps. */
 private val messagesAccent = rgb(0x3367D6)
 
 /** The messages app's light and dark theme, starting in [mode]. */
-fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(messagesAccent),
-    dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)),
-    mode = mode,
-)
+fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = messagesAccent, accentDark = rgb(0x8AB4F8), onAccentDark = rgb(0x0B1E3F))
 
 /** From this many characters left in the last part on, the composer shows the count. */
 private const val COUNTER_FROM = 20

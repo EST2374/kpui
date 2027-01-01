@@ -149,7 +149,7 @@ private fun Div.editorBar(view: CalendarView, editor: EventEditorModel) {
     div {
         row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
         val what = editor.kind.label.lowercase()
-        topHeading(back = { iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text(if (editor.isNew) "New $what" else "Edit $what") { minW(0.px); size(20.px); ellipsis() } }
+        topHeading(back = { iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text(if (editor.isNew) "New $what" else "Edit $what") { minW(0.px); ellipsis() } }
         button("Save", ButtonVariant.Primary, enabled = !editor.saving) {
             id("edit-save")
             onClick {
@@ -569,7 +569,7 @@ internal fun Div.calendarsPage(view: CalendarView) =
 /** The bar of a page that has only a [title] and the way back. */
 internal fun Div.titledBar(view: CalendarView, title: String) = div {
     row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-    topHeading(back = { iconButton("back", AppIcons.Back, "Back") { view.back() } }) { text(title) { size(20.px); ellipsis() } }
+    topHeading(back = { iconButton("back", AppIcons.Back, "Back") { view.back() } }) { text(title) { ellipsis() } }
 }
 
 private fun Div.calendarsBody(view: CalendarView, room: Px) {

@@ -39,6 +39,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   like that title. The content's scroll container leaves `room` at its top. Only behind the status
   bar lies a shade of the page's colour; `topShade(color)` is that shade alone, for a bar placed
   over a picture or a map.
+- `kpui-components`: a `topHeading { }` gives the text in it the size and the weight a `topBar` gives
+  its title there, 20 px in medium weight, so that a bar built by hand looks the same without saying
+  so. A second line in it takes a size and a weight of its own, and the style rule
+  `undertop.heading` changes both.
 - `kpui-core`: a screen reader finds what is in a sheet where it came to rest. The bounds it was
   told stayed those of a frame on the way in, and what was below the window's edge then had none.
 - `kpui-core`: `Div.focusBeforeSiblings()` puts what is in an element before what is in the ones
@@ -130,6 +134,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the view's old elements for as long as the hidden element lived. A launcher with a closed drawer
   grew by a copy of the drawer's pages with every return to the home screen, until Android ended it
   for lack of memory after two days.
+- `kpui-core`: a `pager` takes only a drag to the side. A drag up or down that begins on one of
+  its pages now goes to what is around the pager, a sheet or a box with a vertical `onDrag`, which
+  heard nothing of it before; a press on a page also reaches an `onMouseDown` around the pager.
+  The pages no longer move before the press is a drag (8 px with a finger), and they leave that
+  way out instead of following from the first pixel. A `zoomPan` that is zoomed takes its press:
+  no drag around it begins on it until the picture's edge gives the press to the pager.
 - `kpui-core`: pictures can be pasted. `TextInput.onPastePicture { event -> }` gets a picture from
   the clipboard (Ctrl+V or the "Paste" of a finger's toolbar) and, on Android, one from the
   keyboard's own clipboard, as a `PickedFile` with the text and the selection it was pasted at. On

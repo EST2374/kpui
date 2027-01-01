@@ -19,7 +19,6 @@ internal class ZoomMemory {
 
     /** The pan the pointer drives, and where it last was, in the container's own coordinates. */
     var panning = false
-    var handedOff = false
     var lastX = 0f
     var lastY = 0f
 
@@ -61,8 +60,8 @@ internal class ZoomMemory {
  * past 1, rubber-banding at the edges of where the content still covers the box. At a zoom of
  * 1 the container takes nothing: a drag belongs to the pager around it and turns the page, a
  * drag down belongs to the viewer and closes it. Zoomed, a drag that pushes past the
- * content's edge hands the press over the same way, and the pager adopts it mid-gesture and
- * turns the page from where the finger is.
+ * content's edge hands the press to what is around the container and drags to the side
+ * ([Div.onDrag]): the pager takes it mid-gesture and turns the page from where the finger is.
  *
  * With a mouse the wheel zooms about the pointer while Ctrl is held, a touchpad's pinch does
  * where the platform sends it as that (a browser), and a double click does what a double tap
@@ -84,6 +83,7 @@ class ZoomPan internal constructor(
         onMouseDown(::press)
         onMouseMove(::drag)
         onMouseUp(::release)
+        onPressCancel(::cancel)
         onPinch(::pinch)
         onDoubleTap(::doubleTap)
         onScrollWheel(fingers = false, ::wheel)
@@ -149,26 +149,22 @@ class ZoomPan internal constructor(
         // The pan follows the finger a window pixel at a window pixel: its steps are taken in
         // the window, not in the (zoomed) content's coordinates.
         mem.panning = false
-        mem.handedOff = false
         mem.lastX = event.position.x
         mem.lastY = event.position.y
         mem.pressX = event.position.x
         mem.pressY = event.position.y
         // A finger down takes over from a settle, wherever it was.
         mem.settleMillis = 0f
-        // The press is only bookkeeping: what a click or a gesture around the container makes
-        // of it stands.
-        event.propagate()
+        // At the zoom the page shows at, the press is only bookkeeping: what a click or a
+        // gesture around the container makes of it stands. Zoomed, the press is the pan's, and
+        // no drag around the container begins on it (the pager's, the viewer's that closes it).
+        if (mem.scale <= 1f) event.propagate()
     }
 
     private fun drag(event: MouseEvent) {
         val mem = memoryOf(event.window)
         // At the zoom the page shows at, the drag is the pager's and the viewer's to have.
         if (mem.scale <= 1f) {
-            event.propagate()
-            return
-        }
-        if (mem.handedOff) {
             event.propagate()
             return
         }
@@ -196,14 +192,13 @@ class ZoomPan internal constructor(
         val nextX = unrubber(mem.panX, limitX) + dx
         val nextY = unrubber(mem.panY, limitY) + dy
         if ((nextX > limitX && dx > 0f) || (nextX < -limitX && dx < 0f)) {
-            // The picture's edge: what is around it, the pager, takes the drag from here, and
-            // the picture keeps to the place it had. Alone the edge still gives: the picture
-            // rubber-bands, and the lift glides it back.
-            mem.handedOff = true
+            // The picture's edge: what is around it and drags that way, the pager, takes the
+            // press from here, and the picture glides back to where it covers the box ([cancel]).
+            // Alone the edge still gives: the picture rubber-bands, and the lift glides it back.
             mem.panX = rubber(nextX, limitX)
             mem.panY = rubber(nextY, limitY)
             event.window.invalidate(elementId)
-            event.propagate()
+            event.window.handPressOver(elementId, event.position.x, event.position.y, dx, 0f, event.modifiers)
             return
         }
         mem.panX = rubber(nextX, limitX)
@@ -213,15 +208,6 @@ class ZoomPan internal constructor(
 
     private fun release(event: MouseEvent) {
         val mem = memoryOf(event.window)
-        if (mem.handedOff) {
-            // The edge gave the press away: what took it reports the gesture's end. The picture
-            // still glides back to where it covers the box, whatever became of the drag.
-            mem.handedOff = false
-            mem.panning = false
-            settle(mem, mem.scale, mem.panX.coerceIn(-limitX(mem), limitX(mem)), mem.panY.coerceIn(-limitY(mem), limitY(mem)))
-            event.propagate()
-            return
-        }
         if (!mem.panning) {
             // A mouse's double click, which comes as clicks and not as a double tap. The clicks
             // still go where they go: this is the press's end, not the click.
@@ -231,6 +217,15 @@ class ZoomPan internal constructor(
         }
         mem.panning = false
         // What the rubber band gave on the way glides back, and the pan stays inside the range.
+        settle(mem, mem.scale, mem.panX.coerceIn(-limitX(mem), limitX(mem)), mem.panY.coerceIn(-limitY(mem), limitY(mem)))
+    }
+
+    // The press went to something else: the pager took it at the picture's edge, a second finger
+    // made it a pinch, or the system took the touch. What the rubber band gave glides back.
+    private fun cancel() {
+        val mem = memory ?: return
+        if (!mem.panning) return
+        mem.panning = false
         settle(mem, mem.scale, mem.panX.coerceIn(-limitX(mem), limitX(mem)), mem.panY.coerceIn(-limitY(mem), limitY(mem)))
     }
 

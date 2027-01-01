@@ -53,7 +53,7 @@ class ViewerTest {
         ViewerModel(names.map(::sample), Dispatchers.Unconfined)
 
     private fun window(model: ViewerModel, width: Int = 1100, height: Int = 760, dark: Boolean = false): HeadlessWindow =
-        HeadlessWindow(width, height, clock = VirtualClock()) { ViewerView(model, kpuiThemes(if (dark) ThemeMode.Dark else ThemeMode.Light, snackbars = true)) }.also {
+        HeadlessWindow(width, height, clock = VirtualClock()) { ViewerView(model, kpuiThemes(if (dark) ThemeMode.Dark else ThemeMode.Light)) }.also {
             host = it
             model.start()
             it.renderFrame()
