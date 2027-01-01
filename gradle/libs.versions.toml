@@ -3,6 +3,9 @@ kotlin = "2.4.20"
 agp = "9.4.1"
 skiko = "0.150.2"
 coroutines = "1.11.0"
+# JSON for the manifests of skins (kpui-skin), its tree of values only, so no compiler plugin. The
+# version that the messenger's Matrix library brings as well.
+serialization = "1.11.0"
 # The lock of Kotlin/Native (ThreadLock); kotlinx.coroutines depends on it there already.
 atomicfu = "0.32.1"
 # SQLite through JDBC, with the native library inside the jar, for the database client of the desktop
@@ -37,6 +40,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }

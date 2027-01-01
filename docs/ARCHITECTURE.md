@@ -2378,9 +2378,9 @@ frame, each write rendering every view of both again.
 
 - **The contract** (`SkinContract`): the names of what an app shows, its slots, and its own look as a
   manifest. An app writes one as an object.
-- **The manifest** (`SkinManifest`, `SkinReader`): data classes and the JSON they are read from. Reading
-  is where types, names and ranges are checked; a part that is wrong is left out with an issue, and
-  what is left out is the app's own (`ResolvedSkin`).
+- **The manifest** (`SkinManifest`, `SkinReader`): data classes and the JSON they are read from, with
+  kotlinx.serialization. Reading is where types, names and ranges are checked; a part that is wrong is
+  left out with an issue, and what is left out is the app's own (`ResolvedSkin`).
 - **The engine** (`skinned`): turns an arrangement into the usual elements, each slot connected to the
   app by `bind`. A slot has a `movableId`, so with another arrangement it is the same element in
   another box and keeps its `ElementState`. `SkinHost` holds the choice in a `state` of its own, and
