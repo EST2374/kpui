@@ -41,7 +41,7 @@ class TableUiTest {
     }
 
     private fun window(theme: Theme = Theme.light(), scale: Float = 1f, width: Int = 1300, height: Int = 800): Pair<IdeView, HeadlessWindow> {
-        val ide = IdeView(NioProjectFs, root.path)
+        val ide = IdeView(NioProjectFs, root.invariantSeparatorsPath)
         val window = HeadlessWindow(width, height, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         pass(window)
@@ -66,7 +66,7 @@ class TableUiTest {
         }
     }
 
-    private fun put(name: String, text: String): String = File(root, name).apply { parentFile.mkdirs(); writeText(text) }.path
+    private fun put(name: String, text: String): String = File(root, name).apply { parentFile.mkdirs(); writeText(text) }.invariantSeparatorsPath
 
     private fun open(ide: IdeView, window: HeadlessWindow, path: String): EditorView {
         ide.open(path)

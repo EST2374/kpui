@@ -486,6 +486,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Asks for a file from anywhere, to [open] it in a tab ([OpenFile]); `null` leaves the command out. */
     var onOpenFile: (() -> Unit)? by state(null)
 
+    /** Asks for a project on another machine that `ssh` reaches ([OpenOverSsh]); `null` leaves the command out. */
+    var onOpenSsh: (() -> Unit)? by state(null)
+
+    /** The machine the project is on where that is another one, shown beside the project's name; `null` on this one. */
+    var machine: String? by state(null)
+
     /** Closes this project ([CloseProject]); `null` leaves the command out. */
     var onCloseProject: (() -> Unit)? by state(null)
 
@@ -2842,6 +2848,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Only where the host can ask for a path: the palette lists a command that has a handler.
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
+            onOpenSsh?.let { ask -> onAction<OpenOverSsh> { ask() } }
             onCloseProject?.let { close -> onAction<CloseProject> { close() } }
             if (fs.history != null) {
                 files.activePath?.let { file -> onAction<EarlierTexts> { openHistory(file) } }
@@ -3251,7 +3258,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // Whether the host can open anything else: a folder, a file or a project opened lately.
     private fun opensProjects(): Boolean =
-        onOpenFolder != null || onOpenFile != null || (onOpenRecent != null && recentProjects.isNotEmpty())
+        onOpenFolder != null || onOpenFile != null || onOpenSsh != null || (onOpenRecent != null && recentProjects.isNotEmpty())
 
     /**
      * The project's menu under [anchor]: Open folder and Open file with their keys, the
@@ -3267,6 +3274,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }) {
             action(OpenFolder, mnemonic = 'o')
             action(OpenFile, mnemonic = 'f')
+            if (onOpenSsh != null) action(OpenOverSsh, mnemonic = 's')
             if (openRecent != null && recents.isNotEmpty()) {
                 separator()
                 section("Recent projects")
@@ -3317,6 +3325,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (canOpen) {
                     action(OpenFolder, mnemonic = 'o')
                     action(OpenFile, mnemonic = 'f')
+                    if (onOpenSsh != null) action(OpenOverSsh, mnemonic = 'h')
                     submenu("Open recent", enabled = openRecent != null && recents.isNotEmpty(), mnemonic = 'r') {
                         if (openRecent != null) for (project in recents.take(RECENT_IN_MENU)) recentItem(this, project, openRecent)
                     }
@@ -3497,6 +3506,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     id("projectName")
                     row(); itemsCenter(); gap(4.px); h(26.px); px(6.px); minW(0.px); rounded(6.px)
                     text(rootName) { medium(); maxLines(1); ellipsis(); minW(0.px) }
+                    // Whose files these are, where they are another machine's.
+                    machine?.let { text(it) { textSize(12.px); textColor(palette.textMuted); maxLines(1); ellipsis(); minW(0.px) } }
                     // The project's name lists what else can be opened, as the project widget of
                     // IntelliJ's new UI does: a folder, a file, the projects opened lately.
                     if (opens) {

@@ -60,6 +60,12 @@ class ViewerTest {
             it.renderFrame()
         }
 
+    /** Waits for a file that is read from the disk, on another thread, and shows it; until then there is nothing to play. */
+    private fun HeadlessWindow.showWhatIsRead() {
+        checkNotNull(clock).awaitBackground()
+        renderFrame()
+    }
+
     /** Lets [millis] pass with the frames a screen would show in them. */
     private fun HeadlessWindow.play(millis: Long) {
         repeat((millis / 20).toInt()) {
@@ -427,11 +433,11 @@ class ViewerTest {
         val model = model("heart.json")
         val window = window(model)
         window.dropFiles("stage", File(samples, "dots.gif").absolutePath, File(samples, "jelly.glb").absolutePath)
-        window.renderFrame()
+        window.showWhatIsRead()
         assertEquals(setOf("dots.gif", "jelly.glb"), model.opened.map { it.name }.toSet())
         // The whole window takes them, not the stage alone.
         window.dropFiles("play", File(samples, "sunset.json").absolutePath)
-        window.renderFrame()
+        window.showWhatIsRead()
         assertEquals("sunset.json", model.selected?.name)
         assertIs<ViewerContent.Vector>(model.content)
     }
