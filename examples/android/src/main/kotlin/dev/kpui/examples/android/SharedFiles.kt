@@ -31,7 +31,7 @@ internal fun clippedFiles(intent: Intent): List<Uri> =
  * Those of the [shared] files of [intent] that the app which sent it may hand over; the user is
  * told when one is left out. [again] says that the intent came to `onNewIntent`.
  */
-internal fun Activity.givenFiles(intent: Intent, again: Boolean = false, shared: List<Uri> = sharedFiles(intent)): List<Uri> {
+fun Activity.givenFiles(intent: Intent, again: Boolean = false, shared: List<Uri> = sharedFiles(intent)): List<Uri> {
     if (shared.isEmpty()) return shared
     val given = shared.filter { isGiven(it, senderMayRead(it, again)) }
     if (given.size < shared.size) tell(this, "A shared file was not taken: the other app has no access to it itself")
