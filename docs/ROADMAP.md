@@ -3147,7 +3147,6 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
-    what is missing when it was refused. Not yet tried on a phone.
   - [x] The connection is sealed (version 2 of the protocol): after the proofs every message
     is encrypted with ChaCha20-Poly1305 (RFC 8439), one key per direction, and numbered. The
     keys come from the token and from an X25519 exchange (RFC 7748) of two numbers that each
@@ -3819,6 +3818,21 @@ renderer. It is where the input track and M7's Android part get their acceptance
     follows the text while it is scrolled or typed in. In the text each column has a colour of its own
     (`ValuesTokenizer`). Not done: changing a value in the table itself, a filter, hiding columns, more than 60
     columns (the rest are counted), a header that the file does not have is not asked for. Pictures `table-*`.
+  - [x] Projects on another machine over SSH (File | Open over SSH…, the start screen, `--ssh=user@machine:/folder`;
+    Zed's and VS Code's remote projects), on the JVM desktop. Nothing of the editor runs on the other machine and
+    nothing is installed there: the editor starts this machine's own `ssh`, which signs in with the user's keys and
+    `~/.ssh/config`, and speaks SFTP to it for the files (`Sftp`, version 3, in common code; `SshFs`). Git, the
+    language servers that are installed there and the terminal are started there by `ssh` (`SshProject`,
+    `SshShells`), so the code is read, built and run where it lies; all of them share one connection (ssh's
+    `ControlMaster`), so signing in takes its time once. A file is read in pieces that are asked for sixteen at a time, a
+    folder that is watched is listed every two seconds, a connection that was lost (a laptop that slept) is opened
+    again at the next request, and what `ssh` complains about is said in words that tell what to do (a machine it
+    has not met, a key that is not taken). The project is remembered by its address among the recent ones.
+    Tests ask a server in memory on every platform (`FakeSftpServer`) and a real `sshd` where one is installed
+    (`SshProjectTest`). Not done: typing a password in the editor (ssh uses the desktop's own window for it where
+    `SSH_ASKPASS` is set), the debugger, PDF files, forwarding a port, the native program and Android, a search
+    that runs on the other machine (Find in Files reads each file), and a save is written into the file itself, so a
+    connection that ends in the middle of one leaves half a file. Pictures `ssh-*`.
   - [x] Several branches at once, each in a folder of its own (Git's worktrees): the list of branches says which
     folder one is checked out in and opens it there, and its menu checks a branch out beside the project, or a new
     one that starts there. Deleting such a folder asks first where something in it is in no commit.

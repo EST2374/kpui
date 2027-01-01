@@ -152,8 +152,9 @@ class SitePagesTest {
         val path = inRepository.substringBefore('#').substringBefore('?')
         val target = if (path.isEmpty()) from else File(base, path).normalize()
         // What the Pages workflow puts beside the site: the API reference, the gallery, the apps and the screenshots.
-        val deployed = target.path.removePrefix(site.path + "/")
-        if (deployed != target.path && DEPLOYED.any { deployed == it || deployed.startsWith("$it/") }) return true
+        val whole = target.invariantSeparatorsPath
+        val deployed = whole.removePrefix(site.invariantSeparatorsPath + "/")
+        if (deployed != whole && DEPLOYED.any { deployed == it || deployed.startsWith("$it/") }) return true
         if (deployed.startsWith("images/") && File(root, "docs/$deployed").exists()) return true
         if (!target.exists()) return false
         val anchor = inRepository.substringAfter('#', "")

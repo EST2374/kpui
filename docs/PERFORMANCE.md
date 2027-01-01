@@ -544,6 +544,17 @@ paint now is the first to fetch the rows' caches from memory; views out of sight
 recorded for painting around them, which would otherwise cost each scrolled frame a write per
 row. The other scenarios are unchanged.
 
+## What the benchmarks do not draw with
+
+The benchmarks and the tests draw through `HeadlessWindow`, which keeps one `SkiaSceneRenderer`
+for its life. The desktop window made a new one for every frame (found 2026-12-31), with its
+paint and every blur and colour filter, so none of what the renderer keeps lived longer than a
+frame there. It keeps one now. A frame of 60 cards with shadows allocates 5.7 kB less on the JVM
+(2.9 kB instead of 8.6 kB with the test run alone, 9.3 instead of 15.0 kB among the module's other
+tests), beside the native objects; the time is the same within what can be told (7.5 against
+7.7 ms, medians of 200 frames, each way twice in turn). `SkiaRendererKeptTest` holds the
+difference and that both draw the same picture.
+
 ## Follow-ups
 
 - **Hitboxes of a kept subtree as one block.** A view that is copied around a change copies

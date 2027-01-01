@@ -23,6 +23,9 @@ import platform.posix.*
  * Returns 0 once unlocked, [NOT_LOCKED] if the session is as open as before.
  */
 internal fun lockSession(args: List<String>): Int {
+    // What this prints goes to whoever started it, which may be a shell that is gone by now: the
+    // line about a crash must not end the one program that starts the lock screen again.
+    signal(SIGPIPE, SIG_IGN)
     val service = pamService()
     if (service == null || kpui_pam_load() == 0) {
         println("There is nothing to check a password with: libpam and a service in /etc/pam.d are needed")
@@ -98,9 +101,11 @@ internal fun showLockScreen(args: List<String>): Int {
         val session = lockSession(shellBackground(look)) { screen -> LockView(model, lock, look, screen.name) }
             ?: run { println("The compositor has no ext-session-lock"); return@application quit() }
         unlock = { session.unlock() }
-        session.onLocked = { println("locked"); fflush(stdout) }
+        // From here on an end that did not unlock leaves the session shut without a lock screen,
+        // so it must not look like "could not lock", which nobody starts again.
+        session.onLocked = { code = LOCK_LOST; println("locked"); fflush(stdout) }
         session.onEnded = { unlocked ->
-            if (unlocked) code = 0 else println("The compositor refused: something else has it locked")
+            if (unlocked) code = 0 else { code = NOT_LOCKED; println("The compositor refused: something else has it locked") }
             quit()
         }
         system.startLock()
@@ -139,3 +144,6 @@ internal fun pamService(): String? {
 internal const val LOCK_SCREEN = "lock-screen"
 
 internal const val NOT_LOCKED = 3
+
+/** The lock screen ended while the session was locked, as by a signal that asked it to end: it is started again. */
+internal const val LOCK_LOST = 4
