@@ -15,6 +15,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   finger pushes aside for one of two `SwipeAction`s, with their colour, icon and name behind it. New
   style rules `listitem`, `listitem.selected`, `listitem.title`, `listitem.detail`, `listgroup`,
   `listgroup.title`, `swipeactions` and `swipeaction`.
+- `kpui-core`, Android: of what another app shares, `AndroidFiles.received(intent)` answers with
+  `content` addresses only, and with none of the app's own providers: those are read with the app's
+  own rights, whoever names them. Files an app is opened with (`ACTION_VIEW`) come as before.
 - `kpui-core`: `swipeRow(start, end) { }` is the gesture under it, with a `SwipeSide` behind either
   side: the row follows the finger, leaves when it is let go of far enough or flicked, and its
   place closes before the action runs.
