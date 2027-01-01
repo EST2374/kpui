@@ -401,6 +401,49 @@ class SdlWindowTest {
         assertEquals("kpui ✓", host.clipboardText)
     }
 
+    // The frames drawn in [millis] while something asks for one after each, as an animation does.
+    private fun framesIn(millis: Long): Int {
+        var frames = 0
+        var last = host.window.frameTimeNanos
+        val end = nowMillis() + millis
+        while (nowMillis() < end) {
+            host.requestFrame()
+            loop.step(0)
+            val time = host.window.frameTimeNanos
+            if (time != last) {
+                last = time
+                frames++
+            }
+        }
+        return frames
+    }
+
+    @Test
+    fun aWindowWithAHighestRateDrawsNoMoreFramesThanThat() {
+        host.window.maxFrameRate = 20f
+        // The first at once, then one every 50 ms; a machine that is busy draws fewer, never more.
+        val held = framesIn(500)
+        assertTrue(held in 5..11, "$held frames in half a second at 20 a second")
+        host.window.maxFrameRate = 0f
+        val free = framesIn(500)
+        assertTrue(free > 11, "$free frames in half a second without a limit")
+    }
+
+    @Test
+    fun aClickEndsTheWaitForTheNextFrame() {
+        // A step of ten seconds: nothing in this test waits that long.
+        host.window.maxFrameRate = 0.1f
+        host.requestFrame()
+        loop.step(0)
+        val first = host.window.frameTimeNanos
+        host.requestFrame()
+        loop.step(0)
+        loop.step(0)
+        assertEquals(first, host.window.frameTimeNanos, "the next frame is held back")
+        click(50f, 50f)
+        assertTrue(host.window.frameTimeNanos != first, "the frame after a click comes at once")
+    }
+
     @Test
     fun keyNamesAreTheJvmHosts() {
         assertEquals("enter", keyName(SDLK_RETURN))

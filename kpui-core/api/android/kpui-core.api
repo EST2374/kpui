@@ -3799,6 +3799,7 @@ public final class dev/kpui/Window {
 	public final fun focusNext ()V
 	public final fun focusPrevious ()V
 	public final fun forgetState (Ljava/lang/String;)V
+	public final fun frameWaitNanos ()J
 	public final fun get (Ldev/kpui/Inherited;)Ljava/lang/Object;
 	public final fun getAcceptsMultiLineText ()Z
 	public final fun getAcceptsPictures ()Z
@@ -3822,6 +3823,7 @@ public final class dev/kpui/Window {
 	public final fun getInspecting ()Z
 	public final fun getKeepsScreenOn ()Z
 	public final fun getKeymap ()Ldev/kpui/Keymap;
+	public final fun getMaxFrameRate ()F
 	public final fun getOnFrameStats ()Lkotlin/jvm/functions/Function1;
 	public final fun getOnSemanticsChanged ()Lkotlin/jvm/functions/Function1;
 	public final fun getPlatformViews ()Ljava/util/List;
@@ -3890,6 +3892,7 @@ public final class dev/kpui/Window {
 	public final fun setDefaultTextStyle (Ldev/kpui/TextStyle;)V
 	public final fun setImeSelection (II)Z
 	public final fun setInspecting (Z)V
+	public final fun setMaxFrameRate (F)V
 	public final fun setOnFrameStats (Lkotlin/jvm/functions/Function1;)V
 	public final fun setOnSemanticsChanged (Lkotlin/jvm/functions/Function1;)V
 	public final fun setTextFromAccessibility (ILjava/lang/String;)Z

@@ -1527,6 +1527,29 @@ screen really is that slow, a canvas is woken half a refresh before its time, no
 with those a phone on its battery drew one picture in nine too few, since a timer that comes too
 late for a refresh waits 33 ms for the next.
 
+### Fewer frames to save power
+
+On the desktop an app can ask for the opposite: `Window.maxFrameRate` is the most frames a
+second the window draws while something in it keeps moving, 0 for as many as the screen shows.
+The editor sets 30 while the system's power profile is "power saver", as its settings say: a
+text that scrolls at 120 frames a second costs four times the frames of one at 30, and each
+costs the CPU and the GPU work.
+
+What is limited are frames that follow one another. The window keeps when the next one may
+start (`frameDueNanos`), a step of `1 / maxFrameRate` after the last; a frame that comes within
+a step of its time keeps the steps, so that a timer which fires a millisecond late does not
+slow the rate, and one that comes later starts them anew. So the first frame after a pause is
+never held back. Nor is the frame after a key, typed text, or a button pressed or let go
+(`showAtOnce`): what the user does shows as soon as without a limit, also in the middle of an
+animation. Moving the pointer, the wheel and a key that is held do not count as that.
+
+The window cannot hold a frame back itself, since it is the host that draws. A host asks
+`Window.frameWaitNanos()` when it is about to draw for a request and waits that long: the AWT
+window with a Swing timer (`HeldFrames`, which lets a frame through at once when input ended
+the wait), the SDL window in its loop (`SdlWindow.drawIfWanted`). The frames a host draws for
+its own reasons, a window that is resized or uncovered, are not held. Android and the browser
+draw in the screen's own step and do not follow the limit.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
