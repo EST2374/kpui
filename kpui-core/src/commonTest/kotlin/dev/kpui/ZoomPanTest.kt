@@ -311,8 +311,9 @@ class ZoomPanTest {
         window.mouseDown(100f, 100f)
         window.mouseMove(60f, 100f)
         val dragged = window.redraw()
-        assertEquals(-40f, dragged.textXs()["P0"], "the page follows the finger")
-        assertEquals(160f, dragged.textXs()["P1"])
+        // Without the 3 px that made the press a drag.
+        assertEquals(-37f, dragged.textXs()["P0"], "the page follows the finger")
+        assertEquals(163f, dragged.textXs()["P1"])
         window.mouseUp(60f, 100f)
         window.redraw(300L)
         assertEquals(emptyList<Int>(), view.changes, "a slow drag back turns no page")
