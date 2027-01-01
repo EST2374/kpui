@@ -64,14 +64,17 @@ class SkinValidator(private val contract: SkinContract) {
 
     private fun ResolvedSkin.without(part: SkinPart): ResolvedSkin = ResolvedSkin(contract, when (part) {
         // The names of the sizes stay: the arrangement may use them.
-        SkinPart.Styles -> manifest.copy(tokens = Tokens(sizes = manifest.tokens.sizes, icons = manifest.tokens.icons), styles = emptyMap())
+        SkinPart.Styles -> manifest.copy(
+            tokens = Tokens(sizes = manifest.tokens.sizes, icons = manifest.tokens.icons), styles = emptyMap(),
+            screens = manifest.screens.mapValues { (_, all) -> all.map { one -> one.copy(styles = one.styles.mapValues { it.value.colorless() }) } },
+        )
         is SkinPart.Screen -> manifest.copy(screens = manifest.screens - part.screen)
         else -> manifest
     }, meant)
 
     /** What is to blame for a fault in [screen]: its arrangement if it is the skin's, else the styles. */
-    private fun ResolvedSkin.blame(screen: SkinScreen): Pair<SkinPart, String> =
-        if (arranges(screen.id)) SkinPart.Screen(screen.id) to "screens.${screen.id}" else SkinPart.Styles to "styles"
+    private fun ResolvedSkin.blame(screen: SkinScreen, rule: SizeRule?): Pair<SkinPart, String> =
+        if (arranges(screen.id) && !standsIn(screen.id, rule)) SkinPart.Screen(screen.id) to "screens.${screen.id}" else SkinPart.Styles to "styles"
 
     // ---- contrast -------------------------------------------------------------------------
 
@@ -96,14 +99,19 @@ class SkinValidator(private val contract: SkinContract) {
             pair(ThemeColor.Accent, ThemeColor.Window, LARGE_TEXT)
             pair(ThemeColor.OnAccent, ThemeColor.Accent)
             pair(ThemeColor.Danger, ThemeColor.Window, LARGE_TEXT)
-            for (role in contract.roles) {
+            fun filled(role: String, worn: WornSkin, path: String) {
                 val look = worn.look(role)
-                look.fill?.let { measure("styles.$role", "text on its fill", look.text, it, least(look)) }
-                look.fillOn?.let { measure("styles.$role", "text on its fill while it is on", look.textOn ?: look.text, it, least(look)) }
+                look.fill?.let { measure("$path.$role", "text on its fill", look.text, it, least(look)) }
+                look.fillOn?.let { measure("$path.$role", "text on its fill while it is on", look.textOn ?: look.text, it, least(look)) }
             }
+            for (role in contract.roles) filled(role, worn, "styles")
             for (screen in contract.screens) for (size in listOf(null) + SizeRule.entries) {
                 if (skin.standsIn(screen.id, size)) continue
-                skin.arrangement(screen.id, size)?.grounds(palette.window, worn) { id, ground ->
+                val arrangement = skin.arrangement(screen.id, size) ?: continue
+                @Suppress("NAME_SHADOWING")
+                val worn = worn.within(arrangement)
+                for (role in arrangement.styles.keys) if (role in contract.roles) filled(role, worn, "screens.${screen.id}.styles")
+                arrangement.root.grounds(palette.window, worn) { id, ground ->
                     val slot = contract.slot(id) ?: return@grounds
                     for (each in listOf(slot) + screen.insteadOf(slot)) {
                         val look = worn.look(each)
@@ -137,6 +145,7 @@ class SkinValidator(private val contract: SkinContract) {
     // ---- layout ---------------------------------------------------------------------------
 
     private fun usable(skin: ResolvedSkin): List<SkinIssue> = contract.screens.flatMap { screen ->
+        if (screen.isWide) return@flatMap measure(skin, screen, null, WIDE, "a small phone on its side")
         val usual = skin.arrangement(screen.id, null)
         // With an arrangement for a short screen the usual one is never on one: neither as it is
         // usually, nor with what comes and goes, which needs a higher one.
@@ -151,13 +160,14 @@ class SkinValidator(private val contract: SkinContract) {
 
     private fun measure(skin: ResolvedSkin, screen: SkinScreen, rule: SizeRule?, phone: Size, at: String, more: Boolean = true): List<SkinIssue> {
         val size = Size(phone.width, phone.height - screen.kept)
-        val (part, path) = skin.blame(screen)
+        val (part, path) = skin.blame(screen, rule)
         val issues = ArrayList<SkinIssue>()
         fun wrong(message: String) { issues.add(SkinIssue(part, path, "$message, on $at")) }
 
-        val worn = skin.wear(contract.light)
+        val arrangement = skin.arrangement(screen.id, rule)!!
+        val worn = skin.wear(contract.light).within(arrangement)
         val boxes = boxes(screen, worn, rule, size, more)
-        val there = skin.arrangement(screen.id, rule)!!.slots().mapNotNull(contract::slot).filter { more || !it.isMore }
+        val there = arrangement.root.slots().mapNotNull(contract::slot).filter { more || !it.isMore }
         for (slot in there) {
             val box = boxes[slot.id] ?: Rect.Zero
             val look = worn.look(slot, skin.standsIn(screen.id, rule))

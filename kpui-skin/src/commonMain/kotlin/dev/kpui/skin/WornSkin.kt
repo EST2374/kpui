@@ -39,19 +39,19 @@ class ResolvedSkin internal constructor(
      * How [screen] is arranged on a window of this [size]. A skin without an arrangement for a
      * wide one gets the app's there; `null` when the app has none either.
      */
-    internal fun arrangement(screen: String, size: SizeRule?): Node? = manifest.arranged(screen, size) ?: own.arranged(screen, size)
+    internal fun arrangement(screen: String, size: SizeRule?): Arrangement? = manifest.arranged(screen, size) ?: own.arranged(screen, size)
 
-    private fun SkinManifest.arranged(screen: String, size: SizeRule?): Node? {
-        fun of(rule: SizeRule?) = screens[screen]?.firstOrNull { it.whenSize == rule }?.root
+    private fun SkinManifest.arranged(screen: String, size: SizeRule?): Arrangement? {
+        fun of(rule: SizeRule?) = screens[screen]?.firstOrNull { it.whenSize == rule }
         return of(size) ?: if (size == SizeRule.Short) of(null) else null
     }
 
     /**
-     * Whether the app's arrangement stands in for the skin's own here. Its styles were made for
-     * that one: a dark text on a light box of its own may lie on a dark window now, and then
-     * takes the colour of the theme ([SlotLook.on]).
+     * Whether the app's arrangement stands in for one of the skin's own here. The styles of a skin that
+     * arranges anything were made for that: a dark text on a light box of its own may lie on a dark
+     * window now, and then takes the colour of the theme ([SlotLook.on]).
      */
-    internal fun standsIn(screen: String, size: SizeRule?): Boolean = !isDefault && screen in meant && manifest.arranged(screen, size) == null
+    internal fun standsIn(screen: String, size: SizeRule?): Boolean = !isDefault && meant.isNotEmpty() && manifest.arranged(screen, size) == null
 
     /** The size [size] stands for. A skin's own names come first; those of the app's arrangements are its own. */
     internal fun size(size: SkinSize): Float = size.name?.let { manifest.tokens.sizes[it] ?: own.tokens.sizes[it] } ?: size.fixed
@@ -88,20 +88,29 @@ data class SlotLook(
 }
 
 /** A [skin] in light or dark mode: its [theme], for the app's menus and dialogs, and the look of every role. */
-class WornSkin internal constructor(val skin: ResolvedSkin, private val app: Theme) {
+class WornSkin private constructor(val skin: ResolvedSkin, private val app: Theme, private val arrangement: Arrangement?, theme: Theme?) {
+    internal constructor(skin: ResolvedSkin, app: Theme) : this(skin, app, null, null)
+
     // Of a skin with one set of colours, the one it has; what a set lacks is taken from the other.
     private val colors: Map<String, Color> = skin.manifest.tokens.let { tokens ->
         val (first, second) = if (app.isDark) tokens.dark to tokens.light else tokens.light to tokens.dark
         if (first.isEmpty()) second else second.filterKeys { key -> ThemeColor.entries.none { it.key == key } } + first
     }
 
-    val theme: Theme = if (skin.isDefault) app else dress(app.isDark)
+    val theme: Theme = theme ?: if (skin.isDefault) app else dress(app.isDark)
+
+    private val inArrangements = ArrayList<WornSkin>()
+
+    /** This skin with what [arrangement] says of its own about the styles. */
+    internal fun within(arrangement: Arrangement?): WornSkin =
+        if (arrangement == null || arrangement.styles.isEmpty() || arrangement === this.arrangement) this
+        else inArrangements.find { it.arrangement === arrangement } ?: WornSkin(skin, app, arrangement, theme).also { inArrangements.add(it) }
 
     private val looks = HashMap<String, SlotLook>()
 
     /** The look of the slots of [role]. */
     fun look(role: String): SlotLook = looks.getOrPut(role) {
-        val style = skin.style(role)
+        val style = skin.style(role).let { arrangement?.styles?.get(role)?.over(it) ?: it }
         SlotLook(
             fill = style.fill?.let(::color), text = style.text?.let(::color) ?: theme.palette.text,
             size = style.size?.let(skin::size) ?: 16f, weight = style.weight ?: FontWeight.Normal,
@@ -136,7 +145,7 @@ class WornSkin internal constructor(val skin: ResolvedSkin, private val app: The
     }
 
     // The app's own look in the same mode, for its arrangements.
-    private val own: WornSkin by lazy { if (skin.isDefault) this else skin.contract.defaultSkin.wear(app) }
+    private val own: WornSkin by lazy { if (skin.isDefault) this else skin.contract.defaultSkin.wear(app).within(arrangement) }
 
     /**
      * The look of [slot] on an arrangement of the app that stands in for the skin's. How a button is

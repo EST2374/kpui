@@ -87,6 +87,11 @@ class AreaSlot internal constructor(
     val sample: String,
     /** Whether what is drawn ends at its box. A light around a picture goes beyond it. */
     val isClipped: Boolean,
+    /**
+     * Slots it stands for: many keys that take turns in one row. An arrangement has either this part or
+     * each of them, in places of its own.
+     */
+    val covers: List<Slot>,
 ) : Slot(id, role, label, isRequired, collapses)
 
 /** See [ActionSlot.fixed]. */
@@ -99,6 +104,10 @@ class SkinScreen internal constructor(
     val slots: List<Slot>,
     /** How much of the height the app keeps for itself, for a bar at the foot. */
     val kept: Float,
+    /** Those of its slots that an arrangement may leave out here: keys that do nothing on this screen. */
+    val optional: Set<Slot>,
+    /** Whether it is only ever seen on a window wider than high. Its usual arrangement is for that one then. */
+    val isWide: Boolean,
 ) {
     /** What stands where [slot] has its place at times. */
     internal fun insteadOf(slot: Slot): List<Slot> = slots.filter { (it as? ActionSlot)?.insteadOf == slot.id }
@@ -183,10 +192,13 @@ abstract class SkinContract(val app: String, val version: Int, private val defau
     /** A part the app draws itself, see [AreaSlot] and [Slot.collapses]. */
     protected fun area(
         id: String, role: String, label: String, room: Size, sample: String = "", required: Boolean = true, collapses: Boolean = false, clipped: Boolean = true,
-    ): AreaSlot = slot(AreaSlot(id, role, label, required, collapses, room, sample, clipped))
+        covers: List<Slot> = emptyList(),
+    ): AreaSlot = slot(AreaSlot(id, role, label, required, collapses, room, sample, clipped, covers))
 
-    /** A screen made of [slots]; a slot may be on several. The app keeps [kept] of its height for itself. */
-    protected fun screen(id: String, slots: List<Slot>, kept: Float = 0f): SkinScreen = SkinScreen(this, id, slots, kept).also {
+    /** A screen made of [slots]; a slot may be on several. See [SkinScreen] for the rest. */
+    protected fun screen(
+        id: String, slots: List<Slot>, kept: Float = 0f, optional: Collection<Slot> = emptyList(), wide: Boolean = false,
+    ): SkinScreen = SkinScreen(this, id, slots, kept, optional.toSet(), wide).also {
         require(allScreens.put(id, it) == null) { "The screen \"$id\" is there twice" }
     }
 

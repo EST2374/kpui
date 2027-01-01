@@ -77,6 +77,9 @@ data class SlotStyle(
         radius ?: under.radius, corners ?: under.corners, border ?: under.border, align ?: under.align,
         fillOn ?: under.fillOn, textOn ?: under.textOn, face ?: under.face, word ?: under.word, stroke ?: under.stroke,
     )
+
+    /** This style without its colours. */
+    internal fun colorless(): SlotStyle = copy(fill = null, text = null, border = null, fillOn = null, textOn = null)
 }
 
 /** When an arrangement applies; without a rule it applies whenever no other does. */
@@ -103,8 +106,8 @@ enum class SizeRule(val key: String) {
     }
 }
 
-/** One arrangement of a screen. */
-data class Arrangement(val whenSize: SizeRule?, val root: Node)
+/** One arrangement of a screen. What [styles] say, by role, holds in it only: smaller signs where there is less room. */
+data class Arrangement(val whenSize: SizeRule?, val root: Node, val styles: Map<String, SlotStyle> = emptyMap())
 
 /**
  * A part of an arrangement. [weight] is its share of the room along the box it is in; without one
@@ -235,18 +238,18 @@ private fun SkinManifest.toJson(): Map<String, Any?> = fields(
         "sizes" to tokens.sizes, "icons" to tokens.icons,
         "corners" to tokens.corners?.let(CORNERS::keyOf), "font" to tokens.font?.key,
     ),
-    "styles" to styles.mapValues { (_, style) ->
-        fields(
-            "fill" to style.fill?.toJson(), "text" to style.text?.toJson(), "size" to style.size?.toJson(),
-            "weight" to style.weight?.let(WEIGHTS::keyOf), "font" to style.font?.key, "radius" to style.radius?.toJson(),
-            "corners" to style.corners?.let(CORNERS::keyOf), "border" to style.border?.toJson(), "align" to style.align?.let(ALIGNS::keyOf),
-            "fillOn" to style.fillOn?.toJson(), "textOn" to style.textOn?.toJson(), "face" to style.face?.toJson(),
-            "word" to style.word?.let(WORDS::keyOf), "stroke" to style.stroke,
-        )
-    },
+    "styles" to styles.mapValues { it.value.toJson() },
     "screens" to screens.mapValues { (_, arrangements) ->
-        arrangements.map { fields("when" to it.whenSize?.key, "root" to it.root.toJson()) }
+        arrangements.map { one -> fields("when" to one.whenSize?.key, "styles" to one.styles.mapValues { it.value.toJson() }, "root" to one.root.toJson()) }
     },
+)
+
+private fun SlotStyle.toJson(): Map<String, Any?> = fields(
+    "fill" to fill?.toJson(), "text" to text?.toJson(), "size" to size?.toJson(),
+    "weight" to weight?.let(WEIGHTS::keyOf), "font" to font?.key, "radius" to radius?.toJson(),
+    "corners" to corners?.let(CORNERS::keyOf), "border" to border?.toJson(), "align" to align?.let(ALIGNS::keyOf),
+    "fillOn" to fillOn?.toJson(), "textOn" to textOn?.toJson(), "face" to face?.toJson(),
+    "word" to word?.let(WORDS::keyOf), "stroke" to stroke,
 )
 
 private fun pad(pad: List<SkinSize>): Any? = if (pad.size == 1) pad[0].toJson() else pad.map { it.toJson() }.ifEmpty { null }

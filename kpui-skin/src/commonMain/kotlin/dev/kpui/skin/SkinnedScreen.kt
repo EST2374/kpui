@@ -145,17 +145,21 @@ fun ParentElement.skinned(
     skin: WornSkin,
     size: SizeRule? = screen.size(),
     block: Div.() -> Unit = {},
-): Div = provide(CurrentSkin, skin) {
-    col(); flex1(); minH(0.px); minW(0.px)
-    skin.skin.arrangement(screen.screen.id, size)?.let { SkinDrawing(screen.screen, skin, size, screen.bound).run { part(it, inRow = false, isRoot = true, ground = skin.theme.palette.window) } }
-    block()
+): Div {
+    val arrangement = skin.skin.arrangement(screen.screen.id, size)
+    val worn = skin.within(arrangement)
+    return provide(CurrentSkin, worn) {
+        col(); flex1(); minH(0.px); minW(0.px)
+        arrangement?.let { SkinDrawing(screen.screen, worn, size, screen.bound).run { part(it.root, inRow = false, isRoot = true, ground = skin.theme.palette.window) } }
+        block()
+    }
 }
 
 /** A picture of [screen] in [skin], [scale] times as large: its boxes, keys and signs, without anything to click. */
 fun ParentElement.skinPicture(screen: SkinScreen, skin: WornSkin, scale: Float, block: Div.() -> Unit = {}): Div = themed(skin.theme) {
     col(); bg(skin.theme.palette.window); overflowHidden()
     fontFamily(skin.theme.metrics.fontFamily ?: SkinFont.Sans.family)
-    skin.skin.arrangement(screen.id, null)?.let { SkinDrawing(screen, skin, size = null, bound = null, scale).run { part(it, inRow = false, isRoot = true, ground = skin.theme.palette.window) } }
+    skin.skin.arrangement(screen.id, null)?.let { SkinDrawing(screen, skin.within(it), size = null, bound = null, scale).run { part(it.root, inRow = false, isRoot = true, ground = skin.theme.palette.window) } }
     block()
 }
 

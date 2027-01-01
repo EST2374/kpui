@@ -157,6 +157,12 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         for ((at, item) in value.withIndex()) {
             val arrangement = Fields(item as? Map<*, *> ?: return wrong("an arrangement is an object"), "$path[$at]", part)
             val rule = arrangement.choice("when", SizeRule.entries.associateBy { it.key })
+            val dress = arrangement.sub("styles")
+            // Only what there is a style for: a name that is new here would be nobody's.
+            val own = dress?.keys().orEmpty().mapNotNull { key ->
+                if (key in styles || key in contract.roles) dress!!.sub(key)?.let { key to style(it) }
+                else null.also { dress!!.any(key); dress.wrong(key, "there is no style \"$key\"") }
+            }.toMap()
             val root = arrangement.sub("root")
             if (root == null) arrangement.wrong("root", "missing") else {
                 count = 0
@@ -164,7 +170,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
                 if (out.any { it.whenSize == rule }) arrangement.wrong("when", "there are two for the same size")
                 if (node != null) {
                     complete(node, screen, arrangement)
-                    if (rule in sizes) out.add(Arrangement(rule, node))
+                    if (rule in sizes) out.add(Arrangement(rule, node, own))
                     else issues.add(SkinIssue(part, arrangement.at("when"), "the app keeps its own arrangement for this size; left out", isError = false))
                 }
             }
@@ -232,12 +238,15 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         val there = root.slots()
         val known = screen.slots.associateBy { it.id }
         fun instead(slot: Slot?): String? = (slot as? ActionSlot)?.insteadOf
+        // By the slots that a part of the app's own stands for, the part that does.
+        val covered = there.distinct().mapNotNull { known[it] as? AreaSlot }.flatMap { area -> area.covers.map { it.id to area } }.toMap()
         for (id in there.distinct()) {
             if (id !in known) arrangement.wrong("root", "there is no slot \"$id\" on this screen")
+            else if (id in covered) arrangement.wrong("root", "\"$id\" is in \"${covered[id]}\" already")
             else instead(known[id])?.let { arrangement.wrong("root", "\"$id\" comes by itself where \"$it\" is") }
         }
         for ((id, times) in there.groupingBy { it }.eachCount()) if (times > 1) arrangement.wrong("root", "\"$id\" is there $times times")
-        for (slot in screen.slots) if (slot.isRequired && slot.id !in there && instead(slot) == null) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
+        for (slot in screen.slots) if (slot.isRequired && slot !in screen.optional && slot.id !in there && slot.id !in covered && instead(slot) == null) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
     }
 
     /** An object of the manifest: each value read by its type, what is wrong told with its path. */
