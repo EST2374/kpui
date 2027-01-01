@@ -3147,7 +3147,6 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
     since K7.
-    what is missing when it was refused. Not yet tried on a phone.
   - [x] The connection is sealed (version 2 of the protocol): after the proofs every message
     is encrypted with ChaCha20-Poly1305 (RFC 8439), one key per direction, and numbered. The
     keys come from the token and from an X25519 exchange (RFC 7748) of two numbers that each
