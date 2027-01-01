@@ -36,6 +36,16 @@ data class Note(val name: String, val text: String, val modified: Long) {
 /** Changes that did not reach the disk: to the notes [names], the last time because of [reason] ([reasonOf]). */
 data class Unsaved(val names: Set<String>, val reason: String)
 
+/** Notes that are there and could not be read: those in the files [names], or a whole shelf where that is empty, because of [reason] ([reasonOf]). */
+data class Unread(val names: Set<String>, val reason: String)
+
+/**
+ * That a shelf was not read whole ([NoteStore.load]). The notes in the files [names] are there and
+ * cannot be read, or, where that is empty, not even which notes there are is known. [read] are the
+ * others: not all there are, so what is missing in them must not be taken for deleted.
+ */
+class UnreadNotesException(val read: List<Note>, val names: Set<String>, cause: Throwable) : IOException(cause.message, cause)
+
 /**
  * Where the notes are kept (APPS-ROADMAP.md, W3): one Markdown file per note, so that the notes
  * can be read, copied and moved without the app. [FolderNoteStore] keeps them in a folder, on
@@ -45,7 +55,10 @@ data class Unsaved(val names: Set<String>, val reason: String)
  * and [flush] waits for all of them. One that fails is told in [unsaved] and stays queued.
  */
 interface NoteStore {
-    /** Every note on [shelf], in no particular order. */
+    /**
+     * Every note on [shelf], in no particular order. Throws an [UnreadNotesException] when there may
+     * be more than could be read; a shelf that is not there yet has none.
+     */
     suspend fun load(shelf: Shelf): List<Note>
 
     /** Writes [note] onto [shelf], replacing the file of the same name. */
@@ -224,22 +237,74 @@ class FolderNoteStore(private val folder: Folder) : NoteStore {
     // Reading goes through the writer too, so it sees every write queued before it.
     override suspend fun load(shelf: Shelf): List<Note> = withContext(writer.dispatcher) {
         makeWaiting()
-        if (waiting.isEmpty()) return@withContext files(shelf)
+        if (waiting.isEmpty()) return@withContext files(shelf).all()
         // The notes as they are to be, not as an old file has them.
-        val shelves = Shelf.entries.associateWith { on -> files(on).associateByTo(LinkedHashMap()) { it.name } }
+        val shelves = Shelf.entries.associateWith(::files)
         for (change in waiting.values.flatten()) when (change) {
-            is Change.Write -> shelves.getValue(change.shelf)[change.name] = change.note
+            is Change.Write -> shelves.getValue(change.shelf).put(change.note)
             is Change.Delete -> shelves.getValue(change.shelf).remove(change.name)
-            is Change.Move -> shelves.getValue(change.from).remove(change.name)?.let {
-                shelves.getValue(change.to)[change.name] = it.copy(modified = change.modified)
+            is Change.Move -> shelves.getValue(change.from).notes.remove(change.name)?.let {
+                shelves.getValue(change.to).put(it.copy(modified = change.modified))
             }
         }
-        shelves.getValue(shelf).values.toList()
+        shelves.getValue(shelf).all()
     }
 
-    private fun files(shelf: Shelf): List<Note> =
-        folder.list(dir(shelf)).orEmpty().filter { !it.isFolder && (it.name.endsWith(".md") || it.name.endsWith(".txt")) }
-            .mapNotNull { file -> runCatching { Note(file.name, folder.readText(path(shelf, file.name)), file.modified) }.getOrNull() }
+    // What is on a shelf, by name, and what could not be read of it.
+    private class Found {
+        val notes = LinkedHashMap<String, Note>()
+        private val unread = LinkedHashSet<String>()
+        private var failure: Throwable? = null
+        private var listed = true
+
+        fun put(note: Note) {
+            notes[note.name] = note
+            unread -= note.name
+        }
+
+        fun remove(name: String) {
+            notes -= name
+            unread -= name
+        }
+
+        fun unread(name: String, e: Throwable) {
+            unread += name
+            failure = failure ?: e
+        }
+
+        fun notListed(e: Throwable) {
+            listed = false
+            failure = e
+        }
+
+        fun all(): List<Note> {
+            val read = notes.values.toList()
+            val e = failure
+            if (e != null && (!listed || unread.isNotEmpty())) throw UnreadNotesException(read, if (listed) unread else emptySet(), e)
+            return read
+        }
+    }
+
+    private fun files(shelf: Shelf): Found {
+        val found = Found()
+        val files = folder.list(dir(shelf))
+        if (files == null) {
+            // Not there is an empty shelf; there and not to be listed is one nobody knows.
+            if (folder.exists(dir(shelf))) found.notListed(IOException("the notes' folder cannot be read"))
+            return found
+        }
+        for (file in files) {
+            if (file.isFolder || !file.name.endsWith(".md") && !file.name.endsWith(".txt")) continue
+            val path = path(shelf, file.name)
+            try {
+                found.put(Note(file.name, folder.readText(path), file.modified))
+            } catch (e: Throwable) {
+                // Also a file too large for the memory. One that went since it was listed is no failure.
+                if (folder.exists(path)) found.unread(file.name, e)
+            }
+        }
+        return found
+    }
 
     override fun write(note: Note, shelf: Shelf) {
         change(Change.Write(note, shelf))

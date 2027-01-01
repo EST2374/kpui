@@ -18,6 +18,14 @@ object OpenFile : Action {
     override val label: String get() = "Open file…"
 }
 
+/**
+ * Asks for a folder on another machine and opens it as the project of this window, reached with
+ * the system's `ssh` as Zed's and VS Code's remote projects are. It has no key.
+ */
+object OpenOverSsh : Action {
+    override val label: String get() = "Open over SSH…"
+}
+
 /** Closes the project and shows the start screen with the recent projects (IntelliJ's File | Close Project, which has no key). */
 object CloseProject : Action {
     override val label: String get() = "Close project"

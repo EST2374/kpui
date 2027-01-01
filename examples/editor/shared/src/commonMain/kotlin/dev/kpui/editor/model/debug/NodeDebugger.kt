@@ -123,7 +123,7 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
             for ((line, condition) in want) {
                 if (now.any { it.line == line }) continue
                 // A module is known by its address, TypeScript and what `require` reads by the bare path.
-                val place = linkedMapOf<String, Any?>("lineNumber" to line, "urlRegex" to "^(?:file://)?(?:" + escaped(path) + "|" + escaped(encoded(path)) + ")$")
+                val place = linkedMapOf<String, Any?>("lineNumber" to line, "urlRegex" to urlsOf(path))
                 if (condition.isNotEmpty()) place["condition"] = condition
                 val said = orNull { rpc.request("Debugger.setBreakpointByUrl", place) } ?: continue
                 now += Placed(line, condition, said["breakpointId"].asString() ?: continue, !said["locations"].asList().isNullOrEmpty())
@@ -369,7 +369,7 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
         private val LENGTH = Regex("""\((\d+)\)$""")
 
         // What a program's author did not write: Node's own code, and the packages.
-        private val HIDDEN = listOf(Regex("^node:"), Regex("/node_modules/"))
+        private val HIDDEN = listOf(Regex("^node:"), Regex("""[/\\]node_modules[/\\]"""))
 
         // What Node gives each file that is no ES module.
         private val OF_A_MODULE = setOf("exports", "require", "module", "__filename", "__dirname")
@@ -378,9 +378,20 @@ class NodeDebugger(transport: LspTransport, private val isOwn: (path: String) ->
 
         /** The path of a script that is called [url]: an address, or a path already; `null` for what Node made itself. */
         fun pathOf(url: String): String? = when {
-            url.startsWith("file://") -> decoded(url.removePrefix("file://"))
-            PathText.isAbsolute(url) -> url
+            // In front of a drive the address has a slash more: file:///C:/shop.js.
+            url.startsWith("file://") -> decoded(url.removePrefix("file://")).let { if (DRIVE.containsMatchIn(it)) it.substring(1) else it }
+            PathText.isAbsolute(url) -> PathText.slashed(url)
             else -> null
+        }
+
+        private val DRIVE = Regex("^/[A-Za-z]:")
+
+        /** What Node may call the script at [path], as a pattern: its address, or the path as the system writes it. */
+        fun urlsOf(path: String): String {
+            val slashed = PathText.slashed(path)
+            val isWindows = !slashed.startsWith("/")
+            val bare = escaped(slashed).let { if (isWindows) it.replace("\\/", """[/\\]""") else it }
+            return "^(?:file://" + (if (isWindows) "/" else "") + ")?(?:" + bare + "|" + escaped(encoded(slashed)) + ")$"
         }
 
         private fun decoded(text: String): String {

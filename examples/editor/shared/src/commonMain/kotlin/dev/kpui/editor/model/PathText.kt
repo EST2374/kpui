@@ -26,6 +26,12 @@ object PathText {
         return drive + "/" + parts.joinToString("/")
     }
 
+    /**
+     * [path] as the editor writes paths: with slashes, also where Windows gave it with backslashes
+     * (`C:\src\A.kt`, `\\server\share`). Anywhere else a backslash is a letter of a name, and stays.
+     */
+    fun slashed(path: String): String = if (drive(path).isNotEmpty() || path.startsWith("\\\\")) path.replace('\\', '/') else path
+
     /** The folder [path] is in, or `null` for the top (`/`, `C:/`). */
     fun parent(path: String): String? {
         val whole = normalize(path)
@@ -66,7 +72,7 @@ object PathText {
 
     /** [path] with [home] at its start written as `~`, the way a path is shown. */
     fun abbreviate(path: String, home: String): String {
-        val base = home.trimEnd('/', '\\')
+        val base = slashed(home).trimEnd('/')
         return when {
             base.isEmpty() -> path
             path == base -> "~"

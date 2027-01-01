@@ -70,7 +70,7 @@ class GitPicturesTest {
     }
 
     private fun open(theme: Theme = Theme.light(), scale: Float = 1f, width: Int = 1200, height: Int = 760): Pair<IdeView, HeadlessWindow> {
-        val ide = IdeView(NioProjectFs, root.path)
+        val ide = IdeView(NioProjectFs, root.invariantSeparatorsPath)
         val window = HeadlessWindow(width, height, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         until(window, "Git") { ide.gitStatus != null }
@@ -107,7 +107,7 @@ class GitPicturesTest {
         assertTrue(before.right < after.x)
         assertTrue(window.shows("Before") && window.shows("After") && !window.shows("Not a text"))
         assertNull(tool.comparison.diff)
-        assertTrue(tool.isTicked("$root/art/logo.png"), "it goes in as a whole")
+        assertTrue(tool.isTicked("${root.invariantSeparatorsPath}/art/logo.png"), "it goes in as a whole")
 
         // One is looked at closer; that and the list's keys stay when the file is written once more.
         val larger = window.find { it.key == "larger" }.maxBy { it.bounds.x }.bounds
@@ -199,7 +199,7 @@ class GitPicturesTest {
             window.screenshot(File(out, "git-pictures-$name.png"))
             window.dispose()
             val (small, phone) = open(theme, scale = 2f, width = 390, height = 780)
-            small.commits!!.show("$root/art/logo.png")
+            small.commits!!.show("${root.invariantSeparatorsPath}/art/logo.png")
             until(phone, "both on a phone") { phone.pictures().size == 2 }
             phone.pictures().let { (before, after) -> assertTrue(before.bottom < after.y) }
             phone.screenshot(File(out, "git-pictures-phone-$name.png"))
