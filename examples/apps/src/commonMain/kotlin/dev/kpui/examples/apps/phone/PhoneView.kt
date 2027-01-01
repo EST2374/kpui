@@ -2,6 +2,10 @@ package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
 import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.withAppRows
+import dev.kpui.examples.apps.toggleItem
+import dev.kpui.examples.apps.barButton
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.titleHeight
@@ -82,7 +86,7 @@ private const val ABOVE_CONTACTS = 108f
 private val padRows = listOf("123", "456", "789", "*0#")
 
 /** The phone app's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, style = { it.withAppNavigation() })
+fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, style = { it.withAppNavigation().withAppRows(title = 16f, detail = 13f, height = 64f, apart = 2f) })
 
 /**
  * The phone app's screen: the dial pad, which works from the start, the recent calls and the
@@ -130,7 +134,7 @@ class PhoneView(
         if (call.control == null || call.phase == CallPhase.Ended) return
         div {
             id("back-to-call"); row(); itemsCenter(); gap(10.px); h(44.px); mx(12.px); mt(8.px); px(16.px); flexNone()
-            roundedFull(); bg(KpuiGreen.Light); cursorPointer()
+            roundedFull(); bg(KpuiGreen.Light); cursorPointer(); asButton()
             active { opacity(0.85f) }
             onClick { onShowCall() }
             icon(AppIcons.Call) { size(18.px); color(Color.White); flexNone() }
@@ -255,11 +259,11 @@ class PhoneView(
         topActions {
             child(feedback)
             if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                if (account != null) roundIcon("contacts-sync", AppIcons.Sync, "Sync contacts") { showAccount() }
-                roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
+                if (account != null) barButton("contacts-sync", AppIcons.Sync, "Sync contacts") { showAccount() }
+                barButton("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
             }
             if (model.tab == PhoneTab.Recents && model.blocks) {
-                roundIcon("blocked-numbers", AppIcons.Declined, "Blocked numbers") { model.showsBlocked = true }
+                barButton("blocked-numbers", AppIcons.Declined, "Blocked numbers") { model.showsBlocked = true }
             }
         }
     }
@@ -361,7 +365,7 @@ class PhoneView(
                     div {
                         id("dial-sim"); col(); center(); h(56.px); px(12.px); minW(0.px); cursorPointer()
                         drop(palette.surface, 16f); active { opacity(0.7f) }
-                        role(Role.Button); label("Calls with ${sim.label}, ${sim.name}. Tap for another SIM.")
+                        asButton("Calls with ${sim.label}, ${sim.name}. Tap for another SIM.")
                         onClick { dial.nextSim() }
                         text(sim.label) { size(14.px); weight(FontWeight.Medium) }
                         text(sim.name) { size(11.px); color(palette.textMuted); ellipsis(); maxW(84.px) }
@@ -370,7 +374,7 @@ class PhoneView(
             }
             div {
                 id("dial-call"); w(128.px); h(56.px); row(); center(); gap(8.px); cursorPointer()
-                drop(callFill, 20f); active { opacity(0.8f) }
+                drop(callFill, 20f); asButton(); active { opacity(0.8f) }
                 onClick { dial.call() }
                 icon(AppIcons.Call) { size(20.px); color(onCallFill) }
                 text("Call") { size(14.px); weight(FontWeight.Medium); color(onCallFill) }
@@ -418,7 +422,7 @@ class PhoneView(
     private fun Div.suggestionRow(suggestion: DialSuggestion, dial: DialModel) {
         val palette = theme.palette
         val contact = suggestion.contact
-        row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
+        row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer(); asButton(flush = true)
         active { bg(palette.surfacePressed) }
         onClick { dial.pick(suggestion) }
         portrait(contact, 40.px)
@@ -532,7 +536,7 @@ class PhoneView(
         val palette = theme.palette
         id("contact-${contact.id}"); row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
         if (contact.id == model.contactId && listBeside()) bg(openRow())
-        active { bg(palette.surfacePressed) }
+        asButton(flush = true); active { bg(palette.surfacePressed) }
         onClick { model.open(contact) }
         portrait(contact, 44.px)
         val first = contact.numbers.firstOrNull()
@@ -548,13 +552,7 @@ class PhoneView(
         }
         if (first != null && !model.contactsOnly) {
             // Only the button calls: a tap on the row opens the contact (T7).
-            div {
-                id("call-${contact.id}"); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                label("Call ${contact.name}")
-                onClick { model.dial.call(first.number) }
-                icon(AppIcons.Call) { size(22.px); color(callFill) }
-            }
+            barButton("call-${contact.id}", AppIcons.Call, "Call ${contact.name}", filled = true, style = { textColor(callFill) }) { model.dial.call(first.number) }
         }
     }
 
@@ -568,7 +566,7 @@ class PhoneView(
             for (contact in favourites) {
                 div {
                     id("favourite-${contact.id}"); w(104.px); h(124.px); col(); itemsCenter(); justifyCenter(); gap(6.px)
-                    px(8.px); drop(palette.surface); cursorPointer()
+                    px(8.px); drop(palette.surface); cursorPointer(); asButton()
                     active { opacity(0.6f) }
                     onClick { if (model.contactsOnly) model.open(contact) else model.dial.call(contact.numbers.first().number) }
                     portrait(contact, 52.px)
@@ -602,9 +600,9 @@ class PhoneView(
             underTop(height = HEADER.px, bar = {
                 div {
                     row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone()
-                    if (!listBeside()) topActions { roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() } }
+                    if (!listBeside()) topActions { barButton("contact-back", AppIcons.Back, "Back") { model.closeContact() } }
                     div { flex1() }
-                    topActions { roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) } }
+                    topActions { barButton("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) } }
                 }
             }, shade = Color.Transparent) { room ->
                 contactRows(contact, room)
@@ -681,7 +679,7 @@ class PhoneView(
             underTop(height = HEADER.px, bar = {
                 div {
                     row(); itemsCenter(); gap(6.px); h(60.px); px(12.px); flexNone()
-                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { ellipsis() } }
+                    topHeading(back = { barButton("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { ellipsis() } }
                     // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
                     button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
                         id("editor-save"); keepFocus(); px(18.px)
@@ -703,15 +701,9 @@ class PhoneView(
                         // A new contact starts at its name; one made from a call already has its number.
                         if (editor.id == null) autoFocus()
                     }) { editor.name = it }
-                    div {
-                        // The whole row takes the tap; the switch keeps its own for the keyboard.
-                        id("editor-star-row"); row(); itemsCenter(); gap(12.px); h(56.px); pl(16.px); pr(14.px); flexNone(); cursorPointer()
-                        drop(palette.surface)
-                        onClick { editor.starred = !editor.starred }
+                    toggleItem("editor-star-row", "editor-star", "Favourite", editor.starred, start = {
                         icon(AppIcons.Star) { size(20.px); flexNone(); color(if (editor.starred) palette.accent else palette.textMuted) }
-                        text("Favourite") { flex1(); size(16.px) }
-                        switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
-                    }
+                    }, style = { gap(12.px); minH(56.px); pr(14.px); drop(palette.surface) }) { editor.starred = it }
                     groupTitle("Numbers").px(12.px).pt(12.px)
                     for (number in editor.numbers) numberEditor(editor, number)
                     addRow("editor-add-number", "Add a number") { editor.addNumber() }
@@ -738,7 +730,7 @@ class PhoneView(
                     if (editor.id == null && home != null) editorNote("Saved to: $home")
                     if (!model.contactsOnly) div {
                         id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
-                        role(Role.Button); active { opacity(0.6f) }
+                        asButton(); active { opacity(0.6f) }
                         onClick {
                             // The number goes along; anything else that was typed does not.
                             val typed = editor.draft
@@ -767,7 +759,7 @@ class PhoneView(
     /** A row that adds an empty number or address to the editor. */
     private fun ParentElement.addRow(key: String, words: String, onTap: () -> Unit) = div {
         id(key); row(); itemsCenter(); gap(10.px); h(48.px); px(16.px); flexNone(); cursorPointer()
-        role(Role.Button); active { opacity(0.6f) }
+        asButton(); active { opacity(0.6f) }
         onClick { onTap() }
         icon(AppIcons.Plus) { size(18.px); stroke(2f); color(theme.palette.accent) }
         text(words) { size(15.px); weight(FontWeight.Medium); color(theme.palette.accent) }
@@ -793,7 +785,7 @@ class PhoneView(
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == email.key) autoFocus()
             }) { editor.setEmail(email.key, it) }
-            roundIcon("editor-remove-email-${email.key}", AppIcons.Close, "Remove this address") { editor.removeEmail(email.key) }
+            barButton("editor-remove-email-${email.key}", AppIcons.Close, "Remove this address") { editor.removeEmail(email.key) }
         }
         div {
             row(); wrap(); gap(6.px); px(4.px); pb(2.px)
@@ -832,7 +824,7 @@ class PhoneView(
             field("day", day, "Day", focus = day.isEmpty() && month.isEmpty() && year.isEmpty()) { editor.setBirthday(it, month, year) }
             field("month", month, "Month", focus = false) { editor.setBirthday(day, it, year) }
             field("year", year, "Year", focus = false) { editor.setBirthday(day, month, it) }
-            roundIcon("editor-remove-birthday", AppIcons.Close, "Remove the birthday") { editor.removeBirthday() }
+            barButton("editor-remove-birthday", AppIcons.Close, "Remove the birthday") { editor.removeBirthday() }
         }
         if (!valid.isNullOrEmpty()) editorNote(Birthdays.words(valid))
         else if (valid == null && !editor.birthdayUnfinished) editorNote("There is no such day.", danger = true)
@@ -864,7 +856,7 @@ class PhoneView(
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == number.key) autoFocus()
             }) { editor.setNumber(number.key, it) }
-            roundIcon("editor-remove-${number.key}", AppIcons.Close, "Remove this number") { editor.removeNumber(number.key) }
+            barButton("editor-remove-${number.key}", AppIcons.Close, "Remove this number") { editor.removeNumber(number.key) }
         }
         div {
             row(); wrap(); gap(6.px); px(4.px); pb(2.px)
@@ -887,7 +879,7 @@ class PhoneView(
         div {
             id(key); row(); itemsCenter(); gap(12.px); minH(64.px); pl(16.px); pr(20.px); cursorPointer()
             drop(palette.surface); active { opacity(0.6f) }
-            role(Role.Button); label("Copy $value")
+            asButton("Copy $value")
             onClick { it.window.copy(value) }
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
@@ -900,18 +892,11 @@ class PhoneView(
 
     /** One of the contact's numbers: a tap calls it, the bubble beside it writes to it. */
     private fun Div.numberRow(number: PhoneNumber) {
-        val palette = theme.palette
         px(CARD_EDGE.px); py((CARD_GAP / 2f).px)
-        div {
-            id("number-${number.number}"); row(); itemsCenter(); gap(12.px); h(64.px); pl(16.px); pr(8.px); cursorPointer()
-            drop(palette.surface); active { opacity(0.6f) }
-            onClick { model.dial.call(number.number) }
-            div {
-                col(); flex1(); minW(0.px); gap(2.px)
-                text(model.contacts.format(number.number)) { size(16.px); ellipsis() }
-                if (number.label.isNotEmpty()) text(number.label) { size(13.px); color(palette.textMuted) }
-            }
-            roundIcon("message-${number.number}", AppIcons.Chat, "Write a message") { model.message(number.number) }
+        listItem(model.contacts.format(number.number), number.label, style = {
+            id("number-${number.number}"); gap(12.px); h(64.px); pl(16.px); pr(8.px); drop(theme.palette.surface)
+        }, onClick = { model.dial.call(number.number) }) {
+            barButton("message-${number.number}", AppIcons.Chat, "Write a message") { model.message(number.number) }
             div {
                 w(44.px); h(44.px); flexNone(); row(); center()
                 icon(AppIcons.Call) { size(22.px); color(callFill) }
@@ -941,20 +926,11 @@ class PhoneView(
     private fun ParentElement.pageAction(key: String, path: String, label: String, accent: Boolean = false, onTap: () -> Unit) = div {
         val palette = theme.palette
         id(key); row(); itemsCenter(); gap(8.px); h(48.px); px(20.px); cursorPointer()
-        drop(if (accent) callFill else palette.surface, 16f); active { opacity(0.8f) }
+        drop(if (accent) callFill else palette.surface, 16f); asButton(); active { opacity(0.8f) }
         onClick { onTap() }
         val color = if (accent) onCallFill else palette.text
         icon(path) { size(20.px); color(color); if (path != AppIcons.Call) stroke(2f) }
         text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
-    }
-
-    /** A round icon button of a top bar. */
-    private fun ParentElement.roundIcon(key: String, path: String, name: String, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); label(name); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
-        active { bg(palette.surfacePressed) }
-        onClick { onTap() }
-        icon(path) { size(22.px); stroke(2f); color(palette.text) }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -971,7 +947,7 @@ class PhoneView(
                 searchPill(calls.query, "Search calls", "call-search", style = { flex1(); minW(0.px) }) { calls.query = it }
                 div {
                     id("calls-missed"); row(); itemsCenter(); gap(6.px); h(SEARCH_HEIGHT.px); px(14.px); flexNone(); cursorPointer()
-                    role(Role.Button); label(if (calls.missedOnly) "Show all calls" else "Show missed calls only")
+                    asButton(if (calls.missedOnly) "Show all calls" else "Show missed calls only")
                     drop(if (calls.missedOnly) palette.danger else palette.surface, 20f); floatingEdge()
                     active { opacity(0.8f) }
                     onClick { calls.missedOnly = !calls.missedOnly }
@@ -1026,7 +1002,7 @@ class PhoneView(
             id(group.key); col(); drop(palette.surface)
             div {
                 row(); itemsCenter(); gap(12.px); h(56.px); px(14.px); cursorPointer()
-                active { opacity(0.6f) }
+                asButton(); active { opacity(0.6f) }
                 onClick { calls.toggle(group.key) }
                 icon(directionIcon(call.type)) {
                     size(18.px); stroke(2f); flexNone()
@@ -1061,14 +1037,14 @@ class PhoneView(
                             row(); wrap(); gap(8.px); pl(32.px); pt(6.px)
                             div {
                                 id("call-back"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
-                                drop(callFill, 14f); active { opacity(0.8f) }
+                                drop(callFill, 14f); asButton(); active { opacity(0.8f) }
                                 onClick { model.dial.call(call.number) }
                                 icon(AppIcons.Call) { size(18.px); color(onCallFill) }
                                 text("Call") { size(14.px); weight(FontWeight.Medium); color(onCallFill) }
                             }
                             div {
                                 id("call-message"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
-                                drop(palette.window, 14f); active { opacity(0.8f) }
+                                drop(palette.window, 14f); asButton(); active { opacity(0.8f) }
                                 onClick { model.message(call.number) }
                                 icon(AppIcons.Chat) { size(18.px); stroke(2f); color(palette.text) }
                                 text("Message") { size(14.px); weight(FontWeight.Medium) }
@@ -1076,7 +1052,7 @@ class PhoneView(
                             // The caller's page when they are a contact, else saving them as one.
                             div {
                                 id("call-contact"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
-                                drop(palette.window, 14f); active { opacity(0.8f) }
+                                drop(palette.window, 14f); asButton(); active { opacity(0.8f) }
                                 onClick { if (person != null) model.open(person) else model.edit(null, call.number) }
                                 icon(if (person != null) AppIcons.Contacts else AppIcons.Plus) { size(18.px); stroke(2f); color(palette.text) }
                                 text(if (person != null) "Contact" else "Save") { size(14.px); weight(FontWeight.Medium) }
@@ -1085,7 +1061,7 @@ class PhoneView(
                                 val isBlocked = model.isBlocked(call.number)
                                 div {
                                     id("call-block"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
-                                    drop(palette.window, 14f); active { opacity(0.8f) }
+                                    drop(palette.window, 14f); asButton(); active { opacity(0.8f) }
                                     onClick {
                                         if (isBlocked) model.unblock(call.number) else confirming = Confirmation(
                                             "Block ${call.name ?: model.contacts.format(call.number)}?",
@@ -1166,15 +1142,8 @@ class PhoneView(
         }
     }
 
-    private fun ParentElement.screeningRow(key: String, title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
-        row(); itemsCenter(); gap(12.px); px(24.px); py(10.px)
-        div {
-            col(); flex1(); minW(0.px); gap(2.px)
-            text(title) { size(16.px) }
-            text(about) { size(13.px); color(theme.palette.textMuted) }
-        }
-        switch(on, style = { id(key); label(title) }) { onChange(it) }
-    }
+    private fun ParentElement.screeningRow(key: String, title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) =
+        toggleItem("$key-row", key, title, on, about, style = { gap(12.px); px(24.px); minH(0.px); bg(Color.Transparent) }, onChange = onChange)
 
     private fun describe(type: CallType): String = when (type) {
         CallType.Incoming -> "Incoming"
