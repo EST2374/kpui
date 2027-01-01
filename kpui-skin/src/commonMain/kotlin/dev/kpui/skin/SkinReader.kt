@@ -36,8 +36,12 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
     private var styles: Set<String> = emptySet()
     private val used = HashSet<String>()
 
+    /** Whether [read] found a skin that only a newer version of the app can show. */
+    var needsUpdate = false
+        private set
+
     fun read(text: String): SkinManifest? {
-        if (text.length > MAX_LENGTH) return refuse("", "longer than $MAX_LENGTH characters")
+        if (text.length > SkinManifest.MAX_LENGTH) return refuse("", "longer than ${SkinManifest.MAX_LENGTH} characters")
         val json = try {
             SkinJson.parse(text)
         } catch (e: IllegalArgumentException) {
@@ -46,11 +50,12 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         val top = Fields(json as? Map<*, *> ?: return refuse("", "a manifest is an object"), "")
         val format = top.number("format", 1f..9999f) ?: return refuse("format", "missing")
         if (format.toInt() != SkinManifest.FORMAT) {
-            return refuse("format", if (format > SkinManifest.FORMAT) "made for a newer version of the app: please update it" else "this app reads format ${SkinManifest.FORMAT}")
+            return if (format > SkinManifest.FORMAT) newer("format") else refuse("format", "this app reads format ${SkinManifest.FORMAT}")
         }
-        if (top.text("app") != contract.app) return refuse("app", "this is no skin for \"${contract.app}\"")
+        val app = top.text("app") ?: return refuse("app", "the app it is for is missing")
+        if (app != contract.app) return refuse("app", "this skin is for \"$app\" and not for \"${contract.app}\"")
         val made = top.number("contract", 1f..9999f) ?: return refuse("contract", "the version of the app's contract is missing")
-        if (made.toInt() > contract.version) return refuse("contract", "made for a newer version of the app: please update it")
+        if (made.toInt() > contract.version) return newer("contract")
         val id = top.text("id") ?: return refuse("id", "missing")
         if (!ID.matches(id) || own != null && id == SkinManifest.DEFAULT) return refuse("id", "small letters, digits, dots and hyphens, and not \"${SkinManifest.DEFAULT}\"")
         val name = top.text("name")?.ifBlank { null } ?: return refuse("name", "missing")
@@ -70,6 +75,11 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             issues.add(SkinIssue(SkinPart.Value, "styles.$key", "nothing has this style; the app's are ${contract.roles.joinToString()}", isError = false))
         }
         return SkinManifest(contract.app, made.toInt(), id, name, author, version, tokens, read, screens)
+    }
+
+    private fun newer(path: String): SkinManifest? {
+        needsUpdate = true
+        return refuse(path, "made for a newer version of the app: please update it")
     }
 
     private fun refuse(path: String, message: String): SkinManifest? {
@@ -328,7 +338,6 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
     }
 
     private companion object {
-        const val MAX_LENGTH = 64 * 1024
         const val MAX_NAME = 60
         const val MAX_ICON = 2000
         const val MAX_TRACKS = 10

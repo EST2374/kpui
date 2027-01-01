@@ -31,6 +31,16 @@ internal object SkinJson {
     /** Writes [value] so that a person can go on with it. */
     fun write(value: Any?): String = pretty.encodeToString(JsonElement.serializer(), element(value)) + "\n"
 
+    /** Several [manifests] as one list, without the spaces and line ends that they were written with. */
+    fun pack(manifests: List<String>): String = JsonArray(manifests.map(Json::parseToJsonElement)).toString()
+
+    /** What [pack] made of some manifests, each on its own again; `null` for a text that is none. */
+    fun unpack(text: String): List<String>? = try {
+        if (depth(text) > MAX_DEPTH + 1) null else (Json.parseToJsonElement(text) as? JsonArray)?.map { it.toString() }
+    } catch (e: SerializationException) {
+        null
+    }
+
     private fun depth(text: String): Int {
         var open = 0
         var most = 0

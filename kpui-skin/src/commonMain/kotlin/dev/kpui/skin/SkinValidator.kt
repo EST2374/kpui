@@ -7,7 +7,12 @@ import kotlin.math.roundToInt
  * What came of a manifest: the [skin] with every faulty part left to the app's own look, which
  * can always be worn, and the [issues] that led there.
  */
-class SkinCheck(val skin: ResolvedSkin, val issues: List<SkinIssue>) {
+class SkinCheck(
+    val skin: ResolvedSkin,
+    val issues: List<SkinIssue>,
+    /** Whether it was refused only because this version of the app is too old for it. */
+    val needsUpdate: Boolean = false,
+) {
     val errors: List<SkinIssue> get() = issues.filter { it.isError }
 
     /** Whether it is as its designer meant it. Only such a skin may be given to others. */
@@ -31,8 +36,8 @@ class SkinValidator(private val contract: SkinContract) {
     /** Reads and checks a manifest. Never throws, whatever [manifest] is. */
     fun check(manifest: String): SkinCheck {
         val issues = ArrayList<SkinIssue>()
-        val read = SkinReader(contract, contract.defaultSkin.manifest, issues).read(manifest)
-            ?: return SkinCheck(contract.defaultSkin, issues)
+        val reader = SkinReader(contract, contract.defaultSkin.manifest, issues)
+        val read = reader.read(manifest) ?: return SkinCheck(contract.defaultSkin, issues, reader.needsUpdate)
         // Of an arrangement that could not be read, only that there was one.
         val meant = read.screens.keys + issues.mapNotNull { (it.part as? SkinPart.Screen)?.screen }
         return SkinCheck(settle(ResolvedSkin(contract, read, meant), issues), issues)

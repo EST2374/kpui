@@ -199,6 +199,9 @@ data class SkinManifest(
         /** The id of an app's own look. */
         const val DEFAULT = "default"
 
+        /** As many characters as a manifest may have. The ones that come with the apps have a fifth of it. */
+        const val MAX_LENGTH = 64 * 1024
+
         /** The format of manifests this version reads and writes. */
         const val FORMAT = 1
     }
