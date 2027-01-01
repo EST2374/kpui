@@ -25,6 +25,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -637,6 +638,52 @@ class FilesTest {
     }
 
     @Test
+    fun aZipThatWouldFillTheStorageIsNotUnpacked() = runBlocking {
+        val mb = 1024L * 1024
+        val folder = File(root, "Documents/zeros")
+        File(root, "Documents").mkdirs()
+        // 200 MB of zeros pack into some 200 KB. The storage has 100 MB left, less what is unpacked.
+        java.util.zip.ZipOutputStream(File(root, "Documents/zeros.zip").outputStream()).use { out ->
+            out.putNextEntry(java.util.zip.ZipEntry("small.txt"))
+            out.write("first".toByteArray())
+            out.putNextEntry(java.util.zip.ZipEntry("zeros.bin"))
+            val zeros = ByteArray(mb.toInt())
+            repeat(200) { out.write(zeros) }
+            out.closeEntry()
+        }
+        assertTrue(File(root, "Documents/zeros.zip").length() < mb)
+        var least = Long.MAX_VALUE
+        fun left(free: Long): Long = (free - folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }).also { least = minOf(least, it) }
+
+        val full = DiskFiles(root, io = Dispatchers.Unconfined, room = { left(100 * mb) })
+        val said = assertFailsWith<SaidException> { full.extract("Documents/zeros.zip") }
+        assertEquals("\"zeros.zip\" is too large: unpacked, it would leave too little free space.", reasonOf(said))
+        assertTrue(least > 40 * mb, "stopped with ${least / mb} MB left")
+        assertFalse(folder.exists(), "what was unpacked until then is gone")
+        assertTrue(File(root, "Documents/zeros.zip").isFile, "the zip itself stays")
+
+        // The same zip where there is room for it.
+        val roomy = DiskFiles(root, io = Dispatchers.Unconfined, room = { left(1000 * mb) })
+        assertEquals("Documents/zeros", roomy.extract("Documents/zeros.zip"))
+        assertEquals(200 * mb, File(folder, "zeros.bin").length())
+        assertEquals("first", File(folder, "small.txt").readText())
+        assertTrue(folder.deleteRecursively())
+    }
+
+    @Test
+    fun aZipOfTooManyFilesIsNotUnpacked() = runBlocking {
+        File(root, "Documents").mkdirs()
+        java.util.zip.ZipOutputStream(File(root, "Documents/many.zip").outputStream()).use { out ->
+            repeat(12) { out.putNextEntry(java.util.zip.ZipEntry("$it.txt")) }
+        }
+        val said = assertFailsWith<SaidException> { DiskFiles(root, io = Dispatchers.Unconfined, mostEntries = 11).extract("Documents/many.zip") }
+        assertEquals("\"many.zip\" holds more than 11 files, too many to unpack.", reasonOf(said))
+        assertFalse(File(root, "Documents/many").exists())
+        assertEquals("Documents/many", DiskFiles(root, io = Dispatchers.Unconfined, mostEntries = 12).extract("Documents/many.zip"))
+        assertEquals(12, File(root, "Documents/many").list()!!.size)
+    }
+
+    @Test
     fun aFolderThatCannotBeReadSaysWhyInsteadOfEmpty() {
         val (window, model) = open()
         model.goTo("Documents")
@@ -666,5 +713,86 @@ class FilesTest {
         assertFails { runBlocking { source.transfer("trip", "into", move = false) } }
         assertEquals(emptyList(), File(root, "into").list()!!.toList())
         assertTrue(File(from, "a.txt").exists(), "what was to be copied stays")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A trash that cannot take a file
+    // -----------------------------------------------------------------------------------------
+
+    private val trashDir get() = File(root, ".kpui-trash")
+
+    @Test
+    fun aFileTheTrashCannotRecordStaysWhereItIs() = runBlocking {
+        val file = File(root, "letter.txt").apply { writeText("Dear Anna") }
+        // Every record it could write is refused, as on a full storage, where a rename still works.
+        for (n in 0..9999) File(trashDir, "$now-${"letter.txt".hashCode().toUInt()}-$n.info/x").mkdirs()
+        val source = DiskFiles(root)
+        val e = assertFailsWith<SaidException> { source.trash("letter.txt", now) }
+        assertTrue("was not deleted" in e.message!!, e.message)
+        assertEquals("Dear Anna", file.readText())
+        assertEquals(emptyList(), source.trashed())
+        assertEquals(emptyList(), trashDir.list()!!.filter { !it.endsWith(".info") })
+    }
+
+    // A folder that may not be written into cannot be moved to another one, which stands in for a
+    // trash on another storage: it is copied, and then deleted as far as that goes.
+    private fun lockedFolder(): File? {
+        if (System.getProperty("os.name") != "Linux" || System.getProperty("user.name") == "root") return null
+        return File(root, "Trip").apply {
+            File(this, "Photos").mkdirs()
+            File(this, "Photos/beach.jpg").writeText("beach")
+            File(this, "plan.txt").writeText("plan")
+        }
+    }
+
+    @Test
+    fun aFolderDeletedOnlyInPartIsWholeInTheTrash() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            val e = assertFailsWith<SaidException> { source.trash("Trip", now) }
+            assertTrue("is in the trash" in e.message!!, e.message)
+            assertFalse(File(folder, "Photos/beach.jpg").exists(), "this one could be deleted")
+            val trashed = source.trashed().single()
+            assertEquals("Trip", trashed.from)
+            assertEquals("beach", File(trashDir, "${trashed.id}/Photos/beach.jpg").readText())
+            assertEquals("plan", File(trashDir, "${trashed.id}/plan.txt").readText())
+        } finally {
+            folder.setWritable(true)
+        }
+    }
+
+    @Test
+    fun aFolderThatCannotBeDeletedIsNotInTheTrashToo() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        File(folder, "Photos").setWritable(false)
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            assertFailsWith<SaidException> { source.trash("Trip", now) }
+            assertEquals("beach", File(folder, "Photos/beach.jpg").readText())
+            assertEquals("plan", File(folder, "plan.txt").readText())
+            assertEquals(emptyList(), trashDir.list()!!.toList(), "no copy and no record is left")
+        } finally {
+            folder.setWritable(true)
+            File(folder, "Photos").setWritable(true)
+        }
+    }
+
+    @Test
+    fun halfACopyIsNotLeftInTheTrash() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        File(folder, "Photos/beach.jpg").setReadable(false)
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            assertFails { source.trash("Trip", now) }
+            assertTrue(File(folder, "Photos/beach.jpg").exists())
+            assertEquals("plan", File(folder, "plan.txt").readText())
+            assertEquals(emptyList(), trashDir.list()!!.toList())
+        } finally {
+            folder.setWritable(true)
+        }
     }
 }

@@ -16,6 +16,7 @@ import dev.kpui.examples.apps.weather.WeatherKind
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
 import dev.kpui.examples.apps.weather.WeatherScreen
+import dev.kpui.examples.apps.weather.WeatherService
 import dev.kpui.examples.apps.weather.WeatherView
 import dev.kpui.examples.apps.weather.PrecipitationUnit
 import dev.kpui.examples.apps.weather.TemperatureUnit
@@ -68,6 +69,7 @@ class WeatherTest {
         location: PermissionState? = null,
         platform: WeatherPlatform = WeatherPlatform { Place("Graz", "Styria, Austria", 47.07, 15.44) },
         warningService: WarningService = WarningService.None,
+        service: WeatherService = this.service,
     ): Pair<HeadlessWindow, WeatherModel> {
         lateinit var window: HeadlessWindow
         val asker = if (location == null) null else object : PlatformAsker {
@@ -534,6 +536,45 @@ class WeatherTest {
         assertTrue(geo.covers(graz) && geo.covers(vienna))
         assertFalse(geo.covers(lisbon) || geo.covers(SampleWeather.PLACES[3]), "Lisbon and Berlin are not asked about")
         assertEquals("https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=15.44&lat=47.07&lang=en", GeoSphereWarnings.url(graz))
+    }
+
+    @Test
+    fun thePlaceIsAskedAboutToAKilometre() {
+        val exact = Place("Home", "", 48.2083537, 16.3725042, here = true)
+        // Some 300 m to the north-east, in the same hundredth of a degree.
+        val near = Place("Corner", "", 48.2101234, 16.3741234, here = true)
+        val south = Place("Farm", "", -33.8567844, -0.0012345)
+        val decimals = Regex("""(?:latitude|longitude|lat|lon)=(-?[0-9.E-]+)""")
+        for (url in listOf<(Place) -> String>(OpenMeteo::forecastUrl, GeoSphereWarnings::url)) {
+            for (place in listOf(exact, near, south)) {
+                val said = decimals.findAll(url(place)).map { it.groupValues[1] }.toList()
+                assertEquals(2, said.size, "a latitude and a longitude in ${url(place)}")
+                assertTrue(said.all { Regex("""-?\d+\.\d{1,2}""").matches(it) }, "$said has two decimals at most")
+            }
+            assertEquals(url(exact), url(near), "a few hundred metres are not told")
+        }
+        assertTrue("latitude=48.21&longitude=16.37&" in OpenMeteo.forecastUrl(exact))
+        // What the user reads stays, and rounding twice changes nothing.
+        assertEquals(Place("Home", "", 48.21, 16.37, here = true), exact.rounded())
+        assertEquals(exact.rounded(), exact.rounded().rounded())
+    }
+
+    @Test
+    fun theServicesAreAskedWithARoundedPlace() {
+        val asked = ArrayList<String>()
+        val get: suspend (String) -> String = { url ->
+            asked += url
+            if ("open-meteo" in url) SampleWeather.forecastText(vienna, now) else """{"properties":{"warnings":[]}}"""
+        }
+        val found = Place("Vienna", "Austria", 48.2083537, 16.3725042)
+        val (window, model) = open(
+            location = PermissionState.Granted, platform = WeatherPlatform { found },
+            service = OpenMeteo(get), warningService = GeoSphereWarnings(get),
+        )
+        window.settle()
+        assertEquals("Vienna", model.here?.name)
+        assertEquals(2, asked.size, "the forecast and the warnings: $asked")
+        assertTrue(asked.none { "48.208" in it || "16.372" in it }, "$asked")
     }
 
     @Test

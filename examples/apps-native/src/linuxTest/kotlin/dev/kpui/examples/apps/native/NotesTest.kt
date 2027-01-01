@@ -7,6 +7,8 @@ import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.Note
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.Shelf
+import dev.kpui.examples.apps.notes.UnreadNotesException
 import dev.kpui.examples.apps.notes.notesThemes
 import dev.kpui.examples.platform.PosixFolder
 import dev.kpui.examples.platform.readText
@@ -16,8 +18,10 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import platform.posix.chmod
 import platform.posix.geteuid
 import platform.posix.mkdir
@@ -97,6 +101,18 @@ class NotesTest {
         store.flush()
         assertEquals(null, store.unsaved.value)
         assertEquals("Flour", folder.readText("bread.md"))
+    }
+
+    @Test
+    fun aFolderThatMayNotBeEnteredCannotBeRead() = runBlocking {
+        if (geteuid() == 0u) return@runBlocking // root may read anything
+        folder.write("door.md", "Door".encodeToByteArray())
+        val store = FolderNoteStore(folder)
+        // Its files are still named, and nothing can be said of them.
+        chmod(place, 0x1A4u) // rw-r--r--
+        assertFailsWith<UnreadNotesException> { store.load(Shelf.Notes) }
+        chmod(place, 0x1EDu) // rwxr-xr-x
+        assertEquals(listOf("Door"), store.load(Shelf.Notes).map { it.text })
     }
 
     @Test
