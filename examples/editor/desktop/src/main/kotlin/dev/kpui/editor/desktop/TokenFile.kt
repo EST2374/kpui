@@ -36,6 +36,9 @@ internal object TokenFile {
         return token
     }
 
+    /** Puts a new token from [make] in the place of the one in [file], whose holders are then refused, and returns it. */
+    fun renew(file: File, make: () -> String): String = make().also { write(file.toPath(), it) }
+
     // Written beside the file under a name of its own, closed from its first byte, and moved
     // over it whole: nobody else reads it, or half of it, on the way.
     private fun write(path: Path, token: String) {

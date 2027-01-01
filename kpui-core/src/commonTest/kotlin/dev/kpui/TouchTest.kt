@@ -285,6 +285,44 @@ class TouchTest {
     }
 
     @Test
+    fun aPinchGoesToTheElementAsItIsShownNow() {
+        // A controlled zoom, written as every input is: from the value the view was rendered with.
+        val boxes = ArrayList<Rect>()
+        val phases = ArrayList<GesturePhase>()
+        val view = object : View() {
+            var zoom by state(1f)
+            override fun render(): Element {
+                val shown = zoom
+                return div {
+                    div {
+                        id("picture"); mt((10f * shown).px); size(150.px)
+                        onPinch { event ->
+                            phases += event.phase
+                            boxes += event.bounds
+                            if (event.phase == GesturePhase.Move) zoom = shown * event.scale
+                        }
+                    }
+                }
+            }
+        }
+        val window = Window(host, view)
+        window.testNanos = 0L
+        window.draw(200f, 400f)
+        window.touchDown(0, 50f, 100f, 0)
+        window.touchDown(1, 90f, 100f, 10)
+        for ((step, x) in listOf(130f, 146f, 170f).withIndex()) {
+            window.touchMove(1, x, 100f, 20L + step * 16)
+            window.draw(200f, 400f)
+        }
+        window.touchUp(1, 170f, 100f, 80)
+        window.touchUp(0, 50f, 100f, 90)
+        // The fingers went from 40 to 120 apart.
+        assertEquals(3f, view.zoom, 0.001f)
+        assertEquals(listOf(GesturePhase.Start, GesturePhase.Move, GesturePhase.Move, GesturePhase.Move, GesturePhase.End), phases)
+        assertEquals(30f, boxes.last().y, 0.01f, "where the element is now, not where the pinch began")
+    }
+
+    @Test
     fun aPinchSaysHowFarTheFingersTurn() {
         val events = ArrayList<PinchEvent>()
         val window = window { div { size(200.px); onPinch { events += it } } }
