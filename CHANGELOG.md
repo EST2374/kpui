@@ -411,6 +411,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The weather has room for larger text: with the phone's font size set up, the hours no longer
   run into each other, a day of the ten stays on one line, and the scene keeps its ground above
   the hours' card however high that gets.
+- The weather tells of itself on a phone, if asked to: the day's weather once a day from a chosen
+  hour, a word before rain begins, and a weather service's warning when it is new. Each is a switch
+  under the places and off as the app comes. For them the place's weather is looked up about once
+  an hour while the app is closed, with Android's `JobScheduler`, and never twice in half an hour
+  together with the widgets (roadmap W5).
 - The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
   smooth lines instead of teeth, and nobody sinks into a seat.
 - The weather's people have hands with a thumb and four fingers, and fists where they run,

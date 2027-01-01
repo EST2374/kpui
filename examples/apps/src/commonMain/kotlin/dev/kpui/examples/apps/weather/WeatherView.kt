@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Access
+import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.FeedbackButton
@@ -172,6 +174,11 @@ class WeatherView(
     val themes: Themes = weatherThemes(),
     /** Whether the day's scene behind the weather moves; screenshots keep it still. */
     val animate: Boolean = true,
+    /**
+     * Whether the app may show notifications, where that is asked for (Android 13 on): the app
+     * asks when the user turns one of the weather's on, and not before.
+     */
+    private val notifications: AccessModel? = null,
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Weather")
@@ -194,6 +201,10 @@ class WeatherView(
     // How high the hours' card came out: the scene keeps its ground above it, however much a
     // long title or larger text adds to the card.
     private var hoursHeight by state(HOURS_AREA.toFloat())
+
+    // The time the day's weather comes from while its dial is open, in minutes of the day; `null` when it is not.
+    private var pickingAt: Int? by state(null)
+    private var pickingPart by state(TimePart.Hours)
 
     init {
         if (animate) {
@@ -221,6 +232,7 @@ class WeatherView(
             }
         }
         confirmDialog(asking, onClose = { asking = null })
+        summaryTimeDialog()
     }
 
     private fun Div.home() {
@@ -693,6 +705,100 @@ class WeatherView(
             text("Scene") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
             choices("Weather", SceneEffect.entries, model.sceneEffect, "effect", { it.label }) { model.sceneEffect = it }
             choices("Person", listOf(null) + ScenePerson.entries, model.scenePerson, "person", { it?.label ?: "By place" }) { model.usePerson(it) }
+        }
+        noticesSection()
+    }
+
+    /**
+     * The weather's notifications, each turned on by itself and all off until then: the day's
+     * weather with its hour, a word before rain, and the warnings. Only where something looks at
+     * the weather while the app is closed ([WeatherModel.canNotify]).
+     */
+    private fun Div.noticesSection() {
+        if (!model.canNotify) return
+        val palette = theme.palette
+        val now = model.notices
+        val place = model.place
+        div {
+            id("notices"); col(); mx(12.px); mt(12.px); py(16.px); drop(palette.surface, 18f)
+            text("Notifications") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(16.px); pb(6.px) }
+            switchItem("The day's weather", now.summary, detail = "Once a day: now, the low and the high, and when rain is likely", style = { id("notice-summary") }) {
+                turn(now.copy(summary = it))
+            }
+            if (now.summary) {
+                div {
+                    id("notice-summary-time"); row(); itemsCenter(); gap(8.px); px(16.px); minH(48.px); cursorPointer()
+                    role(Role.Button); label("The day's weather comes from ${now.summaryClock}. Change the time")
+                    active { bg(palette.surfacePressed) }
+                    onClick {
+                        pickingPart = TimePart.Hours
+                        pickingAt = now.summaryAt
+                    }
+                    text("From") { flex1(); size(15.px) }
+                    text(now.summaryClock) { size(15.px); color(palette.accent); weight(FontWeight.Medium) }
+                }
+            }
+            switchItem("Rain soon", now.rain, detail = "A word before rain or snow begins, by day", style = { id("notice-rain") }) {
+                turn(now.copy(rain = it))
+            }
+            // Said before somebody waits for warnings that no service sends for the place.
+            val covered = place == null || model.warningService.covers(place)
+            val warned = if (covered) "A weather service's warning when it is new; a yellow one waits for the morning"
+            else "None for ${place?.name}: the warnings are GeoSphere Austria's, for places in Austria"
+            switchItem("Warnings", now.warnings, detail = warned, style = { id("notice-warnings") }) {
+                turn(now.copy(warnings = it))
+            }
+            val access = notifications
+            if (access != null && now.any && (access.access == Access.Denied || access.access == Access.DeniedForGood)) {
+                div {
+                    id("notices-allow"); row(); itemsCenter(); gap(8.px); pl(16.px); pr(8.px); pt(8.px)
+                    text("The phone does not let the weather show notifications yet.") { flex1(); minW(0.px); size(14.px); color(palette.danger) }
+                    button(if (access.access == Access.DeniedForGood) "Settings" else "Allow", ButtonVariant.Ghost) { id("notices-allow-button"); onClick { access.request() } }
+                }
+            }
+            if (place != null) {
+                val looks = if (now.watches) "about once an hour" else "once a day"
+                text("About ${place.name}, the place the app shows. For them the weather is looked up $looks while the app is closed.") {
+                    size(13.px); color(palette.textMuted); px(16.px); pt(10.px)
+                }
+            }
+        }
+    }
+
+    // Turning one on is the moment to ask the phone for notifications: the user just said what
+    // for. Turning one off, or on where the phone lets the app already, needs no question.
+    private fun turn(choices: NoticeChoices) {
+        val now = model.notices
+        val more = choices.summary && !now.summary || choices.rain && !now.rain || choices.warnings && !now.warnings
+        val access = notifications
+        if (access == null || access.allowed || !more) {
+            model.useNotices(choices)
+            return
+        }
+        // Refused: the choice is kept, and the line under the switches says what is missing.
+        access.request { model.useNotices(choices) }
+    }
+
+    /** The hour the day's weather comes from, on a dial. */
+    private fun Div.summaryTimeDialog() {
+        val at = pickingAt
+        dialog(at != null, onClose = { pickingAt = null }, title = "The day's weather from") {
+            id("notice-time-dialog")
+            val shown = at ?: model.notices.summaryAt
+            timePicker(shown / 60, shown % 60, pickingPart, onPartChange = { pickingPart = it }, dialSize = 240.px, style = { selfCenter() }) { h, m ->
+                pickingAt = h * 60 + m
+            }
+            div {
+                row(); justifyEnd(); gap(8.px)
+                button("Cancel", ButtonVariant.Ghost) { id("notice-time-cancel"); onClick { pickingAt = null } }
+                button("Done", ButtonVariant.Primary) {
+                    id("notice-time-done")
+                    onClick {
+                        pickingAt?.let { model.useNotices(model.notices.copy(summaryAt = it)) }
+                        pickingAt = null
+                    }
+                }
+            }
         }
     }
 

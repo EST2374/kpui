@@ -117,6 +117,8 @@ object WeatherWidgets {
                     while (model.loading.isNotEmpty()) delay(200)
                 }
                 draw(app, manager, ids, kind, model)
+                // The forecast is here anyway: what the notifications have to say of it costs no request.
+                WeatherLooks.tell(app, model)
             } finally {
                 model.release()
                 pending?.finish()
