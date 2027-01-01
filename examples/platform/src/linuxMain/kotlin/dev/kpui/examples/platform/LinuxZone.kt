@@ -1,10 +1,12 @@
 package dev.kpui.examples.platform
 
-import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.allocArray
-import kotlinx.cinterop.convert
-import kotlinx.cinterop.memScoped
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.cinterop.toKString
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.offsetAt
 import platform.linux.RADIXCHAR
 import platform.linux.THOUSEP
 import platform.linux.nl_langinfo_l
@@ -12,82 +14,107 @@ import platform.posix.LC_NUMERIC_MASK
 import platform.posix.freelocale
 import platform.posix.getenv
 import platform.posix.newlocale
-import platform.posix.readlink
 
-/** A zone with the rules of its file in `/usr/share/zoneinfo`, where a Linux keeps them. */
+/** A zone with the rules kotlinx-datetime reads from the system's zone files, `/usr/share/zoneinfo`. */
 actual abstract class Zone internal constructor(
     /** The zone's name. */
     internal val id: String,
 ) {
-    internal abstract val rules: ZoneRules
+    /** The offset at [millis], asked of the library. */
+    internal abstract fun asked(millis: Long): Int
 
-    actual fun getOffset(millis: Long): Int = rules.offset(millis)
+    actual fun getOffset(millis: Long): Int = asked(millis)
 
     override fun equals(other: Any?): Boolean = other is Zone && other.id == id
     override fun hashCode(): Int = id.hashCode()
     override fun toString(): String = id
 }
 
-private class FileZone(id: String, override val rules: ZoneRules) : Zone(id)
+private class LibraryZone(id: String, private val zone: TimeZone) : Zone(id) {
+    override fun asked(millis: Long): Int = zone.offsetAt(Instant.fromEpochMilliseconds(millis)).totalSeconds * 1000
+}
 
 actual val Zone.name: String get() = id
 
-private val zones = PosixFolder("/usr/share/zoneinfo")
 private val lock = Lock()
 
 // Every zone asked for is read once: the world clock asks for each of its rows in every frame.
 private val read = HashMap<String, Zone>()
-private val utc: Zone = FileZone("UTC", ZoneRules.UTC)
+private val utc: Zone = LibraryZone("UTC", TimeZone.UTC)
 
-actual fun zoneNamed(name: String): Zone {
-    if (name == "UTC" || name.isEmpty() || name.startsWith("/") || ".." in name) return utc
+actual fun zoneNamed(name: String): Zone = kept(name) { libraryZone(name)?.let { LibraryZone(name, it) } ?: utc }
+
+private inline fun kept(name: String, make: () -> Zone): Zone {
     lock.lock()
     try {
-        return read.getOrPut(name) { fileOf(zones, name)?.let { FileZone(name, it) } ?: utc }
+        return read.getOrPut(name, make)
     } finally {
         lock.unlock()
     }
 }
 
-private fun fileOf(folder: Folder, path: String): ZoneRules? = try {
-    ZoneRules.read(folder.read(path))
-} catch (e: IOException) {
-    null
+// A name is a path below the zones' folder to the library, so one that leads out of it is none. A file
+// that is no zone's, or a damaged one, is refused by the library in more than one way.
+private fun libraryZone(name: String): TimeZone? {
+    if (name.isEmpty() || name.startsWith("/") || ".." in name) return null
+    return try {
+        TimeZone.of(name)
+    } catch (e: RuntimeException) {
+        null
+    }
 }
+
+// What the C library makes of TZ where that is no zone's name but a rule written out
+// (CET-1CEST,M3.5.0,M10.5.0/3), as small systems without zone files have it: the library reads no
+// rules, and the system's clock goes by the C library anyway.
+private class SettingZone(id: String) : Zone(id) {
+    override fun asked(millis: Long): Int = systemClock.offset(millis).toInt()
+}
+
+// The library reads the system's setting and the zone's file at every call, 44 µs on a desktop, and
+// the clock asks many times in a frame: one answer serves for a second, while TZ says the same.
+private var systemSetting: String? = null
+private var systemAsked: TimeMark? = null
+private var system: Zone = utc
 
 actual val systemZone: Zone
     get() {
-        // As the C library reads it: a name, with a colon before it or without, or a rule written out.
-        getenv("TZ")?.toKString()?.removePrefix(":")?.takeIf { it.isNotEmpty() }?.let { named ->
-            if (zones.exists(named) && !named.startsWith("/") && ".." !in named) return zoneNamed(named)
-            ZoneRules.ofRule(named)?.let { return FileZone(named, it) }
+        // The C library goes by TZ before the system's setting, a name with a colon before it or without.
+        val setting = getenv("TZ")?.toKString()?.removePrefix(":").orEmpty()
+        lock.lock()
+        try {
+            val asked = systemAsked
+            if (asked != null && setting == systemSetting && asked.elapsedNow() < 1.seconds) return system
+        } finally {
+            lock.unlock()
         }
-        val name = linkTarget("/etc/localtime")?.substringAfter("zoneinfo/", "")?.takeIf { it.isNotEmpty() }
-        if (name != null) return zoneNamed(name)
-        // A file that is no link has no name to go by; its rules still count.
-        return fileOf(PosixFolder("/etc"), "localtime")?.let { FileZone("Local", it) } ?: utc
+        val zone = settingZone(setting)
+        lock.lock()
+        try {
+            system = zone
+            systemSetting = setting
+            systemAsked = TimeSource.Monotonic.markNow()
+        } finally {
+            lock.unlock()
+        }
+        return zone
     }
 
-private fun linkTarget(path: String): String? = memScoped {
-    val size = 4096
-    val target = allocArray<ByteVar>(size)
-    val length = readlink(path, target, (size - 1).convert()).toInt()
-    if (length <= 0) null else target.toKString().take(length)
+private fun settingZone(setting: String): Zone {
+    if (setting == "UTC") return utc
+    if (setting.isNotEmpty()) {
+        val named = libraryZone(setting) ?: return SettingZone(setting)
+        return kept(setting) { LibraryZone(setting, named) }
+    }
+    val zone = try {
+        TimeZone.currentSystemDefault()
+    } catch (e: RuntimeException) {
+        return utc
+    }
+    return kept(zone.id) { LibraryZone(zone.id, zone) }
 }
 
-actual val zoneNames: List<String> by lazy {
-    val found = ArrayList<String>()
-    fun look(path: String) {
-        for (entry in zones.list(path).orEmpty()) {
-            // Zones begin with a capital letter; `posix`, `right` and the tables beside them do not.
-            if (!entry.name[0].isUpperCase() || '.' in entry.name) continue
-            val below = if (path.isEmpty()) entry.name else "$path/${entry.name}"
-            if (entry.isFolder) look(below) else found += below
-        }
-    }
-    look("")
-    (found + "UTC").distinct().sorted()
-}
+actual val zoneNames: List<String> by lazy { (TimeZone.availableZoneIds + "UTC").sorted() }
 
 actual val systemNumberSigns: NumberSigns by lazy {
     // A locale of its own: setting the program's would change how every library in it reads numbers.
