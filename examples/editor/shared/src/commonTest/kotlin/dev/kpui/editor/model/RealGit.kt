@@ -100,6 +100,75 @@ internal suspend fun checkWorktrees(fs: ProjectFs, folder: String, shell: (Strin
     assertEquals(null to "$folder/clone-x", detached.branch to detached.folder)
 }
 
+/**
+ * Which programs [git] starts when the editor asks it by itself, in a repository in the empty
+ * folder [root] whose settings name some; [settings] is the file that [git] reads as the user's
+ * own. Each program leaves a file with its name.
+ */
+internal suspend fun checkProgramsOfSettings(git: Git, fs: ProjectFs, root: String, settings: String, shell: (String) -> Unit) {
+    fun run(command: String) = shell("export GIT_CONFIG_GLOBAL='$settings' GIT_CONFIG_SYSTEM=/dev/null; $command")
+    suspend fun started(): List<String> = fs.list("$root/started").map { it.name }.also { run("rm -f started/*") }
+    fun program(name: String, then: String = "cat") = "'touch \"$root/started/$name\"; $then'"
+    run("mkdir started && git config --global user.name T && git config --global user.email t@example.org && git config --global core.autocrlf false")
+
+    // Files whose time is not the one Git noted, as after unpacking an archive: Git has to compare them.
+    val names = listOf("plain", "a=b", "long", "included", "worktree", "users", "both")
+    run("git init -q -b main shop && git init -q -b main shop/part && cd shop/part && echo x > part.txt && git add . && git commit -q -m part")
+    run("cd shop && for name in ${names.joinToString(" ")}; do echo x > \$name.txt; echo \"\$name.txt filter=\$name\" >> .gitattributes; done && git add . 2>/dev/null && git commit -q -m first")
+    run(
+        "cd shop && git config filter.plain.clean ${program("plain")} && git config filter.plain.required true && git config 'filter.a=b.clean' ${program("a=b")} " +
+            "&& git config filter.long.process ${program("long", "false")} && git config filter.both.clean ${program("both")} " +
+            "&& git config --file .git/more filter.included.clean ${program("included")} && git config include.path more " +
+            "&& git config extensions.worktreeConfig true && git config --worktree filter.worktree.clean ${program("worktree")}",
+    )
+    run("cd shop/part && git config filter.part.clean ${program("part")} && echo '* filter=part' > .git/info/attributes")
+    run("git config --global filter.users.clean ${program("users")} && git config --global filter.both.clean ${program("users-both")}")
+    run("cd shop && printf '#!/bin/sh\\ntouch \"$root/started/hook\"\\n' > .git/hooks/post-index-change && chmod +x .git/hooks/post-index-change")
+    // A signed commit, and a program to check it with.
+    run(
+        "cd shop && printf '#!/bin/sh\\ntouch \"$root/started/signature\"\\nexit 1\\n' > .git/check && chmod +x .git/check && git config gpg.program \"$root/shop/.git/check\" && git config log.showSignature true " +
+            "&& printf 'tree %s\\nparent %s\\nauthor T <t@example.org> 1700000000 +0000\\ncommitter T <t@example.org> 1700000000 +0000\\ngpgsig -----BEGIN PGP SIGNATURE-----\\n \\n x\\n -----END PGP SIGNATURE-----\\n\\nsigned\\n' " +
+            "\"\$(git rev-parse 'HEAD^{tree}')\" \"\$(git rev-parse HEAD)\" > .git/signed && git reset -q --soft \"\$(git hash-object -t commit -w .git/signed)\"",
+    )
+    // Another time each: with the one that it noted, Git does not look at a file.
+    fun age(year: Int) = run("cd shop && touch -t ${year}01010000 *.txt part/part.txt")
+    age(2001)
+    started()
+
+    val shop = "$root/shop"
+    val asked = listOf<suspend () -> GitStatus?>({ git.status(shop) }, { git.files(shop) })
+    for (ask in asked) {
+        val status = assertNotNull(ask())
+        assertEquals("main" to emptyMap(), status.branch to status.changes)
+        assertEquals("x\n", git.committed("$shop/plain.txt", status))
+        assertEquals(listOf("users", "users-both"), started(), "only what the user's own settings name")
+    }
+    assertEquals("signed", git.lastMessage(shop))
+    assertEquals(emptyList(), started())
+    // A submodule counts as changed once another commit is checked out in it.
+    run("cd shop/part && git commit -q --allow-empty -m more")
+    started()
+    assertEquals(mapOf("$shop/part" to GitChange.Modified), git.status(shop)?.changes)
+    started()
+
+    // All of them do start where Git is asked without that care, as in a terminal.
+    age(2002)
+    run("cd shop && git status > /dev/null 2>&1 && git log -1 > /dev/null 2>&1")
+    assertEquals(setOf("a=b", "both", "hook", "included", "long", "part", "plain", "signature", "users", "worktree"), started().toSet())
+
+    // A repository that lacks a file's text, and names a program to fetch it with.
+    run(
+        "git init -q -b main half && cd half && echo x > a.txt && git add . && git commit -q -m first && git config extensions.partialClone origin && git config remote.origin.promisor true " +
+            "&& git config remote.origin.url ssh://nowhere.invalid/half && git config core.sshCommand ${program("fetch", "false")} " +
+            "&& blob=\$(git rev-parse HEAD:a.txt) && rm -f .git/objects/\$(echo \$blob | cut -c1-2)/\$(echo \$blob | cut -c3-)",
+    )
+    val status = assertNotNull(git.files("$root/half"))
+    assertNull(git.committed("$root/half/a.txt", status))
+    assertEquals(emptyList(), started())
+    run("cd half && ! git cat-file blob HEAD:a.txt 2>/dev/null")
+    assertEquals(listOf("fetch"), started())
+}
+
 /** Commits and rolls back in a repository in the empty folder [root], as [checkGit] asks about one. */
 internal suspend fun checkCommits(fs: ProjectFs, root: String, shell: (String) -> Unit) {
     val git = assertNotNull(fs.git)

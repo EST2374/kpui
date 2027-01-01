@@ -81,21 +81,21 @@ class SettleTest {
     // Coroutines copy an exception for the thread it is handed to, here for longer than a busy
     // machine keeps a thread from running.
     @OptIn(ExperimentalCoroutinesApi::class)
-    private class SlowToCopy : Exception(), CopyableThrowable<SlowToCopy> {
+    private class SlowToCopy(private val millis: Long) : Exception(), CopyableThrowable<SlowToCopy> {
         override fun createCopy(): SlowToCopy {
-            val end = System.nanoTime() + 8_000_000
+            val end = System.nanoTime() + millis * 1_000_000
             while (System.nanoTime() < end) Thread.onSpinWait()
-            return SlowToCopy()
+            return SlowToCopy(millis)
         }
     }
 
-    private class FailsSlowly : Entity() {
+    private class FailsSlowly(millis: Long) : Entity() {
         var said by state("Nothing")
 
         init {
             launch {
                 try {
-                    withContext(Dispatchers.IO) { throw SlowToCopy() }
+                    withContext(Dispatchers.IO) { throw SlowToCopy(millis) }
                 } catch (e: SlowToCopy) {
                     said = "Failed"
                 }
@@ -106,10 +106,18 @@ class SettleTest {
     @Test
     fun aResultThatIsHandedBackLateIsWaitedFor() = kpuiTest { clock ->
         repeat(200) {
-            val model = FailsSlowly()
+            val model = FailsSlowly(8)
             clock.awaitBackground()
             assertEquals("Failed", model.said, "round $it")
         }
+    }
+
+    @Test
+    fun aThreadThatIsHeldUpForLongWhileItHandsAResultBackIsWaitedFor() = kpuiTest { clock ->
+        // As long as the host of a virtual machine can keep one of its processors from running.
+        val model = FailsSlowly(600)
+        clock.awaitBackground()
+        assertEquals("Failed", model.said)
     }
 
     private class Sliding : View() {

@@ -362,6 +362,35 @@ class ComponentsTest {
     }
 
     @Test
+    fun onlyTheLeftButtonMovesASlider() {
+        val page = object : View() {
+            var level by state(0.25f)
+            var ends = 0
+            var menus = 0
+            override fun render(): Element = div().sizeFull().onContextMenu { menus++ }
+                .child(slider(level, style = { id("level"); w(200.px) }, onChangeEnd = { ends++ }) { level = it })
+        }
+        val window = HeadlessWindow(320, 200, clock = VirtualClock()) { page }
+        try {
+            window.renderFrame()
+            val at = window.boundsOf("level").center
+            for (button in listOf(MouseButton.Right, MouseButton.Middle)) {
+                window.window.mouseDown(at.x, at.y, button)
+                window.window.mouseUp(at.x, at.y, button)
+                window.renderFrame()
+            }
+            assertEquals(0.25f, page.level)
+            assertEquals(0, page.ends)
+            assertEquals(1, page.menus, "the right click is for what is around it")
+            window.click("level")
+            assertEquals(0.5f, page.level, 0.01f)
+            assertEquals(1, page.ends)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun aFingerThatScrollsOverASliderLeavesItsValue() {
         val page = object : View() {
             var level by state(0.25f)
