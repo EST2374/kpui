@@ -4,11 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>kpui · GPUI's architecture for Kotlin</title>
-  <meta name="description" content="kpui is a Kotlin Multiplatform UI framework modelled on GPUI, the framework behind the Zed editor, with the ergonomics of Jetpack Compose. Desktop, Kotlin/Native, Android and the browser; version 0.1.0 on Maven Central.">
+  <meta name="description" content="kpui is a Kotlin Multiplatform UI framework modelled on GPUI, the framework behind the Zed editor, with the ergonomics of Jetpack Compose. Desktop, native programs, Android and the browser; version 0.1.0 on Maven Central.">
   <meta name="theme-color" content="#060914">
   <meta property="og:title" content="kpui">
   <meta property="og:description" content="GPUI's architecture with Compose's ergonomics, for Kotlin Multiplatform.">
-  <meta property="og:image" content="images/island/wide.jpg">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://est2374.github.io/kpui/">
+  <meta property="og:image" content="https://est2374.github.io/kpui/images/island/wide.jpg">
+  <meta property="og:image:alt" content="A small island in 3D at dusk, with a lighthouse, a windmill and a ring of app icons about it.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="landing.css">
@@ -20,11 +23,29 @@
     <nav aria-label="Pages">
       <a class="far" href="#apps">Apps</a>
       <a class="far" href="#numbers">Numbers</a>
+      <a class="far" href="#downloads">Downloads</a>
       <a class="far" href="guide/">Using the apps</a>
-      <a href="docs/">Docs</a>
-      <a href="components/">Components</a>
-      <a href="https://github.com/EST2374/kpui">GitHub</a>
+      <a class="mid" href="docs/">Docs</a>
+      <a class="mid" href="components/">Components</a>
+      <a class="mid" href="https://github.com/EST2374/kpui">GitHub</a>
       <a class="go" href="docs/getting-started.html">Get started</a>
+      <details class="menu">
+        <summary>Menu</summary>
+        <ul>
+          <li><a href="docs/getting-started.html">Get started</a></li>
+          <li><a href="docs/">Docs</a></li>
+          <li><a href="components/">Components</a></li>
+          <li><a href="#platforms">What works where</a></li>
+          <li><a href="#apps">Apps</a></li>
+          <li><a href="guide/">Using the apps</a></li>
+          <li><a href="#messenger">Messenger</a></li>
+          <li><a href="#editor">Editor</a></li>
+          <li><a href="#shell">Linux shell</a></li>
+          <li><a href="#downloads">Downloads</a></li>
+          <li><a href="#numbers">Numbers</a></li>
+          <li><a href="https://github.com/EST2374/kpui">GitHub</a></li>
+        </ul>
+      </details>
     </nav>
   </header>
 
@@ -106,11 +127,11 @@
                 <source srcset="components/images/hero-dark.png" media="(prefers-color-scheme: dark)">
                 <img src="components/images/hero-light.png" width="640" height="320" alt="A counter with the buttons −1 and +1, drawn by kpui.">
               </picture>
-              <canvas data-kpui-demo="hero" aria-label="Interactive demo"></canvas>
+              <canvas data-kpui-demo="hero" aria-label="Live demo: a counter with the buttons −1 and +1"></canvas>
             </figure>
             <p class="sub">The same counter, live: kpui draws it in this page, compiled to WebAssembly.
-              Click it, or press Tab and Space. The <a href="components/">components</a> have a live
-              demo each, and the <a href="gallery/">gallery</a> has all of them in one window.</p>
+              Click it, or press Tab and Space. The <a href="components/">components</a> have live
+              demos too, and the <a href="gallery/">gallery</a> has all of them in one window.</p>
           </div>
         </div>
       </div>
@@ -152,11 +173,15 @@
         <dl class="more">
           <div class="show"><dt>Flexbox, grid and styles</dt><dd>Rows, wrapping, CSS grids with <code>fr</code> tracks and spans, gradients, shadows, and <code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> as plain blocks.</dd></div>
           <div class="show"><dt><a href="components/">Components</a></dt><dd>Buttons, text fields, date and time pickers, menus, dialogs, sheets, a command palette, a tree, split panes, and lists tested with 100,000 rows.</dd></div>
-          <div class="show"><dt>Input</dt><dd>Mouse and touch gestures, pinch-to-zoom, keymaps like <code>"ctrl-k ctrl-s"</code>, selection handles, and input methods that compose in place on the desktop and on Android.</dd></div>
-          <div class="show"><dt>The platform, from common code</dt><dd>Notifications with replies, settings and encrypted secrets, files, permissions, and native views such as a camera preview among kpui's elements.</dd></div>
-          <div class="show"><dt>Screen readers</dt><dd>TalkBack on Android, AT-SPI on Linux through AccessKit, the JVM's accessibility API down to the lines of an editor, and ARIA in the browser.</dd></div>
+          <div class="show"><dt>Input</dt><dd>Mouse and touch gestures, pinch-to-zoom, keymaps like <code>"ctrl-k ctrl-s"</code>, selection handles, and input methods that compose in place on Linux and Android.</dd></div>
+          <div class="show"><dt>The platform, from common code</dt><dd>Settings, files, permissions, and native views such as a camera preview among kpui's elements. On Android and Linux also notifications and encrypted secrets.</dd></div>
+          <div class="show"><dt>Screen readers</dt><dd>TalkBack reads and operates kpui on Android. On Linux it speaks AT-SPI, checked with a script and not yet with Orca. In the browser it builds ARIA elements that no screen reader has read yet.</dd></div>
           <div class="show"><dt>Tests that look</dt><dd>A headless window clicks what is shown, <code>clickText("Send")</code>, a virtual clock runs animations, and the gallery is compared with its screenshots on the JVM, natively and in the browser.</dd></div>
+          <div class="show"><dt><a href="docs/layout.html#models">3D and animation</a></dt><dd>Models from Blender (glTF) with bones and lights, Lottie files, and moving GIF, WebP and PNG pictures, on any canvas.</dd></div>
+          <div class="show"><dt><a href="components/navigation.html">Screens</a></dt><dd>A back stack that the system's back gesture follows, a top bar, a drawer, and a bar or a rail for the main pages.</dd></div>
+          <div class="show"><dt><a href="docs/theming.html#shape">One set, several looks</a></dt><dd>Five corner shapes, any accent colour, and the same components in the style of Material 3.</dd></div>
         </dl>
+        <p class="note show">This page describes <code>main</code>, which is newer than the release 0.1.0. The docs mark what the release does not have.</p>
       </div>
     </section>
 
@@ -165,6 +190,7 @@
         <div class="head mid show">
           <h2>The same view, wherever it runs</h2>
         </div>
+        <!-- film: gallery -->
         <div class="stage">
           <div class="frame desk"><img src="images/gallery-dark.png" width="2200" height="1520" loading="lazy"
             alt="The kpui gallery on the desktop: a counter, theme switches, inputs, a to-do list, a virtual list with 100,000 rows and a canvas."></div>
@@ -172,15 +198,29 @@
             alt="The same gallery on an Android phone."></div>
         </div>
         <div class="where">
-          <article class="show"><h3>Desktop, JVM</h3><p class="on">Linux, Windows, macOS</p>
-            <p>An AWT window drawn with Skia, or with WebGPU through <code>kpui-wgpu</code> on Linux and Windows.</p></article>
-          <article class="show"><h3>Kotlin/Native</h3><p class="on">Linux on x86-64 and ARM64</p>
-            <p>No JVM: an SDL3 window drawn with WebGPU, text by HarfBuzz and FreeType. The gallery is a 3 MB program, the editor 5 MB.</p></article>
+          <article class="show"><h3>Desktop, JVM</h3><p class="on">Linux. Windows, checked once. macOS, tested without a window</p>
+            <p>An AWT window drawn with Skia. With <code>kpui-wgpu</code> it draws with WebGPU: on Linux, and on Windows when it is built there.</p></article>
+          <article class="show"><h3>Kotlin/Native</h3><p class="on">Linux on x86-64; ARM64 under an emulator</p>
+            <p>No JVM: an SDL3 window drawn with WebGPU, text by HarfBuzz and FreeType. The gallery is a 6.2 MB program, the editor 19.2 MB with its symbols.</p></article>
           <article class="show"><h3>Android</h3><p class="on">Android 7 and later</p>
             <p><code>setKpuiContent { Counter() }</code> in any Activity, also in projects without KMP. Keyboards with suggestions, gesture typing and TalkBack work.</p></article>
-          <article class="show"><h3>Browser</h3><p class="on">Chrome, Firefox, others with WebGL 2</p>
-            <p>Kotlin/Wasm on a <code>&lt;canvas&gt;</code>, drawn with the browser's WebGPU, text by HarfBuzz. <a href="gallery/">The gallery runs here.</a></p></article>
+          <article class="show"><h3>Browser</h3><p class="on">Chrome, Firefox; Safari is not checked</p>
+            <p>Kotlin/Wasm on a <code>&lt;canvas&gt;</code>, drawn with WebGPU, or with WebGL 2 where there is none. Its host, <code>kpui-web</code>, is not on Maven Central yet. <a href="gallery/">The gallery runs here.</a></p></article>
         </div>
+        <div class="scroll plain show" tabindex="0" role="region" aria-label="What works where">
+          <table>
+            <thead><tr><th>System</th><th>Window</th><th>Input methods</th><th>Screen reader</th><th>Notifications</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Linux</th><td>checked</td><td>tested with made-up events</td><td>checked with a script</td><td>checked</td></tr>
+              <tr><th scope="row">Android</th><td>checked</td><td>checked</td><td>checked</td><td>checked</td></tr>
+              <tr><th scope="row">Windows</th><td>checked once</td><td>compiled only</td><td>compiled only</td><td>not yet</td></tr>
+              <tr><th scope="row">macOS</th><td>compiled only</td><td>compiled only</td><td>compiled only</td><td>not yet</td></tr>
+              <tr><th scope="row">Browser</th><td>checked</td><td>tested with made-up events</td><td>no reader tried it yet</td><td>not yet</td></tr>
+              <tr><th scope="row">iOS</th><td>not yet</td><td>not yet</td><td>not yet</td><td>not yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note show"><a href="platforms/">What works where</a> has each host by itself and says how it was checked.</p>
       </div>
     </section>
 
@@ -191,9 +231,12 @@
           <p class="sub">More than twenty apps are written the way an app developer would use kpui. In the
             browser each one runs with made-up calls, photos and files, and with notes, contacts and a
             calendar that stay there. Once opened, they start without a network, and they can be
-            installed. On Android they take over the system's roles: home screen, phone, SMS, camera.
-            The first ones are out: <a href="apps/">get them through F-Droid</a>.</p>
+            installed. Three are released for Android so far: the calculator, the clock and the photos.
+            <a href="apps/">Get them through F-Droid</a>, or
+            <a href="try/?app=installer">by cable from Chrome or Edge</a>.</p>
         </div>
+        <!-- film: phone -->
+        <!-- film: weather -->
         <div class="fan show">
           <figure style="--n:-2">
             <div class="phone">
@@ -244,34 +287,58 @@
           <li><a href="try/?app=pdf">PDF reader</a></li>
           <li><a href="try/?app=settings">Settings</a></li>
         </ul>
-        <p class="note">Demos and tools that test kpui itself, never released as apps:</p>
+        <p class="note">A home screen on an island in 3D, for fun, and three tools that test kpui itself and will not be released:</p>
         <ul class="open demos" aria-label="Demos and test tools to try in the browser">
           <li><a href="try/?app=isle">Isle</a></li>
-          <li><a href="try/?app=chat">Chat</a></li>
-          <li><a href="try/?app=music">Music</a></li>
           <li><a href="try/?app=viewer">Animation viewer</a></li>
           <li><a href="try/?app=logs">Log viewer</a></li>
           <li><a href="try/?app=database">Database</a></li>
         </ul>
+        <p class="note">Not on that page: a keyboard for German and English that has no permission at all, so it cannot go
+          online. <span class="state">in development</span> The launcher is released next. The phone, the messages and the camera can take over
+          these roles on Android, and are still being tried on the maintainer's own phone.</p>
+        <!-- film: web -->
         <p class="note">Here for the apps, not for the code? <a href="guide/">Using the kpui apps</a> says in
-          plain words what each one does and what it may see.</p>
+          plain words what each one does, what it may see, and whether you can have it.</p>
       </div>
     </section>
 
-    <section class="room editor lit" style="--at: 78%">
+    <section class="room" id="messenger">
+      <div class="wrap">
+        <div class="head mid show">
+          <h2>A messenger that belongs to no company</h2>
+          <p><span class="state">in development</span></p>
+          <p class="sub">It speaks <a href="https://spec.matrix.org/">Matrix</a>, an open protocol, with a server of your
+            choice. <a href="try/?app=chat">In the browser</a> you see its screens with made-up chats.</p>
+        </div>
+        <!-- film: messenger -->
+        <dl class="more two-col">
+          <div class="show"><dt>Works against a real server</dt><dd>Signing in, chats and groups, end-to-end encryption with devices compared by seven emoji, replies, reactions, edits, pictures and files, voice messages, polls, and reading without a network. It is tested against a Matrix server of the project's own.</dd></div>
+          <div class="show"><dt>Not there yet</dt><dd>A download, a server that the project runs for everybody, and a check of the encryption by somebody from outside. It has not been tried against a public Matrix server. Calls are not planned.</dd></div>
+        </dl>
+        <p class="note show">Until somebody from outside has looked at the encryption it is only for trying out. On the desktop it
+          starts <a href="downloads/#source">from the source</a>.</p>
+      </div>
+    </section>
+
+    <section class="room editor lit" id="editor" style="--at: 78%">
       <div class="wrap">
         <div class="say show">
           <h2>To kpui what Zed is to GPUI</h2>
-          <p class="sub">The kpui editor is the project's capstone: a file tree, tabs, split panes, a
-            command palette, and language servers for diagnostics and completion. On a phone it edits
-            with touch, completes offline and opens projects served from a desktop.</p>
-          <p class="sub"><a href="editor/">Try it in the browser</a> with a small sample project or a
-            folder of your own, which stays on your computer. Once opened, it starts without a network too.</p>
+          <p class="sub">The kpui editor works like IntelliJ and has its keys: search everywhere, refactorings, Git with
+            branches and single lines, a terminal, and a debugger for Kotlin, Java, Python, C, C++, JavaScript and
+            TypeScript. With a language server installed it shows problems and completes across the project.</p>
+          <p class="sub"><a href="editor/">A smaller version runs in the browser</a>, without language servers, Git and
+            terminal, on a sample project or a folder of your own, which stays on your computer.</p>
+          <p class="sub"><span class="state">in development</span> On an Android phone it edits with touch and opens projects from a desktop.
+            So far that is only in the development build.</p>
           <dl class="two">
-            <div><dd class="big">243 <span>ms</span></dd><dt>until a file of 100,000 lines is on screen, native. JVM: 1.65 s</dt></div>
-            <div><dd class="big">2.7 <span>ms</span></dd><dt>for typing a character, native. JVM with Skia: 6.4 ms</dt></div>
+            <div><dd class="big">296 <span>ms</span></dd><dt>until a file of 100,000 lines is on screen, native. JVM: 1,902 ms</dt></div>
+            <div><dd class="big">3.62 <span>ms</span></dd><dt>for typing a character, native. JVM with Skia: 4.74 ms</dt></div>
           </dl>
+          <p class="sub"><a href="docs/editor.html">What it can do and how to build it</a></p>
         </div>
+        <!-- film: editor -->
         <div class="frame show" style="--late: 0.12s"><img src="images/apps/editor-dark.png" width="2200" height="1400" loading="lazy"
           alt="The kpui editor: a project's files, a view's source, and below it where a word was found."></div>
       </div>
@@ -281,12 +348,37 @@
       <div class="wrap">
         <div class="head mid show">
           <h2>A desktop's own bar, too</h2>
+          <p><span class="state">prototype</span></p>
           <p class="sub">The kpui shell is a bar, a control center, notifications, a dock, a window switcher
-            and a lock screen for Linux, drawn as layers of a Wayland compositor: one native program,
-            no JVM. <a href="https://github.com/EST2374/kpui/tree/main/examples/shell">What it can do and how to install it.</a></p>
+            and a lock screen for Linux: one native program, no JVM. It runs in Hyprland, Sway and niri, with fewer parts
+            in KDE Plasma, COSMIC and others, and not in GNOME. There is no package; you build it from the source.
+            <a href="docs/shell.html">What it can do and how to install it</a></p>
         </div>
+        <!-- film: shell -->
         <div class="frame show" style="--late: 0.12s"><img src="images/apps/shell-dark.png" width="2200" height="1031" loading="lazy"
           alt="The kpui shell: a bar along the top with workspaces, the clock and the system's state, the control center open below it, and a dock at the bottom."></div>
+        <!-- film: phone-shell -->
+        <p class="note show"><span class="state">prototype</span> The same parts make a <a href="docs/shell.html#phone">shell for Linux phones</a>, with
+          a home screen, cards of the apps that run and a PIN. It was tried on a computer only, and its lock screen is no real lock yet.</p>
+      </div>
+    </section>
+
+    <section id="downloads" class="room lit">
+      <div class="wrap">
+        <div class="head mid show"><h2>Downloads and versions</h2></div>
+        <div class="gets show">
+          <article><h3>Libraries</h3><p class="on">0.1.0, 10 December 2026</p>
+            <p>On Maven Central for the JVM desktop, Android and native programs on Linux. <code>main</code> has much that is newer.
+              When the next release comes is not decided.</p>
+            <p><a href="downloads/#libraries">All modules</a></p></article>
+          <article><h3>Android apps</h3><p class="on">Calculator 0.1.0, Clock 0.1.1, Photos 0.1.1</p>
+            <p>Each is smaller than 1 MB and has no access to the internet. Through F-Droid they stay up to date; by cable they
+              come from a computer.</p>
+            <p><a href="apps/">F-Droid</a> · <a href="try/?app=installer">By cable (Chrome, Edge)</a></p></article>
+          <article><h3>From the source</h3><p class="on">No packages yet</p>
+            <p>The gallery, the editor, the Linux shell and a toolbox with every app on one page. Each is one command in a clone.</p>
+            <p><a href="downloads/#source">The commands and what they need</a></p></article>
+        </div>
       </div>
     </section>
 
@@ -294,48 +386,40 @@
       <div class="wrap">
         <div class="head show">
           <h2>Measured, not promised</h2>
-          <p class="sub">On a Linux laptop with integrated graphics, from the repository's benchmarks
-            (<a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>).
-            Against Compose Desktop, both draw the same views with the same Skia on the CPU. Shorter is better.</p>
+          <p class="sub">Measured on 31 December 2026 (<code>1ea9898fa</code>) on a Linux laptop with integrated graphics, in
+            its power-saver profile. Against Compose Desktop, both draw the same views off screen with Skia on the CPU.
+            Shorter is better. <a href="numbers/">All measurements</a></p>
         </div>
         <dl class="race">
           <div class="show">
             <dt>Scrolling a tree of 10,000 rows</dt>
-            <dd class="kp">kpui<span class="track" style="--share:0.027">5.1 ms</span></dd>
-            <dd>Compose<span class="track" style="--share:1.000">188 ms</span></dd>
-          </div>
-          <div class="show">
-            <dt>First frame of a window with a lazy list</dt>
-            <dd class="kp">kpui<span class="track" style="--share:0.067">3.2 ms</span></dd>
-            <dd>Compose<span class="track" style="--share:1.000">48 ms</span></dd>
+            <dd class="kp">kpui<span class="track" style="--share:0.019">4.1–4.7 ms</span></dd>
+            <dd>Compose<span class="track" style="--share:1.000">252 ms</span></dd>
           </div>
           <div class="show">
             <dt>Scroll latency, lazy list</dt>
-            <dd class="kp">kpui<span class="track" style="--share:0.333">1.2 ms</span></dd>
-            <dd>Compose<span class="track" style="--share:1.000">3.6 ms</span></dd>
+            <dd class="kp">kpui<span class="track" style="--share:0.255">1.35 ms</span></dd>
+            <dd>Compose<span class="track" style="--share:1.000">4.7–5.3 ms</span></dd>
           </div>
           <div class="show">
-            <dt>Text-heavy frame</dt>
-            <dd class="kp">WebGPU<span class="track" style="--share:0.174">7.0 ms</span></dd>
-            <dd>Skia, CPU<span class="track" style="--share:1.000">40.2 ms</span></dd>
+            <dt>Scrolling much text, kpui alone</dt>
+            <dd class="kp">Native<span class="track" style="--share:0.147">5.92 ms</span></dd>
+            <dd>JVM<span class="track" style="--share:1.000">40.4 ms</span></dd>
           </div>
           <div class="show">
-            <dt>From start to the first frame</dt>
-            <dd class="kp">Native<span class="track" style="--share:0.180">198 ms</span></dd>
-            <dd>JVM<span class="track" style="--share:1.000">1.1 s</span></dd>
-          </div>
-          <div class="show">
-            <dt>Memory at start</dt>
-            <dd class="kp">Native<span class="track" style="--share:0.460">97 MB</span></dd>
-            <dd>JVM<span class="track" style="--share:1.000">211 MB</span></dd>
+            <dt>From start to the gallery's first frame</dt>
+            <dd class="kp">Native<span class="track" style="--share:0.139">247 ms</span></dd>
+            <dd>JVM<span class="track" style="--share:1.000">1,772 ms</span></dd>
           </div>
         </dl>
         <dl class="extra show">
-          <div><dd class="big">0.84 <span>ms</span></dd><dt>for a gallery frame in Chrome with WebGPU. Native: 0.85 ms</dt></div>
-          <div><dd class="big">422 <span>KB</span></dd><dt>of compressed code for the web gallery. With fonts: 1.8 MB</dt></div>
+          <div><dd class="big">40–63 <span>ms</span></dd><dt>until an app's screen opens on a Galaxy S24 Ultra, in the running process</dt></div>
+          <div><dd class="big">5 <span>ms</span></dd><dt>a frame, the median, while swiping the launcher's pages on that phone</dt></div>
         </dl>
-        <p class="note" style="text-align: left; margin-inline: 0">Where Compose does better: it allocates less per frame in the text-heavy
-          editor scenario (13 kB against 44 kB), and the two take the same time there.</p>
+        <p class="note" style="text-align: left; margin-inline: 0">Where Compose does better: scrolling an editor full of text
+          takes both the same time (41.2 and 43.2 ms), and Compose allocates 14 kB a frame there against kpui's 39 kB. Where kpui
+          got slower: the editor and the start of its programs, since 11 December.
+          <a href="numbers/#editor">By how much</a></p>
       </div>
     </section>
 
@@ -361,9 +445,10 @@
 
     <section id="status" class="room lit">
       <div class="wrap">
-        <div class="head mid show"><h2>Start with one line</h2></div>
+        <div class="head mid show"><h2>Start with two lines</h2></div>
         <div class="lines show">
           <div><p>In your <code>build.gradle.kts</code></p><div class="line"><code>implementation(<wbr>"io.github.est2374:<wbr>kpui-components:<wbr>0.1.0")</code></div></div>
+          <div><p>For a window on the desktop also Skia's native part, here for Linux on x86-64</p><div class="line"><code>runtimeOnly(<wbr>"org.jetbrains.skiko:<wbr>skiko-awt-runtime-linux-x64:<wbr>0.150.2")</code></div></div>
           <div><p>The gallery in a window, from a clone</p><div class="line"><code>./gradlew :examples:desktop:<wbr>run</code></div></div>
           <div><p>The same as a native program</p><div class="line"><code>./gradlew :examples:native:<wbr>runReleaseExecutable<wbr>LinuxX64</code></div></div>
           <div><p>An example app: <code>runNotes</code>, <code>runWeather</code>, <code>runLauncher</code>, …</p><div class="line"><code>./gradlew :examples:desktop:<wbr>runNotes</code></div></div>
@@ -371,11 +456,12 @@
         <div class="honest show">
           <h3>Early, and honest about it</h3>
           <p>kpui 0.1.0 is on Maven Central as <code>io.github.est2374:kpui-*</code>, and its API can
-            still change. About 1,400 tests of the libraries run on the JVM, on Kotlin/Native, in a
-            headless Chrome and under qemu for ARM64, and 1,900 more cover the example apps.</p>
-          <p>Still open: GPU and native windows on macOS, screen readers on macOS and Windows, Linux
-            phones on real hardware, iOS, and Safari, which is unchecked. The phone apps are not
-            released yet; until then you can <a href="try/">try them in the browser</a>.</p>
+            still change. Its tests run on the JVM, on Kotlin/Native, in a headless Chrome and, for ARM64,
+            under an emulator. Layouts for languages that run from right to left are mirrored, but not yet in every
+            component.</p>
+          <p>Still open: windows of native programs and the GPU renderer on macOS, screen readers on macOS, on Windows and
+            in the browser, Linux phones on real hardware, and iOS. Nobody has checked Safari.
+            <a href="platforms/">What works where</a></p>
           <div class="actions">
             <a class="btn" href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">Read the roadmap</a>
             <a class="btn" href="https://github.com/EST2374/kpui/blob/main/CONTRIBUTING.md">Contribute</a>
@@ -392,13 +478,16 @@
         <a href="docs/">Docs</a>
         <a href="components/">Components</a>
         <a href="api/">API reference</a>
+        <a href="platforms/">What works where</a>
+        <a href="downloads/">Downloads</a>
+        <a href="numbers/">Measurements</a>
         <a href="guide/">Using the apps</a>
         <a href="https://github.com/EST2374/kpui">GitHub</a>
       </nav>
     </div>
   </footer>
 
+  <!-- It loads gallery/kpui-gallery.js, the program of the live demo, once the demo comes near the window. -->
   <script src="landing.js"></script>
-  <script src="gallery/kpui-gallery.js" defer></script>
 </body>
 </html>

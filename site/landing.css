@@ -77,6 +77,14 @@ code, pre { font-family: ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira 
 .bar nav a.go { margin-left: 6px; padding: 0 18px; background: var(--lamp); color: #1b1405; font-weight: 650; }
 .bar nav a.go:hover { background: #fff; }
 
+/* The links that do not fit beside the others. */
+.menu { display: none; position: relative; height: 100%; }
+.menu summary { display: flex; align-items: center; height: 100%; padding: 0 16px; border-radius: 20px 4px 20px 20px; font-weight: 500; font-size: 0.95rem; cursor: pointer; list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary:hover, .menu[open] summary { background: rgb(138 164 255 / 0.16); }
+.menu ul { position: absolute; top: calc(100% + 12px); right: -5px; width: max-content; min-width: 210px; max-height: calc(100svh - 96px); overflow-y: auto; margin: 0; padding: 8px; list-style: none; background: #0b1022; border: 1px solid var(--line); border-radius: 22px 6px 22px 22px; }
+.bar nav .menu li a { height: 44px; }
+
 /* ---- Buttons ---- */
 .actions { display: flex; flex-wrap: wrap; gap: 16px; }
 .btn {
@@ -163,6 +171,9 @@ body::before {
   box-shadow: 0 0 34px -2px color-mix(in oklab, var(--blue) 45%, transparent), 0 0 140px -10px color-mix(in oklab, var(--sky-low) 50%, var(--blue-deep));
 }
 
+/* The one mark for what is not finished: "in development", "prototype". style.css has the same one. */
+.state { display: inline-block; padding: 0 10px; border: 1px solid var(--lamp); border-radius: 11px 3px 11px 11px; background: rgb(255 223 160 / 0.1); color: var(--lamp); font: 600 0.85rem/1.65 "Funnel Sans", sans-serif; letter-spacing: 0; vertical-align: 0.05em; white-space: nowrap; }
+
 /* ---- Code beside what it draws ---- */
 .pair { display: grid; grid-template-columns: 1.12fr 1fr; gap: 28px; align-items: stretch; }
 .pair > * { min-width: 0; }
@@ -182,6 +193,8 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 .demo img { width: 100%; }
 .demo canvas { position: absolute; top: 0; left: 0; visibility: hidden; touch-action: pan-y; width: 100%; height: 100%; }
 .demo.live canvas { visibility: visible; }
+/* A screen reader meets the demo or its picture, never both. */
+.demo.live picture { visibility: hidden; }
 
 /* ---- Features: three cards that glow, then the rest in plain words ---- */
 .bento { display: grid; grid-template-columns: 1.08fr 1fr; grid-template-rows: 1fr 1fr; gap: 20px; }
@@ -221,6 +234,7 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 .card:hover .layers i:nth-child(3) { transform: translateZ(148px); }
 
 .more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px 44px; margin: 64px 0 0; }
+.more.two-col { grid-template-columns: 1fr 1fr; margin-top: 0; }
 .more dt { font: 650 1.12rem "Funnel Display", sans-serif; margin-bottom: 6px; }
 .more dd { margin: 0; color: var(--muted); font-size: 0.98rem; }
 
@@ -239,7 +253,12 @@ pre { --letters: 29.2; --side: 24px; margin: 0; padding: 22px var(--side) 28px; 
 .where { display: grid; grid-template-columns: repeat(4, 1fr); gap: 36px; margin-top: clamp(72px, 9vw, 120px); }
 .where article { display: flex; flex-direction: column; gap: 10px; }
 .where p { color: var(--muted); font-size: 0.98rem; }
-.where .on { order: -1; color: var(--lamp); font-size: 0.9rem; font-weight: 500; }
+.where .on, .gets .on { order: -1; color: var(--lamp); font-size: 0.9rem; font-weight: 500; }
+
+.gets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.gets article { display: flex; flex-direction: column; gap: 10px; padding: 28px; border: 1px solid var(--line); border-radius: var(--drop); background: rgb(10 14 32 / 0.8); }
+.gets p { color: #bcc7e4; font-size: 0.98rem; }
+.gets p:last-child { margin-top: auto; }
 
 /* ---- Apps: a hand of phones ---- */
 .fan { display: flex; justify-content: center; perspective: 1500px; padding: 20px 0 34px; }
@@ -302,7 +321,12 @@ th, td { text-align: left; padding: 15px 24px; border-bottom: 1px solid rgb(138 
 th { font: 650 1.05rem "Funnel Display", sans-serif; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody td:first-child { color: var(--muted); width: 40%; }
-tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
+.plain { margin-top: clamp(56px, 7vw, 88px); }
+.plain table { min-width: 640px; }
+.plain tbody td:first-child { width: auto; }
+tbody th { font: 600 1rem "Funnel Sans", sans-serif; }
+tbody tr:last-child th { border-bottom: 0; }
+tbody tr:hover :is(td, th) { background: rgb(138 164 255 / 0.06); }
 
 /* ---- Start ---- */
 .lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: min(760px, 100%); margin: 0 auto; padding: 30px; border: 1px solid var(--line); border-radius: var(--drop); background: linear-gradient(160deg, rgb(36 86 216 / 0.42), rgb(12 18 44 / 0.85) 60%); }
@@ -338,6 +362,7 @@ tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
 
 @media (max-width: 1080px) {
   .bar nav a.far { display: none; }
+  .menu { display: block; }
 }
 @media (max-width: 900px) {
   .pair, .editor .wrap, .race, .honest { grid-template-columns: minmax(0, 1fr); }
@@ -345,6 +370,7 @@ tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
   .bento { grid-template-columns: 1fr; grid-template-rows: none; }
   .card.tall { grid-row: auto; min-height: 560px; }
   .where, .more { grid-template-columns: 1fr 1fr; }
+  .gets { grid-template-columns: 1fr; }
   /* A row to push with the thumb, one phone after the other. */
   .fan { justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; gap: 18px; margin-inline: -20px; padding-inline: 20px; }
   .fan figure { flex: 0 0 min(66%, 300px); margin: 0; transform: none; scroll-snap-align: center; }
@@ -368,11 +394,11 @@ tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
   .brand { padding: 0 12px 0 9px; }
   .bar nav { gap: 0; }
   .bar nav a { padding: 0 10px; font-size: 0.9rem; }
-  .bar nav a.go { display: none; }
+  .bar nav > a:is(.go, .mid) { display: none; }
   .hero .actions { gap: 12px; }
   .btn { padding: 0 20px; }
   .hours { margin-inline: auto; }
-  .where, .more { grid-template-columns: 1fr; gap: 28px; }
+  .where, .more, .more.two-col { grid-template-columns: 1fr; gap: 28px; }
   .stage .desk { width: 100%; }
   .stage .hand { width: 32%; bottom: -34%; }
   .where { margin-top: 150px; }
@@ -383,5 +409,6 @@ tbody tr:hover td { background: rgb(138 164 255 / 0.06); }
   .lines { padding: 18px; }
   th, td { padding: 12px 12px; font-size: 0.9rem; }
   tbody td:first-child { width: 50%; }
+  .plain table { min-width: 560px; }
   td code { font-size: 0.76em; white-space: normal; overflow-wrap: anywhere; }
 }

@@ -16,13 +16,20 @@
     [1165, 0x343f78, 0xe27658], [1220, 0x171e45, 0x553f6b], [1300, 0x0a1026, 0x1f2b4e], [1440, 0x080d20, 0x1b2747],
   ];
 
+  var BRIGHTEST = 78;
+
   function between(table, at) {
     var i = 1;
     while (i < table.length - 1 && table[i][0] < at) i++;
     return { from: table[i - 1], to: table[i], part: (at - table[i - 1][0]) / (table[i][0] - table[i - 1][0]) };
   }
+  // The colour between two, no brighter than the page's grey text can be read on: the sky of noon
+  // would light a section so much that it could not.
   function mix(a, b, t) {
-    return 'rgb(' + [16, 8, 0].map(function (s) { return Math.round((a >> s & 255) * (1 - t) + (b >> s & 255) * t); }).join(' ') + ')';
+    var rgb = [16, 8, 0].map(function (s) { return (a >> s & 255) * (1 - t) + (b >> s & 255) * t; });
+    var bright = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    var part = Math.min(1, BRIGHTEST / bright);
+    return 'rgb(' + rgb.map(function (c) { return Math.round(c * part); }).join(' ') + ')';
   }
 
   var film = document.getElementById('island');
@@ -123,6 +130,30 @@
     });
   }, { rootMargin: '0px 0px -12% 0px' });
   all('.show').forEach(function (part) { arrivals.observe(part); });
+
+  // ---- The live demo ---------------------------------------------------------------------
+  // kpui's program and its fonts are two megabytes, so they come only when the demo is near.
+  var live = document.getElementById('live');
+  if (live) {
+    var near = new IntersectionObserver(function (seen) {
+      if (!seen[0].isIntersecting) return;
+      near.disconnect();
+      var program = document.createElement('script');
+      program.src = 'gallery/kpui-gallery.js';
+      document.body.appendChild(program);
+    }, { rootMargin: '400px 0px' });
+    near.observe(live);
+  }
+
+  // ---- The menu of a narrow window -------------------------------------------------------
+  var menu = document.querySelector('.menu');
+  if (menu) {
+    menu.addEventListener('click', function (e) { if (e.target.closest('a')) menu.open = false; });
+    menu.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); }
+    });
+    document.addEventListener('pointerdown', function (e) { if (!menu.contains(e.target)) menu.open = false; });
+  }
 
   // ---- The views: one changes, one lights up ---------------------------------------------
   var picture = document.querySelector('.views');
