@@ -29,7 +29,7 @@ class DockView(private val model: ShellModel, private val look: Themes, private 
         // marks under it then have air on both sides instead of lying on the entry's edge.
         id("dock-${item.name}"); relative(); size(44.px); row(); center(); pb(MARK_ROOM.px); drop(14f); cursorPointer(); role(Role.Button); label(item.name)
         if (item.windows.any { it.active }) bg(palette.surfacePressed) else hover { bg(palette.surfaceHover) }
-        picture(model.system, item.app?.icon ?: item.name, item.name, 32f)
+        picture(model.system, item.app?.icon ?: item.name, PictureKind.Kept, item.name, 32f)
         if (item.windows.isNotEmpty()) div {
             absolute(); bottom(MARK_ROOM.px); left(0.px); right(0.px); row(); justifyCenter(); gap(2.px)
             // A dot for each window, a bar for the one in front. With more than three windows the

@@ -374,6 +374,27 @@ class PhoneTest {
     }
 
     @Test
+    fun aSwipeUpIsFollowedToItsEndWhileTheHomeScreenComesUnderIt() {
+        val phone = running("Maps", "Notes")
+        val window = phone.window()
+        phone.show(phone.windows.first())
+        window.rest()
+        assertFalse(phone.home.showing)
+        // Drawn after every step, as on a screen: the home screen is there from the first one on.
+        window.window.touchDown(1, 180f, HEIGHT - 6f, time)
+        for (i in 1..10) {
+            time += 16
+            window.window.touchMove(1, 180f, HEIGHT - 6f - 35f * i, time)
+            window.advance(16)
+            window.renderFrame()
+        }
+        window.window.touchUp(1, 180f, HEIGHT - 356f, time)
+        window.rest()
+        assertFalse(phone.home.held)
+        assertTrue(phone.home.open)
+    }
+
+    @Test
     fun aCardGoesUpToClose() {
         val phone = running("Maps", "Text Editor", "Notes")
         val window = phone.window()

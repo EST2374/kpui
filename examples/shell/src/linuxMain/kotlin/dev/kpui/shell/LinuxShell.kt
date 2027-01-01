@@ -120,6 +120,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         followClock { model.followMinute() }
         scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
         readWallpapers()
+        scope.launch { withContext(Threads.picture()) { pictures.tidy() } }
         // Who and where: there before the control center opens for the first time.
         scope.launch { withContext(Threads.reads) { readFacts() } }
 
@@ -174,7 +175,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             // A change of workspace is several events at once, and one look shows them all.
             val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows() }
             val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout() }
-            Threads.forever("kpui-shell-desktop") { desktop.follow(readWindows, readLayout) }
+            Threads.forever("kpui-shell-desktop") { desktop.keepFollowing(readWindows, readLayout) }
         }
         scope.launch {
             while (true) {
@@ -497,7 +498,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             .distinctBy { it.name }.sortedBy { it.name.lowercase() }
     }
 
-    override fun picture(source: String): ImageRequest? = pictures.request(source)
+    override fun picture(source: String, kind: PictureKind): ImageRequest? = pictures.request(source, kind)
 
     override fun wallpaper(path: String): ImageRequest? = pictures.wallpaper(path)
 

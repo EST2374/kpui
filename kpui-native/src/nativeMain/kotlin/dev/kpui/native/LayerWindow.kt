@@ -23,7 +23,10 @@ data class DesktopScreen(
     val description: String,
     val width: Int,
     val height: Int,
-)
+) {
+    /** The compositor's number for it, another one each time it is plugged in: what the name does not tell. 0 where there is none. */
+    internal var output: UInt = 0u
+}
 
 /**
  * A window that belongs to the desktop itself, as bars, docks, wallpapers and notifications do

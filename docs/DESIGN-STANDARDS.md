@@ -72,8 +72,6 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 | PDF reader red | Dark | `#E5766C` | `#2A0906` | **6.26:1** | **5.60:1** | **6.42:1** |
 | Chat green | Light | `#0C7D5E` | `#FFFFFF` | **5.11:1** | **5.11:1** | — |
 | Chat green | Dark | `#23C498` | `#06231B` | **7.45:1** | **6.58:1** | — |
-| Music green | Light | `#14833C` | `#FFFFFF` | **4.84:1** | **4.84:1** | — |
-| Music green | Dark | `#1FC45A` | `#000000` | **9.10:1** | **8.12:1** | — |
 
 **Quiet on purpose:** two things in the tools stay under 4.5:1, since the eye is meant to pass over them: the logs'
 line numbers (2.8:1) and the database's `NULL`, which stands where a cell holds nothing (2.4:1). They are the
@@ -86,7 +84,6 @@ exception; a new one needs a line here.
   the app's dark theme with `themed(...)`.
 - `#2E8B57` with white text or on `#1F1F1F` / `#F4F4F2` (3.85–4.45:1, fails AA).
 - `#FFFFFF` on `#4C8DFF` (3.20:1) or `#E5584D` (3.60:1) in dark themes.
-- `#1FC45A` as text/accent on white in light mode (2.31:1).
 - Hardcoded hex literals inside view builders for surfaces/text/accents; always read from `theme.palette` or a single app `*Colors` object at the top of the file.
 - `track == border` in dark mode (keep unfilled tracks slightly distinct from border hairlines).
 
@@ -156,13 +153,13 @@ exception; a new one needs a line here.
   - Avoid purple-blue gradients and frosted glass (`LOOK.md`).
   - Adjacent vertical gradient panels must share the exact same **opaque** edge color (never apply `.withAlpha(...)` to only one side of a seam).
   - Keep screen-head color washes subtle (15–25% in dark mode, less in light) and use at most one per screen.
-- **Scrolling containers with rounded borders:** Always add `overflowHidden()` so striped rows or progress bars do not poke outside rounded corners. Inset horizontal progress bars inside rounded mini-players (`mx(8.px); roundedFull()`).
-- **Empty states:** Every mutable list or search result (to-dos, chats, notes, history, playlists) must render a calm, helpful empty message rather than blank space. In the apps it is `emptyPage("No notes yet.", "The + adds one.", NoteIcons.Edit)`: the sign of what is missing over what is missing and what will come, in the middle. A search that finds nothing has no sign.
+- **Scrolling containers with rounded borders:** Always add `overflowHidden()` so striped rows or progress bars do not poke outside rounded corners. Inset horizontal progress bars inside rounded cards (`mx(8.px); roundedFull()`).
+- **Empty states:** Every mutable list or search result (to-dos, chats, notes, history) must render a calm, helpful empty message rather than blank space. In the apps it is `emptyPage("No notes yet.", "The + adds one.", NoteIcons.Edit)`: the sign of what is missing over what is missing and what will come, in the middle. A search that finds nothing has no sign.
 - **Deleting:** The button that deletes what a page is about is `deleteButton("Delete alarm", "edit-delete")`: quiet, in `palette.danger`, last on the page. The button that saves is at the top right, filled, and says "Save".
 - **The floating button** is `floatingAction("new-note", AppIcons.Plus, "New note")`, `60.px`; only where a window has no room above its keyboard it lies in the bar, as high as the bar's buttons.
 - **Redundant handlers:** Put `onClick` on the single logical row/control container, not duplicated on nested visual indicators. The exception is the part that takes the focus: Enter and Space click only the focused element, so that part needs the handler (as the checkbox's box does).
 - **Searching:** Every app's search field is `searchPill(query, "Search notes", "note-search")` (`Common.kt`): the glass, the button that clears it, the drop and `44.px`. Its placeholder says "Search" and what for. Back empties it before it leaves the app; a page that is open only to search closes with one back (`backEmpties = false`). What finds nothing says so with `noMatch("note")`: "No note matches."
-- **Media placeholders:** Use subtle geometric/layered `canvas` artwork rather than oversized centered initials; never repeat the exact same album/playlist cover on every track row inside a playlist view.
+- **Picture placeholders:** Use subtle geometric/layered `canvas` artwork rather than oversized centered initials; never repeat on every row of a list the picture that heads its page.
 
 ---
 

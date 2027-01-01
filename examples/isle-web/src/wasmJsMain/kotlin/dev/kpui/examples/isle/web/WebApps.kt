@@ -26,8 +26,6 @@ import dev.kpui.examples.apps.logs.SampleLogs
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
@@ -189,10 +187,6 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(MessagesView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("chat", "Chat", "A messenger, with made-up conversations", ToolboxIcons.Chat, "messenger"), "People", 330f, wide = true) { RunningApp(ChatView()) },
-    WebApp(entry("music", "Music", "A player with a made-up library", ToolboxIcons.Music, "player", "songs"), "Media", 290f, wide = true) {
-        installMusicKeys()
-        RunningApp(MusicView())
-    },
     WebApp(entry("photos", "Photos", "Albums, search and an editor, for made-up pictures or a folder of yours", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
         val page = PhotosPage(host.asker, window = host.window)
         RunningApp(page, resume = page::resume, pause = page::pause)

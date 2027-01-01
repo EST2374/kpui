@@ -36,6 +36,22 @@ class TokenFileTest {
     }
 
     @Test
+    fun aNewTokenTakesThePlaceOfTheOldOne() {
+        val make = { "token-number-${++made}-of-this-machine" }
+        val old = read()
+        val new = TokenFile.renew(file, make)
+        assertEquals("token-number-2-of-this-machine", new)
+        assertTrue(old != new)
+        assertEquals(new, read(), "the next start has the new one")
+        assertEquals(listOf("token"), file.parentFile.list().orEmpty().toList(), "the old one is nowhere beside it")
+        if (posix) assertEquals(ownerOnly, Files.getPosixFilePermissions(file.toPath()))
+        // Also where none was made yet.
+        file.parentFile.deleteRecursively()
+        assertEquals("token-number-3-of-this-machine", TokenFile.renew(file, make))
+        assertEquals("token-number-3-of-this-machine", read())
+    }
+
+    @Test
     fun onlyItsOwnerReadsTheFileAndItsFolder() {
         if (!posix) return
         read()

@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/" aria-current="true">Docs</a>
         <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,28 +53,41 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <h1>Layout and styling</h1>
 <p class="lead">Elements are styled with Tailwind-like calls: inside a block, or chained the way
 GPUI does. Both make the same elements and can be mixed.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 
 <h2 id="blocks">Blocks and chains</h2>
+<p class="since"><code>applyIf</code>, <code>applyNotNull</code>: <span class="state">on main, not in 0.1.0</span></p>
 <pre class="code"><code class="language-kotlin">class Toolbar : View() {
     private var open by state(false)
 
@@ -107,6 +126,7 @@ spacing written that way. A number with a fraction is a part of a step: <code>ga
 is 6 px.</p>
 
 <h2 id="flexbox">Blocks and flexbox</h2>
+<p class="since"><code>flexWeight</code>, <code>fadeFoot</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p>A <code>div</code> is a block: it stacks its children at full width, like a column without
 gaps. <code>center()</code>, <code>items*()</code> and <code>justify*()</code> place them.
 <code>row()</code>, <code>col()</code> and <code>flex()</code> make it a flex container with
@@ -132,6 +152,7 @@ pushes a toolbar's last buttons to its end, <code>mtAuto()</code> a footer to th
 column, and <code>maxW(640.px); mxAuto()</code> centres a page's content in a block.</p>
 
 <h2 id="grid">Grids</h2>
+<p class="since"><code>gridColsFit</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>gridCols(…)</code> makes a grid, as CSS's <code>display: grid</code>: its children fill
 the columns row by row. A column is a length (<code>160.px</code>, <code>25.percent</code>),
 <code>auto</code> for as wide as its content, a share of what is left (<code>1.fr</code>) or
@@ -165,6 +186,7 @@ whatever their content. A form lines up its labels and fields this way:</p>
 <code>minmax(0.px, 1.fr)</code>, which <code>gridCols(3)</code> uses, lets it be.</p>
 
 <h2 id="look">Look and text</h2>
+<p class="since"><code>rotate</code>, <code>span</code>, <code>textDirection</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>bg(…)</code> takes a colour or a gradient; <code>border(…)</code>,
 <code>rounded(…)</code>, <code>shadowSm()</code> to <code>shadowLg()</code> and
 <code>opacity(…)</code> do what they say. Text styles (<code>textSize</code>,
@@ -215,6 +237,7 @@ whichever way it runs. A box inside can turn back with <code>textDirection(TextD
 it is placed from the right and laid out from the left inside.</p>
 
 <h2 id="states">Hover, active, focus</h2>
+<p class="since"><code>focusWithin</code>, <code>Spring</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code>,
 <code>focusVisible { }</code> and <code>focusWithin { }</code> (the element or something inside it
 has focus) take the same calls and apply while the element is in that state.
@@ -226,6 +249,7 @@ finger and then goes on as fast as it was, with <code>speed</code> from the
 <code>mouseUp</code>'s <code>event.velocityY</code>.</p>
 
 <h2 id="lists">Long lists</h2>
+<p class="since"><code>scene3d</code>, <code>nextFrame()</code>, <code>progressCircle</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>uniformList</code> builds only the rows in view, for rows of one height; it is tested
 with 100,000 rows. <code>list</code> does the same for rows of any height (chats, feeds) and
 keeps its position by item key when the data changes.</p>
@@ -244,7 +268,7 @@ shapes, lit and sorted back to front (models from files are <a href="#models">be
 <code>frameTimeNanos</code> and calls <code>nextFrame()</code> in every frame that should be followed by
 another, as the turning <code>progressCircle</code> does; <code>icon(…)</code> draws SVG path data; <code>img(…)</code>
 shows a picture, and plays an <a href="#animated-pictures">animated</a> one.</p>
-<h2 id="models">Models and animations from Blender</h2>
+<h2 id="models">Models and animations from Blender <span class="state">on main, not in 0.1.0</span></h2>
 <p>A figure does not have to be written in Kotlin. <code>Model3D.gltf(bytes)</code> reads glTF 2.0,
 the format Blender and every other 3D tool exports, with its meshes, bones and animations. A
 <code>ModelPose</code> is one figure made from it: put it into a pose, then draw it.</p>
@@ -292,7 +316,7 @@ every renderer. A file that cannot be read throws a <code>ModelFormatException</
 why. The gallery's walking figure is made by a script,
 <a href="https://github.com/EST2374/kpui/blob/main/examples/gallery/models/walker.py"><code>examples/gallery/models/walker.py</code></a>,
 which shows every step from mesh to export.</p>
-<h2 id="animated-pictures">Animated pictures</h2>
+<h2 id="animated-pictures">Animated pictures <span class="state">on main, not in 0.1.0</span></h2>
 <p>What an artist draws frame by frame comes as an animated GIF. <code>AnimatedImage.gif(bytes)</code>
 reads it, and <code>img</code> plays it at the file's own pace, as often as the file says:</p>
 <pre class="code"><code class="language-kotlin">class Sticker(file: ByteArray) : View() {
@@ -348,13 +372,14 @@ ask the matrix for each pixel: <code>matrix.apply(color)</code>.</p>
 <p>The <code>placeholder</code> shows until the picture has come. A request of your own gives its
 frames in <code>loadAnimation()</code>.</p>
 
-<h2 id="lottie">Lottie animations</h2>
+<h2 id="lottie">Lottie animations <span class="state">on main, not in 0.1.0</span></h2>
 <p>Shapes that move, made in After Effects or taken from LottieFiles, come as a Lottie file, a
 <code>.json</code> that stays sharp at every size. <code>Lottie.read(bytes)</code> reads one and
 <code>lottie(animation)</code> plays it, for ever or as often as <code>loops</code> says;
 <code>playing = false</code> stops it where it is. kpui draws the shapes, the text and the pictures
-in the file itself, the same on every platform. The KDoc of <code>Lottie</code> lists what is left
-out, such as effects and blend modes.</p>
+in the file itself, the same on every platform, with the layers' blend modes and the usual effects:
+Fill, Tint, Tritone, Gaussian Blur and Drop Shadow. Pictures outside the file, the other effects and the
+blend mode “hard mix” are left out; the KDoc of <code>Lottie</code> has the whole list.</p>
 <p>To look at a file before you build it in, open it in the
 <a href="../try/?app=viewer">animation viewer</a>, which plays models, Lottie files and animated
 pictures.</p>
