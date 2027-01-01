@@ -1023,6 +1023,19 @@
                 <category android:name="android.intent.category.APP_CALCULATOR" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- A skin for the calculator (docs/SKINS.md), from a download or a chat. -->
+            <intent-filter android:label="@string/calculator_skin">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+            <intent-filter android:label="@string/calculator_skin">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
         </activity>
 
         <!-- W9: the phone's settings as far as an app may read them, and the kpui apps' own. -->

@@ -142,6 +142,23 @@ For a designer the file is followed while it is edited, and what is wrong is pri
 
 A file caught halfway through saving is no skin, and the last good one stays.
 
+## A skin from a file
+
+"From a file" on the page with the skins asks for a manifest. On the desktop and in the browser it can be
+dropped onto the calculator too. On Android the calculator is offered as "Skin for kpui Calculator"
+where another app opens or shares a JSON file. All of them lead to the same question:
+
+- **A clean skin** is shown in small with its name and author, and "Add" keeps and chooses it. With the
+  id of a skin the user has already it takes that one's place, and the page says which version goes
+  and which comes. The ids of the skins that come with the app cannot be taken.
+- **A skin with a fault** is not added. Its user reads that, and can copy the list of issues for
+  whoever made it. One for a newer contract asks for an update of the app instead.
+
+The manifest is kept as JSON in the app's settings (`skin-files`), not in a folder: it is a few
+kilobytes, and the settings are there on every platform. It is the whole manifest, with what this
+version does not know, and it is checked again each time the app starts. Up to 24 fit. A skin of the
+user's own can be removed on the same page, with "Undo" until the page closes.
+
 ## What comes next
 
 Each step is a branch of its own and leaves the app working.
@@ -165,8 +182,9 @@ Each step is a branch of its own and leaves the app working.
     seconds (choosing Numpad, turning the phone, opening the choice), seen in one process and in
     none of the turns and switches repeated afterwards: the cause is not known, and the release
     build was not measured.
-- [ ] **SK6 A skin from a file.** "Add a skin" in the choice: pick a file, see its issues, keep it in
-  the app's own folder. Only clean ones are taken; a skin can be removed again.
+- [x] **SK6 A skin from a file.** Pick, drop or open a file, see its issues, keep it. Only clean ones are
+  taken; a skin can be removed again. *Open:* "Open with" on a real phone; the simulated Android has it
+  (`CalculatorSkinTest`).
 - [ ] **SK7 A second app.** The phone's dial pad and call page. This decides what of `skin/` is
   general. *New there:* slots that may not be moved or recoloured freely (`call.accept` and
   `call.decline` need a fixed order and colours that cannot be mistaken), and slots that come and go.

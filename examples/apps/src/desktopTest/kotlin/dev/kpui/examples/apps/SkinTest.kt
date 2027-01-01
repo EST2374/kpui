@@ -275,6 +275,163 @@ class SkinTest {
         skins.release()
     }
 
+    private fun file(text: String, name: String = "mine.json", size: Long? = null) = PickedFile(name, size) { text.encodeToByteArray() }
+
+    /** The way a user goes: the button, the file, a look at it, yes. */
+    @Test
+    fun aSkinFromAFileIsLookedAtAddedAndKept() {
+        val settings = SettingsStore.inMemory()
+        val skins = calculatorSkins(settings)
+        val model = CalculatorModel()
+        val window = open(skins = skins, model = model)
+        window.click("key-7")
+        var picked = emptyList<PickedFile>()
+        window.answerRequests = { if (it is PickFilesRequest) PickFilesAnswer(picked) else it.fallback }
+        window.click("skin")
+        window.settle()
+        // Closed without a choice, the page is as it was.
+        window.click("add-skin")
+        window.settle()
+        assertNull(skins.offer)
+
+        picked = listOf(file("\uFEFF" + manifest(""""shape": { "gap": 4 }, "author": "Ada", "later": 1""")))
+        window.click("add-skin")
+        window.settle()
+        val labels = window.semantics().nodes.map { it.label }
+        assertTrue("How Test, by Ada looks" in labels, labels.toString())
+        assertTrue(skins.current.isDefault, "only looked at")
+        window.click("skin-add")
+        window.settle()
+        assertEquals("Test", skins.current.name)
+        assertEquals(4f, skins.current.gap)
+        assertEquals("7", model.expression)
+        assertFalse(skins.open, "the calculator is seen in it")
+        window.click("skin")
+        window.settle()
+        assertTrue(window.find { it.key == "remove-test" }.isNotEmpty())
+        assertEquals(1, window.find { it.key.toString().startsWith("remove-") }.size, "those of the app stay")
+
+        // The next start has it, and another window of this one.
+        val next = calculatorSkins(settings)
+        assertEquals("Test", next.current.name)
+        assertEquals(listOf("Test"), next.own.map { it.name })
+        assertTrue("later" in settings.lines("skin-files").single(), "what a newer app knows is not lost")
+        next.release()
+    }
+
+    @Test
+    fun aSkinWithAFaultIsNotAddedAndSaysWhy() {
+        val skins = calculatorSkins()
+        val window = open(skins = skins)
+        fun offer(file: PickedFile) {
+            skins.offer(file)
+            window.settle()
+        }
+        offer(file(manifest(""""shape": { "radius": 900 }""")))
+        assertTrue(window.says("Test has a fault"))
+        assertTrue(window.says("shape.radius"))
+        skins.add()
+        assertTrue(skins.own.isEmpty(), "not by another way either")
+        window.click("skin-copy")
+        assertTrue("error at shape.radius" in window.window.clipboardText.orEmpty())
+        window.click("skin-decline")
+        window.settle()
+        assertNull(skins.offer)
+        assertTrue(skins.open)
+
+        offer(file("no skin at all", "shopping.txt"))
+        assertTrue(window.says("This is no skin for this app"))
+        offer(file(manifest().replace("\"contract\": 1", "\"contract\": 7")))
+        assertTrue(window.says("This skin needs a newer version of the app"))
+        // Escape goes back first, then closes, and leaves the calculation alone.
+        window.window.keyDown(Keys.Escape)
+        window.settle()
+        assertNull(skins.offer)
+        window.window.keyDown(Keys.Escape)
+        window.settle()
+        assertFalse(skins.open)
+
+        // A film is not read at all; one that hides its size is not taken either.
+        offer(PickedFile("film.mp4", 4_000_000_000L) { error("read") })
+        assertEquals("film.mp4 is too large for a skin.", skins.problem)
+        offer(file(" ".repeat(300_000)))
+        assertEquals("mine.json is too large for a skin.", skins.problem)
+        offer(PickedFile("gone.json", null) { throw java.io.FileNotFoundException("ENOENT") })
+        assertEquals("gone.json could not be read. It is no longer there. It may have been moved or deleted.", skins.problem)
+        // Nobody brings another Pocket in the place of the app's.
+        offer(file(calculatorManifests[1]))
+        assertTrue("comes with the app" in skins.problem.orEmpty())
+        assertNull(skins.offer)
+        assertTrue(window.says(skins.problem!!))
+    }
+
+    private fun HeadlessWindow.says(words: String): Boolean = semantics().nodes.any { words in it.label.orEmpty() }
+
+    @Test
+    fun anOwnSkinIsReplacedByItsNextVersionAndRemoved() {
+        val settings = SettingsStore.inMemory()
+        val skins = calculatorSkins(settings)
+        val window = open(skins = skins)
+        fun add(rest: String, id: String = "test") {
+            skins.offer(file(manifest(rest).replace("\"id\": \"test\"", "\"id\": \"$id\"")))
+            window.settle()
+            window.click("skin-add")
+            window.settle()
+        }
+        add(""""version": 1""")
+        add(""""version": 1""", "other")
+        skins.offer(file(manifest(""""version": 2, "shape": { "gap": 6 }""")))
+        window.settle()
+        assertTrue(window.says("Version 2 takes the place of your version 1."))
+        window.click("skin-add")
+        window.settle()
+        assertEquals(listOf("test", "other"), skins.own.map { it.id }, "in its old place")
+        assertEquals(6f, skins.current.gap)
+
+        window.click("skin")
+        window.settle()
+        window.click("remove-test")
+        window.settle()
+        assertEquals(listOf("other"), skins.own.map { it.id })
+        assertTrue(skins.current.isDefault)
+        window.click("snackbar-action")
+        window.settle()
+        assertEquals(listOf("test", "other"), skins.own.map { it.id })
+        assertEquals("test", skins.current.id)
+        assertNull(skins.removed)
+        // One that does not apply takes nothing else with it, and the offer to undo ends with the page.
+        window.click("remove-other")
+        assertEquals("test", skins.current.id)
+        skins.close()
+        assertNull(skins.removed)
+        // Those that come with the app stay.
+        skins.remove(skins.skins[1])
+        assertEquals(5, skins.skins.size)
+
+        // There is an end to them.
+        repeat(30) {
+            skins.offer(file(manifest().replace("\"test\"", "\"n$it\"")))
+            window.settle()
+            skins.add()
+        }
+        assertEquals(24, skins.own.size)
+        assertTrue("room for 24" in skins.problem.orEmpty())
+        // Something broken in the settings is no skin, and no crash.
+        settings.setLines("skin-files", listOf("{", "[]", manifest()))
+        assertEquals(listOf("test"), skins.own.map { it.id })
+    }
+
+    /** What is dragged onto the calculator is looked at, as on the page. */
+    @Test
+    fun aSkinIsDroppedOntoTheCalculator() {
+        val skins = calculatorSkins()
+        val window = open(skins = skins)
+        window.dropFiles("display", files = listOf(file(manifest())))
+        window.settle()
+        assertEquals("test", skins.offer?.check?.skin?.id)
+        assertTrue(skins.open)
+    }
+
     @Test
     fun theAppsOwnLookFollowsTheUsersAndASkinBringsItsOwn() {
         val skins = calculatorSkins()

@@ -6,7 +6,12 @@ import kotlin.math.roundToInt
  * What came of a manifest: the [skin] with every faulty part left to the app's own look, or
  * `null` when nothing of it can be used, and the [issues] that led there.
  */
-class SkinCheck(val skin: Skin?, val issues: List<SkinIssue>) {
+class SkinCheck(
+    val skin: Skin?,
+    val issues: List<SkinIssue>,
+    /** Whether there is no skin because it was made for a newer version of the app. */
+    val needsUpdate: Boolean = false,
+) {
     val errors: List<SkinIssue> get() = issues.filter { it.isError }
 
     /** Whether it is as its designer meant it. Only such a skin may be offered to others. */
@@ -29,7 +34,8 @@ class SkinValidator(private val contract: SkinContract) {
     /** Reads and checks a manifest. Never throws, whatever [text] is. */
     fun check(text: String): SkinCheck {
         val issues = ArrayList<SkinIssue>()
-        val read = SkinManifest(contract, issues).read(text) ?: return SkinCheck(null, issues)
+        val manifest = SkinManifest(contract, issues)
+        val read = manifest.read(text) ?: return SkinCheck(null, issues, manifest.needsUpdate)
         return SkinCheck(settle(read, issues), issues)
     }
 
@@ -116,5 +122,8 @@ class SkinValidator(private val contract: SkinContract) {
     companion object {
         /** The least width and height of what a finger hits (docs/LOOK.md). */
         const val TOUCH = 44f
+
+        /** The most characters a manifest may have. */
+        const val MOST_LENGTH = 64 * 1024
     }
 }

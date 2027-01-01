@@ -112,7 +112,6 @@ class CalculatorView(
     val skins: SkinChoice = calculatorSkins(),
 ) : View() {
     private val look = SkinThemes(skins, themes)
-    private var skinsOpen by state(false)
 
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Calculator", look = { textColor(theme.palette.textMuted) })
@@ -127,7 +126,7 @@ class CalculatorView(
     override fun render(): Element = surface(look) {
         col(); bg(theme.palette.window)
         val skin = skins.current
-        skinSheet(skinsOpen, onClose = { skinsOpen = false }, skins, look) { skinPicture(it) }
+        skinSheet(skins, look) { skinPicture(it) }
         confirmDialog(asking, onClose = { asking = null })
         // By the room between the bars; the keyboard, which the feedback form opens, turns nothing.
         val landscape = pageWidth() > pageHeight() + SystemAppearance.keyboardHeight
@@ -136,6 +135,8 @@ class CalculatorView(
         // (FEEDBACK.md 48). What a key types is asked first: Shift+8 is no 8, but × on a US
         // keyboard and a bracket on a German one.
         focusable(); autoFocus()
+        // A skin dragged here from a file manager, as its designer has it at hand.
+        onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }
         onKeyDown { event ->
             when (val typed = event.text ?: event.key) {
                 in DIGIT_KEYS -> pressDigit(typed)
@@ -150,7 +151,8 @@ class CalculatorView(
                 Keys.Backspace -> backspace()
                 Keys.Escape -> when {
                     // Before it clears what is typed.
-                    skinsOpen -> skinsOpen = false
+                    skins.offer != null -> skins.decline()
+                    skins.open -> skins.close()
                     model.historyOpen -> model.historyOpen = false
                     model.converter.open -> model.converter.open = false
                     model.programmer.open -> model.programmer.open = false
@@ -324,7 +326,7 @@ class CalculatorView(
     }
 
     private fun ParentElement.skinButton(color: Color, block: Div.() -> Unit = {}) =
-        iconButton("skin", SkinIcon, "Look", active = false) { skinsOpen = true }.apply { textColor(color); block() }
+        iconButton("skin", SkinIcon, "Look", active = false) { skins.open = true }.apply { textColor(color); block() }
 
     /**
      * The expression one character per element, so a tap finds the character under the finger

@@ -1554,6 +1554,17 @@ private fun appShots(shot: Shot) {
     skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
     skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
     skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("skin") }
+    // A skin from a file: looked at, added beside the others, and one that has faults.
+    fun offered(name: String, mode: ThemeMode, manifest: String, width: Int = 390, height: Int = 800, interact: (HeadlessWindow) -> Unit = {}) =
+        skinned(name, "kpui", mode, width, height) { window ->
+            window.dropFiles("display", files = listOf(PickedFile("harbour.json", null) { manifest.encodeToByteArray() }))
+            window.settle()
+            interact(window)
+        }
+    offered("calculator-skin-offer", ThemeMode.Light, HARBOUR)
+    offered("calculator-skin-added-dark", ThemeMode.Dark, HARBOUR) { it.click("skin-add"); it.settle(); it.click("skin"); it.settle(); it.scrollTo("remove-com.example.harbour") }
+    offered("calculator-skin-added-landscape", ThemeMode.Light, HARBOUR, 800, 390) { it.click("skin-add"); it.settle(); it.click("skin") }
+    offered("calculator-skin-fault", ThemeMode.Light, HARBOUR.replace("#14456b", "#a9c4d6").replace("\"radius\": 24", "\"radius\": 90"))
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {
@@ -3688,3 +3699,17 @@ private fun lake(): ByteArray {
     canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
     return surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
 }
+
+/** A skin as somebody else would make one, for the pictures of adding it. */
+private const val HARBOUR = """
+{
+  "format": 1, "app": "calculator", "contract": 1,
+  "id": "com.example.harbour", "name": "Harbour", "author": "Ada", "version": 2,
+  "colors": {
+    "light": { "window": "#dfeaf1", "surface": "#f6fafc", "text": "#0f2a3d", "textMuted": "#466173", "accent": "#14456b", "onAccent": "#ffffff", "danger": "#b3261e" },
+    "dark": { "window": "#0c1a24", "surface": "#17303f", "text": "#e5f0f6", "textMuted": "#9db8c6", "accent": "#7cc4ee", "onAccent": "#08212f", "danger": "#ff9389" }
+  },
+  "shape": { "corners": "leaf", "radius": 24, "gap": 8 },
+  "roles": { "operator": { "fill": "accent", "text": "onAccent" } }
+}
+"""

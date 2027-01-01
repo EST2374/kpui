@@ -23,8 +23,12 @@ private val ID = Regex("[a-z0-9]+([.-][a-z0-9]+)*")
  * [SkinValidator]'s to say, through which everybody else goes.
  */
 internal class SkinManifest(private val contract: SkinContract, private val issues: MutableList<SkinIssue>) {
+    /** Whether [read] found a skin that only a newer version of the app can show. */
+    var needsUpdate = false
+        private set
+
     fun read(text: String): Skin? {
-        if (text.length > MAX_LENGTH) return refuse("", "longer than $MAX_LENGTH characters")
+        if (text.length > SkinValidator.MOST_LENGTH) return refuse("", "longer than ${SkinValidator.MOST_LENGTH} characters")
         val json = try {
             Json.parse(text)
         } catch (e: IllegalArgumentException) {
@@ -35,7 +39,10 @@ internal class SkinManifest(private val contract: SkinContract, private val issu
         if (format != FORMAT) return refuse("format", "this app reads format ${FORMAT.toInt()}")
         if (top.text("app") != contract.app) return refuse("app", "this is no skin for \"${contract.app}\"")
         val made = top.number("contract") ?: return refuse("contract", "the version of the app's contract is missing")
-        if (made > contract.version) return refuse("contract", "made for a newer version of the app (${made.toInt()}, this one has ${contract.version})")
+        if (made > contract.version) {
+            needsUpdate = true
+            return refuse("contract", "made for a newer version of the app (${made.toInt()}, this one has ${contract.version})")
+        }
         val id = top.text("id") ?: return refuse("id", "missing")
         if (!ID.matches(id) || id == Skin.DEFAULT) return refuse("id", "small letters, digits, dots and hyphens, and not \"${Skin.DEFAULT}\"")
         val name = top.text("name")?.ifBlank { null } ?: return refuse("name", "missing")
@@ -172,7 +179,7 @@ internal class SkinManifest(private val contract: SkinContract, private val issu
             val value = value(key) ?: return null
             val number = (value as? Double)?.toFloat()
             if (number != null && number in range) return number
-            wrong(key, "a number from ${range.start} to ${range.endInclusive} is expected", part)
+            wrong(key, "a number from ${short(range.start)} to ${short(range.endInclusive)} is expected", part)
             return null
         }
 
@@ -223,9 +230,11 @@ internal class SkinManifest(private val contract: SkinContract, private val issu
         }
     }
 
+    // 40 and 2.2, and not the 40.0 that a browser would write another way than the JVM.
+    private fun short(value: Float): String = if (value == value.toInt().toFloat()) value.toInt().toString() else value.toString()
+
     private companion object {
         const val FORMAT = 1.0
-        const val MAX_LENGTH = 64 * 1024
         const val MAX_NAME = 60
         const val MAX_ICON = 2000
         const val MAX_TRACKS = 8
