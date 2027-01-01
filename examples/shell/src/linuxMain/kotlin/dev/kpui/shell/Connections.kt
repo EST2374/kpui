@@ -77,15 +77,21 @@ internal class Connections(private val model: ShellModel, private val bus: Bus, 
         onUi { model.wifis = best; model.scanning = false }
     }
 
+    /** The Wi-Fi connections NetworkManager keeps, by their ids; null where it does not say. */
+    private fun wifiConnections(): List<String>? =
+        output("nmcli -t -f UUID,TYPE connection show")?.lines()?.map(::fields)?.filter { it.size == 2 && it[1] == "802-11-wireless" }?.map { it[0] }
+
     suspend fun connect(wifi: Wifi, password: String?) {
+        val before = if (wifi.saved == null) wifiConnections() else null
         val worked = when {
             wifi.saved != null -> output("nmcli --wait 30 connection up uuid ${quote(wifi.saved)}") != null
             // The address, not the name, which may hold anything; the password over a pipe, where no other program sees it.
             password != null -> feed("nmcli --wait 30 --ask device wifi connect ${quote(wifi.address)}", "$password\n".encodeToByteArray())
             else -> output("nmcli --wait 30 device wifi connect ${quote(wifi.address)}") != null
         }
-        // nmcli keeps what it made for the try, with the wrong password in it.
-        if (!worked && wifi.saved == null) output("nmcli connection delete id ${quote(wifi.name)}")
+        // nmcli keeps what it made for the try, with the wrong password in it. The network's name does not
+        // tell it apart: whoever runs the network chooses that, and a VPN may be called the same.
+        if (!worked && wifi.saved == null) madeSince(before, wifiConnections())?.let { output("nmcli connection delete uuid ${quote(it)}") }
         onUi { model.connecting = null; model.trouble = if (worked) "" else "Could not connect to ${wifi.name}" }
         read()
         readWifis(search = false)
@@ -120,3 +126,6 @@ internal class Connections(private val model: ShellModel, private val bus: Bus, 
         private const val EXTERNAL = 0x80L
     }
 }
+
+/** The one connection that is among those [now] and was not [before]; null where there is none, where several came, or where either is not known. */
+internal fun madeSince(before: List<String>?, now: List<String>?): String? = if (before == null || now == null) null else (now - before.toSet()).singleOrNull()

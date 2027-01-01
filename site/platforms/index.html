@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What works where · kpui</title>
+  <meta name="description" content="Which parts of kpui were checked on which system, which are compiled only and which are missing.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/" aria-current="true">Docs</a>
+        <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html" aria-current="page">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+      </details>
+    </nav>
+    <main class="docs-main" id="main">
+<h1>What works where</h1>
+<p class="lead">kpui is developed on Linux and on Android phones. Other systems got less attention, and this
+page says how much. It describes <code>main</code>.</p>
+<ul>
+  <li><strong>Checked</strong>: somebody ran it there and looked, or a test does.</li>
+  <li><strong>Compiled only</strong>: it builds for that system and nobody saw it work.</li>
+  <li><strong>Not yet</strong>: it does not exist there.</li>
+</ul>
+
+<h2 id="table">System by system</h2>
+<div class="wide-table platforms">
+<table>
+  <thead><tr><th>System and host</th><th>Drawn by</th><th>Input methods</th><th>Screen reader</th><th>Notifications</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Linux, JVM</th><td>Skia, or WebGPU: checked</td><td>compose in place: tested with made-up events, not with a real Japanese or Chinese one</td><td>AT-SPI: checked with a script, not with Orca itself</td><td>checked</td></tr>
+    <tr><th scope="row">Linux, native (x86-64)</th><td>WebGPU: checked</td><td>as on the JVM</td><td>AT-SPI: checked with a script, not with Orca itself</td><td>checked</td></tr>
+    <tr><th scope="row">Linux, native (ARM64)</th><td>compiled; the tests run under an emulator, on no real device yet</td><td>as above</td><td>not yet</td><td>compiled only</td></tr>
+    <tr><th scope="row">Windows, JVM</th><td>Skia, or WebGPU when built there: checked on one machine</td><td>compiled only; nobody has typed with one</td><td>compiled only; not tried with NVDA</td><td>not yet</td></tr>
+    <tr><th scope="row">Windows, native</th><td>WebGPU, when built there: the gallery was checked</td><td>compiled only</td><td>not yet</td><td>not yet</td></tr>
+    <tr><th scope="row">macOS, JVM</th><td>Skia: tests run on a Mac without a screen, nobody has looked at a window. WebGPU: not yet</td><td>compiled only</td><td>compiled only; not tried with VoiceOver</td><td>not yet</td></tr>
+    <tr><th scope="row">macOS, native</th><td>not yet; only the common libraries compile</td><td>not yet</td><td>not yet</td><td>not yet</td></tr>
+    <tr><th scope="row">Android 7 and later</th><td>Android's own canvas: checked</td><td>checked with Samsung's keyboard and Gboard, Japanese too</td><td>TalkBack: checked on an emulator</td><td>checked</td></tr>
+    <tr><th scope="row">Chrome</th><td>WebGPU: checked. WebGL 2: checked without a graphics card</td><td>checked with a browser's test interface, not with a phone's keyboard</td><td>builds the page's tree; no screen reader has read it yet</td><td>not yet</td></tr>
+    <tr><th scope="row">Firefox</th><td>WebGPU: checked in the Nightly on Linux. WebGL 2: not checked</td><td>checked with made-up events</td><td>as in Chrome</td><td>not yet</td></tr>
+    <tr><th scope="row">Edge, Safari</th><td>not checked. Edge has Chrome's engine</td><td>not checked</td><td>not checked</td><td>not yet</td></tr>
+    <tr><th scope="row">iOS</th><td>not yet</td><td>not yet</td><td>not yet</td><td>not yet</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="more">What else differs</h2>
+<table>
+  <thead><tr><th>What</th><th>Where</th></tr></thead>
+  <tbody>
+    <tr><td><a href="../docs/system.html#secrets">Encrypted secrets</a></td><td>Android and Linux. Windows, macOS and the browser have no place for them yet</td></tr>
+    <tr><td><a href="../docs/system.html#files">Picking files</a></td><td>everywhere</td></tr>
+    <tr><td>Sharing files</td><td>Android and the browser; on a desktop nothing happens</td></tr>
+    <tr><td>Blurred shadows</td><td>everywhere but on Android 7 and 8, which draw them with hard edges</td></tr>
+    <tr><td>Linux phones</td><td><span class="state">prototype</span> A shell for a phone's screen exists (<a href="../docs/shell.html#phone">the Linux shell</a>). It ran on a computer only, on no phone</td></tr>
+  </tbody>
+</table>
+
+<h2 id="sources">Where this comes from</h2>
+<p>What was checked, on which day and how, is written down in the repository:
+<a href="https://github.com/EST2374/kpui/blob/main/docs/WINDOWS-MACOS.md">WINDOWS-MACOS.md</a>,
+<a href="https://github.com/EST2374/kpui/blob/main/docs/ACCESSIBILITY.md">ACCESSIBILITY.md</a>,
+<a href="https://github.com/EST2374/kpui/blob/main/docs/STABILITY.md">STABILITY.md</a> and the
+<a href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">roadmap</a> (M5b, M6, M7, M8, M10 and M11).
+Did you run kpui on one of the systems marked “not checked”?
+<a href="https://github.com/EST2374/kpui/issues/new">Tell us how it went.</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+</body>
+</html>

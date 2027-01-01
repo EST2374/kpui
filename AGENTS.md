@@ -37,6 +37,9 @@ new contributors.
 | Render the site's component demos (`SiteDemos`) to the pictures in `site/components/images/` | `./gradlew :examples:desktop:siteImages` |
 | Render the example apps and the editor to the pictures of the site's start page in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
 | Film the island at the top of the site's start page into `site/images/island/` (needs ffmpeg, takes about a quarter of an hour; `-Pat=0,5` writes only the frames at those seconds) | `./gradlew :examples:desktop:siteIsland` |
+| Film the gallery, the apps on a phone, the editor, the messenger and the weather for the site's start page into `site/images/films/` (needs ffmpeg with x264 and SVT-AV1, about ten minutes; `-Pfilm=editor` makes one, `-Pat=3,8.5` writes only the frames at those seconds into `examples/desktop/build/site-films/`) | `./gradlew :examples:desktop:siteFilms` |
+| The same of the Linux shell and the phone's shell, with a made-up system and without a screen | `examples/shell/scripts/films.sh` |
+| The same of the web version, in a browser without a window (needs Node.js and Playwright; build the pages first) | `./gradlew :examples:isle-web:wasmJsBrowserDistribution :examples:editor:web:wasmJsBrowserDistribution`, `node examples/isle-web/scripts/film.js examples/desktop/build/site-films/web`, then `./gradlew :examples:desktop:siteFilms -Pfilm=web` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | The calculator in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
@@ -71,7 +74,7 @@ new contributors.
 | The shell of a phone in a window, with made-up apps (PIN 1234) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo` |
 | Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
 | Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
-| Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
+| Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB; whoever has the token can run programs here, and `--new-token` replaces it) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | The apps' Android side on a simulated Android (Robolectric, on the JVM, no emulator; what belongs there and what on a device: `docs/ANDROID-TESTING.md`) | `./gradlew :examples:android-shared:testDebugUnitTest` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`, `calendar`, `maps`, `notes`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |

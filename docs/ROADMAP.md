@@ -3189,6 +3189,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     talk a side into the open protocol. Left: a token that a person made up can be guessed by
     a machine that pretends to be the host (no longer from a recording); the token `--serve`
     makes cannot.
+  - [x] What `--serve` prints says what the token is worth: whoever has it can change the served
+    files and so run programs on that computer. `--new-token` replaces it, with `--serve` or
+    alone, `--remote=` takes it from `KPUI_EDITOR_TOKEN` in the environment as well as from
+    `--token=`, which other users of the computer can read, and a link in the project does not
+    lead out of what is served.
   - The phone keeps the token in the framework's secrets since K7.
 
 **E5 · Closer to IntelliJ.**

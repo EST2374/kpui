@@ -291,6 +291,14 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun saysWhereALinkLeadsOutOfAFolder() {
+        assertEquals(0, system("cd '$root' && mkdir -p app/src beside && ln -s ../beside app/out && ln -s ../beside/new app/nothing && ln -s src app/in && ln -s app link"))
+        for (inside in listOf("app", "app/src", "app/in", "app/in/New.kt", "app/new/deep/New.kt")) assertEquals(false, PosixProjectFs.leadsOut("$root/app", "$root/$inside"), inside)
+        for (outside in listOf("app/out", "app/out/x", "app/out/deep/x", "app/nothing", "beside")) assertEquals(true, PosixProjectFs.leadsOut("$root/app", "$root/$outside"), outside)
+        assertEquals(false, PosixProjectFs.leadsOut("$root/link", "$root/link/src"))
+    }
+
+    @Test
     fun asksGitWhatChanged() = runBlocking {
         checkGit(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
     }

@@ -190,6 +190,24 @@ fun userDirectory(text: String, name: String, home: String): String? {
     return path.trimEnd('/').takeIf { it.startsWith("/") && it != home.trimEnd('/') }
 }
 
+/**
+ * Where a picture comes from, which only the view that shows it knows: a path alone does not tell
+ * a wallpaper from a photo somebody was sent.
+ */
+enum class PictureKind {
+    /** An application's icon or a wallpaper: what is made of it for the screen stays on the disk for the next time. */
+    Kept,
+
+    /** The cover of what plays: the one kind that may be an address in the web. Nothing of it gets onto the disk. */
+    Cover,
+
+    /**
+     * What another program shows, or somebody copied: a notification's picture (a message's photo, a
+     * screenshot), a tray icon, the clipboard's. Nothing of it gets onto the disk, and nothing is fetched for it.
+     */
+    Passing,
+}
+
 /** What the shell asks of the system. [ShellModel] is told what came of it. */
 interface ShellSystem {
     fun focusWorkspace(id: Int) {}
@@ -284,11 +302,11 @@ interface ShellSystem {
     /** The open panel closed. */
     fun closedPanel() {}
 
-    /** The picture [source] names, a file, a URL or an icon's name; null where there can be none. */
-    fun picture(source: String): ImageRequest? = null
+    /** The picture [source] names, a file, an icon's name or, for a player's cover, an address; [kind] says what may be done for it. Null where there can be none. */
+    fun picture(source: String, kind: PictureKind): ImageRequest? = null
 
     /** The wallpaper at [path], for a whole screen or as the small one to choose it by; null where there is none. */
-    fun wallpaper(path: String): ImageRequest? = picture(path)
+    fun wallpaper(path: String): ImageRequest? = picture(path, PictureKind.Kept)
 
     /** Has the wallpapers ready for a screen of [width] by [height] pixels before anybody chooses one. */
     fun prepareWallpapers(width: Int, height: Int) {}
