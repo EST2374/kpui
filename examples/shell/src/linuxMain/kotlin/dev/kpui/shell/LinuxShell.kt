@@ -174,7 +174,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             // A change of workspace is several events at once, and one look shows them all.
             val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows() }
             val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout() }
-            Threads.forever("kpui-shell-desktop") { desktop.follow(readWindows, readLayout) }
+            Threads.forever("kpui-shell-desktop") { desktop.keepFollowing(readWindows, readLayout) }
         }
         scope.launch {
             while (true) {

@@ -117,6 +117,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   native program. Clicks and buttons come back to `onResponse`, a conversation shows its messages and
   its picture, a reply has a field where the desktop offers one. `FreedesktopNotifications` is the host
   (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
+- `kpui-native`, Linux: a `SessionLock` gives a screen that was unplugged and came back at once a
+  window again. The compositor kept such a screen covered, but blank, with no field for the password.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-core` (desktop), `kpui-native`: a drawing that moves by itself (`nextFrame` with a time,
