@@ -29,7 +29,8 @@ internal class WebpFrames(private val bytes: ByteArray, private val decode: (Byt
             val tag = fourCc(at)
             val size = u32(at + 4)
             val body = at + 8
-            if (size < 0 || body + size > end) {
+            // Told by what is left: a sum with a size near 2^31 would be below zero, and fit.
+            if (size < 0 || size > end - body) {
                 if (count > 0) break
                 fail("it ends inside its $tag chunk")
             }
@@ -98,7 +99,7 @@ internal class WebpFrames(private val bytes: ByteArray, private val decode: (Byt
         var at = from
         while (at + 8 <= to) {
             val size = u32(at + 4)
-            if (size < 0 || at + 8 + size > to) break
+            if (size < 0 || size > to - at - 8) break
             when (fourCc(at)) {
                 "ALPH" -> if (alph < 0) alph = at
                 "VP8 ", "VP8L" -> if (image < 0) image = at

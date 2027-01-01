@@ -11,6 +11,7 @@ import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
 import dev.kpui.Subscription
 import dev.kpui.SystemAppearance
+import dev.kpui.TextStyle
 import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
@@ -69,7 +70,24 @@ import org.jetbrains.skiko.SkikoRenderDelegate
  */
 fun application(block: ApplicationScope.() -> Unit) {
     detectSystemAppearance()
+    prepareText()
     SwingUtilities.invokeLater { ApplicationScope().block() }
+}
+
+// The first text of the first window needs Skia's library, the system's fonts and the shaper:
+// tens of milliseconds on the window's thread, more the more fonts are installed (fontconfig
+// goes through them all). Begun here on a thread of its own they are there when AWT is, which
+// takes as long to start on this one; the fonts are the process's ([SkiaFonts]), and the rest
+// is loaded once.
+private fun prepareText() {
+    val work = Runnable {
+        try {
+            SkiaTextSystem().layout("kpui", TextStyle())
+        } catch (failure: Throwable) {
+            // The window's own text system meets the same and says so where it is seen.
+        }
+    }
+    Thread(work, "kpui-text").apply { isDaemon = true }.start()
 }
 
 class ApplicationScope internal constructor() {

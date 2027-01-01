@@ -65,7 +65,7 @@ class ClockViewTest {
         window.advance(0)
         window.click("edit-save")
         window.slide()
-        assertEquals(listOf(Alarm(1, 7, 45, days = 0b101)), model.alarms)
+        assertEquals(listOf(Alarm(1, 7, 45, days = 0b101, rungAt = time.millis)), model.alarms, "what was due before it was set is none of its rings")
         assertTrue(window.shows("7:45"))
         assertTrue(window.shows("Mon, Wed"))
         assertTrue(window.shows("Alarm in 1 d 22 h"), "Monday 7:45")
