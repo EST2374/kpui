@@ -17,12 +17,19 @@ class DesktopTest {
         override fun setNightLight(on: Boolean, kelvin: Int) { calls.add("night $on $kelvin") }
         override fun setIdle(lock: Int, off: Int) { calls.add("idle $lock $off") }
         override fun setDark(dark: Boolean?) { calls.add("dark $dark") }
+        override fun watchAway(on: Boolean) { calls.add("watch away $on") }
+        override fun listen(on: Boolean) { calls.add("listen $on") }
         override fun save(key: String, value: String) { saved[key] = value }
         /** Who waits for the colour of which picture. */
         val asked = ArrayList<Pair<Wallpaper, (Color) -> Unit>>()
         override fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) { asked.add(wallpaper to then) }
         val pictures = HashMap<String, ImageRequest>()
         override fun picture(source: String): ImageRequest? = pictures[source]
+        val animations = HashMap<String, Lottie>()
+        override fun readAnimation(name: String, then: (Lottie?) -> Unit) = then(animations[name])
+        override fun readWallpapers() { calls.add("read wallpapers") }
+        val folders = HashMap<String, Folder>()
+        override fun readFolder(path: String, then: (Folder?) -> Unit) = then(folders[path])
     }
 
     private val system = FakeSystem()
@@ -115,8 +122,21 @@ class DesktopTest {
         model.toggleDock()
         model.kept = listOf("Files", "Firefox", "Gone")
         assertEquals(listOf("Files", "Firefox", "Terminal"), model.docked.map { it.name })
-        val window = HeadlessWindow(700, DOCK_SURFACE) { DockView(model, look()) }
+        val theme = look()
+        val window = HeadlessWindow(700, DOCK_SURFACE) { DockView(model, theme) }
         window.picture("dock-dark")
+        // A dot for each window and a bar for the one in front, all clear of the entry's edge
+        // and of the picture.
+        fun marks(name: String): List<Rect> {
+            val entry = window.boundsOf("dock-$name")
+            return window.renderFrame().ops.filterIsInstance<DrawOp.Quad>()
+                .filter { it.fill == theme.dark.palette.accent && it.bounds.height == 4f && entry.contains(it.bounds.center) }
+                .map { it.bounds }
+                .onEach { assertTrue(entry.bottom - it.bottom >= 2f && it.y >= entry.y + 36f, "$name: $it in $entry") }
+        }
+        assertEquals(listOf(10f), marks("Firefox").map { it.width }, "its window is in front")
+        assertEquals(listOf(4f), marks("Files").map { it.width })
+        assertEquals(listOf(4f, 4f), marks("Terminal").map { it.width })
         window.click("dock-Files")
         // The one used last, and then on to the next.
         window.click("dock-Terminal")
@@ -135,26 +155,314 @@ class DesktopTest {
     }
 
     @Test
-    fun widgetsLieOnTheDesktopWhereTheyAreDragged() {
-        for (widget in DesktopWidget.entries) model.toggleWidget(widget)
+    fun widgetsAreDraggedOnlyWhileTheyAreArranged() {
+        // Those that move are too large for a screen as small as this one, and would lie over the others.
+        for (widget in DesktopWidget.entries.filter { !it.moves }) model.toggleWidget(widget)
         val window = HeadlessWindow(1000, 600) { WallpaperView(model, look(), widgets = true) }
         window.picture("desktop-dark")
         val before = window.boundsOf("desktop-Weather")
-        window.window.apply {
-            mouseMove(before.x + 20f, before.y + 20f)
-            mouseDown(before.x + 20f, before.y + 20f)
-            mouseMove(before.x + 120f, before.y + 80f)
-            mouseUp(before.x + 120f, before.y + 80f)
+        fun drag() {
+            window.window.apply {
+                mouseMove(before.x + 20f, before.y + 20f)
+                mouseDown(before.x + 20f, before.y + 20f)
+                mouseMove(before.x + 120f, before.y + 80f)
+                mouseUp(before.x + 120f, before.y + 80f)
+            }
+            window.render()
         }
-        window.render()
+        val saved = system.saved["desktop"]
+        drag()
+        assertEquals(before, window.boundsOf("desktop-Weather"))
+        assertEquals(saved, system.saved["desktop"])
+
+        model.toggle(Panel.Settings)
+        model.arrangeWidgets(true)
+        // The panel would be in the way.
+        assertNull(model.panel)
+        window.picture("desktop-arranging")
+        drag()
         val after = window.boundsOf("desktop-Weather")
         assertTrue(abs(after.x - before.x - 100f) < 1.5f && abs(after.y - before.y - 60f) < 1.5f, "$before to $after")
         assertTrue("Weather:0.6" in system.saved.getValue("desktop"))
+        window.click("arranged")
+        assertFalse(model.arranging)
         // It cannot get lost beyond the edge.
         assertEquals(0.95f to 0.08f, moved(0.5f to 0.5f, 5_000f, -5_000f, 1000f, 600f))
         model.toggleWidget(DesktopWidget.Weather)
         window.render()
         assertFalse(window.shows("Vienna"))
+        window.dispose()
+    }
+
+    @Test
+    fun theWeathersSceneMovesOnlyWhileSomebodyCanSeeIt() {
+        model.workspaces = listOf(Workspace(1, 0), Workspace(2, 3))
+        model.activeWorkspace = 1
+        model.profile = "balanced"
+        model.toggleWidget(DesktopWidget.Scene)
+        assertEquals("watch away true", system.calls.last())
+        val window = HeadlessWindow(1000, 600, clock = VirtualClock()) { WallpaperView(model, look(), widgets = true) }
+        window.picture("desktop-scene")
+        assertTrue(window.shows("Vienna"))
+        fun shown() = window.render(maxFrames = 1).argb.copyOf()
+        fun moves(): Boolean {
+            val before = shown()
+            window.advance(400)
+            return !before.contentEquals(shown())
+        }
+        assertTrue(moves())
+        model.activeWorkspace = 2
+        assertFalse(moves(), "windows lie over it")
+        model.activeWorkspace = 1
+        assertTrue(moves())
+        model.away = true
+        assertFalse(moves(), "nobody is there")
+        model.away = false
+        model.profile = "power-saver"
+        assertFalse(moves(), "power is saved")
+        // It stands still, but goes with the hour.
+        val before = shown()
+        model.clock = model.clock.copy(hour = (model.clock.hour + 12) % 24)
+        assertFalse(before.contentEquals(shown()))
+        model.toggleWidget(DesktopWidget.Scene)
+        assertEquals("watch away false", system.calls.last())
+        window.dispose()
+    }
+
+    @Test
+    fun theSoundsBarsListenOnlyWhileTheyAreSeen() {
+        model.workspaces = listOf(Workspace(1, 0), Workspace(2, 3))
+        model.activeWorkspace = 1
+        model.profile = "balanced"
+        model.toggleWidget(DesktopWidget.Sound)
+        assertEquals(listOf("watch away true", "listen true"), system.calls.takeLast(2))
+        val window = HeadlessWindow(1000, 600) { WallpaperView(model, look(), widgets = true) }
+        val flat = window.render().argb.copyOf()
+        val place = window.boundsOf("desktop-Sound")
+        fun accent() = window.render().argb.count { it == look().dark.palette.accent.argb }
+        val dots = accent()
+        model.hear(FloatArray(Spectrum.BARS) { 1f - it / 40f })
+        assertFalse(flat.contentEquals(window.render().argb))
+        window.picture("desktop-sound")
+        assertTrue(accent() > dots * 8, "$dots to ${accent()}")
+        // Quiet again: the row of dots.
+        model.hear(null)
+        assertContentEquals(flat, window.render().argb)
+
+        fun listens() = system.calls.last { it.startsWith("listen") } == "listen true"
+        model.activeWorkspace = 2
+        assertFalse(listens(), "windows lie over it")
+        // What was on its way when it stopped is not shown.
+        model.hear(FloatArray(Spectrum.BARS) { 1f })
+        assertNull(model.heard)
+        model.activeWorkspace = 1
+        assertTrue(listens())
+        // Who listens does not touch anything for a while.
+        model.away = true
+        assertTrue(listens())
+        model.gone = true
+        assertFalse(listens(), "nobody is there")
+        model.gone = false
+        model.away = false
+        model.battery = Battery(62, charging = false)
+        model.profile = "power-saver"
+        assertFalse(listens(), "power is saved")
+        window.render()
+        assertTrue(window.shows("The bars rest to spare the battery"))
+        window.picture("desktop-sound-saves")
+        // Plugged in, the same profile is no reason.
+        model.battery = Battery(62, charging = true)
+        assertTrue(listens())
+        window.render()
+        assertFalse(window.shows("The bars rest to spare the battery"))
+        // Nor is it for a machine without a battery.
+        model.battery = null
+        assertTrue(listens())
+        model.battery = Battery(62, charging = false)
+        model.profile = "balanced"
+        // With two screens one that shows the desktop is enough.
+        model.screens = listOf(ScreenState("left", 2), ScreenState("right", 1))
+        assertTrue(listens())
+        model.screens = listOf(ScreenState("left", 2), ScreenState("right", 2))
+        assertFalse(listens())
+        model.screens = emptyList()
+        assertTrue(listens())
+        val asked = system.calls.count { it.startsWith("listen") }
+        model.clock = model.clock.copy(minute = 0)
+        assertEquals(asked, system.calls.count { it.startsWith("listen") }, "asked once for each change")
+
+        // Nothing plays: nothing to listen to, and nothing to show.
+        model.media = model.media?.copy(playing = false)
+        assertFalse(listens())
+        window.render()
+        assertFailsWith<NoSuchElementException> { window.boundsOf("desktop-Sound") }
+        model.arrangeWidgets(true)
+        window.render()
+        assertEquals(place, window.boundsOf("desktop-Sound"))
+        assertTrue(window.shows("Sound in bars"))
+        model.arrangeWidgets(false)
+        model.media = model.media?.copy(playing = true)
+        assertTrue(listens())
+
+        model.toggleWidget(DesktopWidget.Sound)
+        assertFalse(listens())
+        val after = system.calls.size
+        model.media = model.media?.copy(playing = false)
+        model.media = model.media?.copy(playing = true)
+        assertEquals(after, system.calls.size, "nobody follows it any more")
+        window.dispose()
+    }
+
+    @Test
+    fun theWallpaperIsSeenThroughTheWidgets() {
+        model.profile = "power-saver"
+        for (widget in listOf(DesktopWidget.Weather, DesktopWidget.Scene)) model.toggleWidget(widget)
+        val look = look()
+        val window = HeadlessWindow(1200, 600) { WallpaperView(model, look, widgets = true) }
+        // In the weather's card beside its text, and in the scene above the roof, where only sky is.
+        val card = window.boundsOf("desktop-Weather").let { (it.x + it.width - 40).toInt() to (it.y + 12).toInt() }
+        val sky = window.boundsOf("desktop-Scene").let { (it.x + it.width / 2).toInt() to (it.y + 6).toInt() }
+        fun at(place: Pair<Int, Int>) = window.render().argb[place.second * 1200 + place.first]
+        val full = at(card) to at(sky)
+        model.toggle(Panel.Settings)
+        val settings = HeadlessWindow(520, 860) { Framed(SettingsPanel(model, look), look) }
+        settings.render()
+        settings.window.scroll(260f, 400f, 0f, 5_000f)
+        settings.picture("settings-widget-ground")
+        settings.clickText("Faint")
+        assertEquals("Faint", system.saved["widgetGround"])
+        assertNotEquals(full.first, at(card))
+        assertEquals(full.second, at(sky))
+        window.picture("desktop-ground-faint")
+        settings.clickText("None")
+        window.picture("desktop-ground-none")
+        val none = at(card) to at(sky)
+        for (widget in listOf(DesktopWidget.Weather, DesktopWidget.Scene)) model.toggleWidget(widget)
+        assertEquals(at(card) to at(sky), none, "nothing but the wallpaper")
+        settings.dispose()
+        window.dispose()
+    }
+
+    @Test
+    fun theWeathersSceneTurnsWithTheMouse() {
+        model.profile = "power-saver"
+        model.toggleWidget(DesktopWidget.Scene)
+        val window = HeadlessWindow(1000, 600, clock = VirtualClock()) { WallpaperView(model, look(), widgets = true) }
+        fun shown() = window.render(maxFrames = 1).argb.copyOf()
+        fun drag(by: Float) = window.window.apply { mouseDown(200f, 400f); mouseMove(200f + by / 2, 400f); mouseMove(200f + by, 400f); mouseUp(200f + by, 400f) }
+        val straight = shown()
+        val place = system.saved["desktop"]
+        drag(120f)
+        assertFalse(straight.contentEquals(shown()))
+        window.picture("desktop-scene-turned")
+        // As far as it goes, and no further.
+        drag(190f)
+        val most = shown()
+        drag(100f)
+        assertContentEquals(most, shown())
+        assertEquals(place, system.saved["desktop"], "it stays where it is")
+        window.window.apply { repeat(2) { mouseDown(200f, 400f, clickCount = it + 1); mouseUp(200f, 400f, clickCount = it + 1) } }
+        assertContentEquals(straight, shown())
+        // While the widgets are arranged it goes along as a whole.
+        model.arrangeWidgets(true)
+        window.render()
+        drag(120f)
+        assertNotEquals(place, system.saved["desktop"])
+        window.dispose()
+    }
+
+    @Test
+    fun anAnimationOfOnesOwnPlaysOnTheDesktop() {
+        model.profile = "balanced"
+        model.animationFolder = "~/.local/share/kpui-shell/animations"
+        model.toggleWidget(DesktopWidget.Animation)
+        val look = look()
+        val window = HeadlessWindow(400, 300, clock = VirtualClock()) { WallpaperView(model, look, widgets = true) }
+        fun shown() = window.render(maxFrames = 1).argb.copyOf()
+        window.render(maxFrames = 1)
+        window.advance(2_000)
+        val before = shown()
+        window.picture("desktop-animation")
+        window.advance(500)
+        assertFalse(before.contentEquals(shown()))
+        model.away = true
+        val still = shown()
+        window.advance(500)
+        assertContentEquals(still, shown(), "nobody is there")
+
+        system.animations["dot.json"] = Lottie.parse(
+            """{"w":100,"h":100,"fr":30,"ip":0,"op":30,"layers":[{"ty":4,"ip":0,"op":30,"ks":{},"shapes":[{"ty":"gr","it":[""" +
+                """{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0,1]},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}]}""",
+        )
+        model.animations = listOf("dot.json", "notes.json")
+        model.toggle(Panel.Settings)
+        val settings = HeadlessWindow(520, 1500) { Framed(SettingsPanel(model, look), look) }
+        settings.render()
+        // To the end of it, where the desktop's part is.
+        settings.window.scroll(260f, 400f, 0f, 5_000f)
+        settings.click("animation-dot.json")
+        settings.picture("settings-animation")
+        assertEquals("dot.json", system.saved["animation"])
+        assertEquals(0xFF0000, shown()[186 * 400 + 320] and 0xFFFFFF)
+        // One that is no Lottie is said to be none, and what plays is the one that is built in.
+        settings.click("animation-notes.json")
+        assertTrue(settings.shows("notes.json is not a Lottie that can be read"))
+        settings.click("animation-")
+        assertFalse(model.animationFailed)
+        assertEquals("", system.saved["animation"])
+        settings.dispose()
+        window.dispose()
+    }
+
+    @Test
+    fun aWidgetsMenuLetsThemBeArranged() {
+        model.media = null
+        for (widget in listOf(DesktopWidget.Clock, DesktopWidget.Media)) model.toggleWidget(widget)
+        val window = HeadlessWindow(1000, 600) { WallpaperView(model, look(), widgets = true) }
+        // It lies above, takes a press only while something is open, and has the keyboard then.
+        val bar = HeadlessWindow(1000, 600) { BarView(model, look()) }
+        window.render()
+        bar.render()
+        assertFalse(window.shows("What plays"))
+        fun menu() {
+            val clock = window.boundsOf("desktop-Clock")
+            window.window.apply {
+                mouseMove(clock.x + 200f, clock.y + 60f)
+                mouseDown(clock.x + 200f, clock.y + 60f, MouseButton.Right)
+                mouseUp(clock.x + 200f, clock.y + 60f, MouseButton.Right)
+            }
+            assertEquals(Panel.Widget, model.panel)
+            bar.picture("desktop-menu")
+            val shown = bar.find { it.text == "Hide" }.single().bounds
+            assertTrue(shown.y >= clock.y + clock.height && shown.x > clock.x && shown.right < clock.right, "$shown is not below $clock")
+        }
+        menu()
+        bar.window.keyDown(Keys.Escape)
+        assertNull(model.panel)
+        menu()
+        bar.click("clock")
+        bar.render()
+        assertFalse(bar.shows("Arrange widgets"))
+        model.close()
+        menu()
+        bar.click(40f, 580f)
+        assertNull(model.panel)
+        menu()
+        bar.clickText("Arrange widgets")
+        window.render()
+        assertTrue(model.arranging)
+        // What has nothing to show now can be put somewhere too.
+        assertTrue(window.shows("What plays"))
+        model.arrangeWidgets(false)
+        window.render()
+        menu()
+        bar.clickText("Hide")
+        assertNull(model.panel)
+        assertEquals(setOf(DesktopWidget.Media), model.desktop.keys)
+        model.arrangeWidgets(true)
+        // Without a widget there is nothing to arrange, and nothing to end it with.
+        model.toggleWidget(DesktopWidget.Media)
+        assertFalse(model.arranging)
         window.dispose()
     }
 
@@ -222,6 +530,11 @@ class DesktopTest {
         switch.render()
         switch.click("dock switch")
         assertTrue(model.dock)
+        // The row takes the click as well, beside the switch: on its name.
+        switch.clickText("Dock")
+        assertFalse(model.dock)
+        switch.click("dock switch row")
+        assertTrue(model.dock)
         switch.dispose()
         assertEquals("Gruvbox", system.saved["scheme"])
         window.dispose()
@@ -260,7 +573,7 @@ class DesktopTest {
         // Nobody asked for its colour, so nobody looks for it.
         assertEquals(0, system.asked.size)
         model.toggle(Panel.Settings)
-        val window = HeadlessWindow(520, 860) { Framed(SettingsPanel(model, look), look) }
+        val window = HeadlessWindow(520, 860, clock = VirtualClock()) { Framed(SettingsPanel(model, look), look) }
         window.render()
         window.click("scheme-Wallpaper")
         assertEquals("Wallpaper", system.saved["scheme"])
@@ -268,6 +581,11 @@ class DesktopTest {
         // Until it is known, the colours are kpui's own.
         assertEquals(SCHEMES.first().dark.accent, look.dark.palette.accent)
         system.asked.single().second(rgb(0x3070D0))
+        // They go over into the new ones, no faster than the wallpaper itself.
+        window.passes(FADE_MILLIS / 2)
+        assertNotEquals(SCHEMES.first().dark.accent, look.dark.palette.accent)
+        assertNotEquals(wallpaperScheme(rgb(0x3070D0)).dark.accent, look.dark.palette.accent)
+        window.passes(FADE_MILLIS)
         assertEquals(wallpaperScheme(rgb(0x3070D0)).dark.accent, look.dark.palette.accent)
         assertEquals(wallpaperScheme(rgb(0x3070D0)).light.window, look.light.palette.window)
         assertEquals("#3070D0", system.saved["wallpaperColor"])
@@ -281,6 +599,7 @@ class DesktopTest {
         assertEquals("#3070D0", system.saved["wallpaperColor"])
         model.chooseWallpaper(dunes)
         system.asked.last().second(rgb(0xD09030))
+        window.passes(FADE_MILLIS * 2)
         assertEquals(wallpaperScheme(rgb(0xD09030)).dark.accent, look.dark.palette.accent)
         // An accent somebody chose stays above it.
         window.click("accent-Blue")
@@ -290,6 +609,65 @@ class DesktopTest {
         window.click("scheme-Nord")
         model.chooseWallpaper(sea)
         assertEquals(before, system.asked.size)
+        window.dispose()
+    }
+
+    @Test
+    fun whereAndHowLongNotificationsShowIsSet() {
+        val look = look()
+        model.toggle(Panel.Settings)
+        val window = HeadlessWindow(520, 1500) { Framed(SettingsPanel(model, look), look) }
+        window.render()
+        window.window.scroll(260f, 600f, 0f, 360f)
+        window.render()
+        window.click("corner-BottomLeft")
+        assertEquals(ToastCorner.BottomLeft, model.toastCorner)
+        window.render()
+        window.clickText("3")
+        window.render()
+        window.click("toasts alike")
+        assertEquals("BottomLeft 3 true", system.saved["toasts"])
+        window.picture("settings-notifications")
+        window.dispose()
+    }
+
+    @Test
+    fun aNotificationGoesAfterTheTimeThatWasSet() {
+        val look = look()
+        val clock = VirtualClock()
+        // The model waits on the clock of the window it is drawn in.
+        val window = HeadlessWindow(TOAST_WIDTH, 400, clock = clock) { ToastView(model, look) }
+        fun notice(id: Int, millis: Long? = null, urgent: Boolean = false) = Notice(id, "Chat", "Anna $id", "", urgent = urgent, millis = millis)
+        fun left() = model.toasts.map { it.id }.sorted()
+        model.changeToasts(seconds = 3)
+        model.notify(notice(1))
+        model.notify(notice(2, millis = 10_000))
+        model.notify(notice(3, urgent = true))
+        window.render()
+        clock.advance(3_100)
+        assertEquals(listOf(2, 3), left())
+        clock.advance(7_000)
+        assertEquals(listOf(3), left())
+        // With one time for all it is the application's wish that does not count; an urgent one stays still.
+        model.changeToasts(alike = true)
+        model.notify(notice(2, millis = 10_000))
+        clock.advance(3_100)
+        assertEquals(listOf(3), left())
+        // Under the pointer none goes, and after it each has its time again.
+        model.notify(notice(4))
+        window.render()
+        window.hoverText("Anna 4")
+        clock.advance(20_000)
+        assertEquals(listOf(3, 4), left())
+        model.holdToasts(false)
+        clock.advance(2_000)
+        assertEquals(listOf(3, 4), left())
+        clock.advance(1_100)
+        assertEquals(listOf(3), left())
+        model.changeToasts(seconds = 0)
+        model.notify(notice(5))
+        clock.advance(60_000)
+        assertEquals(listOf(3, 5), left())
         window.dispose()
     }
 
@@ -331,6 +709,50 @@ class DesktopTest {
         assertEquals(all[0], model.wallpaper)
     }
 
+    @Test
+    fun theWallpapersComeFromAnotherFolder() {
+        val home = Folder("/home/anna/Pictures", listOf("Holidays", "Screenshots", "Wallpapers", "With a rather long name, as folders of cameras have"), 0)
+        val holidays = Folder(home.inside("Holidays"), emptyList(), 12)
+        for (folder in listOf(home, holidays)) system.folders[folder.path] = folder
+        model.wallpaperFolder = home.path
+        model.toggle(Panel.Wallpapers)
+        val look = look()
+        val window = HeadlessWindow(600, 420) { Panelled(WallpaperPanel(model), look) }
+        window.render()
+        window.click("another folder")
+        window.picture("wallpaper-folder")
+        // One without pictures is only on the way to another.
+        window.click("folder use")
+        assertEquals(home, model.browsing)
+        window.click("folder-Holidays")
+        window.render()
+        assertTrue(window.shows("12 pictures in this folder"))
+        window.click("folder above")
+        window.render()
+        assertEquals(home, model.browsing)
+        window.click("folder path")
+        window.window.textInput("x")
+        window.window.keyDown(Keys.Enter)
+        window.render()
+        assertTrue(window.shows("There is no such folder"))
+        window.picture("wallpaper-folder-none")
+        window.click("folder-Holidays")
+        window.render()
+        assertTrue(!window.shows("There is no such folder"))
+        window.click("folder use")
+        assertEquals(holidays.path, system.saved["wallpaperFolder"])
+        assertEquals("read wallpapers", system.calls.last())
+        assertNull(model.browsing)
+        window.render()
+        window.click("usual folder")
+        assertEquals("", system.saved["wallpaperFolder"])
+        // Closed on the way, it begins with the wallpapers again.
+        model.browse()
+        model.close()
+        assertNull(model.browsing)
+        window.dispose()
+    }
+
     /** A picture of one colour that is read when the test says so. */
     private class Slow(override val key: String, private val color: Int) : ImageRequest() {
         val read = CompletableDeferred<Unit>()
@@ -363,6 +785,121 @@ class DesktopTest {
         window.advance(FADE_MILLIS + 200L)
         assertFalse(view.isChanging)
         window.picture("wallpaper-after")
+        window.dispose()
+    }
+
+    /** Lets [millis] go by with a frame for each 16 of them, as on a screen. */
+    private fun HeadlessWindow.go(millis: Int) = repeat(millis / 16 + 1) { advance(16); renderFrame() }
+
+    /** The same for what does not wait for a picture: a large window takes long to draw so often. */
+    private fun HeadlessWindow.passes(millis: Int) = repeat(millis / 16 + 1) { advance(16) }
+
+    /** One as large as it is asked for. */
+    private class Sized(override val key: String, private val color: Int) : ImageRequest() {
+        val asked = ArrayList<Int>()
+        var hold: CompletableDeferred<Unit>? = null
+        override suspend fun load(width: Int, height: Int): Image {
+            asked += width
+            hold?.await()
+            return Image(width, height, ByteArray(width * height * 4) { if (it % 4 == 3) -1 else (color shr (16 - it % 4 * 8)).toByte() })
+        }
+    }
+
+    @Test
+    fun aWallpaperChosenInThePanelFadesToo() {
+        val (sea, dunes) = listOf("seen-sea", "seen-dunes").map(::Wallpaper)
+        val pictures = listOf(Sized(sea.path, 0x3070D0), Sized(dunes.path, 0xD09030)).onEach { system.pictures[it.key] = it }
+        model.chooseWallpaper(sea)
+        lateinit var view: WallpaperView
+        val clock = VirtualClock()
+        val window = HeadlessWindow(320, 180, clock = clock) { WallpaperView(model, shellThemes(ThemeMode.Dark)).also { view = it } }
+        window.render()
+        window.go(200)
+        // The panel showed a small one.
+        val panel = HeadlessWindow(40, 20, clock = clock) { object : View() { override fun render() = img(pictures[1]) { size(32.px, 18.px) } } }
+        panel.render()
+        panel.go(100)
+        panel.dispose()
+        assertEquals(1, pictures[1].asked.size)
+        val large = CompletableDeferred<Unit>()
+        pictures[1].hold = large
+        fun middle(): Int = window.pixels.argb[90 * 320 + 160]
+        val blue = middle()
+        model.chooseWallpaper(dunes)
+        window.go(1_000)
+        assertEquals(2, pictures[1].asked.size)
+        assertEquals(blue, middle(), "the small one is not shown large")
+        large.complete(Unit)
+        window.go(FADE_MILLIS / 4)
+        val between = middle()
+        window.go(FADE_MILLIS * 2)
+        val sand = middle()
+        assertFalse(view.isChanging)
+        assertTrue(between != blue && between != sand, "$blue, $between, $sand")
+
+        // Back to the one before.
+        model.chooseWallpaper(sea)
+        window.go(133 + FADE_MILLIS / 4)
+        assertTrue(middle() != blue && middle() != sand, "it jumped to ${middle()}")
+        window.go(FADE_MILLIS * 2)
+        assertEquals(blue, middle())
+        window.dispose()
+    }
+
+    @Test
+    fun wallpapersChosenOneRightAfterAnotherDoNotJump() {
+        val all = listOf("quick-sea" to 0x3070D0, "quick-dunes" to 0xD09030, "quick-wood" to 0x207040).map { (name, color) -> Sized(name, color) }
+        for (one in all) system.pictures[one.key] = one
+        val (sea, dunes, wood) = all.map { Wallpaper(it.key) }
+        model.chooseWallpaper(sea)
+        lateinit var view: WallpaperView
+        val window = HeadlessWindow(320, 180, clock = VirtualClock()) { WallpaperView(model, shellThemes(ThemeMode.Dark)).also { view = it } }
+        window.render()
+        window.go(200)
+        var was = window.pixels.argb[90 * 320 + 160]
+        // The next while the one before still fades, then another one before that is over.
+        for (next in listOf(dunes, wood, sea, null)) {
+            next?.let { model.chooseWallpaper(it) }
+            repeat(if (next == null) 150 else 16) {
+                window.go(1)
+                val now = window.pixels.argb[90 * 320 + 160]
+                val step = listOf(0, 8, 16).maxOf { abs((now shr it and 0xFF) - (was shr it and 0xFF)) }
+                assertTrue(step < 24, "from ${was.toUInt().toString(16)} to ${now.toUInt().toString(16)} in one frame")
+                was = now
+            }
+        }
+        assertFalse(view.isChanging)
+        assertEquals(0x3070D0, was and 0xFFFFFF)
+        window.dispose()
+    }
+
+    @Test
+    fun theColoursComeWithTheWallpaperNotBeforeIt() {
+        val pictures = listOf("with-sea" to 0x3070D0, "with-dunes" to 0xD09030, "with-wood" to 0x207040).map { (name, color) -> Slow(name, color) }
+        for (one in pictures) system.pictures[one.key] = one
+        val (sea, dunes, wood) = pictures.map { Wallpaper(it.key) }
+        val look = look()
+        model.chooseWallpaper(sea)
+        model.chooseScheme(WALLPAPER_SCHEME, look)
+        val window = HeadlessWindow(320, 180, clock = VirtualClock()) { WallpaperView(model, look) }
+        pictures[0].read.complete(Unit)
+        window.go(100)
+        system.asked.clear()
+        model.chooseWallpaper(dunes)
+        model.chooseWallpaper(wood)
+        window.go(3_000)
+        assertEquals(0, system.asked.size, "it is not there yet")
+        // It had begun to read this one, which comes first, with its own colour.
+        pictures[1].read.complete(Unit)
+        window.go(100)
+        assertEquals(listOf(dunes), system.asked.map { it.first })
+        pictures[2].read.complete(Unit)
+        window.go(FADE_MILLIS * 2)
+        assertEquals(listOf(dunes, wood), system.asked.map { it.first })
+        // A monitor with a wallpaper of its own does not decide while there is one for all.
+        model.chooseWallpaper(sea, on = "left")
+        model.wallpaperComes(sea, "left")
+        assertEquals(2, system.asked.size)
         window.dispose()
     }
 
@@ -482,7 +1019,8 @@ class DesktopTest {
                 check("text", ground, colors.text, 7.0)
                 check("muted", ground, colors.muted, 4.5)
                 check("accent", ground, colors.accent, 3.0)
-                check("danger", ground, colors.danger, 3.0)
+                // Written small, as "There is no such folder".
+                check("danger", ground, colors.danger, 4.5)
             }
             check("on accent", colors.accent, colors.onAccent, 4.5)
         }
@@ -515,6 +1053,10 @@ class DesktopTest {
                 val with = colors.withAccent(color)
                 assertTrue(contrast(with.accent, colors.window) >= 3.0 && contrast(with.accent, colors.surface) >= 3.0, "${scheme.name} ${color.hex()}")
                 assertTrue(contrast(with.accent, with.onAccent) >= 4.5, "on ${scheme.name} ${color.hex()} ${with.accent.hex()}")
+                // As words it takes more than as a shape, and no more than it needs.
+                val words = with.accent.readOn(with.window, with.surface, with.text)
+                assertTrue(contrast(words, colors.window) >= 4.5 && contrast(words, colors.surface) >= 4.5, "words in ${scheme.name} ${color.hex()} ${words.hex()}")
+                if (minOf(contrast(with.accent, colors.window), contrast(with.accent, colors.surface)) >= 4.5) assertEquals(with.accent, words)
             }
         }
     }

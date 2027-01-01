@@ -174,6 +174,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         BadgeListener.onPosted = ::readNotifications
         readNotifications()
         model.refresh()
+        StatusBarGrounds.onChange = { model.ground = it }
         watchImmersive()
     }
 
@@ -211,6 +212,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         main.removeCallbacks(clear)
         main.removeCallbacks(watchImmersive)
         BadgeListener.onPosted = null
+        StatusBarGrounds.onChange = null
         player.stop()
         model.hideNow()
         for (stop in stops) quiet { stop() }
@@ -642,6 +644,9 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             // Also what Android grouped by itself, an app's fourth notification without a group.
             group = if (sbn.isGroup) sbn.groupKey else "",
             live = if (sbn.isOngoing) short(sbn.notification) else "",
+            // Android counts these in its own panel from `when`; the app posts them only once.
+            counting = if (extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)) sbn.notification.`when`.coerceAtLeast(0L) else 0L,
+            countsDown = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
         )
     }
 

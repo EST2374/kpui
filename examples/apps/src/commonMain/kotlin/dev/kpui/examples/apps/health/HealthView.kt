@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.settings.formatUse
+import dev.kpui.examples.apps.steps.RING_NAME
 import dev.kpui.examples.apps.steps.StepsIcons
 import dev.kpui.examples.apps.steps.StepsScreen
 import dev.kpui.examples.apps.steps.StepsView
@@ -49,15 +50,18 @@ class HealthView(
     // Today
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.overview() {
+    private fun Div.overview() = underHeader({
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
-            text("Health") { flex1(); size(24.px); weight(FontWeight.Medium) }
-            child(feedback)
-            roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(HealthScreen.Settings) }
+            row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+            topTitle("Health")
+            topActions {
+                child(feedback)
+                roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(HealthScreen.Settings) }
+            }
         }
-        page("overview") {
+    }) { room ->
+        page("overview", room) {
             for (card in HealthCard.entries) if (card in model.cards) when (card) {
                 HealthCard.Steps -> stepsCard()
                 HealthCard.ScreenTime -> if (model.knowsUse) screenTimeCard()
@@ -109,7 +113,7 @@ class HealthView(
                             else "of ${steps.number(steps.goal)}, ${steps.distance(today)}",
                         )
                     }
-                    progressCircle(today / steps.goal.toFloat(), 56.px, 6.px)
+                    progressCircle(today / steps.goal.toFloat(), 56.px, 6.px) { label(RING_NAME) }
                 }
             }
         }
@@ -144,7 +148,13 @@ class HealthView(
         if (night == null) {
             // The evening before has to be known for a night to be seen.
             val known = (model.screen.firstDay ?: model.today) < model.today
-            small(if (known) "No three hours in a row without the phone last night." else "The first night shows tomorrow.")
+            small(
+                when {
+                    !known -> "The first night shows tomorrow."
+                    hourOf(model.time.now(), model.time) < MORNING -> "This night shows here in the morning."
+                    else -> "No three hours in a row without the phone last night."
+                },
+            )
             return@topic
         }
         big(formatUse(night.millis))
@@ -173,25 +183,29 @@ class HealthView(
 
     private fun Div.glassButton(key: String, path: String, says: String, on: Boolean, onTap: () -> Unit) = div {
         id(key); size(48.px); row(); center(); drop(24f); flexNone(); enabled(on)
-        bg(theme.palette.accent.withAlpha(0.14f))
         role(Role.Button); label(says)
-        whenDisabled { opacity(0.35f) }
         if (on) {
+            bg(theme.palette.accent.withAlpha(0.14f))
             cursorPointer(); onClick { onTap() }
             active { bg(theme.palette.accent.withAlpha(0.28f)) }
+        } else {
+            // Off is neutral and keeps its outline, as the components' disabled buttons: a faded
+            // accent on a dark card was nearly gone.
+            bg(theme.palette.track); border(1.px, theme.palette.border)
         }
-        icon(path) { size(22.px); stroke(2f); color(theme.palette.accent) }
+        icon(path) { size(22.px); stroke(2f); color(if (on) theme.palette.accent else theme.palette.textMuted) }
     }
 
     // -----------------------------------------------------------------------------------------
     // Screen time
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.screenTimePage() {
-        pageHeader("Screen time", { model.nav.pop() })
+    private fun Div.screenTimePage() = underHeader({ pageHeader("Screen time", { model.nav.pop() }) }) { room -> screenTimeBody(room) }
+
+    private fun Div.screenTimeBody(room: Px) {
         if (!model.useAllowed) {
             div {
-                id("use-gate"); col(); flex1(); center(); gap(12.px); p(32.px)
+                id("use-gate"); col(); flex1(); center(); gap(12.px); p(32.px); pt((room.value + 32f).px)
                 icon(HealthIcons.Phone) { size(48.px); stroke(1.5f); color(theme.palette.accent) }
                 text("See how you use the phone") { size(20.px); weight(FontWeight.Medium); textCenter() }
                 text(
@@ -203,7 +217,7 @@ class HealthView(
             }
             return
         }
-        page("screen-time") {
+        page("screen-time", room) {
             useDayCard()
             useWeekCard()
             useAppsCard()
@@ -246,7 +260,7 @@ class HealthView(
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(weekName(start, steps.weekStart(model.today), model.today)) { size(17.px); weight(FontWeight.Medium) }
-                text("${useName(days.sumOf { model.screen.seconds(it) })} together") { size(13.px); color(palette.textMuted) }
+                text("${useName(days.sumOf { model.screen.seconds(it) })} total") { size(13.px); color(palette.textMuted) }
             }
             arrow("week-before", AppIcons.Back, "The week before", first < start) { model.show(maxOf(model.day - 7, first)) }
             arrow("week-after", HealthIcons.Forward, "The week after", start + 7 <= model.today) { model.show(model.day + 7) }
@@ -295,8 +309,7 @@ class HealthView(
 
     private fun Div.settingsPage() {
         val palette = theme.palette
-        pageHeader("Settings", { model.nav.pop() })
-        page("settings-list") {
+        underHeader({ pageHeader("Settings", { model.nav.pop() }) }) { room -> page("settings-list", room) {
             healthCard("cards") {
                 text("On the first page") { size(17.px); weight(FontWeight.Medium); mb(4.px) }
                 for (card in HealthCard.entries) {
@@ -311,7 +324,7 @@ class HealthView(
                     model.nav.push(HealthScreen.Steps)
                     if (!model.steps.nav.canPop) model.steps.nav.push(StepsScreen.Settings)
                 }
-                text("Goal, length and counting of the steps") { flex1(); size(16.px) }
+                text("Step goal and tracking") { flex1(); size(16.px) }
                 icon(HealthIcons.Forward) { size(16.px); stroke(2f); color(palette.textMuted) }
             }
             if (HealthCard.Water in model.cards) healthCard("water-settings") {
@@ -330,10 +343,10 @@ class HealthView(
                 text("Everything here is kept on this phone only. kpui sends it nowhere, and uninstalling the app deletes it.") {
                     size(14.px); color(palette.textMuted)
                 }
-                if (model.knowsUse) delete("delete-use", "Delete the screen time", "Every day kpui has written down is gone for good. Android's own record stays.") { model.deleteUse() }
-                delete("delete-water", "Delete the water", "Every glass so far is gone for good.") { model.deleteWater() }
+                if (model.knowsUse) delete("delete-use", "Delete screen time data", "Every day kpui has written down is gone for good. Android's own record stays.") { model.deleteUse() }
+                delete("delete-water", "Delete water log", "Every glass so far is gone for good.") { model.deleteWater() }
             }
-        }
+        } }
     }
 
     private fun Div.delete(key: String, name: String, says: String, then: () -> Unit) = button(name, ButtonVariant.Ghost) {

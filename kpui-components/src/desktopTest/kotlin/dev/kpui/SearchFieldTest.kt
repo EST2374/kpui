@@ -43,6 +43,24 @@ class SearchFieldTest {
     }
 
     @Test
+    fun theButtonIsInTheMiddleOfAFieldOfAnyHeight() {
+        for (height in listOf(36, 48, 64)) {
+            val window = HeadlessWindow(320, 120) {
+                object : View() {
+                    override fun render(): Element = surface {
+                        col(); p(16.px)
+                        searchField("mail", field = { id("query"); h(height.px) }, style = { w(240.px) }) {}
+                    }
+                }
+            }
+            window.renderFrame()
+            assertEquals(window.boundsOf("query").center.y, window.boundsOf("clear").center.y, "$height px high")
+            if (height == 64) window.screenshot(java.io.File("build/samples/search-field-high.png"))
+            window.dispose()
+        }
+    }
+
+    @Test
     fun typingSearchesAndTheButtonClearsWithTheFocusStayingInTheField() {
         val view = Apps()
         val window = open(view)

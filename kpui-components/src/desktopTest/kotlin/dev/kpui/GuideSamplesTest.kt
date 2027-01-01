@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.io.File
 import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
@@ -229,6 +230,16 @@ class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View(
             placeholder(thumbnail)
             play()
         }
+    }
+}
+
+class PhotoLook(val photo: Image) : View() {
+    private var light by state(0f)
+
+    override fun render() = div {
+        col(); gap(2)
+        img(photo) { colorFilter(ColorMatrix.Sepia.fade(0.6f).then(ColorMatrix.brightness(light))) }
+        slider(light, -0.5f..0.5f) { light = it }
     }
 }
 
@@ -562,6 +573,14 @@ class ButtonsSample : View() {
     }
 }
 
+class CopyButtonSample : View() {
+    override fun render() = surface {
+        row(); itemsCenter(); gap(2); p(4)
+        text("kpui.example/invite")
+        copyButton("https://kpui.example/invite", "Copy link")
+    }
+}
+
 class IconButtonSample : View() {
     private var starred by state(false)
 
@@ -640,6 +659,44 @@ class NavigationBarSample : View() {
     }
 }
 
+class RailSample : View() {
+    private var page by state("Inbox")
+    private var expanded by state(false)
+
+    private fun Div.pages() {
+        navigationHeading("Mail")
+        navigationItem("Inbox", BELL, selected = page == "Inbox", badge = 24) { page = "Inbox" }
+        navigationItem("Later", HOURGLASS, selected = page == "Later") { page = "Later" }
+    }
+
+    override fun render() = surface {
+        val phone = windowSizeClass() == SizeClass.Compact
+        if (phone) col() else row()
+        if (!phone) {
+            navigationRail(expanded, onExpandedChange = { expanded = it }, header = {
+                navigationAction("Write", Icons.Plus) { page = "New mail" }
+            }) { pages() }
+        }
+        div { col(); flex1(); minW(0.px); center(); text("The $page page") }
+        if (phone) navigationBar { pages() }
+    }
+}
+
+class NavigationDrawerSample : View() {
+    private var page by state("Inbox")
+    private var open by state(false)
+
+    override fun render() = surface {
+        col()
+        topBar(page, leading = { iconButton(Icons.Menu, "Folders") { onClick { open = true } } })
+        navigationDrawer(open, onClose = { open = false }) {
+            navigationHeading("Mail")
+            navigationItem("Inbox", BELL, selected = page == "Inbox", badge = 24) { page = "Inbox" }
+            navigationItem("Later", HOURGLASS, selected = page == "Later") { page = "Later" }
+        }
+    }
+}
+
 class BadgeSample : View() {
     private var unread by state(3)
 
@@ -656,7 +713,40 @@ class BadgeSample : View() {
 }
 
 private const val BELL = "M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20h4"
+private const val TRASH = "M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"
 private const val HOURGLASS = "M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 17M16 3.5c0 5-8 5-8 17"
+
+// --- List items (site/components/lists.html) ----------------------------------------------------
+
+class ListSample : View() {
+    private var vibrates by state(true)
+    private var opened by state("nothing yet")
+
+    override fun render() = surface {
+        col(); gap(4); p(4)
+        listGroup("Sound") {
+            listItem("Ringtone", detail = "Rain on the window", icon = BELL, onClick = { opened = "Ringtone" })
+            switchItem("Vibrate", vibrates, detail = "Also while it rings") { vibrates = it }
+        }
+        caption("Opened: $opened")
+    }
+}
+
+class SwipeSample : View() {
+    private var mails by state(listOf("Anna", "Ben", "Clara"))
+    private var deleted by state<String?>(null)
+
+    override fun render() = surface {
+        col()
+        list(count = mails.size, key = { mails[it] }, block = { flex1() }) { index ->
+            val mail = mails[index]
+            swipeActions(end = SwipeAction("Delete", TRASH, danger = true) { mails = mails - mail; deleted = mail }) {
+                listItem(mail, detail = "See you tomorrow", onClick = {})
+            }
+        }
+        deleted?.let { mail -> snackbar("Mail from $mail deleted", action = "Undo", onAction = { mails = mails + mail; deleted = null }) }
+    }
+}
 
 // --- Slider and progress (site/components/sliders.html) --------------------------------------------
 
@@ -733,10 +823,11 @@ class TimeWheelsSample : View() {
 class DatePickerSample : View() {
     private var day by state(CalendarDate(2026, 12, 20))
     private var shown by state(day)
+    private var part by state(DatePart.Days)
 
     override fun render() = surface {
         col(); gap(3); p(4)
-        datePicker(day, shown, onMonthChange = { shown = it }) { day = it }
+        datePicker(day, shown, onMonthChange = { shown = it }, part = part, onPartChange = { part = it }) { day = it }
         caption("Booked for ${DateNames.English.spoken(day)}")
     }
 }
@@ -750,6 +841,21 @@ class TextFieldSample : View() {
         col(); gap(2); p(4); w(280.px)
         textField(query, placeholder = "Search") { query = it }
         caption(if (query.isEmpty()) "Type to search" else "Searching for $query")
+    }
+}
+
+class ComposerSample : View() {
+    private var draft by state("")
+
+    override fun render() = surface {
+        p(4); w(320.px)
+        div {
+            row(); itemsCenter(); px(2); rounded(24.px)
+            border(1.px, theme.palette.border)
+            focusWithin { borderColor(theme.palette.accent) }
+            textField(draft, placeholder = "Message", style = { bare(); flex1() }) { draft = it }
+            iconButton(Icons.Close, "Clear") { onClick { draft = "" } }
+        }
     }
 }
 
@@ -837,11 +943,31 @@ class ConfirmSample : View() {
     }
 }
 
+class PageSample : View() {
+    private var settingsOpen by state(false)
+    private var sounds by state(true)
+
+    override fun render() = surface {
+        p(4)
+        button("Settings") {
+            onClick { settingsOpen = true }
+            page(settingsOpen, onClose = { settingsOpen = false }) {
+                topBar("Settings", onBack = { settingsOpen = false })
+                div {
+                    row(); itemsCenter(); justifyBetween(); px(5)
+                    text("Sounds")
+                    switch(sounds, style = { label("Sounds") }) { sounds = it }
+                }
+            }
+        }
+    }
+}
+
 class SnackbarSample : View() {
     private var trashed by state<String?>(null)
 
     override fun render() = surface {
-        col(); relative(); p(4)
+        col(); p(4)
         button("Move to trash") { onClick { trashed = "Shopping list" } }
         trashed?.let { name ->
             snackbar("$name moved to trash", action = "Undo", onAction = { trashed = null })
@@ -962,6 +1088,19 @@ class TopBarSample : View() {
     }
 }
 
+class UnderTopSample : View() {
+    private val days = List(40) { "Day ${it + 1}" }
+
+    override fun render() = surface {
+        col()
+        underTop(bar = { topBar("Diary") }) { room ->
+            list(count = days.size, block = { flex1(); pt(room); scrollPadding(top = room) }) { i ->
+                text(days[i]) { px(20.px); py(12.px) }
+            }
+        }
+    }
+}
+
 val componentSamples: List<() -> View> = listOf(
     { ButtonsSample() },
     { SelectionSample() },
@@ -972,11 +1111,13 @@ val componentSamples: List<() -> View> = listOf(
     { ContainersSample() },
     { DialogSample() },
     { ConfirmSample() },
+    { PageSample() },
     { MenuSample() },
     { PaletteSample() },
     { FilesSample() },
     { FoldersSample() },
     { TopBarSample() },
+    { UnderTopSample() },
 )
 
 class GuideSamplesTest {
@@ -1029,6 +1170,20 @@ class GuideSamplesTest {
         window.click(48f, 48f)
         window.advance(100)
         assertEquals(0xE63C3C, colour(), "and clicked again, it goes on from there")
+        window.dispose()
+    }
+
+    @Test
+    fun thePhotoIsBrownedAndTheSliderLightensIt() {
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(96, 96)
+        surface.canvas.clear(0xFF808080.toInt())
+        val window = HeadlessWindow(96, 140) { PhotoLook(Image(96, 96, surface.makeImageSnapshot())) }
+        fun colour() = Color(ImageIO.read(ByteArrayInputStream(window.renderPng())).getRGB(48, 48))
+        val look = ColorMatrix.Sepia.fade(0.6f)
+        assertEquals(look.apply(rgb(0x808080)), colour())
+        val slider = window.find { it.key != null && it.bounds.y >= 96f }.first().bounds
+        window.click(slider.x + slider.width - 1f, slider.y + slider.height / 2f)
+        assertTrue(colour().red > look.apply(rgb(0x808080)).red + 60, "${colour()}")
         window.dispose()
     }
 
@@ -1247,6 +1402,28 @@ class GuideSamplesTest {
         window.window.keyDown(Keys.Enter)
         window.renderFrame()
         assertTrue(window.shows("Opened App.kt"))
+        window.dispose()
+    }
+
+    @Test
+    fun theCopyButtonSampleCopiesTheLink() {
+        val window = HeadlessWindow(400, 100) { CopyButtonSample() }
+        window.clickText("Copy link")
+        assertEquals("https://kpui.example/invite", window.clipboardText)
+        assertTrue(window.shows("Copied"))
+        window.screenshot(File("build/samples/copy-button.png"))
+        window.dispose()
+    }
+
+    @Test
+    fun theComposerSampleTakesTextAndClearsIt() {
+        val window = HeadlessWindow(400, 120) { ComposerSample() }
+        window.screenshot(File("build/samples/composer.png"))
+        window.clickText("Message")
+        window.window.textInput("Hello")
+        window.screenshot(File("build/samples/composer-focused.png"))
+        window.click(window.find { it.key == 1 && it.text == null }.last().bounds.let { it.x + it.width / 2f }, 40f)
+        assertTrue(window.shows("Message"))
         window.dispose()
     }
 

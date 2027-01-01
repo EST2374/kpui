@@ -73,6 +73,15 @@ class NativeTextTest {
     }
 
     @Test
+    fun aHeartIsAlsoFoundInColour() {
+        val heart = 0x2764
+        val picture = fonts.emoji(regular, heart) ?: return // no emoji font on this machine
+        assertTrue(fonts.face(picture).color)
+        assertTrue(fonts.covers(picture, heart))
+        assertEquals(null, fonts.emoji(regular, 'k'.code))
+    }
+
+    @Test
     fun linesBreakAfterSpacesAndNotInsideWords() {
         assertContentEquals(intArrayOf(6), shaper.lineBreaks("hello world", 0, 11))
         assertContentEquals(intArrayOf(), shaper.lineBreaks("hello", 0, 5))
@@ -110,5 +119,18 @@ class NativeTextTest {
         }
         assertEquals(255, middle(two))
         assertEquals(0, middle(two.evenOdd()))
+    }
+
+    // The colour emoji of most Linux desktops are a font of bitmaps, which has no ascent of its
+    // own. Where the machine has no such font the text's font draws a box, as high as its line.
+    @Test
+    fun aLineOfEmojiAloneIsAsHighAsALine() {
+        val system = NativeTextSystem()
+        val style = TextStyle(fontSize = 14f)
+        val line = system.layout("a", style, maxWidth = 200f).height
+        for (text in listOf("\uD83D\uDE00", "\uD83D\uDC4D\uD83C\uDFFD", "\uD83C\uDDE6\uD83C\uDDF9")) {
+            val height = system.layout(text, style, maxWidth = 200f).height
+            assertTrue(height > line * 0.7f && height < line * 1.6f, "$height beside a line of $line")
+        }
     }
 }

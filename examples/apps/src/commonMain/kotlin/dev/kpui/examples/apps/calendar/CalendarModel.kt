@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.SavedFormat
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
 import java.io.IOException
@@ -125,6 +126,9 @@ class CalendarModel(
     /** The public holidays, part of [source] too ([JoinedCalendars.withHolidays]); `null` where they are not offered. */
     private val holidays: HolidayCalendar? = null,
 ) : Entity() {
+    // Before anything below reads them.
+    init { SavedFormat.open(settings, SavedFormat.CALENDAR) }
+
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
 
@@ -163,6 +167,17 @@ class CalendarModel(
     /** The page shown; the app opens on the one shown last. */
     var page: CalendarPage by state(CalendarPage.entries.firstOrNull { it.name == settings[PAGE] } ?: CalendarPage.Month)
         private set
+
+    /** Whether the month fills a phone's page, with the events' titles in it, instead of standing over the chosen day; kept as well. */
+    var monthLarge: Boolean by state(settings[MONTH_LARGE] == "1")
+        private set
+
+    /** Lets the month fill the page, or stand over the chosen day. */
+    fun showLargeMonth(on: Boolean) {
+        if (monthLarge == on) return
+        monthLarge = on
+        settings[MONTH_LARGE] = if (on) "1" else null
+    }
 
     /** The day chosen: the month and the week shown are the ones it is in. */
     var day: Long by state(WallTime.day(WallTime.of(time.now(), time.zone)))
@@ -603,6 +618,12 @@ class CalendarModel(
         if (page == CalendarPage.List && reads) load()
     }
 
+    /** Shows the month of [date]: in this month it is today that matters, in another one the first. */
+    fun showMonth(date: CalendarDate) {
+        val today = CalendarDate.ofEpochDay(today)
+        show((if (date.sameMonth(today)) today else date.firstOfMonth).epochDay)
+    }
+
     /** Chooses [day] and shows the month and the week it is in. */
     fun show(day: Long) {
         this.day = day
@@ -824,7 +845,7 @@ class CalendarModel(
         // The rest of a series is an event of its own, and rings as it did.
         val ring = draft.id?.let(rings::of)
         if (id != draft.id && ring != null) rings.set(id, ring)
-        val what = CalendarEvent(id, draft.calendar, draft.title, start, end, draft.allDay)
+        val what = CalendarEvent(id, draft.calendar, draft.title, start, end, draft.allDay, color = draft.color)
         val day = CalendarText.medium(what.firstDay, thisYear)
         say(
             when {
@@ -1112,6 +1133,7 @@ class CalendarModel(
 
     companion object {
         private const val PAGE = "page"
+        private const val MONTH_LARGE = "month-large"
         /** The setting with the calendars the user switched on and off, `+` or `-` and the id in each line. */
         const val SWITCHED = "calendars"
         private const val CALENDAR = "calendar"

@@ -4,6 +4,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -143,7 +144,13 @@ class SystemBarsTest {
         assertEquals(Rect(0f, 170f, 200f, 30f), scene.boxOf(rgb(6)))
         assertEquals(Rect(0f, 20f, 200f, 180f), scene.ops.filterIsInstance<DrawOp.PushClip>().single().bounds)
         val veil = scene.ops.filterIsInstance<DrawOp.Quad>().single { it.fill is LinearGradient }
-        assertEquals(Rect(0f, 170f, 200f, 30f), veil.bounds)
+        // It begins above the bar and is the page's colour alone from where the signs begin.
+        assertEquals(Rect(0f, 170f - BAR_FADE_RISE, 200f, 30f + BAR_FADE_RISE), veil.bounds)
+        val stops = (veil.fill as LinearGradient).stops
+        assertEquals(0f, stops.first().color.alpha / 255f)
+        val closed = stops.first { it.color.alpha == 0xFF }
+        assertEquals((BAR_FADE_RISE + 30f * BAR_FADE_CLOSED) / (30f + BAR_FADE_RISE), closed.position, 0.001f)
+        assertEquals(0xFF, stops.last().color.alpha)
         // A row that ends at the bar fills nothing but itself.
         assertEquals(Rect(0f, 140f, 200f, 30f), scene.boxOf(rgb(5)))
         // At its end the last row is above the buttons, and nothing is left to fade.
@@ -188,6 +195,23 @@ class SystemBarsTest {
         val scene = window.redraw()
         assertEquals(Rect(0f, 170f, 200f, 30f), scene.boxOf(rgb(6)))
         assertTrue(scene.ops.none { it is DrawOp.Quad && it.fill is LinearGradient })
+    }
+
+    @Test
+    fun atTheWindowsFootAFadeOfItsOwnGivesWayToTheOneBehindTheButtons() {
+        val (window, _) = window {
+            root {
+                div {
+                    id("list"); flex1(); minH(0.px); col(); overflowYScroll(); fadeFoot()
+                    for (i in 1..10) div { h(30.px); flexNone(); bg(rgb(i)) }
+                }
+            }
+        }
+        fun fades() = window.redraw().ops.filterIsInstance<DrawOp.Quad>().filter { it.fill is LinearGradient }
+        assertEquals(Rect(0f, 170f - BAR_FADE_RISE, 200f, 30f + BAR_FADE_RISE), fades().single().bounds)
+        SystemAppearance.barHasButtons = false
+        Kpui.invalidate()
+        assertTrue(fades().isEmpty())
     }
 
     @Test
@@ -334,6 +358,40 @@ class SystemBarsTest {
     }
 
     @Test
+    fun aStatusBarOverTheWindowCanLookLikeIt() {
+        val sky = rgb(0x1B2240)
+        val (window, screen) = window {
+            root {
+                reportContentBehindBars(dark = true, color = page)
+                div { h(40.px); bg(if (flag) sky else head) }
+            }
+        }
+        assertEquals(head, window.statusBarGround())
+        screen.flag = true
+        window.redraw()
+        assertEquals(sky, window.statusBarGround())
+        // Two halves side by side: the colour between them.
+        val (halves, _) = window {
+            div { row(); sizeFull(); div { flex1(); bg(rgb(0x000000)) }; div { flex1(); bg(rgb(0x204060)) } }
+        }
+        assertEquals(rgb(0x102030), halves.statusBarGround())
+        SystemAppearance.safeArea = Edges.Zero
+        window.redraw()
+        assertEquals(null, window.statusBarGround())
+    }
+
+    @Test
+    fun overAPictureAStatusBarTakesTheColourTheRootReported() {
+        val (window, _) = window {
+            div {
+                col(); sizeFull(); bg(Color.Transparent)
+                reportContentBehindBars(dark = true, color = page)
+            }
+        }
+        assertEquals(page, window.statusBarGround())
+    }
+
+    @Test
     fun whereTheSceneDoesNotTellTheRootsWordCounts() {
         var said = true
         val (window, _) = window {
@@ -361,6 +419,131 @@ class SystemBarsTest {
         window.redraw()
         assertEquals(false, window.isDarkBehindStatusBar())
         assertEquals(true, window.isDarkBehindNavigationBar())
+    }
+
+    /** A page of a light theme whose canvas shows something behind both bars that no box tells the colour of. */
+    private fun overAPicture(ground: () -> Color = { page }, report: () -> Unit = { reportPageBehindBars(dark = false, color = page) }) = window {
+        div {
+            sizeFull(); bg(ground())
+            report()
+            if (!flag) canvas({ sizeFull() }) { circle(100f, 100f, 200f, head) }
+        }
+    }
+
+    @Test
+    fun overAPictureTheSignsFollowThePixelsThatTheHostSees() {
+        val (window, screen) = overAPicture()
+        assertEquals(false, window.isDarkBehindStatusBar())
+        assertEquals(Rect(0f, 0f, 200f, 20f), window.unknownBehindStatusBar())
+        assertEquals(Rect(0f, 170f, 200f, 30f), window.unknownBehindButtons())
+        assertTrue(window.sawBehindStatusBar(rgb(0x102030)))
+        assertTrue(window.sawBehindButtons(rgb(0xE0E0E0)))
+        assertEquals(true, window.isDarkBehindStatusBar())
+        assertEquals(rgb(0x102030), window.statusBarGround())
+        assertEquals(false, window.isDarkBehindNavigationBar())
+        // Hardly another colour is no news, and a middling one leaves the signs as they are.
+        assertFalse(window.sawBehindStatusBar(rgb(0x122030)))
+        assertTrue(window.sawBehindStatusBar(rgb(0x909090)))
+        assertEquals(true, window.isDarkBehindStatusBar())
+        // Where another window shows through, the page's word counts again.
+        assertTrue(window.sawBehindStatusBar(null))
+        assertEquals(false, window.isDarkBehindStatusBar())
+        // Without the picture there is nothing to look at, and what is there now is what counts.
+        window.sawBehindButtons(rgb(0x000000))
+        screen.flag = true
+        window.redraw()
+        assertEquals(null, window.unknownBehindStatusBar())
+        assertEquals(null, window.unknownBehindButtons())
+        screen.flag = false
+        window.redraw()
+        assertEquals(false, window.isDarkBehindNavigationBar())
+    }
+
+    @Test
+    fun aPictureThatMovesInLeavesTheSignsUntilTheHostLooked() {
+        var dark = false
+        val (window, screen) = overAPicture({ rgb(0x102030) }) { reportPageBehindBars(dark, color = page) }
+        screen.flag = true
+        window.redraw()
+        assertEquals(null, window.unknownBehindStatusBar())
+        assertEquals(true, window.isDarkBehindStatusBar())
+        // From a dark box to a picture on the same light page: no flash of dark signs.
+        screen.flag = false
+        window.redraw()
+        assertEquals(true, window.isDarkBehindStatusBar())
+        // Another page, whose own word is the best guess about its picture.
+        window.sawBehindStatusBar(rgb(0xE0E0E0))
+        assertEquals(false, window.isDarkBehindStatusBar())
+        dark = true
+        screen.flag = true
+        window.redraw()
+        screen.flag = false
+        window.redraw()
+        assertEquals(true, window.isDarkBehindStatusBar())
+    }
+
+    @Test
+    fun nobodyLooksWhereTheContentSaysItItself() {
+        val (window, _) = overAPicture(report = { reportContentBehindBars(dark = true, color = head) })
+        assertEquals(null, window.unknownBehindStatusBar())
+        assertEquals(null, window.unknownBehindButtons())
+        window.sawBehindStatusBar(foot)
+        assertEquals(true, window.isDarkBehindStatusBar())
+        assertEquals(head, window.statusBarGround())
+    }
+
+    @Test
+    fun aVeilOverPicturesTellsEnough() {
+        val (window, _) = window {
+            div {
+                sizeFull(); relative()
+                reportPageBehindBars(dark = true, color = head)
+                canvas({ sizeFull() }) {
+                    circle(100f, 100f, 200f, head)
+                    quad(Rect(0f, 0f, 200f, 200f), page.withAlpha(0.9f))
+                }
+            }
+        }
+        assertEquals(null, window.unknownBehindButtons())
+        assertEquals(false, window.isDarkBehindNavigationBar())
+    }
+
+    @Test
+    fun theBarsAreLookedAtSeldomWhereNothingChangesAndAlwaysAtTheEnd() {
+        val glances = BarGlances()
+        var now = 1000L
+        assertEquals(100, glances.frame(now))
+        // One look for many frames.
+        repeat(5) { now += 8; assertEquals(-1, glances.frame(now)) }
+        glances.looking()
+        // Nothing came after it: that was the last frame, and nobody looks again.
+        assertEquals(-1, glances.looked(true))
+        now += 8
+        assertEquals(100, glances.frame(now))
+        glances.looking()
+        glances.frame(now + 8)
+        assertEquals(200, glances.looked(false))
+        // An animation elsewhere on the page: ever more seldom, up to a limit.
+        val waits = List(5) {
+            glances.looking()
+            now += 100
+            glances.frame(now)
+            glances.looked(false)
+        }
+        assertEquals(listOf(400L, 800L, 1600L, 1600L, 1600L), waits)
+        // As soon as something changes, as often as at first; and after a rest too.
+        glances.looking()
+        glances.frame(now)
+        assertEquals(100, glances.looked(true))
+        glances.looking()
+        assertEquals(-1, glances.looked(false))
+        assertEquals(100, glances.frame(now + 5000))
+    }
+
+    @Test
+    fun pixelsHaveAColourOnAverageWhereTheyAreOpaque() {
+        assertEquals(rgb(0x204060), averageOfPixels(intArrayOf(rgb(0x000000).argb, rgb(0x4080C0).argb, 0), 2))
+        assertEquals(null, averageOfPixels(intArrayOf(rgb(0x4080C0).argb, 0), 2))
     }
 
     @Test
@@ -393,5 +576,19 @@ class SystemBarsTest {
         assertTrue(scene.colorAt(20f, 20f).alpha < 0xFF)
         scene.quad(Rect(0f, 0f, 40f, 40f), Corners.Zero, linearGradient(90f, Color.Black, Color.White))
         assertEquals(rgb(0x808080), scene.colorAt(20f, 20f))
+    }
+
+    @Test
+    fun thePagesBesideTheOneShownStayOutOfTheBarsAtTheSides() {
+        // A phone held sideways: the camera at the left, the buttons at the right.
+        SystemAppearance.safeArea = Edges(20f, 30f, 0f, 10f)
+        val (window, _) = window {
+            root { pager(3, 1, {}, block = { flex1() }) { index -> text("P$index") } }
+        }
+        val scene = window.redraw()
+        assertTrue(window.shows("P1"))
+        val clip = scene.ops.filterIsInstance<DrawOp.PushClip>().minBy { it.bounds.width }.bounds
+        assertEquals(10f, clip.left)
+        assertEquals(170f, clip.right)
     }
 }

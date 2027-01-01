@@ -16,8 +16,9 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   `kotlin.wasm.unsafe.wasmMemory`), never a `js()` call per element. WebGPU's usage flags differ
   between buffers and textures (`BUFFER_*`, `TEXTURE_*`); wrap a new GPU path in `checked { }`
   in a test, since WebGPU only logs its validation errors.
-- The shaders exist twice: `Shaders.WGSL` (kpui-gpu) for WebGPU and `GlslShaders.kt` for
-  WebGL 2, function for function. Change both together; `RenderersTest` holds each against
+- The shaders exist twice: `Shaders.WGSL` (kpui-gpu) for WebGPU and `GlslShaders` beside it
+  for WebGL 2 and kpui-native's OpenGL ES, function for function. What draws with them is
+  `GlRenderer` (kpui-gpu) for both; `WebGlRenderer` only gives it WebGL's calls. Change both together; `RenderersTest` holds each against
   `CpuRenderer` within 2 of 255. GLSL reserves `half`, `input`, `sample` and `filter`, and
   `#version` must be a shader's first line. WebGL reports what it rejects only when asked
   (`WebGlContext.error()`, checked in the tests), reads instances from float textures that
@@ -35,6 +36,9 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   only a password's textarea carries it. After a change here, drive the built page through
   Chromium's input method with the DevTools protocol (`Input.imeSetComposition`,
   `Input.insertText`), and count the writes to the textarea: typing and composing make none.
+- The textarea may have the page's focus only while the user types: phones open the keyboard for
+  every tap while it has it. `BrowserWindow.leaveField` is the way out, `setTextInputActive(true)`
+  the way in; `SoftKeyboard` tells an open keyboard from the page's height, since no event does.
 - A character no registered face has comes from the browser's fonts (`BrowserFonts.kt`): font
   ids from `BrowserFonts.FIRST` on have no `WebFonts.Face`, so whatever takes a `FontId` in this
   module asks `fonts.isBrowser(font)` before `fonts.face(font)`. Tests that hold pictures
@@ -56,6 +60,10 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   window's focus handling. An element is never moved in the page once it is where it belongs,
   since a moved element loses the page's focus. Check a change in Chromium's accessibility tree
   (`Accessibility.getFullAXTree` through the DevTools protocol), not only in the DOM.
+- A platform view's element lies behind the canvas, seen through a hole (`GpuFrame.DRAW_HOLES`, see
+  `docs/ARCHITECTURE.md`): every renderer here has to draw holes, and the canvas's picture must stay
+  opaque everywhere else. Add a `<video>` once its first picture is there (`loadeddata`); before
+  that the hole shows its background.
 - `BrowserWindow.backButton` makes the browser's back button the window's back action: one
   entry in the page's history while `Window.handlesBack`, pushed and taken out in
   `syncHistory` after each frame. The browser reports the window's own `history.back()` like

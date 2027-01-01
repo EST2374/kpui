@@ -111,6 +111,7 @@ data class CalendarEvent(
  * @property zone the time zone a new event keeps its hours in, by its name, where that is another
  *   than the device's: a series from a file ([CalendarFile]). The times here are the device's all the same.
  * @property task what it is when it is a task ([CalendarEvent.task]).
+ * @property color the event's own colour, `0xRRGGBB`, or `null` for its calendar's ([EventColors]).
  */
 data class EventDraft(
     val id: String? = null,
@@ -127,6 +128,7 @@ data class EventDraft(
     val occurrence: Long? = null,
     val zone: String? = null,
     val task: TaskState? = null,
+    val color: Int? = null,
 ) {
     /** Whether it comes more than once. */
     val repeats: Boolean get() = repeat != null || otherRule != null
@@ -283,6 +285,12 @@ object CalendarText {
         val thursday = day - (CalendarDate.ofEpochDay(day).dayOfWeek - 4)
         return ((thursday - CalendarDate(CalendarDate.ofEpochDay(thursday).year, 1, 1).epochDay) / 7 + 1).toInt()
     }
+
+    /**
+     * The number beside a row of seven days that begins on [first], whatever weekday that is: the
+     * week its Thursday is in. A row from Sunday on has six of its days in the week after that Sunday's.
+     */
+    fun weekOfRow(first: Long): Int = week(first + (4 - CalendarDate.ofEpochDay(first).dayOfWeek).mod(7))
 }
 
 /** The arithmetic of changing a series, which every [CalendarSource] needs the same. */
@@ -375,13 +383,13 @@ class MemoryCalendars(
             val shift = (day - first) * WallTime.DAY
             CalendarEvent(
                 event.id!!, event.calendar, event.title, event.start + shift, event.end + shift, event.allDay,
-                event.location, repeats = event.repeats,
+                event.location, event.color, event.repeats,
             )
         }.filter { it.lastDay >= from }.toList()
     }
 
     private fun task(event: EventDraft) =
-        CalendarEvent(event.id!!, event.calendar, event.title, event.start, event.end, event.allDay, event.location, repeats = event.repeats, task = event.task)
+        CalendarEvent(event.id!!, event.calendar, event.title, event.start, event.end, event.allDay, event.location, event.color, event.repeats, event.task)
 
     override val keepsTasks: Boolean get() = infos.any { it.tasks }
 

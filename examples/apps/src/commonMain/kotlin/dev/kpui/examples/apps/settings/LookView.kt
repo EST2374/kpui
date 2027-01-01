@@ -1,8 +1,11 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.pageColumn
 
 /**
  * The page "Shape and colour" as a screen of its own, for an app that is released alone and has
@@ -16,15 +19,19 @@ class LookView(
 ) : View() {
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
-        col(); bg(palette.window)
-        topBar("Shape and colour", onBack = onClose)
-        if (followed == null) {
-            div { lookPage() }
-            return@surface
-        }
-        followSwitch(followed, "Like the other kpui apps", "The shape and the colour picked in kpui Launcher or kpui Settings.")
-        if (followed.picksItself) div {
-            lookPage("For this app. It changes right away.", unpicked = "As designed", unpickedAbout = "The app's own colour")
+        col(); bg(palette.window); pageColumn()
+        // The page runs on under its bar and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { topBar("Shape and colour", onBack = onClose) }) { room ->
+            if (followed == null) {
+                div { lookPage(top = room) }
+                return@underTop
+            }
+            val top = topNotices(room) {
+                followSwitch(followed, "Like the other kpui apps", "The shape and the colour picked in kpui Launcher or kpui Settings.")
+            }
+            if (followed.picksItself) div {
+                lookPage("For this app.", unpicked = "As designed", unpickedAbout = "The app's own colour", top = top)
+            }
         }
     }
 }

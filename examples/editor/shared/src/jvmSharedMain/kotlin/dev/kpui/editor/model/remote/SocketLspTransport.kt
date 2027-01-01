@@ -51,6 +51,15 @@ class SocketLspTransport private constructor(
         trusted = true
     }
 
+    // Each is counted by one thread at a time: the one that reads, and whoever holds the socket to write.
+    @Volatile
+    private var received = 0L
+
+    @Volatile
+    private var sent = 0L
+
+    override val moved: Long get() = received + sent
+
     // The socket, connected and read on a thread of its own; `null` once that failed or it was closed.
     private suspend fun opened(): Socket? {
         synchronized(lock) {
@@ -96,6 +105,7 @@ class SocketLspTransport private constructor(
                         if (fromStranger > RemoteProtocol.STRANGER_BYTES) break
                     }
                     for (message in decoder.feed(buffer, 0, count)) messages.trySend(message)
+                    received += count
                 }
             } catch (ended: IOException) {
                 // Closed by either side.
@@ -117,7 +127,13 @@ class SocketLspTransport private constructor(
                 // arrive, and the reading thread then closes the socket, after which a second
                 // getOutputStream() would throw "Socket is closed" for a message already sent.
                 val output = socket.getOutputStream()
-                output.write(bytes)
+                // In pieces, so that [moved] shows a long one on its way.
+                val piece = 64 * 1024
+                for (from in bytes.indices step piece) {
+                    val count = minOf(piece, bytes.size - from)
+                    output.write(bytes, from, count)
+                    sent += count
+                }
                 output.flush()
             }
         }

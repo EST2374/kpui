@@ -110,18 +110,66 @@ object Folding {
         return null
     }
 
-    /** Every fold of the text, nested ones too, for Ctrl+Shift+Minus. */
+    /**
+     * Every fold of the text, nested ones too, for Ctrl+Shift+Minus.
+     *
+     * The brackets are paired in one pass over the text. Asking [regionAt] line by line reads
+     * on from every bracket that nothing closes to the end of the text, which took five
+     * seconds for 1,500 such lines and a quarter of an hour for 20,000.
+     */
     fun all(rope: Rope, highlighter: Highlighter): List<Fold> {
-        val out = ArrayList<Fold>()
+        val lines = rope.lineCount
         val tokens = Tokens()
-        var line = 0
-        while (line < rope.lineCount) {
+        // For each line whose fold is one of brackets, where the bracket is that opens it and,
+        // once it is found, the one that closes it.
+        val openers = IntArray(lines) { -1 }
+        val closers = IntArray(lines) { -1 }
+        val others = HashMap<Int, Fold>()
+        // The brackets that are open, of each kind on its own as [Brackets] counts them: the
+        // line of each and where it stands.
+        val open = Array(BRACKETS.length / 2) { IntArray(16) }
+        val depth = IntArray(open.size)
+        for (line in 0 until lines) {
             val content = highlighter.tokens(line, tokens)
-            if (opensAt(rope, highlighter, line, content, tokens) >= 0) regionAt(rope, highlighter, line)?.let { out.add(it) }
-            line++
+            val lineStart = rope.lineStart(line)
+            val start = opensAt(rope, highlighter, line, content, tokens)
+            if (start >= 0) {
+                val brackets = !(start == lineStart + IMPORT.length && content.startsWith(IMPORT)) && rope[start - 1] != '*'
+                if (brackets) openers[line] = start - 1 else regionAt(rope, highlighter, line)?.let { others[line] = it }
+            }
+            var token = 0
+            for (column in content.indices) {
+                val kind = BRACKETS.indexOf(content[column])
+                if (kind < 0) continue
+                while (token < tokens.count && tokens.end(token) <= column) token++
+                if (token < tokens.count && column >= tokens.start(token)) {
+                    val of = tokens.kind(token)
+                    if (of == TokenKind.String || of == TokenKind.Comment || of == TokenKind.Template) continue
+                }
+                val stack = kind / 2
+                if (kind % 2 == 0) {
+                    if (depth[stack] + 2 > open[stack].size) open[stack] = open[stack].copyOf(open[stack].size * 2)
+                    open[stack][depth[stack]++] = line
+                    open[stack][depth[stack]++] = lineStart + column
+                } else if (depth[stack] > 0) {
+                    val opener = open[stack][--depth[stack]]
+                    val openedOn = open[stack][--depth[stack]]
+                    if (openers[openedOn] == opener) closers[openedOn] = lineStart + column
+                }
+            }
+        }
+        val out = ArrayList<Fold>()
+        for (line in 0 until lines) {
+            val other = others[line]
+            if (other != null) out.add(other)
+            val closer = closers[line]
+            if (closer >= 0 && rope.lineOf(closer) != line) out.add(Fold(openers[line] + 1, closer))
         }
         return out
     }
+
+    // The brackets, each kind's opening one and then its closing one.
+    private const val BRACKETS = "()[]{}"
 
     // Past "/*", and the second "*" of a documentation comment, so that it shows "/**...*/".
     private fun commentOpenerEnd(content: String, at: Int): Int =

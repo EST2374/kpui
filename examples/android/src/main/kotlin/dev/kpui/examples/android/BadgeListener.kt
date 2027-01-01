@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.os.UserManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -46,13 +48,16 @@ class BadgeListener : NotificationListenerService() {
             emptyArray()
         }
         val ranking = Ranking()
+        val me = Process.myUserHandle()
+        val users = getSystemService(UserManager::class.java)
         val rankings = try { currentRanking } catch (e: SecurityException) { null }
         val posted = active.map { sbn ->
             val notification = sbn.notification
             val extras = notification.extras
             val ranked = rankings?.getRanking(sbn.key, ranking) == true
             PostedNotification(
-                packageName = sbn.packageName,
+                // Another profile's app has an icon of its own, whose id ends the same way.
+                packageName = if (sbn.user == me) sbn.packageName else "${sbn.packageName}$PROFILE${users.getSerialNumberForUser(sbn.user)}",
                 ongoing = sbn.isOngoing || notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0,
                 groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
                 // A paused player is no longer ongoing but keeps its controls in the shade.

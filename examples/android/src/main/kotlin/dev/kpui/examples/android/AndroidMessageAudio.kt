@@ -22,7 +22,7 @@ class AndroidMessageAudio(context: Context) : MessageAudio {
     private val app = context.applicationContext
 
     override fun player(key: String, listener: VoiceListener): VoicePlayer =
-        AndroidVoice(app, uriOf(key), listener)
+        AndroidVoice(app, listener) { setDataSource(app, uriOf(key)) }
 
     private fun uriOf(key: String): Uri =
         if (key.startsWith("part:")) Uri.parse("content://mms/part/${key.removePrefix("part:")}") else Uri.parse(key)
@@ -33,7 +33,7 @@ class AndroidMessageAudio(context: Context) : MessageAudio {
  * music in the background ducks or pauses and goes on after it), and pauses when another app
  * takes it, as `MediaPlayer` itself does not.
  */
-private class AndroidVoice(context: Context, uri: Uri, private val listener: VoiceListener) : VoicePlayer {
+class AndroidVoice(context: Context, private val listener: VoiceListener, source: MediaPlayer.() -> Unit) : VoicePlayer {
     private val player = MediaPlayer()
     private val audio = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -77,7 +77,7 @@ private class AndroidVoice(context: Context, uri: Uri, private val listener: Voi
             true
         }
         try {
-            player.setDataSource(context, uri)
+            player.source()
             player.prepareAsync()
         } catch (e: Exception) {
             // Told after this returns: the model has not taken the player yet.

@@ -87,3 +87,41 @@ static int kpui_pam_check(const char *service, const char *directory, const char
 
 /** Neither a core file nor another program of the user can show this one's memory from now on. */
 static void kpui_hide_memory(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
+
+/*
+ * The phone's PIN is kept as the system keeps passwords, by libcrypt with its own choice of a slow
+ * hash; loaded as libpam is, which needs it itself.
+ */
+static struct {
+    void *library;
+    char *(*salt)(const char *, unsigned long, const char *, int);
+    char *(*hash)(const char *, const char *, void **, int *);
+} kpui_crypt;
+
+static int kpui_crypt_load(void) {
+    if (kpui_crypt.library) return 1;
+    void *library = dlopen("libcrypt.so.2", RTLD_NOW);
+    if (!library) library = dlopen("libcrypt.so.1", RTLD_NOW);
+    if (!library) return 0;
+    kpui_crypt.salt = dlsym(library, "crypt_gensalt_ra");
+    kpui_crypt.hash = dlsym(library, "crypt_ra");
+    if (!kpui_crypt.salt || !kpui_crypt.hash) return 0;
+    kpui_crypt.library = library;
+    return 1;
+}
+
+/** Writes the hash of text to out and returns 1. known is a hash to make it alike, NULL for a new one. */
+static int kpui_crypt_hash(const char *text, const char *known, char *out, int size) {
+    if (!kpui_crypt_load()) return 0;
+    char *salt = known ? NULL : kpui_crypt.salt(NULL, 0, NULL, 0);
+    const char *setting = known ? known : salt;
+    void *data = NULL;
+    int length = 0;
+    char *hash = setting ? kpui_crypt.hash(text, setting, &data, &length) : NULL;
+    /* A star stands for what could not be done. */
+    int done = hash && hash[0] != '*' && (int) strlen(hash) < size;
+    if (done) strcpy(out, hash);
+    free(data);
+    free(salt);
+    return done;
+}

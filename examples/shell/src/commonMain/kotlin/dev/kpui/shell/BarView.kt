@@ -48,6 +48,7 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
             textColor(theme.palette.text); textSize(13.px)
             // A press beside a panel closes it, on the other monitors too.
             if (roomy && model.panel != null && !here) div { id("elsewhere"); absolute(); inset(0.px); onMouseDown { model.close() } }
+            if (roomy) widgetMenu()
             div {
                 id("bar"); row(); itemsCenter(); gap(8.px); h(BAR_HEIGHT.px); px(10.px); pt(4.px)
                 // Also the way back for whoever hid the button that leads to the settings.
@@ -68,9 +69,25 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
         }
     }
 
+    /** The menu of a widget on the desktop, over which this surface lies while a panel is open. */
+    private fun Div.widgetMenu() {
+        val which = model.widgetMenu ?: return
+        val at = model.desktop[which] ?: return
+        val size = windowSize()
+        div {
+            id("widget-menu"); placeWidget(which, at, size)
+            menu(open == Panel.Widget, model::close, Placement.BelowCenter) {
+                item("Arrange widgets") { model.close(); model.arrangeWidgets(true) }
+                item("Hide") { model.close(); model.toggleWidget(which) }
+            }
+        }
+    }
+
     /** Whether there is anything to show for [item] now: a machine without a battery has no gauge for it. */
     private fun present(item: BarItem): Boolean = when (item) {
         BarItem.Title -> model.titleOn(screen).isNotEmpty()
+        // A desktop that tells of no workspaces, KDE's for one, has none to show.
+        BarItem.Workspaces -> model.workspacesOn(screen).isNotEmpty()
         BarItem.Media -> model.media != null
         BarItem.Tray -> model.tray.isNotEmpty()
         BarItem.Layout -> model.keyboardLayout.isNotEmpty()
@@ -119,10 +136,10 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
                 div {
                     id("workspace-${workspace.id}")
                     h(22.px); center(); row(); drop(9f); cursorPointer()
-                    label("Workspace ${workspace.id}"); role(Role.Button)
+                    label("Workspace ${workspace.shown}"); role(Role.Button)
                     animate(if (active) 38f else 22f, 180) { w(it.px) }
                     if (active) bg(own ?: palette.accent) else if (workspace.urgent) bg(palette.danger) else hover { bg(palette.surfacePressed) }
-                    text("${workspace.id}") {
+                    text("${workspace.shown}") {
                         size(12.px); weight(FontWeight.Medium)
                         color(
                             when {
@@ -245,9 +262,10 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
         val color = if (low) palette.danger else own ?: if (battery.charging) palette.accent else palette.text
         div {
             id("battery"); row(); itemsCenter(); gap(5.px); h(26.px); px(6.px); drop(9f); pressable(shown); role(Role.Button); label("Battery")
+            // Cut as every surface is, so that it follows the shape chosen in the settings.
             div {
-                w(24.px); h(12.px); p(2.px); rounded(4.px, 2.px, 4.px, 4.px); border(1.5f.px, color)
-                div { hFull(); w(Fraction(battery.percent / 100f)); rounded(2.px, 1.px, 2.px, 2.px); bg(color) }
+                w(24.px); h(12.px); p(2.px); smallDrop(4f); border(1.5f.px, color)
+                div { hFull(); w(Fraction(battery.percent / 100f)); smallDrop(2f); bg(color) }
             }
             if (battery.charging) icon(ShellIcons.Bolt) { size(11.px); color(color) }
             text("${battery.percent}%") { color(if (low) palette.danger else own ?: palette.text) }

@@ -28,6 +28,7 @@ import dev.kpui.examples.apps.steps.StepFinder
 internal class MotionSteps(
     context: Context,
     private val handler: Handler,
+    private val recorder: StepRecorder,
     private val begin: () -> Unit,
     private val found: (steps: Int, from: Long, to: Long) -> Boolean,
 ) {
@@ -52,11 +53,14 @@ internal class MotionSteps(
     private val samples = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val at = event.timestamp / 1_000_000L
+            recorder.sample(at, event.values[0], event.values[1], event.values[2])
             val steps = finder.add(at, event.values[0], event.values[1], event.values[2])
             if (steps == 0) return
             val now = SystemClock.elapsedRealtime()
             val boot = System.currentTimeMillis() - now
-            if (found(steps, boot + finder.from, boot + finder.to)) lastStep = now
+            val walk = found(steps, boot + finder.from, boot + finder.to)
+            recorder.found(finder.from, finder.to, steps, walk)
+            if (walk) lastStep = now
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -99,6 +103,7 @@ internal class MotionSteps(
         }
         if (first) {
             finder.reset()
+            recorder.begin()
             begin()
         }
         handler.removeCallbacks(still)
@@ -125,6 +130,7 @@ internal class MotionSteps(
         sensors?.unregisterListener(samples)
         if (carried != null) sensors?.cancelTriggerSensor(motion, carried)
         looking = false
+        recorder.end()
         release()
     }
 

@@ -12,11 +12,15 @@ object Icons {
     const val ChevronLeft = "m15 18-6-6 6-6"
     const val ChevronRight = "m9 18 6-6-6-6"
     const val ChevronDown = "m6 9 6 6 6-6"
+    const val Menu = "M4 6h16M4 12h16M4 18h16"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
+
+    /** Two sheets, one over the other. */
+    const val Copy = "M9 9h11v11H9zM15 5V4H4v11h1"
 }
 
 /** A stronger shade of a colour for hover and pressed states: darker on light themes, lighter on dark ones. */
-private fun Color.emphasize(amount: Float): Color = if (theme.isDark) lighten(amount) else darken(amount)
+internal fun Color.emphasize(amount: Float): Color = if (theme.isDark) lighten(amount) else darken(amount)
 
 /** The halo focusable components show while their focus should be seen (see `focusVisible`). */
 private fun StyleScope.focusRing(palette: Palette) {
@@ -37,7 +41,7 @@ private fun Div.applySurface() {
     val current = theme
     sizeFull()
     style.padding = SystemAppearance.safeArea
-    reportContentBehindBars(current.isDark, current.palette.window)
+    reportPageBehindBars(current.isDark, current.palette.window)
     bg(current.palette.window)
     textColor(current.palette.text)
     textSize(current.metrics.fontSize)
@@ -50,8 +54,9 @@ private fun Div.applySurface() {
  * Its padding is the system's safe area, so content stays clear of status bars and the keyboard
  * on Android; add your own padding on an inner element. The background of an element that ends at
  * one of the bars, a header or a [navigationBar], goes on behind it. An `absolute()` child is
- * placed from the surface's edge, padding or not, as in CSS, and so lies under the bars: put what
- * floats, and what it floats over, into a `relative()` box that fills the surface.
+ * placed from the surface's edge, padding or not, as in CSS, and so lies under the bars: what
+ * floats goes into [floating] instead, which keeps it clear of them, of the keyboard and of the
+ * bars that say [Div.keepClear].
  */
 fun surface(block: Div.() -> Unit = {}): Div {
     val root = Div()
@@ -227,6 +232,41 @@ fun ParentElement.button(
     enabled: Boolean = true,
     block: Div.() -> Unit = {},
 ): Div = add(dev.kpui.button(label, variant, enabled, block))
+
+/**
+ * A [button] that puts [text] on the clipboard and says "Copied" for a moment, to the eye and to a
+ * screen reader ([Window.copy], [justCopied]):
+ *
+ * ```
+ * copyButton(invite.link, "Copy link")
+ * ```
+ *
+ * Where several buttons can hold the same text, give each a [key] of its own, or all of them say so.
+ */
+fun copyButton(
+    text: String,
+    label: String = "Copy",
+    variant: ButtonVariant = ButtonVariant.Default,
+    key: Any = text,
+    block: Div.() -> Unit = {},
+): Div {
+    val copied = justCopied(key)
+    return button(if (copied) "Copied" else label, variant) {
+        // A live region only while it has news: its label coming back is none.
+        if (copied) liveRegion()
+        onClick { it.window.copy(text, key) }
+        block()
+    }
+}
+
+/** Adds a [copyButton] to this element. */
+fun ParentElement.copyButton(
+    text: String,
+    label: String = "Copy",
+    variant: ButtonVariant = ButtonVariant.Default,
+    key: Any = text,
+    block: Div.() -> Unit = {},
+): Div = add(dev.kpui.copyButton(text, label, variant, key, block))
 
 /**
  * A round button that shows only an icon: back, more, search, a toggle in a toolbar. [icon] is
@@ -479,7 +519,13 @@ fun ParentElement.radio(
 // Switch
 // ---------------------------------------------------------------------------------------------
 
-/** An on/off switch whose thumb slides when [checked] changes. */
+/** How far a switch's thumb keeps from the end of its track. */
+private const val SWITCH_INSET = 2f
+
+/**
+ * An on/off switch whose thumb slides when [checked] changes. The style rules `switch` and
+ * `switch.thumb` may give the track and the thumb other sizes: the thumb goes from end to end.
+ */
 fun switch(
     checked: Boolean,
     enabled: Boolean = true,
@@ -505,13 +551,20 @@ fun switch(
         current.styles.apply(this, "switch")
         if (checked) current.styles.apply(this, "switch.on")
         div {
-            absolute(); top(2.px); size(16.px)
+            size(16.px)
             roundedFull()
             bg(Color.White)
             shadowSm()
-            animate(target, 140) { progress -> left(Px(2f + 16f * progress)) }
             current.styles.apply(this, "switch.thumb")
             if (checked) current.styles.apply(this, "switch.thumb.on")
+            // The rules may have made the thumb larger, and the track too (a rule or [style]). The
+            // thumb stands in the middle of its height and as far from either end when it gets there.
+            val across = (this.style.width as? Px)?.value ?: 16f
+            val high = (this.style.height as? Px)?.value ?: 16f
+            absolute(); top(Fraction(0.5f)); mt(Px(-high / 2f))
+            animate(target, 140) { progress ->
+                left(Fraction(progress)); ml(Px(SWITCH_INSET - progress * (across + 2f * SWITCH_INSET)))
+            }
         }
         style()
     }
@@ -534,12 +587,19 @@ fun ParentElement.switch(
  * A horizontal slider over [range]. Drag it, click the track, or use the arrow keys while it is
  * focused. With a [step] the value snaps to multiples of it.
  *
+ * A finger sets the value by a tap or by moving to the side. One that starts up or down on the
+ * slider scrolls the page around it, if that can scroll, and leaves the value as it is.
+ *
  * The thumb is a disc [thumbSize] across. Without one ([showThumb] is `false`) the slider is
  * its bar alone, as the position of a song or a video often is; it works the same.
  *
  * The bar's colours are the theme's, which the rules `slider.track` and `slider.fill` change for
  * every slider; [track] and [fill] are those of this one alone, on a coloured card for instance,
  * where the accent colour would not show.
+ *
+ * [onChange] hears every value on the way. [onChangeEnd] is called once the one meant is there:
+ * when the pointer lets go, and after each step of a key or a screen reader. Work that is too
+ * slow for every value, such as finding the exact frame of a video, belongs there.
  */
 fun slider(
     value: Float,
@@ -551,6 +611,7 @@ fun slider(
     track: Color? = null,
     fill: Color? = null,
     style: Div.() -> Unit = {},
+    onChangeEnd: () -> Unit = {},
     onChange: (Float) -> Unit,
 ): Div {
     val current = theme
@@ -572,9 +633,9 @@ fun slider(
         return result.coerceIn(range.start, range.endInclusive)
     }
 
-    fun pick(event: MouseEvent) {
+    fun pick(event: InputEvent, x: Float) {
         val usable = event.bounds.width - thumb
-        val position = if (usable > 0f) (event.localPosition.x - thumb / 2f) / usable else 0f
+        val position = if (usable > 0f) (x - thumb / 2f) / usable else 0f
         val picked = snap(range.start + position.coerceIn(0f, 1f) * span)
         if (picked != value) onChange(picked)
     }
@@ -587,20 +648,48 @@ fun slider(
         cursorPointer()
         focusable()
         enabled(enabled)
-        onMouseDown { pick(it) }
-        onMouseMove { if (it.isDragging) pick(it) else it.propagate() }
+        // The mouse picks where it is pressed. A finger that comes down may be about to scroll the
+        // page, so it picks once it has moved to the side or lifts without having moved.
+        onMouseDown { if (it.pointer == PointerKind.Touch) it.propagate() else pick(it, it.localPosition.x) }
+        onMouseMove { if (it.isDragging && it.pointer != PointerKind.Touch) pick(it, it.localPosition.x) else it.propagate() }
+        onMouseUp {
+            // A finger that moved is the drag below, or went up or down on a page that has nothing
+            // to scroll that way: it meant the page then.
+            if (it.pointer != PointerKind.Touch) {
+                if (it.button == MouseButton.Left) onChangeEnd()
+            } else if (!it.isDragging) {
+                pick(it, it.localPosition.x)
+                onChangeEnd()
+            }
+            it.propagate()
+        }
+        onDrag(DragAxis.Horizontal) {
+            when {
+                it.pointer != PointerKind.Touch -> it.propagate()
+                it.phase == GesturePhase.Start -> {}
+                else -> {
+                    // One that the system or a second finger broke off ends where it was.
+                    if (!it.cancelled) pick(it, it.localPosition.x)
+                    if (it.phase == GesturePhase.End) onChangeEnd()
+                }
+            }
+        }
         val delta = if (step > 0f) step else span / 20f
         role(Role.Slider)
         valueText(sliderValueText(value, range, step))
         rangeValue(value, range)
-        onAccessibilityAction(AccessibilityAction.Increment) { onChange(snap(value + delta)) }
-        onAccessibilityAction(AccessibilityAction.Decrement) { onChange(snap(value - delta)) }
+        fun stepTo(next: Float) {
+            onChange(next)
+            onChangeEnd()
+        }
+        onAccessibilityAction(AccessibilityAction.Increment) { stepTo(snap(value + delta)) }
+        onAccessibilityAction(AccessibilityAction.Decrement) { stepTo(snap(value - delta)) }
         onKeyDown { event ->
             when (event.key) {
-                Keys.Left, Keys.Down -> onChange(snap(value - delta))
-                Keys.Right, Keys.Up -> onChange(snap(value + delta))
-                Keys.Home -> onChange(range.start)
-                Keys.End -> onChange(range.endInclusive)
+                Keys.Left, Keys.Down -> stepTo(snap(value - delta))
+                Keys.Right, Keys.Up -> stepTo(snap(value + delta))
+                Keys.Home -> stepTo(range.start)
+                Keys.End -> stepTo(range.endInclusive)
                 else -> event.propagate()
             }
         }
@@ -661,8 +750,9 @@ fun ParentElement.slider(
     track: Color? = null,
     fill: Color? = null,
     style: Div.() -> Unit = {},
+    onChangeEnd: () -> Unit = {},
     onChange: (Float) -> Unit,
-): Div = add(dev.kpui.slider(value, range, step, enabled, thumbSize, showThumb, track, fill, style, onChange))
+): Div = add(dev.kpui.slider(value, range, step, enabled, thumbSize, showThumb, track, fill, style, onChangeEnd, onChange))
 
 // ---------------------------------------------------------------------------------------------
 // Text field
@@ -724,6 +814,29 @@ fun textArea(
         style()
     }
     return area
+}
+
+/**
+ * Takes a text field's own look away, for one that sits in a frame of the app's: no fill, no border
+ * and no ring when it has focus. Size, padding and the colours of the text stay. Call it in the
+ * field's `style`, and show the focus on the frame ([Div.focusWithin]) where it should be seen:
+ *
+ * ```
+ * div {
+ *     row(); itemsCenter(); rounded(24.px); bg(theme.palette.surface); border(1.px, theme.palette.border)
+ *     focusWithin { borderColor(theme.palette.accent) }
+ *     textField(draft, placeholder = "Message", style = { bare(); flex1() }) { draft = it }
+ *     iconButton(Icons.Plus, "Attach a file") { onClick { attach() } }
+ * }
+ * ```
+ */
+fun TextInput.bare(): TextInput {
+    bg(Color.Transparent)
+    border(0.px, Color.Transparent)
+    minW(0.px)
+    hover { borderColor(Color.Transparent) }
+    focus { borderColor(Color.Transparent); shadowNone() }
+    return this
 }
 
 /** What a text field and a text area share: the box, its states and what a finger's selection shows. */

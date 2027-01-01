@@ -5,13 +5,16 @@ import dev.kpui.editor.model.FileIndex
 import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.Git
 import dev.kpui.editor.model.GitBranch
+import dev.kpui.editor.model.GitStatus
+import dev.kpui.editor.model.GitWorktree
+import dev.kpui.editor.model.PathText
 import kotlinx.coroutines.CancellationException
 
 /**
  * The branches of the project at [root], to go to one by a few letters of its name or to make
  * one with the name that was typed, as the list behind IntelliJ's branch widget does
- * (Ctrl+Shift+B). What else can be done with a branch (merge it into the current one, rename
- * it, delete it) stands behind the dots of its line, or the right arrow key. What Git has
+ * (Ctrl+Shift+B). What else can be done with a branch (merge it into the current one, rebase the
+ * current one onto it, check it out in a folder of its own, rename it, delete it, here or on its remote) stands behind the dots of its line, or the right arrow key. What Git has
  * against it is said in the list, which stays open then.
  */
 class BranchPicker internal constructor(private val git: Git, private val root: String) : View() {
@@ -21,6 +24,10 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
 
     /** The branches, those here before those that only a remote has; empty until Git has said them. */
     var branches: List<GitBranch> by state(emptyList())
+        private set
+
+    /** The folders in which a branch is checked out, this project's among them. */
+    var folders: List<GitWorktree> by state(emptyList())
         private set
 
     /** What is looked for, or the name for a new branch. */
@@ -48,13 +55,26 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
     /** Called when the project is on another branch, or its files are others. */
     internal var onChanged: () -> Unit = {}
 
-    /** Called when a merge stopped at files that both branches changed. */
+    /** Called when a merge or a rebase stopped at files that both branches changed. */
     internal var onConflict: () -> Unit = {}
 
-    // The new name for [chosen] while it is typed, and how many commits would go with it once that was asked.
+    /** Called to show the commits of a branch. */
+    internal var onLog: (GitBranch) -> Unit = {}
+
+    /** Called to open the project that is in the folder of another branch; `null` where only this one can be shown. */
+    internal var onOpen: ((project: String) -> Unit)? = null
+
+    // The new name for [chosen] while it is typed, and what has to be answered before a command is done.
     private var newBranchName: String? by state(null)
-    private var losing: Int? by state(null)
+    private var question: Question? by state(null)
+
+    // The folder for [chosen] while it is typed, and the new branch in it, which the current one needs; empty for none.
+    private var newFolder: String? by state(null)
+    private var branchInFolder by state("")
     private val field = FocusHandle()
+
+    // Said yes to, [act] does it; [key] names the command that asks.
+    private class Question(val key: String, val text: String, val yes: String, val act: () -> Unit)
 
     private class Match(val branch: GitBranch, val positions: IntArray)
 
@@ -75,6 +95,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
                 val followed = all.mapNotNullTo(HashSet()) { it.upstream }
                 // One that a branch here follows is the same line of work a second time.
                 branches = all.filter { !it.isRemote } + all.filter { it.isRemote && it.name !in followed }
+                folders = if (git.hasWorktrees) git.worktrees(root) else emptyList()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -100,15 +121,66 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
     val newName: String?
         get() = query.trim().replace(' ', '-').takeIf { name -> name.isNotEmpty() && branches.none { it.name == name } }
 
-    /** Goes to [branch]. */
+    /** The other folder in which [branch] is checked out, where Git lets nobody check it out here; or `null`. */
+    fun folderOf(branch: GitBranch): GitWorktree? = if (branch.isRemote) null else folders.firstOrNull { it.branch == branch.name && !it.isCurrent && !it.isGone }
+
+    /** Goes to [branch]: where it is checked out in a folder of its own, to that. */
     fun choose(branch: GitBranch) {
-        if (branch.isCurrent) close() else work {
+        val folder = folderOf(branch)
+        if (branch.isCurrent) close() else if (folder != null) open(folder) else work {
             (save() ?: git.switch(root, branch)).also { if (it == null) close() }
         }
     }
 
     /** Makes the branch [name] and goes to it. */
     fun create(name: String) = work { (save() ?: git.createBranch(root, name)).also { if (it == null) close() } }
+
+    /** Opens the project in the folder [tree]. */
+    fun open(tree: GitWorktree) {
+        val open = onOpen ?: run {
+            refused = "${tree.branch ?: tree.commit.take(8)} is checked out in ${tree.folder}"
+            return
+        }
+        close()
+        open(tree.project)
+    }
+
+    // Beside the repository's own folder and named after it, so that the two are found together.
+    private fun folderFor(name: String): String {
+        val main = folders.firstOrNull { it.isMain }?.folder ?: folders.firstOrNull { it.isCurrent }?.folder ?: root
+        val last = name.replace(Regex("[^\\p{L}\\p{N}._-]+"), "-").trim('-')
+        return PathText.child(PathText.parent(main) ?: main, PathText.name(main) + if (last.isEmpty()) "" else "-$last")
+    }
+
+    // Asks for the folder in which [branch] is to be checked out.
+    private fun askForFolder(branch: GitBranch) {
+        branchInFolder = ""
+        newFolder = folderFor(if (branch.isCurrent) "" else if (branch.isRemote) branch.name.substringAfter('/') else branch.name)
+    }
+
+    /**
+     * Checks [branch] out in the new folder [folder] and opens the project there; with a [name] a
+     * new branch that starts at it. What is changed here and in no commit stays here.
+     */
+    fun checkOutBeside(branch: GitBranch, folder: String, name: String? = null) = work {
+        val path = PathText.normalize(folder.trim())
+        if (branch.isCurrent && name == null) return@work "The new folder needs a branch of its own"
+        git.addWorktree(root, path, branch, name)?.let { return@work it }
+        val tree = git.worktrees(root).also { folders = it }.firstOrNull { it.folder == path || it.branch == (name ?: branch.name) && !it.isCurrent }
+        if (tree != null && onOpen != null) open(tree) else listAgain("Checked ${name ?: branch.name} out in $path")
+        null
+    }
+
+    /** Deletes the folder of [tree], whose branch stays; asks first where files in it are in no commit, and does it then when [sure]. */
+    fun deleteFolder(tree: GitWorktree, sure: Boolean = false): Unit = work {
+        val changed = if (sure || tree.isGone) 0 else git.files(tree.folder)?.changes?.size ?: 0
+        if (changed > 0) {
+            val files = if (changed == 1) "1 file in it is" else "$changed files in it are"
+            question = Question("deleteFolder", "$files changed or new, in no commit, and lost with ${tree.folder}.", "Delete anyway") { deleteFolder(tree, sure = true) }
+            return@work null
+        }
+        git.removeWorktree(root, tree, changesToo = sure) ?: listAgain("Deleted ${tree.folder}")
+    }
 
     /** Shows what can be done with [branch] in place of the list. */
     fun commands(branch: GitBranch) {
@@ -129,14 +201,15 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
     private fun leave() {
         chosen = null
         newBranchName = null
-        losing = null
+        newFolder = null
+        question = null
     }
 
     /** Merges [branch] into the current one; one that stops at a conflict goes on where the commit is made. */
     fun merge(branch: GitBranch) = work {
         val before = git.files(root)
         // Git would say the same in more words, and the merge that waits is not this one.
-        if (before?.merging == true) return@work "A merge waits to be committed already"
+        waiting(before)?.let { return@work it }
         val against = save() ?: git.merge(root, branch)
         val now = git.files(root)
         if (against != null && now?.merging == true) {
@@ -148,6 +221,33 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         listAgain(if (now?.commit == before?.commit) "${branch.name} has nothing new" else "Merged ${branch.name} into ${now?.branch}")
     }
 
+    private fun waiting(status: GitStatus?): String? = status?.waitsFor?.let { if (status.rebasing != null) "A rebase waits for its next commit already" else "A $it waits to be committed already" }
+
+    /**
+     * Puts the commits of the current branch on top of [branch]; asks first where some of them are
+     * pushed already, and does it then when [sure]. One that stops at a conflict goes on where the
+     * commits are made.
+     */
+    fun rebase(branch: GitBranch, sure: Boolean = false): Unit = work {
+        val before = git.files(root)
+        waiting(before)?.let { return@work it }
+        val pushed = if (sure) 0 else git.replacedBy(root, branch)
+        if (pushed > 0) {
+            val (are, they) = if (pushed == 1) "1 commit of ${before?.branch} is" to "It" else "$pushed commits of ${before?.branch} are" to "They"
+            question = Question("rebase", "$are on ${before?.upstream} already. $they will be replaced by new ones, and the next push has to replace them there, too.", "Rebase anyway") { rebase(branch, sure = true) }
+            return@work null
+        }
+        val against = save() ?: git.rebase(root, branch)
+        val now = git.files(root)
+        if (against != null && now?.rebasing != null) {
+            close()
+            onConflict()
+            return@work null
+        }
+        if (against != null) return@work against
+        listAgain(if (now?.commit == before?.commit) "${now?.branch} is on top of ${branch.name} already" else "Put ${now?.branch} on top of ${branch.name}")
+    }
+
     /** Gives [branch] the name [name]. */
     fun rename(branch: GitBranch, name: String) = work {
         val now = name.trim().replace(' ', '-')
@@ -155,11 +255,16 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         git.renameBranch(root, branch, now) ?: listAgain("${branch.name} is $now now")
     }
 
-    /** Deletes [branch]; asks first where commits would be lost with it, and does it then when [sure]. */
-    fun delete(branch: GitBranch, sure: Boolean = false) = work {
+    /**
+     * Deletes [branch]; asks first where commits would be lost with it, and always for one that a
+     * remote has, which others may work with. Does it then when [sure].
+     */
+    fun delete(branch: GitBranch, sure: Boolean = false): Unit = work {
         val lost = if (sure) 0 else git.onlyOn(root, branch)
-        if (lost > 0) {
-            losing = lost
+        if (!sure && (branch.isRemote || lost > 0)) {
+            val gone = if (lost == 0) null else "${if (lost == 1) "1 commit is" else "$lost commits are"} on no other branch, and lost with this one."
+            val all = if (branch.isRemote) "${branch.name} goes away for everybody who works with it." else null
+            question = Question("delete", listOfNotNull(all, gone).joinToString(" "), if (gone == null) "Delete" else "Delete anyway") { delete(branch, sure = true) }
             return@work null
         }
         git.deleteBranch(root, branch) ?: listAgain("Deleted ${branch.name}")
@@ -269,7 +374,17 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
                         marked(this, branch.name, match.positions, 0, palette)
                     }
                     spacer()
+                    folderOf(branch)?.let { tree -> text("in " + PathText.name(tree.folder)) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); minW(0.px) } }
                     text(branch.age) { textColor(palette.textMuted); textSize(12.px); maxLines(1); shrink0() }
+                }
+            }
+            // One that a commit is checked out in has no line of a branch.
+            if (query.isBlank()) for (tree in folders) if (tree.branch == null && !tree.isCurrent && !tree.isGone) {
+                line(this, "folder:" + tree.folder, "Open ${tree.folder}", first = false, phone, enabled = !working, press = { open(tree) }) {
+                    div { size(14.px); shrink0() }
+                    text(tree.commit.take(8)) { maxLines(1) }
+                    spacer()
+                    text("in " + PathText.name(tree.folder)) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); minW(0.px) }
                 }
             }
             if (name != null) line(this, "newBranch", "New branch $name", first = found.isEmpty(), phone, enabled = !working, press = { create(name) }) {
@@ -285,7 +400,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
         val palette = theme.palette
         val working = busy
         val typed = newBranchName
-        val lost = losing
+        val asked = question
         val high = if (phone) 44.px else 30.px
         if (typed != null) {
             box.textField(typed, "New name", style = { id("branchName"); autoFocus(); onSubmit { rename(branch, newBranchName.orEmpty()) } }) { newBranchName = it }
@@ -297,27 +412,60 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
             }
             return
         }
-        if (lost != null) {
+        if (asked != null) {
             // Enter on "Delete" that is held a little long must not answer this too.
-            box.text("${if (lost == 1) "1 commit is" else "$lost commits are"} on no other branch, and lost with this one.") { px(6.px); py(4.px) }
+            box.text(asked.text) { px(6.px); py(4.px) }
             box.div {
                 row(); gap(8.px); justifyEnd(); p(4.px)
-                button("Cancel") { id("deleteCancel"); h(high); autoFocus(); onClick { losing = null } }
-                button("Delete anyway", ButtonVariant.Danger) { id("deleteYes"); h(high); enabled(!working); onClick { delete(branch, sure = true) } }
+                button("Cancel") { id("${asked.key}Cancel"); h(high); autoFocus(); onClick { question = null } }
+                button(asked.yes, ButtonVariant.Danger) { id("${asked.key}Yes"); h(high); enabled(!working); onClick { asked.act() } }
+            }
+            return
+        }
+        val folder = newFolder
+        if (folder != null) {
+            val isNew = branch.isCurrent
+            fun go() = checkOutBeside(branch, newFolder.orEmpty(), branchInFolder.trim().replace(' ', '-').ifEmpty { null })
+            if (isNew) {
+                box.text("Name of the new branch") { px(6.px); pt(4.px); textSize(12.px); textColor(palette.textMuted) }
+                box.textField(branchInFolder, "Starts at ${branch.name}", style = { id("folderBranch"); autoFocus(); onSubmit { go() } }) {
+                    // The folder follows the name until somebody writes another.
+                    if (newFolder == folderFor(branchInFolder)) newFolder = folderFor(it)
+                    branchInFolder = it
+                }
+            }
+            box.text("Folder") { px(6.px); pt(4.px); textSize(12.px); textColor(palette.textMuted) }
+            box.textField(folder, "Folder that is not there yet", style = { id("folderPath"); if (!isNew) autoFocus(); onSubmit { go() } }) { newFolder = it }
+            box.div {
+                row(); gap(8.px); justifyEnd(); p(4.px)
+                button("Cancel") { id("folderCancel"); h(high); onClick { newFolder = null } }
+                button("Check out", ButtonVariant.Primary) { id("folderYes"); h(high); enabled(!working && folder.isNotBlank() && (!isNew || branchInFolder.isNotBlank())); onClick { go() } }
             }
             return
         }
         val current = branches.firstOrNull { it.isCurrent }?.name
+        val tree = folderOf(branch)
         fun command(key: String, name: String, first: Boolean = false, press: () -> Unit) =
             line(box, key, name, first, phone, enabled = !working, press = press, focused = first) { text(name) { maxLines(1); ellipsis(); minW(0.px) } }
         if (!branch.isCurrent) {
-            command("goTo", "Go to this branch", first = true) { choose(branch) }
+            command("goTo", if (tree == null) "Go to this branch" else "Open ${tree.folder}", first = true) { choose(branch) }
             // A commit without a branch can take one in as well, and has no name.
             command("merge", "Merge into ${current ?: "the current commit"}") { merge(branch) }
+            if (current != null) command("rebase", "Rebase $current onto ${branch.name}") { rebase(branch) }
         }
-        // One that a remote has is not this computer's to change.
-        if (!branch.isRemote) command("rename", "Rename…", first = branch.isCurrent) { newBranchName = branch.name }
-        if (!branch.isRemote && !branch.isCurrent) command("delete", "Delete") { delete(branch) }
+        if (git.hasWorktrees && tree == null) command("beside", if (branch.isCurrent) "New branch in a folder of its own…" else "Check out in a folder of its own…") { askForFolder(branch) }
+        command("log", "Show its commits", first = branch.isCurrent) {
+            close()
+            onLog(branch)
+        }
+        if (!branch.isRemote) command("rename", "Rename…") { newBranchName = branch.name }
+        if (tree != null && !tree.isMain) command("deleteFolder", "Delete the folder ${PathText.name(tree.folder)}…") { deleteFolder(tree) }
+        // Git keeps a branch that is checked out somewhere.
+        if (!branch.isRemote && !branch.isCurrent && tree == null) command("delete", "Delete") { delete(branch) }
+        // The list has no line for a branch of a remote that one here follows. A new branch that was
+        // started at "origin/main" follows that one too, but it is not its own.
+        val there = if (branch.isRemote) branch else branch.upstream?.takeIf { it.endsWith("/" + branch.name) }?.let { GitBranch(it, isRemote = true) }
+        if (there != null) command("deleteThere", "Delete ${there.name}…") { delete(there) }
     }
 
     private fun line(list: Div, key: String, name: String, first: Boolean, phone: Boolean, enabled: Boolean, press: () -> Unit, more: (() -> Unit)? = null, focused: Boolean = false, cells: Div.() -> Unit) {
@@ -337,7 +485,7 @@ class BranchPicker internal constructor(private val git: Git, private val root: 
                 pr(if (phone) 0.px else 4.px)
                 onKeyDown { event -> if (event.key == Keys.Right) more() else event.propagate() }
                 button("⋯", ButtonVariant.Ghost) {
-                    id("more"); label("More for " + key.substringAfter(':')); tooltip("Merge, rename, delete")
+                    id("more"); label("More for " + key.substringAfter(':')); tooltip("Merge, rebase, another folder, commits, rename, delete")
                     if (phone) size(44.px) else { w(28.px); h(24.px) }
                     shrink0(); enabled(enabled); onClick { more() }
                     // The arrow keys go from branch to branch; the one to the right does the same as this.

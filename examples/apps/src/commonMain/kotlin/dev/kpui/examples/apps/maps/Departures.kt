@@ -30,6 +30,8 @@ class Departure(
     val alerts: List<ServiceAlert> = emptyList(),
     /** The server's name for the run of the vehicle on that day, to ask for its way ([RouteSource.trip]). */
     val trip: String? = null,
+    /** The railway's number of the train, which tells two of the same line apart; `null` for what has none. */
+    val number: String? = null,
     lineColor: Color? = null,
     lineText: Color? = null,
 ) {
@@ -145,9 +147,14 @@ class Departures internal constructor(
     /** Whether there is a page of later departures to ask for. */
     val hasLater: Boolean get() = later != null
 
-    /** Shows what leaves [place], a stop. */
-    internal fun open(place: MapPlace) {
-        if (stop != place) {
+    /** From when on the list is, when that is later than now: the time a route is at the stop; `null` for now. */
+    var from: Long? by state(null)
+        private set
+
+    /** Shows what leaves [place], a stop, from [time] on, or from now when that has passed. */
+    internal fun open(place: MapPlace, time: Long = 0L) {
+        val from = time.takeIf { it > clock() }
+        if (stop != place || from != this.from) {
             all = emptyList()
             later = null
             note = null
@@ -155,6 +162,7 @@ class Departures internal constructor(
             openedNotices = emptySet()
         }
         list()
+        this.from = from
         stop = place
         load(null)
         tick()
@@ -246,7 +254,7 @@ class Departures internal constructor(
         note = null
         asking = launch {
             try {
-                val board = source.departures(place.point, clock(), cursor)
+                val board = source.departures(place.point, maxOf(clock(), from ?: 0L), cursor)
                 all = if (cursor == null) board.departures else (all + board.departures).sortedBy { it.time }
                 later = board.later
                 if (cursor == null) askedAt = clock()

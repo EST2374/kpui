@@ -48,6 +48,15 @@ The root `AGENTS.md` applies; besides it:
 - **Isle** (`isle/`) is a second launcher, made to show what kpui can do: its own Android
   package (`examples/isle-android`), no home app, nothing shared with the launcher but the
   `AppCatalog` interface.
+- **Off Java's classes** (roadmap M11, part 5). The apps in `movedApps` of the build file, the notes
+  and the weather so far, and the files beside the apps' folders are common code: they take what they need of a
+  system from `examples/platform` (files, requests, unpacking, work in the background, the clock) and are built for Linux
+  without a JVM too, where `examples/apps-native` has their programs. The compiler refuses `java.*`
+  there; the few files of such an app that need the JVM lie in `src/jvmMain`. `movedFiles` names the single
+  files of the maps that the weather's radar draws on. To move an app, add it
+  to `movedApps`, give `examples/platform` what is missing with an adapter for every system, and
+  add its program. Its tests stay in `src/desktopTest`; what they cannot see, the files and the
+  drawing on Linux, is tested in `examples/platform` and `examples/apps-native`.
 - **The browser.** This module is a library for the JVM, yet `examples/isle-web` compiles part
   of it for the browser: the sources its build file lists (`appSources`), with stand-ins for
   the few classes of Java's library they use (`examples/isle-web/src/commonMain/kotlin/java`).
@@ -57,6 +66,17 @@ The root `AGENTS.md` applies; besides it:
   the JVM's answers). A new app gets an entry in its `WebApps.kt`, and with that a page of its own.
   Files below `/home` stay in the browser (`KeptFiles`); the rest of its `java.io.File` is the
   page's memory.
+  The PDF reader's real documents there are drawn by PDF.js (`WebPdf.kt`, `kpui-pdf.mjs`), which
+  `gradle/pdfjs.gradle.kts` fetches by version and checksum and no bundler touches: a new
+  version means both lines there, a look at what `kpui-pdf.mjs` calls, and `WebPdfTest`.
+- **The installer** (R12) reaches a phone in two ways behind `PhoneBridge`: `AdbBridge` runs the
+  `adb` program, `DirectBridge` (`installer/adb`) speaks its protocol itself, in the browser over
+  WebUSB. A change to the packets is held against what the real `adb` sent (`src/recordedTest`, run by
+  `AdbProtocolTest` on the JVM and `WebInstallerTest` in the browser). Neither way ever uninstalls
+  an app or installs a lower version.
+- **Skins** (`skin/`, `docs/SKINS.md`). The calculator's look and arrangement can come from a manifest. A
+  new basic key gets a slot in `CalculatorContract`, whose version goes up; colours and sizes of keys
+  come from `Skin.look`, never from the view, or the validator measures something else than is drawn.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

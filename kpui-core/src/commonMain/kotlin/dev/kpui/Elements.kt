@@ -4,6 +4,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------------------------
 // Text
@@ -46,7 +47,7 @@ class Text(content: String) : Element(), Styled {
     private var maxLines = Int.MAX_VALUE
     private var ellipsis = false
     private var oneLine = false
-    private var resolved = TextStyle()
+    private var resolved = Unresolved
 
     // What the last layout and paint of this element worked out. A view that is not rendered
     // again lays out and paints the same element many times, mostly to the same result.
@@ -258,7 +259,7 @@ class Text(content: String) : Element(), Styled {
         return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
             val layout = when {
                 oneLine -> cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, 1, ellipsis).also { natural = it }
-                knownWidth != null -> cx.text.layout(content, textStyle, runs, knownWidth, maxLines, ellipsis)
+                knownWidth != null -> layoutAt(knownWidth, cx)
                 // With its ellipsis: where a hard break cuts the text off, the ellipsis takes room
                 // at any width, and painting needs that room to show every letter before it.
                 availableWidth.isInfinite() ->
@@ -276,10 +277,20 @@ class Text(content: String) : Element(), Styled {
             // A paragraph from the right is the mirror image of its box: padding and border too.
             rtl = textStyle.direction == TextDirection.Rtl
             // At the width painting lays it out at, so the layout comes from the cache.
-            baseline = BaselineFunction { width, _ ->
-                cx.text.layout(content, textStyle, runs, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
-            }
+            baseline = BaselineFunction { width, _ -> layoutAt(width, cx).firstBaseline }
         }
+    }
+
+    /**
+     * The layout in a box [width] wide inside. Most texts were measured without a width and
+     * then given the room they asked for: that layout is the one at this width too, line for
+     * line ([staysAt]), so no second one is made of every such text.
+     */
+    private fun layoutAt(width: Float, cx: Window): TextLayout {
+        if (oneLine) return cx.text.layout(content, resolved, runs, Float.POSITIVE_INFINITY, maxLines, ellipsis)
+        val free = natural
+        if (free != null && free.staysAt(width)) return free
+        return cx.text.layout(content, resolved, runs, width, maxLines, ellipsis)
     }
 
     /**
@@ -407,7 +418,8 @@ class Text(content: String) : Element(), Styled {
     override fun keepText(cache: TextLayoutCache) {
         val runs = runs.takeIf { it.isNotEmpty() }
         natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, ellipsis, it, runs) }
-        painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it, runs) }
+        // The same layout twice is found again as the first: a new element is measured before it is painted.
+        painted?.let { if (it !== natural) cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it, runs) }
     }
 
     /** The stretches of [content] with the look [spans] give them on top of [base]. */
@@ -504,7 +516,7 @@ class Text(content: String) : Element(), Styled {
         val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (start + end)).coerceAtLeast(0f)
         var layout = painted
         if (layout == null || width != paintedWidth) {
-            layout = cx.text.layout(content, resolved, runs, width, maxLines, ellipsis)
+            layout = layoutAt(width, cx)
             painted = layout
             paintedWidth = width
         }
@@ -515,6 +527,7 @@ class Text(content: String) : Element(), Styled {
         val y = origin.y + node.y + style.translateY
         val textX = cx.transformedPointX(x) + scale * left
         val textY = cx.transformedPointY(y) + scale * top
+        val look = beginLook(style, origin, cx)
         if (markCount == 0) {
             cx.scene.text(layout, textX, textY)
         } else {
@@ -541,6 +554,7 @@ class Text(content: String) : Element(), Styled {
         if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
         val links = links
         if (links != null) paintLinks(links, layout, x + left, y + top, cx)
+        endLook(look, cx)
     }
 
     private companion object {
@@ -548,6 +562,9 @@ class Text(content: String) : Element(), Styled {
         const val FOCUS_RING = 1.5f
     }
 }
+
+// What a text's style is before its first layout: one for all of them, they are never read.
+private val Unresolved = TextStyle()
 
 /** The key of the element that stands for a span that takes clicks, among its text's siblings. */
 private data class LinkKey(val text: Int, val span: Int)
@@ -628,6 +645,7 @@ class Img(val image: Image) : Element(), Styled {
     private var fit = ObjectFit.Cover
     private var tint: Color? = null
     private var tintsAsText = false
+    private var filter: ColorMatrix? = null
 
     fun fit(value: ObjectFit): Img = apply { fit = value }
 
@@ -644,6 +662,14 @@ class Img(val image: Image) : Element(), Styled {
     /** [tint] with the colour of the text around it, as an [icon] has it. */
     fun tint(): Img = apply { tintsAsText = true }
 
+    /**
+     * Draws the image with its colours changed by [matrix], or as it is with `null`: a photo's
+     * filter or its brightness, a map's tiles in the dark. The renderer changes them as it
+     * draws, in every frame; the image keeps its pixels. A [tint] leaves no colours to change
+     * and wins over it.
+     */
+    fun colorFilter(matrix: ColorMatrix?): Img = apply { filter = matrix }
+
     override val kind: String get() = "img"
 
     override fun describe(into: MutableList<String>) {
@@ -652,6 +678,7 @@ class Img(val image: Image) : Element(), Styled {
         into.add("style=$style")
         into.add("fit=$fit")
         if (tintsAsText) into.add("tint=text") else tint?.let { into.add("tint=$it") }
+        filter?.let { into.add("colorFilter=$it") }
     }
 
     override fun buildLayout(cx: Window): LayoutNode {
@@ -665,7 +692,9 @@ class Img(val image: Image) : Element(), Styled {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
         if (bounds.isEmpty) return
-        paintImage(image, bounds, fit, null, cx, tint)
+        val look = beginLook(style, origin, cx)
+        paintImage(image, bounds, fit, null, cx, tint, filter)
+        endLook(look, cx)
     }
 
 }
@@ -681,9 +710,18 @@ internal fun imageSize(w: Float, h: Float, knownW: Float?, knownH: Float?, avail
 
 /**
  * Draws [image] into [bounds] as [fit] says, with rounded corners: [radii], or the style's of
- * the drawn area when `null`. With a [tint] it is the image's shape in that colour.
+ * the drawn area when `null`. With a [tint] it is the image's shape in that colour, else its
+ * colours go through [filter] where there is one.
  */
-internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radii: Corners?, cx: Window, tint: Color? = null) {
+internal fun Element.paintImage(
+    image: Image,
+    bounds: Rect,
+    fit: ObjectFit,
+    radii: Corners?,
+    cx: Window,
+    tint: Color? = null,
+    filter: ColorMatrix? = null,
+) {
     if (image.width == 0 || image.height == 0) return
     val iw = image.width.toFloat()
     val ih = image.height.toFloat()
@@ -705,7 +743,11 @@ internal fun Element.paintImage(image: Image, bounds: Rect, fit: ObjectFit, radi
         }
     }
     val corners = radii ?: (this as Styled).style.radii.clampTo(target.width, target.height)
-    if (tint == null) cx.scene.picture(image, target, source, corners) else cx.scene.picture(image, target, source, corners, tint)
+    when {
+        tint != null -> cx.scene.picture(image, target, source, corners, tint)
+        filter != null -> cx.scene.picture(image, target, source, corners, filter)
+        else -> cx.scene.picture(image, target, source, corners)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -754,12 +796,14 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
         val x = bounds.x + (bounds.width - side) / 2f
         val y = bounds.y + (bounds.height - side) / 2f
         val stroke = strokeWidth
+        val look = beginLook(style, origin, cx)
         cx.scene.vector(
             path, x, y, scale, scale,
             fill = if (stroke == null) color else null,
             stroke = if (stroke != null) color else null,
             strokeWidth = stroke ?: 0f,
         )
+        endLook(look, cx)
     }
 }
 
@@ -901,10 +945,13 @@ class PaintScope internal constructor(
      * moved. What lies outside the canvas is drawn too; clip the element around it
      * (`overflowHidden()`) where that shows.
      */
-    fun image(image: Image, bounds: Rect) {
+    fun image(image: Image, bounds: Rect) = image(image, bounds, ColorMatrix.Identity)
+
+    /** [image] in [bounds] with its colours changed by [filter], as [Img.colorFilter] has it. */
+    fun image(image: Image, bounds: Rect, filter: ColorMatrix) {
         if (image.width == 0 || image.height == 0 || bounds.isEmpty) return
         val source = Rect(0f, 0f, image.width.toFloat(), image.height.toFloat())
-        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f))
+        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f), filter)
     }
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
@@ -1002,7 +1049,14 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
+        // The size follows from edges that lie elsewhere in every frame of a scroll, and differs
+        // in its last digits then. A drawing that keeps what it worked out for a size (a 3D
+        // scene) must not take that for another one.
+        val width = (bounds.width * cx.scale).roundToInt() / cx.scale
+        val height = (bounds.height * cx.scale).roundToInt() / cx.scale
+        val look = beginLook(style, origin, cx)
+        PaintScope(width, height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
+        endLook(look, cx)
     }
 }
 
@@ -1017,6 +1071,7 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
 class UniformList(
     private val count: Int,
     private val itemHeight: Float,
+    private val handle: ListHandle? = null,
     private val item: Div.(Int) -> Unit,
 ) : Div() {
     // The rows built so far, for the indices from [builtFrom] up to [builtTo]. The list is laid
@@ -1026,6 +1081,10 @@ class UniformList(
     private var spare = ArrayList<Div>()
     private var builtFrom = 0
     private var builtTo = 0
+
+    // The boxes as tall as the rows above and below those built, see [spacer].
+    private var above: Div? = null
+    private var below: Div? = null
 
     init {
         style.overflowY = Overflow.Scroll
@@ -1046,17 +1105,27 @@ class UniformList(
         val state = cx.state(elementId)
         // The viewport height is only known after layout, so the previous frame's value decides
         // which rows to build; the first frame assumes the list could fill the window.
-        val viewport = (state.slots[VIEWPORT] as? Float) ?: cx.height
+        val known = state.slots[VIEWPORT] as? Float
+        val viewport = known ?: cx.height
+        val asked = handle != null && handle.isPending
+        if (handle != null) {
+            handle.attach(cx, elementId, state.slot(POSITION) { ListMemory() })
+            // Before the first paint tells the list's height, only a place at its top is known.
+            if (known != null) carryOut(handle, state, viewport)
+        }
         // A list that sticks to its end and was there (a new one counts) is moved to the end
         // while it is painted, after the rows were chosen: choose the rows down there now, or
         // they come a frame late, after a blank one (FEEDBACK.md, apps 115).
-        val keptAtEnd = sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        val keptAtEnd = !asked && sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
         val firstVisible = if (keptAtEnd) {
             max(0, count - ceil(viewport / itemHeight).toInt())
         } else {
             floor(state.scrollY / itemHeight).toInt()
         }
-        val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
+        // In the padding at the top as well, where the rows scroll up under a bar that floats
+        // over the list (underTop): there they are seen.
+        val under = ceil(style.padding.top / itemHeight).toInt()
+        val from = (firstVisible - under - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil((viewport + cx.roomUnderBar) / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from == builtFrom && to == builtTo && children.isNotEmpty()) return
 
@@ -1078,9 +1147,25 @@ class UniformList(
         builtTo = to
 
         clearChildren()
-        if (from > 0) add(filler("kpui.before", from * itemHeight))
+        if (from > 0) add(spacer(above, "kpui.before", from * itemHeight).also { above = it })
         for (i in rows.indices) add(rows[i])
-        if (to < count) add(filler("kpui.after", (count - to) * itemHeight))
+        if (to < count) add(spacer(below, "kpui.after", (count - to) * itemHeight).also { below = it })
+    }
+
+    /** Scrolls to what [handle] was asked for, in a list whose box is [height] high. */
+    private fun carryOut(handle: ListHandle, state: ElementState, height: Float) {
+        val request = handle.take()
+        if (request == ListHandle.NONE) return
+        val room = height - style.padding.vertical - style.borderWidths.vertical
+        val most = max(0f, count * itemHeight - room)
+        val top = handle.index.coerceIn(0, max(0, count - 1)) * itemHeight
+        val y = when (request) {
+            ListHandle.TOP -> top + handle.offset
+            ListHandle.END -> most
+            else -> if (top < state.scrollY || itemHeight > room) top else max(state.scrollY, top + itemHeight - room)
+        }
+        // Kept within the range now and not only by the paint: the rows are chosen by it.
+        state.scrollY = y.coerceIn(0f, most)
     }
 
     private fun filler(key: Any, height: Float): Div {
@@ -1090,10 +1175,25 @@ class UniformList(
         return box
     }
 
+    /**
+     * The box that stands for the rows out of sight: [kept] with the height they have now. A
+     * list that is scrolled changes both of its boxes with every row that comes in, so they
+     * are kept and resized instead of made again.
+     */
+    private fun spacer(kept: Div?, key: String, height: Float): Div {
+        if (kept == null) return filler(key, height)
+        val current = kept.style.height
+        if (current !is Px || current.value != height) {
+            kept.style.height = Px(height)
+            kept.restyled()
+        }
+        return kept
+    }
+
     override fun paintOverlay(bounds: Rect, cx: Window) {
         val state = cx.state(elementId)
         val previous = state.slots[VIEWPORT] as? Float
-        state.slots[VIEWPORT] = bounds.height
+        if (previous != bounds.height) state.slots[VIEWPORT] = bounds.height
         // If the guess was too small, rows are missing at the bottom: draw again.
         if (previous == null || previous < bounds.height) cx.requestAnimationFrame()
         // A ScrollHandle's offset is applied while the list is painted, after its rows were
@@ -1102,10 +1202,20 @@ class UniformList(
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil(bounds.height / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from < builtFrom || to > builtTo) cx.invalidate(elementId)
+        if (handle == null) return
+        val position = state.slot(POSITION) { ListMemory() }
+        val inner = bounds.height - style.padding.vertical - style.borderWidths.vertical
+        position.anchorIndex = firstVisible.coerceIn(0, max(0, count - 1))
+        position.anchorOffset = max(0f, state.scrollY - position.anchorIndex * itemHeight)
+        position.lastIndex = min(count, ceil((state.scrollY + inner) / itemHeight).toInt()) - 1
+        position.atEnd = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        // Asked for before the list had a height: carried out before anyone sees this frame.
+        if (previous == null && handle.isPending) cx.drawAgain(elementId) else handle.painted(cx)
     }
 
     private companion object {
         const val VIEWPORT = "kpui.viewport"
+        const val POSITION = "kpui.position"
         const val OVERSCAN = 3
     }
 }
@@ -1180,8 +1290,9 @@ fun uniformList(
     count: Int,
     itemHeight: Px,
     block: Div.() -> Unit = {},
+    handle: ListHandle? = null,
     item: Div.(Int) -> Unit,
-): UniformList = UniformList(count, itemHeight.value, item).apply(block)
+): UniformList = UniformList(count, itemHeight.value, handle, item).apply(block)
 
 /**
  * Adds a virtualised list. [block] styles the list itself (give it a height or `flex1()`),
@@ -1192,13 +1303,16 @@ fun uniformList(
  *     text(names[index])
  * }
  * ```
+ *
+ * A [ListHandle] scrolls to an item from code and tells which are in view.
  */
 fun ParentElement.uniformList(
     count: Int,
     itemHeight: Px,
     block: Div.() -> Unit = {},
+    handle: ListHandle? = null,
     item: Div.(Int) -> Unit,
-): UniformList = add(UniformList(count, itemHeight.value, item).apply(block))
+): UniformList = add(UniformList(count, itemHeight.value, handle, item).apply(block))
 
 /** Creates standalone empty space that takes up all free room along a flex container's main axis. */
 fun spacer(): Div = Div().flex1()

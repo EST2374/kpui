@@ -21,6 +21,8 @@ object ShellIcons {
     const val Letter = "M5 8V5h14v3M12 5v14M9.500 19h5"
     const val Tray = "M4 13l2.500-8h11L20 13v6.500H4zM4 13h5l1.500 2.500h3L15 13h5"
     const val Picture = "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.500L20 17M15 8.500v.1"
+    const val Folder = "M3.5 6h6l2 2.500h9V19h-17z"
+    const val Up = "M6 14.5l6-6 6 6"
     const val Monitor = "M3.5 5h17v11h-17zM8.5 20h7M12 16v4"
     const val Bell = "M6 16.500V11a6 6 0 0 1 12 0v5.500l1.5 1.500h-15zM10 20.500a2.2 2.2 0 0 0 4 0"
     const val Quiet = "M6 16.500V11a6 6 0 0 1 1-3.300M10 5.300A6 6 0 0 1 18 11v4M4.5 18H17M10 20.500a2.2 2.2 0 0 0 4 0M4 4l16 16"

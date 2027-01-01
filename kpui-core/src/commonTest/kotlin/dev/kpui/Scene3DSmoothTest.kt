@@ -104,6 +104,31 @@ class Scene3DSmoothTest {
         for (band in drawn.bands()) for (k in 0..2) assertTrue(abs(drawn.corner(band, k).y - 50f) < 45f)
     }
 
+    /**
+     * A sheet whose sides run along the canvas' rows and columns has no steps to smooth, and goes
+     * without bands while it is pixels further in every frame. A slanting one keeps them, and
+     * so do one that goes slowly, one that is thin, and each of them once it stands.
+     */
+    @Test
+    fun whatFliesByHasBandsOnlyOnItsSlantingEdges() {
+        // 20 pixels are a unit where the sheets are.
+        for ((way, height, turn, bands) in listOf(listOf(0.5f, 2f, 0f, 0f), listOf(0.5f, 2f, 20f, 8f), listOf(0.1f, 2f, 0f, 8f), listOf(0.5f, 0.1f, 0f, 4f))) {
+            val sheet = Mesh.plane(2f, height, rgb(0x3366CC))
+            var x = -1f
+            val stage = Stage { smoothEdges = true; mesh(sheet, Transform3D().translate(x, 0f, 2.5f).rotateZ(turn).rotateX(90f)) }
+            assertEquals(8, stage.paint().single().bands().size, "the first frame")
+            for (frame in 0 until 4) {
+                x += way
+                assertEquals(bands.toInt(), stage.paint().single().bands().size, "frame $frame of $way, $height high, turned by $turn")
+            }
+            repeat(3) { assertEquals(8, stage.paint().single().bands().size, "once it stands") }
+            // It is kept by now; a jump after that may be the last one.
+            x = 0f
+            stage.paint()
+            repeat(3) { assertEquals(8, stage.paint().single().bands().size, "after a jump") }
+        }
+    }
+
     /** The cap hides the neck's open rim, and so its band, which lies nearer than the neck's middle. */
     @Test
     fun whatHidesATriangleHidesItsBand() {

@@ -15,6 +15,9 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
     /** Makes every write fail, as a disk that is full or read-only does. */
     var failWrites = false
 
+    /** Files that stay where they are, as those of another user do. */
+    val stuck = HashSet<String>()
+
     private fun below(path: String): String = if (path.endsWith('/')) path else "$path/"
 
     private fun isThere(path: String): Boolean {
@@ -39,6 +42,15 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
     }
 
     override suspend fun read(path: String): String = contents[path] ?: error("Cannot read $path: it is not there")
+
+    /** Files that are no text, by their paths; only [readBytes] knows of them. */
+    val pictures = HashMap<String, ByteArray>()
+
+    override suspend fun readBytes(path: String, atMost: Int): ByteArray {
+        val bytes = pictures[path] ?: read(path).encodeToByteArray()
+        if (bytes.size > atMost) error("Cannot read $path: ${largerThan(atMost)}")
+        return bytes
+    }
 
     override suspend fun write(path: String, text: String) {
         if (failWrites) error("Cannot write $path: the disk is full")
@@ -78,8 +90,13 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
         folders += path
     }
 
+    /** Called before something gets another name. */
+    var beforeRename: () -> Unit = {}
+
     override suspend fun rename(from: String, to: String) {
+        beforeRename()
         if (failWrites) error("Cannot rename $from: the disk is read-only")
+        if (from in stuck) error("Cannot rename $from: permission denied")
         if (!exists(from)) error("Cannot rename $from: it is not there")
         if (exists(to)) error("Cannot rename $from: $to is already there")
         val text = contents.remove(from)
@@ -99,6 +116,7 @@ internal class TestDisk(vararg files: Pair<String, String>) : ProjectFs {
 
     override suspend fun delete(path: String) {
         if (failWrites) error("Cannot delete $path: the disk is read-only")
+        if (path in stuck) error("Cannot delete $path: permission denied")
         if (!exists(path)) error("Cannot delete $path: it is not there")
         deleted += path
         val parent = PathText.parent(path)

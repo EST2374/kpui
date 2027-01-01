@@ -1,16 +1,20 @@
 # Updates roadmap
 
-How people who use the launcher and the apps get new versions, and what an update must keep.
-Planned 2026-12-19; what is built is marked in each item.
+How people who use the launcher and the apps get them and their new versions, and what an update
+must keep; the Linux shell too (R13). Planned 2026-12-19; what is built is marked in each item.
 
 ## Where things stand
 
-As of 2026-12-24, nothing for Android has been released yet, but what a first release needs is
-built (R1 to R3, R5, R6). It waits for the maintainer: the release key as a secret of the
-environment `apps-release`, the key of the project's repository, the domain the ids stem from
-(R10), and the first tag ([RELEASING.md](RELEASING.md)). The launcher, the calculator, the clock and the photos go first,
-each with an id of its own (`dev.kpui.launcher`, ...) and at version 0.1.0; the keyboard has one
-too. In the meantime the development APK is what runs on the maintainer's phone.
+As of 2026-12-30, three apps are out through the project's own F-Droid repository: the calculator
+(0.1.0), the clock and the photos (both 0.1.0 on 2026-12-29 and 0.1.1 a day later, the first
+update and the first release that ran from the merge of its pull request to the repository with
+one approval as the only step by hand). The launcher is next and waits for the move of the
+maintainer's own phone (R4); the calendar, the maps and the notes are built, and when they come
+is not decided. The development APK is still what runs on that phone.
+
+Not every example becomes an app people install: the animation viewer, the music player, the log
+viewer and the database tool are there to try and to measure kpui, and are never released or
+packaged (the maintainer's decision of 2026-12-30).
 
 How it stood when this was planned (2026-12-19), which says why each item is there:
 
@@ -54,7 +58,7 @@ once people other than the maintainer depend on the apps.
    read keeps a copy of it once before it first writes over it, and a file that is only added to
    is never written afresh in another version's place. It reads what it understands meanwhile.
 6. **No update check without the user (X4).** The apps make no request to learn about updates.
-   F-Droid's client, or Obtainium, does that; an update check inside a kpui app (R8) is off
+   F-Droid's client does that; an update check inside a kpui app (R8) is off
    until the user turns it on.
 7. **One signature everywhere.** The project's own repository, GitHub Releases and F-Droid's
    main repository serve APKs with the same signature (R2, R10), so a person can switch between
@@ -63,23 +67,26 @@ once people other than the maintainer depend on the apps.
 ## Status
 
 - [x] R0 A project debug key, so that builds from every machine install over each other
-- [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: — · built for the first four apps
-- [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1 · built, waits for the first tag
-- [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2 · built, waits for the first release
+- [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: — · built for the first four apps, the calendar, the maps and the notes
+- [x] R2 Signed, reproducible release builds from CI per tag · Depends on: R1
+- [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2 · in use since 2026-12-29; adding it in F-Droid's client on a phone is left
 - [ ] R4 From the test APK to the released apps, without losing anything · Depends on: R1, H11 · built for the first four apps, to be done on the maintainer's phone
 - [ ] R5 Inside the apps: migrations, "What's new", re-arming · Depends on: R1 · begun
-- [ ] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5 · built, first real run with an app's second release
+- [x] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5 · the messages and phone apps get theirs with their release
 - [ ] R7 A beta channel · Depends on: R3
 - [ ] R8 An update check in the launcher (maybe) · Depends on: R3, H11
 - [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4 · built, a look at it on a phone is left
-- [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4 · prepared, waits for the first release and for F-Droid's six months in public
+- [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4 · prepared, waits for F-Droid's six months in public
 - [ ] R11 Google's developer verification: the apps registered before it reaches Europe · Depends on: R1, R2
+- [ ] R12 The apps from a computer, over the cable · Depends on: R3 · the web page is out, the program is a prototype
+- [ ] R13 The Linux shell through the distributions' package managers · Depends on: — · put off by the maintainer on 2026-12-30; the toolbox and the editor get packages too when it comes
 
 Work order: R0 at once, it is small and stops the reinstalls between machines. R1 needs the
 maintainer's decisions (below) and comes before any public build, since application ids and
 keys cannot change later. Then R2, R3 and R5 together, R6 before the first release that someone
 other than the maintainer installs, R4 when the maintainer moves their own phone over. R7 to
-R10 follow.
+R10 follow. R12 is needed before Google's check reaches Europe in 2027, since it is then the way
+onto most phones without registering (R11); R13 can start at any time.
 
 ## Decisions for the maintainer (R1)
 
@@ -101,6 +108,11 @@ These cannot be changed once a build is out, so they are made before the first o
 - **Which apps go first.** Decided on 2026-12-21, after the risk order of APPS-ROADMAP.md:
   launcher, calculator, clock, photos; messages and phone once they have been the maintainer's
   defaults for some weeks without a lost message or call.
+- **Where the apps are offered.** Decided on 2026-12-28: at first only through F-Droid, that is
+  the project's own repository (R3) and later F-Droid's main one (R10). The GitHub Releases stay,
+  as the place the repository and F-Droid take the APKs from, but the site does not offer them
+  for download, and the apps' page names F-Droid's clients only. A computer that installs over
+  the cable (R12) takes its APKs from the same repository.
 - **Where the release key lives.** Decided and done on 2026-12-21: the maintainer made it once
   on their own machine, never in a cloud session or CI. One key for all apps (it lets them trust
   each other with signature permissions later): a PKCS12 keystore, alias `kpui-release`, RSA
@@ -184,6 +196,19 @@ These cannot be changed once a build is out, so they are made before the first o
     is installed and the phone's otherwise, and the status bar's gear opens Android's settings.
     Without the right to manage all files the launcher knows the wallpaper's tone only as a
     whole, not behind the status bar.
+- **Built** (2026-12-24) for the calendar, the maps and the notes: `dev.kpui.calendar`,
+  `dev.kpui.maps` and `dev.kpui.notes`, in the same way. When they are released is not decided.
+  - They are the first with `INTERNET`: the maps for the map, the search and the routes; the notes
+    and the calendar for the user's own kpui server, and the calendar for calendars from the web.
+    The notes and the calendar ask no server for anything before the user adds one.
+  - The calendar rings by itself. An event that rings like an alarm goes through the clock's code,
+    so the ringing screen, its service and the receiver that arms it again after a reboot are in the
+    calendar's APK too, without the clock's own screens. With `dev.kpui.clock` beside it, each
+    rings what was set in it.
+  - It opens a place in the maps app chosen in the launcher, else in `dev.kpui.maps`, else in any
+    other; and the released launcher's date opens `dev.kpui.calendar` before the phone's calendar.
+  - The notes and the calendar each sign in to a kpui server for themselves. The contacts of a
+    server come with the contacts app, not with these.
 - Left: the keyboard moves in here with a version of its own (it has no permissions to
   lose), and the other apps when their turn comes.
 
@@ -205,8 +230,8 @@ These cannot be changed once a build is out, so they are made before the first o
 - Changelogs and store texts in the fastlane layout F-Droid reads:
   `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`, in English and German.
 - **Built** (2026-12-22): `.github/workflows/apps-release.yml` runs on `launcher-v*`,
-  `calculator-v*`, `clock-v*` and `photos-v*`; started by hand it rehearses a release without a
-  tag and without the key.
+  `calculator-v*`, `clock-v*`, `photos-v*` and those of the later apps; started by hand on a
+  branch it tries a release without the key.
   - The first job checks the tag against `version.properties`, that the `versionCode` is above
     every released one, and the texts of both languages with their lengths; it refuses a commit
     that is not on `main`, runs the tests, and builds the APK twice without any cache. The two
@@ -218,8 +243,30 @@ These cannot be changed once a build is out, so they are made before the first o
   - `reproducible_check.py` compares the released apps too, so CI does on every pull request.
   - The texts are in `examples/released-apps/src/<app>/fastlane/metadata/android/<locale>`.
   - Checked with a key made for it: signing works, and the wrong certificate is refused.
-- Left: the maintainer puts the key into the environment `apps-release` (docs/RELEASING.md) and
-  pushes the first tag; the same APK from two different machines (CI against a local build).
+- **Automated** (2026-12-29), since the first release had too many steps by hand: the maintainer
+  decides what goes out and approves the signing, and nothing else is done by hand.
+  - `release.py bump <app> major|minor|patch|<version>` (several apps at once) starts the branch,
+    sets both lines of `version.properties` by the rule and writes the changelogs as drafts from
+    the app's commits since its last tag; `check` refuses a release while a `[draft]` line is
+    left. `release.py pr` checks, commits, pushes and opens the pull request. Tests in
+    `scripts/test_release.py`, which CI runs.
+  - CI checks a pull request that raises a version as the tag will be (`apps-release-check`) and
+    runs the upgrade check of R6 on an emulator (`apps-upgrade`). That and the two builds of the
+    release run replace the rehearsal by hand.
+  - `.github/workflows/apps-tag.yml` makes the tag `<app>-v<version>` on the merge commit when a
+    merge to `main` raises an app's version, and starts `apps-release.yml` on it with
+    `gh workflow run --ref <tag>`. A tag pushed with the workflow's own token starts no workflow;
+    a dispatch is the exception, and it runs on the tag, so the environment's tag rules hold. A
+    reusable workflow or `repository_dispatch` would run on `main`, which the environment refuses,
+    and a token of the maintainer's kept as a secret is what this avoids. Started by hand with
+    the names of apps it tags their versions on `main`, for a first release.
+  - The environment's approval stays: no key is used without the maintainer's click. Every job
+    can be run again; the tag is not made twice and a release that is out is left as it is.
+- **In use** since the first release (`calculator-v0.1.0`, tagged by hand on 2026-12-29); the clock's
+  and the photos' 0.1.1 were tagged and started by the merge of their pull request. Two different
+  machines give the same APK: both were built again from their tag on a laptop (Arch-based, JDK
+  21.0.13) and compared with the released files, which CI had built on Ubuntu. Everything before
+  the signature is the same byte for byte.
 
 ### R3 · The project's own repository
 
@@ -242,8 +289,11 @@ These cannot be changed once a build is out, so they are made before the first o
   - Checked with a key made for it: the index has the four apps with their texts in both
     languages, changelogs and icons, and the page works at phone and desktop width. Without a
     release the site stays as it is, with neither page nor repository.
-- Left: the repository's key (docs/RELEASING.md), the first release, then adding the repository in
-  F-Droid's client on a phone and the link from the site's front page.
+- **In use** since the first release (2026-12-29): the index has the three released apps with their
+  texts and changelogs, the site's front page and the guide lead to `/apps/`, and by the decision
+  of 2026-12-28 (above) the page names neither Obtainium nor the GitHub Releases. The APKs of the
+  first update were fetched from it again: hashes, versions and certificate are right.
+- Left: adding the repository in F-Droid's client on a phone, and an update through it.
 
 ### R4 · From the test APK to the released apps
 
@@ -277,7 +327,12 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
 - Checked on an Android 11 emulator (2026-12-23): exported from the test build, taken over in all
   four apps. The alarm was set with the system, the calculator's history was there, the home
   screen had its clock, dock and settings; the photos had nothing saved and said so.
-- Left: the notes, chats, messages and phone, whose files join the export when these apps are
+- **Built** (2026-12-24) for the calendar, the maps and the notes. The export also holds the notes,
+  those in the trash too, and the calendars from the web (`MovedFiles`); the notes come beside
+  those the new app already has. What is on a kpui server comes back when signing in there, and the
+  phone's calendars are Android's. The export now has the notes in plain text: one more reason
+  to delete it afterwards.
+- Left: the chats, messages and phone, whose files join the export when these apps are
   released; the roles; and the checklist on the maintainer's phone:
   - [ ] the four released apps installed beside the test build, the file exported and taken over
   - [ ] home screen: every page, folder and hidden app, kids mode, then the widgets added again
@@ -301,14 +356,24 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   version or an unreadable one; `ChatCapture` writes its file afresh only when it is of its own
   version and otherwise only adds to it. `FormatsTest` loads the fixtures in
   `examples/apps/src/desktopTest/resources/formats/` (the launcher's versions 1 to 3, the
-  later ones with every kind of line). Left: the other apps' files as they get version lines.
+  later ones with every kind of line).
+- **The notes, the calendar and the maps** (2026-12-30), before their first release. Their settings
+  stores say their version in a value of their own (`format`, `SavedFormat` in `examples/apps`):
+  none means 1, and a store of another version or without a readable one is kept once as a whole
+  (`kept.v7`, `kept.unreadable`) before this version of the app writes into it. What syncing
+  remembers (`SyncState`) said its version already, and is now kept the same way beside its file. The
+  notes themselves (Markdown) and the calendars (iCalendar files in folders, as vdirsyncer keeps
+  them) are other programs' formats too and carry no line of ours. `FormatsTest` loads a store of each
+  app and a folder of notes and of calendars, written by the code of that day.
+- Left: the settings of the calculator, the clock and the photos, which are released without a
+  version (none means 1 there too, once one of them needs a second).
 - **"What's new" built** (2026-12-22): `WhatsNew.kt` in `examples/apps`, one line for the
-  calculator, the clock (over the alarms), the photos and the launcher's settings. The text is the
+  calculator, the clock (over the alarms), the photos, the calendar, the maps, the notes and the launcher's settings. The text is the
   English changelog of F-Droid's texts; `examples/released-apps` puts the one of its versionCode into
   the APK (`assets/whats-new.txt`), so there is one text to write per release. It shows after an
   update until it is closed, never after an install, and never in the development APK, whose
   version is kpui's. The receiver the clock needs is there since W1 (`MY_PACKAGE_REPLACED` in
-  `ClockAndroid.kt`); launcher, calculator and photos arm nothing.
+  `ClockAndroid.kt`), and the calendar has it too; the others arm nothing.
 - On the phone, once per app with a role: update during an incoming SMS and MMS (nothing lost),
   update of the launcher while it is the home app (One UI starts it again, the layout is there),
   update of the phone app (never during a call when R8 or F-Droid install; checked by hand).
@@ -318,15 +383,18 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
 - `examples/released-apps/scripts/upgrade_check.py`, built on `phone_check.py`: installs the previous
   release of an app from GitHub Releases on an emulator, fills it with data through its UI, installs
   the new build over it with `adb install -r`, and checks the data, the roles and the alarms.
-- Run before every tag; part of the release checklist in RELEASING.md, which gets a section for
-  the apps.
+- Run before every release: in CI on the pull request that raises the version, and in the release
+  run on the APK about to be signed (`.github/workflows/apps-upgrade-check.yml`, an Android 11
+  emulator); an app without an earlier release passes. Not a step by hand any more (2026-12-29).
 - **Built** (2026-12-22) and part of RELEASING.md. It signs both APKs afresh with a key of the
   run, so it needs no release key and works before the new version is signed. Checked on an
   Android 11 emulator with two trial versions of each app (0.1.0 and 0.1.1): the calculator's
   history, the clock's alarm (armed before anyone opens the app), the access to the photos, the
   launcher's settings, dock and place as the home app all outlive the update, and "What's new"
-  shows until it is closed. The first real run comes with the second release of an app; the messages and
-  phone apps get their part when they are released (an SMS during the update, R5).
+  shows until it is closed.
+- **In use** since 2026-12-30: the clock's and the photos' 0.1.1 were installed over their released
+  0.1.0 in CI, on the pull request and again in the release run, before anything was signed. The
+  messages and phone apps get their part when they are released (an SMS during the update, R5).
 
 ### R7 · A beta channel
 
@@ -414,6 +482,8 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
     library's manifest brings it in. Two things open a page in the browser, on a tap: "Send
     feedback" (the project's issues on GitHub) and the launcher's web search, which goes to the
     search engine chosen in its settings, Startpage unless someone changes it.
+    (The calendar, the maps and the notes, added on 2026-12-24, have it; R1 says what for, and
+    their store texts say which servers learn what.)
   - One thing can leave the phone without that permission, and only once the user turns it on:
     with "Show town names" in the photos' search, the places of the pictures go to Android's own
     `Geocoder` (`AndroidMedia.townAt`). On most phones that is Google's and asks its server. No
@@ -424,16 +494,15 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
     was made on 2026-11-28, so the merge requests make sense from June 2027. The project's own
     repository (R3) serves until then, with the same signature, so nobody has to reinstall.
   - An application id that stems from a domain the developer owns is advised, not required.
-    `dev.kpui` stems from `kpui.dev`. Decided on 2026-12-23: the maintainer registers that domain
-    before the first release, since an id cannot change later. Should it be taken already, the ids
-    are looked at once more.
+    `dev.kpui` stems from `kpui.dev`. The maintainer registered that domain on
+    2026-12-30 and keeps it, since an id cannot change later.
   - Reproducible builds have to be there from the first version: an app that starts with F-Droid's
     signature cannot move to the project's.
   - Apps written with the help of AI are not ruled out; whether they get a mark is an open
     question there ([admin issue 641](https://gitlab.com/fdroid/admin/-/work_items/641)).
-- Left: the domain, a first release of an app (R2), the wait, and one merge request per app by the maintainer
+- Left: the wait, and one merge request per app by the maintainer
   (docs/RELEASING.md). Not checked: F-Droid's own build
-  machine, and whether two different machines give the same APK (R2).
+  machine.
 
 ### R11 · Google's developer verification
 
@@ -488,10 +557,170 @@ Steps, if the apps are registered then:
 - A page on the site for users: which phones are affected, that kpui's apps are registered, and
   how the advanced flow works for anyone who installs a build that is not.
 
+### R12 · The apps from a computer, over the cable
+
+Asked for on 2026-12-28. From 2027 a certified phone installs and updates an app that is not
+registered with Google only through `adb` (R11), and `adb` is what a computer speaks to a phone
+over a USB cable. So a program on the computer can bring the apps onto most phones without
+Google's check and without the advanced flow, and the decision not to register (R11) does not
+keep people from the apps. Google names `adb` as the way for developers; should it close it, R11's
+registration is the way that is left.
+
+- **The program**, drawn with kpui: on Linux a native program that comes with the packages of
+  R13, on Windows and macOS a JVM program with its runtime packed in (`jpackage`). Its name and
+  where it lives in the repository (a module of its own, or a page of the toolbox) are decided
+  when it is built.
+- **What the user does, once.** Turns on the developer options (seven taps on the build number)
+  and USB debugging, plugs the phone in and allows the computer at the phone's prompt. The program
+  shows each step with pictures of the phone's own settings, sees which step is missing (no
+  phone, not allowed, blocked) and says what to do. Samsung's Auto Blocker blocks commands over
+  the cable and has to be off; some makers (Xiaomi) have a switch of their own for installing over
+  USB. The page names these per maker, as X5 does for the privacy switches.
+- **What it does.** It reads the signed index of the project's repository (R3), checks the index
+  against the repository key it was built with and each APK against the SHA-256 in the index,
+  lists the apps with their texts and icons, and installs those chosen with `adb install -r`. It
+  never uninstalls and never installs a lower version (`-d`); on
+  `INSTALL_FAILED_UPDATE_INCOMPATIBLE` it explains instead of offering to uninstall (rule 1).
+  Afterwards it leads to the roles on the phone (home, SMS, dialer), which it cannot set itself.
+- **Updates.** On a certified phone F-Droid's client cannot update these apps from 2027 either,
+  so they come the same way: whenever the phone is connected, the program shows which of its kpui
+  apps have a newer release and installs them on a click, never during a call, and the launcher
+  only after saying that the home screen goes away for a moment (rule 2). With wireless debugging
+  (Android 11 and later, paired once by a QR code) the cable is needed only the first time;
+  Android turns it off when the phone leaves the network or restarts, and the program says how to
+  turn it on again. Until the check reaches a phone, and on phones without it (X6), F-Droid's
+  client may take the updates over; Android 14 and later asks once.
+- **USB debugging afterwards.** Left on, whoever has the unlocked phone and a computer it trusts
+  can install anything. The program says so after the install and leads to the switch in the
+  developer options, which `adb` cannot turn off itself; the next update asks for it again.
+- **`adb` itself.** On Linux the packages depend on the distribution's (`android-tools`, `adb`).
+  On Windows and macOS it comes along, as scrcpy brings Google's platform tools; whether their
+  licence allows that, or whether `adb` is built from AOSP's sources (Apache 2.0), is checked
+  first. Most phones need no driver on Windows 10 and later; where one does, the page links the
+  maker's.
+- **Privacy (X4).** The program asks only the project's repository, and only while it is open;
+  nothing about the phone leaves the computer.
+- Checked on an emulator and on a real phone: a first install, an update over it with the data
+  kept (as R6 checks it), a computer the phone has not allowed, Auto Blocker on, and wireless
+  pairing.
+- **The prototype** (2026-12-29): `./gradlew :examples:desktop:runInstaller`, "Apps to your phone" in
+  the toolbox, code in `examples/apps/.../installer`. It is a JVM program for now. It finds the phone
+  and says what is missing before one can take an install, installs and updates from a checkout's
+  build or from a repository in F-Droid's format with every signature and hash checked, waits for the
+  end of a call, puts the launcher last and asks before it replaces one, and leads to the phone's
+  choice of the home app. *Left:* pictures of the phone's settings, wireless pairing, the program's
+  packages for each system with `adb`, the native program on Linux, the project's repository itself
+  (R3), and the check on a real phone.
+
+- **In the browser** (designed on 2026-12-29). The same page as a web page of the project site,
+  `/try/?app=installer`, a page of `examples/isle-web`: nobody has to install a program, and not
+  `adb` either, since the page speaks to the phone itself. Tango (ya-webadb) and GrapheneOS's web
+  installer show that this holds up. The program above stays for the other browsers and for Wi-Fi.
+  - *Browsers.* WebUSB is only in Chrome, Edge and other Chromium browsers. Firefox and Safari have
+    turned it down, so there the page says at once that it cannot reach a phone and names browsers
+    that can. It also needs HTTPS (or `localhost`) and one click: the browser shows its own list, and
+    the page sees only the phone picked there, later without asking again.
+  - *Protocol.* The page is what the `adb` server is otherwise: packets of 24 bytes and their
+    content over the two bulk endpoints of the interface with class 255, subclass 66, protocol 1.
+    `CNXN` opens; the phone answers with `AUTH` and 20 random bytes, which the page signs; a phone
+    that does not know the key gets it (`AUTH` 3) and asks its user; `CNXN` from the phone ends it.
+    Then `OPEN` starts a service, `WRTE` carries its bytes, each answered with `OKAY`, and `CLSE` ends
+    it. One service at a time is enough here.
+  - *The key.* RSA 2048 from WebCrypto, kept in an IndexedDB database of its own, never in the
+    page's backup file. ADB signs the 20 bytes as if they were a SHA-1 already, which WebCrypto cannot
+    do (it hashes what it is given), so the signature is one modular power with JavaScript's `BigInt`,
+    and the key has to be readable by the page. Every page under `est2374.github.io` shares that
+    storage: no script of anybody else may be put there. Without the user picking the phone in
+    the browser's list, the key opens nothing.
+  - *Installing.* The APK is streamed into `exec:cmd package install -r -S <size>`, as `adb install`
+    does since Android 7; the sync service would need a copy on the phone and a second step to take it
+    away again. The rules above hold: never `-d`, never an uninstall, the same words for every
+    failure, not during a call, the launcher last and after a question.
+  - *Where the APKs come from.* From the F-Droid repository (R3). It is published by the same
+    workflow under the same address, `/fdroid/repo` beside `/try/`, so for the page it is not even
+    another origin, and GitHub Pages sends `Access-Control-Allow-Origin: *` besides (checked on
+    2026-12-29), so a page served from `localhost` reads it too. GitHub's release assets send no such
+    header (checked), nor does f-droid.org. Nothing has to be published twice.
+  - *Verification*, as the program does it, with WebCrypto's hashes and RSA: the certificate in
+    `entry.jar` has the SHA-256 the page was built with, it signed the `.SF` file, that names the
+    manifest's hash, the manifest that of `entry.json`, and this the index's; icons and APKs have the
+    hashes of the index. The page and the repository come from the same server, so this does not help
+    against somebody who can change the site; it does against a repository that is broken, half
+    published or signed with another key. The address `?repo=...&fingerprint=...` names another repository only
+    on `localhost`, for trying it out: on the site, a link must not be able to choose what is installed.
+  - *The adb server.* Only one program can hold the phone's interface. Where `adb` runs (Android Studio
+    starts it), the page cannot take it, says so, and names the way out: close that program and run
+    `adb kill-server`. On Linux the browser needs the same udev rules as `adb`; on Windows some phones
+    need the maker's driver.
+  - *Offline.* The page opens without a network as the others there do. The signed entry, the index,
+    the icons and the APKs read last stay in the browser (Cache Storage) and are used when the
+    repository does not answer, after the same checks.
+  - *Dependencies: none.* What is needed of ADB is six kinds of packets and one signature, a few hundred
+    lines of Kotlin that the tests can hold against recorded bytes. Tango's npm packages would bring
+    streams, sync, scrcpy's needs and a daemon this page has no use for, a second language into the
+    one program that installs others, and updates to follow in exactly the place that has to be read
+    most carefully. The packets and the connection are common code (`examples/apps/.../installer/adb`); only
+    WebUSB, WebCrypto and the storage are the browser's.
+  - *Built* on 2026-12-29: the page, its tests against what the real `adb` sent, and the same model
+    and view as the program's. In Chromium on Linux it put two `.dev` builds onto a Galaxy S24 (Android 17)
+    and connected again by itself after the page was loaded anew. The repository's key is in
+    `PROJECT_REPOSITORY_KEY` since the first release, and `/apps/` and the guide lead to the page
+    since 2026-12-30. *Left:* the browser's own list of phones tried by hand, and a look at it on
+    Windows and macOS.
+
+### R13 · The Linux shell through the distributions' package managers
+
+Asked for on 2026-12-28. Today the shell (`examples/shell`) is installed from a checkout with
+`install/install.sh`, which builds it with Gradle. People are to get it and its updates like any
+other program of their system: with `pacman` or an AUR helper, `apt`, `dnf`.
+
+- **A release per tag** `shell-v<version>`, with a version of its own like each app (the tag
+  matches neither `v*` nor the apps' tags). A workflow builds it from the tag in a container of
+  each distribution, so that it links the libraries that distribution has: SDL3, FreeType,
+  HarfBuzz, fontconfig, ICU, libsystemd, PAM. ICU's version is in the name of its library, so one
+  build cannot serve them all. wgpu-native and AccessKit go into the package's own folder, as
+  `install.sh` puts them beside the program.
+- **Where it goes**, by how many people use a distribution and what it lets a project do:
+  - Arch and its relatives (CachyOS, EndeavourOS, Manjaro): `kpui-shell-bin` in the AUR, whose
+    `PKGBUILD` takes the release's archive; later perhaps a `kpui-shell` that builds from source.
+  - Debian and Ubuntu: `.deb` packages in an apt repository of the project's own under the site,
+    signed with a key of its own that is kept like the F-Droid repository's, and a page with the
+    lines that add it. Ubuntu 24.04 has no SDL3 package, so its build brings SDL3 along.
+  - Fedora: Copr, which builds from a source package and can be allowed the network, or `.rpm`
+    packages in a dnf repository beside the apt one, whichever keeps the build the same as the
+    others.
+  - openSUSE and others later, through the Open Build Service, which builds `.deb` and `.rpm` too.
+  - Not Flatpak or Snap: a shell needs the compositor's layer protocol, the system's D-Bus, PAM
+    for the lock screen and the desktop's tools (`pactl`, `nmcli`, `brightnessctl`), which a
+    sandbox keeps from it.
+  - Not the distributions' own repositories for now: they build without a network, and
+    Kotlin/Native fetches its compiler and toolchain from JetBrains. That gets an item of its own
+    once people ask for it.
+- **What a package holds.** `/usr/bin/kpui-shell` (the script that starts it again after a crash),
+  the program and its two libraries in `/usr/lib/kpui-shell/`, a PAM file `/etc/pam.d/kpui-shell`
+  that includes the distribution's own stack (`system-auth` on Arch and Fedora, `common-auth` on
+  Debian), which the lock screen already looks for first, a systemd user unit for sessions that
+  start it that way, and `install/hyprland.lua` as an example in `/usr/share/doc/kpui-shell/`.
+  The compositor's configuration is not touched, as with `install.sh`.
+- **Dependencies.** What it needs to start is required. The tools it leaves out where they are
+  missing (`pactl`, `brightnessctl`, `ddcutil`, `nmcli`, `wl-clipboard`, `curl`, `grim`, `slurp`,
+  `satty`, `hyprpicker`, `magick`, `rsvg-convert`) are optional (`optdepends`, `Recommends`, weak
+  dependencies), so that a small install still works.
+- **Updates.** The package manager replaces the files; the running shell goes on with the old
+  program until it is started anew. It notices the new version on disk and offers to restart in
+  the control center, saying that the notifications and the clipboard's history, which live only
+  in memory, are emptied then.
+- **ARM64.** The program already cross-compiles for `linuxArm64` (M11); its packages follow once
+  the shell has run on such a machine.
+- Checked in a container of each distribution: the package installs, the program starts in a
+  nested compositor, the lock screen finds its PAM service, and an update over the version before
+  keeps the settings in `~/.local/state/kpui-shell`.
+
 ## Not planned
 
 - **Google Play.** Play signs apps with its own key, so a Play install could not take updates
   from F-Droid or the project's repository, and the apps avoid Google (X4).
 - **Code loaded at run time** (plugins, hot updates): every change comes as a signed APK.
-- **Desktop and web.** The web gallery updates with the site; the desktop and native editor get
-  an item of their own when people use them outside the project.
+- **Desktop and web**, apart from the shell (R13) and the installer of R12. The web gallery
+  updates with the site; the desktop and native editor get an item of their own when people use
+  them outside the project.

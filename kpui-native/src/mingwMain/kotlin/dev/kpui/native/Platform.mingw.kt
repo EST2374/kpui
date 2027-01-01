@@ -15,9 +15,14 @@ internal actual fun windowAccessibility(host: SdlWindow, eventType: UInt): Windo
     return NativeAccessibility.create(host, eventType, hwnd)
 }
 
+internal actual fun systemHaptics(): SystemHaptics? = null
+
 // Windows' desktop has no layers a program could put a surface in.
 internal actual fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface? = null
+internal actual fun pacesFrames(): Boolean = false
+internal actual fun framePacing(window: CPointer<cnames.structs.SDL_Window>): FramePacing? = null
 internal actual fun desktopScreens(): List<DesktopScreen> = emptyList()
+internal actual fun windowCutouts(window: CPointer<cnames.structs.SDL_Window>): WindowCutouts? = null
 internal actual fun desktopScreensChanged(): Boolean = false
 
 // Nor may a program lock the session with a screen of its own.
@@ -25,6 +30,8 @@ internal actual fun beginSessionLock(): Boolean = false
 internal actual fun sessionLockState(): LockState = LockState.None
 internal actual fun sessionLockSurface(window: CPointer<cnames.structs.SDL_Window>, screen: String): LayerSurface? = null
 internal actual fun endSessionLock() {}
+
+internal actual fun windowDisplay(window: CPointer<cnames.structs.SDL_Window>): WindowDisplay? = null
 
 internal actual fun hasSurfaceSource(): Boolean =SDL_GetCurrentVideoDriver()?.toKString() == "windows"
 
@@ -41,3 +48,22 @@ internal actual fun MemScope.chainSurfaceSource(
     descriptor.nextInChain = source.chain.ptr
     return true
 }
+
+// As the JVM's DesktopStorage.configFolder has it on Windows.
+internal actual fun configHome(): String =
+    platform.posix.getenv("APPDATA")?.toKString()?.takeIf { it.isNotEmpty() }
+        ?: "${platform.posix.getenv("USERPROFILE")?.toKString().orEmpty()}/AppData/Roaming"
+
+internal actual fun makeFolder(path: String) {
+    platform.posix.mkdir(path)
+}
+
+// The Credential Manager is not bound yet: a program on Windows has no place for secrets.
+@dev.kpui.ExperimentalKpuiApi
+internal actual fun keyringSecrets(app: String): dev.kpui.SecretsHost? = null
+
+// Windows' own notifications are not bound yet.
+@dev.kpui.ExperimentalKpuiApi
+internal actual fun systemNotifications(
+    app: String, name: String, icon: String, respond: (dev.kpui.NotificationResponse) -> Unit,
+): dev.kpui.FreedesktopNotifications? = null

@@ -9,6 +9,7 @@ import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import dev.kpui.examples.platform.systemClock
 
 /** The weather app's screens: a place's weather, and the list of places with the search. */
 sealed class WeatherScreen {
@@ -17,6 +18,9 @@ sealed class WeatherScreen {
 
     /** The places, the search for more, and the phone's own place. */
     data object Places : WeatherScreen()
+
+    /** The rain radar around [WeatherModel.place]. */
+    data object Radar : WeatherScreen()
 }
 
 /** What only the platform can tell the weather app: where the phone is. */
@@ -59,9 +63,11 @@ class WeatherModel(
     private val settings: SettingsStore = SettingsStore.inMemory(),
     private val platform: WeatherPlatform = WeatherPlatform { null },
     private val asker: PlatformAsker? = null,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = systemClock::now,
     /** Where the warnings come from; Open-Meteo has none. */
     val warningService: WarningService = WarningService.None,
+    /** The rain radar, offered for the places it covers; `null` for none. */
+    val radar: WeatherRadar? = null,
 ) : Entity() {
     /** The screens, [WeatherScreen.Home] at the bottom. */
     val nav = Nav<WeatherScreen>(WeatherScreen.Home)
@@ -75,12 +81,14 @@ class WeatherModel(
             when (screen) {
                 WeatherScreen.Home -> "home"
                 WeatherScreen.Places -> "places"
+                WeatherScreen.Radar -> "radar"
             }
         },
         decode = { text ->
             when (text) {
                 "home" -> WeatherScreen.Home
                 "places" -> WeatherScreen.Places
+                "radar" -> if (radar != null) WeatherScreen.Radar else null
                 else -> null
             }
         },
@@ -211,6 +219,8 @@ class WeatherModel(
      */
     fun resume() {
         now = clock()
+        // The radar was open when Android dropped the activity, or is open for longer than it is good for.
+        if (nav.top == WeatherScreen.Radar) openRadar()
         val asker = asker
         if (asker == null) {
             refresh(force = false)
@@ -331,8 +341,25 @@ class WeatherModel(
         nav.push(WeatherScreen.Places)
     }
 
-    /** Back: closes the places (and their search), else leaves the app. */
+    /** Whether there is a rain radar for the place on [WeatherScreen.Home]. */
+    val hasRadar: Boolean get() = place?.let { radar?.covers(it) } ?: false
+
+    /** Opens the rain radar around the place on [WeatherScreen.Home]. */
+    fun openRadar() {
+        val place = place ?: return
+        val radar = radar?.takeIf { it.covers(place) } ?: return
+        radar.open(place)
+        if (nav.top != WeatherScreen.Radar) nav.push(WeatherScreen.Radar)
+    }
+
+    /** The app leaves the screen: nothing runs on behind it. */
+    fun pause() {
+        radar?.stop()
+    }
+
+    /** Back: closes the radar or the places (and their search), else leaves the app. */
     fun back(): Boolean {
+        radar?.stop()
         if (query.isNotEmpty()) {
             search("")
             return true

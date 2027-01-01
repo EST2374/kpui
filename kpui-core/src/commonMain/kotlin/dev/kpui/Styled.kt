@@ -471,6 +471,20 @@ fun <S : Styled> S.shadowLg(): S = apply {
 }
 fun <S : Styled> S.shadowNone(): S = apply { style.shadows = emptyList() }
 
+/**
+ * Draws the element and what is in it as one picture that lets [value] of itself through, from
+ * 0 (nothing to see) to 1: boxes that overlap inside it do not show through each other. It
+ * works on every element, a `text`, an `img`, an `icon` and a `canvas` too.
+ *
+ * ```
+ * div { opacity(0.4f); bg(palette.surface); text("Out of stock") }
+ * ```
+ *
+ * The picture is a layer, which costs a renderer more than what is in it alone. Text or an
+ * icon that is only meant fainter is cheaper with a colour that has the alpha,
+ * `color(palette.text.withAlpha(0.6f))`. What has faded to 0 is still there and takes the
+ * pointer; see [Div.animate] for fading something in and out.
+ */
 fun <S : Styled> S.opacity(value: Float): S = apply { style.opacity = value.coerceIn(0f, 1f) }
 
 /**
@@ -536,6 +550,24 @@ fun <S : Styled> S.overflowYScroll(): S = apply { style.overflowY = Overflow.Scr
  */
 fun <S : Styled> S.scrollPadding(top: Px = 0.px, right: Px = 0.px, bottom: Px = 0.px, left: Px = 0.px): S =
     apply { style.scrollPadding = Edges(top.value, right.value, bottom.value, left.value) }
+
+/**
+ * Of a container that scrolls up and down, a `list` too, above a bar that stays: a tab bar, a
+ * message's field, buttons. What goes on below its foot fades out over the last [height] into the
+ * colour behind it, instead of being cut at an edge:
+ *
+ * ```
+ * list(count = chats.size, block = { flex1(); fadeFoot() }) { i -> chatRow(chats[i]) }
+ * navigationBar { }
+ * ```
+ *
+ * As the content comes to its end the fade shrinks away, so the last row stands there whole;
+ * content that fits has none. What is revealed (a caret, a focused control) stays above the fade.
+ * It needs a plain colour behind the content; over a picture or a gradient nothing is drawn.
+ * Where the container ends at the window's foot, content goes on behind the system's buttons and
+ * fades there by itself, and this changes nothing. `fadeFoot(0.px)` takes it back.
+ */
+fun <S : Styled> S.fadeFoot(height: Px = 24.px): S = apply { style.footFade = height.value.coerceAtLeast(0f) }
 
 fun <S : Styled> S.cursor(cursor: Cursor): S = apply { style.cursor = cursor }
 fun <S : Styled> S.cursorPointer(): S = apply { style.cursor = Cursor.Pointer }

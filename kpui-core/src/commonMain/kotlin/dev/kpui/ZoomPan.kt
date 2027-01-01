@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 
@@ -18,7 +19,6 @@ internal class ZoomMemory {
 
     /** The pan the pointer drives, and where it last was, in the container's own coordinates. */
     var panning = false
-    var handedOff = false
     var lastX = 0f
     var lastY = 0f
 
@@ -60,8 +60,13 @@ internal class ZoomMemory {
  * past 1, rubber-banding at the edges of where the content still covers the box. At a zoom of
  * 1 the container takes nothing: a drag belongs to the pager around it and turns the page, a
  * drag down belongs to the viewer and closes it. Zoomed, a drag that pushes past the
- * content's edge hands the press over the same way, and the pager adopts it mid-gesture and
- * turns the page from where the finger is.
+ * content's edge hands the press to what is around the container and drags to the side
+ * ([Div.onDrag]): the pager takes it mid-gesture and turns the page from where the finger is.
+ *
+ * With a mouse the wheel zooms about the pointer while Ctrl is held, a touchpad's pinch does
+ * where the platform sends it as that (a browser), and a double click does what a double tap
+ * does. Zoomed, the wheel alone moves the content, and at its edge the wheel is again what is
+ * around the container's.
  *
  * The zoom is the container's own; read it on the element (`scale`) and move it with [reset].
  * [onZoomChange] reports where a gesture settles.
@@ -78,8 +83,10 @@ class ZoomPan internal constructor(
         onMouseDown(::press)
         onMouseMove(::drag)
         onMouseUp(::release)
+        onPressCancel(::cancel)
         onPinch(::pinch)
         onDoubleTap(::doubleTap)
+        onScrollWheel(fingers = false, ::wheel)
     }
 
     override val kind: String get() = "zoomPan"
@@ -98,13 +105,15 @@ class ZoomPan internal constructor(
 
     private fun memoryOf(cx: Window): ZoomMemory = cx.state(elementId).slot(MEMORY) { ZoomMemory() }
 
-    private fun localOf(event: MouseEvent): Point? {
+    private fun localOf(event: MouseEvent): Point? = localOf(event.position)
+
+    private fun localOf(position: Point): Point? {
         val painted = paintedBounds
         if (node.width <= 0f || node.height <= 0f) return null
         // What is around the container (a pager's shift) moved and maybe scaled its paint: the
         // pointer's place in the container's own coordinates comes from the box it painted.
         val outer = painted.width / node.width
-        return Point((event.position.x - painted.x) / outer, (event.position.y - painted.y) / outer)
+        return Point((position.x - painted.x) / outer, (position.y - painted.y) / outer)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -140,26 +149,22 @@ class ZoomPan internal constructor(
         // The pan follows the finger a window pixel at a window pixel: its steps are taken in
         // the window, not in the (zoomed) content's coordinates.
         mem.panning = false
-        mem.handedOff = false
         mem.lastX = event.position.x
         mem.lastY = event.position.y
         mem.pressX = event.position.x
         mem.pressY = event.position.y
         // A finger down takes over from a settle, wherever it was.
         mem.settleMillis = 0f
-        // The press is only bookkeeping: what a click or a gesture around the container makes
-        // of it stands.
-        event.propagate()
+        // At the zoom the page shows at, the press is only bookkeeping: what a click or a
+        // gesture around the container makes of it stands. Zoomed, the press is the pan's, and
+        // no drag around the container begins on it (the pager's, the viewer's that closes it).
+        if (mem.scale <= 1f) event.propagate()
     }
 
     private fun drag(event: MouseEvent) {
         val mem = memoryOf(event.window)
         // At the zoom the page shows at, the drag is the pager's and the viewer's to have.
         if (mem.scale <= 1f) {
-            event.propagate()
-            return
-        }
-        if (mem.handedOff) {
             event.propagate()
             return
         }
@@ -187,14 +192,13 @@ class ZoomPan internal constructor(
         val nextX = unrubber(mem.panX, limitX) + dx
         val nextY = unrubber(mem.panY, limitY) + dy
         if ((nextX > limitX && dx > 0f) || (nextX < -limitX && dx < 0f)) {
-            // The picture's edge: what is around it, the pager, takes the drag from here, and
-            // the picture keeps to the place it had. Alone the edge still gives: the picture
-            // rubber-bands, and the lift glides it back.
-            mem.handedOff = true
+            // The picture's edge: what is around it and drags that way, the pager, takes the
+            // press from here, and the picture glides back to where it covers the box ([cancel]).
+            // Alone the edge still gives: the picture rubber-bands, and the lift glides it back.
             mem.panX = rubber(nextX, limitX)
             mem.panY = rubber(nextY, limitY)
             event.window.invalidate(elementId)
-            event.propagate()
+            event.window.handPressOver(elementId, event.position.x, event.position.y, dx, 0f, event.modifiers)
             return
         }
         mem.panX = rubber(nextX, limitX)
@@ -204,21 +208,24 @@ class ZoomPan internal constructor(
 
     private fun release(event: MouseEvent) {
         val mem = memoryOf(event.window)
-        if (mem.handedOff) {
-            // The edge gave the press away: what took it reports the gesture's end. The picture
-            // still glides back to where it covers the box, whatever became of the drag.
-            mem.handedOff = false
-            mem.panning = false
-            settle(mem, mem.scale, mem.panX.coerceIn(-limitX(mem), limitX(mem)), mem.panY.coerceIn(-limitY(mem), limitY(mem)))
-            event.propagate()
-            return
-        }
         if (!mem.panning) {
+            // A mouse's double click, which comes as clicks and not as a double tap. The clicks
+            // still go where they go: this is the press's end, not the click.
+            if (event.pointer == PointerKind.Mouse && event.button == MouseButton.Left && event.clickCount == 2) doubleTap(event)
             event.propagate()
             return
         }
         mem.panning = false
         // What the rubber band gave on the way glides back, and the pan stays inside the range.
+        settle(mem, mem.scale, mem.panX.coerceIn(-limitX(mem), limitX(mem)), mem.panY.coerceIn(-limitY(mem), limitY(mem)))
+    }
+
+    // The press went to something else: the pager took it at the picture's edge, a second finger
+    // made it a pinch, or the system took the touch. What the rubber band gave glides back.
+    private fun cancel() {
+        val mem = memory ?: return
+        if (!mem.panning) return
+        mem.panning = false
         settle(mem, mem.scale, mem.panX.coerceIn(-limitX(mem), limitX(mem)), mem.panY.coerceIn(-limitY(mem), limitY(mem)))
     }
 
@@ -251,6 +258,63 @@ class ZoomPan internal constructor(
             mem.pinching = false
             report(mem)
         }
+        event.window.invalidate(elementId)
+    }
+
+    private fun wheel(event: ScrollEvent) {
+        val mem = memoryOf(event.window)
+        val local = localOf(event.position)
+        if (local == null || mem.width.isNaN()) {
+            event.propagate()
+            return
+        }
+        // Where a glide in course ends is where the next step starts from: notches that come
+        // faster than a glide add up.
+        val gliding = mem.settleMillis > 0f
+        val fromScale = if (gliding) mem.toScale else mem.scale
+        val fromPanX = if (gliding) mem.toPanX else mem.panX
+        val fromPanY = if (gliding) mem.toPanY else mem.panY
+        if (!event.modifiers.control) {
+            // Zoomed, the wheel moves the content as it scrolls a page; what it cannot move any
+            // further, and all of it at a zoom of 1, is for what is around the container.
+            val limitX = (fromScale - 1f) * mem.width / 2f
+            val limitY = (fromScale - 1f) * mem.height / 2f
+            val panX = (fromPanX - event.deltaX).coerceIn(-limitX, limitX)
+            val panY = (fromPanY - event.deltaY).coerceIn(-limitY, limitY)
+            if (panX == fromPanX && panY == fromPanY) {
+                event.propagate()
+                return
+            }
+            mem.settleMillis = 0f
+            mem.scale = fromScale
+            mem.panX = panX
+            mem.panY = panY
+            event.window.invalidate(elementId)
+            return
+        }
+        // A touchpad's pinch comes in many small steps, which are the fingers' own; a wheel's
+        // notch is as large as the platform likes, and is one step of the zoom whatever it says.
+        val step = (-event.deltaY / WHEEL_ZOOM).coerceIn(-WHEEL_NOTCH, WHEEL_NOTCH)
+        val scale = (fromScale * exp(step)).coerceIn(1f, maxZoom)
+        if (scale == fromScale) return
+        val centerX = mem.width / 2f
+        val centerY = mem.height / 2f
+        // The content point under the pointer stays under it.
+        val focusX = (local.x - centerX - fromPanX) / fromScale + centerX
+        val focusY = (local.y - centerY - fromPanY) / fromScale + centerY
+        val limitX = (scale - 1f) * mem.width / 2f
+        val limitY = (scale - 1f) * mem.height / 2f
+        val panX = (local.x - centerX - scale * (focusX - centerX)).coerceIn(-limitX, limitX)
+        val panY = (local.y - centerY - scale * (focusY - centerY)).coerceIn(-limitY, limitY)
+        if (abs(step) >= WHEEL_NOTCH) {
+            settle(mem, scale, panX, panY)
+            return
+        }
+        mem.settleMillis = 0f
+        mem.scale = scale
+        mem.panX = panX
+        mem.panY = panY
+        report(mem)
         event.window.invalidate(elementId)
     }
 
@@ -354,6 +418,12 @@ class ZoomPan internal constructor(
 
         /** The zoom a double tap goes to. */
         const val DOUBLE_TAP_ZOOM = 2.5f
+
+        /** How far the wheel turns, in logical pixels, for the zoom to grow by e: a touchpad's pinch, as browsers send it, then zooms as the fingers move. */
+        const val WHEEL_ZOOM = 100f
+
+        /** The most one step of the wheel zooms, as a power of e: a notch is a quarter more or a fifth less. */
+        const val WHEEL_NOTCH = 0.2231f
 
         /** A pan past its limit follows the finger at this part of the way. */
         const val RUBBER = 1f / 3f

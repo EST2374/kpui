@@ -138,6 +138,107 @@ class ZoomPanTest {
     }
 
     // -----------------------------------------------------------------------------------------
+    // The mouse
+    // -----------------------------------------------------------------------------------------
+
+    private val ctrl = Modifiers(control = true)
+
+    @Test
+    fun theWheelWithCtrlZoomsAboutThePointer() {
+        val reported = ArrayList<Float>()
+        val (window, _, _) = window { _ -> zoomPan(maxZoom = 3f, onZoomChange = { reported += it }, block = { h(200.px) }, content = blocks()) }
+        window.redraw()
+
+        // A notch away from the user, the pointer 20 px right and down of the middle: a quarter
+        // more, glided to, and the point under the pointer stays there.
+        assertTrue(window.scroll(120f, 120f, 0f, -48f, ctrl))
+        val half = window.redraw(40L)
+        assertTrue(half.block(red).width > 100f && half.block(red).width < 125f, "it glides: ${half.block(red).width}")
+        val zoomed = window.redraw(600L)
+        assertTrue(abs(zoomed.block(red).width - 125f) < 0.01f, "${zoomed.block(red).width}")
+        assertTrue(abs(zoomed.block(red).x + 30f) < 0.01f && abs(zoomed.block(red).y + 30f) < 0.01f, "${zoomed.block(red)}")
+        assertTrue(abs(reported.single() - 1.25f) < 0.001f, "$reported")
+
+        // Notches that come faster than the glide add up, however large a platform makes one.
+        window.scroll(120f, 120f, 0f, -48f, ctrl)
+        window.redraw(610L)
+        window.scroll(120f, 120f, 0f, -120f, ctrl)
+        val more = window.redraw(1_200L)
+        // The scene has whole pixels.
+        assertTrue(abs(more.block(red).width - 195.3f) < 0.6f, "${more.block(red).width}")
+        assertTrue(abs(more.block(red).x + 120f * 0.953f) < 0.6f, "the same point still: ${more.block(red).x}")
+
+        // It stops at the container's most and at the size laid out, where the content lies as at first.
+        repeat(5) { window.scroll(120f, 120f, 0f, -48f, ctrl) }
+        assertEquals(300f, window.redraw(2_000L).block(red).width)
+        repeat(9) { window.scroll(120f, 120f, 0f, 48f, ctrl) }
+        val back = window.redraw(3_000L)
+        assertEquals(100f, back.block(red).width)
+        assertEquals(0f, back.block(red).x)
+        assertEquals(1f, reported.last())
+    }
+
+    @Test
+    fun aTouchpadsPinchZoomsAsTheFingersMove() {
+        val (window, _, _) = window { _ -> zoomPan(block = { h(200.px) }, content = blocks()) }
+        window.redraw()
+        // As a browser sends it: the wheel with Ctrl, in steps of a few pixels. No glide: the
+        // content is where the fingers are in the same frame.
+        repeat(5) { window.scroll(100f, 100f, 0f, -10f, ctrl) }
+        val scene = window.redraw()
+        assertTrue(abs(scene.block(red).width - 100f * 1.6487f) < 0.6f, "e to the half: ${scene.block(red).width}")
+        assertTrue(abs(scene.block(red).x + 64.87f) < 0.6f, "about the middle: ${scene.block(red).x}")
+    }
+
+    @Test
+    fun theWheelAloneMovesWhatIsZoomedAndIsOthersBeyond() {
+        val (window, _, _) = window { _ -> zoomPan(block = { h(200.px) }, content = blocks()) }
+        window.redraw()
+        assertTrue(!window.scroll(100f, 100f, 0f, 48f), "at the size laid out the wheel is not the container's")
+
+        // Zoomed to 2.5 at the middle: the pan's range is 150 each way.
+        window.mouseDown(100f, 100f)
+        window.mouseUp(100f, 100f)
+        window.mouseDown(100f, 100f, clickCount = 2)
+        window.mouseUp(100f, 100f, clickCount = 2)
+        val zoomed = window.redraw(600L)
+        assertEquals(250f, zoomed.block(red).width, "a mouse's double click zooms as a double tap does")
+        assertEquals(-150f, zoomed.block(red).y)
+
+        // The wheel scrolls down and to the side, to the content's end and no further.
+        assertTrue(window.scroll(100f, 100f, 0f, 48f))
+        assertTrue(window.scroll(100f, 100f, 20f, 0f))
+        val moved = window.redraw(600L)
+        assertEquals(-198f, moved.block(red).y)
+        assertEquals(-170f, moved.block(red).x)
+        repeat(3) { window.scroll(100f, 100f, 0f, 48f) }
+        assertEquals(-300f, window.redraw(600L).block(red).y)
+        assertTrue(!window.scroll(100f, 100f, 0f, 48f), "at its end the wheel is again what is around's")
+
+        // A second double click goes back.
+        window.mouseDown(100f, 100f)
+        window.mouseUp(100f, 100f)
+        window.mouseDown(100f, 100f, clickCount = 2)
+        window.mouseUp(100f, 100f, clickCount = 2)
+        assertEquals(100f, window.redraw(1_200L).block(red).width)
+    }
+
+    @Test
+    fun aDoubleClickStillClicksWhatIsInside() {
+        var clicks = 0
+        val (window, _, _) = window { _ ->
+            zoomPan(block = { h(200.px) }) { div { size(200.px); bg(red); onClick { clicks += it.clickCount } } }
+        }
+        window.redraw()
+        window.mouseDown(100f, 100f)
+        window.mouseUp(100f, 100f)
+        window.mouseDown(100f, 100f, clickCount = 2)
+        window.mouseUp(100f, 100f, clickCount = 2)
+        assertEquals(3, clicks, "a click and a second one")
+        assertEquals(500f, window.redraw(600L).block(red).width)
+    }
+
+    // -----------------------------------------------------------------------------------------
     // The pan
     // -----------------------------------------------------------------------------------------
 
@@ -210,8 +311,9 @@ class ZoomPanTest {
         window.mouseDown(100f, 100f)
         window.mouseMove(60f, 100f)
         val dragged = window.redraw()
-        assertEquals(-40f, dragged.textXs()["P0"], "the page follows the finger")
-        assertEquals(160f, dragged.textXs()["P1"])
+        // Without the 3 px that made the press a drag.
+        assertEquals(-37f, dragged.textXs()["P0"], "the page follows the finger")
+        assertEquals(163f, dragged.textXs()["P1"])
         window.mouseUp(60f, 100f)
         window.redraw(300L)
         assertEquals(emptyList<Int>(), view.changes, "a slow drag back turns no page")

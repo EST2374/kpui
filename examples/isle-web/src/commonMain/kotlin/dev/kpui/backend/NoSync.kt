@@ -2,6 +2,8 @@ package dev.kpui.backend
 
 import dev.kpui.Div
 import dev.kpui.ParentElement
+import dev.kpui.Window
+import java.io.OutputStream
 import kotlin.random.Random
 
 /** What the pages name of the sync with kpui-backend, which needs the JVM's sockets: nothing makes one in the browser. */
@@ -14,6 +16,11 @@ class Sync private constructor() {
             return hex.concatToString(0, 32).let { "${it.substring(0, 8)}-${it.substring(8, 12)}-${it.substring(12, 16)}-${it.substring(16, 20)}-${it.substring(20)}" }
         }
     }
+}
+
+/** Where a file can be kept: nowhere on a page, so nothing here is one. */
+interface SavePlace {
+    suspend fun save(window: Window, name: String, write: suspend (OutputStream) -> Unit): Boolean
 }
 
 fun ParentElement.outdatedNote(@Suppress("UNUSED_PARAMETER") sync: Sync, @Suppress("UNUSED_PARAMETER") look: Div.() -> Unit = {}) {}

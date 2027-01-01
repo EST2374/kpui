@@ -2,6 +2,8 @@ package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaTextSystem
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -265,12 +267,57 @@ private class DrawerScreen : View() {
     }
 }
 
+/** A round frame that holds a bare field, as a chat's composer does, and something to copy. */
+private class Composer : View() {
+    var draft by state("")
+
+    override fun render(): Element = surface {
+        col(); gap(12.px); p(16.px); bg(Color.White)
+        div {
+            id("frame"); row(); itemsCenter(); h(48.px); px(8.px); rounded(24.px); bg(rgb(0xDDEEFF))
+            focusWithin { bg(rgb(0xFFEEDD)) }
+            textField(draft, style = { id("field"); bare(); flex1() }) { draft = it }
+        }
+        copyButton("kpui.example/invite", "Copy link") { id("copy") }
+    }
+}
+
 class ComponentsTest {
     private val view = Form()
     private val host = HeadlessWindow(320, 320) { view }
     private val window = host.window
 
     private fun frame() { host.renderPng() }
+
+    @Test
+    fun aBareFieldLeavesItsLookToTheFrameAroundIt() {
+        val view = Composer()
+        val host = HeadlessWindow(320, 160) { view }
+        val field = host.boundsOf("field")
+        // Nothing but the frame's own colour at the field's edges, at rest, under the pointer and with focus.
+        fun colours(): Set<Int> {
+            val picture = ImageIO.read(ByteArrayInputStream(host.renderPng()))
+            val y = field.y.toInt()
+            return (field.x.toInt()..(field.x + field.width).toInt() step 3).map { picture.getRGB(it, y) and 0xFFFFFF }.toSet()
+        }
+        assertEquals(setOf(0xDDEEFF), colours())
+        host.window.mouseMove(field.x + 40f, field.y + 10f)
+        assertEquals(setOf(0xDDEEFF), colours())
+        host.click("field")
+        assertEquals(setOf(0xFFEEDD), colours())
+        host.window.dispose()
+    }
+
+    @Test
+    fun aCopyButtonSaysThatItWorked() {
+        val host = HeadlessWindow(320, 160) { Composer() }
+        host.click("copy")
+        assertEquals("kpui.example/invite", host.clipboardText)
+        assertTrue(host.shows("Copied"))
+        host.advance(1_700)
+        assertTrue(host.shows("Copy link") && !host.shows("Copied"))
+        host.window.dispose()
+    }
 
     // Every frame of these tests also checks that the components render only from state.
     private val staleReads = ArrayList<StaleRead>()
@@ -312,6 +359,70 @@ class ComponentsTest {
         assertTrue(view.on)
         host.clickText("B")
         assertEquals("b", view.choice)
+    }
+
+    @Test
+    fun aFingerThatScrollsOverASliderLeavesItsValue() {
+        val page = object : View() {
+            var level by state(0.25f)
+            var ends = 0
+            override fun render(): Element = div().sizeFull().overflowYScroll().id("page")
+                .child(div().h(100))
+                .child(slider(level, style = { id("level"); w(200.px) }, onChangeEnd = { ends++ }) { level = it })
+                .child(div().h(900).id("below"))
+        }
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { page }
+        try {
+            var time = 0L
+            fun touch(vararg points: Point) {
+                val w = phone.window
+                w.touchDown(0, points[0].x, points[0].y, time)
+                for (point in points.drop(1)) {
+                    time += 16
+                    phone.advance(16)
+                    w.touchMove(0, point.x, point.y, time)
+                    phone.renderFrame()
+                }
+                // Held still at the end, so that nothing is flung.
+                time += 200
+                phone.advance(200)
+                w.touchUp(0, points.last().x, points.last().y, time)
+                time += 1000
+                phone.advance(1000)
+                phone.renderFrame()
+            }
+            phone.renderFrame()
+            val slider = phone.boundsOf("level")
+            val y = slider.center.y
+            val far = slider.right - 20f
+            touch(Point(far, y), Point(far, y - 5f), Point(far, y - 30f), Point(far, y - 60f))
+            assertEquals(0.25f, page.level)
+            assertEquals(0, page.ends)
+            assertTrue(phone.boundsOf("level").y < slider.y, "the page scrolled")
+            // At its top the page goes no further down: the finger still meant the page.
+            phone.window.scroll(100f, 300f, 0f, -500f)
+            phone.renderFrame()
+            assertEquals(slider.y, phone.boundsOf("level").y)
+            touch(Point(far, y), Point(far, y + 12f), Point(far, y + 60f))
+            touch(Point(far, y), Point(far, y + 9f))
+            assertEquals(0.25f, page.level)
+            assertEquals(0, page.ends)
+            // A tap picks, and so does a finger that moves to the side, wherever it goes then.
+            val now = phone.boundsOf("level").center.y
+            touch(Point(slider.center.x, now))
+            assertEquals(0.5f, page.level, 0.01f)
+            assertEquals(1, page.ends)
+            touch(Point(slider.center.x, now), Point(slider.center.x + 20f, now), Point(slider.right + 40f, now + 50f))
+            assertEquals(1f, page.level)
+            assertEquals(2, page.ends)
+            phone.window.keyDown(Keys.Home)
+            phone.renderFrame()
+            assertEquals(0f, page.level)
+            assertEquals(3, page.ends)
+            assertEquals(now, phone.boundsOf("level").center.y)
+        } finally {
+            phone.dispose()
+        }
     }
 
     @Test
@@ -583,8 +694,13 @@ class ComponentsTest {
             assertTrue(contrast(palette.onAccent, palette.accent) >= 4.5, "onAccent on accent")
             assertTrue(contrast(palette.onDanger, palette.danger) >= 4.5, "onDanger on danger")
         }
-        // The track of a slider or a switch is a colour of its own, not the border's.
-        assertTrue(Theme.dark().palette.track != Theme.dark().palette.border)
+        // The track of a slider or a switch is a colour of its own, not the border's: it stands
+        // out from a surface more than a hairline does, and can be told from one beside it.
+        for (palette in listOf(Theme.light().palette, Theme.dark().palette)) assertTrue(palette.track != palette.border)
+        val dark = Theme.dark().palette
+        assertTrue(contrast(dark.track, dark.surface) >= 1.7, "an empty track on a surface: ${contrast(dark.track, dark.surface)}")
+        assertTrue(contrast(dark.track, dark.surface) > contrast(dark.border, dark.surface), "a track is more than a hairline")
+        assertTrue(contrast(dark.track, dark.border) >= 1.25, "a track beside a border: ${contrast(dark.track, dark.border)}")
     }
 
     private fun quiet(test: (Quiet, HeadlessWindow) -> Unit) {
@@ -662,6 +778,29 @@ class ComponentsTest {
             assertEquals(middle.y, thumb.bounds.center.y, 0.01f, "the thumb at $height")
             assertEquals(middle.x, thumb.bounds.center.x, 0.01f)
             window.dispose()
+        }
+    }
+
+    @Test
+    fun aSwitchKeepsItsThumbAsFarFromEitherEndAtAnySize() {
+        // The usual size, a larger one of a theme's rules (kpui Chat's), and one of its own.
+        for ((track, thumb) in listOf(Size(36f, 20f) to 16f, Size(48f, 28f) to 24f, Size(60f, 40f) to 20f)) {
+            val sized = Theme.light().styled { rule("switch") { w(track.width.px); h(track.height.px) }; rule("switch.thumb") { size(thumb.px) } }
+            for (on in listOf(false, true)) {
+                val page = object : View() {
+                    override fun render(): Element = surface {
+                        p(10.px); itemsStart()
+                        themed(sized) { switch(on, style = { id("switch") }) {} }
+                    }
+                }
+                val window = HeadlessWindow(200, 100, clock = VirtualClock()) { page }
+                val ends = window.boundsOf("switch")
+                val disc = window.renderFrame().ops.filterIsInstance<DrawOp.Quad>().last { it.fill == Color.White && it.bounds.width == thumb }.bounds
+                val gap = if (on) ends.right - disc.right else disc.x - ends.x
+                assertEquals(2f, gap, 0.01f, "a thumb of $thumb in $track, on: $on")
+                assertEquals(ends.center.y, disc.center.y, 0.01f, "the middle of $track")
+                window.dispose()
+            }
         }
     }
 
@@ -1112,6 +1251,28 @@ class ComponentsTest {
     }
 
     @Test
+    fun aDialogTallerThanTheWindowScrolls() {
+        val view = object : View() {
+            override fun render(): Element = div {
+                sizeFull()
+                dialog(true, onClose = {}, title = "Long") {
+                    repeat(12) { row -> div { h(40.px); flexNone(); text("Row $row") } }
+                }
+            }
+        }
+        val window = HeadlessWindow(600, 200, clock = VirtualClock()) { view }
+        try {
+            window.renderPng()
+            assertFalse(window.find { it.text == "Row 11" }.any { it.isVisible })
+            window.window.scroll(300f, 100f, 0f, 2000f)
+            window.renderPng()
+            assertTrue(window.find { it.text == "Row 11" }.single().isVisible)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun aDialogCoversThePageAndClosesOnEscapeOrTheScrim() {
         overlays { view, window ->
             window.clickText("Dialog")
@@ -1354,6 +1515,53 @@ class TextAreaComponentTest {
         assertEquals(0f, area.radii.topLeft)
         assertEquals(Color.Black, area.fill)
         assertEquals(Color.White, field.fill)
+    }
+
+    @Test
+    fun aPageCoversTheWindowAndClosesWithEscape() {
+        class Screen : View() {
+            var open by state(false)
+            var menu by state(false)
+            var under = 0
+            override fun render(): Element = surface {
+                relative(); sizeFull(); p(16.px)
+                button("Under") { id("under"); sizeFull(); onClick { under++ } }
+                page(open, onClose = { open = false }) {
+                    button("More") {
+                        id("more"); onClick { menu = true }
+                        menu(menu, onClose = { menu = false }) { item("Entry") { menu = false } }
+                    }
+                }
+            }
+        }
+        val screen = Screen()
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { screen }
+        try {
+            SystemAppearance.safeArea = Edges(30f, 0f, 20f, 0f)
+            phone.click("under")
+            screen.open = true
+            phone.renderPng()
+            assertEquals(Rect(0f, 0f, 320f, 480f), phone.boundsOf("box"))
+            assertEquals(30f, phone.boundsOf("more").y, "clear of the status bar")
+            // Nothing under it is reached, whether the page has something there or not.
+            phone.click(160f, 300f)
+            assertEquals(1, screen.under)
+            // A menu of its own lies above it and closes alone.
+            phone.click("more")
+            assertTrue(phone.shows("Entry"))
+            phone.window.keyDown("escape")
+            phone.renderPng()
+            assertFalse(screen.menu)
+            assertTrue(screen.open)
+            phone.window.keyDown("escape")
+            assertFalse(screen.open)
+            phone.renderPng()
+            phone.click("under")
+            assertEquals(2, screen.under)
+        } finally {
+            SystemAppearance.safeArea = Edges(0f, 0f, 0f, 0f)
+            phone.dispose()
+        }
     }
 
     @Test

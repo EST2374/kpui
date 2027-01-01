@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.viewer
 
 import dev.kpui.*
+import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
@@ -16,7 +17,7 @@ fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, 
 
 /**
  * The animation viewer's page: the list of files and samples at the side (on a narrow window
- * above), the stage with what is shown, and below it the player: play and stop, the time, the
+ * above), the stage with what is shown, and below it (in a low window beside it) the player: play and stop, the time, the
  * speed, a model's animations and what is behind it. A drag turns a model or moves a picture,
  * the wheel and two fingers zoom, a double click looks at it as in the beginning; space plays
  * and stops, the arrows up and down go through the list. Files dropped anywhere on it are opened,
@@ -28,10 +29,15 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
     private var filesOver by state(false)
 
     override fun render(): Element = surface(themes) {
-        val narrow = windowSize().width < NARROW
+        val size = contentSize()
+        val low = size.height < LOW && size.width >= LOW_WIDTH
+        val narrow = low || size.width < NARROW
         relative(); bg(theme.palette.window)
         focusable(); autoFocus()
-        onFileDrop { event -> model.open(viewerFiles(event.paths.map(::File))) }
+        onFileDrop { event ->
+            // By their paths folders open too, and what a model needs from beside it is found.
+            if (event.paths.isEmpty()) model.openPicked(event.files) else model.open(viewerFiles(event.paths.map(::File)))
+        }
         onFilesOver { filesOver = it }
         onKeyDown { event ->
             when (event.key) {
@@ -45,10 +51,13 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         }
         if (narrow) {
             col()
-            header(narrow = true)
-            div {
-                id("strip"); row(); gap(8.px); px(12.px); pb(10.px); flexNone(); overflowXScroll()
-                for (item in model.opened + model.samples) chip(item.name, selected = item === model.selected) { flexNone(); onClick { model.select(item) } }
+            if (low) div {
+                row(); itemsCenter(); gap(8.px); pl(12.px); py(10.px); flexNone()
+                openButton { flexNone() }
+                strip().flex1().minW(0.px)
+            } else {
+                header(narrow = true)
+                strip().px(12.px).pb(10.px)
             }
         } else {
             row()
@@ -63,17 +72,29 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
             }
         }
         div {
-            col(); flex1(); minW(0.px); minH(0.px); gap(12.px); px(12.px); pb(12.px)
+            if (low) row() else col()
+            flex1(); minW(0.px); minH(0.px); gap(12.px); px(12.px); pb(12.px)
             if (!narrow) pt(12.px)
             div {
-                relative(); col(); flex1(); minH(0.px)
+                relative(); col(); flex1(); minW(0.px); minH(0.px)
                 child(stage)
                 caption()
                 model.failure?.let { failed(it) }
                 dropHint()
             }
-            player(narrow)
+            player().apply { if (low) w(PLAYER.px).hFull().overflowYScroll() }
         }
+    }
+
+    /** The files and samples in one row that scrolls. */
+    private fun Div.strip() = fadingRow(theme.palette.window) {
+        id("strip"); gap(8.px)
+        for (item in model.opened + model.samples) chip(item.name, selected = item === model.selected) { flexNone(); onClick { model.select(item) } }
+    }
+
+    private fun Div.openButton(more: Div.() -> Unit) = button("Open files", ButtonVariant.Primary) {
+        id("open"); onClick { model.pick(it.window) }
+        more()
     }
 
     /** Where an arrow key goes from here: a twentieth of the whole, or a tenth of a second where that is more. */
@@ -91,11 +112,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
             text("Animation viewer") { size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
             if (!narrow) caption("glTF, Lottie, GIF, WebP, APNG")
         }
-        button("Open files", ButtonVariant.Primary) {
-            id("open")
-            if (!narrow) wFull().justifyCenter()
-            onClick { model.pick(it.window) }
-        }
+        openButton { if (!narrow) wFull().justifyCenter() }
         if (!narrow) caption("or drop them onto the window")
     }
 
@@ -152,7 +169,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         }
     }
 
-    private fun Div.player(narrow: Boolean) = div {
+    private fun Div.player() = div {
         val palette = theme.palette
         id("player"); col(); gap(12.px); flexNone(); p(14.px); drop(palette.surface, 14f); border(1.px, palette.border)
         val moves = model.duration > 0f
@@ -172,6 +189,13 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
             }
             option("At rest", model.animation == ViewerModel.NONE) { model.choose(ViewerModel.NONE) }
         }
+        val cameras = model.cameras
+        if (cameras.isNotEmpty()) options("Camera", "cameras") {
+            option("Around it", model.seenThrough == ViewerModel.AROUND) { model.lookThrough(ViewerModel.AROUND) }
+            cameras.forEachIndexed { index, camera ->
+                option(camera.name.ifEmpty { "Camera ${index + 1}" }, model.seenThrough == index) { model.lookThrough(index) }
+            }
+        }
         div {
             row(); wrap(); gapY(12.px); gapX(20.px)
             options("Speed", "speeds") {
@@ -182,8 +206,14 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
                 for (backdrop in Backdrop.entries) option(backdrop.title, shown == backdrop) { model.backdrop = backdrop }
             }
             if (model.is3D) options("View", "view") {
-                option("Turn", model.turning) { model.turning = !model.turning }
+                option("Turn", model.turning) {
+                    model.lookThrough(ViewerModel.AROUND)
+                    model.turning = !model.turning
+                }
                 option("Ground", model.ground) { model.ground = !model.ground }
+                if ((model.content as? ViewerContent.Model)?.model?.hasLights == true) {
+                    option("Its light", model.ownLight) { model.ownLight = !model.ownLight }
+                }
                 option("Reset", false) { model.resetView() }
             } else options("View", "view") {
                 option("Reset", false) { model.resetView() }
@@ -210,6 +240,11 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         /** Below this width the list of files lies above the stage. */
         const val NARROW = 760f
         const val SIDE = 260f
+
+        /** Below this height, on a phone on its side, the player stands beside the stage, if the window is wide enough for both. */
+        const val LOW = 480f
+        const val LOW_WIDTH = 560f
+        const val PLAYER = 320f
     }
 }
 
@@ -246,6 +281,8 @@ private class ViewerStage(private val model: ViewerModel) : View() {
         val panY = model.panY
         val ground = model.ground
         val turning = model.turning
+        val ownLight = model.ownLight
+        val through = model.cameras.getOrNull(model.seenThrough)
         val animation = model.animation
         val moves = model.duration > 0f && model.playing
         model.moved
@@ -282,9 +319,9 @@ private class ViewerStage(private val model: ViewerModel) : View() {
                         val seenFrom = floatArrayOf(yaw, pitch, zoom, panX, panY)
                         val moved = moves || turning || !seenFrom.contentEquals(lastSeenFrom)
                         lastSeenFrom = seenFrom
-                        val mend = !moved || content.model.triangleCount <= MENDED_UP_TO
-                        scene(content.model, yaw, pitch, zoom, animation, seconds, model.turnedAt(frameTimeNanos), ground, backdrop, panX, panY, mend)
-                        if (moves || turning) nextFrame() else if (!mend) nextFrame(SETTLED_AFTER)
+                        val fine = !moved || content.model.triangleCount <= FINE_UP_TO
+                        scene(content.model, yaw, pitch, zoom, animation, seconds, model.turnedAt(frameTimeNanos), ground, backdrop, panX, panY, fine, through, ownLight)
+                        if (moves || turning) nextFrame() else if (!fine) nextFrame(SETTLED_AFTER)
                     }
                     is ViewerContent.Vector -> {
                         val box = placed(content.animation.width.toFloat(), content.animation.height.toFloat(), zoom, panX, panY)
@@ -316,7 +353,7 @@ private class ViewerStage(private val model: ViewerModel) : View() {
      */
     private fun PaintScope.scene(
         shown: Model3D, yaw: Float, pitch: Float, zoom: Float, animation: Int, seconds: Float, turned: Float,
-        ground: Boolean, backdrop: Backdrop, panX: Float, panY: Float, mend: Boolean,
+        ground: Boolean, backdrop: Backdrop, panX: Float, panY: Float, fine: Boolean, through: ModelCamera?, ownLight: Boolean,
     ) {
         if (posed !== shown || posedFor != animation) {
             if (posed !== shown) pose = shown.pose()
@@ -339,12 +376,17 @@ private class ViewerStage(private val model: ViewerModel) : View() {
             .translate(-(room[0] + room[3]) / 2f, -(room[1] + room[4]) / 2f, -(room[2] + room[5]) / 2f)
         val floor = -sizeY / 2f * scale
         val dark = backdrop == Backdrop.Dark
-        val lighting = if (dark) DarkLight(floor) else BrightLight(floor)
+        val own = ownLight && shown.hasLights
+        val light = if (dark) DarkLight(floor, own) else BrightLight(floor, own)
+        val lighting = if (own) pose.lighting(light, placed) else light
+        val camera = if (through != null) pose.camera(through, placed, aspect = width / height)
+        else camera(yaw * RADIANS, pitch * RADIANS, distance, -panX * pixel, panY * pixel)
         val shadows = ground && shown.triangleCount <= SHADOWS_UP_TO
-        scene3d(camera(yaw * RADIANS, pitch * RADIANS, distance, -panX * pixel, panY * pixel), lighting) {
+        scene3d(camera, lighting) {
             // Files bring parts that lie close together, a bottle in its holder.
-            mendOverlaps = mend
-            smoothEdges = true
+            mendOverlaps = fine
+            // Smooth edges on a large model that turns took a phone's battery nearly twice what stepped ones do.
+            smoothEdges = fine
             if (ground) ground(if (dark) DarkGround else LightGround, Lift.reset().translate(0f, floor, 0f), lit = false)
             model(pose, placed, castsShadow = shadows)
         }
@@ -427,8 +469,8 @@ private class ViewerStage(private val model: ViewerModel) : View() {
         /** Above this many triangles a model casts no shadow: its shadow costs as much as itself. */
         const val SHADOWS_UP_TO = 40_000
 
-        /** The triangles up to which a model that moves has its overlaps mended. */
-        const val MENDED_UP_TO = 10_000
+        /** The triangles up to which a model that moves has its overlaps mended and its edges smooth. */
+        const val FINE_UP_TO = 10_000
 
         /** How long after the last drag or zoom a larger one counts as standing, in milliseconds. */
         const val SETTLED_AFTER = 120L
@@ -445,13 +487,14 @@ private class ViewerStage(private val model: ViewerModel) : View() {
             Backdrop.Squares -> rgb(0xF3F3F1)
         }
 
-        fun BrightLight(floor: Float) = Lighting(
-            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC8C2B8), ambient = rgb(0x70747E),
+        // With the light of the file, [own], less of it is everywhere: it was set for a dim room.
+        fun BrightLight(floor: Float, own: Boolean) = Lighting(
+            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC8C2B8), ambient = rgb(if (own) 0x4A4D54 else 0x70747E),
             shadows = CastShadows(Color(0x4A20303A), floor),
         )
 
-        fun DarkLight(floor: Float) = Lighting(
-            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC0BCB4), ambient = rgb(0x5A6270),
+        fun DarkLight(floor: Float, own: Boolean) = Lighting(
+            direction = Point3D(-0.45f, 1f, 0.55f), color = rgb(0xC0BCB4), ambient = rgb(if (own) 0x353A44 else 0x5A6270),
             shadows = CastShadows(rgb(0x080C10).withAlpha(0.5f), floor),
         )
 

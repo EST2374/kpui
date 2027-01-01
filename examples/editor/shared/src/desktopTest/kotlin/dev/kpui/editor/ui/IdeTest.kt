@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryFs
 import dev.kpui.editor.model.TestDisk
@@ -475,11 +476,21 @@ class IdeTest {
         window.key("f", Modifiers(control = true, shift = true))
         assertEquals(BottomTool.Find, ide.bottomTool)
         assertEquals("fun", ide.findQuery.text)
-        // Typing in its field looks again.
-        window.window.textInput("c")
+        // Typing in its field looks for something else: the word is selected.
+        for (c in "funcs") {
+            window.window.textInput("$c")
+            settle(window)
+        }
         repeat(4) { settle(window) }
+        assertEquals("funcs", ide.findQuery.text)
         assertTrue(window.shows("Nothing found"))
-        window.key(Keys.Backspace)
+        // Asked for from its field it takes the word again and selects it again.
+        window.key("f", Modifiers(control = true, shift = true))
+        settle(window)
+        window.window.textInput("f")
+        settle(window)
+        assertEquals("f", ide.findQuery.text)
+        window.window.textInput("un")
         repeat(4) { settle(window) }
         assertEquals("fun", ide.findQuery.text)
         assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
@@ -508,7 +519,7 @@ class IdeTest {
         settle(window)
         window.window.textInput("c")
         repeat(4) { settle(window) }
-        assertEquals("func", ide.findQuery.text, "typed into the field, not into the code")
+        assertEquals("c", ide.findQuery.text, "typed into the field in place of the word, not into the code")
     }
 
     @Test
@@ -583,6 +594,51 @@ class IdeTest {
     }
 
     @Test
+    fun theToolStripeShowsSignsNotLetters() {
+        val ide = IdeView(project(), "/work/kpui")
+        val window = open(ide)
+        val scene = window.renderFrame()
+        val signs = scene.ops.filterIsInstance<DrawOp.Vector>()
+        for (name in listOf("Project (Alt+1)", "Problems (Alt+6)", "Settings (Ctrl+Alt+S)")) {
+            val button = window.boundsOf(name)
+            assertTrue(button.x < 36f, "$name is in the stripe")
+            assertTrue(window.find { it.text != null && !it.bounds.intersect(button).isEmpty }.isEmpty(), "$name shows no letter")
+            assertEquals(1, signs.count { button.contains(Point(it.x + 1f, it.y + 1f)) }, "$name has one sign")
+            assertTrue(window.window.semantics().find(name) != null, "$name is still what a screen reader hears")
+        }
+        // No two tools share a sign.
+        val inStripe = signs.filter { it.x < 36f && it.y > 40f }
+        assertEquals(inStripe.size, inStripe.map { it.path }.toSet().size)
+    }
+
+    @Test
+    fun lineNumbersAndCommentsCanBeRead() {
+        fun luminance(color: Color): Double {
+            fun part(c: Int) = (c / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+            return 0.2126 * part(color.red) + 0.7152 * part(color.green) + 0.0722 * part(color.blue)
+        }
+        fun contrast(a: Color, b: Color): Double {
+            val (dark, light) = listOf(luminance(a), luminance(b)).sorted()
+            return (light + 0.05) / (dark + 0.05)
+        }
+        for (theme in listOf(Theme.light(), Theme.dark())) {
+            val colors = CodeColors.forTheme(theme)
+            val page = theme.palette.window
+            // The line the caret is on has a wash over the page.
+            val wash = colors.currentLine
+            val line = page.mix(wash.withAlpha(1f), wash.alpha / 255f)
+            val name = if (theme.isDark) "dark" else "light"
+            for ((what, color) in listOf("line numbers" to colors.gutter, "comments" to colors.comment)) {
+                assertTrue(contrast(color, page) >= 4.5, "$what on the page, $name: ${contrast(color, page)}")
+                assertTrue(contrast(color, line) >= 4.5, "$what on the caret's line, $name: ${contrast(color, line)}")
+                assertTrue(contrast(color, theme.palette.surface) >= 4.5, "$what on a popup, $name")
+            }
+            // The numbers stay quieter than the code beside them.
+            assertTrue(contrast(colors.gutter, page) < contrast(colors.comment, page))
+        }
+    }
+
+    @Test
     fun theSettingsChangeTheLookAndTheTabSize() {
         val ide = IdeView(project(), "/work/kpui")
         val window = open(ide)
@@ -593,7 +649,7 @@ class IdeTest {
         assertTrue(ide.settingsOpen)
         window.clickText("Dark")
         settle(window)
-        assertEquals(dev.kpui.editor.model.Appearance.Dark, ide.settings.appearance)
+        assertEquals(Appearance.Dark, ide.settings.appearance)
         window.click("Tab size more")
         settle(window)
         assertEquals(5, ide.editorOf("/work/kpui/README.md")!!.code.tabSize)
@@ -601,6 +657,26 @@ class IdeTest {
         window.clickText("Done")
         settle(window)
         assertFalse(ide.settingsOpen)
+    }
+
+    @Test
+    fun theChosenLookIsThatOfASystemThatHasIt() {
+        // On a phone nothing around the view knows of the choice.
+        fun picture(width: Int, height: Int, around: Theme, look: Appearance): ByteArray {
+            val ide = IdeView(project(), "/work/kpui")
+            ide.changeSettings(ide.settings.copy(appearance = look))
+            val window = open(ide, width, height, around)
+            ide.open("/work/kpui/README.md")
+            settle(window)
+            return window.renderPng().also { window.dispose() }
+        }
+        for ((width, height) in listOf(1000 to 640, 360 to 780)) {
+            val dark = picture(width, height, Theme.dark(), Appearance.System)
+            val light = picture(width, height, Theme.light(), Appearance.System)
+            assertFalse(dark.contentEquals(light))
+            assertTrue(picture(width, height, Theme.light(), Appearance.Dark).contentEquals(dark), "dark at $width")
+            assertTrue(picture(width, height, Theme.dark(), Appearance.Light).contentEquals(light), "light at $width")
+        }
     }
 
     @Test

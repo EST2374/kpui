@@ -2,6 +2,7 @@ package dev.kpui.editor.model.lsp
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
@@ -34,6 +35,12 @@ interface LspTransport : AutoCloseable {
     suspend fun lastWords(): String? = null
 
     /**
+     * How many bytes went over it so far, either way, where it counts them: so that a large
+     * message on a slow network is not taken for silence.
+     */
+    val moved: Long get() = 0
+
+    /**
      * Whether it ended because the way to the server broke, not because the server stopped: a
      * new transport may well reach one. Never so for a process on this machine.
      */
@@ -48,8 +55,12 @@ internal class LastWords {
     // Only the thread that reads the error output writes it.
     @Volatile private var lines: List<String> = emptyList()
     private val ended = CompletableDeferred<Unit>()
+    private val outputEnded = CompletableDeferred<Unit>()
 
-    /** What came where messages belong but is none: some programs write there why they stop. */
+    /**
+     * What came where messages belong but is none: some programs write there why they stop. All
+     * of it is there after [endOutput].
+     */
     @Volatile var stray: String = ""
 
     fun add(line: String) {
@@ -61,13 +72,24 @@ internal class LastWords {
         ended.complete(Unit)
     }
 
+    /** Nothing [stray] comes after this. */
+    fun endOutput() {
+        outputEnded.complete(Unit)
+    }
+
     /**
-     * The lines, once all of them are there: the end of the messages can be seen before the last
-     * of the errors. Waits a moment only, as a program of the server's can keep the output open.
+     * The lines, once all of them are there, or what is [stray] where there are none: the end of
+     * the messages can be seen before the last of either. Waits a moment only, as a program of the
+     * server's can keep the output open.
      */
     suspend fun text(): String? {
         // On the wall clock, whatever the caller's dispatcher runs on.
-        withContext(Dispatchers.Default) { withTimeoutOrNull(WAIT_MILLIS) { ended.await() } }
+        withContext(Dispatchers.Default) {
+            withTimeoutOrNull(WAIT_MILLIS) {
+                ended.await()
+                if (lines.isEmpty()) outputEnded.await()
+            }
+        }
         val said = lines.ifEmpty { stray.lines().filter { it.isNotBlank() }.map(::shown).takeLast(MOST) }
         return said.joinToString("\n").ifEmpty { null }
     }
@@ -79,6 +101,50 @@ internal class LastWords {
         const val MOST = 12
         const val LONGEST = 400
         const val WAIT_MILLIS = 1000L
+    }
+}
+
+/**
+ * What a server's process writes to its standard output, as it comes: whole messages go to
+ * [messages]. A program that writes something else there is no server, and nobody waits for a
+ * message of it any longer; but it may only have begun to say why, so the rest is still read,
+ * and goes to [words].
+ */
+internal class ServerOutput(private val messages: Channel<String>, private val words: LastWords) {
+    private val decoder = ContentLengthFraming.Decoder()
+
+    // The end of what is no message, once something was none.
+    private var stray: ByteArray? = null
+
+    /** Takes the first [count] of [bytes]. */
+    fun feed(bytes: ByteArray, count: Int) {
+        val before = stray
+        if (before != null) return keep(before + bytes.copyOf(count))
+        try {
+            for (message in decoder.feed(bytes, 0, count)) messages.trySend(message)
+        } catch (malformed: IllegalArgumentException) {
+            keep(decoder.rest().encodeToByteArray())
+            messages.close()
+        }
+    }
+
+    /** Nothing comes after this. */
+    fun end() {
+        if (stray == null) words.stray = decoder.rest()
+        words.endOutput()
+        messages.close()
+    }
+
+    // Set each time and not only at the end, which a program that goes on running does not come to.
+    private fun keep(all: ByteArray) {
+        val kept = if (all.size <= MOST) all else all.copyOfRange(all.size - MOST, all.size)
+        stray = kept
+        words.stray = kept.decodeToString()
+    }
+
+    private companion object {
+        /** More than the last words are, however much a program writes. */
+        const val MOST = 16 * 1024
     }
 }
 

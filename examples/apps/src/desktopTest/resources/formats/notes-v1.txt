@@ -1,0 +1,5 @@
+kpui-move 1
+store notes
+s colors trip.md	Blue%0Asoup.md	Amber
+s pinned shopping.md%0Adoor-code.md
+s reading true

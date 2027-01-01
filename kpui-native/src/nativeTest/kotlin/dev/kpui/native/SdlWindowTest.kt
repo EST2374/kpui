@@ -5,10 +5,15 @@ import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.Modifiers
+import dev.kpui.PickedFile
 import dev.kpui.Rect
+import dev.kpui.TextKind
 import dev.kpui.View
 import dev.kpui.bg
 import dev.kpui.div
+import dev.kpui.flex
+import dev.kpui.textInput
+import dev.kpui.w
 import dev.kpui.mtAuto
 import dev.kpui.native.sdl.*
 import dev.kpui.percent
@@ -21,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.posix.memset
@@ -40,6 +46,7 @@ import kotlin.test.assertTrue
 class SdlWindowTest {
     private class Probe : View() {
         val log = ArrayList<String>()
+        var files = emptyList<PickedFile>()
 
         override fun render(): Element = div {
             size(200.px)
@@ -53,7 +60,7 @@ class SdlWindowTest {
                 onKeyDown { log.add("key ${it.key}" + (if (it.modifiers.control) " ctrl" else "") + it.text?.let { typed -> " types $typed" }.orEmpty()) }
                 onScrollWheel { log.add("scroll ${it.deltaX} ${it.deltaY}") }
                 onBack { log.add("back") }
-                onFileDrop { log.add("drop ${it.paths} ${it.localPosition.x} ${it.localPosition.y}") }
+                onFileDrop { log.add("drop ${it.paths} ${it.localPosition.x} ${it.localPosition.y}"); files = it.files }
                 onFilesOver { log.add("files $it") }
             }
         }
@@ -73,6 +80,18 @@ class SdlWindowTest {
                 onTextInput { }
                 caretBounds { Rect(10f, 20f, 1f, 16f) }
             }
+        }
+    }
+
+    /** A name and a password side by side, as a sign-in form has them. */
+    private class SignIn : View() {
+        var name by state("")
+        var secret by state("")
+
+        override fun render(): Element = div {
+            flex()
+            textInput(name, { name = it }) { w(100.px) }
+            textInput(secret, { secret = it }) { w(100.px); password() }
         }
     }
 
@@ -162,6 +181,26 @@ class SdlWindowTest {
             drop("/tmp/ä.kt", x = 60f)
         }
         assertEquals(listOf("drop [/tmp/a file.txt, /tmp/ordner] 40.0 50.0", "drop [/tmp/ä.kt] 60.0 50.0"), probe.log)
+        assertTrue(probe.files.isEmpty(), "what is not there is no file to read")
+    }
+
+    @Test
+    fun aFileLetGoOverTheWindowCanBeRead() = runBlocking {
+        val path = "/tmp/kpui-drop-ä.txt"
+        val bytes = "hello".encodeToByteArray()
+        assertTrue(bytes.usePinned { SDL_SaveFile(path, it.addressOf(0), bytes.size.convert()) })
+        try {
+            memScoped {
+                send(SDL_EVENT_DROP_BEGIN) { }
+                // A folder is only among the paths.
+                for (sent in listOf(path.cstr.ptr, "/tmp".cstr.ptr)) send(SDL_EVENT_DROP_FILE) { drop.x = 40f; drop.y = 50f; drop.data = sent }
+                send(SDL_EVENT_DROP_COMPLETE) { drop.x = 40f; drop.y = 50f }
+            }
+            assertEquals(listOf("kpui-drop-ä.txt"), probe.files.map { it.name })
+            assertEquals("hello", probe.files[0].read().decodeToString())
+        } finally {
+            SDL_RemovePath(path)
+        }
     }
 
     @Test
@@ -212,6 +251,47 @@ class SdlWindowTest {
         // Clicking nowhere text can go ends it again.
         click(150f, 150f)
         assertFalse(host.sdlTextInputActive())
+    }
+
+    @Test
+    fun theKeyboardIsToldWhatKindOfTextTheFieldTakes() {
+        val form = ApplicationScope(loop).window(title = "sign in", width = 200, height = 100) { SignIn() }
+        try {
+            loop.step(0)
+            click(20f, 10f, id = form.id)
+            loop.step(0)
+            assertTrue(form.sdlTextInputActive())
+            assertEquals(TextKind.Line, form.sdlTextKind())
+            // From the name to the password the text input stays on, and is started again so
+            // that Wayland's keyboard hears of the hidden, sensitive text.
+            click(120f, 10f, id = form.id)
+            loop.step(0)
+            assertTrue(form.sdlTextInputActive())
+            assertEquals(TextKind.Password, form.sdlTextKind())
+            click(20f, 10f, id = form.id)
+            loop.step(0)
+            assertEquals(TextKind.Line, form.sdlTextKind())
+        } finally {
+            form.close()
+        }
+    }
+
+    @Test
+    fun eachKindAsksTheKeyboardForWhatAndroidAsks() {
+        val password = textInputKind(TextKind.Password)
+        assertEquals(SDL_TextInputType.SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN, password.type, "no suggestions, nothing learnt")
+        assertFalse(password.autocorrect)
+        val prose = textInputKind(TextKind.Prose)
+        assertEquals(SDL_Capitalization.SDL_CAPITALIZE_SENTENCES, prose.capitalization)
+        assertTrue(prose.multiline && prose.autocorrect)
+        val code = textInputKind(TextKind.Code)
+        assertEquals(SDL_Capitalization.SDL_CAPITALIZE_NONE, code.capitalization)
+        assertTrue(code.multiline)
+        assertFalse(code.autocorrect, "words of code are not corrected")
+        assertFalse(textInputKind(TextKind.Literal).autocorrect)
+        // A single line is not capitalised, which SDL would do for text by default.
+        assertEquals(SDL_Capitalization.SDL_CAPITALIZE_NONE, textInputKind(TextKind.Line).capitalization)
+        assertFalse(textInputKind(TextKind.Line).multiline)
     }
 
     @Test

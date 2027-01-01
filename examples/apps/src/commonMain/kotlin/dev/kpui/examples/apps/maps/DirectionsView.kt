@@ -3,7 +3,10 @@ package dev.kpui.examples.apps.maps
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** The directions' icons, outlines on the 24 unit grid of [AppIcons]. */
@@ -79,6 +82,9 @@ private const val SAVED_ROW = 68f
 
 /** How many saved routes are offered at first while an end is typed. */
 private const val FEW_SAVED = 3
+
+/** The same for saved places: the saved routes and the last places stay in reach. */
+private const val FEW_PLACES = 5
 
 /** The widest a line's badge gets: on a phone's row the destination keeps as much again. */
 private const val BADGE = 132f
@@ -166,29 +172,72 @@ internal fun linePath(xs: DoubleArray, ys: DoubleArray, camera: MapCamera, world
     return path
 }
 
-// A walk as a row of dots, one every few pixels along its way.
+// A walk as a row of dots, one every few pixels along its way. Only the dots inside the canvas
+// are made: close in, a walk is many thousands of pixels long, and one with an end far outside
+// the map (a route's server and a kept route can say anything) had so many that the app ran out
+// of memory before the frame was drawn.
 private fun walkDots(scope: PaintScope, leg: RouteLeg, camera: MapCamera, world: Double, middleX: Float, middleY: Float) {
     val xs = leg.mercatorX
     val ys = leg.mercatorY
     if (xs.isEmpty()) return
     val ink = LegMode.Walk.color
+    // The canvas with room for a dot whose middle is just outside.
+    val right = middleX * 2f + DOT * 2f
+    val bottom = middleY * 2f + DOT * 2f
     var carry = 0f
     var px = middleX + ((xs[0] - camera.x) * world).toFloat()
     var py = middleY + ((ys[0] - camera.y) * world).toFloat()
-    scope.quad(Rect(px - DOT, py - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
+    if (px >= -DOT * 2f && px <= right && py >= -DOT * 2f && py <= bottom) {
+        scope.quad(Rect(px - DOT, py - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
+    }
     for (i in 1 until xs.size) {
         val x = middleX + ((xs[i] - camera.x) * world).toFloat()
         val y = middleY + ((ys[i] - camera.y) * world).toFloat()
-        val length = hypot(x - px, y - py)
-        var along = DOT_GAP - carry
-        while (along <= length) {
-            val t = along / length
-            val dx = px + (x - px) * t
-            val dy = py + (y - py) * t
-            scope.quad(Rect(dx - DOT, dy - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
-            along += DOT_GAP
+        val dx = x.toDouble() - px
+        val dy = y.toDouble() - py
+        val length = hypot(dx, dy)
+        // A point that is nowhere has no way to it; the dots begin again after it.
+        if (!length.isFinite()) {
+            carry = 0f
+            px = x
+            py = y
+            continue
         }
-        carry = (carry + length) % DOT_GAP
+        // The part of this piece inside the canvas, from 0 at its start to 1 at its end.
+        var from = 0.0
+        var to = 1.0
+        if (dx == 0.0) {
+            if (px < -DOT * 2f || px > right) to = -1.0
+        } else {
+            val a = (-DOT * 2f - px) / dx
+            val b = (right - px) / dx
+            from = max(from, min(a, b))
+            to = min(to, max(a, b))
+        }
+        if (dy == 0.0) {
+            if (py < -DOT * 2f || py > bottom) to = -1.0
+        } else {
+            val a = (-DOT * 2f - py) / dy
+            val b = (bottom - py) / dy
+            from = max(from, min(a, b))
+            to = min(to, max(a, b))
+        }
+        if (from <= to) {
+            // The dots before the canvas are counted, not made. From there on in doubles: a piece
+            // that began a world away has its dots millions of pixels along, where a float is
+            // several pixels coarse.
+            val first = (DOT_GAP - carry).toDouble()
+            var along = first + floor(max(0.0, (from * length - first) / DOT_GAP)) * DOT_GAP
+            var dots = ((to * length - along) / DOT_GAP).toInt() + 2
+            while (along <= length && dots-- > 0) {
+                val t = along / length
+                val dotX = (px + dx * t).toFloat()
+                val dotY = (py + dy * t).toFloat()
+                scope.quad(Rect(dotX - DOT, dotY - DOT, DOT * 2f, DOT * 2f), ink, radius = DOT, borderWidth = 1f, borderColor = Color.White)
+                along += DOT_GAP
+            }
+        }
+        carry = ((carry + length) % DOT_GAP).toFloat()
         px = x
         py = y
     }
@@ -210,9 +259,8 @@ private const val DOT_GAP = 10f
 internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private val directions get() = model.directions
 
-    // The sheet along the bottom on a phone, a view of its own: while a finger drags it, it
+    // The sheet along the bottom on a phone, a view of its own: when it goes up or down, it
     // renders again and the rest of the directions does not.
-    private val drag = SheetDrag()
     private val sheet = RoutesSheet()
 
     /** How tall the card with the ends is: about, until it was laid out. */
@@ -221,6 +269,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     // Whether every saved route is listed under an empty field, not only the newest.
     private var allSaved by state(false)
+
+    // And whether every saved place is.
+    private var allPlaces by state(false)
 
     private val fromFocus = FocusHandle()
     private val toFocus = FocusHandle()
@@ -233,18 +284,24 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     /** How far the map's buttons move up, out of the sheet's way. */
     fun lift(width: Float, height: Float): Float =
-        if (width >= WIDE || directions.editing != null) 0f else shownSheet(height, directions.collapsed)
+        if (beside(width, height) || directions.editing != null) 0f else shownSheet(height, directions.collapsed)
 
     fun Div.panels(width: Float, height: Float) {
-        if (width >= WIDE) {
-            model.cover(PANEL_WIDTH + 24f, 0f, 0f, BUTTONS)
+        if (beside(width, height)) {
+            val low = low(width, height)
+            val split = directions.editing != null && split(width, height)
+            if (!split) model.cover(column(width) + 24f, 0f, 0f, BUTTONS)
             div {
-                id("directions"); absolute(); left(12.px); top(12.px); bottom(12.px); w(PANEL_WIDTH.px); col(); gap(10.px)
+                id("directions"); absolute(); left(12.px); top((if (split) 8f else 12f).px)
                 animate(1f, PANEL_IN, from = 0f) { t -> opacity(t); translate(((t - 1f) * 16f).px, 0.px) }
-                endsCard()
+                // Side by side under a keyboard: the field being typed in, and what it finds.
+                if (split) { row(); itemsStart(); right(12.px); bottom(0.px); gap(12.px) } else { col(); bottom(12.px); w(column(width).px); gap(10.px) }
+                // On a low map a route's steps have the whole column: its header leads back.
+                if (!low || directions.editing != null || directions.chosen == null) endsCard(low, split)
                 div {
-                    col(); flex1(); minH(0.px); drop(16f); bg(theme.palette.surface); shadowLg(); overflowHidden()
-                    if (directions.editing != null) suggestions() else routes()
+                    col(); minH(0.px); drop(16f); bg(theme.palette.surface); shadowLg(); overflowHidden()
+                    if (split) { w(half(width).px); maxH(100.percent) } else flex1()
+                    if (directions.editing != null) suggestions(hint = !split) else routes(low)
                 }
             }
         } else {
@@ -268,22 +325,30 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     // ---- the two ends, how and when ----
 
-    private fun Div.endsCard() = div {
+    // On a [low] map how and when are asked for in the list below; when it is [split], only the
+    // field being typed in is there. The others keep their place, so that this one keeps the focus.
+    private fun Div.endsCard(low: Boolean = false, split: Boolean = false) = div {
         val palette = theme.palette
-        id("route-ends"); col(); gap(8.px); p(10.px); drop(16f); bg(palette.surface); shadowMd(); flexNone()
+        id("route-ends"); col(); gap(8.px); p(10.px); if (split) w(half(mapBox().width).px); drop(16f); bg(palette.surface); shadowMd(); flexNone()
         onSizeChange { cardHeight = it.height }
         div {
             row(); itemsCenter(); gap(4.px)
             iconTap("directions-close", AppIcons.Back, "Close the directions") { directions.close() }
             div {
-                col(); flex1(); minW(0.px); gap(6.px)
-                endField(RouteEnd.From)
-                endField(RouteEnd.To)
+                col(); flex1(); minW(0.px); if (!split) gap(6.px)
+                endField(RouteEnd.From, shown = !split || directions.editing == RouteEnd.From)
+                endField(RouteEnd.To, shown = !split || directions.editing == RouteEnd.To)
             }
-            iconTap("route-swap", RouteIcons.Swap, "Swap start and destination") { directions.swap() }
+            if (!split) iconTap("route-swap", RouteIcons.Swap, "Swap start and destination") { directions.swap() }
         }
+        if (!low) howAndWhen(low = false)
+    }
+
+    // The way of travelling and the time.
+    private fun Div.howAndWhen(low: Boolean) {
         div {
-            row(); gap(6.px); itemsCenter()
+            row(); itemsCenter()
+            if (low) { wrap(); gap(5.px) } else gap(6.px)
             for (mode in TravelMode.entries) {
                 chip(mode.label, selected = mode == directions.travel, icon = mode.icon()) {
                     id("travel-${mode.name.lowercase()}"); onClick { directions.chooseTravel(mode) }
@@ -298,12 +363,13 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.endField(end: RouteEnd) {
+    private fun Div.endField(end: RouteEnd, shown: Boolean) {
         val palette = theme.palette
         val start = end == RouteEnd.From
         val empty = directions.unnamed(end)?.name ?: if (start) "Choose start" else "Choose destination"
         div {
             row(); itemsCenter(); gap(8.px)
+            if (!shown) { h(0.px); overflowHidden() }
             // A ring for the start, a dot for the end, as on the map.
             div {
                 size(12.px); flexNone(); roundedFull()
@@ -319,7 +385,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     // ---- suggestions for the field being typed in ----
 
-    private fun Div.suggestions() = div {
+    private fun Div.suggestions(hint: Boolean = true) = div {
         val palette = theme.palette
         val end = directions.editing ?: return@div
         // As tall as what it offers, up to the box it is in: on a phone that box is as tall as its content.
@@ -332,15 +398,22 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
         // As in the map's search: what fits the words, the places chosen before first.
         val typed = directions.typed(end)
-        if (typed.isEmpty()) savedRoutes(if (allSaved) SavedRoutes.MOST else FEW_SAVED)
-        val recents = if (typed.isEmpty()) model.recents else model.recentsFor(typed)
-        val results = directions.results.orEmpty().filter { found -> recents.none { it.same(found) } }
+        val places = model.choiceFor(typed, directions.results.orEmpty())
+        val results = places.results
         val note = directions.searchNote
         val here = model.fix?.point
-        if (typed.isEmpty()) {
+        val few = if (typed.isEmpty() && !allPlaces) places.saved.take(FEW_PLACES) else places.saved
+        for (saved in few) {
+            suggestion("suggest-saved-${saved.place.key}", saved.spoken(here), { directions.pick(end, saved.place) }) { savedPlaceRow(saved, here) }
+        }
+        if (few.size < places.saved.size) {
+            button("Show all ${places.saved.size} places", ButtonVariant.Ghost) { id("places-all"); selfStart(); ml(8.px); flexNone(); onClick { allPlaces = true } }
+        }
+        if (typed.isEmpty()) savedRoutes(if (allSaved) SavedRoutes.MOST else FEW_SAVED)
+        if (typed.isEmpty() && hint) {
             text("Type a place, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
         }
-        for (place in recents) {
+        for (place in places.recents) {
             suggestion("suggest-recent-${place.key}", place.spoken(here), { directions.pick(end, place) }) { placeRow(place, here, recent = true) }
         }
         for (place in results) {
@@ -442,44 +515,40 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     // ---- the ways found ----
 
-    private fun Div.routes() {
+    // On a [low] map the list has no header, which the card above makes up for, and begins with how and when.
+    private fun Div.routes(low: Boolean) {
         val chosen = directions.chosen?.let(directions.options::getOrNull)
         div { h(6.px); flexNone() }
         if (chosen != null) {
             detailsHeader(chosen)
             details(chosen)
         } else {
-            listHeader()
-            list()
+            if (!low) listHeader()
+            list(low)
         }
     }
 
     /**
-     * The routes' sheet on a phone, along the bottom: dragged by its handle and header, it goes
-     * down to its header ([Directions.collapsed]) and no further, so that a drag never throws a
-     * route away: only the cross and back close the directions. Pulled on below its header it
-     * gives a little and comes back; a tap on the header or a drag up brings it up again. It
-     * moves by translation, so that the list inside keeps its layout while it does.
+     * The routes' sheet on a phone, along the bottom, a `standingSheet` with two stops: all of it,
+     * and its handle and header ([Directions.collapsed]). A drag takes it down to its header and
+     * no further, so that it never throws a route away: only the cross and back close the
+     * directions. A tap on the header or a drag up brings it up again.
      */
     private inner class RoutesSheet : View() {
-        override fun render(): Element = div {
-            val height = mapBox().height
-            val full = sheetHeight(height)
-            val rest = if (directions.collapsed) full - PEEK else 0f
-            val offset = sheetOffset(full, rest + drag.pull)
-            absolute(); left(0.px); right(0.px); bottom(0.px); h(full.px); col()
-            // Under the finger at once; glides to where it was let go, and slides up when it
-            // appears. On a box with nothing of its own to paint: an animated translation moves
-            // an element's children but not its own background (FEEDBACK.md, 186).
-            animate(offset, SNAP, held = drag.dragging, velocity = drag.speed, from = offset + 24f) { y -> translate(0.px, y.px) }
-            animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
-            div { sheet(full, rest) }
-        }
+        override fun render(): Element = standingSheet(
+            stops = listOf(PEEK.px, 100.percent),
+            stop = if (directions.collapsed) 0 else 1,
+            onStopChange = { if (it == 0) directions.collapse() else directions.expand() },
+            block = {
+                h(sheetHeight(mapBox().height).px)
+                animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
+            },
+        ) { sheet() }
 
-        private fun Div.sheet(full: Float, rest: Float) {
+        private fun Div.sheet() {
             val palette = theme.palette
             val collapsed = directions.collapsed
-            id("routes-sheet"); flex1(); minH(0.px); col()
+            id("routes-sheet")
             rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
             val chosen = directions.chosen?.let(directions.options::getOrNull)
             div {
@@ -492,28 +561,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 role(Role.Button); label(if (collapsed) spoken(words, "show") else words)
                 // How many were found is said when they are there: the search takes a while.
                 if (chosen == null) liveRegion()
-                drag.dragZone(this) { pull, velocity ->
-                    // Below its header the sheet gives only a little, whatever the finger's speed.
-                    if (rest + pull > full - PEEK) drag.stand()
-                    letGo(full, rest + pull, velocity)
-                }
-                onClick { if (!drag.wasDrag && directions.collapsed) directions.expand() }
+                onClick { if (directions.collapsed) directions.expand() }
                 div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); mb(2.px); bg(palette.borderStrong) }
                 if (chosen != null) detailsHeader(chosen) else listHeader()
             }
             if (chosen != null) details(chosen) else list()
-        }
-
-        // Where the finger let the sheet go, [at] pixels below its top: up, or down to its
-        // header. A flick goes the way it went; else the nearer of the two. However far down
-        // and however fast, the header stays: the route on the map is not a drag's to discard.
-        private fun letGo(full: Float, at: Float, velocity: Float) {
-            when {
-                velocity > SheetDrag.FLING -> directions.collapse()
-                velocity < -SheetDrag.FLING -> directions.expand()
-                at > (full - PEEK) / 2f -> directions.collapse()
-                else -> directions.expand()
-            }
         }
     }
 
@@ -533,18 +585,21 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     }
 
     private fun Div.closeButton() {
-        iconTap("routes-close", AppIcons.Close, "Close the directions") { if (!drag.wasDrag) directions.close() }
+        iconTap("routes-close", AppIcons.Close, "Close the directions") { directions.close() }
     }
 
-    private fun Div.list() = div {
+    private fun Div.list(low: Boolean = false) = div {
         val palette = theme.palette
         id("route-list"); col(); flex1(); minH(0.px); overflowYScroll()
+        if (low) div { col(); flexNone(); gap(4.px); px(6.px); pt(4.px); howAndWhen(low = true) }
         model.journey.left?.let { leftJourney(it) }
         val note = directions.note
         val kept = directions.keptAt
         when {
             directions.from == null || directions.to == null -> message("Choose where to start and where to go.")
-            directions.waiting -> message("Waiting for the phone to say where it is...")
+            directions.placeRefused -> placeRefused()
+            directions.waiting ->
+                message(if (directions.waitingLong) "The phone still does not know where it is. Is its location switched on?" else "Waiting for the phone to say where it is...")
             directions.planning && directions.plan == null -> message("Looking for routes...")
         }
         if (note != null) {
@@ -584,6 +639,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         button(if (busy) "Looking..." else label, ButtonVariant.Ghost, enabled = directions.paging == null && !directions.planning) {
             id(key); onClick { onTap() }
         }
+    }
+
+    private fun Div.placeRefused() {
+        message("Maps may not see where you are. Choose a place to start or go to, or allow your location.")
+        button("Allow location", ButtonVariant.Primary) { id("route-allow-place"); selfStart(); ml(16.px); flexNone(); onClick { directions.allowPlace() } }
     }
 
     private fun Div.message(words: String) = div {
@@ -664,7 +724,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.detailsHeader(route: Itinerary) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(4.px); px(6.px); pb(6.px); flexNone(); borderB(1.px); borderColor(palette.border)
-        iconTap("route-back", AppIcons.Back, "Back to the routes") { if (!drag.wasDrag) directions.unchoose() }
+        iconTap("route-back", AppIcons.Back, "Back to the routes") { directions.unchoose() }
         div {
             col(); flex1(); minW(0.px)
             text("${directions.clockTime(route.start)} – ${directions.clockTime(route.end)}") { size(16.px); weight(FontWeight.Medium) }
@@ -675,13 +735,13 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val state = model.offline.state
         val kept = directions.isSaved && state != OfflineState.Missing && state != OfflineState.Saving
         iconTap("route-save", if (kept) RouteIcons.Saved else RouteIcons.Save, if (kept) "Saved for offline" else "Save for offline") {
-            if (!drag.wasDrag) directions.save()
+            directions.save()
         }
         // Travelling it: the map follows the phone along the route, a leg at a time.
         button(variant = ButtonVariant.Primary) {
             id("route-start"); flexNone(); pl(10.px); pr(14.px)
             role(Role.Button); label("Start")
-            onClick { if (!drag.wasDrag) directions.startJourney() }
+            onClick { directions.startJourney() }
             icon(RouteIcons.Go) { size(17.px); stroke(2f); color(theme.palette.onAccent) }
             text("Start")
         }
@@ -695,7 +755,9 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         if (directions.told) offlineMap()
         div {
             id("route-legs"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); py(10.px)
-            for (index in route.legs.indices) step(route, index)
+            // Without a server there is nobody to ask what leaves a stop.
+            val onStop: ((RouteStop, Long) -> Unit)? = if (model.routes != null) directions::showStop else null
+            for (index in route.legs.indices) step(route, index, onStop = onStop)
             if (route.realTime) text("Times with live data from the operators.") { pt(10.px); size(11.px); color(palette.textMuted) }
             credit()
         }
@@ -704,16 +766,16 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     /**
      * Leg [index] of [route] with the stops it leads between, and the end after the last one. On
      * a journey's current leg, [at] says how far along it the traveller is, and [here] draws
-     * the sign there.
+     * the sign there. A tap on a stop goes to [onStop] with the time the route is there.
      */
-    internal fun Div.step(route: Itinerary, index: Int, at: JourneyPlace? = null, here: Div.() -> Unit = {}) {
+    internal fun Div.step(route: Itinerary, index: Int, at: JourneyPlace? = null, onStop: ((RouteStop, Long) -> Unit)? = null, here: Div.() -> Unit = {}) {
         val leg = route.legs[index]
         val name = when (index) {
             0 -> directions.from?.name?.takeIf { directions.from?.kind != PlaceKind.Here } ?: leg.from.name.endName("Start")
             else -> leg.from.name
         }
         if (leg.mode.transit) {
-            ride(index, leg, name, at, here)
+            ride(index, leg, name, at, onStop, here)
         } else {
             // A walk starts where the leg before ended, which is already shown.
             if (index == 0) stopRow(directions.clockTime(leg.start), 0, name, null, LegMode.Walk.color, filled = false)
@@ -738,7 +800,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         id("route-offline"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(44.px); borderB(1.px); borderColor(palette.border)
         animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
         val words = when {
-            saving -> "Saving the map · ${(offline.share * 100).roundToInt()} % · ${OfflineMap.size(offline.bytes)}"
+            saving -> "Saving the map · ${(offline.share * 100).roundToInt()}% · ${OfflineMap.size(offline.bytes)}"
             trouble != null -> trouble
             !offline.available -> "Route saved, its map needs a connection"
             offline.state != OfflineState.Kept -> "Route saved, its map not all"
@@ -754,11 +816,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     // MOTIS calls the ends of a route "START" and "END".
     private fun String.endName(instead: String) = if (isEmpty() || this == "START" || this == "END") instead else this
 
-    private fun Div.ride(index: Int, leg: RouteLeg, name: String, at: JourneyPlace?, here: Div.() -> Unit) {
+    private fun Div.ride(index: Int, leg: RouteLeg, name: String, at: JourneyPlace?, onStop: ((RouteStop, Long) -> Unit)?, here: Div.() -> Unit) {
         val palette = theme.palette
         // Not left yet: the traveller is before the stop it leaves from.
         if (at != null && !at.aboard) here()
-        stopRow(directions.clockTime(leg.start), leg.delayMinutes, name, leg.from, leg.color, filled = false, scheduled = leg.scheduledStart.takeIf { leg.delayMinutes > 0 })
+        stopRow(directions.clockTime(leg.start), leg.delayMinutes, name, leg.from, leg.color, filled = false, scheduled = leg.scheduledStart.takeIf { leg.delayMinutes > 0 }, key = "stop-$index-from", onTap = onStop?.takeIf { leg.from.name == leg.from.name.endName("") }?.let { { it(leg.from, leg.start) } })
         div {
             id("leg-$index"); row(); gap(10.px)
             div { w(TIME_WIDTH.px); flexNone() }
@@ -794,12 +856,12 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                         text(if (open) "▴" else "▾") { size(12.px); color(palette.accent) }
                     }
                     if (open) {
-                        for (stop in leg.stops) stopBetween(stop)
+                        for ((number, stop) in leg.stops.withIndex()) stopBetween(stop, key = "stop-$index-$number", onTap = onStop?.let { { it(stop, stop.arrival ?: stop.departure ?: leg.start) } })
                     }
                 }
             }
         }
-        stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, leg.to.name, leg.to, leg.color, filled = false, scheduled = leg.scheduledEnd.takeIf { leg.arrivalDelayMinutes > 0 })
+        stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, leg.to.name, leg.to, leg.color, filled = false, scheduled = leg.scheduledEnd.takeIf { leg.arrivalDelayMinutes > 0 }, key = "stop-$index-to", onTap = onStop?.takeIf { leg.to.name == leg.to.name.endName("") }?.let { { it(leg.to, leg.end) } })
     }
 
     // What the operators say about the ride: what may change it in full view, a line each that
@@ -824,10 +886,15 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private fun Div.notice(key: String, alert: ServiceAlert, loud: Boolean) =
         noticeBox(key, alert, loud, key in directions.opened, { directions.toggleNotice(key) }) { directions.openNotice(alert) }
 
-    private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false) = div {
+    private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false, key: String? = null, onTap: (() -> Unit)? = null) = div {
         row(); gap(8.px); py(2.px); if (passed) opacity(PASSED)
         val at = stop.departure ?: stop.arrival
-        readAs(spoken(at?.let(directions::clockTime), stop.name, if (stop.cancelled) "not served" else null, if (passed) "passed" else null))
+        val words = spoken(at?.let(directions::clockTime), stop.name, if (stop.cancelled) "not served" else null, if (passed) "passed" else null)
+        if (onTap == null) readAs(words) else {
+            // A finger needs more room than an eye.
+            minH(30.px); itemsCenter()
+            tappable(key!!, words, onTap)
+        }
         text(at?.let(directions::clockTime) ?: "") { w(40.px); size(12.px); color(theme.palette.textMuted) }
         text(stop.name) { size(12.px); flex1(); minW(0.px); ellipsis(); if (stop.cancelled) lineThrough() }
     }
@@ -849,10 +916,11 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.stopRow(time: String, late: Int, name: String, stop: RouteStop?, ring: Color, filled: Boolean, scheduled: Long? = null) = div {
+    private fun Div.stopRow(time: String, late: Int, name: String, stop: RouteStop?, ring: Color, filled: Boolean, scheduled: Long? = null, key: String? = null, onTap: (() -> Unit)? = null) = div {
         val palette = theme.palette
         row(); itemsCenter(); gap(10.px)
-        readAs(spoken(time, spokenLate(late), name, stop?.spokenTrack(), if (stop?.cancelled == true) "not served" else null))
+        val words = spoken(time, spokenLate(late), name, stop?.spokenTrack(), if (stop?.cancelled == true) "not served" else null)
+        if (onTap == null) readAs(words) else tappable(key!!, words, onTap)
         div {
             col(); w(TIME_WIDTH.px); flexNone()
             text(time) { size(14.px); weight(FontWeight.Medium); color(if (late > 0) palette.danger else palette.text) }
@@ -871,6 +939,15 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
                 text("Platform $track$was") { size(12.px); color(if (stop.trackChanged) palette.danger else palette.textMuted) }
             }
         }
+        if (onTap != null) text("›") { size(16.px); flexNone(); color(palette.textMuted) }
+    }
+
+    // A stop that shows what leaves it.
+    private fun Div.tappable(key: String, words: String, onTap: () -> Unit) {
+        id(key); cursorPointer(); rounded(8.px)
+        role(Role.Button); label(spoken(words, "show its departures"))
+        active { bg(theme.palette.surfacePressed) }
+        onClick { onTap() }
     }
 
     // ---- when ----
@@ -909,7 +986,29 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         /** From this width on, the directions are a column on the left instead of a card and a sheet. */
         const val WIDE = 720f
 
-        const val PANEL_WIDTH = 380f
+        private const val PANEL_WIDTH = 380f
+
+        // A map lower than this has no room for something along its bottom; from LOW_WIDTH on it has room beside it.
+        private const val LOW = 480f
+        private const val LOW_WIDTH = 480f
+
+        // What a keyboard leaves of a phone's map when it is held sideways: a field and little more.
+        private const val TYPING = 200f
+
+        /** Whether what belongs to the map stands in a column on its left: in a wide window, and on a phone held sideways. */
+        fun beside(width: Float, height: Float): Boolean = width >= WIDE || low(width, height)
+
+        /** Whether the map is that of a phone held sideways: wide enough for a column, and low. */
+        fun low(width: Float, height: Float): Boolean = height < LOW && width > LOW_WIDTH
+
+        /** Whether a keyboard leaves so little of a low map that a field and what it finds stand side by side. */
+        fun split(width: Float, height: Float): Boolean = low(width, height) && height < TYPING
+
+        /** How wide the column on the left is; on a phone half of the map stays free. */
+        fun column(width: Float): Float = if (width >= WIDE) PANEL_WIDTH else width / 2f - 4f
+
+        /** How wide each of the two is when the map is [split]. */
+        fun half(width: Float): Float = (width - 36f) / 2f
 
         /** How tall the sheet of routes is on a phone [height] pixels tall. */
         fun sheetHeight(height: Float): Float = (height * 0.46f).coerceAtLeast(240f)
@@ -919,21 +1018,6 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
         /** How tall the sheet is when it is down to its handle and header. */
         const val PEEK = 72f
-
-        /** How far the sheet gives when it is pulled on below its header, at the most. */
-        const val GIVE = 20f
-
-        /**
-         * How far below its place a sheet [full] pixels tall is drawn when a finger has it [at]
-         * pixels down: with the finger down to its header ([peek] tall), then less and less of the way, and
-         * never more than [GIVE] past it, so that its header stays on the map.
-         */
-        fun sheetOffset(full: Float, at: Float, peek: Float = PEEK): Float {
-            val lowest = full - peek
-            if (at <= lowest) return at.coerceAtLeast(0f)
-            val past = at - lowest
-            return lowest + GIVE * past / (past + 3f * GIVE)
-        }
 
         /** About how tall the card with the ends is, before it is laid out the first time. */
         private const val TOP_CARD = 196f
@@ -948,7 +1032,6 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         internal fun warnInk(): Color = if (theme.isDark) rgb(0xF0B860) else rgb(0x8F5200)
 
         private const val PANEL_IN = 200
-        private val SNAP = Spring(300)
         /** How much of what lies behind the traveller still shows. */
         const val PASSED = 0.5f
 

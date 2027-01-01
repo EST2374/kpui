@@ -22,6 +22,8 @@ fun Any?.at(vararg path: Any): Any? = path.fold(this) { value, key ->
 
 private class JsonReader(private val text: String) {
     private var i = 0
+    // A value in a value takes a call in a call, and a native program that runs out of stack ends without a word.
+    private var depth = 0
 
     private fun fail(): Nothing = throw IllegalArgumentException("no JSON at $i")
     private fun peek(): Char = if (i < text.length) text[i] else fail()
@@ -34,15 +36,21 @@ private class JsonReader(private val text: String) {
         skip()
         return when (peek()) {
             '{' -> LinkedHashMap<String, Any?>().also { map ->
-                items('}') { val key = string(); skip(); take(':'); map[key] = value() }
+                inside { items('}') { val key = string(); skip(); take(':'); map[key] = value() } }
             }
-            '[' -> ArrayList<Any?>().also { list -> items(']') { list.add(value()) } }
+            '[' -> ArrayList<Any?>().also { list -> inside { items(']') { list.add(value()) } } }
             '"' -> string()
             't' -> word("true", true)
             'f' -> word("false", false)
             'n' -> word("null", null)
             else -> number()
         }
+    }
+
+    private inline fun inside(read: () -> Unit) {
+        if (++depth > DEEPEST) fail()
+        read()
+        depth--
     }
 
     private inline fun items(close: Char, item: () -> Unit) {
@@ -96,3 +104,6 @@ private class JsonReader(private val text: String) {
         }
     }
 }
+
+/** What hyprctl, pactl and the weather's service answer is a handful of levels deep. */
+private const val DEEPEST = 64

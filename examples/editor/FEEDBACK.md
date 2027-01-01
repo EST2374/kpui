@@ -21,11 +21,15 @@ and what would have helped. When a framework change resolves a point, mark it *D
    the `uniformList`, plus `itemsStart()` so rows are as wide as their text; found by trying),
    and the gutter scrolls away with them, where an IDE keeps it in place. *Would help:* a
    sticky element (CSS `position: sticky; left: 0`), or two scroll containers that share an
-   offset.
+   offset. *Since then:* the editor keeps it in place itself, with a `Div` over the code whose
+   `paint` moves its origin by the list's `ScrollHandle` (`Pinned` in `CodeView.kt`). It works
+   because the box is painted again while scrolling; a sticky element would still spare the
+   opaque background, the order of the children and the hit tests by hand.
 4. **The scroll width comes from the rows built.** With `itemsStart()` the list is as wide as
    the widest row in view, so the horizontal range changes while scrolling down. An editor
    knows its longest line; *would help:* a content width that the caller can give a
-   `uniformList`.
+   `uniformList`. *Since then:* scrolled sideways, the editor gives new rows the width
+   that was there, or short lines further down scrolled the code back (`widthOfRows`).
 5. **`uniformList` has no handle.** `list` has `ListHandle` (`scrollToItem`, `revealItem`);
    `uniformList` has nothing, so "go to line" (E1) has no way in, short of `Window.scroll`
    with pixel amounts as the tests do. *Would help:* the same `ListHandle` for `uniformList`.
@@ -435,3 +439,13 @@ and what would have helped. When a framework change resolves a point, mark it *D
     it the same way. `selectAllOnFocus()` is all or nothing, and the field's selection is not
     its caller's to set. Workaround: none, the prompt selects the whole name. *Would help:*
     `selectOnFocus(range)`, or a selection next to `value` as Compose's `TextFieldValue` has.
+
+## After the pass for plain interfaces
+
+71. **A dialog is too high when a row in it has a name with `flex1()`.** The settings dialog
+    was 516 px high for 290 px of content: its two rows "Font size" and "Tab size" are
+    `row { text(name) { flex1() }; button; text; button }`, and the dialog's height came out as
+    if each name were broken into one letter a line, although it is then laid out on one. A
+    popover's box is as large as its content, so its height seems to be asked for before the
+    box has its width. Workaround: `maxLines(1)` on the name. *Would help:* the height of a box
+    that is as large as its content measured at the width it gets.

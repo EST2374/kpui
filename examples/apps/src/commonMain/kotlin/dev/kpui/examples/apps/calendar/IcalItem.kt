@@ -49,7 +49,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         if (calledOff(event)) return@mapNotNull null
         CalendarEvent(
             if (occurrence.changed == null) id else changedId(id, occurrence.changed), calendar, event.text(TITLE),
-            occurrence.start.wall(clock), wallEnd(event, occurrence.start), occurrence.start.allDay, event.text(PLACE),
+            occurrence.start.wall(clock), wallEnd(event, occurrence.start), occurrence.start.allDay, event.text(PLACE), EventColors.read(event.line(COLOR)?.value),
             repeats = occurrence.changed == null && repeats,
         ).takeIf { it.firstDay <= to && it.lastDay >= from }
     }
@@ -155,6 +155,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
             title = event.text(TITLE), start = begin, end = wallEnd(event, start), allDay = start.allDay,
             location = event.text(PLACE), notes = event.text(NOTES), repeat = repeat,
             otherRule = if (repeat != null) null else rule ?: event.line(DATES)?.value, notify = event.children.mapNotNull(::minutesBefore).distinct(),
+            color = EventColors.read(event.line(COLOR)?.value),
         )
     }
 
@@ -369,22 +370,25 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         return write(root.copy(children = children), draft)
     }
 
-    // A changed time of a series says the new words too where it said the old ones.
+    // A changed time of a series says the new words too where it said the old ones, and has its new colour.
     private fun follow(event: IcalComponent, was: IcalComponent, now: IcalComponent): IcalComponent {
         var out = event
         for (name in listOf(TITLE, PLACE, NOTES)) if (out.text(name) == was.text(name) && was.text(name) != now.text(name)) out = out.withText(name, now.text(name))
+        val color = was.line(COLOR)?.value
+        if (out.line(COLOR)?.value == color && color != now.line(COLOR)?.value) out = out.with(COLOR, now.line(COLOR))
         return out
     }
 
     private fun moved(was: EventDraft, now: EventDraft): Boolean =
         now.start != was.start || now.end != was.end || now.allDay != was.allDay || now.repeat != was.repeat || now.otherRule != was.otherRule
 
-    // [event] with the words and the reminders of [draft] where they are not what they [was].
+    // [event] with the words, the colour and the reminders of [draft] where they are not what they [was].
     private fun texts(event: IcalComponent, was: EventDraft, draft: EventDraft): IcalComponent {
         var out = event
         if (draft.title != was.title) out = out.withText(TITLE, draft.title)
         if (draft.location != was.location) out = out.withText(PLACE, draft.location)
         if (draft.notes != was.notes) out = out.withText(NOTES, draft.notes)
+        if (draft.color != was.color) out = out.with(COLOR, draft.color?.let { IcalLine(COLOR, EventColors.write(it)) })
         if (draft.notify != was.notify) {
             val kept = out.children.filter { child -> minutesBefore(child)?.let { it in draft.notify } ?: true }
             val there = kept.mapNotNull(::minutesBefore)
@@ -446,6 +450,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         private const val DATES = "RDATE"
         private const val EXCEPT = "EXDATE"
         private const val RECURRENCE = "RECURRENCE-ID"
+        private const val COLOR = "COLOR"
         const val PRODUCT = "-//kpui//Calendar//EN"
 
         // What somebody else gets to see of an event.

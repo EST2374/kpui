@@ -2,7 +2,9 @@ package dev.kpui.editor.model.lsp
 
 import dev.kpui.editor.model.Document
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -157,6 +159,107 @@ class LspTest {
         assertEquals(listOf("elsewhere"), other.diagnostics.map { it.message })
         // The project's problems: every file, open or not, by path.
         assertEquals(listOf("/work/app/A.kt" to 2, "/work/app/Other.kt" to 1), service.problems().map { it.path to it.diagnostics.size })
+    }
+
+    @Test
+    fun aServerThatWantsToBeAskedForProblemsIsAsked() = runTest {
+        val (service, server) = setup(capabilities = mapOf(
+            "textDocumentSync" to mapOf("openClose" to true, "change" to 2, "save" to true),
+            "diagnosticProvider" to mapOf("identifier" to "fake", "interFileDependencies" to true),
+        )).let { it.service to it.server }
+        val asked = ArrayList<String>()
+        var busy = 1
+        // One problem for each "no" in the text; the answer is named by the text it is about.
+        server.answer = { method, params ->
+            check(method == "textDocument/diagnostic") { method }
+            assertEquals("fake", params["identifier"])
+            if (busy-- > 0) throw FakeLanguageServer.Refused("Still reading the project", LspException.SERVER_CANCELLED)
+            val uri = params["textDocument"]["uri"].asString()!!
+            val text = server.texts[uri]!!
+            asked += uri.substringAfterLast('/') + " after " + params["previousResultId"]
+            if (params["previousResultId"] == text) {
+                mapOf("kind" to "unchanged", "resultId" to text)
+            } else {
+                val found = Regex("no").findAll(text).map { mapOf("range" to FakeLanguageServer.range(0, it.range.first, to = it.range.last + 1), "message" to "No", "code" to 7) }
+                mapOf("kind" to "full", "resultId" to text, "items" to found.toList())
+            }
+        }
+        service.colourDelayMillis = 250
+        val document = Document("a no")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        val other = service.attach("/work/app/B.kt", Document("no no"))!!
+        advanceTimeBy(300)
+        runCurrent()
+        assertEquals(listOf("B.kt after null"), asked, "the first answer was that the server is busy")
+        assertEquals(2, other.diagnostics.size)
+        advanceTimeBy(600)
+        assertEquals(listOf("B.kt after null", "A.kt after null"), asked, "a busy server is asked again")
+        assertEquals(listOf(LspPosition(0, 2)), lsp.diagnostics.map { it.range.start })
+        assertEquals(listOf("/work/app/A.kt" to 1, "/work/app/B.kt" to 2), service.problems().map { it.path to it.diagnostics.size })
+
+        // Typing asks once, after a pause.
+        asked.clear()
+        document.setCaret(0)
+        document.type("no ")
+        advanceTimeBy(100)
+        document.type("x ")
+        advanceTimeBy(300)
+        assertEquals(listOf("A.kt after a no"), asked)
+        assertEquals(listOf(0, 7), lsp.diagnostics.map { it.range.start.character })
+
+        // Another file can depend on one that was written, so all open ones are asked about.
+        asked.clear()
+        lsp.saved()
+        advanceTimeBy(300)
+        assertEquals(listOf("A.kt after no x a no", "B.kt after no no"), asked)
+        assertEquals(2, other.diagnostics.size, "the answer that nothing changed keeps them")
+
+        // What the server says on its own comes beside it, one mistake only once.
+        server.publish("file:///work/app/A.kt",
+            mapOf("range" to FakeLanguageServer.range(0, 0, to = 2), "message" to "The compiler says no", "code" to 7),
+            mapOf("range" to FakeLanguageServer.range(0, 3, to = 4), "message" to "Short name", "code" to 8),
+        )
+        runCurrent()
+        assertEquals(listOf("The compiler says no", "Short name", "No"), lsp.diagnostics.map { it.message })
+        server.publish("file:///work/app/A.kt")
+        runCurrent()
+        assertEquals(listOf("No", "No"), lsp.diagnostics.map { it.message })
+
+        // The server read something new: it asks to be asked.
+        asked.clear()
+        server.request(5, "workspace/diagnostic/refresh", null)
+        advanceTimeBy(300)
+        assertEquals(2, asked.size)
+
+        // Nobody asks about a closed file, so its problems go with it.
+        other.detach()
+        assertEquals(listOf<String?>("/work/app/A.kt"), service.problems().map { it.path })
+    }
+
+    @Test
+    fun aServerThatSaysEverythingByItselfIsNotAskedAnyMore() = runTest {
+        val (service, server) = setup(capabilities = mapOf(
+            "textDocumentSync" to mapOf("openClose" to true, "change" to 2),
+            "diagnosticProvider" to emptyMap<String, Any?>(),
+        )).let { it.service to it.server }
+        fun problem(from: Int) = mapOf("range" to FakeLanguageServer.range(0, from, to = from + 2), "message" to "No", "code" to 7)
+        server.answer = { _, _ -> mapOf("kind" to "full", "items" to listOf(problem(0))) }
+        service.colourDelayMillis = 0
+        val document = Document("no")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        val uri = "file:///work/app/A.kt"
+        runCurrent()
+        assertEquals(1, server.methods.count { it == "textDocument/diagnostic" })
+        server.publish(uri, problem(0))
+        runCurrent()
+        assertEquals(1, lsp.diagnostics.size)
+        document.type("a ")
+        runCurrent()
+        // It moved: only the new place counts, not also the one of the last answer.
+        server.publish(uri, problem(2))
+        runCurrent()
+        assertEquals(listOf(2), lsp.diagnostics.map { it.range.start.character })
+        assertEquals(1, server.methods.count { it == "textDocument/diagnostic" })
     }
 
     @Test
@@ -438,6 +541,20 @@ class LspTest {
     }
 
     @Test
+    fun aServerHearsTheSettingsItIsFor() = runTest {
+        val (client, end) = MemoryTransport.pair()
+        val server = FakeLanguageServer(end)
+        server.start(backgroundScope)
+        val analysis = mapOf("extraPaths" to listOf("/work/app/lib"))
+        val spec = LanguageServerSpec("Fake", mapOf(".py" to "python"), options = { ServerOptions(mapOf("python" to mapOf("analysis" to mapOf("extraPaths" to listOf("$it/lib"))))) }) { client }
+        LanguageService("/work/app", listOf(spec)) { backgroundScope }.attach("/work/app/a.py", Document("x"))
+        runCurrent()
+        server.request(77, "workspace/configuration", mapOf("items" to listOf("python", "python.analysis", "pyright", "python.x.y").map { mapOf("section" to it) }))
+        runCurrent()
+        assertEquals(listOf(mapOf("analysis" to analysis), analysis, null, null), server.replyTo(77)["result"])
+    }
+
+    @Test
     fun aServerThatIsNotThereSaysSo() = runTest {
         val setup = setup(installed = false)
         val lsp = setup.service.attach("/work/app/A.kt", Document("x"))!!
@@ -592,9 +709,27 @@ class LspTest {
         val lines = words.text()!!.lines()
         assertEquals(listOf(12, 400), listOf(lines.size, lines.last().length))
         assertEquals(listOf("line 11", "    at Main.kt"), listOf(lines.first(), lines[10]))
-        val other = LastWords().apply { stray = "Usage: server\n\n"; end() }
+        val other = LastWords().apply { stray = "Usage: server\n\n"; end(); endOutput() }
         assertEquals("Usage: server", other.text())
-        assertNull(LastWords().apply { end() }.text())
+        assertNull(LastWords().apply { end(); endOutput() }.text())
+    }
+
+    @Test
+    fun whatIsNoMessageEndsThemAndIsKept() = runTest {
+        val messages = Channel<String>(Channel.UNLIMITED)
+        val words = LastWords().apply { end() }
+        val output = ServerOutput(messages, words)
+        fun feed(text: String) = text.encodeToByteArray().let { output.feed(it, it.size) }
+        feed("Content-Length: 2\r\n\r\n{}")
+        feed("Usage: tool\r\n\r\n")
+        assertEquals("{}", messages.receiveCatching().getOrNull())
+        // It may go on running: nobody waits for a message of it, or for its end.
+        assertTrue(messages.receiveCatching().isClosed)
+        assertEquals("Usage: tool", words.text())
+        // However much comes, the last of it is there.
+        for (i in 1..5000) feed("line $i\n")
+        output.end()
+        assertEquals((4989..5000).map { "line $it" }, words.text()!!.lines())
     }
 
     @Test

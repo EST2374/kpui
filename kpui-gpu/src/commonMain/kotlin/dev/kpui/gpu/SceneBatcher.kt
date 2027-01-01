@@ -3,6 +3,7 @@ package dev.kpui.gpu
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Fill
 import dev.kpui.Finish
 import dev.kpui.FinishLight
@@ -51,6 +52,14 @@ import kotlin.math.sqrt
  * - Coordinates are multiplied by the window's scale here: a frame is in device pixels.
  */
 class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore? = null) {
+    /**
+     * For a host that shows native views behind its picture: whether the one with this key
+     * ([dev.kpui.PlatformView]) does. The frame then has a hole where it lies
+     * ([GpuFrame.DRAW_HOLES]). Not while it is in a layer, which has nothing of the picture
+     * under it to make a hole in: what the element itself paints shows meanwhile.
+     */
+    var isBehind: ((key: Any) -> Boolean)? = null
+
     private val walker = Walker()
     private var frame: GpuFrame? = null
     private var scale = 1f
@@ -267,7 +276,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         }
 
         /** Adds a box with its bounds and clip, unless nothing of it shows: then -1, else where it starts. */
-        private fun placeQuad(x: Float, y: Float, width: Float, height: Float): Int {
+        private fun placeQuad(x: Float, y: Float, width: Float, height: Float, kind: Int = GpuFrame.DRAW_QUADS): Int {
             val s = scale
             val left = x * s
             val top = y * s
@@ -275,13 +284,22 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             val h = height * s
             // One pixel more on each side for the smoothed edge.
             if (!visible(left - 1f, top - 1f, left + w + 1f, top + h + 1f)) return -1
-            val command = place(GpuFrame.DRAW_QUADS, 0, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
+            val command = place(kind, 0, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
             val at = quads.add()
             quadCommands = recordCommand(quadCommands, quads.count - 1, command)
             val d = quads.data
             d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
             writeClip(d, at + QuadInstance.CLIP_RECT)
             return at
+        }
+
+        override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
+            if (layerDepth > 0 || width <= 0f || height <= 0f || isBehind?.invoke(key) != true) return
+            val at = placeQuad(x, y, width, height, GpuFrame.DRAW_HOLES)
+            if (at < 0) return
+            val d = quads.data
+            d.fill(0f, at + QuadInstance.RADII, at + QuadInstance.CLIP_RECT)
+            writePlainFill(d, at, Color.Black.argb)
         }
 
         private fun writePlainFill(d: FloatArray, at: Int, argb: Int) {
@@ -477,16 +495,38 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         ) = picture(
             image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
-            topLeft, topRight, bottomRight, bottomLeft, Color.Transparent,
+            topLeft, topRight, bottomRight, bottomLeft, Color.Transparent, null,
         )
 
-        /** A transparent [tint] stands for the image's own colours. */
         override fun picture(
             image: Image,
             x: Float, y: Float, width: Float, height: Float,
             sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
             topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
             tint: Color,
+        ) = picture(
+            image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+            topLeft, topRight, bottomRight, bottomLeft, tint, null,
+        )
+
+        override fun picture(
+            image: Image,
+            x: Float, y: Float, width: Float, height: Float,
+            sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            filter: ColorMatrix,
+        ) = picture(
+            image, x, y, width, height, sourceX, sourceY, sourceWidth, sourceHeight,
+            topLeft, topRight, bottomRight, bottomLeft, Color.Transparent, filter,
+        )
+
+        /** A transparent [tint] stands for the image's own colours, or what [filter] makes of them. */
+        private fun picture(
+            image: Image,
+            x: Float, y: Float, width: Float, height: Float,
+            sourceX: Float, sourceY: Float, sourceWidth: Float, sourceHeight: Float,
+            topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+            tint: Color, filter: ColorMatrix?,
         ) {
             if (width <= 0f || height <= 0f || sourceWidth <= 0f || sourceHeight <= 0f) return
             val s = scale
@@ -511,12 +551,21 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             writeClip(d, at + ImageInstance.CLIP_RECT)
             if (tint.isTransparent) {
                 d[at + ImageInstance.OPACITY] = 1f
-                d[at + ImageInstance.TINT] = -1f; d[at + ImageInstance.TINT + 1] = 0f; d[at + ImageInstance.TINT + 2] = 0f
+                d[at + ImageInstance.TINT] = if (filter == null) -1f else -2f; d[at + ImageInstance.TINT + 1] = 0f; d[at + ImageInstance.TINT + 2] = 0f
             } else {
                 d[at + ImageInstance.OPACITY] = tint.alpha / 255f
                 d[at + ImageInstance.TINT] = tint.red / 255f
                 d[at + ImageInstance.TINT + 1] = tint.green / 255f
                 d[at + ImageInstance.TINT + 2] = tint.blue / 255f
+            }
+            val matrix = at + ImageInstance.FILTER
+            if (filter == null) {
+                d.fill(0f, matrix, matrix + 20)
+            } else {
+                for (row in 0 until 4) {
+                    for (column in 0 until 4) d[matrix + row * 4 + column] = filter[row, column]
+                    d[matrix + 16 + row] = filter[row, 4]
+                }
             }
         }
 
@@ -922,7 +971,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         // Only a layer can be read back while the frame is drawn, the target itself cannot.
         override fun pushLayer(opacity: Float, blend: BlendMode) {
             val alone = layerDepth == 0
-            pushLayer(if (alone && blend == BlendMode.Mask) 0f else opacity, 1f, 0f, 0f, 0f, if (alone) BlendMode.Normal else blend)
+            pushLayer(if (alone && blend.cuts) 0f else opacity, 1f, 0f, 0f, 0f, if (alone) BlendMode.Normal else blend)
         }
 
         private fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float, blend: BlendMode) {
@@ -1239,7 +1288,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         for (c in 0 until commands) {
             when (val kind = kinds[c]) {
                 NONE -> {}
-                GpuFrame.DRAW_QUADS -> {
+                GpuFrame.DRAW_QUADS, GpuFrame.DRAW_HOLES -> {
                     cursor[c] = quadNext
                     frame.addCommand(kind, 0, quadNext, counts[c], 1f)
                     quadNext += counts[c]

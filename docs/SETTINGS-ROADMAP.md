@@ -409,7 +409,8 @@ one answers it), security, privacy and the accounts. Do not disturb access opens
 page of it (`android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS` with kpui's package,
 which AOSP answers) instead of the list of every app, as the other accesses already did, and
 each access page is tried, not looked up, since Android 11 hides the settings' activities from
-apps. All checked on the emulator (Android 17): every row lands on its page. Samsung's own
+apps. All checked on the emulator (Android 17): every row lands on its page. Privacy has had a page
+of kpui's own since 2026-12-29, the check of X5 in [ROADMAP.md](ROADMAP.md). Samsung's own
 features stay behind "All settings" until SE0 measures the S24.
 
 ## Risks

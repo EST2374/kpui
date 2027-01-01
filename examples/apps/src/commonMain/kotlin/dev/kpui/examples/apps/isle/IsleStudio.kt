@@ -16,7 +16,7 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         weather()
         light()
         look()
-        group("What a frame takes", "canvas") { child(frames) }
+        group("What a frame takes") { child(frames) }
         div {
             row(); gap(8.px)
             button("What is this?") { id("open-tour"); flex1(); h(44.px); onClick { model.openTour() } }
@@ -24,15 +24,10 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         }
     }
 
-    /** A card with its name, and at the right the kpui components in it. */
-    private fun Div.group(title: String, parts: String, content: Div.() -> Unit) = card {
+    /** A card with its name. */
+    private fun Div.group(title: String, content: Div.() -> Unit) = card {
         col(); gap(12.px); p(16.px); drop(22f); flexNone()
-        div {
-            row(); itemsBaseline(); gap(8.px)
-            text(title) { size(16.px); weight(FontWeight.Medium) }
-            spacer()
-            caption(parts) { size(11.px) }
-        }
+        text(title) { size(16.px); weight(FontWeight.Medium) }
         content()
     }
 
@@ -42,14 +37,22 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         content()
     }
 
+    /** A setting that is on or off: the whole row takes the tap, and its switch keeps its own for the keyboard. */
+    private fun Div.toggle(key: String, name: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
+        id("$key-row"); row(); itemsCenter(); gap(12.px); minH(44.px); cursorPointer()
+        onClick { onChange(!on) }
+        text(name) { flex1(); size(14.px) }
+        switch(on, style = { id(key); label(name) }, onChange = onChange)
+    }
+
     private fun Div.amount(key: String, name: String, value: Float, most: Float = 1f, onChange: (Float) -> Unit) = div {
         row(); itemsCenter(); gap(12.px); h(44.px)
         text(name) { w(76.px); flexNone(); size(14.px) }
         slider(value, 0f..most, thumbSize = 20.px, style = { id(key); label(name); flex1(); h(40.px) }, onChange = onChange)
-        caption("${(value / most * 100f).roundToInt()} %") { w(40.px); flexNone(); textEnd() }
+        caption("${(value / most * 100f).roundToInt()}%") { w(40.px); flexNone(); textEnd() }
     }
 
-    private fun Div.hour() = group("Time of day", "timePicker · slider · switch") {
+    private fun Div.hour() = group("Time of day") {
         div {
             row(); itemsCenter(); gap(12.px)
             div {
@@ -60,7 +63,7 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
                 text(IsleModel.clockText(model.minute)) { size(44.px); weight(FontWeight.Light); lineHeight(1.2f) }
             }
             spacer()
-            progressCircle(model.minute / 1440f, 36.px, 4.px)
+            progressCircle(model.minute / 1440f, 36.px, 4.px) { label("How much of the day is over") }
             button(if (model.playing) "Stop" else "Play a day", if (model.playing) ButtonVariant.Default else ButtonVariant.Primary) {
                 id("play-day"); h(44.px); drop(16f); onClick { model.playDay() }
             }
@@ -68,10 +71,10 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         slider(model.minute.toFloat(), 0f..1439f, step = 1f, thumbSize = 22.px, style = { id("minute"); label("Time of day"); h(40.px) }) {
             model.minute = it.roundToInt()
         }
-        setting("Follow the real clock") { switch(model.followClock, style = { id("follow"); label("Follow the real clock") }) { model.followClock = it } }
+        toggle("follow", "Follow the real clock", model.followClock) { model.followClock = it }
     }
 
-    private fun Div.weather() = group("Weather", "segmentedButton · datePicker") {
+    private fun Div.weather() = group("Weather") {
         div {
             row(); wrap(); gap(8.px)
             for (w in IsleWeather.entries) {
@@ -86,14 +89,14 @@ internal class IsleStudio(private val model: IsleModel, stage: IsleStage) : View
         amount("haze", "Haze", model.haze) { model.haze = it }
     }
 
-    private fun Div.light() = group("Light and shadow", "PointLight · CastShadows") {
+    private fun Div.light() = group("Light and shadow") {
         amount("shadow", "Shadows", model.shadow) { model.shadow = it }
         amount("softness", "Softness", model.softness, IsleModel.MAX_SOFTNESS) { model.softness = it }
-        setting("Lighthouse") { switch(model.lighthouse, style = { id("lighthouse"); label("Lighthouse") }) { model.lighthouse = it } }
-        setting("Campfire") { switch(model.campfire, style = { id("campfire"); label("Campfire") }) { model.campfire = it } }
+        toggle("lighthouse", "Lighthouse", model.lighthouse) { model.lighthouse = it }
+        toggle("campfire", "Campfire", model.campfire) { model.campfire = it }
     }
 
-    private fun Div.look() = group("Look and motion", "select · checkbox · themes") {
+    private fun Div.look() = group("Look and motion") {
         setting("Accent") {
             for (a in IsleAccent.entries) {
                 div { size(14.px); drop(if (theme.isDark) a.dark else a.light, 5f); if (a != model.accent) opacity(0.45f) }

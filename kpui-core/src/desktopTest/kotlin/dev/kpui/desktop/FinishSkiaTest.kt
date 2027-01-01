@@ -77,6 +77,26 @@ class FinishSkiaTest {
     }
 
     @Test
+    fun aSpotIsRoundOnTheSmallestMesh() {
+        // Two triangles, lit at each pixel: the cone is as sharp as the light says, here 0.5 wide on the sheet.
+        val chalk = Finish(metallic = 0f, roughness = 1f)
+        val lamp = Point3D(0.2f, 0f, 2f)
+        fun at(softness: Float) = draw(
+            sheet(chalk), light(points = listOf(SpotLight(lamp, Point3D(0.2f, 0f, 0f), Color.White, 20f, angle = 28.07f, softness = softness))),
+        )
+        val sharp = at(0f)
+        val unit = 100f / (2f * 5f * kotlin.math.tan(Math.toRadians(15.0)).toFloat())
+        for (y in 20 until 80) for (x in 20 until 80) {
+            val far = kotlin.math.hypot((x + 0.5f - 50f) / unit - 0.2f, (y + 0.5f - 50f) / unit)
+            if (abs(far - 0.5f) < 0.04f) continue
+            assertTrue(if (far < 0.5f) sharp(x, y).red > 160 else sharp(x, y).red < 5, "$far from its middle: ${sharp(x, y)}")
+        }
+        val soft = at(1f)
+        val row = (57 until 74 step 4).map { soft(it, 50).red }
+        assertTrue(row.first() > 200 && row.zipWithNext().all { (a, b) -> b < a } && row.last() < 60, "$row")
+    }
+
+    @Test
     fun whatGlowsIsSeenInTheDark() {
         val night = light()
         assertTrue(draw(ball(Finish()), night)(50, 50).red < 5)

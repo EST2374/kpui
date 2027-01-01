@@ -29,4 +29,16 @@ class ProcessLspTransportTest {
             for (transport in listOf(expired, other, held)) transport.close()
         }
     }
+
+    @Test
+    fun whatAProgramGoesOnToPrintIsKept() = runBlocking {
+        if (!File("/bin/sh").exists()) return@runBlocking
+        // The blank line ends what could be a message's header: the rest comes when that was read.
+        val other = run("printf 'Usage: tool\\r\\n\\r\\n'; sleep 0.3; echo file")
+        withTimeout(5000) {
+            assertNull(other.receive())
+            assertEquals("Usage: tool\nfile", other.lastWords())
+        }
+        other.close()
+    }
 }

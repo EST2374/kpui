@@ -303,6 +303,54 @@ class LayoutTest {
         assertEquals(30f, text.height)
     }
 
+    @Test
+    fun aColumnThatGetsItsWidthFromItsContentMeasuresItsChildrenAtThatWidth() {
+        // A dialog: as wide as what is in it, but at least 280. Its row has a name that takes
+        // the room left beside a button, so asked on its own the row is as wide as the button.
+        fun name() = words(6) { grow = 1f; shrink = 1f; basis = Px.Zero }
+        fun row(name: LayoutNode) = box(name, leaf(40f, 20f)) { display = Display.Flex }
+        // Where a dialog is: in the middle of a page, which asks it for its width and its height at once.
+        fun page(child: LayoutNode) =
+            box(child) { display = Display.Flex; direction = FlexDirection.Column; alignItems = Align.Start }
+
+        val widened = row(name())
+        val dialog = box(widened) { display = Display.Flex; direction = FlexDirection.Column; minWidth = 280.px }
+        Layout.compute(page(dialog), 400f, 400f)
+        assertBox(widened, 0f, 0f, 280f, 20f)
+        assertBox(dialog, 0f, 0f, 280f, 20f)
+
+        // The same when its widest child gives the width, and with what comes after the row.
+        val beside = row(name())
+        val wide = leaf(200f, 10f)
+        val last = leaf(50f, 10f)
+        val column = box(wide, beside, last) { display = Display.Flex; direction = FlexDirection.Column }
+        Layout.compute(page(column), 400f, 400f)
+        assertBox(beside, 0f, 10f, 200f, 20f)
+        assertEquals(30f, last.y)
+        assertBox(column, 0f, 0f, 200f, 40f)
+
+        // A block does it as a column does.
+        val inBlock = row(name())
+        val block = box(inBlock) { minWidth = 280.px }
+        Layout.compute(page(block), 400f, 400f)
+        assertBox(block, 0f, 0f, 280f, 20f)
+
+        // And a box that is placed by its edges, as a popover is.
+        val inPopover = row(name())
+        val popover = box(inPopover) {
+            display = Display.Flex; direction = FlexDirection.Column; minWidth = 280.px
+            position = Position.Absolute; left = 10.px; top = 10.px
+        }
+        Layout.compute(box(popover), 400f, 400f)
+        assertBox(popover, 10f, 10f, 280f, 20f)
+
+        // A child that keeps its own width keeps its height too.
+        val own = words(6) { alignSelf = Align.Start; maxWidth = 30.px }
+        val keeps = box(own, leaf(200f, 10f)) { display = Display.Flex; direction = FlexDirection.Column }
+        Layout.compute(page(keeps), 400f, 400f)
+        assertBox(own, 0f, 0f, 30f, 20f)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Measurements kept across passes
     // -----------------------------------------------------------------------------------------

@@ -1,0 +1,3 @@
+- Weltuhr: Die große Uhrzeit oben ist nicht mehr vom Titel verdeckt.
+- Der obere Rand jeder Seite ist offen: keine dunkle Fläche mehr über dem, was du scrollst, und die Knöpfe schweben darüber.
+- Listen laufen über der Leiste unten weich aus.

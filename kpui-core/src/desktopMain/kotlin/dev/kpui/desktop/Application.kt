@@ -9,6 +9,7 @@ import dev.kpui.PickFilesAnswer
 import dev.kpui.PickFilesRequest
 import dev.kpui.PickedFile
 import dev.kpui.PlatformRequest
+import dev.kpui.Subscription
 import dev.kpui.SystemAppearance
 import dev.kpui.View
 import dev.kpui.Window
@@ -39,6 +40,7 @@ import java.awt.event.WindowEvent
 import java.awt.im.InputMethodRequests
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.accessibility.AccessibleContext
 import javax.swing.JFrame
@@ -62,7 +64,8 @@ import org.jetbrains.skiko.SkikoRenderDelegate
  * }
  * ```
  *
- * The process ends when the last window is closed.
+ * The process ends when the last window is closed, unless it was told to go on without one
+ * ([ApplicationScope.keepRunning]).
  */
 fun application(block: ApplicationScope.() -> Unit) {
     detectSystemAppearance()
@@ -71,6 +74,7 @@ fun application(block: ApplicationScope.() -> Unit) {
 
 class ApplicationScope internal constructor() {
     private var openWindows = 0
+    private var keepers = 0
 
     /**
      * Opens a window showing the view created by [root]. Sizes are in logical pixels, which
@@ -88,9 +92,34 @@ class ApplicationScope internal constructor() {
         openWindows++
         return DesktopWindow(title, width, height, resizable, background, root()) {
             openWindows--
-            if (openWindows == 0) exitSoon()
+            exitSoon()
         }
     }
+
+    /**
+     * Keeps the program running without a window, for one that has something to do or to wait for
+     * while nobody looks: a messenger that tells of new messages. [window] opens the next one at
+     * any time. Once every subscription this gave is cancelled, the program ends with its last
+     * window again, or at once if there is none. Call it, and cancel it, on the UI thread.
+     */
+    fun keepRunning(): Subscription {
+        keepers++
+        // AWT ends its own threads once there is no window to show, and the JVM ends with the last
+        // thread that is no daemon.
+        val held = CountDownLatch(1)
+        Thread({ held.await() }, "kpui-keep-running").start()
+        var cancelled = false
+        return Subscription {
+            if (!cancelled) {
+                cancelled = true
+                keepers--
+                exitSoon()
+                held.countDown()
+            }
+        }
+    }
+
+    private val unused get() = openWindows == 0 && keepers == 0
 
     // Once a window takes drops, AWT's X11 thread looks at the windows around a window that is
     // going: the window manager's frame, which is gone by then. A process that ends in that
@@ -98,7 +127,8 @@ class ApplicationScope internal constructor() {
     // itself in Mesa's exit handler: it hangs for good. So the end waits until the window
     // manager has let go of the window, which nobody sees any more.
     private fun exitSoon() {
-        Timer(EXIT_DELAY_MILLIS) { if (openWindows == 0) exitProcess(0) }.apply { isRepeats = false }.start()
+        if (!unused) return
+        Timer(EXIT_DELAY_MILLIS) { if (unused) exitProcess(0) }.apply { isRepeats = false }.start()
     }
 }
 
@@ -174,6 +204,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     }
     override val component: java.awt.Component get() = layer
     private val triangles = SkiaTriangles()
+    private val frames = SkiaFrames(layer)
 
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
@@ -186,6 +217,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
                 val scene = window.draw(width / scale, height / scale, scale)
                 SkiaSceneRenderer(canvas, triangles).render(scene)
                 canvas.restore()
+                frames.drawn()
             }
         }
     }
@@ -200,10 +232,13 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     // the closing only in a later event; a picture that finished loading or an animation's
     // next step in between still asks. Out of a window there is nothing to draw on anyway.
     private fun redraw() {
-        if (layer.isDisplayable) layer.needRedraw()
+        if (layer.isDisplayable) frames.request()
     }
 
-    override fun dispose() = layer.dispose()
+    override fun dispose() {
+        frames.dispose()
+        layer.dispose()
+    }
 }
 
 /**
@@ -248,6 +283,10 @@ class DesktopWindow internal constructor(
 
     private var timer: Timer? = null
     private var timerDeadline = Long.MAX_VALUE
+
+    // The time asked for last while the timer waited for an earlier one, for a timer of its own
+    // once that fired.
+    private var laterDeadline = Long.MAX_VALUE
 
     // Once the frame is closed, nothing draws any more: what still runs for a view of this
     // window, in a program that goes on with other windows, asks for frames in vain.
@@ -324,13 +363,24 @@ class DesktopWindow internal constructor(
     override fun requestFrameAfter(delayMillis: Long) {
         if (closed) return
         val deadline = System.currentTimeMillis() + delayMillis
-        // Keep the earliest pending wake-up; later requests are renewed by the frame they cause.
-        if (timer != null && timerDeadline <= deadline) return
+        // The window asks once for a time, and takes a frame that comes within two milliseconds
+        // of it for the one it asked for. So a frame that came for something else just before
+        // the timer asks for the next time while the timer still waits: that time is kept for
+        // when the timer has fired. Dropped, nobody asked for it again, and a drawing that moves
+        // by itself stood still until something else brought a frame.
+        if (timer != null && timerDeadline <= deadline) {
+            if (deadline > timerDeadline) laterDeadline = deadline
+            return
+        }
+        if (timer != null) laterDeadline = timerDeadline
         timer?.stop()
         timerDeadline = deadline
         timer = Timer(delayMillis.coerceAtLeast(1L).toInt()) {
             timer = null
             timerDeadline = Long.MAX_VALUE
+            val later = laterDeadline
+            laterDeadline = Long.MAX_VALUE
+            if (later != Long.MAX_VALUE) requestFrameAfter(later - System.currentTimeMillis())
             requestFrame()
         }.apply {
             isRepeats = false
@@ -372,6 +422,53 @@ class DesktopWindow internal constructor(
             }
         }
 
+    // Files copied in a file manager come with their paths as text beside them, so the files say
+    // what was copied. A picture that comes with text of its own (cells of a table) is that text.
+    override val clipboardHasPicture: Boolean
+        get() = try {
+            val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+            copiedPicture(clipboard) != null ||
+                clipboard.isDataFlavorAvailable(DataFlavor.imageFlavor) && !clipboard.isDataFlavorAvailable(DataFlavor.stringFlavor)
+        } catch (_: Exception) {
+            false
+        }
+
+    override fun clipboardPicture(): PickedFile? = try {
+        val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+        copiedPicture(clipboard)?.let { file ->
+            PickedFile(file.name, file.length(), pictureType(file)) { onReadThread { file.readBytes() } }
+        } ?: (clipboard.getData(DataFlavor.imageFlavor) as? java.awt.Image)?.let { image ->
+            PickedFile("picture.png", null, "image/png") { onReadThread { pngOf(image) } }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** The picture file that is copied, when it is one file and a picture. */
+    private fun copiedPicture(clipboard: java.awt.datatransfer.Clipboard): java.io.File? {
+        if (!clipboard.isDataFlavorAvailable(DataFlavor.javaFileListFlavor)) return null
+        val file = (clipboard.getData(DataFlavor.javaFileListFlavor) as? List<*>)?.singleOrNull() as? java.io.File
+        return file?.takeIf { it.isFile && pictureType(it) != null }
+    }
+
+    private fun pictureType(file: java.io.File): String? = try {
+        Files.probeContentType(file.toPath())?.takeIf { it.startsWith("image/") }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun pngOf(image: java.awt.Image): ByteArray {
+        val drawn = image as? java.awt.image.BufferedImage
+            ?: java.awt.image.BufferedImage(image.getWidth(null), image.getHeight(null), java.awt.image.BufferedImage.TYPE_INT_ARGB).also {
+                val graphics = it.createGraphics()
+                graphics.drawImage(image, 0, 0, null)
+                graphics.dispose()
+            }
+        val out = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(drawn, "png", out)
+        return out.toByteArray()
+    }
+
     override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) {
         when (request) {
             is PickFilesRequest -> pickFiles(request, answer)
@@ -407,11 +504,7 @@ class DesktopWindow internal constructor(
         }
         chooser.fitScreen(units)
         val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chosenFiles(chooser) else emptyList()
-        answer(PickFilesAnswer(chosen.map { file ->
-            PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {
-                onReadThread { file.readBytes() }
-            }
-        }))
+        answer(PickFilesAnswer(chosen.map(::pickedFile)))
     }
 
     // -----------------------------------------------------------------------------------------
@@ -426,6 +519,11 @@ class DesktopWindow internal constructor(
         layer.enableInputMethods(true)
         layer.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
+                val sideways = sidewaysNotches(e.button, isX11)
+                if (sideways != 0) {
+                    window.scrollInFrames(x(e), y(e), (sideways * WHEEL_STEP).toFloat(), 0f, modifiers(e))
+                    return
+                }
                 layer.requestFocusInWindow()
                 val button = button(e) ?: return
                 window.mouseDown(x(e), y(e), button, modifiers(e), e.clickCount)
@@ -435,7 +533,7 @@ class DesktopWindow internal constructor(
                 val button = button(e)
                 if (button == null) {
                     // The side buttons: back goes back on the release, as in browsers.
-                    if (e.button == BACK_BUTTON) window.back()
+                    if (e.button == backButton(isX11)) window.back()
                     return
                 }
                 window.mouseUp(x(e), y(e), button, modifiers(e), e.clickCount)
@@ -449,8 +547,11 @@ class DesktopWindow internal constructor(
         })
         layer.addMouseWheelListener { e ->
             val amount = (e.preciseWheelRotation * WHEEL_STEP).toFloat()
-            if (e.isShiftDown) window.scroll(x(e), y(e), amount, 0f, modifiers(e))
-            else window.scroll(x(e), y(e), 0f, amount, modifiers(e))
+            val dx = if (e.isShiftDown) amount else 0f
+            val dy = if (e.isShiftDown) 0f else amount
+            // Whole notches are all that X11 tells of a touchpad too, also on Wayland (XWayland).
+            if (e.preciseWheelRotation == e.wheelRotation.toDouble()) window.scrollInFrames(x(e), y(e), dx, dy, modifiers(e))
+            else window.scroll(x(e), y(e), dx, dy, modifiers(e))
         }
         layer.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
@@ -494,7 +595,7 @@ class DesktopWindow internal constructor(
                 // The other program may be gone, or hand over something else than it promised.
                 val paths = runCatching { droppedPaths(e.transferable.getTransferData(DataFlavor.javaFileListFlavor)) }.getOrDefault(emptyList())
                 val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
-                e.dropComplete(window.dropFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel(), paths))
+                e.dropComplete(window.dropFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel(), paths, files = droppedFiles(paths)))
             }
         }
         layer.dropTarget = DropTarget(layer, DnDConstants.ACTION_COPY, drops, true)
@@ -553,13 +654,29 @@ class DesktopWindow internal constructor(
         /** Logical pixels scrolled per wheel notch. */
         const val WHEEL_STEP = 48.0
 
-        /**
-         * AWT's number for a mouse's back button, the first side button, on Windows, macOS and
-         * X11 alike (X11 numbers it 8; AWT leaves out the four wheel buttons).
-         */
-        const val BACK_BUTTON = 4
+        /** Whether AWT draws through X11 or XWayland, where the wheel is made of buttons. */
+        val isX11: Boolean by lazy { Toolkit.getDefaultToolkit().javaClass.name.startsWith("sun.awt.X11.") }
     }
 }
+
+/**
+ * How many notches to the right a press of AWT's [button] scrolls: on X11 a wheel that tilts, or
+ * two fingers moving sideways on a touchpad, press the buttons 6 (left) and 7 (right). AWT makes
+ * wheel events only of 4 and 5, which go up and down, and passes these two on as 4 and 5. Windows
+ * and macOS send wheel events with Shift for them.
+ */
+internal fun sidewaysNotches(button: Int, x11: Boolean): Int = when {
+    !x11 -> 0
+    button == 4 -> -1
+    button == 5 -> 1
+    else -> 0
+}
+
+/**
+ * AWT's number for a mouse's back button, the first side button. X11 numbers it 8, after the four
+ * buttons of the wheel, of which AWT leaves out two.
+ */
+internal fun backButton(x11: Boolean): Int = if (x11) 6 else 4
 
 /** The character [e] types, or null for a key that types none or is part of a shortcut. */
 internal fun typedBy(e: KeyEvent): String? {
@@ -646,3 +763,11 @@ internal fun chosenFiles(chooser: JFileChooser): List<File> =
 /** The paths of a drag's file list ([DataFlavor.javaFileListFlavor]); what is no file in it is left out. */
 internal fun droppedPaths(data: Any?): List<String> =
     (data as? List<*>).orEmpty().mapNotNull { (it as? File)?.absolutePath }
+
+/** The files among the dropped [paths], to be read; what is a folder or gone is left out. */
+internal fun droppedFiles(paths: List<String>): List<PickedFile> = paths.map(::File).filter { it.isFile }.map(::pickedFile)
+
+private fun pickedFile(file: File) =
+    PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {
+        onReadThread { file.readBytes() }
+    }

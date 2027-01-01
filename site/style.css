@@ -1,4 +1,11 @@
-/* The look of the gallery: neutral greys, one blue accent, light and dark from the system. */
+/*
+ * The look of the gallery: neutral greys, one blue accent, light and dark from the system. For
+ * every page but the start page, which has a look of its own in landing.css.
+ *
+ * Quiet on purpose, as docs/LOOK.md asks of the apps: hairlines, no shadows, no frosted glass.
+ * The accent is a colour of words here (links, the line over a title), so it keeps 4.5 to 1
+ * against the page, a card, a code block and a note, in both themes; so do the colours of code.
+ */
 :root {
   --bg: #f7f7f8;
   --band: #ffffff;
@@ -6,20 +13,20 @@
   --line: #e2e3e7;
   --text: #1c1d21;
   --muted: #5d6170;
-  --accent: #2f6fe4;
+  --accent: #2456d8;
+  /* What is written on a filled accent. */
   --accent-text: #ffffff;
   --code-bg: #f1f2f5;
   --ok-bg: #e3f4ea;
   --ok-text: #17663a;
   --plan-bg: #e8effd;
   --plan-text: #2456b8;
-  --syn-k: #8a3ffc;
+  --syn-k: #7f35f2;
   --syn-t: #0a7a8a;
   --syn-f: #2456b8;
   --syn-s: #1f7a32;
   --syn-n: #b2540b;
-  --syn-c: #7a7f8e;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 12px 32px -12px rgb(0 0 0 / 0.18);
+  --syn-c: #666b7a;
   color-scheme: light dark;
 }
 
@@ -31,7 +38,9 @@
     --line: #34363d;
     --text: #ececef;
     --muted: #a4a7b3;
-    --accent: #3b82f6;
+    --accent: #5b9bff;
+    /* Dark, as kpui's dark theme writes on its accent: white stays under 3 to 1 on it. */
+    --accent-text: #0f1218;
     --code-bg: #1d1e23;
     --ok-bg: #173323;
     --ok-text: #7fd8a1;
@@ -42,8 +51,7 @@
     --syn-f: #8fb6ff;
     --syn-s: #93d79b;
     --syn-n: #f2ae72;
-    --syn-c: #7d8191;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -16px rgb(0 0 0 / 0.6);
+    --syn-c: #8c90a1;
   }
 }
 
@@ -75,8 +83,7 @@ p { margin: 0 0 1em; }
 /* Header */
 .top {
   position: sticky; top: 0; z-index: 10;
-  background: color-mix(in srgb, var(--bg) 85%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .top-row { display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 16px; }
@@ -92,39 +99,11 @@ nav a { color: var(--muted); text-decoration: none; font-size: 0.95rem; }
 nav a:hover { color: var(--text); }
 nav a.gh { color: var(--text); font-weight: 600; }
 
-/* Hero */
-.hero { padding: 72px 0 24px; }
+/* What a page opens with */
 .eyebrow { color: var(--accent); font-weight: 600; font-size: 0.9rem; letter-spacing: 0.02em; margin-bottom: 14px; }
 .lead { font-size: 1.15rem; color: var(--muted); max-width: 46em; }
-.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 0; }
-.btn {
-  display: inline-block; padding: 10px 18px; border-radius: 9px; font-weight: 600;
-  text-decoration: none; color: var(--text); border: 1px solid var(--line); background: var(--card);
-}
-.btn:hover { border-color: var(--muted); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.btn.primary:hover { filter: brightness(1.08); }
 
-.shot { margin: 0; }
-.shot img { border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow); }
-.shot figcaption { color: var(--muted); font-size: 0.88rem; margin-top: 12px; }
-.hero-shot { margin-top: 56px; }
-
-/* Bands alternate with the page background */
-.band { background: var(--band); border-block: 1px solid var(--line); padding: 72px 0; margin: 72px 0; }
 section.wrap { padding-top: 8px; }
-
-.split { display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px; align-items: center; }
-.split p { color: var(--muted); }
-
-.code-card { background: var(--code-bg); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; min-width: 0; }
-.tabs { display: flex; gap: 4px; padding: 8px 8px 0; border-bottom: 1px solid var(--line); }
-.tabs button {
-  font: inherit; font-size: 0.9rem; color: var(--muted); background: none; border: 0;
-  padding: 8px 14px; border-bottom: 2px solid transparent; cursor: pointer; margin-bottom: -1px;
-}
-.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 pre { margin: 0; padding: 20px 22px; overflow-x: auto; font-size: 0.86rem; line-height: 1.6; }
 .k { color: var(--syn-k); }
 .t { color: var(--syn-t); }
@@ -133,43 +112,11 @@ pre { margin: 0; padding: 20px 22px; overflow-x: auto; font-size: 0.86rem; line-
 .n { color: var(--syn-n); }
 .c { color: var(--syn-c); font-style: italic; }
 
-/* Features */
-.features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-.features article, .platforms article {
-  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px;
-}
-.features p, .platforms p { color: var(--muted); font-size: 0.95rem; margin: 0; }
-
-/* Platforms */
-.platforms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 24px; }
-.platforms article { display: flex; flex-direction: column; gap: 12px; background: var(--bg); }
-.platforms p { flex: 1; }
-.tag { align-self: flex-start; font-size: 0.8rem; font-weight: 600; padding: 3px 10px; border-radius: 99px; text-decoration: none; }
-.tag.ok { background: var(--ok-bg); color: var(--ok-text); }
-.tag.plan { background: var(--plan-bg); color: var(--plan-text); }
-.phone { max-width: 250px; margin: 48px auto 0; text-align: center; }
-.phone img { border-radius: 26px; }
-
-/* Numbers */
-.sub { color: var(--muted); }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 30px 18px; margin: 28px 0 0; }
-.stats > div { border-top: 2px solid var(--accent); padding-top: 14px; }
-.stats dt { color: var(--muted); font-size: 0.9rem; }
-.stats dd { margin: 4px 0 2px; font-size: 2.4rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.stats dd span { font-size: 1.1rem; font-weight: 600; color: var(--muted); }
-.stats p { color: var(--muted); font-size: 0.88rem; margin: 0; }
-
-/* GPUI table */
-.table-scroll { overflow-x: auto; margin-top: 20px; border: 1px solid var(--line); border-radius: 14px; }
+/* Code and tables */
 table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
 th, td { text-align: left; padding: 12px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { background: var(--bg); font-weight: 600; }
 tbody tr:last-child td { border-bottom: 0; }
-
-/* Status */
-.status { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
-.status p { color: var(--muted); }
-.term { background: var(--code-bg); border: 1px solid var(--line); border-radius: 14px; }
 
 .foot {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
@@ -206,7 +153,6 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 .doc-cards .api { border-color: var(--accent); }
 .docs .foot { margin-top: 72px; }
 
-
 /* Live demos (site/components): a picture of the demo until kpui draws it in the canvas above. */
 .demo { position: relative; margin: 28px 0 8px; }
 .demo picture img, .demo canvas {
@@ -216,7 +162,6 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 .demo canvas { position: absolute; top: 0; left: 0; visibility: hidden; touch-action: pan-y; }
 .demo.live canvas { visibility: visible; }
 .demo figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 10px; }
-.hero-demo { max-width: 640px; }
 
 /* The components' overview */
 .comp-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin: 28px 0; }
@@ -229,36 +174,7 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 .comp-card span { display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; color: var(--muted); font-size: 0.93rem; }
 .comp-card strong { color: var(--text); font-size: 1rem; }
 
-/* The example apps: phone pictures side by side, and the editor beside its numbers. */
-.apps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; margin: 28px 0 0; }
-.apps figure { margin: 0; }
-.apps img { border-radius: 18px; border: 1px solid var(--line); box-shadow: var(--shadow); }
-.apps figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 12px; }
-.apps figcaption strong { display: block; color: var(--text); font-size: 0.95rem; }
-#apps { margin-bottom: 72px; }
-.apps figcaption strong a { color: inherit; }
-.apps figure > a { display: block; border-radius: 18px; }
-.apps figure > a:hover img { border-color: var(--accent); }
-.try-row { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 28px 0 0; }
-.try-row a { display: block; padding: 7px 14px; border-radius: 999px; font-size: 0.93rem; text-decoration: none;
-  color: var(--text); border: 1px solid var(--line); background: var(--card); }
-.try-row a:hover { border-color: var(--accent); }
-.try-row a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.more { color: var(--muted); font-size: 0.93rem; margin-top: 24px; }
-.editor-card { display: grid; grid-template-columns: 1.2fr 1fr; gap: 36px; align-items: center; margin-top: 36px;
-  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 26px 28px; }
-.editor-card p { color: var(--muted); margin: 0; }
-.editor-card p + .more { margin-top: 14px; }
-.stats.compact { grid-template-columns: 1fr 1fr; margin: 0; }
-.stats.compact dd { font-size: 2rem; }
-.sub.small { font-size: 0.88rem; margin-top: 20px; }
-
 @media (max-width: 900px) {
-  .split, .status { grid-template-columns: 1fr; gap: 28px; }
-  .features { grid-template-columns: 1fr 1fr; }
-  .platforms, .stats { grid-template-columns: 1fr 1fr; }
-  .apps { grid-template-columns: repeat(3, 1fr); }
-  .editor-card { grid-template-columns: 1fr; gap: 20px; }
   .docs-layout { grid-template-columns: 1fr; gap: 8px; padding-top: 24px; }
   .docs-nav { position: static; }
   .docs-nav ul { display: flex; flex-wrap: wrap; gap: 4px 12px; }
@@ -272,11 +188,7 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 
 @media (max-width: 600px) {
   .wrap { padding-left: 16px; padding-right: 16px; }
-  .hero { padding-top: 44px; }
-  .features, .platforms, .doc-cards, .comp-grid { grid-template-columns: 1fr; }
-  .apps { grid-template-columns: 1fr 1fr; }
-  .band { padding: 52px 0; margin: 52px 0; }
-  .stats dd { font-size: 2rem; }
+  .doc-cards, .comp-grid { grid-template-columns: 1fr; }
   pre { font-size: 0.8rem; padding: 16px; }
   /* Three columns of plain words fit a phone, and nobody has to scroll for the reason. */
   .guide td, .guide th { padding: 8px 9px; font-size: 0.88rem; }

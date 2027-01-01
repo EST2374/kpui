@@ -1,23 +1,28 @@
 package dev.kpui
 
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 3D in a canvas (K16): transforms, the mesh builders, projection, culling, clipping, sorting, light. */
 class Scene3DTest {
-    private class SceneView(val draw: Scene3DScope.() -> Unit, val camera: () -> Camera, val lighting: () -> Lighting) : View() {
+    private class SceneView(
+        val draw: Scene3DScope.() -> Unit, val camera: () -> Camera, val lighting: () -> Lighting, val side: Float = 100f,
+    ) : View() {
         var frame by state(0)
 
         override fun render(): Element = div {
-            size(100.px)
-            canvas({ size(100.px) }) {
+            size(side.px); flexNone()
+            canvas({ size(side.px) }) {
                 frame.let { }
                 scene3d(camera(), lighting()) { draw() }
             }
@@ -51,6 +56,26 @@ class Scene3DTest {
     }
 
     @Test
+    fun anImageOnARectangleStandsUprightAndFacesTheViewer() {
+        val image = Image(3, 2, "a photo")
+        val photo = Mesh.picture(image, 3f, 2f, segments = 2, color = rgb(0x102030))
+        assertEquals(8, photo.triangleCount)
+        for (v in 0 until photo.vertexCount) {
+            val p = photo.position(v)
+            assertEquals(p.x / 3f + 0.5f, photo.places[v * 2], 1e-6f)
+            assertEquals(0.5f - p.y / 2f, photo.places[v * 2 + 1], 1e-6f, "an image's rows count from its top")
+        }
+        val drawn = triangles(lighting = Lighting(color = rgb(0x000000), ambient = Color.White)) { mesh(photo) }.single()
+        assertEquals(8, drawn.count)
+        assertTrue(drawn.pictures!!.pictures.take(8).all { it!!.image === image })
+        assertTrue(drawn.pictures!!.light.take(24).all { it == -1 }, "its colour is for who draws no pictures only")
+        assertTrue(drawn.colors.take(24).all { it == rgb(0x102030).argb })
+        assertEquals(0, triangles { mesh(photo, Transform3D().rotateY(180f)) }.sumOf { it.count }, "nothing from behind")
+        // Two with the same image on one mesh stay pictures only if they share it as a mesh.
+        assertTrue(Mesh().add(photo).add(photo, Transform3D().translate(0f, 3f, 0f)).painted)
+    }
+
+    @Test
     fun aPictureGoesWithItsTrianglesAndTakesTheLight() {
         val sheet = Mesh()
         // Facing the camera, one corner behind it: the cut takes its place in the picture too.
@@ -76,6 +101,56 @@ class Scene3DTest {
         // Half of it behind the near plane.
         val cut = triangles(Camera(Point3D(0f, 0f, 0.5f), fieldOfView = 90f, near = 0.5f), light) { mesh(sheet, Transform3D().rotateX(90f).translate(0f, 0f, 0f)) }
         for (op in cut) for (i in 0 until op.count * 6) assertTrue(op.pictures!!.places[i] in 0f..1f)
+    }
+
+    @Test
+    fun aMeshIsTintedAndFadedAsItIsDrawn() {
+        val camera = Camera(Point3D(0f, 0f, 5f), fieldOfView = 60f)
+        val lighting = Lighting(color = Color.Black, ambient = rgb(0x808080))
+        val half = Color.White.withAlpha(0.5f)
+        val card = Mesh.box(1f, 1f, 1f, rgb(0xC86432))
+        fun colors(tint: Color, mesh: Mesh = card, lit: Boolean = false) =
+            triangles(camera, lighting) { mesh(mesh, lit = lit, tint = tint) }.single().colors.distinct().map { Color(it) }
+
+        assertEquals(listOf(rgb(0xC86432)), colors(Color.White))
+        assertEquals(listOf(rgb(0xC86432).withAlpha(0.5f)), colors(half))
+        assertEquals(listOf(rgb(0xC80000)), colors(rgb(0xFF0000)))
+        assertEquals(listOf(rgb(0x643219).withAlpha(0.5f)), colors(half, lit = true), "the light falls on the tinted colour")
+        assertEquals(emptyList(), triangles(camera, lighting) { mesh(card, tint = Color.White.withAlpha(0f)) }, "faded to nothing")
+
+        // A picture and a finish are worked out by the renderer, from colours that go with them.
+        card.finish = Finish(metallic = 1f)
+        val shiny = triangles(camera, lighting) { mesh(card, tint = half) }.single().pictures!!
+        assertEquals(rgb(0xC86432).withAlpha(0.5f).argb, shiny.tints[0])
+        val picture = Mesh.box(1f, 1f, 1f, Color.White).also(::paint)
+        val whole = triangles(camera, lighting) { mesh(picture, lit = false) }.single().pictures!!.light
+        val faded = triangles(camera, lighting) { mesh(picture, lit = false, tint = half) }.single().pictures!!.light
+        assertEquals(Color(whole[0]).withAlpha(0.5f).argb, faded[0])
+    }
+
+    @Test
+    fun aMeshThatFadesIsWorkedOutAnewAndItsShadowIsNot() {
+        var tint = Color.White
+        var scope: Scene3DScope? = null
+        val card = Mesh.box(1f, 1f, 1f, rgb(0x808080))
+        val draw: Scene3DScope.() -> Unit = {
+            scope = this
+            mesh(card, lit = false, castsShadow = true, tint = tint)
+        }
+        val view = SceneView(draw, { Camera(Point3D(0f, 3f, 5f), fieldOfView = 60f) }, { Lighting.Default })
+        val window = Window(FakeHost(), view)
+        fun drawn(): List<DrawOp.Triangles> {
+            view.frame++
+            window.draw(100f, 100f)
+            return window.scene.ops.filterIsInstance<DrawOp.Triangles>()
+        }
+        repeat(3) { drawn() }
+        assertEquals(2, scope!!.copiedCalls)
+        tint = Color.White.withAlpha(0.5f)
+        assertEquals(rgb(0x808080).withAlpha(0.5f).argb, drawn().last().colors[0])
+        assertEquals(1, scope!!.copiedCalls)
+        tint = Color.White.withAlpha(0f)
+        assertEquals(1, drawn().size, "the shadow alone")
     }
 
     @Test
@@ -176,7 +251,8 @@ class Scene3DTest {
     ): List<DrawOp> {
         val window = Window(FakeHost(), SceneView(draw, { camera }, { lighting }))
         window.draw(100f, 100f)
-        return window.scene.ops
+        // Hundreds of them are drawn in here, and an open window is kept with all its arrays.
+        return window.scene.ops.also { window.dispose() }
     }
 
     // Ten above the origin looking straight down, -z up the canvas: at the ground a unit is
@@ -193,7 +269,7 @@ class Scene3DTest {
 
     /**
      * A call that comes again as it was is copied from the last frame (from the third on: the
-     * second keeps it), and every frame looks as if drawn afresh, whatever changes in between:
+     * second keeps it, or the first after a change of what rested before), and every frame looks as if drawn afresh, whatever changes in between:
      * a mesh's transform, its colours or shape, the camera, the light, the calls themselves.
      */
     @Test
@@ -253,19 +329,23 @@ class Scene3DTest {
         frame(4) { angle = 80f }
         frame(4)
         frame(6)
-        // Recoloured or grown, a mesh is worked out again.
+        // Recoloured or grown, a mesh is worked out again. As it rested before, it is taken to
+        // do so now, and kept at once.
         frame(5) { ball.recolor(rgb(0xF2C94C)) }
-        frame(5)
+        frame(6)
         frame(6)
         // Without the ball, the calls after it are in other places.
         frame(3) { withBall = false }
-        frame(3)
+        frame(5)
         frame(5)
         // A new camera or sun: nothing is kept.
         frame(0) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f) }
-        frame(0)
         frame(5)
         frame(0) { sun = Point3D(0.5f, 1f, 0.2f) }
+        frame(5)
+        // Twice in a row, and it is not kept at once again.
+        frame(0) { sun = Point3D(0.5f, 1f, 0.3f) }
+        frame(0) { sun = Point3D(0.5f, 1f, 0.4f) }
         frame(0)
         frame(5)
         // The same camera and light made anew: still the same.
@@ -361,8 +441,86 @@ class Scene3DTest {
         frame(4)
         // Carried over to the other box, it lights that one and leaves the first, dark now, at rest.
         frame(2) { at = Point3D(3f, 2f, 0f) }
-        frame(2)
         frame(4)
+    }
+
+    /** How bright a floor of 1 by 1 fields around the origin is at a corner (x, z) under [lamp], from 0 to 255. */
+    private fun floorUnder(lamp: PointLight): (x: Int, z: Int) -> Int {
+        val floor = Mesh.plane(12f, 12f, Color.White, segments = 12)
+        val drawn = triangles(above, Lighting(color = Color.Black, ambient = Color.Black, points = listOf(lamp))) { mesh(floor) }.single()
+        return { x, z ->
+            val at = (0 until drawn.count * 3).first { abs(drawn.xy[2 * it] - 50f - x * 5f) < 0.1f && abs(drawn.xy[2 * it + 1] - 50f - z * 5f) < 0.1f }
+            Color(drawn.colors[at]).red
+        }
+    }
+
+    @Test
+    fun aSpotLightsWhatIsInItsCone() {
+        val lamp = Point3D(0f, 4f, 0f)
+        val all = floorUnder(PointLight(lamp, range = 40f))
+        // 60 degrees to each side reach 6.9 on the floor, 30 degrees 2.3.
+        val sharp = floorUnder(SpotLight(lamp, Point3D.Origin, range = 40f, angle = 60f, softness = 0f))
+        for (x in -5..5) for (z in -5..5) {
+            val inside = x * x + z * z < 2.3f * 2.3f
+            assertEquals(if (inside) all(x, z) else 0, sharp(x, z), "$x, $z")
+        }
+        assertTrue(all(5, 0) > 40, "the lamp itself lights that: ${all(5, 0)}")
+        // Soft from the middle on, it is as bright there and fades outwards to the same rim.
+        val soft = floorUnder(SpotLight(lamp, Point3D.Origin, range = 40f, angle = 60f, softness = 1f))
+        assertEquals(all(0, 0), soft(0, 0))
+        assertTrue(soft(1, 0) in 1 until all(1, 0) && soft(2, 0) in 1 until soft(1, 0) && soft(3, 0) == 0, "${soft(1, 0)}, ${soft(2, 0)}")
+        // Leaning, it lights the floor where it points; how far its target is does not matter.
+        val aside = floorUnder(SpotLight(lamp, Point3D(3f, 0f, 0f), range = 40f, angle = 20f))
+        val further = floorUnder(SpotLight(lamp, Point3D(6f, -4f, 0f), range = 40f, angle = 20f))
+        assertEquals(all(3, 0), aside(3, 0))
+        for (x in -5..5) assertEquals(aside(x, 0), further(x, 0))
+        assertEquals(0, aside(0, 0))
+        // At 180 degrees it lights all that is in front of it, and without a way to shine all around.
+        assertEquals(all(5, 5), floorUnder(SpotLight(lamp, Point3D.Origin, range = 40f, angle = 180f, softness = 0f))(5, 5))
+        assertEquals(all(5, 5), floorUnder(SpotLight(lamp, lamp, range = 40f, angle = 10f))(5, 5))
+        assertFailsWith<IllegalArgumentException> { SpotLight(lamp, Point3D.Origin, angle = 0f) }
+        assertFailsWith<IllegalArgumentException> { SpotLight(lamp, Point3D.Origin, softness = 1.5f) }
+    }
+
+    /** A spot that wanders costs only what it falls on its light, and never leaves out what it reaches. */
+    @Test
+    fun aSpotChangesOnlyWhatItFallsOn() {
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        val camera = Camera(Point3D(0f, 2f, 9f), fieldOfView = 90f)
+        val dice = Random(5)
+        var spot = SpotLight(Point3D(0f, 3f, 0f), Point3D(-3f, 0f, 0f), angle = 30f)
+        var scope: Scene3DScope? = null
+        val draw: Scene3DScope.() -> Unit = {
+            scope = this
+            for (x in -4..4) mesh(box, Transform3D().translate(x * 1.5f, 0f, 0f))
+        }
+        val lighting = { Lighting(ambient = Color.Black, color = Color.Black, points = listOf(spot)) }
+        val view = SceneView(draw, { camera }, lighting)
+        val window = Window(FakeHost(), view)
+        window.draw(100f, 100f)
+        view.frame++
+        window.draw(100f, 100f)
+        spot = SpotLight(spot.position, Point3D(-3f, 0f, 0.5f), angle = 30f)
+        view.frame++
+        window.draw(100f, 100f)
+        assertTrue(scope!!.copiedCalls >= 5, "${scope!!.copiedCalls} of nine boxes were left as they were")
+        // Left out only where nothing of it arrives: a corner far away, in no triangle, makes the
+        // same box one that every lamp may reach.
+        val wide = Mesh.box(1f, 1f, 1f, Color.White).apply { vertex(80f, 0f, 0f, 0f, 1f, 0f, Color.White) }
+        var dark = 0
+        repeat(400) {
+            fun number(from: Float, to: Float) = from + dice.nextFloat() * (to - from)
+            val light = SpotLight(
+                Point3D(number(-4f, 4f), number(-1f, 4f), number(-3f, 4f)), Point3D(number(-4f, 4f), number(-1f, 4f), number(-3f, 4f)),
+                range = 30f, angle = number(1f, 180f), softness = dice.nextFloat(),
+            )
+            val alone = Lighting(ambient = Color.Black, color = Color.Black, points = listOf(light))
+            val lit = triangles(camera, alone) { mesh(box) }.single()
+            val expected = triangles(camera, alone) { mesh(wide) }.single()
+            assertContentEquals(expected.colors.copyOf(expected.count * 3), lit.colors.copyOf(lit.count * 3), "${light.position} to ${light.target}, ${light.angle}")
+            if (lit.colors.copyOf(lit.count * 3).all { it == Color.Black.argb }) dark++
+        }
+        assertTrue(dark in 40..360, "$dark of 400 missed the box")
     }
 
     /** A shadow cast on its own is the one the mesh would cast, without the mesh. */
@@ -561,25 +719,285 @@ class Scene3DTest {
             val view = SceneView(draw, { camera }, { lighting })
             val window = Window(FakeHost(), view)
             for (frame in 0 until 14) {
-                // Now and then it stands for a frame, or something else moves as well.
-                if (frame != 7) x += 0.31f
-                if (frame == 10) things[3][0] += 0.5f
+                // Now and then it stands for a frame, or something else moves as well; less than
+                // four pixels each, from which on smooth edges are not what they are at rest.
+                if (frame != 7) x += 0.19f
+                if (frame == 10) things[3][0] += 0.2f
                 view.frame++
                 window.draw(100f, 100f)
                 merged += if (scope!!.mergedFrames > 0) 1 else 0
                 val drawn = window.scene.ops
                 val fresh = ops(camera, lighting, draw)
+                assertSameTriangles(fresh, drawn, "seed $seed, frame $frame")
+                val pictured = fresh.filterIsInstance<DrawOp.Triangles>()
+                if (pictured.none { it.pictures != null }) continue
+                // A scene with pictures is not taken apart.
                 assertEquals(fresh.map { it::class }, drawn.map { it::class }, "seed $seed, frame $frame")
-                for ((a, b) in drawn.filterIsInstance<DrawOp.Triangles>().zip(fresh.filterIsInstance<DrawOp.Triangles>())) {
-                    assertEquals(b.count, a.count, "seed $seed, frame $frame")
-                    assertContentEquals(b.xy, a.xy, "seed $seed, frame $frame")
-                    assertContentEquals(b.colors, a.colors, "seed $seed, frame $frame")
-                    assertContentEquals(b.depths, a.depths, "seed $seed, frame $frame")
-                    assertSamePictures(b, a, "seed $seed, frame $frame")
-                }
+                for ((a, b) in drawn.filterIsInstance<DrawOp.Triangles>().zip(pictured)) assertSamePictures(b, a, "seed $seed, frame $frame")
             }
         }
         assertTrue(merged > 100, "$merged of 420 frames sorted the figure alone")
+    }
+
+    /**
+     * Figures that rest for a while and move on, as somebody who breathes does: they do not
+     * count to what stands still, so that this is not sorted anew each time one of them moves,
+     * and every frame looks as if drawn afresh.
+     */
+    @Test
+    fun whatRestsBetweenItsMovesDoesNotHaveTheRestSortedAgain() {
+        var sorted = 0
+        for (seed in 0 until 6) {
+            val random = Random(seed)
+            val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 20)
+            val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 12, rings = 8)
+            val figures = FloatArray(3) { it * 1.5f - 2f }
+            // For how many frames each still rests.
+            val rests = IntArray(3)
+            var scope: Scene3DScope? = null
+            val draw: Scene3DScope.() -> Unit = {
+                scope = this
+                smoothEdges = true
+                ground(floor)
+                for (i in 0 until 9) {
+                    if (i % 3 == 0) mesh(ball, Transform3D().translate(figures[i / 3], 0.7f, i / 3 - 1f), layer = if (seed % 3 == i / 3) 1 else 0, castsShadow = i == 3)
+                    mesh(ball, Transform3D().translate(i - 4f, 0.7f, i % 4 - 2f), castsShadow = i % 2 == 0)
+                }
+            }
+            val camera = Camera(Point3D(0f, 2.5f, 7f), target = Point3D(0f, 0.5f, 0f), near = 1.5f)
+            val lighting = Lighting(shadows = CastShadows(softness = 0.2f))
+            val view = SceneView(draw, { camera }, { lighting })
+            val window = Window(FakeHost(), view)
+            for (frame in 0 until 160) {
+                for (i in figures.indices) if (rests[i]-- <= 0) {
+                    figures[i] += 0.03f
+                    // Up to a second, and once so long that it stands still as the others do.
+                    rests[i] = if (frame == 100) 48 else random.nextInt(if (seed % 2 == 0) 4 else 24)
+                }
+                view.frame++
+                window.draw(100f, 100f)
+                if (frame >= 10 && scope!!.mergedFrames == 0 && scope!!.unchangedFrames == 0) sorted++
+                if (frame % 4 != 0 && frame != 101) continue
+                assertSameTriangles(ops(camera, lighting, draw), window.scene.ops, "seed $seed, frame $frame")
+            }
+        }
+        assertTrue(sorted <= 6 * 7, "$sorted of 900 frames sorted all of it")
+    }
+
+    /**
+     * What [ops] draw, as numbers: the coordinates, colours and depths of the
+     * triangles that follow each other, in however many operations they come, and an empty
+     * array where a clip or a layer is between them.
+     */
+    private fun numbers(ops: List<DrawOp>): List<IntArray> {
+        val rows = ArrayList<IntArray>()
+        for (op in ops) {
+            if (op !is DrawOp.Triangles) {
+                rows.add(IntArray(0))
+                continue
+            }
+            val numbers = IntArray(op.count * 12)
+            for (t in 0 until op.count) {
+                for (k in 0 until 6) numbers[t * 12 + k] = op.xy[t * 6 + k].toRawBits()
+                for (k in 0 until 3) {
+                    numbers[t * 12 + 6 + k] = op.colors[t * 3 + k]
+                    numbers[t * 12 + 9 + k] = (op.depths?.get(t * 3 + k) ?: 0f).toRawBits()
+                }
+            }
+            if (rows.last().isEmpty()) rows.add(numbers) else rows[rows.lastIndex] += numbers
+        }
+        return rows
+    }
+
+    private fun assertSameTriangles(expected: List<DrawOp>, actual: List<DrawOp>, what: String) {
+        val b = numbers(expected)
+        val a = numbers(actual)
+        assertEquals(b.size, a.size, what)
+        for (i in b.indices) assertTrue(b[i].contentEquals(a[i]), "$what, part $i")
+    }
+
+    /**
+     * What lies before and behind a moving figure goes to the scene as it did in the frame
+     * before, in arrays that say so by their edition; the frame still looks as if drawn afresh.
+     */
+    @Test
+    fun whatStandsStillBeforeAndBehindAFigureKeepsItsEdition() {
+        val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 20)
+        val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 24, rings = 16)
+        val box = Mesh.box(0.5f, 1.5f, 0.5f, rgb(0xD9603B))
+        var x = 0f
+        var z = 0f
+        var camera = Camera(Point3D(0f, 2.5f, 7f), target = Point3D(0f, 0.5f, 0f), near = 1.5f)
+        val lighting = Lighting(shadows = CastShadows(softness = 0.2f))
+        val draw: Scene3DScope.() -> Unit = {
+            ground(floor)
+            mesh(box, Transform3D().translate(x, 0.8f, z), castsShadow = true)
+            for (i in 0 until 4) {
+                mesh(ball, Transform3D().translate(i * 1.5f - 2.2f, 0.7f, -3f), castsShadow = true)
+                mesh(ball, Transform3D().translate(i * 1.5f - 2.2f, 0.7f, 3f), castsShadow = true)
+            }
+        }
+        val view = SceneView(draw, { camera }, { lighting })
+        val window = Window(FakeHost(), view)
+        val random = Random(5)
+        // What each array held with its last edition, and how many triangles came as they were.
+        val held = ArrayList<Triple<FloatArray, Int, FloatArray>>()
+        var still = 0
+        var all = 0
+        for (frame in 0 until 400) {
+            // To and fro, and now and then further than before.
+            x = 2f * sin(frame * 0.2f)
+            z = cos(frame * 0.13f) + if (frame > 300) random.nextFloat() else 0f
+            if (frame == 200) camera = Camera(Point3D(1f, 2.5f, 7f), target = Point3D(0f, 0.5f, 0f), near = 1.5f)
+            view.frame++
+            window.draw(100f, 100f)
+            if (frame % 7 == 0) assertSameTriangles(ops(camera, lighting, draw), window.scene.ops, "frame $frame")
+            window.scene.replay(TrianglesOnly { xy, _, count, edition ->
+                all += count
+                if (edition != 0) {
+                    val now = xy.copyOf(count * 6)
+                    val before = held.indexOfFirst { it.first === xy }
+                    if (before >= 0 && held[before].second == edition) {
+                        assertTrue(now.contentEquals(held[before].third), "frame $frame: the same edition")
+                        still += count
+                    } else {
+                        if (before >= 0) held.removeAt(before)
+                        held.add(Triple(xy, edition, now))
+                    }
+                }
+            })
+        }
+        assertTrue(still > all * 0.8f, "$still of $all triangles came as they were")
+    }
+
+    /**
+     * What stands between two things that move, a carriage before a town and behind the grass,
+     * comes as it was too, and is given up in the frame in which something moves through it.
+     */
+    @Test
+    fun whatStandsStillBetweenWhatMovesKeepsItsEdition() {
+        val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 20)
+        val town = Mesh.sphere(0.8f, rgb(0x9CC484), segments = 24, rings = 16)
+        val carriage = Mesh.sphere(1f, rgb(0x3B7DD8), segments = 32, rings = 24)
+        val lamp = Mesh.box(0.2f, 0.2f, 0.2f, rgb(0xD9603B))
+        val camera = Camera(Point3D(0f, 1f, 7f))
+        var x = 0f
+        var inside = false
+        val draw: Scene3DScope.() -> Unit = {
+            ground(floor, Transform3D().translate(0f, -1f, 0f))
+            mesh(town, Transform3D().translate(x, 0f, -3f))
+            mesh(carriage, Transform3D().translate(-1f, 0f, 0f), layer = 1)
+            mesh(carriage, Transform3D().translate(1f, 0f, 0f), layer = 1)
+            mesh(lamp, Transform3D().translate(x, 0.5f, if (inside) 0.5f else 3f), layer = if (inside) 1 else 2)
+        }
+        val view = SceneView(draw, { camera }, { Lighting() })
+        val window = Window(FakeHost(), view)
+        var last = emptyList<Pair<FloatArray, Int>>()
+        for (frame in 0 until 40) {
+            x = sin(frame * 0.3f)
+            inside = frame in 20 until 30
+            view.frame++
+            window.draw(100f, 100f)
+            assertSameTriangles(ops(camera, Lighting(), draw), window.scene.ops, "frame $frame")
+            val pieces = ArrayList<Triple<FloatArray, Int, Int>>()
+            window.scene.replay(TrianglesOnly { xy, _, count, edition -> pieces.add(Triple(xy, count, edition)) })
+            val same = pieces.filter { (xy, _, edition) -> edition != 0 && last.any { it.first === xy && it.second == edition } }
+            if (frame in 8 until 20 || frame >= 36) {
+                assertEquals(listOf(true, false, true, false), pieces.map { it in same }, "frame $frame: floor, town, carriages, lamp")
+                assertEquals(2, same.size, "frame $frame")
+                assertTrue(same.last().second > 600, "frame $frame: ${same.last().second} triangles")
+            }
+            last = pieces.map { it.first to it.third }
+        }
+    }
+
+    /**
+     * In a page that scrolls the canvas ends at other pixels in every frame, and its size is
+     * the same all the same: what stands still in a scene goes on doing so. And what moves in it
+     * is numbered, as the window draws it several times before the scene is painted again.
+     */
+    @Test
+    fun aSceneInAPageThatScrollsKeepsWhatItHas() {
+        val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 20)
+        val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 24, rings = 16)
+        val sizes = HashSet<Pair<Float, Float>>()
+        var x = 0f
+        val scene = SceneView({
+            ground(floor)
+            sizes.add(width to height)
+            mesh(ball, Transform3D().translate(0f, 0.7f, -2f))
+            mesh(ball, Transform3D().translate(x, 0.7f, 2f))
+        }, { Camera(Point3D(0f, 2.5f, 7f)) }, { Lighting() }, side = 73.3f)
+        val page = object : View() {
+            override fun render(): Element = div {
+                size(100.px); overflowYScroll()
+                div { h(31.3.px); flexNone() }
+                child(scene)
+                div { h(400.px); flexNone() }
+            }
+        }
+        val window = Window(FakeHost(), page)
+        fun pieces(): List<Pair<FloatArray, Int>> {
+            window.draw(100f, 100f, scale = 2.625f)
+            val pieces = ArrayList<Pair<FloatArray, Int>>()
+            window.scene.replay(TrianglesOnly { xy, _, _, edition -> pieces.add(xy to edition) })
+            return pieces
+        }
+        var last = pieces()
+        for (frame in 0 until 80) {
+            window.scroll(50f, 50f, 0f, if (frame < 40) 1.5238096f else -1.5238096f)
+            val moves = frame % 4 == 0
+            if (moves) { x = sin(frame * 0.1f); scene.frame++ }
+            val now = pieces()
+            val same = now.count { (xy, edition) -> edition != 0 && last.any { it.first === xy && it.second == edition } }
+            if (!moves) assertEquals(now.size, same, "frame $frame: only elsewhere")
+            else if (frame > 24) assertTrue(same in 1 until now.size, "frame $frame: $same of ${now.size} as they were")
+            last = now
+        }
+        assertEquals(1, sizes.size, "the canvas's size: $sizes")
+    }
+
+    /** Few triangles and many are sorted in other ways, which give the same order. */
+    @Test
+    fun manyTrianglesAreSortedLikeFew() {
+        val random = Random(3)
+        for (many in listOf(300, 1500, 5000)) {
+            val leaf = Mesh.plane(0.1f, 0.1f, rgb(0x9CC484))
+            val leaves = Mesh()
+            repeat(many / 2) {
+                leaves.add(leaf, Transform3D().translate(random.nextFloat() * 4 - 2, random.nextFloat() * 4 - 2, random.nextFloat() * 8 - 4).rotateX(90f))
+            }
+            val drawn = ops(Camera(Point3D(0f, 0f, 12f)), Lighting()) { mesh(leaves); mesh(leaves, Transform3D().translate(0f, 0f, 0.01f), layer = 1) }
+                .filterIsInstance<DrawOp.Triangles>().single()
+            assertEquals(2 * leaves.triangleCount, drawn.count)
+            // A sheet that faces the camera has one depth, and a higher layer all lower ones.
+            for (t in 1 until drawn.count) {
+                val before = drawn.depths!![t * 3 - 3]
+                assertTrue(drawn.depths!![t * 3] <= before + 1e-4f, "triangle $t of ${drawn.count}")
+            }
+        }
+    }
+
+    /** A depth buffer compares the triangles of one operation, so there all that stands above the ground stays one. */
+    @Test
+    fun aDepthBufferGetsTheSceneInOnePiece() {
+        val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 32, rings = 24)
+        val host = object : WindowHost by FakeHost() {
+            override val hasDepthBuffer: Boolean get() = true
+        }
+        var x = 0f
+        val view = SceneView({
+            mesh(ball, Transform3D().translate(0f, 0f, -2f))
+            mesh(ball, Transform3D().translate(x, 0f, 0f).scale(0.3f))
+            mesh(ball, Transform3D().translate(0f, 0f, 2f))
+        }, { Camera(Point3D(0f, 0f, 7f)) }, { Lighting() })
+        val window = Window(host, view)
+        repeat(6) {
+            x += 0.1f
+            view.frame++
+            window.draw(100f, 100f)
+            assertEquals(1, window.scene.ops.filterIsInstance<DrawOp.Triangles>().size)
+        }
     }
 
     /**
@@ -782,6 +1200,55 @@ class Scene3DTest {
     // -----------------------------------------------------------------------------------------
     // Projection, culling, clipping, sorting
     // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aCameraIsMadeFromWhatItShouldShow() {
+        val center = Point3D(3f, 1f, -2f)
+        // The whole canvas, from the front and from above the right; then its lower right quarter.
+        for (into in listOf(Rect(0f, 0f, 100f, 100f), Rect(50f, 50f, 40f, 30f))) {
+            for ((yaw, pitch) in listOf(0f to 0f, 40f to 25f, -120f to -10f)) {
+                val camera = Camera.framing(center, 2f, 100f, 100f, into, yaw, pitch)
+                var middle: Point? = null
+                var top: Point? = null
+                var side: Point? = null
+                val back = (camera.position - camera.target).normalized()
+                val right = (Point3D(0f, 1f, 0f) cross back).normalized()
+                val up = back cross right
+                triangles(camera) {
+                    middle = project(center)
+                    top = project(center + up * 2f)
+                    side = project(center + right * 2f)
+                }
+                val shown = minOf(into.width, into.height) / 2f
+                val name = "into $into from $yaw, $pitch"
+                assertEquals(into.x + into.width / 2f, middle!!.x, 0.01f, name)
+                assertEquals(into.y + into.height / 2f, middle!!.y, 0.01f, name)
+                // The ball's widest ring lies a little behind where the eye sees its rim.
+                val ring = shown - (middle!!.y - top!!.y)
+                assertTrue(ring > 0f && ring < shown * 0.1f, "$name: its top is ${middle!!.y - top!!.y} px above its middle, of $shown")
+                assertEquals(middle!!.y - top!!.y, side!!.x - middle!!.x, 0.01f, name)
+                assertEquals(middle!!.y, side!!.y, 0.01f, name)
+            }
+        }
+        // Seen from the front it stands on +z, from the right on +x, from above higher than the ball.
+        assertTrue(Camera.framing(center, 2f, 100f, 100f).position.z > center.z + 2f)
+        assertTrue(Camera.framing(center, 2f, 100f, 100f, yaw = 90f).position.x > center.x + 2f)
+        assertTrue(Camera.framing(center, 2f, 100f, 100f, pitch = 60f).position.y > center.y + 2f)
+    }
+
+    @Test
+    fun aCameraTellsHowLargeAUnitIs() {
+        // Ten in front of a camera with a right angle from top to bottom, a canvas of 100 shows 20 units.
+        val camera = Camera(Point3D(0f, 0f, 10f), fieldOfView = 90f)
+        assertEquals(5f, camera.pixelsPerUnit(10f, 100f), 0.001f)
+        var origin: Point? = null
+        var above: Point? = null
+        triangles(camera) {
+            origin = project(Point3D.Origin)
+            above = project(Point3D(0f, 1f, 0f))
+        }
+        assertEquals(camera.pixelsPerUnit(10f, 100f), origin!!.y - above!!.y, 0.001f)
+    }
 
     @Test
     fun aPointIsProjectedThroughTheCamera() {
@@ -1085,7 +1552,7 @@ class Scene3DTest {
         fun arrays(): Pair<Any?, Any?> {
             var xy: Any? = null
             var colors: Any? = null
-            window.scene.replay(TrianglesOnly { a, b -> xy = a; colors = b })
+            window.scene.replay(TrianglesOnly { a, b, _, _ -> xy = a; colors = b })
             return xy to colors
         }
         val before = arrays()
@@ -1109,7 +1576,7 @@ class Scene3DTest {
         val window = Window(FakeHost(), view)
         fun arrays(): List<Any> {
             val all = ArrayList<Any>()
-            window.scene.replay(TrianglesOnly { a, b -> all.add(a); all.add(b) })
+            window.scene.replay(TrianglesOnly { a, b, _, _ -> all.add(a); all.add(b) })
             return all
         }
         window.draw(100f, 100f)
@@ -1123,7 +1590,7 @@ class Scene3DTest {
 }
 
 /** A visitor that ignores everything but triangles, which it hands to [onTriangles]. */
-private class TrianglesOnly(val onTriangles: (FloatArray, IntArray) -> Unit) : SceneVisitor {
+private class TrianglesOnly(val onTriangles: (xy: FloatArray, colors: IntArray, count: Int, edition: Int) -> Unit) : SceneVisitor {
     override fun quad(
         x: Float, y: Float, width: Float, height: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, fill: Fill?,
@@ -1145,5 +1612,8 @@ private class TrianglesOnly(val onTriangles: (FloatArray, IntArray) -> Unit) : S
     override fun popClip() {}
     override fun pushLayer(opacity: Float) {}
     override fun popLayer() {}
-    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = onTriangles(xy, colors)
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = error("comes with an edition")
+    override fun triangles(
+        xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?, edition: Int,
+    ) = onTriangles(xy, colors, count, edition)
 }

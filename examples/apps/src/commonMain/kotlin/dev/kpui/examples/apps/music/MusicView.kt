@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.music
 
 import dev.kpui.*
+import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
@@ -94,7 +95,7 @@ class MusicView(
             // The coloured head of a page starts at the screen's edge, behind the status bar, and
             // scrolls away with it; the pages pad their content by [underStatusBar].
             div {
-                flex1(); col(); overflowYScroll(); bg(colors.panel); mt((-underStatusBar).px)
+                id("music-page"); flex1(); col(); overflowYScroll(); fadeFoot(); bg(colors.panel); mt((-underStatusBar).px)
                 page(colors)
             }
             if (underStatusBar > 0f) {
@@ -181,9 +182,9 @@ class MusicView(
     }
 
     private fun ParentElement.tabBar(colors: MusicColors) = navigationBar(style = { bg(colors.bar); borderT(0.px); p(0.px) }) {
-        tab(AppIcons.Home, "Home", model.page == Page.Home) { model.open(Page.Home) }
-        tab(AppIcons.Search, "Search", model.page == Page.Search) { model.open(Page.Search) }
-        tab(AppIcons.Library, "Your Library", model.page == Page.Library || model.page is Page.OfPlaylist) {
+        tab(AppIcons.Home, "Home", model.tab == Page.Home) { model.open(Page.Home) }
+        tab(AppIcons.Search, "Search", model.tab == Page.Search) { model.open(Page.Search) }
+        tab(AppIcons.Library, "Your Library", model.tab == Page.Library) {
             model.open(Page.Library)
         }
     }
@@ -247,8 +248,8 @@ class MusicView(
     private fun ParentElement.shelf(colors: MusicColors, title: String, lists: List<Playlist>) = div {
         col(); gap(12.px)
         text(title) { size(22.px); weight(FontWeight.Bold) }
-        div {
-            row(); gap(if (compact) 12.px else 8.px); overflowXScroll(); scrollbars(false)
+        fadingRow(colors.window) {
+            gap(if (compact) 12.px else 8.px)
             for (list in lists) card(colors, list)
         }
     }
@@ -494,18 +495,19 @@ class MusicView(
             col(); flex1(); itemsCenter(); gap(6.px); maxW(720.px)
             div {
                 row(); itemsCenter(); gap(20.px)
-                toggleIcon("shuffle", AppIcons.Shuffle, model.shuffle) { model.shuffle = !model.shuffle }
-                controlIcon("previous", AppIcons.Previous) { model.previous() }
+                toggleIcon("shuffle", AppIcons.Shuffle, "Shuffle", model.shuffle) { model.shuffle = !model.shuffle }
+                controlIcon("previous", AppIcons.Previous, "Previous track") { model.previous() }
                 div {
                     id("play")
                     size(36.px); roundedFull(); row(); center(); cursorPointer()
+                    label(if (model.playing) "Pause" else "Play")
                     bg(theme.palette.text)
                     hover { bg(theme.palette.text.withAlpha(0.85f)) }
                     onClick { model.togglePlay() }
                     icon(if (model.playing) AppIcons.Pause else AppIcons.Play) { size(16.px); color(colors.bar) }
                 }
-                controlIcon("next", AppIcons.Next) { model.next() }
-                toggleIcon("repeat", AppIcons.Repeat, model.repeat) { model.repeat = !model.repeat }
+                controlIcon("next", AppIcons.Next, "Next track") { model.next() }
+                toggleIcon("repeat", AppIcons.Repeat, "Repeat", model.repeat) { model.repeat = !model.repeat }
             }
             div {
                 row(); itemsCenter(); gap(8.px); wFull()
@@ -523,9 +525,11 @@ class MusicView(
         }
     }
 
-    // The player's icons have no label; [key] names them for tests, like "play" and "mini-play".
-    private fun ParentElement.controlIcon(key: String, path: String, action: () -> Unit) = div {
+    // The player's icons show no words: [key] names them for tests, like "play" and "mini-play",
+    // and [name] for a screen reader.
+    private fun ParentElement.controlIcon(key: String, path: String, name: String, action: () -> Unit) = div {
         id(key)
+        label(name)
         size(32.px); row(); center(); cursorPointer()
         onClick { action() }
         // The colour is the box's, which the icon takes: a colour of the icon's own would not
@@ -535,8 +539,9 @@ class MusicView(
         icon(path) { size(18.px) }
     }
 
-    private fun ParentElement.toggleIcon(key: String, path: String, on: Boolean, action: () -> Unit) = div {
+    private fun ParentElement.toggleIcon(key: String, path: String, name: String, on: Boolean, action: () -> Unit) = div {
         id(key)
+        label(name); checked(on)
         size(32.px); col(); center(); cursorPointer()
         onClick { action() }
         val color = if (on) theme.palette.accent else theme.palette.textMuted
@@ -562,6 +567,7 @@ class MusicView(
                 div {
                     id("mini-play")
                     size(40.px); row(); center(); cursorPointer()
+                    label(if (model.playing) "Pause" else "Play")
                     onClick { model.togglePlay() }
                     icon(if (model.playing) AppIcons.Pause else AppIcons.Play) { size(22.px) }
                 }

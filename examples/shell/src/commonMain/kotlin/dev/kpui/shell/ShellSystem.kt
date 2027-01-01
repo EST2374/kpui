@@ -2,8 +2,18 @@ package dev.kpui.shell
 
 import dev.kpui.*
 
-/** [screen] is the name of the monitor it is on, empty while nobody knows. */
-data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "")
+/**
+ * [screen] is the name of the monitor it is on, empty while nobody knows. [id] is what the
+ * compositor focuses it by, [shown] the number the bar shows, which differ where workspaces are
+ * numbered anew on each monitor (niri) or have a name in place of a number ([named], in
+ * Hyprland); those have an [id] below zero, as the hidden ones (scratchpads) do.
+ */
+data class Workspace(
+    val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "", val shown: Int = id, val named: Boolean = false,
+) {
+    /** Whether it is one to go to, and so in the bar. */
+    val listed: Boolean get() = id > 0 || named
+}
 
 /** A monitor by its connector's name, with the workspace it shows and the title of the window last used there. */
 data class ScreenState(val name: String, val workspace: Int, val title: String = "")
@@ -37,6 +47,37 @@ data class Wifi(val name: String, val address: String, val strength: Int, val se
 data class Bluetooth(val on: Boolean, val discoverable: Boolean, val searching: Boolean, val devices: List<BluetoothDevice>)
 
 data class BluetoothDevice(val path: String, val name: String, val kind: String, val paired: Boolean, val connected: Boolean, val battery: Int?)
+
+/**
+ * What has to be said before the device [path] is paired or may connect. [code] is what both sides
+ * show, or what is to be typed on the device, which may tell how many of its keys were [typed].
+ */
+data class Pairing(val path: String, val name: String, val kind: Kind, val code: String = "", val typed: Int = 0) {
+    enum class Kind {
+        /** Whether the device shows the same code. */
+        Compare,
+        /** Nothing to answer: the code is typed on the device. */
+        Show,
+        /** The device's PIN: up to sixteen letters and digits. */
+        Pin,
+        /** The up to six digits the device shows. */
+        Number,
+        /** Whether it may be paired; there is no code. */
+        Allow,
+        /** Whether a device that is paired may connect. */
+        Connect,
+    }
+
+    /** The [code] as it is read aloud: six digits in two halves. */
+    val spoken: String get() = if (code.length == 6) code.take(3) + " " + code.drop(3) else code
+
+    /** Whether [answer] can be one. */
+    fun takes(answer: String): Boolean = when (kind) {
+        Kind.Pin -> answer.length in 1..16
+        Kind.Number -> answer.length in 1..6 && answer.all { it in '0'..'9' }
+        else -> true
+    }
+}
 
 /** A speaker or a microphone the sound can go to or come from. */
 data class AudioDevice(val id: String, val name: String)
@@ -91,9 +132,17 @@ data class Notice(
     val urgent: Boolean = false,
     val actions: List<Pair<String, String>> = emptyList(),
     val time: String = "",
-    /** How long it shows, in milliseconds; 0 until it is closed. */
-    val millis: Long = 5_000,
+    /** How long it shows, in milliseconds; 0 until it is closed, null for as long as was set for all. */
+    val millis: Long? = null,
 )
+
+/** Where on the screen notifications come up. */
+enum class ToastCorner(val title: String, val side: BarSide, val bottom: Boolean) {
+    TopLeft("Top left", BarSide.Start, false),
+    TopRight("Top right", BarSide.End, false),
+    BottomLeft("Bottom left", BarSide.Start, true),
+    BottomRight("Bottom right", BarSide.End, true),
+}
 
 /** Why a notification closed, as the desktop's specification numbers it. */
 enum class CloseReason(val code: Int) { Expired(1), Dismissed(2), ClosedByApp(3) }
@@ -109,6 +158,12 @@ data class TrayEntry(val id: Int, val label: String, val enabled: Boolean, val c
 /** A picture for the desktop's background. */
 data class Wallpaper(val path: String) {
     val name: String get() = path.substringAfterLast('/').substringBeforeLast('.').replace('_', ' ')
+}
+
+/** A folder somebody looks into: the names of those in it, and how many pictures it holds. */
+data class Folder(val path: String, val folders: List<String>, val pictures: Int) {
+    val above: String? get() = if (path == "/") null else path.substringBeforeLast('/').ifEmpty { "/" }
+    fun inside(name: String): String = path.trimEnd('/') + "/" + name
 }
 
 /** What about the machine stays the same or changes slowly, a name and a value each. */
@@ -141,6 +196,12 @@ interface ShellSystem {
     fun launch(app: App) {}
     fun focusWindow(window: OpenWindow) {}
     fun closeWindow(window: OpenWindow) {}
+
+    /** Whether [ShellModel.windows] can be known at all, which some compositors do not tell. */
+    val tellsWindows: Boolean get() = false
+
+    /** Gives a picture of [window] as it is now, at most [width] by [height] pixels, to [then]; never where there is none to be had. */
+    fun pictureWindow(window: OpenWindow, width: Int, height: Int, then: (Image) -> Unit) {}
     /** Brings [ShellModel.windows] up to date, which costs too much to do all the time while nothing shows them, and then does [then]. */
     fun readWindows(then: () -> Unit) = then()
     fun session(action: SessionAction) {}
@@ -165,6 +226,13 @@ interface ShellSystem {
     fun setNightLight(on: Boolean, kelvin: Int) {}
     /** Locks, and switches the screens off, after so many minutes without a key or the pointer; 0 is never. */
     fun setIdle(lock: Int, off: Int) {}
+    /** Says in [ShellModel.away] and [ShellModel.gone] whether somebody is there, or stops looking. */
+    fun watchAway(on: Boolean) {}
+    /**
+     * Listens to what the speakers play and gives it to [ShellModel.hear] as the heights of
+     * [Spectrum.BARS] bars, some thirty times a second while there is something to hear; or stops that.
+     */
+    fun listen(on: Boolean) {}
     /** Tells the applications too whether the desktop is dark; null leaves that as it is. */
     fun setDark(dark: Boolean?) {}
     fun nextLayout() {}
@@ -183,6 +251,8 @@ interface ShellSystem {
     fun searchBluetooth(on: Boolean) {}
     fun connect(device: BluetoothDevice, on: Boolean) {}
     fun pair(device: BluetoothDevice) {}
+    /** The answer to [pairing]: yes, with the [code] where one was asked for, or null for no. */
+    fun answer(pairing: Pairing, code: String?) {}
     fun forget(device: BluetoothDevice) {}
 
     fun closed(notice: Notice, reason: CloseReason) {}
@@ -216,6 +286,21 @@ interface ShellSystem {
 
     /** The picture [source] names, a file, a URL or an icon's name; null where there can be none. */
     fun picture(source: String): ImageRequest? = null
+
+    /** The wallpaper at [path], for a whole screen or as the small one to choose it by; null where there is none. */
+    fun wallpaper(path: String): ImageRequest? = picture(path)
+
+    /** Has the wallpapers ready for a screen of [width] by [height] pixels before anybody chooses one. */
+    fun prepareWallpapers(width: Int, height: Int) {}
+
+    /** Reads the wallpapers again, from the folder saved as `wallpaperFolder` or else the usual one. */
+    fun readWallpapers() {}
+
+    /** Looks into the folder [path], which may begin with `~`, and gives it to [then]; null where there is none that can be read. */
+    fun readFolder(path: String, then: (Folder?) -> Unit) {}
+
+    /** Reads the Lottie [name] from the model's `animationFolder` and gives it to [then], null where it cannot be read. */
+    fun readAnimation(name: String, then: (Lottie?) -> Unit) {}
 
     /** Looks for the [mainColor] of [wallpaper] and gives it to [then], which is not called where the picture cannot be read. */
     fun findColor(wallpaper: Wallpaper, then: (Color) -> Unit) {}

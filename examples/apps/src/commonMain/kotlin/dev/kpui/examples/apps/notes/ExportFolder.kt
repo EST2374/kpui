@@ -34,10 +34,12 @@ class DocumentTreeFolder(private val tree: DocumentTree) : NotesFolder {
         tree.children().entries.associateTo(HashMap()) { (name, id) -> name.lowercase() to id }
     }
 
-    override fun write(name: String, text: String) {
+    override fun write(name: String, text: String) = write(name, text.encodeToByteArray())
+
+    override fun write(name: String, bytes: ByteArray) {
         val key = name.lowercase()
         val id = existing[key] ?: tree.create(name).also { existing[key] = it }
-        tree.overwrite(id, text.encodeToByteArray())
+        tree.overwrite(id, bytes)
     }
 }
 

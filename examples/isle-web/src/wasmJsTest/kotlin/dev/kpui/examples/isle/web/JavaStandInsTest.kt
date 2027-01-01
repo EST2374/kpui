@@ -21,6 +21,8 @@ import java.util.Formatter
 import java.util.Locale
 import java.util.RecentMap
 import java.util.TimeZone
+import java.util.zip.DataFormatException
+import java.util.zip.Inflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -219,5 +221,43 @@ class JavaStandInsTest {
         val text = Base64.getEncoder().encodeToString(bytes)
         assertContentEquals(bytes, Base64.getMimeDecoder().decode(text.chunked(20).joinToString("\r\n ")))
         assertContentEquals(bytes, Base64.getMimeDecoder().decode(text.trimEnd('=')))
+    }
+
+    /**
+     * A zlib stream is unpacked as Java does: streams that Java's `Deflater` wrote, one for each kind of block
+     * (with codes of its own, with the fixed codes, stored as it is), and what Java says to a damaged one.
+     */
+    @Test
+    fun anInflaterUnpacksWhatJavasDoes() {
+        fun unpacked(base64: String, size: Int, damage: (ByteArray) -> ByteArray = { it }): String {
+            val packed = damage(Base64.getMimeDecoder().decode(base64))
+            val out = ByteArray(size)
+            val inflater = Inflater()
+            inflater.setInput(packed, 0, packed.size)
+            // In two parts, as a caller with a small buffer asks.
+            val first = inflater.inflate(out, 0, size / 2)
+            val second = inflater.inflate(out, first, size - first)
+            assertEquals(0, inflater.inflate(out, 0, size))
+            assertTrue(inflater.finished())
+            inflater.end()
+            return out.decodeToString(0, first + second)
+        }
+        val rain = "Rain here from 14:45. ".repeat(3)
+        val mixed = rain + (0 until 60).joinToString("") { ('A' + it * 7 % 26).toString() + it * it % 97 }
+        assertEquals(mixed, unpacked("eNqVzDsSwQAQANCr5AQm+9/VRYSITyQiCZ2CocCM+xdcQfuK114er+R+/VyT2+f9TICnLJOk/UOztISa+8hBK5SGdOQolDcOBzojL9l2hkecEawU9yED0dzSNWArdApdMG8DOqYsuJS09l4lR6vcG+ERsfDY6K+SM8DSdad6ZJ8RrsD3OgTNXdYWrcnJaGG0NeksMpcyqNYePCes2BvV0fULtGg82A==", mixed.length))
+        assertEquals(rain, unpacked("eAELSszMU8hILUpVSCvKz1UwNLEyMdVTCCJBFACy8BPJ", rain.length))
+        assertEquals("No rain here until 17:00", unpacked("eAEBGADn/05vIHJhaW4gaGVyZSB1bnRpbCAxNzowMGdwB7o=", 24))
+        // Its checksum does not fit, it is no such stream.
+        assertFailsWith<DataFormatException> { unpacked("eAELSszMU8hILUpVSCvKz1UwNLEyMdVTCCJBFACy8BPJ", rain.length) { it.also { bytes -> bytes[bytes.size - 1]++ } } }
+        assertFailsWith<DataFormatException> { unpacked("eAEBGADn/05vIHJhaW4gaGVyZSB1bnRpbCAxNzowMGdwB7o=", 24) { "No rain here until 17:00".encodeToByteArray() } }
+        // Cut short, it gives what was unpacked up to there and is not finished.
+        val cut = Base64.getMimeDecoder().decode("eAELSszMU8hILUpVSCvKz1UwNLEyMdVTCCJBFACy8BPJ").copyOf(12)
+        val inflater = Inflater()
+        inflater.setInput(cut, 0, cut.size)
+        val out = ByteArray(rain.length)
+        val some = inflater.inflate(out, 0, out.size)
+        assertTrue(some in 1 until rain.length && rain.startsWith(out.decodeToString(0, some)), "$some")
+        assertEquals(0, inflater.inflate(out, some, out.size - some))
+        assertFalse(inflater.finished())
     }
 }

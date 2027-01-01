@@ -24,13 +24,16 @@ object Words {
 
     // The names of the other files and how often each is written, kept per text: they change
     // only when edited, and a rope that changed is a new rope.
-    private val counted = ArrayList<Pair<Rope, Map<String, Int>>>()
+    private val counted = ArrayList<Counted>()
     private const val KEPT = 16
+
+    private class Counted(val text: Rope, val dashes: Boolean, val names: Map<String, Int>)
 
     /**
      * The names that start with [prefix] (letters case-insensitive), best first: those of
      * [current] nearest to [at] (where the name being typed starts, which itself is left out),
-     * then those of the [others] most often written, then [keywords] none of them had.
+     * then those of the [others] most often written, then [keywords] none of them had. A `-`
+     * is part of a name where [dashes] says so ([Tokenizer.hasDashedNames]).
      */
     fun complete(
         prefix: String,
@@ -38,6 +41,7 @@ object Words {
         at: Int,
         others: List<Rope> = emptyList(),
         keywords: Collection<String> = emptyList(),
+        dashes: Boolean = false,
     ): List<String> {
         // How far each name of this file is from the caret, at its nearest.
         val near = HashMap<String, Int>()
@@ -46,7 +50,7 @@ object Words {
         val to = current.lineEnd(current.lineOf((at + AROUND).coerceAtMost(current.length)))
         val text = current.substring(from, to)
         val caret = at - from
-        scan(text) { start, end ->
+        scan(text, dashes) { start, end ->
             // The name being typed, wherever the caret is in it.
             if (start <= caret && caret <= end) return@scan
             val name = text.substring(start, end)
@@ -58,7 +62,7 @@ object Words {
         val counts = HashMap<String, Int>()
         for (rope in others) {
             if (rope === current) continue
-            for ((name, count) in namesOf(rope)) {
+            for ((name, count) in namesOf(rope, dashes)) {
                 if (name.startsWith(prefix, ignoreCase = true) && name != prefix && name !in near) {
                     counts[name] = (counts[name] ?: 0) + count
                 }
@@ -77,34 +81,33 @@ object Words {
         return if (result.size > LIMIT) result.subList(0, LIMIT) else result
     }
 
-    private fun namesOf(rope: Rope): Map<String, Int> {
-        for (i in counted.indices) {
-            val (text, names) = counted[i]
-            if (text === rope) return names
-        }
+    private fun namesOf(rope: Rope, dashes: Boolean): Map<String, Int> {
+        counted.firstOrNull { it.text === rope && it.dashes == dashes }?.let { return it.names }
         val text = rope.substring(0, minOf(rope.length, OTHER))
         val names = HashMap<String, Int>()
-        scan(text) { start, end ->
+        scan(text, dashes) { start, end ->
             val name = text.substring(start, end)
             names[name] = (names[name] ?: 0) + 1
         }
         if (counted.size == KEPT) counted.removeAt(0)
-        counted.add(rope to names)
+        counted.add(Counted(rope, dashes, names))
         return names
     }
 
     // Calls [found] with the start and end of every name in [text] of at least MIN_LENGTH
     // characters: a letter or `_`, then letters, digits and `_`. Digits alone are numbers, and
-    // a name glued to the end of a number (`10dp`) is not one.
-    private inline fun scan(text: String, found: (start: Int, end: Int) -> Unit) {
+    // a name glued to the end of a number (`10dp`) is not one. With [dashes], those before a name
+    // (`--accent`) and in it belong to it.
+    private inline fun scan(text: String, dashes: Boolean, found: (start: Int, end: Int) -> Unit) {
         var i = 0
         val n = text.length
         while (i < n) {
             val c = text[i]
             if (c.isLetter() || c == '_') {
-                val start = i
+                var start = i
+                while (dashes && start > 0 && text[start - 1] == '-') start--
                 i++
-                while (i < n && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+                while (i < n && (text[i].isLetterOrDigit() || text[i] == '_' || dashes && text[i] == '-')) i++
                 if (i - start >= MIN_LENGTH) found(start, i)
             } else if (c.isDigit()) {
                 while (i < n && (text[i].isLetterOrDigit() || text[i] == '_')) i++

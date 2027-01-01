@@ -171,17 +171,17 @@ class LookTest {
 
     @Test
     fun theMessengerKeepsItsLayoutInEveryShape() {
-        val open = HeadlessWindow(390, 844, clock = VirtualClock()) { ChatView(ChatModel().apply { select(1) }, chatThemes(ThemeMode.Light)) }
+        val open = HeadlessWindow(390, 844, clock = VirtualClock()) { ChatView(ChatModel().apply { select("1") }, chatThemes(ThemeMode.Light)) }
         window = open
         open.renderPng()
-        val bubble = open.boundsOf(6)
+        val bubble = open.boundsOf("6")
         val send = open.boundsOf("record")
         var before = open.renderPng()
         for (shape in AppShape.entries - AppShape.Drop) {
             AppLook.choose(shape)
             val now = open.renderPng()
             assertFalse(before.contentEquals(now), "$shape shows in the open chat")
-            assertEquals(bubble, open.boundsOf(6), "$shape")
+            assertEquals(bubble, open.boundsOf("6"), "$shape")
             assertEquals(send, open.boundsOf("record"), "$shape")
             before = now
         }
@@ -205,6 +205,18 @@ class LookTest {
     private object Nobody : PlatformAsker {
         override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
         override suspend fun openSettings() {}
+    }
+
+    /** The look is every app's and has a card of its own, above the switches of single apps. */
+    @Test
+    fun theLookHasItsOwnCardAboveTheAppsSwitches() {
+        val model = SettingsModel(SamplePhoneSettings(), Nobody)
+        val open = HeadlessWindow(390, 4000, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light)) }
+        window = open
+        open.advance(1000); open.renderFrame()
+        fun top(text: String) = open.find { it.text == text }.first().bounds.y
+        val look = open.boundsOf("look")!!
+        assertTrue(top("Appearance") < look.y && look.bottom < top("kpui apps"), "the look's row is between the two headings")
     }
 
     @Test
@@ -256,6 +268,7 @@ class LookTest {
         model.wallpaperTone = WallpaperTone.Light
         assertTrue(model.darkSigns)
         model.openSettings(); settle()
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         assertTrue(model.lookOpen)
         assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
@@ -269,11 +282,13 @@ class LookTest {
         open.window.back(); settle()
         assertFalse(model.lookOpen)
         assertTrue(model.settingsOpen, "back to where it was opened from")
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         open.click("back"); settle()
         assertTrue(model.settingsOpen)
 
         // The home button leaves all of it.
+        open.scrollSettingsTo("look-open")
         open.click("look-open"); settle()
         model.goHome(); settle()
         assertFalse(model.lookOpen || model.settingsOpen || model.editing)

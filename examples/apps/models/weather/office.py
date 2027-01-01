@@ -285,17 +285,13 @@ def worker(who):
     """Sits at the desk and types; on the train the same person sits with a phone and looks out."""
     body = Body("Worker", BONES + [("Phone", None, (0, 0.8, 0.4), (0, 0.9, 0.4))])
     model = Model("WorkerBody")
-    jumper(model, who, body, cloth(*who.work), loose=0.01, hem=0.97)
-    collar(model, mix(who.work[0], rgb(0xFFFFFF), 0.7))
-    trousers(model, who, body, cloth(*who.work_legs), loose=0.008)
     for s, n in ((1, "L"), (-1, "R")):
         x = s * 0.085
         model.add(melt([ball((x, 0.062, 0.0), (0.043, 0.05, 0.053), 3), ball((x, 0.044, 0.09), (0.046, 0.034, 0.078), 3), ball((x, 0.045, 0.03), (0.041, 0.04, 0.09), 3)],
                        0.011, 130, smooth=2), lambda p, n: rgb(0xF7F3EA) if p[1] < 0.022 else rgb(0x5B4038), weights=only("Foot." + n), cuts=(("y", 0.022),))
+    dressed(model, who, body, cloth(*who.work), cloth(*who.work_legs), mix(who.work[0], rgb(0xFFFFFF), 0.7), loose=0.01, wide=0.008, hem=0.97)
     hands(model, who)
-    head(model, who)
-    if who.style == "long":
-        loose_hair(model, who)
+    head(model, who, down=who.style == "long")
     if who.glasses == "always":
         glasses(model, who)
     phone = only("Phone")
@@ -305,7 +301,7 @@ def worker(who):
     body.wear(model)
 
     def seat():
-        body.move("Hips", 0, -0.36, 0)
+        body.move("Hips", 0, -0.334, 0)
 
     def typing(t):
         seconds = 8 * t

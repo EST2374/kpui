@@ -2,6 +2,7 @@ package dev.kpui.native
 
 import dev.kpui.Color
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Haptic
 import dev.kpui.Kpui
 import dev.kpui.SystemAppearance
 import dev.kpui.View
@@ -39,6 +40,7 @@ fun application(quitWithLastWindow: Boolean = true, block: ApplicationScope.() -
     loop.staysWithoutWindows = !quitWithLastWindow
     ApplicationScope(loop).block()
     loop.run()
+    NativeNotifications.end()
     loop.shutdown()
 }
 
@@ -129,6 +131,18 @@ internal class EventLoop private constructor() {
     val screenListeners = ArrayList<() -> Unit>()
     var sessionLock: SessionLock? = null
 
+    private var haptics: SystemHaptics? = null
+    private var hapticsWanted = false
+
+    /** Plays [kind]; the first one looks for what can. */
+    fun performHaptic(kind: Haptic) {
+        if (!hapticsWanted) {
+            hapticsWanted = true
+            haptics = systemHaptics()
+        }
+        haptics?.play(kind)
+    }
+
     val isLoopThread: Boolean get() = SDL_GetCurrentThreadID() == thread
 
     fun register(window: SdlWindow) { windows[window.id] = window }
@@ -182,7 +196,7 @@ internal class EventLoop private constructor() {
         var deadline = Long.MAX_VALUE
         for (window in windows.values) {
             if (window.frameRequested) {
-                val until = window.layerWaitsUntil()
+                val until = window.waitsUntil
                 if (until <= nowMillis()) return 0
                 if (until < deadline) deadline = until
             }
@@ -215,6 +229,8 @@ internal class EventLoop private constructor() {
 
     fun shutdown() {
         for (window in windows.values.toList()) window.close()
+        haptics?.close()
+        haptics = null
         current = null
         SDL_Quit()
     }
@@ -227,11 +243,18 @@ internal class EventLoop private constructor() {
 
         /**
          * Starts SDL and the loop, or returns the one that runs. [videoDriver] picks SDL's video
-         * driver, "offscreen" for tests without a screen; null lets SDL choose.
+         * driver, "offscreen" for tests without a screen; null takes Wayland where there is one,
+         * then what SDL would choose.
          */
         fun start(videoDriver: String? = null): EventLoop {
             current?.let { return it }
             if (videoDriver != null) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, videoDriver)
+            // SDL 3.4 takes X11 where XWayland runs and the compositor lacks fifo-v1 and
+            // commit-timing-v1 (Sway, labwc, Wayfire, Phosh's phoc). There fields could not tell
+            // an on-screen keyboard what they take (text-input-v3) and layers would not open, and
+            // kpui paces its frames by the compositor's callbacks itself. SDL_VIDEO_DRIVER in the
+            // environment still wins over this hint.
+            else if (platform.posix.getenv("WAYLAND_DISPLAY") != null) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland,x11")
             // Text fields show what an input method composes themselves, underlined at the caret;
             // without this, SDL asks input methods to show it in a window of their own.
             SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition")

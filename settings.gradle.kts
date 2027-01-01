@@ -53,9 +53,15 @@ include(":benchmarks")
 // The same scenarios written with Compose Desktop, for comparison (roadmap P1). Not part of verify.
 include(":benchmarks:compose")
 include(":examples:gallery")
+// What the example apps need of a system, with an adapter for each (roadmap M11, part 5).
+include(":examples:platform")
 // The client of kpui-backend (its roadmap B4): contract, sync engine, account screens.
 include(":examples:backend-client")
 include(":examples:apps")
+// The apps that need no JVM, each as a native program for Linux (roadmap M11, part 5).
+include(":examples:apps-native")
+// The chat's server side, apart so that only what talks to a server carries the Matrix library.
+include(":examples:messenger-matrix")
 include(":examples:desktop")
 include(":examples:native")
 // A Linux desktop shell as a prototype: a bar and a wallpaper on Wayland's layer shell.
@@ -66,6 +72,7 @@ include(":examples:android")
 // The Android code of the apps, for the development APK above and for the released apps
 // (UPDATES-ROADMAP.md, R1): one APK with an id of its own per app, a product flavor each.
 include(":examples:android-shared")
+include(":examples:status-bar-teller")
 include(":examples:released-apps")
 include(":examples:isle-android")
 include(":examples:keyboard")

@@ -6,6 +6,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.OpenPlace
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.readingMillis
 import dev.kpui.examples.apps.reasonOf
@@ -47,6 +48,9 @@ interface FilesPlatform {
 
     /** Offers [items] to other apps. */
     fun share(items: List<FileItem>) {}
+
+    /** Where else there are files to show, listed under the storage; what it reads must be `state`. */
+    val places: List<OpenPlace> get() = emptyList()
 }
 
 /**
@@ -76,6 +80,10 @@ class FilesModel(
 
     /** How much room there is; `null` while it is read. */
     var space: Space? by state(null)
+        private set
+
+    /** Whether the system says how much room there is; the start counts the files where it does not. */
+    var knowsSpace: Boolean by state(true)
         private set
 
     /** The folders read so far, by path; a folder not in it is being read. */
@@ -181,7 +189,9 @@ class FilesModel(
         indexJob = launch {
             index = runCatching { source.all() }.getOrDefault(emptyList())
         }
-        launch { space = runCatching { source.space() }.getOrNull() }
+        launch {
+            runCatching { source.space() }.onSuccess { knowsSpace = it != null }.getOrNull().let { space = it }
+        }
         launch { trash = runCatching { source.trashed() }.getOrDefault(emptyList()) }
     }
 
@@ -265,11 +275,7 @@ class FilesModel(
     )
 
     /** Opens the category [kind]. */
-    fun openCategory(kind: FileKind) {
-        clearSelection()
-        query = ""
-        nav.push(FilesScreen.Category(kind))
-    }
+    fun openCategory(kind: FileKind) = openPlace(FilesScreen.Category(kind))
 
     /** Opens the recent files. */
     fun openRecent() {
@@ -283,6 +289,21 @@ class FilesModel(
         clearSelection()
         launch { trash = runCatching { source.trashed() }.getOrDefault(emptyList()) }
         nav.push(FilesScreen.Trash)
+    }
+
+    /**
+     * Opens [screen] from the places that stay beside the lists on a tablet: in place of
+     * whatever is open there. The start itself shows the recent files.
+     */
+    fun openPlace(screen: FilesScreen) {
+        clearSelection()
+        query = ""
+        if (screen == FilesScreen.Trash) launch { trash = runCatching { source.trashed() }.getOrDefault(emptyList()) }
+        when {
+            screen == FilesScreen.Home -> nav.popTo { it == FilesScreen.Home }
+            nav.canPop -> nav.reset(listOf(FilesScreen.Home, screen))
+            else -> nav.push(screen)
+        }
     }
 
     /** Back: ends a selection first, then goes up; `false` at the start, where back leaves the app. */
@@ -305,6 +326,19 @@ class FilesModel(
         // Not even asked: a made-up file has a name and a size and nothing in it.
         else if (source.madeUp) show("A made-up file, with nothing in it to open")
         else if (!platform.open(item)) show("No app on this device can open \"${item.name}\"")
+    }
+
+    /** Goes to other files than these. */
+    fun open(place: OpenPlace) {
+        launch {
+            try {
+                place.open()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(reasonOf(e))
+            }
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -505,7 +539,7 @@ class FilesModel(
     }
 
     /** Whether [item] is a zip file the app unpacks itself. */
-    fun canExtract(item: FileItem): Boolean = !item.folder && item.name.endsWith(".zip", ignoreCase = true)
+    fun canExtract(item: FileItem): Boolean = !readOnly && !item.folder && item.name.endsWith(".zip", ignoreCase = true)
 
     /** Unpacks the zip file [item] into a folder beside it. */
     fun extract(item: FileItem) {
@@ -595,6 +629,15 @@ class FilesModel(
 
     /** The storage's name, for the path bar and the start. */
     val storageName: String get() = source.name
+
+    /** Whether nothing here can be changed. */
+    val readOnly: Boolean get() = source.readOnly
+
+    /** The folder that downloads go to, or `null`. */
+    val downloads: String? get() = source.downloads
+
+    /** Where else there are files to show. */
+    val places: List<OpenPlace> get() = platform.places
 
     override fun release() {
         nav.release()

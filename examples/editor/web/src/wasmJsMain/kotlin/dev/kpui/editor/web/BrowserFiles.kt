@@ -42,6 +42,9 @@ internal external interface BrowserFiles : JsAny {
     /** The text of a file. */
     fun read(root: JsAny, path: String): Promise<JsAny>
 
+    /** The bytes of a file, or null when it has more than [atMost]. */
+    fun readBytes(root: JsAny, path: String, atMost: Int): Promise<JsAny>
+
     /** Writes a file, which is made where it is missing; its folder has to be there. */
     fun write(root: JsAny, path: String, text: String): Promise<JsAny>
 
@@ -59,10 +62,39 @@ internal external interface BrowserFiles : JsAny {
 
     /**
      * Asks the user for a folder where the page cannot be given one ([canPick]): the browser hands
-     * over the files in it, which are read only. As `{ name, files }`, or null when the user did
-     * not choose one.
+     * over the files in it, which are read only. As `{ name, files }`, each file as
+     * `{ path, file }` with its path in the folder, or null when the user did not choose one.
      */
     fun pickCopy(): Promise<JsAny>
+
+    /** Notes what is let go over the page from now on, for [dropped]: a browser tells of it only while it happens. */
+    fun followDrops()
+
+    /**
+     * Notes the files of the disk that the installed page is opened with from now on, for [dropped]
+     * as well, and calls [arrived]: those it was started with too, which the browser holds back until
+     * now. Only Chromium's browsers have it opened with files.
+     */
+    fun followLaunches(arrived: () -> Unit)
+
+    /**
+     * What was let go last, folders first, as `{ name, folder, handle, files }`, and nothing when
+     * asked again. The handle is the file's or the folder's on the user's disk, where the page can
+     * have one ([canPick]). Else it is null and `files` are what is in it, as [pickCopy] has them.
+     */
+    fun dropped(): Promise<JsAny>
+
+    /** The way from the folder [root] to the file or folder [handle], or null where it is not in it. */
+    fun within(root: JsAny, handle: JsAny): Promise<JsAny>
+
+    /**
+     * A folder that is on no disk and holds the files put into it with [putLoose]. The other
+     * functions take it as one, only that nothing else can be made in it or deleted from it.
+     */
+    fun looseFiles(): JsAny
+
+    /** Puts the file [handle] into the folder [loose]; its name there, which is a new one where another file has it. */
+    fun putLoose(loose: JsAny, handle: JsAny): Promise<JsAny>
 
     /** Writes those [files] below the folder [path]; returns how many were written. */
     fun writeCopy(root: JsAny, path: String, files: JsAny): Promise<JsAny>
@@ -133,6 +165,22 @@ internal fun browserFiles(): BrowserFiles = js(
                 change.onabort = change.onerror = () => { db.close(); failed(change.error); };
             };
         });
+        const notCopied = ['.git', '.gradle', 'node_modules'];
+        // The files below an entry of a drop, with their paths; a folder tells a hundred entries at a time.
+        const below = async (folder, path, found) => {
+            const reader = folder.createReader();
+            for (;;) {
+                const some = await new Promise((done, failed) => reader.readEntries(done, failed));
+                if (some.length === 0) return found;
+                for (const child of some) {
+                    if (!child.isDirectory) found.push({ path: path + child.name, file: await new Promise((done, failed) => child.file(done, failed)) });
+                    else if (!notCopied.includes(child.name)) await below(child, path + child.name + '/', found);
+                }
+            }
+        };
+        const takesDisk = 'showDirectoryPicker' in window && 'getAsFileSystemHandle' in DataTransferItem.prototype;
+        let lastDrop = [];
+        const notHere = () => { throw new DOMException('it is one of the files that were dropped, and the page has not their folder', 'NotSupportedError'); };
         const table = new Uint32Array(256).map((_, n) => {
             for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
             return n;
@@ -209,6 +257,11 @@ internal fun browserFiles(): BrowserFiles = js(
                 const file = await (await folder.getFileHandle(name)).getFile();
                 return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await file.arrayBuffer());
             })()),
+            readBytes: (root, path, atMost) => kept((async () => {
+                const [folder, name] = await above(root, path);
+                const file = await (await folder.getFileHandle(name)).getFile();
+                return file.size > atMost ? null : new DataView(await file.arrayBuffer());
+            })()),
             write: (root, path, text) => kept(above(root, path).then(([folder, name]) => fill(folder, name, text)).then(() => null)),
             makeFolder: (root, path) => kept(down(root, parts(path), true).then(() => null)),
             copy: (root, from, to) => kept((async () => {
@@ -236,15 +289,71 @@ internal fun browserFiles(): BrowserFiles = js(
                 input.webkitdirectory = true;
                 input.oncancel = () => done(null);
                 input.onchange = () => {
-                    const files = [...input.files].filter(file => !/\/(\.git|\.gradle|node_modules)\//.test(file.webkitRelativePath));
-                    done(files.length === 0 ? null : { name: files[0].webkitRelativePath.split('/')[0], files });
+                    const files = [...input.files].map(file => ({ path: file.webkitRelativePath.replace(/^[^/]*\//, ''), file }))
+                        .filter(({ path }) => !path.split('/').slice(0, -1).some(name => notCopied.includes(name)));
+                    done(files.length === 0 ? null : { name: files[0].file.webkitRelativePath.split('/')[0], files });
                 };
                 input.click();
             })),
+            // Before the canvas hears of the drop, which tells the editor.
+            followDrops: () => window.addEventListener('drop', e => {
+                lastDrop = [...e.dataTransfer.items].filter(item => item.kind === 'file').map(item => ({
+                    file: item.getAsFile(), entry: item.webkitGetAsEntry(), handle: takesDisk ? item.getAsFileSystemHandle() : null,
+                }));
+                for (const { handle } of lastDrop) if (handle) handle.catch(() => {});
+            }, true),
+            followLaunches: arrived => {
+                if (!window.launchQueue) return;
+                window.launchQueue.setConsumer(({ files }) => {
+                    // An ordinary start of the page is told as well.
+                    if (!files || files.length === 0) return;
+                    lastDrop.push(...files.map(handle => ({ handle })));
+                    arrived();
+                });
+            },
+            dropped: () => kept((async () => {
+                const all = lastDrop, found = [];
+                lastDrop = [];
+                for (const { file, entry, handle } of all) {
+                    const given = await handle;
+                    const folder = given ? given.kind === 'directory' : !!entry && entry.isDirectory;
+                    found.push({ name: given ? given.name : entry ? entry.name : file.name, folder, handle: given, file, entry });
+                }
+                // Only what will be opened is read: the first folder, or the files.
+                const first = found.find(item => item.folder);
+                for (const item of first ? [first] : found) {
+                    if (!item.handle) item.files = item.folder ? await below(item.entry, '', []) : [{ path: item.name, file: item.file }];
+                }
+                return first ? [first, ...found.filter(item => item !== first)] : found;
+            })()),
+            within: (root, handle) => kept((async () => {
+                const way = root.resolve ? await root.resolve(handle) : null;
+                return way && way.join('/');
+            })()),
+            looseFiles: () => {
+                const files = new Map();
+                return {
+                    kind: 'directory',
+                    files,
+                    isSameEntry: async () => false,
+                    values: () => [...files].map(([name, handle]) => ({ kind: 'file', name, getFile: () => handle.getFile() })),
+                    getFileHandle: async name => files.get(name) || notHere(),
+                    getDirectoryHandle: async () => { throw new DOMException('', 'NotFoundError'); },
+                    removeEntry: async () => notHere(),
+                };
+            },
+            putLoose: (loose, handle) => kept((async () => {
+                for (const [name, other] of loose.files) if (await other.isSameEntry(handle)) return name;
+                const dot = handle.name.lastIndexOf('.') > 0 ? handle.name.lastIndexOf('.') : handle.name.length;
+                let name = handle.name;
+                for (let n = 2; loose.files.has(name); n++) name = handle.name.slice(0, dot) + ' ' + n + handle.name.slice(dot);
+                loose.files.set(name, handle);
+                return name;
+            })()),
             writeCopy: (root, path, files) => kept((async () => {
                 const project = await down(root, parts(path), true);
-                for (const file of files) {
-                    const names = file.webkitRelativePath.split('/').slice(1), name = names.pop();
+                for (const { path, file } of files) {
+                    const names = parts(path), name = names.pop();
                     await fill(await down(project, names, true), name, file);
                 }
                 return files.length;

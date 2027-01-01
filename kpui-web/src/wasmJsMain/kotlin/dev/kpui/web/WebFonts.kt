@@ -76,6 +76,9 @@ class WebFonts : FontSystem {
             val arrayOffset = cblc.u32(strike)
             for (i in 0 until cblc.u32(strike + 8)) {
                 val entry = arrayOffset + 8 * i
+                // The count is the file's word: a damaged one had this look at two thousand
+                // million records that the table does not have.
+                if (entry < 0 || entry + 8 > cblc.size) break
                 val first = cblc.u16(entry)
                 val last = cblc.u16(entry + 2)
                 if (glyph !in first..last) continue
@@ -127,6 +130,7 @@ class WebFonts : FontSystem {
     private val requested = HashMap<Request, FontId>()
     private val synthetic = HashMap<Triple<Int, Boolean, Boolean>, FontId>()
     private val fallbacks = HashMap<Long, FontId?>()
+    private val emoji = HashMap<Long, FontId?>()
     private val coverage = HashMap<Long, Boolean>()
     private val metrics = HashMap<Long, FontMetrics>()
 
@@ -144,6 +148,7 @@ class WebFonts : FontSystem {
             if (field == value) return
             field = value
             fallbacks.clear()
+            emoji.clear()
         }
 
     private data class Request(val family: String?, val weight: Int, val italic: Boolean)
@@ -172,6 +177,7 @@ class WebFonts : FontSystem {
         faces.add(Face(file, font, family, weight, italic, file.upem.takeIf { it > 0 } ?: 1000, file.hasColorPng(), base = id))
         requested.clear()
         fallbacks.clear()
+        emoji.clear()
         return FontId(id)
     }
 
@@ -258,39 +264,51 @@ class WebFonts : FontSystem {
         if (key in fallbacks) return fallbacks[key]
         if (browser.isBrowser(font)) return font
         val wanted = faces[font.value]
-        val emoji = isEmoji(codePoint)
-        var found: FontId? = null
-        // The first family, in the order of registration, that has the character; for an emoji
-        // a colour face first.
-        for (colorFirst in if (emoji) listOf(true, false) else listOf(false)) {
-            val family = faces.firstOrNull {
-                it.base == faces.indexOf(it) && (!colorFirst || it.color) && covers(FontId(it.base), codePoint)
-            }?.family ?: continue
-            var best = -1
-            for (i in faces.indices) {
-                val face = faces[i]
-                if (face.base != i || face.family != family || !covers(FontId(i), codePoint)) continue
-                if (best < 0 || better(face, faces[best], wanted.weight, wanted.italic)) best = i
-            }
-            if (best >= 0) {
-                found = if (!wanted.embolden && !wanted.slant) FontId(best) else synthetic.getOrPut(Triple(best, wanted.embolden, wanted.slant)) {
-                    val face = faces[best]
-                    faces.add(
-                        Face(
-                            face.file, face.font, face.family, face.weight, face.italic, face.upem, face.color,
-                            wanted.embolden, wanted.slant, best, face.hints,
-                        ),
-                    )
-                    FontId(faces.size - 1)
-                }
-                break
-            }
-        }
-        if (found == null && browserFallback && browser.available) {
-            found = browser.font(wanted.family, if (wanted.embolden) 700 else wanted.weight, wanted.italic || wanted.slant)
-        }
+        // For an emoji a colour face first.
+        val found = (if (isEmoji(codePoint)) registered(wanted, codePoint, inColor = true) else null)
+            ?: registered(wanted, codePoint, inColor = false) ?: ofBrowser(wanted)
         fallbacks[key] = found
         return found
+    }
+
+    override fun emoji(font: FontId, codePoint: Int): FontId? {
+        val key = key(font, codePoint)
+        if (key in emoji) return emoji[key]
+        if (browser.isBrowser(font)) return font
+        val wanted = faces[font.value]
+        val found = registered(wanted, codePoint, inColor = true) ?: ofBrowser(wanted)
+        emoji[key] = found
+        return found
+    }
+
+    /** The browser's own fonts in the style of [wanted], if they may stand in. */
+    private fun ofBrowser(wanted: Face): FontId? =
+        if (!browserFallback || !browser.available) null
+        else browser.font(wanted.family, if (wanted.embolden) 700 else wanted.weight, wanted.italic || wanted.slant)
+
+    /** The face for [codePoint] of the first registered family that has it, in the style of [wanted]; only a coloured one if [inColor]. */
+    private fun registered(wanted: Face, codePoint: Int, inColor: Boolean): FontId? {
+        val family = faces.firstOrNull {
+            it.base == faces.indexOf(it) && (!inColor || it.color) && covers(FontId(it.base), codePoint)
+        }?.family ?: return null
+        var best = -1
+        for (i in faces.indices) {
+            val face = faces[i]
+            if (face.base != i || face.family != family || !covers(FontId(i), codePoint)) continue
+            if (best < 0 || better(face, faces[best], wanted.weight, wanted.italic)) best = i
+        }
+        if (best < 0) return null
+        if (!wanted.embolden && !wanted.slant) return FontId(best)
+        return synthetic.getOrPut(Triple(best, wanted.embolden, wanted.slant)) {
+            val face = faces[best]
+            faces.add(
+                Face(
+                    face.file, face.font, face.family, face.weight, face.italic, face.upem, face.color,
+                    wanted.embolden, wanted.slant, best, face.hints,
+                ),
+            )
+            FontId(faces.size - 1)
+        }
     }
 
     private fun isEmoji(codePoint: Int): Boolean =

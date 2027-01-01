@@ -30,4 +30,5 @@ android {
 
 dependencies {
     implementation(project(":examples:apps"))
+    implementation(project(":examples:status-bar-teller"))
 }

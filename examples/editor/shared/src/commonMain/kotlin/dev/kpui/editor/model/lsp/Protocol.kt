@@ -54,6 +54,35 @@ data class LspLocation(val uri: String, val range: LspRange) {
     }
 }
 
+/** A function in a call hierarchy or a type in one of types: its [name], what the server adds to it ([detail]), and where its name is. */
+class HierarchyItem internal constructor(val name: String, val detail: String?, val location: LspLocation, internal val json: Any?) {
+    /** Whether both are the same. */
+    fun isSame(other: HierarchyItem): Boolean = name == other.name && location == other.location
+
+    internal companion object {
+        fun from(json: Any?): HierarchyItem? {
+            val uri = json["uri"].asString() ?: return null
+            val range = LspRange.from(json["selectionRange"]) ?: LspRange.from(json["range"]) ?: return null
+            return HierarchyItem(json["name"].asString() ?: return null, json["detail"].asString(), LspLocation(uri, range), json)
+        }
+
+        fun list(json: Any?): List<HierarchyItem> = json.asList()?.mapNotNull { from(it) } ?: emptyList()
+    }
+}
+
+/**
+ * One step in a hierarchy: the function at the other end of a call, [item], and the [places] of the calls, in
+ * the file of the one that calls. Between types there is only the [item].
+ */
+class Call internal constructor(val item: HierarchyItem, val places: List<LspRange>) {
+    internal companion object {
+        // [end] is "from" where the callers were asked for, "to" for what a function calls.
+        fun list(json: Any?, end: String): List<Call> = json.asList()?.mapNotNull { call ->
+            HierarchyItem.from(call[end])?.let { Call(it, call["fromRanges"].asList()?.mapNotNull { range -> LspRange.from(range) } ?: emptyList()) }
+        } ?: emptyList()
+    }
+}
+
 /** How bad a [Diagnostic] is. */
 enum class Severity { Error, Warning, Information, Hint }
 
@@ -82,6 +111,20 @@ data class Diagnostic(
             }
             val code = json["code"]?.let { if (it is Number) it.toLong().toString() else it.toString() }
             return Diagnostic(range, severity, json["message"].asString() ?: "", json["source"].asString(), code).also { it.json = json }
+        }
+    }
+}
+
+/**
+ * A server's answer to being asked for a file's problems: its [diagnostics], or `null` when they
+ * are those of the answer before; [resultId] names this answer for the next time it is asked.
+ */
+class AskedDiagnostics(val diagnostics: List<Diagnostic>?, val resultId: String?) {
+    internal companion object {
+        fun from(json: Any?): AskedDiagnostics {
+            val unchanged = json["kind"].asString() == "unchanged"
+            val found = if (unchanged) null else json["items"].asList()?.mapNotNull { Diagnostic.from(it) } ?: emptyList()
+            return AskedDiagnostics(found, json["resultId"].asString())
         }
     }
 }
@@ -211,30 +254,38 @@ data class CompletionItem(
     val takesArguments: Boolean
         get() = labelDetail != null && labelDetail.startsWith("(") && !labelDetail.startsWith("()")
 
+    /**
+     * What the proposal writes with its places to fill in marked ([ServerSnippet]), where it has
+     * any; [insertText] and [edit] are the same without the marks.
+     */
+    internal var snippet: String? = null
+
+    // The proposal as the server sent it, for asking it about the rest (`completionItem/resolve`).
+    internal var json: Any? = null
+
     internal companion object {
         fun from(json: Any?): CompletionItem? {
             val label = json["label"].asString() ?: return null
-            // Snippets are not asked for; a server that sends one anyway gets its placeholders dropped.
-            val snippet = json["insertTextFormat"].asInt() == 2
-            fun clean(text: String) = if (snippet) stripSnippet(text) else text
-            val edit = TextEdit.from(json["textEdit"])?.let { it.copy(newText = clean(it.newText)) }
+            val isSnippet = json["insertTextFormat"].asInt() == 2
+            fun clean(text: String) = if (isSnippet) ServerSnippet.expand(text).text else text
+            val written = TextEdit.from(json["textEdit"])
+            val edit = written?.let { it.copy(newText = clean(it.newText)) }
             return CompletionItem(
                 label = label,
                 detail = json["detail"].asString() ?: json["labelDetails"]["description"].asString(),
                 kind = json["kind"].asInt() ?: 0,
-                insertText = clean(json["insertText"].asString() ?: label),
+                insertText = json["insertText"].asString()?.let(::clean) ?: label,
                 edit = edit,
                 sortText = json["sortText"].asString() ?: label,
                 filterText = json["filterText"].asString() ?: label,
                 additionalEdits = json["additionalTextEdits"].asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList(),
                 command = LspCommand.from(json["command"]),
                 labelDetail = json["labelDetails"]["detail"].asString(),
-            )
+            ).also {
+                it.json = json
+                if (isSnippet) it.snippet = written?.newText ?: json["insertText"].asString()
+            }
         }
-
-        // `$1`, `${2:name}` and `$0` of a snippet: the names stay, the markers go.
-        private fun stripSnippet(text: String): String =
-            Regex("""\$\{\d+:([^}]*)}|\$\{\d+}|\$\d+""").replace(text) { it.groupValues[1] }
     }
 }
 
@@ -273,8 +324,9 @@ class SignatureHelp(val signatures: List<SignatureInfo>, val active: Int) {
                     val name = parameter["label"]
                     val offsets = name.asList()
                     if (offsets != null && offsets.size == 2) {
-                        val start = offsets[0].asInt() ?: 0
-                        (start until (offsets[1].asInt() ?: start)).also { from = it.last + 1 }
+                        // Within the label, whatever the server counted: the range is cut out of it.
+                        val start = (offsets[0].asInt() ?: 0).coerceIn(0, label.length)
+                        (start until (offsets[1].asInt() ?: start).coerceIn(start, label.length)).also { from = it.last + 1 }
                     } else {
                         val text = name.asString() ?: ""
                         val at = if (text.isEmpty()) -1 else label.indexOf(text, from)
@@ -349,6 +401,11 @@ class ServerCapabilities internal constructor(json: Any?) {
     val hover: Boolean = enabled(json["hoverProvider"])
     val definition: Boolean = enabled(json["definitionProvider"])
     val references: Boolean = enabled(json["referencesProvider"])
+    val implementation: Boolean = enabled(json["implementationProvider"])
+    val typeDefinition: Boolean = enabled(json["typeDefinitionProvider"])
+    val inlayHints: Boolean = enabled(json["inlayHintProvider"])
+    val callHierarchy: Boolean = enabled(json["callHierarchyProvider"])
+    val typeHierarchy: Boolean = enabled(json["typeHierarchyProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
 
     /** Whether the server tells the signatures of a call (`textDocument/signatureHelp`). */
@@ -374,6 +431,9 @@ class ServerCapabilities internal constructor(json: Any?) {
     val prepareRename: Boolean = json["renameProvider"]["prepareProvider"].asBoolean() ?: false
     val completion: Boolean = json["completionProvider"] != null
 
+    /** Whether the server tells more about a proposal once it is chosen (`completionItem/resolve`). */
+    val resolveCompletion: Boolean = json["completionProvider"]["resolveProvider"].asBoolean() ?: false
+
     /** Characters after which the server offers completion on its own, `.` for most languages. */
     val completionTriggers: Set<Char> =
         json["completionProvider"]["triggerCharacters"].asList()?.mapNotNull { it.asString()?.firstOrNull() }?.toSet() ?: emptySet()
@@ -386,6 +446,28 @@ class ServerCapabilities internal constructor(json: Any?) {
         val full = provider["full"]
         if (full == true || full is Map<*, *>) provider["legend"]["tokenTypes"].asList()?.map { it.asString() ?: "" } else null
     }
+
+    /**
+     * Whether the server wants to be asked for a file's problems (`textDocument/diagnostic`)
+     * instead of publishing them on its own; some do both, for different problems.
+     */
+    val asksForDiagnostics: Boolean = json["diagnosticProvider"] is Map<*, *>
+
+    /** What the server wants to be asked under, where it says so. */
+    internal val diagnosticsIdentifier: String? = json["diagnosticProvider"]["identifier"].asString()
+
+    /** Whether a change in one file can change the problems of another, for a server that is asked for them. */
+    val problemsCrossFiles: Boolean = json["diagnosticProvider"]["interFileDependencies"].asBoolean() ?: false
+
+    // The names of files whose renaming the server wants to hear of beforehand. What it says of folders
+    // is not to be relied on: TypeScript's names none and yet knows what a folder's new name means.
+    private val renames: List<Regex> = json["workspace"]["fileOperations"]["willRename"]["filters"].asList()?.mapNotNull { filter ->
+        val pattern = filter["pattern"]["glob"].asString()?.takeIf { filter["pattern"]["matches"].asString() != "folder" }
+        pattern?.let { runCatching { Regex(FileWish.regexOf(it)) }.getOrNull() }
+    } ?: emptyList()
+
+    /** Whether the server says what other files must say once the file at [path] is elsewhere (`workspace/willRenameFiles`). */
+    fun tellsRename(path: String): Boolean = path.replace('\\', '/').let { slashed -> renames.any { it.matches(slashed) } }
 
     private fun enabled(value: Any?): Boolean = value == true || value is Map<*, *>
 }
@@ -405,5 +487,9 @@ fun Rope.offsetOf(position: LspPosition): Int {
     return start + position.character.coerceIn(0, lineEnd(position.line) - start)
 }
 
-/** The offsets of [range] in this text. */
-fun Rope.offsetsOf(range: LspRange): IntRange = offsetOf(range.start) until offsetOf(range.end)
+/** The offsets of [range] in this text; one whose end is before its start is read the other way round, as the editors servers are written for do. */
+fun Rope.offsetsOf(range: LspRange): IntRange {
+    val start = offsetOf(range.start)
+    val end = offsetOf(range.end)
+    return minOf(start, end) until maxOf(start, end)
+}

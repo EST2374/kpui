@@ -6,13 +6,13 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.util.SizeF
 import android.widget.RemoteViews
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
-import dev.kpui.android.renderBitmap
+import dev.kpui.Size
+import dev.kpui.android.renderWidget
+import dev.kpui.android.widgetSize
 import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherWidget
@@ -37,7 +37,7 @@ class WeatherClockWidget : WeatherWidgetProvider(WeatherWidgetKind.Clock)
 
 /**
  * A home-screen widget of the weather (APPS-ROADMAP.md, W5): kpui draws it into a bitmap
- * ([renderBitmap]), since `RemoteViews` carry pictures, not views; the clock's time and date
+ * ([renderWidget]), since `RemoteViews` carry pictures, not views; the clock's time and date
  * are the system's `TextClock`s over it, which move on by themselves every minute. A tap opens
  * the app; its look (the sky or transparent, light or dark type) is set in
  * [WeatherWidgetSettingsActivity]. The picture is drawn again when Android asks (every half hour, a new size), when the
@@ -128,47 +128,31 @@ object WeatherWidgets {
     private fun draw(context: Context, manager: AppWidgetManager, ids: IntArray, kind: WeatherWidgetKind, model: WeatherModel) {
         val place = model.place
         val forecast = place?.let { model.forecasts[it.id] }
-        val density = context.resources.displayMetrics.density
         val now = System.currentTimeMillis()
         for (id in ids) {
-            val (width, height) = size(manager.getAppWidgetOptions(id), kind)
+            val size = widgetSize(manager.getAppWidgetOptions(id), sizeOf(kind))
             val look = WeatherWidgetLook.read(looks[id.toString()])
-            val picture = renderBitmap(width, height, density) {
-                WeatherWidget(place, forecast, kind, now, drawClock = kind != WeatherWidgetKind.Clock, look = look, units = model.units)
-            }
-            val layout = if (kind == WeatherWidgetKind.Clock) R.layout.weather_widget_clock else R.layout.weather_widget
-            val views = RemoteViews(context.packageName, layout)
-            views.setImageViewBitmap(R.id.weather_widget_picture, picture)
-            if (kind == WeatherWidgetKind.Clock) {
-                views.setTextColor(R.id.weather_widget_time, look.ink.argb)
-                views.setTextColor(R.id.weather_widget_date, look.soft.argb)
-            }
             val open = Intent(context, WeatherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            views.setOnClickPendingIntent(
-                R.id.weather_widget_root,
+            val clock = if (kind != WeatherWidgetKind.Clock) null
+            else RemoteViews(context.packageName, R.layout.weather_widget_clock).apply {
+                setTextColor(R.id.weather_widget_time, look.ink.argb)
+                setTextColor(R.id.weather_widget_date, look.soft.argb)
+            }
+            val views = renderWidget(
+                context, size,
                 PendingIntent.getActivity(context, kind.ordinal, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
-            )
+                // Its colours are the sky's, or the ones chosen for it.
+                themed = false, over = clock,
+            ) { WeatherWidget(place, forecast, kind, now, drawClock = clock == null, look = look, units = model.units) }
             manager.updateAppWidget(id, views)
         }
     }
 
-    // The size the home screen gives the widget, in dp: Android 12 lists the sizes it may take,
-    // the portrait one first; before it, the width of portrait and the height of landscape.
-    private fun size(options: Bundle, kind: WeatherWidgetKind): Pair<Float, Float> {
-        if (Build.VERSION.SDK_INT >= 31) {
-            @Suppress("DEPRECATION")
-            val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-            val first = sizes?.firstOrNull()
-            if (first != null && first.width > 0f && first.height > 0f) return first.width to first.height
-        }
-        val w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-        val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-        if (w > 0 && h > 0) return w.toFloat() to h.toFloat()
-        return when (kind) {
-            WeatherWidgetKind.Small -> 160f to 160f
-            WeatherWidgetKind.Strip -> 125f to 60f
-            else -> 320f to 170f
-        }
+    // Where the home screen does not say.
+    private fun sizeOf(kind: WeatherWidgetKind): Size = when (kind) {
+        WeatherWidgetKind.Small -> Size(160f, 160f)
+        WeatherWidgetKind.Strip -> Size(125f, 60f)
+        else -> Size(320f, 170f)
     }
 
     private const val FETCH_MILLIS = 8_000L

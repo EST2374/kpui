@@ -21,6 +21,10 @@ import kotlin.math.min
  * together what the scene does, each with its clips opened and closed again, so that the first
  * and the last can be drawn into something of their own. While [frontEdition] stays what it was,
  * the front would draw the same as before; so for the back.
+ *
+ * In a page that scrolls nothing stays where it is, but most of it is what it was, only further
+ * up. Those stretches of the middle are its [ScenePiece]s, for a renderer that can record
+ * operations and draw them again elsewhere for less than going through them.
  */
 internal open class SceneParts {
     /** How many operations at the start of the scene are the front: 0 while there is none worth keeping. */
@@ -53,6 +57,9 @@ internal open class SceneParts {
     private var sinceMoved = 2 * WINDOW
     private var lastNanos = 0L
 
+    /** Stretches of the middle that are what they were in the frame before, but for their place. */
+    private val pieces = ScenePieces(this)
+
     // The parts of this frame: where the front ends and the back begins, in operations and in
     // the scene's arrays, and the clips open there (eight floats each).
     private val frontCut = Cut()
@@ -65,11 +72,8 @@ internal open class SceneParts {
      */
     protected open fun revisionOf(content: Any): Int = if (content is Path) content.revision else 0
 
-    /**
-     * Whether an operation of this [kind] may draw something else although it is the same: the
-     * triangles of a mesh, whose arrays are filled again in place.
-     */
-    protected open fun restless(kind: Int): Boolean = kind == Scene.TRIANGLES
+    /** Whether an operation of this [kind] may draw something else although it is the same. */
+    protected open fun restless(kind: Int): Boolean = false
 
     /**
      * Compares [scene], the frame at [timeNanos], with the one before and settles this frame's
@@ -83,6 +87,7 @@ internal open class SceneParts {
         if (!animating) {
             settle(scene, 0, 0)
             startOver()
+            pieces.clear()
             keep(scene)
             return
         }
@@ -93,6 +98,7 @@ internal open class SceneParts {
             return
         }
         val sameBack = sameAtEnd(scene, min(scene.size, last.size) - sameFront)
+        pieces.compare(scene, last, sameFront, sameBack)
         keep(scene)
 
         sinceMoved++
@@ -122,6 +128,7 @@ internal open class SceneParts {
     /** Forgets everything, so that nothing is kept alive; the next frame starts anew. */
     fun clear() {
         last.clear()
+        pieces.clear()
         startOver()
         if (front > 0) { front = 0; frontEdition++ }
         if (back > 0) { back = 0; backEdition++ }
@@ -140,10 +147,17 @@ internal open class SceneParts {
         for (i in 0 until frontCut.clips) visitor.popClip()
     }
 
-    /** Draws what is between the front and the back: all of the scene when there is neither. */
-    fun replayMiddle(scene: Scene, visitor: SceneVisitor) {
+    /**
+     * Draws what is between the front and the back: all of the scene when there is neither. With
+     * [drawer] given, that one draws the middle's pieces.
+     */
+    fun replayMiddle(scene: Scene, visitor: SceneVisitor, drawer: PieceDrawer? = null) {
         frontCut.openClips(visitor)
-        scene.replay(visitor, frontCut.op, backCut.op, frontCut.float, frontCut.int, frontCut.obj)
+        if (drawer == null) {
+            scene.replay(visitor, frontCut.op, backCut.op, frontCut.float, frontCut.int, frontCut.obj)
+        } else {
+            pieces.replay(scene, visitor, drawer, frontCut.op, frontCut.float, frontCut.int, frontCut.obj, backCut.op)
+        }
         for (i in 0 until backCut.clips) visitor.popClip()
     }
 
@@ -225,16 +239,24 @@ internal open class SceneParts {
     }
 
     private fun same(scene: Scene, kind: Int, at: Int, int: Int, obj: Int, lastAt: Int, lastInt: Int, lastObj: Int): Boolean {
-        if (restless(kind)) return false
         for (k in 0 until Scene.FLOATS[kind]) if (scene.floats[at + k] != last.floats[lastAt + k]) return false
+        return sameButNumbers(scene, kind, int, obj, lastInt, lastObj)
+    }
+
+    /** Whether an operation of [scene] is the one of the frame before in all but its `floats`. */
+    internal fun sameButNumbers(scene: Scene, kind: Int, int: Int, obj: Int, lastInt: Int, lastObj: Int): Boolean {
+        if (restless(kind)) return false
+        // The arrays of a mesh are filled again in place, unless an edition says otherwise.
+        if (kind == Scene.TRIANGLES && scene.ints[int + 1] == 0) return false
         for (k in 0 until Scene.INTS[kind]) if (scene.ints[int + k] != last.ints[lastInt + k]) return false
         for (k in 0 until Scene.OBJECTS[kind]) {
             val now = scene.objects[obj + k]
             val then = last.objects[lastObj + k]
             if (now === then) {
                 if (now != null && revisionOf(now) != revisions[lastObj + k]) return false
-            } else if (kind != Scene.QUAD && kind != Scene.SHADOW || now != then) {
-                // Fills and shadows are values, often made anew by a view that paints again.
+            } else if (kind != Scene.QUAD && kind != Scene.SHADOW && kind != Scene.PICTURE || now != then) {
+                // Fills, shadows and a picture's colour filter are values, often made anew by a view
+                // that paints again.
                 // A text, a path or a picture made anew is taken for another.
                 return false
             }
@@ -332,21 +354,21 @@ internal open class SceneParts {
         }
     }
 
-    private companion object {
-        val NO_INTS = IntArray(0)
+    internal companion object {
+        private val NO_INTS = IntArray(0)
 
         /**
          * What a part must weigh to be worth a picture of its own, which has to be laid over the
          * window in every frame: some ten lines of text, or half as many blurred.
          */
-        const val WORTH = 24
+        private const val WORTH = 24
 
         // How many frames in a row something must have stood still before it is kept at first, how many
         // it takes to notice that more of the scene does, and the longest time between two
         // frames that are taken for an animation: the slowest that still looks like one.
-        const val STEADY_FRAMES = 3
-        const val WINDOW = 48
-        const val LONGEST_PAUSE_NANOS = 150_000_000L
+        private const val STEADY_FRAMES = 3
+        private const val WINDOW = 48
+        private const val LONGEST_PAUSE_NANOS = 150_000_000L
 
         // Roughly what each kind of operation costs to draw, by Scene's numbers for them.
         val WEIGHTS = IntArray(Scene.FLOATS.size).also {

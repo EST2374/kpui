@@ -67,6 +67,7 @@ android {
 
 dependencies {
     implementation(project(":examples:keyboard"))
+    implementation(project(":examples:status-bar-teller"))
 }
 
 /**

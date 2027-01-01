@@ -10,10 +10,7 @@ points of C2 came in; [APPS-ROADMAP.md](APPS-ROADMAP.md) is up to date, this pag
 
 ## In short
 
-- Every app of the roadmap has a first working part. Ten are in use on the maintainer's phone:
-  the launcher, the keyboard and the clock every day, the notes and the weather's widget
-  regularly, the camera, the gallery, the phone app, the messages and the calculator when there
-  is a reason to.
+- Every app of the roadmap has a first working part. Ten are in use on the maintainer's phone.
 - What keeps the others from being used is mostly the lack of an occasion. The
   maintainer named no fault and no missing feature that kept an app from being used.
 - Of the 248 points in FEEDBACK.md, 133 are open. Another 33 are already fixed in the
@@ -24,30 +21,12 @@ points of C2 came in; [APPS-ROADMAP.md](APPS-ROADMAP.md) is up to date, this pag
 
 ## Use on the S24
 
-What the maintainer said on 2026-12-22 about each app. "Every day", "regularly" and "when
-needed" count as *in use* in the tables below.
+What the tables below count as *in use* on the maintainer's phone on 2026-12-22: the launcher,
+the keyboard, the clock, the notes, the weather, the camera, the gallery, the phone app, the
+messages and the calculator. The others (contacts, files, settings, the PDF reader, the maps,
+the logs, the database, the editor and the music) are not, mostly for the lack of an occasion.
 
-| App | Use | Note |
-| --- | --- | --- |
-| Launcher | every day | The only launcher used |
-| Keyboard | every day | Ever since it was installed |
-| Clock | every day | The alarm to wake up |
-| Notes | regularly | Notes of all kinds |
-| Weather | regularly | Mostly the widget |
-| Camera, Gallery | when needed | Has taken photos with it, scans QR codes with it |
-| Phone | when needed | The default phone app, calls are placed from it |
-| Messages | when needed | Reads what comes in, hardly writes text messages |
-| Calculator | when needed | The only calculator used |
-| Contacts | hardly | No need so far |
-| Files | hardly | Now and then at most |
-| Settings | hardly | Not needed often yet |
-| PDF reader | not yet | No occasion so far |
-| Maps | not yet | A test on the way is next |
-| Logs, Database | no | |
-| Editor | no | |
-| Music | no | A demo, and meant to stay one |
-
-New on the list: **a calendar app**, asked for with this answer. It is being started on a branch
+New on the list: **a calendar app**, asked for on the same day. It is being started on a branch
 of its own and is not part of this checkpoint. It will meet the open points on dates in common
 code (9, 207) first.
 
@@ -73,7 +52,7 @@ branches (2026-12-22) opened every activity on the phone, so each app at least s
 
 ### Clock (W1)
 
-- Works: alarms, timer, stopwatch, world clock. Checked, and in use as the alarm clock.
+- Works: alarms, timer, stopwatch, world clock. Checked, and in use.
 - Left: nothing that is planned.
 
 ### Notes (W3)

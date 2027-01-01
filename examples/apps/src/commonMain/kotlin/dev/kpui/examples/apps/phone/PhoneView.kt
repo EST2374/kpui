@@ -1,16 +1,33 @@
 package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
+import dev.kpui.examples.apps.titleHeight
+import dev.kpui.examples.apps.accessRoom
+import dev.kpui.examples.apps.topNotices
+import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.discardChanges
+import dev.kpui.examples.apps.besideWidth
+import dev.kpui.examples.apps.listHalf
+import dev.kpui.examples.apps.nothingOpen
+import dev.kpui.examples.apps.openRow
+import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
+import dev.kpui.examples.apps.headColor
+import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.shadeOnceScrolled
+import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.pageHeight
 import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.contacts.Contact
@@ -20,6 +37,7 @@ import dev.kpui.examples.apps.contacts.EditedNumber
 import dev.kpui.examples.apps.contacts.EditorProblem
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 
 /**
  * The call button's green, the same in light and dark: the light theme's kpui green, dark
@@ -43,6 +61,17 @@ private class Favourites(val contacts: List<Contact>)
 /** The height of each letter on the contact list's letter bar. */
 private const val LETTER_SLOT = 17f
 
+// Closer together the letters run into each other, and a finger finds none of them.
+private const val LEAST_LETTER_SLOT = 13f
+private const val LETTER_PAD = 6f
+
+/** The tabs at the foot, and the title and the search field above the list of contacts. */
+private const val TABS = 56f
+
+// The search field's row under a list's title: the 44 px field and 8 px under it.
+private const val SEARCH_ROW = 52f
+private const val ABOVE_CONTACTS = 108f
+
 /** The dial pad's keys, row by row. */
 private val padRows = listOf("123", "456", "789", "*0#")
 
@@ -59,18 +88,20 @@ class PhoneView(
     val themes: Themes = phoneThemes(),
     /** The account the contacts are kept with, where the app keeps them itself; its screen opens from their page. */
     private val account: ContactsAccount? = null,
+    /** The call that can go on while this app is in front, where the call screen is a screen of its own. */
+    private val call: CallModel? = null,
+    /** Brings that call's screen to the front. */
+    private val onShowCall: () -> Unit = {},
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Phone")
 
     // The contact list, moved by the letter bar beside it.
     private val contactScroll = ListHandle()
+    private val contactPageScroll = ListHandle()
 
     /** The letter under the finger on the letter bar while it is held, shown large beside it. */
     private var heldLetter: Char? by state(null)
-
-    /** The number or address on a contact's page that was copied last. */
-    private var copied: String? by state(null)
 
     /** Whether the account screen lies over the pages. */
     private var syncing: Boolean by state(false)
@@ -81,6 +112,23 @@ class PhoneView(
     /** "Delete this contact?" or "Discard your changes?" while it is asked, over the contact editor. */
     private var confirming: Confirmation? by state(null)
 
+    /**
+     * While a call goes on behind this app (after "Add call", or when the app was opened
+     * beside it), the way back to it, above every page: the call is never lost from sight.
+     */
+    private fun ParentElement.backToCall() {
+        val call = call ?: return
+        if (call.control == null || call.phase == CallPhase.Ended) return
+        div {
+            id("back-to-call"); row(); itemsCenter(); gap(10.px); h(44.px); mx(12.px); mt(8.px); px(16.px); flexNone()
+            roundedFull(); bg(KpuiGreen.Light); cursorPointer()
+            active { opacity(0.85f) }
+            onClick { onShowCall() }
+            icon(AppIcons.Call) { size(18.px); color(Color.White); flexNone() }
+            text("Back to the call with ${call.who}") { flex1(); minW(0.px); size(15.px); weight(FontWeight.SemiBold); color(Color.White); ellipsis() }
+        }
+    }
+
     /** Opens the screen of the contacts' account. */
     fun showAccount() {
         syncing = account != null
@@ -89,10 +137,20 @@ class PhoneView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        // On a tablet the contacts stay beside the page of the one that is open.
+        val beside = listBeside()
+        if (!beside || model.editor != null || syncing) pageColumn()
+        backToCall()
         // kpui's own contact editor lies over every page, since a call's row opens it too.
         val editing = model.editor
         if (editing != null) {
             contactEditor(editing)
+            return@surface
+        }
+        if (model.showsBlocked) {
+            blockedPage()
+            said()
+            confirmDialog(confirming, onClose = { confirming = null })
             return@surface
         }
         val accountScreen = if (syncing) accountPage else null
@@ -105,6 +163,28 @@ class PhoneView(
             return@surface
         }
         val person = if (model.tab == PhoneTab.Contacts && model.showsContacts) model.openContact else null
+        if (beside) {
+            div {
+                row(); flex1(); minH(0.px)
+                listHalf {
+                    val rowHeight = titleHeight()
+                    underTop(height = (rowHeight + SEARCH_ROW).px, bar = {
+                        titleRow("Contacts")
+                        contactSearch(model.contacts)
+                    }) { room ->
+                        val top = topNotices(room) { account?.note(this) }
+                        contactList(model.contacts, top)
+                    }
+                }
+                div {
+                    col(); flex1(); minW(0.px)
+                    if (person != null) { pageColumn(within = besideWidth()); contactPage(person) } else nothingOpen(AppIcons.Contacts, "Choose a contact.")
+                }
+            }
+            // As wide as under the other pages, so that it stays where it is.
+            if (!model.contactsOnly) div { col(); flexNone(); pageColumn(); tabBar() }
+            return@surface
+        }
         // The keypad has no title, as on the phone's own dialer: the room goes to suggestions.
         // A contact's page has its own top bar.
         val title = when {
@@ -114,38 +194,69 @@ class PhoneView(
             else -> "Contacts"
         }
         if (title != null) {
+            // The title and the search stay at the top, the list runs on under them and the
+            // status bar (docs/LOOK.md, "The top is the page's").
+            val open = model.contactsOnly || model.access.allowed
+            val search = open && (model.tab == PhoneTab.Contacts || model.calls.calls.isNotEmpty())
+            val rowHeight = titleHeight()
+            underTop(height = (rowHeight + if (search) SEARCH_ROW else 0f).px, bar = {
+                titleRow(title)
+                if (search) if (model.tab == PhoneTab.Contacts) contactSearch(model.contacts) else callSearch(model.calls)
+            }) { room ->
+                val top = if (model.tab == PhoneTab.Contacts) topNotices(room) { account?.note(this) } else room
+                gate(top) { inner ->
+                    if (model.tab == PhoneTab.Recents) recents(model.calls, inner) else contactList(model.contacts, inner)
+                }
+            }
+        } else {
             div {
-                row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
-                text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
-                child(feedback)
-                if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                    if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
-                    roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
+                col(); flex1(); minH(0.px)
+                when (model.tab) {
+                    PhoneTab.Keypad -> keypad(model.dial)
+                    else -> gate(0.px) { if (person != null) contactPage(person) }
                 }
             }
         }
-        if (title != null && model.tab == PhoneTab.Contacts) account?.note(this)
-        div {
-            col(); flex1(); minH(0.px)
-            when (model.tab) {
-                PhoneTab.Keypad -> keypad(model.dial)
-                PhoneTab.Recents -> gate { recents(model.calls) }
-                PhoneTab.Contacts -> gate { if (person != null) contactPage(person) else contactList(model.contacts) }
-            }
-        }
         if (!model.contactsOnly) tabBar()
+        said()
+        confirmDialog(confirming, onClose = { confirming = null })
     }
 
-    private fun ParentElement.gate(content: Div.() -> Unit) = if (model.contactsOnly) div { col(); flex1(); minH(0.px); content() } else accessGate(
+    /** What did not work, over the tabs, for a few seconds. */
+    private fun ParentElement.said() {
+        val said = model.said ?: return
+        snackbar(said, style = { id("phone-said"); bottom((SystemAppearance.safeArea.bottom + TABS + 16f).px) })
+    }
+
+    private fun listBeside(): Boolean = model.tab == PhoneTab.Contacts && model.showsContacts && sideBySide()
+
+    private fun ParentElement.titleRow(title: String) = div {
+        row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+        topTitle(title)
+        topActions {
+            child(feedback)
+            if (model.tab == PhoneTab.Contacts && model.showsContacts) {
+                if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+                roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
+            }
+            if (model.tab == PhoneTab.Recents && model.blocks) {
+                roundIcon("blocked-numbers", AppIcons.Declined, "Blocked numbers") { model.showsBlocked = true }
+            }
+        }
+    }
+
+    // [room] is what the bar above takes at the top; [content] gets what of it it leaves.
+    private fun ParentElement.gate(room: Px, content: Div.(room: Px) -> Unit) = if (model.contactsOnly) div { col(); flex1(); minH(0.px); content(room) } else accessGate(
         model.access,
         title = "Your contacts and calls",
         why = "The phone app shows who called and suggests contacts while you dial. " +
             "Nothing leaves the phone.",
         icon = AppIcons.Contacts,
-        content = content,
+        top = room,
+        content = { content(accessRoom(model.access, room)) },
     )
 
-    private fun ParentElement.tabBar() = navigationBar(style = { h(56.px) }) {
+    private fun ParentElement.tabBar() = navigationBar(style = { h(TABS.px) }) {
         tab("tab-keypad", AppIcons.Keypad, "Keypad", PhoneTab.Keypad)
         tab("tab-recents", AppIcons.Clock, "Recents", PhoneTab.Recents)
         tab("tab-contacts", AppIcons.Contacts, "Contacts", PhoneTab.Contacts)
@@ -164,36 +275,81 @@ class PhoneView(
     // The dial pad (T1)
     // -----------------------------------------------------------------------------------------
 
-    /** Suggestions, the number, the keys and the call button, from the top. */
+    /**
+     * Suggestions, the number, the keys and the call button, from the top. Held sideways the
+     * phone has no height for all of them: the keys go beside the rest then.
+     */
     private fun ParentElement.keypad(dial: DialModel) {
-        val palette = theme.palette
+        if (!heldSideways()) {
+            dialed(dial)
+            pad(dial, sideways = false)
+            callRow(dial)
+            return
+        }
+        div {
+            row(); flex1(); minH(0.px)
+            div {
+                col(); flex1(); minW(0.px)
+                dialed(dial)
+                callRow(dial)
+            }
+            pad(dial, sideways = true)
+        }
+    }
+
+    /** The contacts that go with the number so far, and the number. */
+    private fun ParentElement.dialed(dial: DialModel) {
         val suggestions = dial.suggestions
         div {
             col(); flex1(); minH(0.px)
             if (suggestions.isNotEmpty()) {
                 list(count = suggestions.size, key = { suggestions[it].let { s -> "${s.contact.id}-${s.number.number}" } },
-                    estimatedHeight = 60.px, block = { id("suggestions"); flex1() }) { index ->
+                    estimatedHeight = 60.px, block = { id("suggestions"); flex1(); fadeFoot() }) { index ->
                     suggestionRow(suggestions[index], dial)
                 }
             }
         }
         text(dial.shown) { h(64.px); px(20.px); flexNone(); size(30.px); textCenter(); ellipsis() }
+    }
+
+    private fun ParentElement.pad(dial: DialModel, sideways: Boolean) {
         div {
-            id("pad"); col(); gap(10.px); px(48.px); flexNone()
+            id("pad"); col()
+            // Sideways the keys share the height there is.
+            if (sideways) { flex1(); minW(0.px); justifyCenter(); gap(8.px); pl(8.px); pr(20.px); pb(8.px) } else { gap(10.px); px(48.px); flexNone() }
             // Wherever the finger is lifted on the pad, a hold ends.
             onMouseUp { dial.lift() }
             for (keys in padRows) {
                 div {
                     row(); gap(14.px)
-                    for (key in keys) padKey(key, dial)
+                    if (sideways) { flex1(); minH(0.px); maxH(56.px) }
+                    for (key in keys) padKey(key, dial, sideways)
                 }
             }
         }
+    }
+
+    private fun ParentElement.callRow(dial: DialModel) {
+        val palette = theme.palette
         // The call button in the middle, the backspace beside it once there is something to take
         // back: where the thumb is.
         div {
             row(); itemsCenter(); px(20.px); pt(12.px); pb(16.px); flexNone()
-            div { flex1() }
+            div {
+                flex1(); minW(0.px); row(); center()
+                // With two SIMs, the one this call goes with; a tap takes the other.
+                val sim = dial.simFor()
+                if (sim != null) {
+                    div {
+                        id("dial-sim"); col(); center(); h(56.px); px(12.px); minW(0.px); cursorPointer()
+                        drop(palette.surface, 16f); active { opacity(0.7f) }
+                        role(Role.Button); label("Calls with ${sim.label}, ${sim.name}. Tap for another SIM.")
+                        onClick { dial.nextSim() }
+                        text(sim.label) { size(14.px); weight(FontWeight.Medium) }
+                        text(sim.name) { size(11.px); color(palette.textMuted); ellipsis(); maxW(84.px) }
+                    }
+                }
+            }
             div {
                 id("dial-call"); w(128.px); h(56.px); row(); center(); gap(8.px); cursorPointer()
                 drop(callFill, 20f); active { opacity(0.8f) }
@@ -207,6 +363,8 @@ class PhoneView(
                     div {
                         id("dial-backspace"); w(56.px); h(56.px); row(); center(); cursorPointer()
                         active { bg(palette.surfacePressed) }
+                        role(Role.Button); label("Delete the last digit")
+                        onAccessibilityAction(AccessibilityAction.Default) { dial.backspace(); dial.lift() }
                         onMouseDown { dial.backspace() }
                         onMouseUp { dial.lift() }
                         icon(AppIcons.Backspace) { size(26.px); stroke(1.8f); color(palette.textMuted) }
@@ -216,10 +374,15 @@ class PhoneView(
         }
     }
 
-    private fun ParentElement.padKey(key: Char, dial: DialModel) = div {
+    private fun ParentElement.padKey(key: Char, dial: DialModel, sideways: Boolean) = div {
         val palette = theme.palette
-        id("key-$key"); flex1(); h(56.px); col(); center(); cursorPointer()
+        id("key-$key"); flex1(); if (!sideways) h(56.px); col(); center(); cursorPointer()
         drop(palette.surface, 16f); active { opacity(0.6f) }
+        // The key acts when the finger goes down, so nothing says that it is a button: a screen
+        // reader is told, and presses it by going down and up at once.
+        role(Role.Button)
+        label(when (key) { '*' -> "Star"; '#' -> "Hash"; '0' -> "0, hold for plus"; '1' -> "1, hold for your mailbox"; else -> key.toString() })
+        onAccessibilityAction(AccessibilityAction.Default) { dial.press(key); dial.lift() }
         onMouseDown { event ->
             // The tick of the key, as the phone's own dial pad has it (K4); the line plays the tone.
             event.window.performHaptic(Haptic.KeyPress)
@@ -228,8 +391,10 @@ class PhoneView(
         val digitSize = if (key == '*' || key == '#') 22.px else 24.px
         text(key.toString()) { size(digitSize) }
         val letters = T9.letters(key)
-        // Every key keeps the line of letters, so the digits sit at the same height.
-        text(letters.ifEmpty { " " }) { size(10.px); weight(FontWeight.Medium); color(palette.textMuted) }
+        // Every key keeps the line of letters, so the digits sit at the same height. Under the
+        // 1 the sign of the mailbox, which holding the key calls.
+        if (key == '1') icon(AppIcons.Voicemail) { w(18.px); h(13.px); stroke(1.8f); color(palette.textMuted) }
+        else text(letters.ifEmpty { " " }) { size(10.px); weight(FontWeight.Medium); color(palette.textMuted) }
     }
 
     private fun Div.suggestionRow(suggestion: DialSuggestion, dial: DialModel) {
@@ -247,17 +412,18 @@ class PhoneView(
     }
 
     /** The contacts with a search field, under a letter for each new initial. */
-    private fun ParentElement.contactList(contacts: ContactsModel) {
+    private fun ParentElement.contactSearch(contacts: ContactsModel) = div {
+        px(12.px); pb(8.px); flexNone()
+        searchPill(contacts.query, "Search contacts", "contact-search") { contacts.query = it }
+    }
+
+    // [top] is the room of the bar the list runs under.
+    private fun ParentElement.contactList(contacts: ContactsModel, top: Px) {
         val palette = theme.palette
-        div {
-            row(); px(16.px); pb(8.px)
-            textField(contacts.query, placeholder = "Search contacts", style = {
-                includeComposition(); id("contact-search"); flex1(); h(40.px); drop(14f); px(14.px)
-            }) { contacts.query = it }
-        }
         val shown = contacts.shown
         if (contacts.loaded && shown.isEmpty()) {
             div {
+                pt(top)
                 if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + at the top adds one.")
                 else emptyPage("No contact matches.")
             }
@@ -285,7 +451,7 @@ class PhoneView(
         div {
             row(); flex1(); minH(0.px)
             list(count = rows.size, key = { rows[it].let { row -> if (row is Contact) row.id else if (row is Favourites) "favourites" else "letter-$row" } },
-                estimatedHeight = 64.px, handle = contactScroll, block = { id("contacts"); flex1() }) { index ->
+                estimatedHeight = 64.px, handle = contactScroll, block = { id("contacts"); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> contactRow(row, contacts)
                     is Favourites -> favouriteTiles(row.contacts)
@@ -296,7 +462,10 @@ class PhoneView(
                 }
             }
             // A search narrows the list to a few rows: then there is nothing to jump between.
-            if (letters.size > 1) letterBar(letters, letterRows)
+            // Nor where the page is too low for all letters, on a phone held sideways.
+            val room = pageHeight() - (if (model.contactsOnly) 0f else TABS) - ABOVE_CONTACTS - 2 * LETTER_PAD
+            val slot = minOf(LETTER_SLOT, room / letters.size)
+            if (letters.size > 1 && slot >= LEAST_LETTER_SLOT) letterBar(letters, letterRows, slot).pt(top)
         }
     }
 
@@ -304,7 +473,7 @@ class PhoneView(
      * The letters down the right edge, as the phone's own contacts have them: a tap or a drag
      * along them scrolls the list to that letter, and the letter under the finger shows large.
      */
-    private fun ParentElement.letterBar(letters: List<Char>, rows: List<Int>) = div {
+    private fun ParentElement.letterBar(letters: List<Char>, rows: List<Int>, slotHeight: Float) = div {
         val palette = theme.palette
         w(28.px); flexNone(); col(); justifyCenter(); itemsCenter()
         val held = heldLetter
@@ -316,12 +485,12 @@ class PhoneView(
             }
         }
         div {
-            id("letter-bar"); col(); itemsCenter(); py(6.px); w(28.px); cursorPointer()
+            id("letter-bar"); col(); itemsCenter(); py(LETTER_PAD.px); w(28.px); cursorPointer()
             if (held != null) drop(palette.surface, 14f)
             // The letter under the finger, from its height on the bar: the bar has one slot each.
             fun pick(event: MouseEvent) {
                 val b = event.bounds
-                val slot = ((event.position.y - b.y - 6f) / (b.height - 12f) * letters.size).toInt()
+                val slot = ((event.position.y - b.y - LETTER_PAD) / (b.height - 2 * LETTER_PAD) * letters.size).toInt()
                     .coerceIn(0, letters.size - 1)
                 if (heldLetter != letters[slot]) {
                     heldLetter = letters[slot]
@@ -331,9 +500,10 @@ class PhoneView(
             onMouseDown { pick(it) }
             onMouseMove { if (it.isDragging) pick(it) else it.propagate() }
             onMouseUp { heldLetter = null }
+            onPressCancel { heldLetter = null }
             for (letter in letters) {
                 text(letter.toString()) {
-                    h(LETTER_SLOT.px); size(11.px); weight(FontWeight.Medium)
+                    h(slotHeight.px); size(11.px); weight(FontWeight.Medium)
                     color(if (letter == held) palette.accent else palette.textMuted)
                 }
             }
@@ -343,6 +513,7 @@ class PhoneView(
     private fun Div.contactRow(contact: Contact, contacts: ContactsModel) {
         val palette = theme.palette
         id("contact-${contact.id}"); row(); itemsCenter(); gap(12.px); h(56.px); px(20.px); cursorPointer()
+        if (contact.id == model.contactId && listBeside()) bg(openRow())
         active { bg(palette.surfacePressed) }
         onClick { model.open(contact) }
         portrait(contact, 44.px)
@@ -411,13 +582,31 @@ class PhoneView(
         val palette = theme.palette
         val first = contact.numbers.firstOrNull()
         div {
-            col(); flex1(); minH(0.px)
-            onBack { copied = null; model.closeContact() }
-            div {
-                row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-                roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
-                div { flex1() }
-                roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
+            col(); flex1(); minH(0.px); relative()
+            onBack { model.closeContact() }
+            // The page runs on under its buttons and the status bar (docs/LOOK.md, "The top is the page's").
+            underTop(height = HEADER.px, bar = {
+                div {
+                    row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone()
+                    if (!listBeside()) topActions { roundIcon("contact-back", AppIcons.Back, "Back") { model.closeContact() } }
+                    div { flex1() }
+                    topActions { roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) } }
+                }
+            }, shade = Color.Transparent) { room ->
+                contactRows(contact, room)
+                shadeOnceScrolled {
+                    if (contactPageScroll.firstVisibleIndex == 0) contactPageScroll.firstVisibleOffset else Float.POSITIVE_INFINITY
+                }
+            }
+        }
+    }
+
+    private fun Div.contactRows(contact: Contact, room: Px) {
+        val palette = theme.palette
+        val first = contact.numbers.firstOrNull()
+        run {
+            headGlow(headColor(contact.photo, contact.hue), size = 112f, middle = room.value + 8f + 56f) {
+                if (contactPageScroll.firstVisibleIndex == 0) contactPageScroll.firstVisibleOffset else Float.POSITIVE_INFINITY
             }
             val calls = model.callsWith(contact)
             // Rows of one list: the head, each number, a header and the calls.
@@ -429,7 +618,7 @@ class PhoneView(
             if (calls.isNotEmpty()) rows += "calls"
             rows.addAll(calls)
             list(count = rows.size, key = { i -> rows[i].let { r -> if (r is CallEntry) "call-${r.id}" else if (r is PhoneNumber) "number-${r.number}" else if (r is Email) "email-${r.address.number}" else if (r is Birthday) "birthday" else r.toString() } },
-                estimatedHeight = 64.px, block = { id("contact-page"); flex1() }) { index ->
+                estimatedHeight = 64.px, handle = contactPageScroll, block = { id("contact-page"); flex1(); fadeFoot(); pt(room); scrollPadding(top = room) }) { index ->
                 when (val row = rows[index]) {
                     is Contact -> div {
                         col(); itemsCenter(); gap(10.px); pt(8.px); pb(20.px)
@@ -478,86 +667,90 @@ class PhoneView(
         div {
             col(); flex1(); minH(0.px)
             onBack { leave() }
-            div {
-                row(); itemsCenter(); gap(4.px); h(60.px); pl(8.px); pr(12.px); flexNone()
-                roundIcon("editor-close", AppIcons.Close, "Close") { leave() }
-                text(if (editor.id == null) "New contact" else "Edit contact") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
-                // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
-                button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
-                    id("editor-save"); keepFocus(); px(18.px)
-                    onClick { editor.save() }
-                }
-            }
-            if (editor.gone) {
+            underTop(height = HEADER.px, bar = {
                 div {
-                    col(); flex1(); center(); px(32.px)
-                    text(if (model.contactsOnly) "This contact is no longer there." else "This contact is no longer on the phone.") { size(15.px); color(palette.textMuted); textCenter() }
-                }
-                return@div
-            }
-            div {
-                id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt(4.px); pb(32.px)
-                textField(editor.name, placeholder = "Name", style = {
-                    id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
-                    // A new contact starts at its name; one made from a call already has its number.
-                    if (editor.id == null) autoFocus()
-                }) { editor.name = it }
-                div {
-                    row(); itemsCenter(); gap(12.px); h(56.px); pl(16.px); pr(14.px); flexNone()
-                    drop(palette.surface)
-                    icon(AppIcons.Star) { size(20.px); flexNone(); color(if (editor.starred) palette.accent else palette.textMuted) }
-                    text("Favourite") { flex1(); size(16.px) }
-                    switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
-                }
-                text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
-                for (number in editor.numbers) numberEditor(editor, number)
-                addRow("editor-add-number", "Add a number") { editor.addNumber() }
-                text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
-                for (email in editor.emails) emailEditor(editor, email)
-                addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
-                text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
-                val birthday = editor.typedBirthday
-                if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
-                when (editor.problem) {
-                    EditorProblem.NotAllowed -> editorNote("kpui Phone may not change your contacts. Save asks again.", danger = true)
-                    EditorProblem.NotAllowedForGood -> {
-                        editorNote("kpui Phone may not change your contacts. You can allow it in the settings.", danger = true)
-                        button("Open the settings") { id("editor-settings"); selfStart(); onClick { editor.openSettings() } }
+                    row(); itemsCenter(); gap(6.px); h(60.px); px(12.px); flexNone()
+                    topHeading(back = { roundIcon("editor-close", AppIcons.Close, "Close") { leave() } }) { text(if (editor.id == null) "New contact" else "Edit contact") { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+                    // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
+                    button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
+                        id("editor-save"); keepFocus(); px(18.px)
+                        onClick { editor.save() }
                     }
-                    EditorProblem.Failed -> editorNote(
-                        if (model.contactsOnly) "The contact could not be saved. Is there room left on the disk?" else "The contact could not be saved. The phone's own editor may be able to.",
-                        danger = true,
-                    )
-                    EditorProblem.NotDeleted -> editorNote("The contact could not be deleted. It may belong to another app.", danger = true)
-                    null -> {}
                 }
-                val home = editor.home
-                if (editor.id == null && home != null) editorNote("Saved to: $home")
-                if (!model.contactsOnly) div {
-                    id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
-                    role(Role.Button); active { opacity(0.6f) }
-                    onClick {
-                        // The number goes along; anything else that was typed does not.
-                        val typed = editor.draft
-                        if (!editor.changed || editor.id == null && typed.name.isEmpty() && typed.emails.isEmpty() && typed.birthday.isEmpty()) model.editElsewhere()
-                        else confirming = discardChanges(
-                            "The phone's editor opens without what you wrote here." + if (editor.id == null) " It takes the first number along." else "",
-                        ) { model.editElsewhere() }
-                    }
-                    text("Photo, address and more in the phone's editor") { size(14.px); color(palette.accent) }
-                }
-                if (editor.id != null) {
-                    // As in the clock's alarm editor: last on the page, and asked about first.
+            }) { room ->
+                if (editor.gone) {
                     div {
-                        id("editor-delete"); row(); itemsCenter(); justifyCenter(); h(48.px); mt(8.px); flexNone(); cursorPointer()
-                        role(Role.Button); label("Delete contact"); active { opacity(0.6f) }
-                        onClick {
-                            if (editor.canDelete) {
-                                val who = editor.name.trim().ifEmpty { "This contact" }
-                                confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
-                            }
+                        col(); flex1(); center(); px(32.px); pt(room)
+                        text(if (model.contactsOnly) "This contact is no longer there." else "This contact is no longer on the phone.") { size(15.px); color(palette.textMuted); textCenter() }
+                    }
+                    return@underTop
+                }
+                div {
+                    id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt((room.value + 4f).px); pb(32.px); scrollPadding(top = room)
+                    textField(editor.name, placeholder = "Name", style = {
+                        id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
+                        // A new contact starts at its name; one made from a call already has its number.
+                        if (editor.id == null) autoFocus()
+                    }) { editor.name = it }
+                    div {
+                        // The whole row takes the tap; the switch keeps its own for the keyboard.
+                        id("editor-star-row"); row(); itemsCenter(); gap(12.px); h(56.px); pl(16.px); pr(14.px); flexNone(); cursorPointer()
+                        drop(palette.surface)
+                        onClick { editor.starred = !editor.starred }
+                        icon(AppIcons.Star) { size(20.px); flexNone(); color(if (editor.starred) palette.accent else palette.textMuted) }
+                        text("Favourite") { flex1(); size(16.px) }
+                        switch(editor.starred, style = { id("editor-star"); label("Favourite") }) { editor.starred = it }
+                    }
+                    text("Numbers") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    for (number in editor.numbers) numberEditor(editor, number)
+                    addRow("editor-add-number", "Add a number") { editor.addNumber() }
+                    text("E-mail") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    for (email in editor.emails) emailEditor(editor, email)
+                    addRow("editor-add-email", "Add an e-mail address") { editor.addEmail() }
+                    text("Birthday") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(8.px); pt(10.px) }
+                    val birthday = editor.typedBirthday
+                    if (birthday == null) addRow("editor-add-birthday", "Add a birthday") { editor.addBirthday() } else birthdayEditor(editor, birthday)
+                    when (editor.problem) {
+                        EditorProblem.NotAllowed -> editorNote("kpui Phone may not change your contacts. Save asks again.", danger = true)
+                        EditorProblem.NotAllowedForGood -> {
+                            editorNote("kpui Phone may not change your contacts. You can allow it in the settings.", danger = true)
+                            button("Open the settings") { id("editor-settings"); selfStart(); onClick { editor.openSettings() } }
                         }
-                        text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
+                        EditorProblem.Failed -> editorNote(
+                            if (model.contactsOnly) "The contact could not be saved. Is there room left on the disk?" else "The contact could not be saved. The phone's own editor may be able to.",
+                            danger = true,
+                        )
+                        EditorProblem.NotDeleted -> editorNote("The contact could not be deleted. It may belong to another app.", danger = true)
+                        null -> {}
+                    }
+                    val home = editor.home
+                    if (editor.id == null && home != null) editorNote("Saved to: $home")
+                    if (!model.contactsOnly) div {
+                        id("editor-elsewhere"); row(); itemsCenter(); h(44.px); px(8.px); flexNone(); cursorPointer()
+                        role(Role.Button); active { opacity(0.6f) }
+                        onClick {
+                            // The number goes along; anything else that was typed does not.
+                            val typed = editor.draft
+                            if (!editor.changed || editor.id == null && typed.name.isEmpty() && typed.emails.isEmpty() && typed.birthday.isEmpty()) model.editElsewhere()
+                            else confirming = discardChanges(
+                                "The phone's editor opens without what you wrote here." + if (editor.id == null) " It takes the first number along." else "",
+                            ) { model.editElsewhere() }
+                        }
+                        text("Photo, address and more in the phone's editor") { size(14.px); color(palette.accent) }
+                    }
+                    if (editor.id != null) {
+                        // As in the clock's alarm editor: last on the page, and asked about first.
+                        div {
+                            id("editor-delete"); row(); itemsCenter(); justifyCenter(); h(48.px); mt(8.px); flexNone(); cursorPointer()
+                            role(Role.Button); label("Delete contact"); active { opacity(0.6f) }
+                            onClick {
+                                if (editor.canDelete) {
+                                    val who = editor.name.trim().ifEmpty { "This contact" }
+                                    confirming = Confirmation("Delete this contact?", if (model.contactsOnly) "$who is removed" + (if (account?.signedIn == true) " on all your devices" else "") + ", with every number and address." else "$who is removed from the phone, with every number and address.", "Delete") { editor.delete() }
+                                }
+                            }
+                            text("Delete contact") { size(15.px); weight(FontWeight.Medium); color(palette.danger) }
+                        }
                     }
                 }
             }
@@ -683,21 +876,19 @@ class PhoneView(
     /** A number or an address on the contact's page that nothing here can call: a tap copies it. */
     private fun Div.copyRow(key: String, value: String, about: String) {
         val palette = theme.palette
+        val copied = justCopied(value)
         px(12.px); py(3.px)
         div {
             id(key); row(); itemsCenter(); gap(12.px); minH(64.px); pl(16.px); pr(20.px); cursorPointer()
             drop(palette.surface); active { opacity(0.6f) }
             role(Role.Button); label("Copy $value")
-            onClick {
-                it.window.clipboardText = value
-                copied = value
-            }
+            onClick { it.window.copy(value) }
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(if (key.startsWith("number-")) model.contacts.format(value) else value) { size(16.px); ellipsis() }
-                text(if (copied == value) "Copied" else about) { size(13.px); color(if (copied == value) palette.accent else palette.textMuted) }
+                text(if (copied) "Copied" else about) { size(13.px); color(if (copied) palette.accent else palette.textMuted) }
             }
-            icon(if (copied == value) AppIcons.Check else AppIcons.Copy) { size(18.px); stroke(2f); color(palette.textMuted) }
+            icon(if (copied) AppIcons.Check else AppIcons.Copy) { size(18.px); stroke(2f); color(palette.textMuted) }
         }
     }
 
@@ -765,19 +956,19 @@ class PhoneView(
     // -----------------------------------------------------------------------------------------
 
     /** The log under a header for each day, newest first; a tap opens a row. */
-    private fun ParentElement.recents(calls: CallsModel) {
+    // The search and the filter stay while nothing matches: they are the way back.
+    private fun ParentElement.callSearch(calls: CallsModel) {
         val palette = theme.palette
-        // The search and the filter stay while nothing matches: they are the way back.
-        if (calls.calls.isNotEmpty()) {
+        run {
             div {
-                row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px); flexNone()
+                row(); itemsCenter(); gap(8.px); px(12.px); pb(8.px); flexNone()
                 textField(calls.query, placeholder = "Search calls", style = {
                     includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); drop(14f); px(14.px)
                 }) { calls.query = it }
                 div {
                     id("calls-missed"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); flexNone(); cursorPointer()
                     role(Role.Button); label(if (calls.missedOnly) "Show all calls" else "Show missed calls only")
-                    drop(if (calls.missedOnly) palette.danger else palette.surface, 14f)
+                    drop(if (calls.missedOnly) palette.danger else palette.surface, 14f); floatingEdge()
                     active { opacity(0.8f) }
                     onClick { calls.missedOnly = !calls.missedOnly }
                     icon(directionIcon(CallType.Missed)) { size(16.px); stroke(2f); color(if (calls.missedOnly) palette.onDanger else palette.danger) }
@@ -785,9 +976,15 @@ class PhoneView(
                 }
             }
         }
+    }
+
+    // [top] is the room of the bar the list runs under.
+    private fun ParentElement.recents(calls: CallsModel, top: Px) {
+        val palette = theme.palette
         val groups = calls.groups
         if (calls.loaded && groups.isEmpty()) {
             div {
+                pt(top)
                 when {
                     calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.")
                     calls.query.isNotBlank() -> emptyPage("No call matches.")
@@ -807,7 +1004,7 @@ class PhoneView(
             rows += group
         }
         list(count = rows.size, key = { rows[it].let { row -> if (row is CallGroup) row.key else "day-$row" } },
-            estimatedHeight = 64.px, block = { id("recents"); flex1() }) { index ->
+            estimatedHeight = 64.px, block = { id("recents"); flex1(); fadeFoot(); pt(top); scrollPadding(top = top) }) { index ->
             when (val row = rows[index]) {
                 is CallGroup -> callRow(row, calls)
                 else -> div {
@@ -883,11 +1080,99 @@ class PhoneView(
                                 icon(if (person != null) AppIcons.Contacts else AppIcons.Plus) { size(18.px); stroke(2f); color(palette.text) }
                                 text(if (person != null) "Contact" else "Save") { size(14.px); weight(FontWeight.Medium) }
                             }
+                            if (model.blocks) {
+                                val isBlocked = model.isBlocked(call.number)
+                                div {
+                                    id("call-block"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
+                                    drop(palette.window, 14f); active { opacity(0.8f) }
+                                    onClick {
+                                        if (isBlocked) model.unblock(call.number) else confirming = Confirmation(
+                                            "Block ${call.name ?: model.contacts.format(call.number)}?",
+                                            "Calls and messages from this number no longer reach you, in any app. You can undo it under \"Blocked numbers\".",
+                                            "Block",
+                                        ) { model.block(call.number) }
+                                    }
+                                    icon(AppIcons.Declined) { size(18.px); stroke(2f); color(if (isBlocked) palette.text else palette.danger) }
+                                    text(if (isBlocked) "Unblock" else "Block") { size(14.px); weight(FontWeight.Medium); if (!isBlocked) color(palette.danger) }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Blocked numbers and callers turned away (T6)
+    // -----------------------------------------------------------------------------------------
+
+    /** What is typed into "Block a number". */
+    private var blockTyped: String by state("")
+
+    /** The phone's blocked numbers, a field to add one, and which callers are turned away unseen. */
+    private fun ParentElement.blockedPage() = div {
+        id("blocked-page"); col(); flex1(); minH(0.px)
+        onBack { model.showsBlocked = false }
+        underTop(bar = { topBar("Blocked numbers", onBack = { model.showsBlocked = false }) }) { room -> blockedNumbers(room) }
+    }
+
+    private fun Div.blockedNumbers(room: Px) {
+        val palette = theme.palette
+        div {
+            id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pt(room); pb(24.px); scrollPadding(top = room)
+            if (!model.canBlock) {
+                text("Only the phone's default phone app can block numbers and turn callers away. Make kpui Phone the default phone app, then come back here.") {
+                    size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
+                }
+                return@div
+            }
+            text("Calls and messages from these numbers do not reach you. The list is the phone's own: its messages app uses it too.") {
+                size(14.px); color(palette.textMuted); px(24.px); pb(12.px)
+            }
+            div {
+                row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px)
+                textField(blockTyped, placeholder = "Block a number", style = {
+                    includeComposition(); id("block-number"); flex1(); minW(0.px); h(44.px); drop(14f); px(14.px)
+                }) { blockTyped = it }
+                button("Block", ButtonVariant.Ghost) {
+                    id("block-add")
+                    onClick {
+                        model.block(blockTyped)
+                        blockTyped = ""
+                    }
+                }
+            }
+            val numbers = model.blocked
+            if (numbers.isEmpty()) {
+                text("No numbers are blocked.") { size(15.px); px(24.px); pt(12.px); color(palette.textMuted) }
+            }
+            for ((i, number) in numbers.withIndex()) {
+                val person = model.contacts.contacts.firstOrNull { c -> c.numbers.any { PhoneNumbers.sameAnywhere(it.number, number) } }
+                div {
+                    row(); itemsCenter(); gap(12.px); h(64.px); pl(24.px); pr(12.px)
+                    div {
+                        col(); flex1(); minW(0.px); gap(2.px)
+                        text(person?.name ?: model.contacts.format(number)) { size(16.px); ellipsis() }
+                        if (person != null) text(model.contacts.format(number)) { size(13.px); color(palette.textMuted); ellipsis() }
+                    }
+                    button("Unblock", ButtonVariant.Ghost) { id("unblock-$i"); onClick { model.unblock(number) } }
+                }
+            }
+            text("Turn away without ringing") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); px(24.px); pt(24.px); pb(4.px) }
+            screeningRow("reject-hidden", "Callers who hide their number", "They hear that you cannot be reached. The call stays in the list of calls.", model.rejectsHidden) { model.rejectsHidden = it }
+            screeningRow("reject-strangers", "Numbers that are not in your contacts", "Also a doctor or a parcel service calling back: turn it on only when you are sure.", model.rejectsStrangers) { model.rejectsStrangers = it }
+        }
+    }
+
+    private fun ParentElement.screeningRow(key: String, title: String, about: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
+        row(); itemsCenter(); gap(12.px); px(24.px); py(10.px)
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            text(title) { size(16.px) }
+            text(about) { size(13.px); color(theme.palette.textMuted) }
+        }
+        switch(on, style = { id(key); label(title) }) { onChange(it) }
     }
 
     private fun describe(type: CallType): String = when (type) {

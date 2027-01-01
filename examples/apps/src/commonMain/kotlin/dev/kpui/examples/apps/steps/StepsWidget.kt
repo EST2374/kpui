@@ -3,6 +3,9 @@ package dev.kpui.examples.apps.steps
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
 
+/** What a screen reader calls the ring around the day's steps; it says how full it is itself. */
+internal const val RING_NAME = "Steps of the day's goal"
+
 /** One day of the step counter's widget: the first letter of its name, and its steps. */
 data class StepsWidgetDay(val letter: String, val steps: Int)
 
@@ -31,7 +34,7 @@ data class StepsWidgetContent(
     val goalSteps: Int,
     val hint: String? = null,
 ) {
-    /** The whole of it for a screen reader, which hears nothing of a picture. */
+    /** The whole of it for a screen reader, as a sentence. */
     val spoken: String get() = hint ?: "$steps steps today, $left, $distance"
 
     companion object {
@@ -72,6 +75,7 @@ class StepsWidget(private val says: StepsWidgetContent, private val width: Float
     override fun render(): Element = themed(look) {
         val palette = theme.palette
         sizeFull(); drop(palette.surface, 24f); overflowHidden(); textColor(palette.text)
+        role(Role.Image); label(says.spoken)
         when {
             says.hint != null -> {
                 row(); center(); gap(10.px); px(14.px)
@@ -97,7 +101,7 @@ class StepsWidget(private val says: StepsWidgetContent, private val width: Float
         if (width >= SMALL) div {
             val side = minOf(height - 16f, 48f)
             relative(); size(side.px); flexNone(); row(); center()
-            progressCircle(says.share, side.px, (side / 9f).px) { absolute(); left(0.px); top(0.px) }
+            progressCircle(says.share, side.px, (side / 9f).px) { absolute(); left(0.px); top(0.px); label(RING_NAME) }
             icon(StepsIcons.Steps) { size((side * 0.42f).px); stroke(1.8f); color(theme.palette.accent) }
         }
         div {
@@ -115,7 +119,7 @@ class StepsWidget(private val says: StepsWidgetContent, private val width: Float
     // The sizes follow the ring's, so that "30,000" has room in the smallest one.
     private fun Div.ring(side: Float) = div {
         relative(); size(side.px); flexNone(); col(); center()
-        progressCircle(says.share, side.px, (side * 0.075f).px) { absolute(); left(0.px); top(0.px) }
+        progressCircle(says.share, side.px, (side * 0.075f).px) { absolute(); left(0.px); top(0.px); label(RING_NAME) }
         text(says.steps) { size((side * 0.2f).px); weight(FontWeight.Light); lineHeight(1.15f) }
         text(says.goal) { size((side * 0.095f).coerceAtLeast(10f).px); lineHeight(1.25f); color(theme.palette.textMuted) }
     }

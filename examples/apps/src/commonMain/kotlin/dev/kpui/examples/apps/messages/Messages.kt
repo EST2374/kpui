@@ -208,6 +208,9 @@ data class Message(
  */
 data class MessageHit(val conversation: Long, val messageId: String, val text: String, val at: Long, val outgoing: Boolean)
 
+/** How many messages of a conversation are read at once; the older ones follow as the user scrolls up to them. */
+const val MESSAGES_PAGE = 500
+
 /**
  * Where the messages app keeps the phone's messages (APPS-ROADMAP.md, S1 and S2). On Android it
  * reads and writes `Telephony.Sms` and `Telephony.Mms`; the desktop, the tests and the
@@ -285,8 +288,15 @@ interface MessageStore {
     /** Keeps [text] as the draft of conversation [thread]; an empty one removes it. */
     suspend fun saveDraft(thread: Long, text: String)
 
-    /** The messages of conversation [id], oldest first: the latest ones, as many as fit. */
+    /** The messages of conversation [id], oldest first: the latest ones, at most about [MESSAGES_PAGE]. */
     suspend fun messages(id: Long): List<Message>
+
+    /**
+     * The messages of conversation [id] that are no later than [before], oldest first: the
+     * latest of those, at most about [MESSAGES_PAGE]. Those of the very moment [before], which
+     * the caller has, are among them, so that none of two messages in one moment gets lost.
+     */
+    suspend fun messagesBefore(id: Long, before: Long): List<Message> = emptyList()
 
     /** The picture [key] of an MMS, made to be shown at most [maxSide] pixels wide and high. */
     suspend fun picture(key: String, maxSide: Int): Image? = null
@@ -349,9 +359,11 @@ interface MessageStore {
 
 /** Made-up conversations for the desktop, the tests and the screenshots. */
 class SampleMessages(
-    private val now: Long = SampleDates.DEC_6_2026_NOON,
+    now: Long = SampleDates.DEC_6_2026_NOON,
     /** The SIMs of the made-up phone (S6); none by default, as most phones have one. */
     private val simCards: List<Sim> = emptyList(),
+    /** The time a message sent now gets; it stands still unless a page that people use lets it run. */
+    private val clock: () -> Long = { now },
 ) : MessageStore, MessageArchive {
     /** The SIM each conversation was given with [chooseSim]. */
     val chosenSims = HashMap<Long, Int>()
@@ -494,7 +506,7 @@ class SampleMessages(
         sent += id
         val sim = simOf(thread)?.also { sentWith[id] = it }
         drafts.remove(thread)
-        receive(thread, Message(id, listOf(MessagePart.Text(text)), now, outgoing = true, delivery = Delivery.Sending, sim = sim))
+        receive(thread, Message(id, listOf(MessagePart.Text(text)), clock(), outgoing = true, delivery = Delivery.Sending, sim = sim))
     }
 
     /** The MMS [sendMms] sent, by id, with what they carried, for a test to look at. */
@@ -511,7 +523,7 @@ class SampleMessages(
         simOf(thread)?.let { sentWith[id] = it }
         drafts.remove(thread)
         val parts = attachments.map { partOf(it) } + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { MessagePart.Text(it) })
-        receive(thread, Message(id, parts, now, outgoing = true, mms = true, delivery = Delivery.Sending))
+        receive(thread, Message(id, parts, clock(), outgoing = true, mms = true, delivery = Delivery.Sending))
         return emptyList()
     }
 
@@ -590,7 +602,10 @@ class SampleMessages(
         changed()
     }
 
-    override suspend fun messages(id: Long): List<Message> = threads[id].orEmpty().sortedBy { it.at }
+    override suspend fun messages(id: Long): List<Message> = threads[id].orEmpty().sortedBy { it.at }.takeLast(MESSAGES_PAGE)
+
+    override suspend fun messagesBefore(id: Long, before: Long): List<Message> =
+        threads[id].orEmpty().filter { it.at <= before }.sortedBy { it.at }.takeLast(MESSAGES_PAGE)
 
     override suspend fun picture(key: String, maxSide: Int): Image? = pictures[key]
 

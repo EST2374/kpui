@@ -108,6 +108,7 @@ fun material3Theme(seed: Color = MATERIAL_SEED, dark: Boolean = false): Theme {
         rule("snackbar") { rounded(4.px) }
         rule("snackbar.action") { textColor(theme.palette.accent.withTone(if (dark) 40f else 80f, 48f)) }
         rule("navigationbar") { bg(theme.palette.surface); borderT(0.px) }
+        rule("navigationrail") { borderR(0.px) }
         rule("navigationitem.selected") { bg(tonal); textColor(onTonal); hover { bg(tonal.mix(onTonal, 0.08f)) } }
     }
 }

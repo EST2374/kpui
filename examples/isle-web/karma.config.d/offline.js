@@ -6,7 +6,6 @@
 //   GET /kpui-offline/...                       the site
 ;(function (config) {
     const fs = require('fs');
-    const path = require('path');
     const site = { version: '1', mode: 'up' };
     // A browser has only a few connections for a server: the test's own requests need them back.
     const unanswered = [];
@@ -32,7 +31,7 @@
             if (name === '') send('text/html', '<!doctype html><script src="page.js"></script>');
             else if (name === 'page.js') send('text/javascript', `fetch('${hashed}').then(r => r.text()).then(t => parent.postMessage('shows ' + t, '*'))`);
             else if (name === hashed) send('application/wasm', site.version);
-            else if (name === 'offline.js') send('text/javascript', fs.readFileSync(path.join(process.env.KPUI_ISLE_RESOURCES, name)));
+            else if (name === 'offline.js') send('text/javascript', fs.readFileSync(process.env.KPUI_OFFLINE_WORKER));
             else send('text/plain', 'not here', 404);
         };
     }

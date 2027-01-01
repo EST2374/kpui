@@ -62,7 +62,7 @@ class ConnectView(
             textColor(palette.textMuted)
         }
         text("Computer") { textColor(palette.textMuted); textSize(13.px) }
-        textField(address, placeholder = "host:port", style = { id("address"); wFull() }) { address = it }
+        textField(address, placeholder = "host:port", style = { id("address"); wFull(); literal() }) { address = it }
         text("Token") { textColor(palette.textMuted); textSize(13.px) }
         // Dots, and a keyboard that neither suggests nor learns it: the token opens the computer.
         textField(token, placeholder = "Token", style = { id("token"); wFull(); password(); onSubmit { connectNow() } }) { token = it }

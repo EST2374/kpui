@@ -2,6 +2,7 @@ package dev.kpui.native
 
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
+import dev.kpui.ColorMatrix
 import dev.kpui.Corners
 import dev.kpui.Edges
 import dev.kpui.Icons
@@ -26,19 +27,35 @@ import dev.kpui.linearGradient
 import dev.kpui.rgb
 import dev.kpui.rgba
 import dev.kpui.native.sdl.SDL_CreateDirectory
-import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+/** A GPU renderer as [RendererTest] sees it, drawing with an atlas and images of its test. */
+internal interface TestGpu {
+    /** The API it draws with. */
+    val backend: String
+    val adapterName: String
+
+    /** The pixels of [frame] drawn over white, as [CpuRenderer] gives them. */
+    fun draw(frame: GpuFrame, width: Int, height: Int): IntArray
+
+    fun close()
+}
+
 /**
- * The GPU renderer on Kotlin/Native against the CPU run of the same shaders, as kpui-wgpu's test
+ * A GPU renderer on Kotlin/Native against the CPU run of the same shaders, as kpui-wgpu's test
  * does on the JVM: what the GPU draws must be what [CpuRenderer] computes. Skipped where there is
- * no WebGPU adapter. The pictures are in `kpui-native/build/wgpu`.
+ * nothing to draw with. The pictures are in `kpui-native/build/`[directory]. [edges] is how many
+ * times as many pixels on the edges of triangles may differ as with WebGPU.
  */
-class WgpuRendererTest {
-    private val context = WgpuContext.shared
+abstract class RendererTest(private val directory: String, private val edges: Int = 1) {
+    /** The renderer, or null where this machine has none. */
+    internal abstract fun open(atlas: GlyphAtlas, images: ImageStore): TestGpu?
+
     private val atlas = GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer())
     private val images = ImageStore { it.platformImage as? ByteArray }
     private val batcher = SceneBatcher(atlas, images)
@@ -46,52 +63,64 @@ class WgpuRendererTest {
 
     // One renderer for the atlas: it uploads what changed in the pages, so a second one would
     // lack the glyphs the first one was given.
-    private val renderer = context?.let { WgpuRenderer(it, atlas, images = images) }
+    private val context by lazy { open(atlas, images) }
 
     @AfterTest
     fun close() {
-        renderer?.close()
+        context?.close()
     }
 
     private class Difference(val worst: Int, val over: Int, val mean: Double)
 
-    private fun compare(a: IntArray, b: IntArray): Difference {
+    /** How far [gpu] is from [cpu], or from what lies between it and [others]. */
+    private fun compare(cpu: IntArray, gpu: IntArray, others: List<IntArray>): Difference {
         var worst = 0
         var over = 0
         var sum = 0L
-        for (i in a.indices) {
+        for (i in cpu.indices) {
             var d = 0
             for (shift in 0 until 32 step 8) {
-                d = maxOf(d, abs(((a[i] ushr shift) and 0xFF) - ((b[i] ushr shift) and 0xFF)))
+                var low = (cpu[i] ushr shift) and 0xFF
+                var high = low
+                for (other in others) {
+                    val value = (other[i] ushr shift) and 0xFF
+                    low = minOf(low, value)
+                    high = maxOf(high, value)
+                }
+                val drawn = (gpu[i] ushr shift) and 0xFF
+                d = maxOf(d, low - drawn, drawn - high)
             }
             worst = maxOf(worst, d)
             if (d > 2) over++
             sum += d
         }
-        return Difference(worst, over, sum.toDouble() / a.size)
+        return Difference(worst, over, sum.toDouble() / cpu.size)
     }
 
     /**
      * The GPU against the CPU, within 2 per channel. [edgePixels] may differ by more: GPUs snap
      * the corners of triangles to a fraction of a pixel, so the centre of a pixel that close to
      * the edge of a triangle can fall on either side of it.
+     *
+     * [oneStepOff] are scenes like this one with a colour one step of 255 off, which a GPU may
+     * well compute for a gradient: what lies between the CPU's pictures of them is right too.
      */
-    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
-        val context = context ?: return println("WGPU no adapter: $name skipped")
-        val renderer = renderer!!
+    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0, oneStepOff: List<Scene> = emptyList()) {
+        val context = context ?: return println("GPU no adapter: $name skipped")
         val frame = GpuFrame()
+        fun onTheCpu() = IntArray(width * height) { 0xFFFFFFFF.toInt() }.also { CpuRenderer(atlas, images).render(frame, it) }
+        val others = oneStepOff.map { other ->
+            batcher.batch(other, scale, width, height, frame)
+            onTheCpu()
+        }
         batcher.batch(scene, scale, width, height, frame)
-        val cpu = IntArray(width * height) { 0xFFFFFFFF.toInt() }
-        CpuRenderer(atlas, images).render(frame, cpu)
-        val target = OffscreenTarget(context, width, height)
-        renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
-        val gpu = target.read()
-        target.close()
-        SDL_CreateDirectory("build/wgpu")
-        writePng("build/wgpu/$name-cpu.png", Pixels(width, height, cpu))
-        writePng("build/wgpu/$name-gpu.png", Pixels(width, height, gpu))
-        val difference = compare(cpu, gpu)
-        println("WGPU $name on ${context.backend} (${context.adapterName}): worst ${difference.worst}, ${difference.over} pixels over 2")
+        val cpu = onTheCpu()
+        val gpu = context.draw(frame, width, height)
+        SDL_CreateDirectory("build/$directory")
+        writePng("build/$directory/$name-cpu.png", Pixels(width, height, cpu))
+        writePng("build/$directory/$name-gpu.png", Pixels(width, height, gpu))
+        val difference = compare(cpu, gpu, others)
+        println("GPU $name on ${context.backend} (${context.adapterName}): worst ${difference.worst}, ${difference.over} pixels over 2")
         assertTrue(
             difference.worst <= 2 || difference.over <= edgePixels,
             "$name: the GPU differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
@@ -101,22 +130,18 @@ class WgpuRendererTest {
     /** Pictures come and go in a store with room for none: each frame must show its own, not one drawn before. */
     @Test
     fun forgottenPictures() {
-        val context = context ?: return println("WGPU no adapter: forgotten pictures skipped")
         val few = ImageStore(maxUnusedBytes = 0) { it.platformImage as? ByteArray }
+        val context = open(atlas, few) ?: return println("GPU no adapter: forgotten pictures skipped")
         val batcher = SceneBatcher(atlas, few)
-        val renderer = WgpuRenderer(context, atlas, images = few)
-        val target = OffscreenTarget(context, 64, 64)
         val frame = GpuFrame()
         for (n in 0 until 40) {
             val shade = n * 6
             val picture = Image(16, 16, ByteArray(16 * 16 * 4) { if (it % 4 == 3) -1 else shade.toByte() })
             batcher.batch(Scene().apply { picture(picture, Rect(0f, 0f, 64f, 64f), Rect(0f, 0f, 16f, 16f), Corners.Zero) }, 1f, 64, 64, frame)
-            renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
-            assertEquals(shade, target.read()[32 * 64 + 32] and 0xFF, "picture $n")
+            assertEquals(shade, context.draw(frame, 64, 64)[32 * 64 + 32] and 0xFF, "picture $n")
         }
         assertTrue(few.count <= 2, "${few.count} numbers")
-        target.close()
-        renderer.close()
+        context.close()
     }
 
     @Test
@@ -141,49 +166,71 @@ class WgpuRendererTest {
         }
     }
 
+    /**
+     * Some modes make a lot of a little: Hue gives what is below the gradient's hue, which is hardly
+     * any near its grey middle, and Color Dodge is steep where it reaches white. One step of the
+     * gradient's colour moves a pixel by up to eleven there. GPUs compute the gradient up to a step
+     * off the CPU's, each in pixels of its own, so what a gradient one step off gives counts as right.
+     */
     @Test
     fun blendedLayers() {
-        // Layers that mix with the one around them, which the shader reads back.
-        val scene = Scene().apply {
-            quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
-            // Every mode over stripes and over nothing, a third of them faded, with soft corners.
-            val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
-            pushLayer(1f)
-            for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
-                quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
-            }
-            for (mode in 1..BlendMode.Add.ordinal) {
-                val x = 4f + 39f * ((mode - 1) % 8)
-                val y = 4f + 70f * ((mode - 1) / 8)
-                pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
-                quad(Rect(x, y, 34f, 58f), Corners.all(6f), linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
-                quad(Rect(x + 12f, y, 10f, 58f), Corners.Zero, rgba(0xFFFFFF80))
-                popLayer()
-            }
-            popLayer()
-            // A mode within a group with a mode of its own, and what is drawn after each.
-            pushLayer(1f)
-            quad(Rect(10f, 150f, 200f, 40f), Corners.Zero, rgb(0xF5C542))
-            pushLayer(0.9f, BlendMode.Multiply)
-            quad(Rect(20f, 145f, 100f, 40f), Corners.all(8f), rgb(0x4C9BE8))
-            pushLayer(1f, BlendMode.Difference)
-            quad(Rect(60f, 140f, 100f, 40f), Corners.all(8f), rgb(0xE0672B))
-            popLayer()
-            quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
-            popLayer()
-            quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
-            popLayer()
-            // A group cut by another: what is outside of it goes, and what it half covers goes by half.
-            pushLayer(1f)
-            quad(Rect(250f, 145f, 60f, 45f), Corners.Zero, linearGradient(60f, rgb(0xE0672B), rgb(0x4C9BE8)))
-            pushLayer(1f, BlendMode.Mask)
-            quad(Rect(255f, 150f, 40f, 30f), Corners.all(12f), rgb(0x1B1D21))
-            quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
-            popLayer()
+        val oneStepOff = listOf(-1, 1).flatMap { listOf(blended(red = it), blended(green = it), blended(blue = it)) }
+        for (scale in listOf(1f, 1.5f)) {
+            check("blended-layers-$scale", blended(), (320 * scale).toInt(), (250 * scale).toInt(), scale, oneStepOff = oneStepOff)
+        }
+    }
+
+    /** Layers that mix with the one around them, which the shader reads back, their gradients off by some steps of a colour. */
+    private fun blended(red: Int = 0, green: Int = 0, blue: Int = 0): Scene = Scene().apply {
+        val gradient = linearGradient(
+            60f, rgb(0xE0672B + (red shl 16) + (green shl 8) + blue), rgb(0x4C9BE8 + (red shl 16) + (green shl 8) + blue),
+        )
+        quad(Rect(0f, 0f, 320f, 250f), Corners.Zero, rgb(0xF0F1F3))
+        // Every mode over stripes and over nothing, a third of them faded, with soft corners.
+        val stripes = listOf(0xD63B30, 0x0F9D6E, 0x2F6FEB, 0xF5C542, 0x1B1D21, 0xC8CCD4)
+        pushLayer(1f)
+        for (row in 0 until 2) for ((i, color) in stripes.withIndex()) {
+            quad(Rect(0f, 8f + 70f * row + 8f * i, 320f, 8f), Corners.Zero, rgb(color))
+        }
+        for (mode in 1..BlendMode.Add.ordinal) {
+            val x = 4f + 39f * ((mode - 1) % 8)
+            val y = 4f + 70f * ((mode - 1) / 8)
+            pushLayer(if (mode % 3 == 0) 0.6f else 1f, BlendMode.entries[mode])
+            quad(Rect(x, y, 34f, 58f), Corners.all(6f), gradient)
+            quad(Rect(x + 12f, y, 10f, 58f), Corners.Zero, rgba(0xFFFFFF80))
             popLayer()
         }
-        for (scale in listOf(1f, 1.5f)) {
-            check("blended-layers-$scale", scene, (320 * scale).toInt(), (200 * scale).toInt(), scale)
+        popLayer()
+        // A mode within a group with a mode of its own, and what is drawn after each.
+        pushLayer(1f)
+        quad(Rect(10f, 150f, 200f, 40f), Corners.Zero, rgb(0xF5C542))
+        pushLayer(0.9f, BlendMode.Multiply)
+        quad(Rect(20f, 145f, 100f, 40f), Corners.all(8f), rgb(0x4C9BE8))
+        pushLayer(1f, BlendMode.Difference)
+        quad(Rect(60f, 140f, 100f, 40f), Corners.all(8f), rgb(0xE0672B))
+        popLayer()
+        quad(Rect(70f, 150f, 20f, 20f), Corners.Zero, rgb(0x0F9D6E))
+        popLayer()
+        quad(Rect(180f, 160f, 60f, 20f), Corners.Zero, rgb(0x7C3AED))
+        popLayer()
+        // A group cut by another: what is outside of it goes, and what it half covers goes by half.
+        pushLayer(1f)
+        quad(Rect(250f, 145f, 60f, 45f), Corners.Zero, gradient)
+        pushLayer(1f, BlendMode.Mask)
+        quad(Rect(255f, 150f, 40f, 30f), Corners.all(12f), rgb(0x1B1D21))
+        quad(Rect(290f, 160f, 30f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+        popLayer()
+        popLayer()
+        // The other ways to cut: what is covered goes, and both by how bright it is.
+        for ((i, cut) in listOf(BlendMode.Cut, BlendMode.MaskByBrightness, BlendMode.CutByBrightness).withIndex()) {
+            val x = 10f + 100f * i
+            pushLayer(1f)
+            quad(Rect(x, 205f, 90f, 40f), Corners.Zero, gradient)
+            pushLayer(1f, cut)
+            quad(Rect(x + 5f, 210f, 50f, 30f), Corners.all(12f), rgb(0x4C9BE8))
+            quad(Rect(x + 40f, 215f, 45f, 20f), Corners.Zero, rgba(0xFFFFFF80))
+            popLayer()
+            popLayer()
         }
     }
 
@@ -231,6 +278,9 @@ class WgpuRendererTest {
             // Its shape alone, in one colour and in a faint one.
             picture(photo, Rect(15f, 125f, 30f, 20f), Rect(0f, 0f, 48f, 32f), Corners.all(6f), rgb(0x0F9D6E))
             picture(photo, Rect(250.5f, 110.25f, 60f, 36f), Rect(0f, 0f, 48f, 32f), Corners.Zero, rgba(0xD63B3080))
+            // Through a colour matrix, solid and see-through.
+            picture(photo, Rect(50f, 125f, 30f, 20f), Rect(0f, 0f, 48f, 32f), Corners.all(6f), ColorMatrix.Sepia)
+            picture(photo, Rect(100.5f, 132.25f, 24f, 16f), Rect(0f, 0f, 48f, 32f), Corners.Zero, ColorMatrix.hue(140f).then(ColorMatrix.contrast(0.4f)))
             pushLayer(0.5f)
             picture(photo, Rect(190f, 100f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.all(4f))
             popLayer()
@@ -265,6 +315,10 @@ class WgpuRendererTest {
                 0.36f, 0.48f, 0.8f, 1f, 0.8f, 0.78f, 0.7f, if (fog) 1f else 0f, 0.3f, 0.32f, 0.36f, 3f, 0.6f, 0.7f, 0.8f, 6f, 0.1f, 0.98f, 0.17f, 0f,
                 0.5f, 0.6f, 0.9f, 0f, 0.8f, 0.8f, 0.8f, 0f, 0.3f, 0.25f, 0.2f, 0f, 0.6f, -0.3f, -2.6f, 3f, 1f, 0.5f, 0.2f, 0f,
             ).copyInto(light)
+            // A spot on the middle of the sheet, 14 degrees to its rim and half of that bright.
+            light[3] = 2f
+            floatArrayOf(-0.1f, 0.2f, -1f, 6f, 0.3f, 0.5f, 0.6f, 44.94f).copyInto(light, 4 * 10)
+            floatArrayOf(0.0995f, -0.0995f, -0.99f, -44.61f).copyInto(light, 4 * 17)
             for (t in 0 until 2) {
                 it.finishes[t] = finish
                 it.pictures[t] = picture
@@ -393,7 +447,7 @@ class WgpuRendererTest {
             val width = (290 * scale).toInt()
             val height = (165 * scale).toInt()
             // Twelve at scale 1 on an NVIDIA card, on edges and between two fields of the board.
-            check("pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 3000)
+            check("pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 3000 * edges)
         }
     }
 
@@ -413,5 +467,48 @@ class WgpuRendererTest {
                 ThemeManager.mode = ThemeMode.System
             }
         }
+    }
+}
+
+/** [RendererTest] with WebGPU. */
+class WgpuRendererTest : RendererTest("wgpu") {
+    override fun open(atlas: GlyphAtlas, images: ImageStore): TestGpu? = WgpuContext.shared?.let { context ->
+        object : TestGpu {
+            private val renderer = WgpuRenderer(context, atlas, images = images)
+            override val backend get() = context.backend
+            override val adapterName get() = context.adapterName
+
+            override fun draw(frame: GpuFrame, width: Int, height: Int): IntArray {
+                val target = OffscreenTarget(context, width, height)
+                renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
+                return target.read().also { target.close() }
+            }
+
+            override fun close() = renderer.close()
+        }
+    }
+
+    @Test
+    fun theSharedDeviceIsOpenedOnce() {
+        // Whoever asks first opens it; a window that comes later draws with the same one.
+        val first = WgpuContext.shared
+        var opened = false
+        val again = WgpuContext.shared {
+            opened = true
+            null
+        }
+        assertSame(first, again)
+        assertFalse(opened, "the device was opened a second time")
+    }
+
+    @Test
+    fun aDeviceThatOpensCanDraw() {
+        // Opening refuses an adapter the renderer's shaders cannot run on (no storage buffers in
+        // the vertex stage); one it took must give no error when the pipelines are made.
+        val own = WgpuContext.open() ?: return println("WGPU no adapter: skipped")
+        val drawing = WgpuRenderer(own, GlyphAtlas(FreeTypeGlyphRasterizer(), paths = FreeTypePathRasterizer()))
+        own.checkErrors()
+        drawing.close()
+        own.close()
     }
 }

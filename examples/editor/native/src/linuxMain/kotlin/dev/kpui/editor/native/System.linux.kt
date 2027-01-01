@@ -1,13 +1,20 @@
 package dev.kpui.editor.native
 
+import dev.kpui.editor.model.FolderHistoryStore
+import dev.kpui.editor.model.HistoryStore
 import dev.kpui.editor.model.PosixBrowser
 import dev.kpui.editor.model.PosixProjectFs
 import dev.kpui.editor.model.PosixShells
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.debug.ByteLinks
+import dev.kpui.editor.model.debug.PosixLinks
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.PosixLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
+import dev.kpui.editor.pdf.Pdfs
+import dev.kpui.editor.pdf.PopplerPdfs
+import dev.kpui.editor.pdf.PosixConverters
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
@@ -30,7 +37,12 @@ import platform.posix.stat
 internal actual val System: EditorSystem = object : EditorSystem {
     override val fs: ProjectFs get() = PosixProjectFs
     override val shells: Shells get() = PosixShells
+    override val links: ByteLinks get() = PosixLinks
+    override val pdfs: Pdfs = PopplerPdfs(PosixConverters)
     override val home: String get() = getenv("HOME")?.toKString()?.takeIf { it.startsWith('/') } ?: "/"
+
+    // The same folder as the JVM's program has.
+    override val history: HistoryStore get() = FolderHistoryStore("$home/.local/state/kpui-editor/history")
 
     // The path with links and dots resolved, as the JVM's File.absoluteFile.normalize() gives it;
     // a path that does not exist is made absolute against the working directory.

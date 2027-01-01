@@ -11,9 +11,11 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import dev.kpui.ImageRequest
 import dev.kpui.Kpui
 import dev.kpui.android.ActivityResultRequest
+import dev.kpui.android.AndroidFiles
 import dev.kpui.android.ContentImage
 import dev.kpui.android.KpuiView
 import dev.kpui.android.drawBehindSystemBars
@@ -29,13 +31,14 @@ import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesSync
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.FileNotFoundException
 
 /**
  * The notes of APPS-ROADMAP.md (W3). The notes are Markdown files in the app's own storage
- * (`files/notes`), the pinned ones in a preferences file. Text shared from another app
- * (`ACTION_SEND`, `text/plain`) becomes a new note; the activity is the single one of its task,
+ * (`files/notes`), their pictures in `files/notes/pictures`, the pinned ones in a preferences
+ * file. Text or pictures shared from another app (`ACTION_SEND`) become a new note; the activity is the single one of its task,
  * so a share lands in the same list instead of a second copy of the app writing the same files.
  * The export goes to a folder the user picks with the Storage Access Framework, which opens at
  * the folder of the last export.
@@ -56,7 +59,7 @@ class NotesActivity : Activity() {
 
     private val model by lazy {
         NotesModel(
-            FolderNoteStore(File(filesDir, "notes")),
+            storeIn(File(filesDir, "notes")),
             Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {
@@ -142,8 +145,13 @@ class NotesActivity : Activity() {
     }
 
     private fun receive(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND) return
-        model.receive(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+        model.receive(
+            intent.getStringExtra(Intent.EXTRA_SUBJECT),
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
+            // A text file shared as text/plain is no picture, and was never taken.
+            if (intent.type?.startsWith("image/") == true) AndroidFiles.received(intent) else emptyList(),
+        )
     }
 
     // What is typed reaches the disk before the app may be stopped and its process ended.
@@ -156,6 +164,14 @@ class NotesActivity : Activity() {
         sync.release()
         model.release()
         super.onDestroy()
+    }
+
+    private companion object {
+        private val stores = HashMap<File, FolderNoteStore>()
+
+        // One for as long as the process lives: it holds what could not be written, which the next
+        // activity shows and tries again.
+        fun storeIn(folder: File) = stores.getOrPut(folder) { FolderNoteStore(JavaFolder(folder)) }
     }
 }
 
@@ -179,7 +195,9 @@ private class SafTree(private val resolver: ContentResolver, private val tree: U
 
     override fun create(name: String): String {
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, folderId)
-        val mime = if (name.endsWith(".md")) "text/markdown" else "text/plain"
+        // The provider adds an ending of its own to a name that does not fit the type.
+        val ending = name.substringAfterLast('.', "").lowercase()
+        val mime = if (ending == "md") "text/markdown" else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending) ?: "text/plain"
         val created = DocumentsContract.createDocument(resolver, folder, mime, name)
             ?: throw FileNotFoundException("The folder does not take $name")
         return DocumentsContract.getDocumentId(created)

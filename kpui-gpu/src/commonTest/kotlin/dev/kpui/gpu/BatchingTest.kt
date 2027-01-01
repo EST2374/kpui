@@ -3,6 +3,7 @@ package dev.kpui.gpu
 import dev.kpui.BlendMode
 import dev.kpui.BoxShadow
 import dev.kpui.Color
+import dev.kpui.ColorMatrix
 import dev.kpui.Corners
 import dev.kpui.Finish
 import dev.kpui.FontId
@@ -92,12 +93,12 @@ class BatchingTest {
 
     /**
      * The commands as letters: Q, S, G, I, T (triangles), D (triangles with depths), P (triangles
-     * with a picture), E (those with depths), L and M (the same, lit at each pixel) with their instance counts, [ and ] for layers; a +
+     * with a picture), E (those with depths), L and M (the same, lit at each pixel), H (holes) with their instance counts, [ and ] for layers; a +
      * before one that goes on with the depth buffer of the one before.
      */
     private fun commands(): String = (0 until frame.commandCount).joinToString(" ") {
         val kind = frame.kind(it)
-        (if (frame.sharesDepth(it)) "+" else "") + listOf("Q", "S", "G", "I", "[", "]", "T", "D", "P", "E", "L", "M")[kind] + (if (GpuFrame.isDraw(kind)) "${frame.count(it)}" else "")
+        (if (frame.sharesDepth(it)) "+" else "") + listOf("Q", "S", "G", "I", "[", "]", "T", "D", "P", "E", "L", "M", "H")[kind] + (if (GpuFrame.isDraw(kind)) "${frame.count(it)}" else "")
     }
 
     @Test
@@ -126,6 +127,39 @@ class BatchingTest {
             glyphs(run(2), 300f, 200f, black)
         }
         assertEquals("Q1 G6 Q1", commands())
+    }
+
+    @Test
+    fun aViewBehindThePictureLeavesAHoleInWhatIsUnderIt() {
+        val build: Scene.() -> Unit = {
+            quad(Rect(0f, 0f, 200f, 200f), Corners.Zero, rgb(0x2F6FEB))
+            pushClip(Rect(0f, 0f, 200f, 60f), Corners.Zero)
+            platformView("video", Rect(20f, 20f, 100f, 80f))
+            popClip()
+            platformView("elsewhere", Rect(20f, 120f, 100f, 40f))
+            // Its controls: not joined to the box under the hole.
+            quad(Rect(30f, 40f, 20f, 10f), Corners.Zero, rgb(0xFF0000))
+            // Of a layer nothing is on the canvas yet.
+            pushLayer(0.5f)
+            platformView("video", Rect(0f, 0f, 50f, 50f))
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            quad(Rect(10f, 10f, 5f, 5f), Corners.Zero, rgb(0xFFFFFF))
+            popLayer()
+        }
+        batch(build = build)
+        assertEquals("Q2 [ Q2 ]", commands(), "without a host that shows views behind it")
+
+        batcher.isBehind = { it == "video" }
+        batch(build = build)
+        assertEquals("Q1 H1 Q1 [ Q2 ]", commands())
+
+        val pixels = IntArray(400 * 300) { 0xFFFFFFFF.toInt() }
+        CpuRenderer(atlas, images).render(frame, pixels)
+        fun at(x: Int, y: Int) = pixels[y * 400 + x]
+        assertEquals(0, at(80, 30), "see-through")
+        assertEquals(0xFF2F6FEB.toInt(), at(80, 70), "but not beyond the clip")
+        assertEquals(0xFF2F6FEB.toInt(), at(80, 130))
+        assertEquals(0xFFFF0000.toInt(), at(40, 45), "what is painted later shows over it")
     }
 
     @Test
@@ -387,6 +421,19 @@ class BatchingTest {
         assertEquals("I2", commands())
         val at = ImageInstance.SIZE
         assertEquals(listOf(128 / 255f, 1f, 0f, 0f), (ImageInstance.OPACITY..ImageInstance.TINT + 2).map { d[at + it] })
+        // Nor is it with its colours changed: the matrix is in the instance, what it adds behind its rows.
+        batch {
+            picture(photo, Rect(10f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero, ColorMatrix(FloatArray(20) { it.toFloat() }))
+            picture(photo, Rect(60f, 10f, 40f, 40f), Rect(0f, 0f, 4f, 4f), Corners.Zero)
+        }
+        assertEquals("I2", commands())
+        val filter = frame.images.data
+        assertEquals(-2f, filter[ImageInstance.TINT])
+        assertEquals(
+            listOf(0f, 1f, 2f, 3f, 5f, 6f, 7f, 8f, 10f, 11f, 12f, 13f, 15f, 16f, 17f, 18f, 4f, 9f, 14f, 19f),
+            (0 until 20).map { filter[ImageInstance.FILTER + it] },
+        )
+        assertEquals(listOf(-1f, 0f), listOf(ImageInstance.TINT, ImageInstance.FILTER + 19).map { filter[at + it] })
     }
 
     @Test

@@ -81,6 +81,12 @@ class Phone:
         match = re.search(r"type=statusBars frame=\[\d+,\d+\]\[\d+,(\d+)\]", dump)
         return int(match.group(1)) if match else 0
 
+    def keyboard_top(self):
+        """Where the open keyboard begins, or the screen's bottom edge without one."""
+        dump = self.shell("dumpsys window")
+        match = re.search(r"type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\][^\n]*visible=true", dump)
+        return int(match.group(1)) if match else self.height
+
     def nodes(self):
         """The accessibility tree of the screen as dicts with text, class, hint and bounds."""
         self.shell("uiautomator dump /sdcard/kpui-check.xml")
@@ -96,7 +102,7 @@ class Phone:
             l, t, r, b = (int(v) for v in re.findall(r"\d+", node.get("bounds", "[0,0][0,0]")))
             result.append({"text": node.get("text", ""), "class": node.get("class", ""),
                            "hint": node.get("hint", ""), "bounds": (l, t, r, b),
-                           "selected": node.get("selected") == "true"})
+                           "selected": node.get("selected") == "true", "checked": node.get("checked") == "true"})
         return result
 
     def tap_node(self, node):
@@ -270,14 +276,20 @@ def check_launcher(phone, report):
         field = next((n for n in nodes if n["hint"] == "Search apps"), None)
         hits = [n["bounds"] for n in nodes if n["class"].endswith("Button") and n["text"]]
         phone.screenshot("03-search")
+        # The field stands at the top or, by the launcher's settings, over the keyboard; the
+        # results have what is left between the status bar and the keyboard.
         top_limit = phone.status_bar_bottom()
-        bottom_limit = field["bounds"][1] if field else phone.height
+        bottom_limit = phone.keyboard_top()
+        if field and field["bounds"][1] < phone.height // 4:
+            top_limit = field["bounds"][3]
+        elif field:
+            bottom_limit = field["bounds"][1]
         report.check("search shows results", len(hits) > 0, f"{len(hits)} buttons")
         clash = overlapping(hits)
         report.check("results do not overlap (#113)", not clash, str(clash[:2]) if clash else "")
         cut = [b for b in hits if b[1] < top_limit or b[3] > bottom_limit]
-        report.check("results sit between status bar and search field (#115)", not cut,
-                     f"status bar ends at {top_limit}, field at {bottom_limit}"
+        report.check("results are in the room the search field and the keyboard leave (#115)", not cut,
+                     f"room from {top_limit} to {bottom_limit}"
                      + (f", outside: {cut[:2]}" if cut else ""))
     # Back out: keyboard, then the drawer; Home must be the launcher again.
     phone.key("BACK")
@@ -312,23 +324,35 @@ def shown(phone, text):
     return any(labelled(n, text) for n in phone.nodes())
 
 
-def check_goes_out(phone, report, what, close):
+def check_goes_out(phone, report, what, close, reopen, tries=5):
     """A popover left open for a while and then closed fades out over several frames.
 
     A phone draws no frames while nothing moves, and the time since the popover was last
     painted used to count as its way out: closed after a second, it vanished in one frame.
+
+    Menus go out in 100 ms, dialogs in 150 ms (docs/LOOK.md): 12 and 18 frames at 120 Hz, 6 and
+    9 at 60 Hz. An emulator on a busy computer drops some and draws three or four. What vanishes
+    at once draws one or two, every time (measured with the system's animations turned off), so
+    one try that shows the way out is enough, and only a popover that never does fails.
     """
-    time.sleep(2.0)
-    phone.ensure_ours(f"{what}, before closing it")
-    phone.reset_frames()
-    close()
-    time.sleep(1.0)
-    times = phone.frames()
-    span = times[-1] - times[0] if times else 0.0
-    # Menus go out in 100 ms, dialogs in 150 ms (docs/LOOK.md): 12 and 18 frames at 120 Hz,
-    # 6 and 9 at 60 Hz. Vanishing at once draws one or two.
-    report.check(f"{what} closed after resting fades out over several frames",
-                 len(times) >= 5 and span >= 50, f"{len(times)} frames over {span:.0f} ms")
+    seen = []
+    fades = False
+    for attempt in range(tries):
+        if attempt:
+            phone.ensure_ours(f"{what}, opening it again")
+            reopen()
+        time.sleep(2.0)
+        phone.ensure_ours(f"{what}, before closing it")
+        phone.reset_frames()
+        close()
+        time.sleep(1.0)
+        times = phone.frames()
+        span = times[-1] - times[0] if times else 0.0
+        seen.append(f"{len(times)} frames over {span:.0f} ms")
+        fades = len(times) >= 4 and span >= 50
+        if fades:
+            break
+    report.check(f"{what} closed after resting fades out over several frames", fades, ", ".join(seen))
 
 
 def check_popups(phone, report):
@@ -358,7 +382,7 @@ def check_popups(phone, report):
     phone.tap_node(menu)
     if report.check("tapping Menu opens the menu", wait_for(lambda: shown(phone, "Rename"))):
         phone.screenshot("05-menu")
-        check_goes_out(phone, report, "menu", lambda: phone.tap_node(heading))
+        check_goes_out(phone, report, "menu", lambda: phone.tap_node(heading), lambda: phone.tap_node(menu))
         report.check("the menu is gone afterwards", not shown(phone, "Rename"))
 
     # A tap on an entry with a submenu: the submenu used to close in the frame that opened it,
@@ -392,7 +416,8 @@ def check_popups(phone, report):
         phone.screenshot("07-dialog")
         top = phone.status_bar_bottom() + phone.height // 20
         check_goes_out(phone, report, "dialog",
-                       lambda: phone.shell(f"input tap {phone.width // 2} {top}"))
+                       lambda: phone.shell(f"input tap {phone.width // 2} {top}"),
+                       lambda: phone.tap_node(dialog))
         report.check("the dialog is gone afterwards", not shown(phone, "Discard the draft?"))
     phone.key("BACK")
     time.sleep(0.5)

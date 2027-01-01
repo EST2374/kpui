@@ -6,22 +6,29 @@ import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.gallery.GalleryModel
+import dev.kpui.examples.apps.gallery.MediaItem
 // The component gallery is GalleryView too.
 import dev.kpui.examples.apps.gallery.GalleryView as PhotosView
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.messages.messagesThemes
+import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatPage
+import dev.kpui.examples.apps.chat.ChatPicture
 import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
+import dev.kpui.examples.apps.chat.FacePicture
+import dev.kpui.examples.apps.chat.FakeChatBackend
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.DrawerOrder
 import dev.kpui.examples.apps.launcher.GuideStep
+import dev.kpui.examples.apps.launcher.CommandEvent
+import dev.kpui.examples.apps.launcher.CommandRunner
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -38,7 +45,14 @@ import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.Page
 import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactSource
+import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.SampleContacts
+import dev.kpui.examples.apps.phone.AudioRoute
+import dev.kpui.examples.apps.phone.AudioRouteKind
 import dev.kpui.examples.apps.phone.CallModel
+import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
 import dev.kpui.examples.apps.phone.SampleCallControl
@@ -51,6 +65,7 @@ import dev.kpui.examples.apps.toolbox.AppIconLayer
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.toolbox.appIcon
 import dev.kpui.examples.gallery.GalleryView
+import kotlinx.coroutines.flow.flowOf
 import java.awt.Rectangle
 import java.awt.RenderingHints
 import java.awt.TexturePaint
@@ -66,6 +81,7 @@ import javax.imageio.ImageIO
  */
 fun main(args: Array<String>) {
     val directory = File(args.firstOrNull() ?: "screenshots")
+    val only = System.getProperty("kpui.shots").orEmpty()
 
     fun shot(
         name: String,
@@ -75,6 +91,14 @@ fun main(args: Array<String>) {
         view: (ThemeMode) -> View = { GalleryView() },
         interact: (HeadlessWindow) -> Unit = {},
     ) {
+        // `-Pshots=top-` renders only the shots whose names begin so.
+        if (!name.startsWith(only)) return
+        // The "top-" shots are of a phone with a status bar, scrolled down a little, and the
+        // "foot-" ones of the same phone, for the bar at the foot.
+        val top = name.startsWith("top-") || name.startsWith("foot-")
+        // The camera's picture goes on behind the bars of the phone.
+        val bars = top || name.startsWith("camera")
+        if (bars) SystemAppearance.safeArea = Edges(36f, 0f, 48f, 0f)
         // Each shot runs on a clock of its own, which moves only when the shot says so: what the
         // apps' models wait for comes out the same every run.
         val window = HeadlessWindow(width, height, scale = 2f, clock = VirtualClock()) { view(mode) }
@@ -83,9 +107,18 @@ fun main(args: Array<String>) {
         window.window.themes = Themes(mode = mode)
         window.renderPng()
         interact(window)
+        if (top) {
+            // The scroll aims at what was painted last, which may be the page before this one.
+            window.advance(500)
+            window.renderPng()
+            window.window.scroll(width / 2f, height * 0.6f, 0f, 260f)
+            window.advance(500)
+            window.renderPng()
+        }
         val file = File(directory, "$name.png")
         window.screenshot(file)
         window.dispose()
+        if (bars) SystemAppearance.safeArea = Edges.Zero
         println("wrote ${file.absolutePath}")
     }
 
@@ -163,6 +196,12 @@ private class RightToLeft(private val inner: View) : View() {
     }
 }
 
+/** What `df -h` says on a phone. */
+private fun sampleOutput() = flowOf(
+    CommandEvent.Output("Filesystem       Size  Used Avail Use%\ntmpfs            3.6G  2.1M  3.6G   1%\n/dev/block/dm-9  1.1G  1.1G     0 100%\n/dev/fuse        226G   97G  129G  43%\n"),
+    CommandEvent.Ended(0),
+)
+
 /**
  * The launcher on a phone: its home screen, the drawer, a search, an app's menu after a long
  * press, the edit mode, an app being dragged and folders. Its clock is fixed, so the shots do not change
@@ -176,9 +215,12 @@ private fun launcherShots(shot: Shot) {
         height: Int = 800,
         catalog: SampleCatalog = SampleCatalog(),
         guide: Boolean = false,
+        runner: CommandRunner? = null,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
-        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide)
+        val model = LauncherModel(
+            catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide, commandRunner = runner,
+        )
         shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
@@ -190,12 +232,32 @@ private fun launcherShots(shot: Shot) {
         model.openDrawer()
         window.advance(600)
     }
+    // The apps of a work profile, in a tab of their own.
+    launcher("launcher-drawer-work", catalog = SampleCatalog().apply { workLabels = listOf("Mail", "Calendar", "Contacts", "Files", "Notes", "Browser") }) { window, model ->
+        model.openDrawer()
+        model.showWork(true)
+        window.advance(600)
+    }
     launcher("launcher-search") { window, model ->
         model.openDrawer()
         window.advance(600)
         window.renderPng()
         window.clickText("Search apps")
         window.window.textInput("ca")
+    }
+    // A command in the search, with what it wrote and two that were kept, and what the phone is like.
+    val kept = "kpui-launcher 3\ndock\nset commands on\ncmd uptime\ncmd ping%20-c%203%20kpui.dev\n"
+    for ((name, typed) in listOf("launcher-commands" to "> df -h", "launcher-commands-kept" to ">", "launcher-device-values" to "wifi")) {
+        launcher(name, layout = kept, runner = { sampleOutput() }) { window, model ->
+            model.openDrawer()
+            window.advance(600)
+            window.renderPng()
+            window.clickText("Search apps")
+            window.window.textInput(typed)
+            window.renderPng()
+            if (typed != "wifi") window.window.keyDown("enter")
+            window.advance(200)
+        }
     }
     launcher("launcher-menu") { window, model ->
         model.openDrawer()
@@ -304,6 +366,8 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
         window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 300f)
+        window.renderPng()
         window.window.click("search-engine")
         window.advance(600)
     }
@@ -314,6 +378,28 @@ private fun launcherShots(shot: Shot) {
         window.renderPng()
         window.window.scroll(195f, 500f, 0f, 2000f)
         window.advance(100)
+    }
+    // The apps that the drawer leaves out, two of them picked.
+    launcher("launcher-hidden-apps") { window, model ->
+        model.setHidden("sample.browser", true)
+        model.setHidden("sample.files", true)
+        model.openHiddenApps()
+        window.advance(600)
+    }
+    // The page of one app, from its menu, with another name for it.
+    launcher("launcher-name-and-icon") { window, model ->
+        model.renameApp("sample.maps", "Atlas")
+        model.openAppLook(model.apps.first { it.id == "sample.maps" })
+        window.advance(600)
+    }
+    // On a phone with a status bar, scrolled: the cards run on under the title.
+    launcher("top-launcher-settings") { window, model ->
+        model.openSettings()
+        window.advance(600)
+    }
+    launcher("top-launcher-hidden-apps") { window, model ->
+        model.openHiddenApps()
+        window.advance(600)
     }
     // On its side the cards keep to the middle, and scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
@@ -386,6 +472,22 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-widget-narrow", layout = narrow) { window, _ ->
         window.advance(600)
     }
+    // The same widget pulled by its handle a row further down, over an app, which makes room.
+    launcher("launcher-widget-resize", layout = narrow.replace(" sample.camera sample.music", " - sample.music").replace(" sample.terminal", " -")) { window, model ->
+        model.startEditing()
+        window.advance(600)
+        window.renderPng()
+        val handle = window.window.boundsOf("resize-bottom-sample-SmallWeather-1")
+        val row = window.window.boundsOf("widget-sample-SmallWeather-1").height / 2
+        val x = handle.x + handle.width / 2
+        val y = handle.y + handle.height / 2
+        window.window.mouseDown(x, y, touch = true)
+        window.window.mouseMove(x, y + 20f)
+        window.renderPng()
+        window.window.mouseMove(x, y + row)
+        window.renderPng()
+        window.advance(400)
+    }
     launcher("launcher-widget-narrow-edit", layout = narrow) { window, model ->
         model.startEditing()
         window.advance(600)
@@ -431,8 +533,9 @@ private fun launcherShots(shot: Shot) {
         window.window.touchMove(0, x + 20f, y + 20f, window.timeNanos / 1_000_000)
         window.renderPng()
         val first = window.window.boundsOf("drawer-cell-0-sample.browser")
-        window.window.touchMove(0, first.x + first.width / 2 + 10f, first.y + first.height / 2 + 10f, window.timeNanos / 1_000_000)
+        window.window.touchMove(0, first.x + 6f, first.y + first.height / 2, window.timeNanos / 1_000_000)
         window.renderPng()
+        window.advance(350)
     }
     launcher("launcher-folder-onto") { window, _ ->
         liftMaps(window)
@@ -454,6 +557,16 @@ private fun launcherShots(shot: Shot) {
     val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
         "page - - - - - - - - sample.mail folder:1\n" +
         "folder folder:1 n:Kpui%20Suite " + many.joinToString(" ") + "\n"
+    // Folders in the drawer, in the user's order.
+    val drawerFolders = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser sample.camera sample.music\n" +
+        "set drawer-order custom\ndrawer sample.mail drawer-folder:1 sample.maps drawer-folder:2\n" +
+        "drawer-folder drawer-folder:1 n:Day%20to%20day sample.calendar sample.weather sample.clock\n" +
+        "drawer-folder drawer-folder:2 n:Tools sample.calculator sample.terminal sample.files sample.recorder sample.translate\n"
+    launcher("launcher-drawer-folders", layout = drawerFolders) { window, model ->
+        model.badges = mapOf("sample.calendar" to 2, "sample.weather" to 1)
+        model.openDrawer()
+        window.advance(600)
+    }
     launcher("launcher-folder-many", layout = withManyApps) { window, model ->
         model.openFolder("folder:1")
         window.renderPng()
@@ -632,35 +745,303 @@ private fun appShots(shot: Shot) {
         window.renderPng()
     }
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
-    val phone = ChatModel().apply { select(1) }
+    val phone = ChatModel().apply { select("1") }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
     // A search in the list: the pill with its cross, and the chats that match.
     val searching = ChatModel().apply { search = "ta" }
     shot("chat-search", 1200, 780, ThemeMode.Dark, { ChatView(searching, chatThemes(it)) }) {}
     // The rest of the messenger, on a phone: each page as the user first sees it.
-    fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, act: (HeadlessWindow, ChatModel) -> Unit) {
-        val model = ChatModel(signedIn = signedIn)
+    fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, locked: Boolean = false, act: (HeadlessWindow, ChatModel) -> Unit) {
+        val model = ChatModel(FakeChatBackend(signedIn, locked))
         shot(name, 390, 844, mode, { ChatView(model, chatThemes(it)) }) { window ->
             act(window, model)
             window.renderPng()
         }
     }
-    phone("chat-phone-group") { _, model -> model.select(2) }
+    phone("chat-phone-group") { _, model -> model.select("2") }
     phone("chat-phone-menu", ThemeMode.Dark) { window, model ->
-        model.select(1)
+        model.select("1")
         window.renderPng()
-        val bubble = window.boundsOf(6).center
+        val bubble = window.boundsOf("6").center
         window.window.mouseDown(bubble.x, bubble.y, MouseButton.Right)
         window.window.mouseUp(bubble.x, bubble.y, MouseButton.Right)
+    }
+    // Without a connection: one message on its way, one that did not get through.
+    val offline = ChatModel(FakeChatBackend().apply { offline = true })
+    shot("chat-phone-unsent", 390, 844, ThemeMode.Light, { ChatView(offline, chatThemes(it)) }) { window ->
+        offline.select("1")
+        for (words in listOf("I'm at the parking lot", "Where are you?")) {
+            window.advance(1_000)
+            offline.setDraft("1", words)
+            offline.send("1")
+        }
+        window.renderPng()
+    }
+    // Pictures and files: sent, waiting beside the draft, and a picture large.
+    fun files(name: String, mode: ThemeMode, wait: Long = 1_000, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
+        fun attach(vararg files: Pair<String, ByteArray>, originals: Boolean = false) {
+            model.attach("2", files.map { (file, bytes) -> PickedFile(file, bytes.size.toLong()) { bytes } }, originals)
+            // They are read on another thread, which the shot's clock doesn't move.
+            while (model.attaching("2")) {
+                Thread.sleep(5)
+                window.renderPng()
+            }
+        }
+        model.select("2")
+        attach("program.pdf" to ByteArray(482_000), originals = true)
+        model.send("2")
+        attach("lake.png" to lake())
+        model.setDraft("2", "This is where we'll swim")
+        model.send("2")
+        attach("lake-2.png" to lake(), "list.txt" to ByteArray(2_100))
+        window.advance(3_000)
+        window.renderPng()
+        act(window, model)
+        val id = model.chats.first { it.id == "2" }.messages.last { it.file?.kind == ChatFile.Kind.Picture }.id
+        while (Kpui.images.cached(ChatPicture.Key(id, whole = false)) == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        window.advance(wait)
+    }
+    files("chat-phone-files", ThemeMode.Light) { _, _ -> }
+    files("chat-phone-files-dark", ThemeMode.Dark) { _, _ -> }
+    files("chat-phone-picture", ThemeMode.Light) { window, _ -> window.click("picture") }
+    // Two on their way, each with how much of it is there, and files held over the chat.
+    files("chat-phone-sending", ThemeMode.Dark, wait = 0) { window, model ->
+        model.send("2")
+        window.advance(130)
+    }
+    // A video with its picture and how long it plays, beside one that nobody here could look into.
+    val shown = decodeImage(lake())
+    val films = ChatModel(FakeChatBackend(still = { file -> shown.takeIf { file.name == "lake.mp4" } }))
+    shot("chat-phone-video", 390, 844, ThemeMode.Light, { ChatView(films, chatThemes(it)) }) { window ->
+        films.select("2")
+        for (name in listOf("lake.mp4", "evening.webm")) {
+            films.attach("2", listOf(PickedFile(name, 12_400_000) { ByteArray(12_400_000) }), originals = false)
+            while (films.attaching("2")) {
+                Thread.sleep(5)
+                window.renderPng()
+            }
+            films.send("2")
+            window.advance(1_000)
+        }
+        val id = films.chats.first { it.id == "2" }.messages.last { it.file?.still == true }.id
+        while (Kpui.images.cached(ChatPicture.Key(id, whole = false)) == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+    }
+    shot("chat-drop", 1200, 780, ThemeMode.Dark, { ChatView(ChatModel(), chatThemes(it)) }) { window ->
+        window.window.dragFiles(800f, 400f)
+        window.advance(300)
+        window.renderPng()
     }
     phone("chat-phone-people") { _, model -> model.show(ChatTab.People) }
     phone("chat-phone-you", ThemeMode.Dark) { _, model -> model.show(ChatTab.You) }
     phone("chat-phone-info") { _, model ->
-        model.select(2)
+        model.select("2")
         model.open(ChatPage.Info)
     }
+    // A group that changes: another picture and name, somebody new, and the lines in the chat that say so.
+    fun changed(name: String, mode: ThemeMode, act: (HeadlessWindow, ChatModel) -> Unit) = phone(name, mode) { window, model ->
+        window.answerRequests = { request -> if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("lake.png", null) { lake() })) else request.fallback }
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("change-group")
+        window.renderPng()
+        window.click("pick-picture")
+        fun picture() = model.chats.first { it.id == "2" }.picture?.let { Kpui.images.cached(FacePicture.Key(it)) }
+        while (picture() == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        act(window, model)
+        window.advance(1_000)
+    }
+    changed("chat-phone-group-edit-dark", ThemeMode.Dark) { _, _ -> }
+    changed("chat-phone-group-changed", ThemeMode.Light) { window, model ->
+        window.click("profile-cancel")
+        model.closePage()
+        model.renameGroup("2", "Lake Crew")
+        model.addPeople("2", listOf(model.chats.first { it.id == "6" }.people.first { it.firstName == "Jonas" }))
+        model.setDraft("2", "Welcome! We meet at nine.")
+        model.send("2")
+    }
+    phone("chat-phone-group-new") { window, model ->
+        window.answerRequests = { request -> if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("lake.png", null) { lake() })) else request.fallback }
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.click("new-group")
+        window.renderPng()
+        window.click("group-picture")
+        while (model.groupPicture == null) {
+            Thread.sleep(5)
+            window.renderPng()
+        }
+        window.renderPng()
+        window.clickText("Name of the group")
+        window.window.textInput("Lake Crew")
+        window.click("pick-@maya")
+        window.advance(1_000)
+    }
+    phone("chat-phone-group-add") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("add-people")
+        window.renderPng()
+        window.click("pick-@jonas")
+    }
+    // Who keeps order in a group, and who is out of it for good.
+    phone("chat-phone-group-kept-out") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        val people = model.chats.first { it.id == "2" }.people
+        model.setModerator("2", people.first { it.firstName == "Priya" }, true)
+        model.keepOut("2", people.first { it.firstName == "Tom" })
+        window.advance(1_000)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 2000f)
+        window.advance(100)
+    }
+    phone("chat-phone-group-manage", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        window.renderPng()
+        window.click("manage-@priya")
+        window.advance(1_000)
+    }
+    // A group that anybody comes into who has its link, and such a link pasted where people are looked for.
+    phone("chat-phone-group-link") { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        model.setOpen("2", true)
+        window.advance(1_000)
+    }
+    phone("chat-phone-join-link", ThemeMode.Dark) { window, model ->
+        model.show(ChatTab.People)
+        window.renderPng()
+        window.clickText("Name, @address or a group's link")
+        window.window.textInput("https://chat.example/g/readers")
+        window.advance(1_000)
+    }
+    // Somebody asks to be let into a group, over its messages and on its page; and the user waits to be let into one.
+    phone("chat-phone-knocking") { window, model ->
+        model.select("2")
+        model.setOpen("2", open = true, asksFirst = true)
+        window.advance(3_000)
+    }
+    phone("chat-phone-let-in", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        model.open(ChatPage.Info)
+        model.setOpen("2", open = true, asksFirst = true)
+        window.advance(3_000)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 260f)
+        window.advance(1_000)
+    }
+    // The messages and a group's page under their tops, on a phone with a status bar.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        phone("top-chat-thread-${mode.name.lowercase()}", mode) { window, model ->
+            model.select("2")
+            window.advance(3_000)
+            window.renderPng()
+            window.window.scroll(195f, 400f, 0f, -500f)
+        }
+        phone("top-chat-info-${mode.name.lowercase()}", mode) { window, model ->
+            model.select("2")
+            model.open(ChatPage.Info)
+            window.advance(3_000)
+        }
+    }
+    phone("chat-phone-asked-to-join") { window, model ->
+        model.joinGroup("https://chat.example/g/ask-choir")
+        window.advance(1_000)
+    }
+    // A poll of which this device can't open two of the votes.
+    val asked = FakeChatBackend()
+    val partly = kotlinx.coroutines.flow.MutableStateFlow(
+        asked.state.value.let { all -> all.copy(chats = all.chats.map { chat -> chat.copy(messages = chat.messages.map { one -> one.poll?.let { one.copy(poll = it.copy(unread = 2)) } ?: one }) }) },
+    )
+    val counting = ChatModel(object : dev.kpui.examples.apps.chat.ChatBackend by asked { override val state = partly })
+    shot("chat-phone-poll-unread", 390, 844, ThemeMode.Light, { ChatView(counting, chatThemes(it)) }) { window ->
+        counting.select("2")
+        window.renderPng()
+    }
+    phone("chat-phone-poll-ended") { window, model ->
+        model.select("2")
+        model.sendPoll("2", "Who drives?", listOf("Priya", "Tom", "Me, if nobody else can"))
+        // Nobody can vote before the server has it.
+        window.advance(3_000)
+        window.renderPng()
+        val id = model.chats.first { it.id == "2" }.messages.last { it.poll != null }.id
+        model.vote("2", id, 1)
+        model.endPoll("2", id)
+    }
+    phone("chat-phone-voice") { window, model ->
+        model.select("1")
+        window.renderPng()
+        model.play(model.chats.first { it.id == "1" }.messages.last { it.voice != null })
+        window.advance(8_000)
+    }
+    // A voice that gets louder and quieter, in place of a microphone.
+    val microphone = object : dev.kpui.examples.apps.chat.ChatSound {
+        override suspend fun record() = object : dev.kpui.examples.apps.chat.ChatSound.Recording {
+            private var parts = 1
+            override val millis get() = parts * 100L
+            override val loudness get() = (0.45f + 0.4f * kotlin.math.sin(++parts * 0.9f)) * if (parts / 9 % 3 == 2) 0.2f else 1f
+            override fun hold() {}
+            override suspend fun end() = throw dev.kpui.examples.apps.chat.ChatProblem("")
+            override fun cancel() {}
+        }
+
+        override fun player(bytes: ByteArray, type: String?, listener: dev.kpui.examples.apps.messages.VoiceListener) = throw UnsupportedOperationException()
+    }
+    val recorded = ChatModel(sound = microphone).apply { select("1") }
+    shot("chat-phone-recording", 390, 800, ThemeMode.Dark, { ChatView(recorded, chatThemes(it)) }) { window ->
+        window.renderPng()
+        window.click("record")
+        window.advance(7_300)
+    }
+    phone("chat-phone-answer", ThemeMode.Light) { window, model ->
+        model.select("1")
+        window.renderPng()
+        val at = window.boundsOf("9").center
+        window.window.touchDown(1, at.x, at.y, 1_000)
+        window.window.touchMove(1, at.x + 70f, at.y, 1_200)
+    }
+    phone("chat-phone-poll-new", ThemeMode.Dark) { window, model ->
+        model.select("2")
+        window.renderPng()
+        window.click("attach")
+        window.renderPng()
+        window.click("new-poll")
+        window.renderPng()
+        window.window.textInput("Who drives?")
+        for ((i, name) in listOf("Priya", "Tom").withIndex()) {
+            window.click("poll-answer-$i")
+            window.window.textInput(name)
+        }
+    }
     phone("chat-phone-welcome", signedIn = false) { _, _ -> }
+    phone("chat-phone-server", signedIn = false) { window, _ ->
+        window.click("other-server")
+        window.renderPng()
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        window.window.textInput("anna")
+    }
     phone("chat-phone-key", signedIn = false) { _, model -> model.signIn() }
+    // A second device: what opens the messages there, and the pictures that two devices or two people compare.
+    phone("chat-phone-unlock", signedIn = false, locked = true) { _, model -> model.signIn() }
+    phone("chat-phone-compare", ThemeMode.Dark) { _, model ->
+        model.select("3")
+        model.open(ChatPage.Info)
+        model.compare(model.selected!!.people.single())
+    }
     phone("chat-phone-import") { window, model ->
         model.open(ChatPage.Import)
         window.renderPng()
@@ -679,6 +1060,42 @@ private fun appShots(shot: Shot) {
     }
     call("phone-call-ringing", CallPhase.Ringing)
     call("phone-call-active", CallPhase.Active)
+
+    // During a call (T5): a second call beside one on hold with headphones on, the list of
+    // where to hear it, a second call ringing, a conference, and two calls on a phone held sideways.
+    fun calls(name: String, width: Int = 390, height: Int = 800, arrange: (CallModel) -> Unit) {
+        val model = CallModel(SampleDates())
+        shot(name, width, height, ThemeMode.Dark, { CallView(model) }) { window ->
+            arrange(model)
+            window.settle()
+        }
+    }
+    val since = SampleDates.DEC_6_2026_NOON - 83_000
+    val anna = CallParty(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Holding)
+    val buds = AudioRoute("bt:1", AudioRouteKind.Bluetooth, "Galaxy Buds2 Pro")
+    fun two(model: CallModel) {
+        model.show(SampleCallControl(), "0660 7654321", "Ben Huber", CallPhase.Active, connectedAt = since, others = listOf(anna), canMerge = true)
+        model.showAudio(listOf(AudioRoute.Earpiece, buds, AudioRoute.Speaker), buds)
+    }
+    calls("phone-call-two") { two(it) }
+    calls("phone-call-two-sideways", 780, 360) { two(it) }
+    calls("phone-call-routes") { model ->
+        model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since, canAdd = true)
+        model.showAudio(listOf(AudioRoute.Earpiece, buds, AudioRoute.Speaker), buds)
+        model.toggleSpeaker()
+    }
+    calls("phone-call-second-ringing") { model ->
+        model.show(
+            SampleCallControl(), "0660 7654321", "Ben Huber", CallPhase.Ringing,
+            others = listOf(CallParty(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active)),
+        )
+    }
+    calls("phone-call-conference") { model ->
+        model.show(
+            SampleCallControl(), "", null, CallPhase.Active, connectedAt = since,
+            people = listOf(CallParty(SampleCallControl(), "0650 1234567", "Anna Berg"), CallParty(SampleCallControl(), "0660 7654321", "Ben Huber")),
+        )
+    }
 
     // The phone app before it may read contacts and calls (APPS-ROADMAP.md, U1): refused once,
     // and refused for good, when it sends the user to the settings.
@@ -702,11 +1119,11 @@ private fun appShots(shot: Shot) {
     phone("phone-contacts", ThemeMode.Light, PermissionState.Granted)
     phone("phone-contacts-dark", ThemeMode.Dark, PermissionState.Granted)
     // A contact's page (T7): numbers, buttons and the calls with them.
-    fun contactPage(name: String, mode: ThemeMode, id: Long) {
+    fun contactPage(name: String, mode: ThemeMode, id: Long, people: ContactSource = SampleContacts()) {
         val model = PhoneModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }).apply { tab = PhoneTab.Contacts }
+        }, people).apply { tab = PhoneTab.Contacts }
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
@@ -717,6 +1134,17 @@ private fun appShots(shot: Shot) {
     }
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
+    // One with a photo: the light behind it is the photo's own colour.
+    val portrait = org.jetbrains.skia.Surface.makeRasterN32Premul(256, 256).run {
+        fun paint(argb: Long) = org.jetbrains.skia.Paint().apply { color = argb.toInt() }
+        canvas.clear(0xFF2F8F83.toInt())
+        canvas.drawCircle(128f, 104f, 52f, paint(0xFFE2B08F))
+        canvas.drawCircle(128f, 262f, 96f, paint(0xFF3B4252))
+        Image(256, 256, makeImageSnapshot())
+    }
+    val withPhoto = SampleContacts(listOf(Contact(1, "Mira Holm", listOf(PhoneNumber("0170 5550123", "Mobile")), photo = portrait)))
+    contactPage("phone-contact-photo", ThemeMode.Light, 1, withPhoto)
+    contactPage("phone-contact-photo-dark", ThemeMode.Dark, 1, withPhoto)
     // kpui's own contact editor (T7): a contact with two numbers, a new one being typed with an
     // e-mail address, and the question before a contact is deleted.
     fun contactEditor(name: String, mode: ThemeMode, id: Long?, deleting: Boolean = false) {
@@ -786,20 +1214,6 @@ private fun appShots(shot: Shot) {
 
     // The messages app (APPS-ROADMAP.md, S1-S4): the conversations, a thread with an MMS picture,
     // a group conversation, writing as the default app, and a voice message being recorded.
-    fun lake(): Image {
-        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
-        val canvas = surface.canvas
-        val sky = org.jetbrains.skia.Paint().apply { color = 0xFFA9C9F5.toInt() }
-        canvas.drawRect(org.jetbrains.skia.Rect.makeWH(640f, 330f), sky)
-        canvas.drawCircle(520f, 90f, 40f, org.jetbrains.skia.Paint().apply { color = 0xFFFFE08A.toInt() })
-        val water = org.jetbrains.skia.Paint().apply { color = 0xFF2E6F95.toInt() }
-        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 300f, 640f, 180f), water)
-        val hills = org.jetbrains.skia.Paint().apply { color = 0xFF3A5A40.toInt() }
-        canvas.drawCircle(160f, 360f, 150f, hills)
-        canvas.drawCircle(470f, 380f, 190f, hills)
-        canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
-        return decodeImage(surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
-    }
     fun messages(
         name: String,
         mode: ThemeMode,
@@ -831,7 +1245,7 @@ private fun appShots(shot: Shot) {
             dev.kpui.examples.apps.messages.Sim(2, 1, "Private", default = true),
         ) else emptyList()
         val store = SampleMessages(simCards = simCards).apply {
-            pictures["lake"] = lake()
+            pictures["lake"] = decodeImage(lake())
             // The parcel service's message and the stranger's code reported as spam (S6).
             if (spam) spamThreads += listOf(4L, 5L)
             // Jonas's conversation and the parcel service's archived (S1), as of now.
@@ -840,7 +1254,7 @@ private fun appShots(shot: Shot) {
         // Two pictures from the photo picker (S4), the same one twice under two keys.
         val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
             override suspend fun pick(max: Int) = listOf("pick-1", "pick-2").map {
-                store.pictures[it] = lake()
+                store.pictures[it] = decodeImage(lake())
                 dev.kpui.examples.apps.messages.Attachment(it)
             }
             override fun show(key: String) {}
@@ -876,7 +1290,7 @@ private fun appShots(shot: Shot) {
         // A video that an MMS brought (S4), for the shot that opens the group; the lake stands
         // in for the frame the platform would pull out of it.
         if (picked) {
-            store.pictures["vid"] = lake()
+            store.pictures["vid"] = decodeImage(lake())
             store.receive(3, dev.kpui.examples.apps.messages.Message(
                 "clip", listOf(dev.kpui.examples.apps.messages.MessagePart.Video("vid", "clip.mp4", 5_000)),
                 dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 1000, outgoing = false, mms = true, read = true,
@@ -934,7 +1348,7 @@ private fun appShots(shot: Shot) {
             links = if (links || finds) object : dev.kpui.examples.apps.messages.LinkReader {
                 override fun open(target: dev.kpui.examples.apps.messages.TextTarget) {}
                 override suspend fun read(address: String) = dev.kpui.examples.apps.messages.LinkPreview(
-                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", lake(),
+                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", decodeImage(lake()),
                 )
             } else null,
         )
@@ -1123,6 +1537,23 @@ private fun appShots(shot: Shot) {
     calculator("calculator-scientific", 390, 800, ThemeMode.Light, listOf("1", "0", "nCr", "3", "+", "log₂", "6", "4"), scientific = true, group = "More")
     calculator("calculator-scientific-dark", 390, 800, ThemeMode.Dark, listOf("sin⁻¹", "0", ".", "5"), scientific = true, second = true)
     calculator("calculator-programmer", 390, 800, ThemeMode.Light, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
+    // The same calculation in every skin (docs/SKINS.md), and the page they are chosen on.
+    fun skinned(name: String, skin: String, mode: ThemeMode, width: Int = 390, height: Int = 800, prepare: dev.kpui.examples.apps.calculator.CalculatorModel.() -> Unit = {}, interact: (HeadlessWindow) -> Unit = {}) {
+        val model = dev.kpui.examples.apps.calculator.CalculatorModel()
+        for (key in listOf("1", "2", "5", "0", "×", "1", "5", "%")) model.press(key)
+        model.prepare()
+        val skins = dev.kpui.examples.apps.calculator.calculatorSkins()
+        skins.choose(skins.skins.first { it.name == skin })
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English, skins) }, interact)
+    }
+    skinned("calculator-skin-paper", "Paper", ThemeMode.Light)
+    skinned("calculator-skin-paper-dark", "Paper", ThemeMode.Dark)
+    skinned("calculator-skin-pocket", "Pocket", ThemeMode.Light)
+    skinned("calculator-skin-pocket-landscape", "Pocket", ThemeMode.Light, 800, 390)
+    skinned("calculator-skin-pocket-converter", "Pocket", ThemeMode.Light, prepare = { converter.open = true; converter.press("2") })
+    skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
+    skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
+    skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("skin") }
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {
@@ -1134,17 +1565,18 @@ private fun appShots(shot: Shot) {
 
     // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch
     // with laps, the timer running and its keys, and an alarm that rings.
-    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false, is24Hour: Boolean = true) {
+    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false, is24Hour: Boolean = true, width: Int = 390, height: Int = 800, hand: (HeadlessWindow) -> Unit = {}) {
         val vienna = java.util.TimeZone.getTimeZone("Europe/Vienna")
         // Saturday, 5 December 2026, 9:41 in Vienna.
         val time = dev.kpui.examples.apps.clock.SetClockTime(dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 86_400_000L - (3 * 60 - 41) * 60_000L - 3_600_000L, vienna, is24Hour)
         val model = dev.kpui.examples.apps.clock.ClockModel(dev.kpui.SettingsStore.inMemory(), time)
         setUp(model, time)
         model.tick()
-        shot(name, 390, 800, mode, {
+        shot(name, width, height, mode, {
             if (ringing) dev.kpui.examples.apps.clock.RingingView(model, dev.kpui.examples.apps.clock.clockThemes(it))
             else dev.kpui.examples.apps.clock.ClockView(model, dev.kpui.examples.apps.clock.clockThemes(it))
         }) { window ->
+            hand(window)
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
             window.renderFrame()
             window.advance(0)
@@ -1159,6 +1591,13 @@ private fun appShots(shot: Shot) {
     }
     clock("clock-alarms", ThemeMode.Light, { m, _ -> m.someAlarms() })
     clock("clock-alarms-dark", ThemeMode.Dark, { m, _ -> m.someAlarms() })
+    // The same beside a rail: on a phone held sideways, and in a desktop's window with the rail narrow and wide.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        val dark = if (mode == ThemeMode.Dark) "-dark" else ""
+        clock("clock-sideways$dark", mode, { m, _ -> m.someAlarms() }, width = 800, height = 360)
+        clock("clock-wide$dark", mode, { m, _ -> m.someAlarms() }, width = 900, height = 640)
+        clock("clock-wide-expanded$dark", mode, { m, _ -> m.someAlarms() }, width = 900, height = 640) { it.click("navigation-menu"); it.settle() }
+    }
     clock("clock-edit", ThemeMode.Light, { m, _ -> m.someAlarms(); m.edit(m.alarms.first()) })
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
         clock("clock-edit-wheels" + if (mode == ThemeMode.Dark) "-dark" else "", mode, { m, _ ->
@@ -1277,6 +1716,35 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // More than one notification, and one at a time that no list has.
+    calendar("calendar-notifications", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); notifyBefore(180); notifyBefore(1440, 1) }
+    }
+    calendar("calendar-notification-custom-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-notify"); it.advance(400); it.clickText("Custom…"); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); notifyBefore(180) }
+    }
+    calendar("calendar-notification-custom-days", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-notify"); it.advance(400); it.clickText("Custom…"); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); setAllDay(true); notifyBefore(900) }
+    }
+    // An event's own colour, chosen, and what the calendar looks like with some.
+    for (mode in ThemeMode.entries) calendar("calendar-event-color" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = {
+        it.click("edit-color"); it.advance(400); it.window.scroll(195f, 600f, 0f, 300f); it.advance(400)
+    }) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Flight to Lisbon"); setColor(if (mode == ThemeMode.Dark) null else 0xDC143C) }
+    }
+    // The way to another month under the month's name, and to a day in the week.
+    calendar("calendar-go-to-month", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month, hand = { it.click("go-to"); it.advance(400) })
+    calendar("calendar-go-to-day-dark", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week, hand = { it.click("go-to"); it.advance(400) })
+    // The month on the whole page of a phone.
+    for (mode in ThemeMode.entries) calendar("calendar-month-large" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.showLargeMonth(true) }
     // A title that says when it is, and what is taken over from it.
     for (mode in ThemeMode.entries) calendar("calendar-quick" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
         model.newEvent()
@@ -1497,6 +1965,23 @@ private fun appShots(shot: Shot) {
             dev.kpui.examples.apps.clock.LinkedAlarm("b@1", today + 5, 7, 15, "Maths test"),
         ))
     })
+
+    // A note that could not be written, over it and over the list.
+    for ((name, mode, open) in listOf(Triple("notes-unsaved", ThemeMode.Light, true), Triple("notes-unsaved-list-dark", ThemeMode.Dark, false))) {
+        val samples = dev.kpui.examples.apps.notes.SampleNotes
+        val full = object : dev.kpui.examples.apps.notes.NoteStore by dev.kpui.examples.apps.notes.MemoryNoteStore(samples.notes, samples.trash) {
+            override val unsaved = kotlinx.coroutines.flow.MutableStateFlow(
+                dev.kpui.examples.apps.notes.Unsaved(setOf("shopping.md"), dev.kpui.examples.apps.reasonOf(java.io.IOException("No space left on device"))),
+            )
+        }
+        val model = dev.kpui.examples.apps.notes.NotesModel(full)
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            if (open) model.open(model.notes.first { it.name == "shopping.md" })
+            window.advance(1_000)
+        }
+    }
 
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
@@ -1817,6 +2302,21 @@ private fun appShots(shot: Shot) {
         window.renderFrame()
         window.window.scroll(195f, 400f, 0f, 420f)
     }
+    // The rain radar (W5): the way to it on the page, and its own page as a front comes in. Without
+    // a map under the rain, which would come from a server.
+    for ((label, mode) in listOf("weather-radar" to ThemeMode.Light, "weather-radar-dark" to ThemeMode.Dark, "top-weather-radar-light" to ThemeMode.Light, "top-weather-radar-dark" to ThemeMode.Dark)) {
+        val radar = dev.kpui.examples.apps.weather.RadarModel(
+            dev.kpui.examples.apps.weather.SampleRadar { noon }, { noon }, worker = kotlinx.coroutines.Dispatchers.Unconfined,
+        )
+        val model = dev.kpui.examples.apps.weather.WeatherModel(dev.kpui.examples.apps.weather.SampleWeather { noon }, clock = { noon }, radar = radar)
+        shot(label, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[1])
+            window.advance(0)
+            model.openRadar()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            radar.show(6)
+        }
+    }
     // The day's scene behind the weather, through a day: its hours side by side in one picture
     // each, for a look at all of them.
     for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {
@@ -2127,6 +2627,44 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.results?.firstOrNull()?.let(model::choose)
     }
+    // The places saved as home, work and by a name: in the search, and one of them being saved.
+    fun savePlaces(model: dev.kpui.examples.apps.maps.MapsModel) {
+        val town = dev.kpui.examples.apps.maps.SampleTown.places.associateBy { it.name }
+        model.savedPlaces.save(town.getValue("Lighthouse"), dev.kpui.examples.apps.maps.PlaceTag.Other, "Grandma")
+        model.savedPlaces.save(town.getValue("Central Station"), dev.kpui.examples.apps.maps.PlaceTag.Work)
+        model.savedPlaces.save(town.getValue("Harbour"), dev.kpui.examples.apps.maps.PlaceTag.Home)
+        model.choose(town.getValue("Canvas Museum"))
+    }
+    maps("maps-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.openSearch()
+    }
+    maps("maps-saved-on-map", ThemeMode.Light, zoom = 14f) { model, _ ->
+        savePlaces(model)
+        model.closePlace()
+        model.show(dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Flexbox Market" }, 13.5f)
+        model.closePlace()
+    }
+    maps("maps-save-place-dark", ThemeMode.Dark) { model, window ->
+        savePlaces(model)
+        window.advance(400)
+        // The card rises from the foot: its star is clicked where it rests.
+        window.renderPng()
+        window.click("place-star")
+        window.advance(0)
+        window.click("place-tag-home")
+    }
+    maps("maps-route-saved-places", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        model.choose(dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" })
+        model.closePlace()
+        model.locate()
+        window.advance(0)
+        model.directionsTo(null)
+    }
     maps("maps-here-dark", ThemeMode.Dark, zoom = 16f) { model, window ->
         model.locate()
         window.advance(0)
@@ -2251,6 +2789,18 @@ private fun appShots(shot: Shot) {
         model.savedRoutes.remove(model.savedRoutes.list[1].id)
         model.directions.start()
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    // What leaves the stop where one changes, from the time the route is there.
+    maps("maps-route-stop", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        val ride = model.directions.options[0].rides.first()
+        model.directions.showStop(ride.to, ride.end)
+        // The server is asked a second after the route at the earliest.
+        repeat(3) {
+            window.advance(500)
+            window.renderFrame()
+        }
     }
     val cut = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
     maps("maps-saved-offline-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = cut) { model, window ->
@@ -2397,7 +2947,8 @@ private fun appShots(shot: Shot) {
         model.directions.choose(0)
         model.directions.toggleNotice("3-0")
         model.directions.toggleNotice("3-stops")
-        window.renderFrame()
+        // The sheet has come up before the wheel turns over it.
+        window.renderPng()
         window.window.scroll(190f, 700f, 0f, 260f)
     }
     for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
@@ -2525,12 +3076,18 @@ private fun appShots(shot: Shot) {
         }
     }
     // The viewer and the editor (G2, G9), at phone width: the first landscape photo.
-    fun photo(name: String, step: (GalleryModel, HeadlessWindow) -> Unit) {
+    fun photo(
+        name: String,
+        replaces: Boolean = false,
+        media: SampleMedia = SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800, writer = ::writtenBySkia).also { it.replaces = replaces },
+        mode: ThemeMode = ThemeMode.Light,
+        step: (GalleryModel, HeadlessWindow) -> Unit,
+    ) {
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }, SampleMedia(picture = ::swatch, toImage = ::imageOf, pixelSide = 800), SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
-        shot(name, 390, 800, ThemeMode.Light, { PhotosView(model, galleryThemes(it)) }) { window ->
+        }, media, SampleDates(), kotlin.coroutines.EmptyCoroutineContext)
+        shot(name, 390, 800, mode, { PhotosView(model, galleryThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
             model.open(model.media.first { !it.video && it.width > it.height })
@@ -2566,6 +3123,144 @@ private fun appShots(shot: Shot) {
         editor.adjustment = dev.kpui.examples.apps.gallery.Adjustment.Saturation
         editor.adjust(dev.kpui.examples.apps.gallery.Adjustment.Saturation, -0.6f)
     }
+    photo("photos-edit-filters") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
+        editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        editor.filterStrength(0.7f)
+    }
+    photo("photos-edit-colours") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Adjust)
+        editor.mixing = true
+        editor.pickColour(0.5f, 0.8f)
+        editor.shift(dev.kpui.examples.apps.gallery.ColourShift(hue = -0.7f, saturation = -0.4f, brightness = 0.3f))
+    }
+    photo("photos-edit-remove") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Remove)
+        // Painted over at the left, circled at the right.
+        editor.drawFrom(0.2f, 0.7f)
+        for (i in 1..20) editor.drawTo(0.2f + i * 0.01f, 0.7f + (i % 2) * 0.03f)
+        editor.endDrawing()
+        editor.reach = 0f
+        editor.drawFrom(0.85f, 0.3f)
+        for (i in 1..40) editor.drawTo(0.72f + 0.13f * kotlin.math.cos(i * 0.157f), 0.3f + 0.17f * kotlin.math.sin(i * 0.157f))
+        editor.endDrawing()
+    }
+    // A video cut at both ends and made faster, and how far its copy is.
+    fun videoEditor(model: dev.kpui.examples.apps.gallery.GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.PhotoEditor {
+        model.open(model.media.first { it.video && it.durationMillis > 30_000 })
+        window.renderFrame()
+        window.advance(1000)
+        window.renderFrame()
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        val film = editor.film!!
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.From, film.length / 5, last = true)
+        film.trim(dev.kpui.examples.apps.gallery.ClipEnd.To, film.length * 3 / 4, last = true)
+        film.speed(1.5f)
+        film.seek(film.length / 2, last = true)
+        return editor
+    }
+    photo("photos-edit-video") { model, window -> videoEditor(model, window) }
+    photo("photos-edit-video-filter") { model, window ->
+        val editor = videoEditor(model, window)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Filters)
+        window.advance(0)
+        editor.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Film)
+    }
+    // A video drawn and written on: at the picture it stands at, and under the cut while it plays.
+    fun markedVideo(model: dev.kpui.examples.apps.gallery.GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.PhotoEditor {
+        val editor = videoEditor(model, window)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Text)
+        window.advance(0)
+        window.renderFrame()
+        editor.write("First snow")
+        editor.labelField(true)
+        editor.holdLabel()
+        editor.moveLabel(-0.18f, 0.3f, last = true)
+        editor.select(-1)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Draw)
+        window.advance(0)
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[4]
+        editor.thickness = 0.35f
+        editor.drawFrom(0.9f, 0.28f)
+        for (i in 1..40) editor.drawTo(0.72f + 0.18f * kotlin.math.cos(i * 0.157f), 0.28f + 0.2f * kotlin.math.sin(i * 0.157f))
+        editor.endDrawing()
+        return editor
+    }
+    photo("photos-edit-video-draw") { model, window -> markedVideo(model, window) }
+    photo("photos-edit-video-marks") { model, window ->
+        val editor = markedVideo(model, window)
+        window.advance(0)
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Trim)
+    }
+    photo("photos-edit-draw") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Draw)
+        fun line(brush: dev.kpui.examples.apps.gallery.Brush, vararg at: Float) {
+            editor.brush = brush
+            editor.drawFrom(at[0], at[1])
+            for (i in 2 until at.size step 2) editor.drawTo(at[i], at[i + 1])
+            editor.endDrawing()
+        }
+        editor.thickness = 0.7f
+        line(dev.kpui.examples.apps.gallery.Brush.Mosaic, 0.08f, 0.55f, 0.35f, 0.55f)
+        editor.thickness = 0.3f
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[4]
+        line(dev.kpui.examples.apps.gallery.Brush.Marker, 0.45f, 0.8f, 0.9f, 0.8f)
+        editor.ink = dev.kpui.examples.apps.gallery.INKS[0]
+        line(dev.kpui.examples.apps.gallery.Brush.Pen, *FloatArray(82) { i -> if (i % 2 == 0) 0.6f + 0.2f * kotlin.math.cos(i * 0.0785f) else 0.3f + 0.2f * kotlin.math.sin(i * 0.0785f) })
+    }
+    photo("photos-edit-text") { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        editor.show(dev.kpui.examples.apps.gallery.EditTool.Text)
+        window.renderFrame()
+        editor.addLabel("\uD83D\uDE0E", 0.18f)
+        editor.holdLabel()
+        editor.moveLabel(0.3f, -0.25f, last = true)
+        editor.labelColor(dev.kpui.examples.apps.gallery.INKS[4])
+        editor.select(-1)
+        editor.write("Christmas\n2026")
+        editor.labelField(true)
+        editor.holdLabel()
+        editor.pullLabel(50f, 20f, 50f, 8f, last = true)
+    }
+    // Edited once and saved to the photo itself, then opened and edited again.
+    photo("photos-edit-save", replaces = true) { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        model.editor!!.saveOver()
+        repeat(2) { window.advance(300) }
+        window.click("viewer-edit")
+        window.advance(300)
+        model.editor!!.turn()
+        window.renderFrame()
+        window.click("edit-save")
+        window.advance(300)
+    }
+    photo("photos-edit-original", replaces = true) { model, window ->
+        window.click("viewer-edit")
+        window.advance(0)
+        model.editor!!.filter(dev.kpui.examples.apps.gallery.PhotoFilter.Warm)
+        model.editor!!.saveOver()
+        repeat(2) { window.advance(300) }
+        window.click("viewer-edit")
+        repeat(2) { window.advance(300) }
+    }
     photo("photos-viewer-details") { model, window ->
         model.openDetails()
         window.advance(0)
@@ -2598,6 +3293,23 @@ private fun appShots(shot: Shot) {
         val video = model.video!!
         video.pause()
         video.seek(12_000, dragging = false)
+    }
+    // The same over a white photo and a white video that fill the screen: every sign still shows.
+    fun white(): SampleMedia = SampleMedia(picture = { _, w, h ->
+        val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
+        surface.canvas.clear(org.jetbrains.skia.Color.WHITE)
+        Image(w, h, surface.makeImageSnapshot())
+    }).apply {
+        add(MediaItem(id = 9001, taken = SampleDates.DEC_6_2026_NOON, width = 1080, height = 2215))
+        add(MediaItem(id = 9002, taken = SampleDates.DEC_6_2026_NOON, width = 1080, height = 2215, video = true, durationMillis = 42_000))
+    }
+    photo("photos-viewer-white", media = white()) { model, _ -> model.open(model.media.first { it.id == 9001L }) }
+    photo("photos-viewer-white-video", media = white()) { model, window ->
+        model.open(model.media.first { it.id == 9002L })
+        window.renderFrame()
+        window.advance(1000)
+        model.video!!.pause()
+        model.video!!.seek(12_000, dragging = false)
     }
     photo("photos-trash") { model, window ->
         repeat(5) {
@@ -2742,9 +3454,14 @@ private fun appShots(shot: Shot) {
     // focus ring, and the grid's level with the phone turned a little.
     fun cameraWindow(name: String, setUp: (dev.kpui.examples.apps.camera.CameraModel, dev.kpui.examples.apps.camera.SampleCamera, HeadlessWindow) -> Unit) {
         val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })
-        val model = dev.kpui.examples.apps.camera.CameraModel(hardware)
-        model.resume()
+        // How long a video runs is read from the shot's clock, which exists only with its window.
+        var clock = { 0L }
+        val model = dev.kpui.examples.apps.camera.CameraModel(hardware, now = { clock() })
         shot(name, 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.camera.CameraView(model) }) { window ->
+            clock = { window.clock!!.nowMillis }
+            // Only now, so that what the model waits for waits on that clock too.
+            model.resume()
+            window.renderFrame()
             setUp(model, hardware, window)
             window.renderFrame()
         }
@@ -2754,6 +3471,14 @@ private fun appShots(shot: Shot) {
         model.nextFlash()
         model.shutter()
         window.advance(75_000)
+    }
+    // The same held: the time stands still, and the pause has become the dot that goes on.
+    cameraWindow("camera-video-paused") { model, _, window ->
+        model.switchMode(dev.kpui.examples.apps.camera.CaptureMode.Video)
+        model.shutter()
+        window.advance(75_000)
+        model.togglePause()
+        window.advance(5_000)
     }
     cameraWindow("camera-exposure") { model, hardware, _ ->
         model.toggleGrid()
@@ -2771,6 +3496,10 @@ private fun appShots(shot: Shot) {
             window.renderFrame()
         }
     }
+    // Held sideways, with the controls at the ends of the picture.
+    shot("camera-sideways", 844, 390, ThemeMode.Dark, {
+        dev.kpui.examples.apps.camera.CameraView(dev.kpui.examples.apps.camera.CameraModel(dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })).also { it.resume() })
+    }) {}
     cameraCode("camera-qr", "https://kpui.dev/docs/getting-started")
     cameraCode("camera-qr-wifi", "WIFI:T:WPA;S:Home network;P:secret;;")
 
@@ -2811,6 +3540,69 @@ private fun appShots(shot: Shot) {
     }
     toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
     toolbox("toolbox-phone", 390, 800, ThemeMode.Dark)
+    // What floats at the top is cut in the shape the user picked for all apps.
+    for (shape in dev.kpui.examples.apps.AppShape.entries) {
+        look.choose(shape)
+        val name = shape.name.lowercase()
+        files("top-shape-$name-files", 390, 800, ThemeMode.Light)
+        weather("top-shape-$name-weather", ThemeMode.Dark, noon, places = true)
+    }
+    look.reset()
+    // Each app on a phone with a status bar, scrolled, light and dark: what it shows runs on
+    // under its buttons and the status bar (docs/LOOK.md, "The top is
+    // the page's"). `shot` gives every "top-" picture the bar and the scrolling.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        val m = mode.name.lowercase()
+        notes("top-notes-$m", 390, 800, mode)
+        files("top-files-$m", 390, 800, mode)
+        messages("top-messages-$m", mode, null)
+        messages("top-messages-thread-$m", mode, 1L)
+        settings("top-settings-$m", mode)
+        calendar("top-calendar-list-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.List)
+        calendar("top-calendar-month-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+        clock("top-clock-$m", mode, { c, _ -> c.someAlarms() })
+        health("top-health-$m", mode)
+        steps("top-steps-$m", mode)
+        recents("top-phone-recents-$m", mode, openFirst = false)
+        contactPage("top-phone-contact-$m", mode, 2)
+        ownContacts("top-contacts-$m", 390, 800, mode) { _, _ -> }
+        photos("top-photos-$m", 390, mode)
+        shot("top-chat-$m", 390, 800, mode, { ChatView(ChatModel(), chatThemes(it)) }) {}
+        pdf("top-pdf-$m", mode) { model, _ -> model.show(1) }
+        // The pages behind the first screens: they have a bar of their own, over what they show.
+        calendar("top-calendar-event-$m", 390, 560, mode, dev.kpui.examples.apps.calendar.CalendarPage.List) { it.openEvent("e12", null) }
+        calendar("top-calendar-editor-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.List) { it.newEvent() }
+        calendar("top-calendar-search-$m", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.List) { it.openSearch(); it.query = "e" }
+        clock("top-clock-edit-$m", mode, { c, _ -> c.someAlarms(); c.edit(c.alarms.first()) })
+        contactEditor("top-phone-editor-$m", mode, 2)
+        photoSearch("top-photos-search-$m", mode, "2026")
+        photo("top-photos-trash-$m", mode = mode) { model, window ->
+            repeat(30) {
+                model.open(model.media.first())
+                model.trashShown()
+                window.advance(0)
+            }
+            model.back()
+            model.openTrash()
+            window.advance(0)
+        }
+        weather("top-weather-places-$m", mode, noon, places = true)
+        notes("top-notes-open-$m", 390, 560, mode, open = "trip.md")
+        notes("top-notes-read-$m", 390, 560, mode, open = "trip.md", read = true, colours = mapOf("trip.md" to dev.kpui.examples.apps.notes.NoteColor.entries[3]))
+        maps("top-maps-settings-$m", mode, height = 560, safe = Edges(36f, 0f, 48f, 0f)) { model, window ->
+            model.openSettings()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+        // What a bar stays below, tabs or the field for a message, fades out above it (docs/LOOK.md,
+        // "The foot is the page's too").
+        calendar("foot-calendar-week-$m", 390, 640, mode, dev.kpui.examples.apps.calendar.CalendarPage.Week)
+        calendar("foot-calendar-month-$m", 390, 560, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+        clock("foot-clock-$m", mode, { c, _ -> for (hour in 6..18) c.requestAlarm(hour, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Shift", skipUi = true) })
+        clock("foot-clock-laps-$m", mode, { c, time -> c.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch; c.stopwatchToggle(); repeat(20) { time.millis += 61_300L; c.tick(); c.lap() } })
+        messages("foot-messages-$m", mode, 1L, writing = true)
+        photos("foot-photos-$m", 390, mode)
+        music("foot-music-$m", 390, mode, Page.OfPlaylist(1))
+    }
 }
 
 /** A Skia image of the editor's pixels, as the desktop's media source makes them. */
@@ -2879,4 +3671,20 @@ private fun suiteIcons(): Map<String, Image> {
         icons["sample.${names[name] ?: name}"] = picture(AppIcon(hsla(hue, 0.45f, 0.6f), hsla(hue, 0.5f, 0.42f), *layers), radius = 112f)
     }
     return icons
+}
+
+/** A drawn lake between hills, as somebody's photo. */
+private fun lake(): ByteArray {
+    val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(640, 480)
+    val canvas = surface.canvas
+    val sky = org.jetbrains.skia.Paint().apply { color = 0xFFA9C9F5.toInt() }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeWH(640f, 330f), sky)
+    canvas.drawCircle(520f, 90f, 40f, org.jetbrains.skia.Paint().apply { color = 0xFFFFE08A.toInt() })
+    val water = org.jetbrains.skia.Paint().apply { color = 0xFF2E6F95.toInt() }
+    canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 300f, 640f, 180f), water)
+    val hills = org.jetbrains.skia.Paint().apply { color = 0xFF3A5A40.toInt() }
+    canvas.drawCircle(160f, 360f, 150f, hills)
+    canvas.drawCircle(470f, 380f, 190f, hills)
+    canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
+    return surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
 }

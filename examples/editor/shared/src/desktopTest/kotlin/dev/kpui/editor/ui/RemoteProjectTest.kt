@@ -3,20 +3,25 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitApply
 import dev.kpui.editor.model.GitBranch
 import dev.kpui.editor.model.GitCommit
 import dev.kpui.editor.model.GitExchange
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.RewritePlan
+import dev.kpui.editor.model.RewriteStep
 import dev.kpui.editor.model.lsp.ContentLengthFraming
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.remote.EditorServer
+import dev.kpui.editor.model.remote.Patience
 import dev.kpui.editor.model.remote.RemoteException
 import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.SocketLspTransport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -25,10 +30,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -131,8 +140,10 @@ class RemoteProjectTest {
         assertTrue(far.commits)
         assertEquals(1 to "origin", answer { far.files(root) }!!.let { it.ahead to it.remote })
         val status = answer { near.files(root) }!!
-        // Each question gets the same answer from both.
-        fun <T> same(what: String, ask: suspend (Git) -> T): T = answer { ask(near) }.also { assertEquals(it, answer { ask(far) }, what) }
+        // Each question gets the same answer from both. A commit made just now is a second older when the second one is asked.
+        val age = Regex("\\d+ seconds? ago")
+        fun <T> same(what: String, ask: suspend (Git) -> T): T =
+            answer { ask(near) }.also { assertEquals(it.toString().replace(age, "now"), answer { ask(far) }.toString().replace(age, "now"), what) }
         same("status") { it.status(root) }
         same("files") { it.files(root) }
         same("committed") { it.committed(app, status) }
@@ -144,6 +155,10 @@ class RemoteProjectTest {
         assertEquals(listOf("$root/Read ü.md", "$root/README.md"), same("history") { it.log(root, 10, path = "$root/Read ü.md") }.map { it.path })
         for (commit in commits) same("changes of ${commit.subject}") { it.changes(root, commit) }
         same("text") { it.textAt(root, app, commits[2].id) }
+        same("bytes") { git -> git.bytesAt(root, app, commits[2].id)!!.toList() }
+        same("committed bytes") { git -> git.committedBytes("$root/Read ü.md", status)!!.toList() }
+        assertNull(answer { far.bytesAt(root, "$root/New.kt", commits[2].id) })
+        assertFailsWith<LspException> { answer { far.bytesAt(root, app, "--batch") } }
         assertEquals(3, same("authors") { it.annotate(root, app, status) }!!.size)
         same("message") { it.lastMessage(root) }
 
@@ -181,12 +196,80 @@ class RemoteProjectTest {
         assertTrue(answer { far.merge(root, GitBranch("side")) }.orEmpty().contains("App.kt"))
         assertTrue(answer { far.files(root) }!!.merging)
         assertNull(answer { far.abortMerge(root) })
+        // Put away from the phone, new files too, and looked at and brought back there.
+        File(app).writeText("half\n")
+        File(root, "Half.kt").writeText("new\n")
+        assertNull(answer { far.stash(root, listOf(app, "$root/Half.kt"), answer { far.files(root) }!!, "Half done") })
+        assertEquals(emptyMap(), answer { near.files(root) }!!.changes)
+        val away = same("the stashes") { it.stashes(root) }.single()
+        assertEquals("Half done" to "main", away.message to away.branch)
+        assertEquals(setOf("Half.kt", "App.kt"), same("its files") { away.files(it, root) }.map { it.path.substringAfterLast('/') }.toSet())
+        assertEquals(listOf("half\n", "new\n"), same("its texts") { git -> away.files(git, root).map { away.after(git, root, it) } })
+        assertFailsWith<LspException> { answer { far.dropStash(root, away.copy(id = "--all")) } }
+        assertFailsWith<LspException> { answer { far.stash(root, listOf("/etc/passwd"), answer { far.files(root) }!!, "") } }
+        assertNull(answer { far.unstash(root, away) })
+        assertEquals("half\n" to true, File(app).readText() to File(root, "Half.kt").exists())
+        assertEquals("The stash is not there any more", answer { far.dropStash(root, away) })
+        run("git checkout -q -- . && rm Half.kt")
+        // The last commit gets another message.
+        val last = same("the last ones") { it.log(root, 2) }
+        val unpushed = same("what is not pushed") { it.unpushed(root) }
+        assertTrue(unpushed > 0)
+        assertFailsWith<LspException> { answer { far.rewrite(root, last[1].id, listOf(RewriteStep("--root"))) } }
+        assertFailsWith<LspException> { answer { far.rewrite(root, "--exec=x", listOf(RewriteStep(last[0].id))) } }
+        val plan = RewritePlan(last).say(0, "b, said from the phone")
+        assertNull(answer { far.rewrite(root, plan.onto, plan.steps) })
+        assertEquals(listOf("b, said from the phone", last[1].subject), same("the new ones") { it.log(root, 2) }.map { it.subject })
+        assertEquals("There are other commits now. Look at them again.", answer { far.rewrite(root, plan.onto, plan.steps) })
+        run("git reset -q --hard ${last[0].id}")
+        // What another branch has, a commit of it brought over, and one taken back.
+        val side = GitBranch("side")
+        val theirs = same("the other branch") { it.log(root, 9, branch = side, onlyNew = true) }
+        assertEquals(1, theirs.size)
+        assertEquals(theirs, same("all of it") { it.log(root, 9, branch = side) }.take(1))
+        assertTrue(theirs[0] in same("all branches") { it.log(root, 99, everywhere = true) })
+        assertEquals(false, same("whether it is here") { it.has(root, theirs[0]) })
+        val seen = answer { far.files(root) }!!
+        assertTrue(answer { far.apply(root, theirs[0], GitApply.CherryPick) }.orEmpty().contains("App.kt"))
+        assertEquals(GitApply.CherryPick, same("what waits") { it.files(root) }!!.applying)
+        assertTrue(answer { far.commit(root, listOf(app), seen, "no commit") }.orEmpty().startsWith("A cherry-pick was started"))
+        assertTrue(answer { far.stash(root, listOf(app), seen, "") }.orEmpty().startsWith("A cherry-pick was started"))
+        assertNull(answer { far.abortApply(root, GitApply.CherryPick) })
+        assertNull(answer { far.apply(root, last[0], GitApply.Revert) })
+        assertEquals("Revert \"${last[0].subject}\"", same("the new one") { it.log(root, 1) }.single().subject)
+        assertFailsWith<LspException> { answer { far.apply(root, last[0].copy(id = "--all"), GitApply.Revert) } }
+        assertEquals(emptyList(), same("no branch") { it.log(root, 9, branch = GitBranch("--all")) })
+        run("git reset -q --hard ${last[0].id}")
+        // A rebase the same way, commit by commit.
+        assertEquals(3, same("replaced commits") { it.replacedBy(root, GitBranch("side")) })
+        val before = answer { far.files(root) }!!
+        assertTrue(answer { far.rebase(root, GitBranch("side")) }.orEmpty().contains("App.kt"))
+        val stopped = same("the rebase") { it.files(root) }!!
+        assertEquals("side" to "main", stopped.rebasing?.onto to stopped.branch)
+        assertTrue(answer { far.commit(root, listOf(app), before, "no commit") }.orEmpty().startsWith("A rebase was started"))
+        assertTrue(answer { far.continueRebase(root, listOf(app), before) }.orEmpty().startsWith("The rebase went on"))
+        assertNull(answer { far.abortRebase(root) })
+        assertEquals(before, answer { near.files(root) })
+        answer { far.rebase(root, GitBranch("side")) }
+        val stops = ArrayList<Int>()
+        while (true) {
+            stops += (answer { far.files(root) }!!.rebasing ?: break).step
+            File(app).writeText("both, ${stops.size}\n")
+            answer { far.continueRebase(root, listOf(app), answer { far.files(root) }!!) }
+        }
+        assertTrue(stops.size > 1 && stops == stops.sorted().distinct(), "$stops")
+        assertNull(same("after it") { it.files(root) }!!.rebasing)
+        run("git reset -q --hard ${before.commit}")
         assertEquals(1, same("lost commits") { it.onlyOn(root, GitBranch("side")) })
         assertEquals("'-D' is not a valid branch name", answer { far.renameBranch(root, GitBranch("side"), "-D") })
         assertNull(answer { far.renameBranch(root, GitBranch("side"), "aside") })
         assertEquals("There is no branch side any more", answer { far.deleteBranch(root, GitBranch("side")) })
         assertNull(answer { far.deleteBranch(root, GitBranch("aside")) })
         assertEquals(setOf("main", "feat/phone", "origin/main"), answer { near.branches(root) }.map { it.name }.toSet())
+        // What is on the remote goes away there.
+        run("git push -q origin feat/phone")
+        assertNull(answer { far.deleteBranch(root, GitBranch("origin/feat/phone", isRemote = true)) })
+        assertEquals(setOf("main", "feat/phone", "origin/main"), same("the branches left") { it.branches(root) }.map { it.name }.toSet())
         project.close()
     }
 
@@ -253,6 +336,56 @@ class RemoteProjectTest {
     }
 
     @Test
+    fun aSocketThatFallsSilentIsReplaced() {
+        val port = serve()
+        // Between the two: it passes everything on until told to stop, and then just holds the connections.
+        val silent = AtomicBoolean()
+        val between = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        val sockets = CopyOnWriteArrayList<Socket>()
+        fun pass(from: Socket, to: Socket, isOld: () -> Boolean) = thread(isDaemon = true) {
+            runCatching {
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = from.getInputStream().read(buffer)
+                    if (count < 0) break
+                    if (!isOld()) to.getOutputStream().write(buffer, 0, count)
+                }
+            }
+        }
+        thread(isDaemon = true) {
+            runCatching {
+                while (true) {
+                    val near = between.accept()
+                    val far = Socket("127.0.0.1", port)
+                    sockets += listOf(near, far)
+                    val isFirst = sockets.size == 2
+                    pass(near, far) { isFirst && silent.get() }
+                    pass(far, near) { isFirst && silent.get() }
+                }
+            }
+        }
+        try {
+            val project = connect(between.localPort)
+            project.patience = Patience(quietMillis = 150)
+            silent.set(true)
+            val path = File(folder, "README.md").path
+            val written = scope.async { project.fs.write(path, "# After the network came back\n") }
+            val end = System.currentTimeMillis() + 10_000
+            while (!written.isCompleted && System.currentTimeMillis() < end) {
+                clock.advance(16)
+                Thread.sleep(5)
+            }
+            assertTrue(written.isCompleted, "it still waits")
+            assertEquals("# After the network came back\n", File(path).readText())
+            assertEquals(4, sockets.size, "a second connection")
+            project.close()
+        } finally {
+            between.close()
+            for (socket in sockets) socket.close()
+        }
+    }
+
+    @Test
     fun aPhoneSeesWhatChangedOnTheDesktopSinceTheLastCommit() {
         val port = serve()
         run("git init -q -b main && git config user.name T && git config user.email t@example.org && git add . && git commit -q -m first")
@@ -274,6 +407,29 @@ class RemoteProjectTest {
         run("git commit -q -a -m second && git switch -q -c feat/phone")
         shown.until("the commit") { ide.gitStatus?.branch == "feat/phone" && ide.editorOf(app.path)!!.code.lineChanges().isEmpty() }
         project.close()
+    }
+
+    @Test
+    fun filesAreReadFromEveryThreadAtOnce() {
+        val port = serve()
+        val project = connect(port)
+        val path = File(folder, "src/App.kt").path
+        val text = File(path).readText()
+        // As the search over a project does, while the window asks too.
+        val asked = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        val searches = List(8) { asked.async { (1..200).count { project.fs.read(path) == text } } } + scope.async { (1..200).count { project.fs.read(path) == text } }
+        val end = System.currentTimeMillis() + 30_000
+        while (searches.any { !it.isCompleted } && System.currentTimeMillis() < end) {
+            clock.advance(1)
+            Thread.sleep(1)
+        }
+        try {
+            assertEquals(0, searches.count { !it.isCompleted }, "an answer was lost")
+            assertEquals(List(9) { 200 }, runBlocking { searches.map { it.await() } })
+        } finally {
+            asked.cancel()
+            project.close()
+        }
     }
 
     @Test

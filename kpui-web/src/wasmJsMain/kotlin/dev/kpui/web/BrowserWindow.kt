@@ -7,6 +7,10 @@ import dev.kpui.Image
 import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
 import dev.kpui.MouseButton
+import dev.kpui.PickFilesRequest
+import dev.kpui.PlatformRequest
+import dev.kpui.PlatformViewBox
+import dev.kpui.ShareFilesRequest
 import dev.kpui.SystemAppearance
 import dev.kpui.TextKind
 import dev.kpui.View
@@ -56,6 +60,9 @@ enum class BrowserRenderer {
  * page, by the field's [TextKind]; a password is kept out of it. Copying writes to the
  * system's clipboard; pasting takes what the page's `paste` event brings, since a page may not
  * read the clipboard when it likes.
+ *
+ * Files: [dev.kpui.pickFiles] opens the browser's picker, from a handler of a press or a key, and
+ * [dev.kpui.shareFiles] its share sheet, or downloads the files where it has none.
  */
 class BrowserWindow private constructor(
     private val canvas: JsAny,
@@ -83,7 +90,7 @@ class BrowserWindow private constructor(
 
     private val atlas = GlyphAtlas(WebGlyphRasterizer(fonts), paths = WebPathRasterizer())
     private val images = ImageStore { it.platformImage as? ByteArray }
-    private val batcher = SceneBatcher(atlas, images)
+    private val batcher = SceneBatcher(atlas, images).apply { isBehind = { it in platformViews } }
     private val frame = GpuFrame()
     private val format = if (gpu != null) jsPreferredFormat() else ""
     private val gpuRenderer = gpu?.let { WebGpuRenderer(it, atlas, images, format) }
@@ -93,18 +100,28 @@ class BrowserWindow private constructor(
 
     /** The canvas's WebGPU or 2D context; with WebGL, [gl] has it. */
     private val surface: JsAny? = when {
-        gpu != null -> jsConfigureCanvas(canvas, gpu.device, format)
+        gpu != null -> jsConfigureCanvas(canvas, gpu.device, format, "opaque")
         gl != null -> null
         else -> jsContext2d(canvas)
     }
     private val cpu by lazy { CpuRenderer(atlas, images) }
     private var pixels = IntArray(0)
 
-    /** What the canvas is filled with before a frame: [background], premultiplied, 0 to 1. */
+    /**
+     * What the canvas is filled with before a frame: [background], premultiplied, 0 to 1. Always
+     * opaque: the page behind the canvas shows only where a native view does.
+     */
     private val clear = floatArrayOf(
         background.red / 255f * background.alpha / 255f, background.green / 255f * background.alpha / 255f,
-        background.blue / 255f * background.alpha / 255f, background.alpha / 255f,
+        background.blue / 255f * background.alpha / 255f, 1f,
     )
+    private val clearArgb = (0 until 3).fold(0xFF) { argb, i -> (argb shl 8) or (clear[i] * 255).roundToInt() }
+
+    // The page's elements shown for platform views, where those were painted last, and the box
+    // behind the canvas that holds them, made for the first.
+    private val platformViews = LinkedHashMap<Any, JsAny>()
+    private var platformBoxes = emptyList<PlatformViewBox>()
+    private var behind: JsAny? = null
 
     private val textarea: JsAny = jsTextarea(canvas)
 
@@ -113,6 +130,11 @@ class BrowserWindow private constructor(
     private var frameScheduled = false
     private var closed = false
     private var textInput = false
+
+    private val keyboard = SoftKeyboard()
+
+    /** When the textarea was last given the focus: a phone's keyboard takes a moment to open. */
+    private var keyboardAsked = Double.NEGATIVE_INFINITY
     private var cursor: Cursor? = null
 
     /** The last clipboard text this page wrote or was pasted; a page cannot read the clipboard at will. */
@@ -189,10 +211,14 @@ class BrowserWindow private constructor(
             onComposition = ::composition,
             onSelection = ::selection,
             onPaste = ::paste,
+            onFilesOver = { x, y -> !closed && window.dragFiles(x.toFloat(), y.toFloat()) },
+            onFilesGone = { if (!closed) window.dragFilesExit() },
+            onFilesDropped = ::filesDropped,
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
             onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
             onActive = window::setWindowActive,
+            onViewport = ::viewport,
         )
         // A browser takes a WebGL context away when a page has too many, the GPU's driver
         // restarts or a phone needs the memory, and with it every texture and program. The
@@ -211,6 +237,8 @@ class BrowserWindow private constructor(
         syncHistory()
         jsUnwatchHistory(canvas)
         window.dispose()
+        behind?.let(::jsRemove)
+        platformViews.clear()
         gpuRenderer?.close()
         glRenderer?.close()
     }
@@ -223,6 +251,60 @@ class BrowserWindow private constructor(
         if (frameScheduled || closed) return
         frameScheduled = true
         jsAnimationFrame(::drawFrame)
+    }
+
+    /**
+     * Shows [element], an `HTMLElement` of the page such as a `<video>`, wherever the UI has a
+     * [dev.kpui.PlatformView] with [key], replacing one added with that key before. Until a
+     * frame shows its box, it is invisible.
+     *
+     * The element lies behind the canvas, in which kpui leaves a hole for it: what is painted
+     * after it, a video's controls, shows over it, and the clips around it apply, but it gets no
+     * presses, which stay kpui's. While it is in a layer (something fading, growing or turned),
+     * what the [dev.kpui.PlatformView] itself paints shows instead. The window sets the
+     * element's place and size (CSS); what is in it fits itself to that, as a `<video>` does by
+     * its `object-fit`. Add a video once it has a picture: until then there is only the hole.
+     */
+    @ExperimentalKpuiApi
+    fun addPlatformView(key: Any, element: JsAny) {
+        if (closed || platformViews[key] === element) return
+        removePlatformView(key)
+        val layer = behind ?: jsLayerBehind(canvas).also {
+            behind = it
+            if (gpu != null) jsConfigureCanvas(canvas, gpu.device, format, "premultiplied")
+        }
+        platformViews[key] = element
+        jsAddBehind(layer, element)
+        requestFrame()
+    }
+
+    /** Takes the element added with [key] out of the page, if there is one. */
+    @ExperimentalKpuiApi
+    fun removePlatformView(key: Any) {
+        jsRemove(platformViews.remove(key) ?: return)
+        requestFrame()
+    }
+
+    /** The element added with [key], or `null`. */
+    @ExperimentalKpuiApi
+    fun platformView(key: Any): JsAny? = platformViews[key]
+
+    override fun placePlatformViews(boxes: List<PlatformViewBox>) { platformBoxes = boxes }
+
+    private fun placeBehind() {
+        if (platformViews.isEmpty()) return
+        jsPlaceBehind(canvas, behind!!)
+        for ((key, element) in platformViews) {
+            val box = platformBoxes.firstOrNull { it.key == key && !it.visible.isEmpty && it.opacity > 0f }
+            if (box == null) {
+                jsHideBehind(element)
+                continue
+            }
+            val b = box.bounds
+            val v = box.visible
+            // Beyond the clips it would show where the canvas is see-through itself, at its rounded corners.
+            jsShowBehind(element, b.x, b.y, b.width, b.height, v.y - b.y, b.right - v.right, b.bottom - v.bottom, v.x - b.x)
+        }
     }
 
     override fun requestFrameAfter(delayMillis: Long) {
@@ -240,15 +322,45 @@ class BrowserWindow private constructor(
     override fun setKeepScreenOn(on: Boolean) = jsKeepScreenOn(canvas, on)
 
     override fun setTextInputActive(active: Boolean) {
-        if (active == textInput) return
+        if (active == textInput) {
+            // The field that has the focus was tapped again: a keyboard that was closed comes back.
+            if (active) focusTextarea()
+            return
+        }
         textInput = active
         // The textarea takes the keys while a field has focus, the canvas otherwise: a focused
         // textarea opens a phone's keyboard, which finds the field's text in it already.
         if (active) mirror.sync() else mirror.clear()
-        jsFocus(if (active) textarea else canvas)
+        if (active) focusTextarea() else jsFocus(canvas)
+    }
+
+    private fun focusTextarea() {
+        keyboardAsked = jsNow()
+        jsFocus(textarea)
+    }
+
+    /** What can be seen of a phone's page has a new size, in CSS pixels: its keyboard opened or closed, or the phone was turned. */
+    internal fun viewport(width: Double, height: Double) {
+        if (keyboard.resized(width, height)) leaveField()
+    }
+
+    /**
+     * The user is done with the field: they closed the phone's keyboard, or pressed its Done.
+     * The page's focus goes first, which has the input method commit what it composes.
+     */
+    private fun leaveField() {
+        if (!textInput || closed) return
+        jsFocus(canvas)
+        window.blur()
     }
 
     override fun resetInputMethod() = mirror.forget()
+
+    override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) = when (request) {
+        is PickFilesRequest -> pickFiles(request, answer)
+        is ShareFilesRequest -> shareFiles(request, answer)
+        else -> answer(request.fallback)
+    }
 
     override fun setHandlesBack(handles: Boolean) {
         handlesBack = handles
@@ -310,6 +422,7 @@ class BrowserWindow private constructor(
         placeTextarea()
         semantics.afterFrame()
         syncHistory()
+        placeBehind()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuRenderer != null) {
             gpuRenderer.render(frame, jsCurrentView(surface!!), clear)
@@ -323,14 +436,23 @@ class BrowserWindow private constructor(
             return
         }
         if (pixels.size != pixelWidth * pixelHeight) pixels = IntArray(pixelWidth * pixelHeight)
-        pixels.fill(background.argb)
+        pixels.fill(clearArgb)
         cpu.render(frame, pixels)
-        // ImageData wants the bytes R, G, B, A, straight; the frame is opaque where it counts.
+        // ImageData wants the bytes R, G, B, A, straight; the frame is opaque but for its holes.
         for (i in pixels.indices) {
-            val p = pixels[i]
+            var p = pixels[i]
+            if (p ushr 24 != 0xFF && p != 0) p = straight(p)
             pixels[i] = (p and 0xFF00FF00.toInt()) or ((p shr 16) and 0xFF) or ((p and 0xFF) shl 16)
         }
         jsPutPixels(surface!!, clampedBytes(pixels), pixelWidth, pixelHeight)
+    }
+
+    // The colour of a premultiplied pixel that one can see through.
+    private fun straight(p: Int): Int {
+        val alpha = p ushr 24
+        if (alpha == 0) return 0
+        fun part(shift: Int) = minOf(255, (((p ushr shift) and 0xFF) * 255 + alpha / 2) / alpha) shl shift
+        return (alpha shl 24) or part(16) or part(8) or part(0)
     }
 
     /** Puts the textarea at the focused field's caret, where input methods show their candidates. */
@@ -404,11 +526,21 @@ class BrowserWindow private constructor(
 
     // The gestures are told apart in common code (Window.touchDown, roadmap I4), as on Android
     // and with SDL; this only numbers the fingers. A browser's pointer ids grow with every touch.
+    private fun filesDropped(x: Double, y: Double, mods: Int, transfer: JsAny) {
+        droppedFiles(transfer) { files ->
+            if (!closed) window.dropFiles(x.toFloat(), y.toFloat(), emptyList(), modifiers(mods), files)
+        }
+    }
+
     private fun touch(kind: Int, pointerId: Int, x: Float, y: Float, time: Double) {
         val millis = time.toLong()
         when (kind) {
             POINTER_DOWN -> {
-                if (fingers.isEmpty()) focusInput()
+                // A browser opens the keyboard for every tap while a text field of the page has
+                // the focus, wherever the tap is. So a finger gives the textarea the focus only
+                // through the field it taps (setTextInputActive), and takes it away while no
+                // keyboard is open, as after a field that had the focus when the page opened.
+                if (fingers.isEmpty() && !keyboard.isOpen && jsNow() - keyboardAsked > KEYBOARD_OPENS) jsFocus(canvas)
                 var id = 0
                 while (fingers.containsValue(id)) id++
                 fingers[pointerId] = id
@@ -456,6 +588,8 @@ class BrowserWindow private constructor(
         val name = keyName(code, key) ?: return false
         val modifiers = modifiers(mods)
         if (!down) return window.keyUp(name, modifiers).also { mirrorField() }
+        // A keyboard with keys, after a finger took the focus from the textarea: what it types goes there.
+        if (textInput && !jsHasFocus(textarea)) focusTextarea()
         // A paste shortcut whose event never came (nothing to paste) is not waiting any more.
         pendingPaste = null
         // Pasting waits for the paste event, which carries what is pasted.
@@ -463,7 +597,14 @@ class BrowserWindow private constructor(
             pendingPaste = modifiers
             return false
         }
+        val field = window.focused
         val handled = window.keyDown(name, modifiers, repeat, typedBy(key, modifiers))
+        // Done on a phone's keyboard ends the typing, as on Android (`KpuiInputConnection`),
+        // unless it went on to another field. Prose and code have a line break there instead.
+        if (name == "enter" && keyboard.isOpen && window.focused == field) {
+            val kind = window.focusedTextKind
+            if (kind == TextKind.Line || kind == TextKind.Password) leaveField()
+        }
         // What the key did to the field (Backspace, an arrow) is in the textarea before the
         // keyboard's next step, which builds on it.
         mirrorField()
@@ -546,6 +687,9 @@ class BrowserWindow private constructor(
         internal const val POINTER_UP = 2
         internal const val POINTER_CANCEL = 3
         internal const val POINTER_LEAVE = 4
+
+        /** How long a phone may take to open its keyboard, in milliseconds. */
+        private const val KEYBOARD_OPENS = 1000.0
 
         private const val COMPOSITION_START = 0
         private const val COMPOSITION_UPDATE = 1
@@ -650,13 +794,78 @@ private fun jsElement(id: String): JsAny? = js("document.getElementById(id)")
 /** Whether the page's address has `?name`: `?cpu` draws on the CPU and `?webgl` with WebGL, to compare. */
 private fun jsAsked(name: String): Boolean = js("new URLSearchParams(location.search).has(name)")
 
-private fun jsConfigureCanvas(canvas: JsAny, device: JsAny, format: String): JsAny = js(
+private fun jsConfigureCanvas(canvas: JsAny, device: JsAny, format: String, alphaMode: String): JsAny = js(
     """(() => {
         const context = canvas.getContext('webgpu');
-        context.configure({ device, format, alphaMode: 'opaque' });
+        context.configure({ device, format, alphaMode });
         return context;
     })()""",
 )
+
+/**
+ * The box behind the canvas for the elements of platform views: before the canvas in the page, which
+ * is positioned so that it is painted after them.
+ */
+private fun jsLayerBehind(canvas: JsAny): JsAny = js(
+    """(() => {
+        const layer = document.createElement('div');
+        layer.setAttribute('data-kpui-behind', '');
+        // Screen readers read of kpui's elements what is there (the semantics layer).
+        layer.setAttribute('aria-hidden', 'true');
+        Object.assign(layer.style, { position: 'absolute', overflow: 'hidden', pointerEvents: 'none' });
+        if (getComputedStyle(canvas).position === 'static') canvas.style.position = 'relative';
+        canvas.style.background = 'transparent';
+        canvas.parentElement.insertBefore(layer, canvas);
+        return layer;
+    })()""",
+)
+
+/** Puts the box where the canvas is, with its corners. */
+private fun jsPlaceBehind(canvas: JsAny, layer: JsAny) {
+    js(
+        """{
+            const s = layer.style;
+            const put = (name, value) => { if (s[name] !== value) s[name] = value; };
+            put('left', (canvas.offsetLeft + canvas.clientLeft) + 'px');
+            put('top', (canvas.offsetTop + canvas.clientTop) + 'px');
+            put('width', canvas.clientWidth + 'px');
+            put('height', canvas.clientHeight + 'px');
+            put('borderRadius', getComputedStyle(canvas).borderRadius);
+        }""",
+    )
+}
+
+private fun jsAddBehind(layer: JsAny, element: JsAny) {
+    js(
+        """{
+            Object.assign(element.style, { position: 'absolute', margin: '0', visibility: 'hidden', maxWidth: 'none', maxHeight: 'none' });
+            layer.appendChild(element);
+        }""",
+    )
+}
+
+// Hidden, not taken out: a video goes on where it is.
+private fun jsHideBehind(element: JsAny) { js("{ if (element.style.visibility !== 'hidden') element.style.visibility = 'hidden'; }") }
+
+private fun jsShowBehind(
+    element: JsAny, x: Float, y: Float, width: Float, height: Float,
+    top: Float, right: Float, bottom: Float, left: Float,
+) {
+    js(
+        """{
+            const s = element.style;
+            const put = (name, value) => { if (s[name] !== value) s[name] = value; };
+            put('left', x + 'px');
+            put('top', y + 'px');
+            put('width', width + 'px');
+            put('height', height + 'px');
+            put('clipPath', top || right || bottom || left ? 'inset(' + top + 'px ' + right + 'px ' + bottom + 'px ' + left + 'px)' : '');
+            put('visibility', 'visible');
+        }""",
+    )
+}
+
+private fun jsRemove(element: JsAny) { js("element.remove()") }
 
 private fun jsContext2d(canvas: JsAny): JsAny = js("canvas.getContext('2d')")
 
@@ -719,6 +928,10 @@ private fun jsKeepScreenOn(canvas: JsAny, on: Boolean) {
 }
 
 private fun jsFocus(element: JsAny) { js("element.focus({ preventScroll: true })") }
+
+private fun jsHasFocus(element: JsAny): Boolean = js("document.activeElement === element")
+
+private fun jsNow(): Double = js("performance.now()")
 
 private fun jsPrefersDark(): Boolean = js("window.matchMedia('(prefers-color-scheme: dark)').matches")
 
@@ -819,10 +1032,14 @@ private fun jsAttach(
     onComposition: (Int, String) -> Unit,
     onSelection: () -> Unit,
     onPaste: (String) -> Unit,
+    onFilesOver: (Double, Double) -> Boolean,
+    onFilesGone: () -> Unit,
+    onFilesDropped: (Double, Double, Int, JsAny) -> Unit,
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
     onActive: (Boolean) -> Unit,
+    onViewport: (Double, Double) -> Unit,
 ) {
     js(
         """{
@@ -884,6 +1101,22 @@ private fun jsAttach(
         };
         listen(area, 'paste', paste);
         listen(canvas, 'paste', paste);
+        // Files dragged over the page from another program. Always taken from the browser, which
+        // would leave the page and show the file; the pointer says whether an element wants them.
+        const hasFiles = e => e.dataTransfer && e.dataTransfer.types.includes('Files');
+        for (const type of ['dragenter', 'dragover']) listen(canvas, type, e => {
+            if (!hasFiles(e)) return;
+            const [x, y] = position(e);
+            e.dataTransfer.dropEffect = onFilesOver(x, y) ? 'copy' : 'none';
+            e.preventDefault();
+        });
+        listen(canvas, 'dragleave', () => onFilesGone());
+        listen(canvas, 'drop', e => {
+            if (!hasFiles(e)) return;
+            const [x, y] = position(e);
+            e.preventDefault();
+            onFilesDropped(x, y, mods(e), e.dataTransfer);
+        });
         const observer = new ResizeObserver(() => onResize());
         observer.observe(canvas);
         listeners.push(() => observer.disconnect());
@@ -896,6 +1129,17 @@ private fun jsAttach(
         // none and stays as it is.
         listen(window, 'focus', () => onActive(true));
         listen(window, 'blur', () => onActive(false));
+        // A phone's keyboard makes the part of the page that can be seen lower. A computer's
+        // window that is made higher is no keyboard that closed. Zoomed in with two fingers,
+        // the page shows less of itself, which the scale takes out again.
+        const view = window.visualViewport;
+        if (view) {
+            const seen = () => {
+                if (window.matchMedia('(pointer: coarse)').matches) onViewport(view.width * view.scale, view.height * view.scale);
+            };
+            listen(view, 'resize', seen);
+            seen();
+        }
         // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
         let ratio = null;
         const watchRatio = () => {

@@ -180,8 +180,9 @@ class SemanticTokens private constructor(private val spans: IntArray, val count:
             val kinds = types.map { kindOf(it) }
             val spans = IntArray(4 * (data.size / 5))
             var n = 0
-            var line = 0
-            var start = 0
+            // As Longs: a server's numbers may add up past what an Int holds.
+            var line = 0L
+            var start = 0L
             var i = 0
             while (i + 4 < data.size) {
                 val deltaLine = data[i].asInt() ?: 0
@@ -190,17 +191,24 @@ class SemanticTokens private constructor(private val spans: IntArray, val count:
                 val type = data[i + 3].asInt() ?: -1
                 i += 5
                 line += deltaLine
-                start = if (deltaLine == 0) start + deltaStart else deltaStart
+                start = if (deltaLine == 0) start + deltaStart else deltaStart.toLong()
                 val kind = kinds.getOrNull(type) ?: continue
-                if (length <= 0) continue
-                spans[4 * n] = line
-                spans[4 * n + 1] = start
-                spans[4 * n + 2] = start + length
+                if (length <= 0 || length > MOST_COLUMNS) continue
+                // The lines' index is as long as the last token's line number says, and counts on the tokens being in the text's
+                // order: a token on line two thousand million took all the memory, one before line 0 ended the editor.
+                if (line !in 0 until MOST_LINES || n > 0 && line < spans[4 * (n - 1)] || start !in 0..MOST_COLUMNS) continue
+                spans[4 * n] = line.toInt()
+                spans[4 * n + 1] = start.toInt()
+                spans[4 * n + 2] = start.toInt() + length
                 spans[4 * n + 3] = kind.ordinal
                 n++
             }
             return SemanticTokens(spans, n)
         }
+
+        /** Past these no token is taken: more lines than a file with a language server has, and a column whose end still is a number. */
+        private const val MOST_LINES = 1_000_000L
+        private const val MOST_COLUMNS = 1_000_000_000L
 
         /** The token types the editor asks servers for, in the protocol's names. */
         internal val TYPES = listOf(

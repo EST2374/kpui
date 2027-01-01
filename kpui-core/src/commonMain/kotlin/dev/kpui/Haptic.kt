@@ -4,8 +4,9 @@ package dev.kpui
  * A short vibration that confirms what a finger did, for [Window.performHaptic]. Each kind is
  * one the platform knows, so that it feels like the rest of the phone; Android maps them to
  * `HapticFeedbackConstants` (falling back to an older constant where a newer one is missing)
- * and leaves them out when the user turned touch feedback off. The desktop, the browser and
- * the tests feel nothing.
+ * and leaves them out when the user turned touch feedback off. A native program on a Linux phone
+ * asks feedbackd for the nearest of its events, which follows the user's setting there. The
+ * desktop, the browser and the tests feel nothing.
  */
 enum class Haptic {
     /** A key of a keyboard or a dial pad went down. */

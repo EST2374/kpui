@@ -50,6 +50,7 @@
         <li><a href="../components/sliders.html">Slider and progress</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
         <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
@@ -84,7 +85,9 @@ text, with what the clips leave visible. A text that wraps is found by its whole
 <code>clickText(&quot;3&quot;, within = &quot;rows&quot;)</code> and <code>find(within =
 &quot;rows&quot;) { }</code> look only inside that element. No match, or several, fails with a list
 of what is there, or with the reason why the element is not seen: it takes no input, has no size,
-is scrolled away. <code>screenshot(file)</code> writes a PNG; <code>resize</code> makes the window
+is scrolled away.
+<code>longPress(key)</code> holds a finger down on an element (or at a <code>Point</code>), and <code>scrollTo(key)</code>
+scrolls a row further down into view. <code>screenshot(file)</code> writes a PNG; <code>resize</code> makes the window
 narrow to test a compact layout.</p>
 <p>Common tests (<code>commonTest</code>) use a <code>Window</code> with a host of their own and
 have the same lookups; they run on the JVM, on Kotlin/Native and in a browser.</p>

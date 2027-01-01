@@ -268,8 +268,14 @@ private class NavSaver<S : Any>(
  * Back is the system's: Android's button and gesture, the mouse's back button, and Escape that
  * no element used. All of them call [back], which pops by default; a model whose back first
  * closes something of its own passes its back function, which returns whether it did anything.
- * It is asked only while there is a screen below: on the first screen back is the platform's,
- * so what lies open over that one needs an `onBack` of its own while it is open.
+ * [takesBack] says when back comes here at all: while there is a screen below. On the first
+ * screen back is the platform's, which leaves the app; a model with something of its own open
+ * over that one (a search, a card) says so:
+ *
+ * ```
+ * navHost(model.nav, back = model::back, takesBack = model.nav.canPop || model.searching) { ... }
+ * ```
+ *
  * While the user performs Android 14's back gesture, the top screen follows the finger and the
  * one below shows (predictive back); letting go pops from where the screens are, taking the
  * gesture back lets the top one glide back. A gesture from the right edge moves the screen to
@@ -280,9 +286,9 @@ private class NavSaver<S : Any>(
  * The box around it, which moves and casts the shadow, belongs to the host: style rule
  * `navhost.screen`; the host itself is `navhost`, then [style].
  *
- * [takesBack] false leaves back to the system although there is a screen below: an `onBack`
- * always consumes back, so a host whose back would do nothing, such as a viewer another app
- * opened over an album, must not register one, or the system's back never reaches that app.
+ * Back that comes here is consumed, whatever [back] does with it. So [takesBack] is `false` where
+ * it would do nothing although there is a screen below, as in a viewer another app opened over an
+ * album, or the system's back never reaches that app.
  *
  * ```
  * override fun render() = surface {
@@ -300,7 +306,7 @@ fun <S : Any> navHost(
     nav: Nav<S>,
     key: String = "nav",
     back: () -> Boolean = nav::pop,
-    takesBack: Boolean = true,
+    takesBack: Boolean = nav.canPop,
     style: Div.() -> Unit = {},
     screen: Div.(S) -> Unit,
 ): Div = buildNavHost(nav, key, back, takesBack, style, screen)
@@ -310,7 +316,7 @@ fun <S : Any> ParentElement.navHost(
     nav: Nav<S>,
     key: String = "nav",
     back: () -> Boolean = nav::pop,
-    takesBack: Boolean = true,
+    takesBack: Boolean = nav.canPop,
     style: Div.() -> Unit = {},
     screen: Div.(S) -> Unit,
 ): Div = add(buildNavHost(nav, key, back, takesBack, style, screen))
@@ -331,14 +337,15 @@ private fun <S : Any> buildNavHost(
     host.apply {
         id(key)
         flex1(); minH(0.px); relative(); overflowHidden(); col()
-        if (nav.canPop && takesBack) {
+        if (takesBack) {
             onBack {
                 back()
                 // A back that closed something of the model's own instead of popping leaves the
                 // screen where the gesture moved it; it glides back.
                 if (nav.gesture != null) nav.backCancelled()
             }
-            onBackProgress { event ->
+            // Without a screen below nothing slides while the finger does.
+            if (nav.canPop) onBackProgress { event ->
                 when (event.phase) {
                     BackGesturePhase.Started -> nav.backStarted(event.progress, event.edge)
                     BackGesturePhase.Moved -> nav.backMoved(event.progress)

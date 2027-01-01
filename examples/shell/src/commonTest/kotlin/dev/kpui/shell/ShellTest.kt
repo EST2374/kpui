@@ -30,6 +30,8 @@ class ShellTest {
         override fun opened(panel: Panel, page: Page) { panels.add("opened $panel $page") }
         override fun closedPanel() { panels.add("closed") }
         override fun readCalendar() { panels.add("calendar") }
+        override fun pair(device: BluetoothDevice) { calls.add("pair ${device.name}") }
+        override fun answer(pairing: Pairing, code: String?) { calls.add("${pairing.kind} $code") }
     }
 
     private class Desktop(val bar: BarView, model: ShellModel, look: Themes) : View() {
@@ -108,6 +110,28 @@ class ShellTest {
         }
         model.open(Panel.Launcher)
         window.picture("launcher-material")
+        window.dispose()
+    }
+
+    @Test
+    fun theBatteryTakesTheShapeOfEverythingElse() {
+        val look = shellThemes(ThemeMode.Dark)
+        val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+        fun battery(shape: ShellShape): List<Int> {
+            model.chooseShape(shape, look)
+            look.dark = look.dark.copy(motion = Motion.None)
+            val pixels = window.render()
+            // The gauge's body, 24 by 12 at the left of its button, which is 26 high with 6 on each side.
+            val button = window.boundsOf("battery")
+            val scale = pixels.width / 1536f
+            val left = ((button.x + 6f) * scale).toInt()
+            val top = ((button.y + 7f) * scale).toInt()
+            return (top until top + (12 * scale).toInt()).flatMap { y -> (left until left + (24 * scale).toInt()).map { x -> pixels.argb[y * pixels.width + x] } }
+        }
+        val drawn = ShellShape.entries.associateWith(::battery)
+        // Material 3 is a pill too; the other five differ from each other.
+        val shapes = ShellShape.entries - ShellShape.Material
+        assertEquals(shapes.size, shapes.map { drawn.getValue(it) }.distinct().size)
         window.dispose()
     }
 
@@ -199,6 +223,35 @@ class ShellTest {
         }
     }
 
+    /** The whole of it in one picture, as sharp as the project's site shows it: bar, control center and dock. */
+    @Test
+    fun aPictureOfTheWholeDesktop() {
+        val look = shellThemes(ThemeMode.Dark)
+        look.dark = look.dark.copy(motion = Motion.None)
+        model.windows = listOf(
+            OpenWindow("a", "firefox", "kpui", 2, 0, active = true), OpenWindow("b", "files", "Home", 2, 1),
+            OpenWindow("c", "alacritty", "One", 1, 2), OpenWindow("d", "alacritty", "Two", 3, 3),
+        )
+        model.toggleDock()
+        class Whole : View() {
+            private val wallpaper = WallpaperView(model, look)
+            private val bar = BarView(model, look)
+            private val dock = DockView(model, look)
+            override fun render() = div {
+                sizeFull(); relative()
+                div { absolute(); inset(0.px); child(wallpaper) }
+                div { absolute(); left(0.px); right(0.px); bottom(0.px); h(DOCK_SURFACE.px); child(dock) }
+                div { absolute(); inset(0.px); child(bar) }
+            }
+        }
+        val window = HeadlessWindow(1536, 720, scale = 2f) { Whole() }
+        model.clearNotices()
+        model.toggle(Page.Home, "status")
+        window.picture("desktop-whole")
+        assertEquals(listOf("Firefox", "Files", "Alacritty"), model.docked.map { it.name })
+        window.dispose()
+    }
+
     @Test
     fun workspacesAreFocusedByClickAndWheel() {
         val window = window()
@@ -227,6 +280,13 @@ class ShellTest {
         assertTrue(window.shows("Applications"))
         window.click("page-System")
         assertTrue(window.shows("Processor"))
+        // The page that is open looks the same with the pointer on its icon and beside it.
+        val icon = window.boundsOf("page-System")
+        fun ground(): Int = window.render().argb[(icon.y + icon.height / 2).toInt() * window.width + (icon.x + 4f).toInt()]
+        val under = ground()
+        window.window.mouseMove(300f, 550f)
+        window.advance(500)
+        assertEquals(ground(), under)
         window.click(100f, 550f)
         assertNull(model.panel)
         window.dispose()
@@ -295,6 +355,88 @@ class ShellTest {
             window.click("day-24")
             window.picture("calendar-events-chosen-${mode.name.lowercase()}")
             window.dispose()
+        }
+    }
+
+    @Test
+    fun aBluetoothDeviceAsksForItsCode() {
+        val window = window()
+        model.toggle(Page.Bluetooth, "status")
+        window.render()
+        val keyboard = model.bluetooth!!.devices.single { !it.paired }
+        model.connect(keyboard)
+        // Typed there, which it tells; there is nothing to answer, only to give up.
+        for (typed in 0..2) model.ask(Pairing(keyboard.path, keyboard.name, Pairing.Kind.Show, "004711", typed))
+        window.render()
+        assertTrue(window.shows("Type this code on “Keyboard”, then press Enter there"))
+        assertTrue(model.toasts.isEmpty())
+        model.endPairing("/another")
+        assertEquals(2, model.pairing?.typed)
+        model.endPairing(keyboard.path)
+        assertNull(model.pairing)
+        // It is there on every page, and only six digits are an answer.
+        model.turnTo(Page.Home)
+        model.ask(Pairing(keyboard.path, keyboard.name, Pairing.Kind.Number))
+        window.render()
+        window.window.textInput("12a")
+        window.window.keyDown(Keys.Enter)
+        assertEquals(Pairing.Kind.Number, model.pairing?.kind)
+        repeat(3) { window.window.keyDown(Keys.Backspace) }
+        window.window.textInput("001234")
+        window.window.keyDown(Keys.Enter)
+        model.ask(Pairing(keyboard.path, keyboard.name, Pairing.Kind.Compare, "123456"))
+        window.render()
+        window.click("pairing no")
+        assertEquals(listOf("pair Keyboard", "Number 001234", "Compare null"), system.calls)
+        window.render()
+        assertEquals(emptyList(), window.find { it.id?.key == "pairing" })
+        window.dispose()
+    }
+
+    @Test
+    fun aDeviceThatAsksByItselfComesAsANotification() {
+        val phone = Pairing("/7", "Phone", Pairing.Kind.Compare, "004711")
+        model.ask(phone)
+        val toast = model.toasts.single()
+        assertEquals("Phone" to "Does it show 004 711?", toast.title to toast.body)
+        model.invoke(toast, "yes")
+        assertEquals(listOf("Compare "), system.calls)
+        assertTrue(model.toasts.isEmpty() && model.history.isEmpty())
+        // Cancelled by the phone: nothing is left to press.
+        model.ask(phone)
+        model.endPairing()
+        assertTrue(model.toasts.isEmpty() && model.history.isEmpty())
+        model.answerPairing("")
+        assertEquals(1, system.calls.size)
+        // A code is typed in the control center.
+        model.ask(phone.copy(kind = Pairing.Kind.Pin, code = ""))
+        model.invoke(model.toasts.single(), "code")
+        assertEquals(Page.Bluetooth, model.page)
+        assertEquals(Panel.Control, model.panel)
+        assertFalse(model.pairing!!.takes("") || model.pairing!!.takes("12345678901234567"))
+        assertTrue(model.pairing!!.takes("0000"))
+    }
+
+    @Test
+    fun picturesOfPairing() {
+        for (mode in listOf(ThemeMode.Dark, ThemeMode.Light)) {
+            val look = shellThemes(mode)
+            look.dark = look.dark.copy(motion = Motion.None)
+            look.light = look.light.copy(motion = Motion.None)
+            val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+            model.toggle(Page.Bluetooth, "status")
+            for (kind in Pairing.Kind.entries) {
+                model.ask(Pairing("/2", "Keyboard K380", kind, if (kind == Pairing.Kind.Show || kind == Pairing.Kind.Compare) "004711" else "", if (kind == Pairing.Kind.Show) 2 else 0))
+                window.picture("pairing-${kind.name.lowercase()}-${mode.name.lowercase()}")
+            }
+            model.endPairing()
+            window.dispose()
+            model.close()
+            model.ask(Pairing("/7", "Anna's phone", Pairing.Kind.Compare, "004711"))
+            val toasts = HeadlessWindow(TOAST_WIDTH, 160, scale = 2f) { ToastView(model, look) }
+            toasts.picture("pairing-toast-${mode.name.lowercase()}")
+            toasts.dispose()
+            model.endPairing()
         }
     }
 
@@ -402,6 +544,28 @@ class ShellTest {
         model.open(Panel.Clipboard)
         model.close()
         assertEquals(1, model.shownToasts.size)
+    }
+
+    @Test
+    fun theLeftCornersKeepClearOfThePanelsThere() {
+        model.notify(notice(1))
+        model.changeToasts(corner = ToastCorner.BottomLeft)
+        model.open(Panel.Clipboard)
+        assertEquals(1, model.shownToasts.size)
+        model.open(Panel.Launcher)
+        assertTrue(model.shownToasts.isEmpty())
+    }
+
+    @Test
+    fun theNewestNotificationIsNextToTheEdge() {
+        for (id in 1..2) model.notify(notice(id))
+        val window = HeadlessWindow(TOAST_WIDTH, 300) { ToastView(model, shellThemes(ThemeMode.Dark)) }
+        window.render()
+        assertTrue(window.boundsOf("close-2").y < window.boundsOf("close-1").y)
+        model.changeToasts(corner = ToastCorner.BottomRight)
+        window.render()
+        assertTrue(window.boundsOf("close-2").y > window.boundsOf("close-1").y)
+        window.dispose()
     }
 
     @Test
@@ -641,6 +805,17 @@ class ShellTest {
     }
 
     @Test
+    fun knowsWhichMonitorsStopMirroring() {
+        val before = MonitorConfig.parse(MONITORS).rules
+        fun with(key: String, value: String?) = before.map { if (it.output == "HDMI-A-1") it.with(key, value) else it }
+        assertEquals(listOf("HDMI-A-1"), endedMirrors(before, with("mirror", null)))
+        assertEquals(listOf("HDMI-A-1"), endedMirrors(before, before.drop(1)))
+        assertEquals(emptyList(), endedMirrors(before, with("scale", "1")))
+        assertEquals(emptyList(), endedMirrors(before, with("mirror", null).map { if (it.output == "HDMI-A-1") it.with("disabled", "true") else it }))
+        assertEquals(emptyList(), endedMirrors(with("mirror", null), before))
+    }
+
+    @Test
     fun findsAndCopiesAnEmoji() {
         model.emojis = parseEmojis("""[{"emoji":"😀","name":"grinning face","keywords":["smile","happy"]},{"emoji":"🐱","name":"cat face","keywords":["pet"]},{"emoji":"🎉","name":"party popper","keywords":["face"]}]""")
         assertEquals(listOf("😀", "🐱", "🎉"), model.findEmoji("face").map { it.text })
@@ -756,6 +931,56 @@ class ShellTest {
     @Test
     fun notificationTextLosesItsMarkup() {
         assertEquals("a & b\nlink <3", plainText("<b>a</b> &amp; b<br/><a href=\"x\">link</a> &lt;3"))
+    }
+
+    @Test
+    fun markupIsReadAsItWasByPatterns() {
+        assertEquals("a\nb\nc", plainText("a<br>b<BR />c"))
+        assertEquals("1 < 2 > 1, </ 3>", plainText("1 < 2 > 1, </ 3>"))
+        assertEquals("&lt; and <b>", plainText("&amp;lt; and &lt;b&gt;"))
+        // The line's end first, then what is a tag around it.
+        assertEquals("x", plainText("<a <br> >x"))
+        assertEquals("it's \"so\"", plainText("  it&apos;s &quot;so&#39; ".replace("&#39;", "&quot;")))
+        assertEquals("<br", plainText("<br"))
+    }
+
+    @Test
+    fun aTextOfTagsThatNeverEndIsReadAtOnce() {
+        // As patterns each "<a" looked to the text's end for its ">": this took most of a minute, and a hundred times as much ten times as long.
+        val text = "<a".repeat(8_000)
+        val began = kotlin.time.TimeSource.Monotonic.markNow()
+        assertEquals(text, plainText(text))
+        assertEquals("", plainText("<a href='".repeat(8_000) + ">"))
+        assertEquals("&".repeat(8_000), plainText("&".repeat(8_000)))
+        assertTrue(began.elapsedNow().inWholeSeconds < 5, "took ${began.elapsedNow()}")
+    }
+
+    @Test
+    fun whatOthersSayIsCutToWhatALineShows() {
+        assertEquals("abc", "abc".shortened(3))
+        assertEquals("ab…", "abc".shortened(2))
+        // Not between the halves of one sign.
+        assertEquals("a…", "a😀b".shortened(2))
+        assertEquals("a😀…", "a😀b".shortened(3))
+        assertEquals(301, "x".repeat(1_000_000).shortened().length)
+    }
+
+    @Test
+    fun jsonOfBracketsWithoutEndIsNoJson() {
+        // A native program does not survive running out of stack, which this did at some ten thousand.
+        assertNull(parseJson("[".repeat(200_000)))
+        assertNull(parseJson("{\"a\":".repeat(200_000)))
+        assertNull(parseJson("[".repeat(65) + "]".repeat(65)))
+        assertEquals(1.0, parseJson("[".repeat(64) + "1" + "]".repeat(64)).at(*Array<Any>(64) { 0 }))
+        // Side by side is not inside.
+        assertEquals(5_000, (parseJson("[" + "[[1]],".repeat(4_999) + "[[1]]]") as List<*>).size)
+    }
+
+    @Test
+    fun aSavedPlaceThatIsNoneIsNoPlace() {
+        assertEquals(Triple("Vienna, Austria", 48.2f, 16.4f), savedPlace("Vienna, Austria\t48.2\t16.4"))
+        // What an answer without a longitude once left in the settings: the shell ended at every start.
+        for (none in listOf(null, "", "Vienna\t48.2", "Vienna\t48.2\tnull", "Vienna\tnorth\t16.4", "Vienna\tNaN\t16.4", "a\tb\t1\t2")) assertNull(savedPlace(none), none)
     }
 
     private companion object {

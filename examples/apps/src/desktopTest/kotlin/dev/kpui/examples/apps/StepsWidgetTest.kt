@@ -35,6 +35,9 @@ class StepsWidgetTest {
         assertEquals("4,634", says.steps)
         assertEquals("of 8,000", says.goal)
         assertEquals("4,634 steps today, 3,366 to your goal, 3.2 km", says.spoken)
+        val window = HeadlessWindow(350, 170, clock = VirtualClock()) { StepsWidget(says, 350f, 170f, dark = false) }
+        assertEquals(listOf(says.spoken), window.semantics().roots.map { window.semantics().node(it)!!.label }, "one sentence, not every bar")
+        window.dispose()
         assertEquals("TFSSMTW", says.days.joinToString("") { it.letter })
         assertEquals(listOf(0, 0, 0, 0, 0, 0, 4634), says.days.map { it.steps })
         assertEquals(8000, says.top)

@@ -2,7 +2,9 @@ package dev.kpui.editor.native
 
 import dev.kpui.*
 import dev.kpui.editor.model.EditorStore
+import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.lsp.ServerCommand
@@ -46,8 +48,11 @@ fun main(args: Array<String>) {
     }
     val plan = StartPlan.of(paths, { if (System.isDirectory(it)) true else if (System.exists(it)) false else null }) { System.exists(it) }
     val home = System.home
-    val bench = Workbench(System.fs, servers, home, FolderStore(PathText.child(home, ".config/kpui-editor"))) { System.exists(it) }
+    val files = System.history?.let { RecordedFs(System.fs, LocalHistory(it)) } ?: System.fs
+    val bench = Workbench(files, servers, home, FolderStore(PathText.child(home, ".config/kpui-editor"))) { System.exists(it) }
     bench.shells = System.shells
+    bench.links = System.links
+    bench.pdfs = System.pdfs
     bench.onOpenUrl = System::openUrl
     application {
         // The title stays as it is: an SDL window of kpui cannot be given another one (FEEDBACK.md 63).
@@ -75,6 +80,8 @@ private class FolderStore(private val folder: String) : EditorStore {
             // Not remembered this time; the editor works without.
         }
     }
+
+    override fun pathOf(name: String): String = PathText.child(folder, name)
 }
 
 /** Prints the memory held now and at most so far, and ends the program; the time is measured from outside. */

@@ -6,7 +6,9 @@ file at the root of this repository).
 
 Changed by examples/keyboard-android/scripts/keyboard_words.py: the words are
 `word<TAB>frequency` lines sorted by the word, and most of those LatinIME marks offensive or as
-non-words have the frequency 0.
+non-words have the frequency 0. Short words of the German list that no message has (the particles
+of foreign names, the English of titles, abbreviations) and two of the English one count as
+hardly usual.
 
 emoji.txt is made from emojibase-data 18.0.0 (https://emojibase.dev), Copyright (c) 2017-2019
 Miles Johnson, licensed under the MIT License (https://opensource.org/licenses/MIT). The emoji,

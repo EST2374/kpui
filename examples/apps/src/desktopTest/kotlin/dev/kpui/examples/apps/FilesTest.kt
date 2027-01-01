@@ -6,14 +6,17 @@ import dev.kpui.examples.apps.files.DiskFiles
 import dev.kpui.examples.apps.files.FileItem
 import dev.kpui.examples.apps.files.FileKind
 import dev.kpui.examples.apps.files.FileSort
+import dev.kpui.examples.apps.files.FileSource
 import dev.kpui.examples.apps.files.FilesModel
 import dev.kpui.examples.apps.files.FilesPlatform
 import dev.kpui.examples.apps.files.startsWhenOpened
 import dev.kpui.examples.apps.files.FilesScreen
 import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
+import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
 import dev.kpui.examples.apps.files.formatSize
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
@@ -109,6 +112,104 @@ class FilesTest {
         return window to model
     }
 
+    /** What a browser gives a page: files to look at, and no word on the disk's room or a folder's time. */
+    @Test
+    fun filesToLookAtOnlyOfferNoChange() {
+        SampleFiles.create(root, now)
+        var opened = 0
+        val disk = DiskFiles(root, "Papers")
+        val source = object : FileSource by disk {
+            override val readOnly get() = true
+            override val downloads: String? get() = null
+            override suspend fun space(): Space? = null
+            override suspend fun list(path: String) = disk.list(path).map { if (it.folder) it.copy(modified = 0) else it }
+        }
+        val model = FilesModel(source, SettingsStore.inMemory(), SampleDates(), object : FilesPlatform {
+            override val places = listOf(OpenPlace("Another folder", "On this device") { opened++ }, OpenPlace("Locked", "On this device") { throw SaidException("It is locked") })
+        })
+        val window = HeadlessWindow(390, 1400, clock = VirtualClock()) { FilesView(model, filesThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.settle()
+        assertTrue(window.shows("14 files · 240 MB · read only"))
+        assertFalse(window.shows("Trash"))
+        assertFalse(window.shows("Downloads"))
+        window.click("place-Another folder")
+        window.settle()
+        assertEquals(1, opened)
+        window.click("place-Locked")
+        window.settle()
+        assertTrue(window.shows("It is locked."))
+
+        model.goTo("Download")
+        window.settle()
+        window.click("more")
+        window.settle()
+        assertTrue(window.shows("Select all"))
+        assertFalse(window.shows("New folder"))
+        window.clickText("Select all")
+        window.settle()
+        assertTrue(window.shows("4 selected"))
+        assertTrue(window.find { it.key == "delete" }.isEmpty())
+        assertTrue(window.find { it.key == "selection-more" }.isEmpty(), "nothing is left for several")
+        model.clearSelection()
+        model.toggle("Download/holiday-photos.zip")
+        window.settle()
+        window.click("selection-more")
+        window.settle()
+        assertTrue(window.shows("Details"))
+        for (change in listOf("Copy", "Move", "Compress", "Extract", "Rename")) assertFalse(window.shows(change), change)
+
+        model.goTo("")
+        window.settle()
+        assertTrue(window.shows("2 items"), "without a time in front")
+        assertFalse(window.shows("1 Jan"))
+    }
+
+    @Test
+    fun theRightMouseButtonPicksAsALongPressDoes() {
+        val (window, model) = open()
+        model.goTo("Download")
+        window.settle()
+        val row = window.find { it.key == "row-Download/train-tickets.pdf" }.single()
+        window.window.mouseDown(row.center.x, row.center.y, MouseButton.Right)
+        window.window.mouseUp(row.center.x, row.center.y, MouseButton.Right)
+        window.settle()
+        assertEquals(setOf("Download/train-tickets.pdf"), model.selected)
+    }
+
+    @Test
+    fun theRecentFilesHaveTheirPlaceBeforeTheStorageIsRead() {
+        SampleFiles.create(root, now)
+        val disk = DiskFiles(root, io = Dispatchers.Unconfined)
+        val read = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : dev.kpui.examples.apps.files.FileSource by disk {
+            override suspend fun all(): List<FileItem> {
+                read.await()
+                return disk.all()
+            }
+        }
+        val model = FilesModel(slow, SettingsStore.inMemory(), SampleDates())
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { FilesView(model, filesThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.advance(0)
+        window.renderFrame()
+        kotlin.test.assertNull(model.index)
+        kotlin.test.assertNotNull(window.window.semantics().find("Looking through the storage"), "the placeholder")
+        val before = window.find { it.text == "Categories" }.single().bounds.y
+        window.advance(LOADING_FADE_MILLIS.toLong())
+        File("build/files").mkdirs()
+        window.screenshot(File("build/files/recent-loading.png"))
+        read.complete(Unit)
+        window.advance(0)
+        window.renderFrame()
+        kotlin.test.assertNotNull(model.index)
+        assertTrue(window.find { (it.key as? String)?.startsWith("recent-") == true && it.key != "recent-all" }.isNotEmpty())
+        val after = window.find { it.text == "Categories" }.single().bounds.y
+        assertEquals(before, after, 0.5f, "the categories stay where they were")
+    }
+
     @Test
     fun theFoldersComeBackAfterAndroidDroppedTheApp() {
         // Issue #28: each folder on the stack is read again.
@@ -173,6 +274,46 @@ class FilesTest {
         window.window.textInput("rechnung")
         window.settle()
         assertEquals(listOf("Download/Rechnung_2026-11.pdf"), model.itemsOf(FilesScreen.Home)!!.map { it.path })
+    }
+
+    @Test
+    fun theStartIsTidy() {
+        val (window, _) = open()
+        File("build/files").mkdirs()
+        window.screenshot(File("build/files/start.png"))
+        // A name is one line, and where it is cut, in its middle, its end and its ending stay.
+        val name = window.find { it.text == "20261206…512.jpg" }.single().bounds
+        val word = window.find { it.text == "10:00" }.first().bounds
+        assertTrue(name.height < 1.6f * word.height * 13f / 11f, "one line: $name")
+        val card = window.boundsOf("recent-DCIM/Camera/20261206_101512.jpg")
+        assertTrue(name.right <= card.right - 12f + 0.5f, "the name ($name) stays on its card ($card)")
+        assertEquals("Rechnung…-11.pdf", dev.kpui.examples.apps.files.shortName("Rechnung_2026-11.pdf", 16))
+        assertEquals("Lake.jpg", dev.kpui.examples.apps.files.shortName("Lake.jpg", 16))
+        assertEquals("A folder wit…ame", dev.kpui.examples.apps.files.shortName("A folder with a long name", 16))
+        assertEquals("archive.…ion", dev.kpui.examples.apps.files.shortName("archive.verylongextension", 12))
+        // A screen reader hears the whole name once.
+        kotlin.test.assertNotNull(window.window.semantics().find("20261206_101512.jpg, 10:00"), window.window.semantics().dump())
+        // Seven categories: the last one fills its row instead of leaving a hole beside it.
+        val images = window.boundsOf("category-Image")
+        val videos = window.boundsOf("category-Video")
+        val archives = window.boundsOf("category-Archive")
+        assertEquals(images.x, archives.x, 0.5f)
+        assertEquals(videos.right, archives.right, 0.5f, "the last of an odd number is as wide as two")
+        // The search says what it is with a glass, and what is typed can be cleared.
+        window.click("file-search")
+        window.window.textInput("rechnung")
+        window.settle()
+        window.click("clear")
+        window.settle()
+        assertTrue(window.shows("Categories"), "the start is back")
+        // The storage's bar is the last thing on its card and keeps away from its edge.
+        window.window.scroll(195f, 400f, 0f, 400f)
+        val scene = window.renderFrame()
+        val storage = window.boundsOf("storage")
+        // The bar: 6 px high, from one padding of the card to the other.
+        val bar = scene.ops.filterIsInstance<DrawOp.Quad>().map { it.bounds }
+            .single { it.height == 6f && it.y > storage.y && it.bottom < storage.bottom && it.width == storage.width - 32f }
+        assertTrue(storage.bottom - bar.bottom >= 20f, "the bar ($bar) in its card ($storage)")
     }
 
     @Test

@@ -40,6 +40,8 @@ builds.
   to the pull request. Say plainly what you did not check.
 - Fill in the pull request template. New dependencies need a reason in the description.
 - Keep a pull request to one concern.
+- The maintainer reviews every pull request and has the final word on it, see
+  [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Licence
 

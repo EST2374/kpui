@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.language.OwnLanguages
 import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.PathPicker
@@ -10,6 +11,8 @@ import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.RecentProjects
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.debug.ByteLinks
+import dev.kpui.editor.pdf.Pdfs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.projectRoot
@@ -56,6 +59,12 @@ class Workbench(
     /** Starts the shells of the projects' terminals; `null` where there are none. Set before a project opens. */
     var shells: Shells? = null
 
+    /** Connects the projects' debuggers to the programs they start; `null` where there are none. Set before a project opens. */
+    var links: ByteLinks? = null
+
+    /** Draws the projects' PDF files; `null` where nothing does. Set before a project opens. */
+    var pdfs: Pdfs? = null
+
     /** Opens a web address in the browser; `null` where there is none. Set before a project opens. */
     var onOpenUrl: ((url: String) -> Unit)? = null
 
@@ -71,6 +80,14 @@ class Workbench(
      * leaves the commands for it out. Set before a project opens.
      */
     var opensFiles: Boolean = true
+
+    /**
+     * Opens what was let go over the window where the system tells no paths of it, as a browser
+     * does not: finds paths for it and hands them to [openDropped]. Set before a project opens.
+     */
+    var takeDropped: (() -> Unit)? = null
+
+    private val opensDropped get() = opensFiles || takeDropped != null
 
     /** What the program adds to the start screen, between its buttons and the recent projects. */
     var startExtra: (Div.() -> Unit)? by state(null)
@@ -205,6 +222,10 @@ class Workbench(
      * beside it are left), files in tabs, of the project that is open or of their own.
      */
     fun openDropped(paths: List<String>) {
+        if (paths.isEmpty()) {
+            takeDropped?.invoke()
+            return
+        }
         val all = paths.map { PathText.normalize(it) }
         later {
             val folder = all.firstOrNull { fs.isFolder(it) == true }
@@ -376,12 +397,16 @@ class Workbench(
         if (opensFiles) view.onOpenFile = ::pickFile
         view.onCloseProject = ::closeProject
         view.onOpenRecent = ::openPath
-        if (opensFiles) view.onDropFiles = ::openDropped
+        if (opensDropped) view.onDropFiles = ::openDropped
         view.onCloseWindow = ::closing
         view.mainMenu = true
         view.doubleShift = doubleShift
         view.shells = shells
+        view.links = links
+        view.pdfs = pdfs
         view.onOpenUrl = onOpenUrl
+        view.userLanguages = { store?.read(OwnLanguages.STORE) }
+        if (opensFiles) view.userLanguagesFile = store?.pathOf(OwnLanguages.STORE)
         // The settings are the editor's, not the project's.
         view.changeSettings(settings)
         view.onSettingsChange = { changed ->
@@ -508,8 +533,8 @@ class Workbench(
             onAction<OpenFolder> { pickFolder() }
             if (opensFiles) {
                 onAction<OpenFile> { pickFile() }
-                onFileDrop { openDropped(it.paths) }
             }
+            if (opensDropped) onFileDrop { openDropped(it.paths) }
             onKeyDown { event ->
                 when (event.key) {
                     Keys.Down -> event.window.focusNext()
@@ -521,8 +546,8 @@ class Workbench(
                 col(); gap(14.px); w(width.px); pt(top.px); pb(16.px); flex1(); minH(0.px)
                 div {
                     col(); gap(4.px); shrink0()
+                    // The buttons below say what there is to do.
                     text("kpui Editor") { semibold(); textSize(24.px) }
-                    text(if (opensFiles) "Open a folder as a project, or a single file." else "Open a folder as a project.") { textColor(palette.textMuted) }
                 }
                 div {
                     row(); gap(8.px); wrap(); shrink0()
@@ -530,10 +555,11 @@ class Workbench(
                     if (opensFiles) button("Open File…") { id("openFile"); onClick { pickFile() } }
                 }
                 if (opensFiles) {
-                    text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, here and in a project.") {
+                    text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, and so does dragging one here.") {
                         textColor(palette.textMuted); textSize(12.px); shrink0()
                     }
-                    text("A folder or a file dragged here from the file manager opens too.") {
+                } else if (opensDropped) {
+                    text("A folder or a file dragged here opens too.") {
                         textColor(palette.textMuted); textSize(12.px); shrink0()
                     }
                 }

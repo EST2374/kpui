@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * font's `CFF ` table and [cff] what [CffFont.read] found in it.
  */
 internal fun hintCff(cff: CffFont, table: Table, glyph: Int, size: Float): Outline? {
-    if (glyph !in 0 until cff.charStrings.count) return null
+    if (glyph !in 0 until cff.charStrings.count || cff.overruns >= MOST_OVERRUNS) return null
     // FreeType's size->metrics.y_scale, made a factor from font units to pixels (psft.c).
     val scale = (divFix((size * 64f).roundToInt(), cff.upem) + 32) / 64
     val run = CffGlyph(cff, table, cff.privateOf(table, glyph), scale)
@@ -46,15 +46,24 @@ internal class CffIndex private constructor(val count: Int, private val offSize:
     val bias: Int get() = if (count < 1240) 107 else if (count < 33900) 1131 else 32768
 
     companion object {
-        fun read(t: Table, at: Int): CffIndex {
+        /**
+         * The INDEX at [at], or null where the table has none: a damaged table says what it
+         * likes, and what is read as an INDEX there can claim to hold megabytes that the
+         * hinter then walks through for every glyph.
+         */
+        fun read(t: Table, at: Int): CffIndex? {
+            if (at < 0 || at + 2 > t.size) return null
             val count = t.u16(at)
             if (count == 0) return CffIndex(0, 1, at + 2, at + 2, at + 2)
             val offSize = t.u8(at + 2)
+            if (offSize !in 1..4) return null
             val offsets = at + 3
             // Offsets count from 1, at the byte before the data.
             val data = offsets + (count + 1) * offSize - 1
-            val index = CffIndex(count, offSize, offsets, data, 0)
-            return CffIndex(count, offSize, offsets, data, index.end(t, count - 1))
+            if (data >= t.size) return null
+            val next = CffIndex(count, offSize, offsets, data, 0).end(t, count - 1)
+            if (next < data || next > t.size) return null
+            return CffIndex(count, offSize, offsets, data, next)
         }
     }
 }
@@ -81,6 +90,13 @@ internal class CffFont private constructor(
     private val privates: List<CffPrivate>,
     private val fdSelect: Int,
 ) {
+    /**
+     * How many charstrings ran out of steps ([hintCff] gives up at [MOST_OVERRUNS]): a table that
+     * is damaged so that its glyphs go round and round costs a few of them, not each one that
+     * a text shows, at each size.
+     */
+    var overruns = 0
+
     /** The Private DICT of [glyph]: its Font DICT's in a CID-keyed font (FDSelect), else the only one. */
     fun privateOf(t: Table, glyph: Int): CffPrivate {
         if (fdSelect < 0 || privates.size == 1) return privates[0]
@@ -112,18 +128,20 @@ internal class CffFont private constructor(
         /** Reads the structure of [t], a `CFF ` table; null if it is not CFF version 1. */
         fun read(t: Table, upem: Int): CffFont? {
             if (t.size < 4 || t.u8(0) != 1) return null
-            val names = CffIndex.read(t, t.u8(2))
-            val tops = CffIndex.read(t, names.next)
-            val strings = CffIndex.read(t, tops.next)
-            val globalSubrs = CffIndex.read(t, strings.next)
+            val names = CffIndex.read(t, t.u8(2)) ?: return null
+            val tops = CffIndex.read(t, names.next) ?: return null
+            val strings = CffIndex.read(t, tops.next) ?: return null
+            val globalSubrs = CffIndex.read(t, strings.next) ?: return null
             if (tops.count < 1) return null
             val top = Dict(t, tops.start(t, 0), tops.end(t, 0))
             if (!top.has(17)) return null
-            val charStrings = CffIndex.read(t, top.int(17, 0))
+            val charStrings = CffIndex.read(t, top.int(17, 0)) ?: return null
             val privates = ArrayList<CffPrivate>()
             var fdSelect = -1
             if (top.has(FD_ARRAY) && top.has(FD_SELECT)) {
-                val fds = CffIndex.read(t, top.int(FD_ARRAY, 0))
+                val fds = CffIndex.read(t, top.int(FD_ARRAY, 0)) ?: return null
+                // As many as FreeType takes (CFF_MAX_CID_FONTS).
+                if (fds.count > 256) return null
                 for (i in 0 until fds.count) privates.add(private(t, Dict(t, fds.start(t, i), fds.end(t, i))))
                 fdSelect = top.int(FD_SELECT, 0)
             }
@@ -165,8 +183,11 @@ private class Dict(private val t: Table, from: Int, to: Int) {
 
     init {
         val pending = ArrayList<Int>()
-        var p = from
-        while (p < to) {
+        var p = max(from, 0)
+        // No DICT is as long as this, and none is outside the table: a damaged one that says so
+        // is read as far as a real one goes.
+        val end = min(min(to, t.size).toLong(), p.toLong() + LONGEST_DICT).toInt()
+        while (p < end) {
             val b = t.u8(p)
             when {
                 b <= 21 || b in 22..27 || b == 31 -> {
@@ -176,13 +197,15 @@ private class Dict(private val t: Table, from: Int, to: Int) {
                     pending.clear()
                 }
                 else -> {
+                    // More operands than any operator takes (FreeType's stack holds 96): no DICT.
+                    if (pending.size >= 96) break
                     pending.add(p)
                     p += when {
                         b == 28 -> 3
                         b == 29 || b == 255 -> 5
                         b == 30 -> {
                             var q = p + 1
-                            while (q < to && (t.u8(q) and 0x0F) != 0x0F && (t.u8(q) and 0xF0) != 0xF0) q++
+                            while (q < end && (t.u8(q) and 0x0F) != 0x0F && (t.u8(q) and 0xF0) != 0xF0) q++
                             q + 1 - p
                         }
                         b <= 246 -> 1
@@ -333,6 +356,17 @@ private class Dict(private val t: Table, from: Int, to: Int) {
 // ---------------------------------------------------------------------------------------------
 
 private const val ONE = 0x10000
+
+// The bytes of the longest DICT that is read; those of real fonts have a few hundred.
+private const val LONGEST_DICT = 4096
+
+// The steps of a charstring, counting its subroutines'. The largest glyphs of real fonts take a
+// few thousand; FreeType allows twenty million, which it runs through in a blink and a page
+// does not.
+private const val MOST_STEPS = 50_000
+
+// After this many charstrings that ran out of steps a table's hints are left alone.
+private const val MOST_OVERRUNS = 4
 private const val GHOST_BOTTOM = 0x1
 private const val GHOST_TOP = 0x2
 private const val PAIR_BOTTOM = 0x4
@@ -789,8 +823,12 @@ private class CffGlyph(private val font: CffFont, private val t: Table, private 
         var curX = 0
         var curY = 0
         var steps = 0
+        if (ptr < 0 || end > t.size) return null
         loop@ while (!failed) {
-            if (++steps > 200_000) return null
+            if (++steps > MOST_STEPS) {
+                font.overruns++
+                return null
+            }
             val op = if (ptr >= end) (if (depth > 0) 11 else 14) else t.u8(ptr++)
             when (op) {
                 1, 18 -> {
@@ -854,6 +892,7 @@ private class CffGlyph(private val font: CffFont, private val t: Table, private 
                     depth++
                     ptr = subrs.start(t, index)
                     end = subrs.end(t, index)
+                    if (ptr < 0 || end > t.size) return null
                 }
                 11 -> {
                     if (depth < 1) return null

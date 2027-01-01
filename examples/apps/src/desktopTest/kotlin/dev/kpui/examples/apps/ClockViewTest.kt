@@ -5,6 +5,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.clock.ClockModel
+import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.clock.RecordedClockPlatform
 import dev.kpui.examples.apps.clock.RingingView
@@ -43,7 +44,7 @@ class ClockViewTest {
     }
 
     private fun window(view: () -> View = { ClockView(model) }): HeadlessWindow =
-        HeadlessWindow(390, 800, clock = VirtualClock(), root = view).also { host = it; it.advance(0) }
+        HeadlessWindow(390, 800, clock = VirtualClock.current ?: VirtualClock(), root = view).also { host = it; it.advance(0) }
 
     private fun HeadlessWindow.slide() = advance(Nav.SLIDE_MILLIS.toLong())
 
@@ -75,6 +76,20 @@ class ClockViewTest {
         assertFalse(model.alarms.single().on)
         assertNull(platform.alarmAt)
         assertTrue(window.shows("No alarm is on"))
+    }
+
+    @Test
+    fun theWholeVibrateRowTakesTheTap() {
+        val window = window()
+        window.click("alarm-new")
+        window.slide()
+        assertEquals(true, model.draft?.vibrate)
+        window.click("edit-vibrate-row")
+        window.advance(0)
+        assertEquals(false, model.draft?.vibrate)
+        window.click("edit-vibrate")
+        window.advance(0)
+        assertEquals(true, model.draft?.vibrate, "the switch keeps its own tap")
     }
 
     @Test
@@ -149,6 +164,22 @@ class ClockViewTest {
         window.click("timer-cancel")
         window.advance(0)
         assertTrue(window.shows("Start"))
+    }
+
+    @Test
+    fun theCitySearchFollowsAWordAPhonesKeyboardStillComposes() {
+        val window = window()
+        window.click("tab-world")
+        window.advance(0)
+        window.click("city-new")
+        window.slide()
+        window.click("city-search")
+        // A phone's keyboard composes a word until a space or its tick ends it, and none has.
+        assertTrue(window.window.setComposition("Tokyo"))
+        window.advance(0)
+        window.click("add-Asia/Tokyo")
+        window.slide()
+        assertEquals(listOf("Asia/Tokyo"), model.cities)
     }
 
     @Test
@@ -274,5 +305,114 @@ class ClockViewTest {
         window.slide()
         assertNull(model.draft)
         assertTrue(model.alarms.isEmpty())
+    }
+
+    /** The time of day that goes on with [clock], from [start] on. */
+    private class MovingTime(private val clock: VirtualClock, private val start: Long) : ClockTime {
+        override val zone: TimeZone = TimeZone.getTimeZone("UTC")
+        override val is24Hour: Boolean = true
+        override fun now(): Long = start + clock.nowMillis
+    }
+
+    /** Lets [seconds] pass one by one, as a screen that is only looked at; the seconds in which something was drawn anew. */
+    @OptIn(InternalKpuiApi::class)
+    private fun HeadlessWindow.drawnIn(seconds: Int): Int {
+        var rendered = 0
+        window.onFrameStats = { rendered = it.viewsRendered }
+        return (1..seconds).count {
+            advance(1_000)
+            renderFrame()
+            rendered > 0
+        }.also { window.onFrameStats = null }
+    }
+
+    @Test
+    fun anUntouchedClockDrawsWhenItsMinutesChange() = kpuiTest { clock ->
+        // 9:41:10, and no alarm yet.
+        val model = ClockModel(SettingsStore.inMemory(), MovingTime(clock, time.millis + 10_000L), platform, RecordedNotifications())
+        val window = window { ClockView(model) }
+        model.resume()
+        window.settle()
+        for (page in listOf("tab-alarms", "tab-world", "tab-stopwatch", "tab-timer")) {
+            window.click(page)
+            window.settle()
+            assertTrue(window.drawnIn(120) <= 2, "$page: two minutes, two pictures")
+        }
+        window.click("tab-world")
+        window.settle()
+        val minute = model.minuteOf(model.time.now())
+        window.drawnIn(60)
+        assertTrue(window.shows("9:${minute + 1}"), "the time still goes on")
+        model.release()
+    }
+
+    @Test
+    fun whatCountsSecondsStillShowsEachOfThem() = kpuiTest { clock ->
+        val model = ClockModel(SettingsStore.inMemory(), MovingTime(clock, time.millis + 10_300L), platform, RecordedNotifications())
+        val window = window { ClockView(model) }
+        model.resume()
+        window.settle()
+        // On another page meanwhile, where nothing shows the seconds; back on its own the timer is right at once.
+        model.requestTimer(300)
+        window.click("tab-alarms")
+        window.settle()
+        assertTrue(window.drawnIn(40) <= 1)
+        window.click("tab-timer")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(model.timerEndsAt!! - model.time.now(), model.timerRemaining)
+        window.settle()
+        assertEquals(20, window.drawnIn(20))
+        window.click("timer-toggle")
+        window.settle()
+        assertTrue(window.drawnIn(30) <= 1, "a paused timer stands")
+        window.click("tab-stopwatch")
+        window.settle()
+        window.click("stopwatch-toggle")
+        window.settle()
+        assertEquals(5, window.drawnIn(5))
+        window.click("stopwatch-toggle")
+        window.settle()
+        assertTrue(window.drawnIn(30) <= 1, "a stopped stopwatch stands")
+        model.release()
+    }
+
+    @Test
+    fun aSnoozedAlarmsMinutesCountFromItsOwnSecond() = kpuiTest { clock ->
+        // Snoozed at 9:42:20, so it rings again at 9:52:20 and its minutes change at the twentieth second.
+        val model = ClockModel(SettingsStore.inMemory(), MovingTime(clock, time.millis + 50_000L), platform, RecordedNotifications())
+        model.requestAlarm(9, 42, label = "Tea", skipUi = true)
+        val window = window { ClockView(model) }
+        model.resume()
+        window.advance(10_000)
+        model.fire()
+        window.advance(20_000)
+        window.click("ring-snooze")
+        window.settle()
+        assertTrue(window.shows("Alarm in 10 min"))
+        assertTrue(window.drawnIn(58) in 1..2)
+        window.drawnIn(3)
+        assertTrue(window.shows("Alarm in 9 min"), "not only when the clock's minute changes")
+        model.release()
+    }
+
+    @Test
+    fun aClockSetToAnotherTimeShowsItWithinASecond() = kpuiTest { clock ->
+        // What an awoken laptop sees too: hours went by, and the clock's wait knows nothing of them.
+        var skipped = 0L
+        val moving = MovingTime(clock, time.millis)
+        val jumping = object : ClockTime by moving {
+            override fun now(): Long = moving.now() + skipped
+        }
+        val model = ClockModel(SettingsStore.inMemory(), jumping, platform, RecordedNotifications())
+        val window = window { ClockView(model) }
+        model.resume()
+        window.click("tab-world")
+        window.settle()
+        assertTrue(window.shows("9:41"))
+        skipped = 3 * 3_600_000L
+        window.advance(1_000)
+        assertTrue(window.shows("12:41"))
+        model.release()
     }
 }

@@ -46,8 +46,11 @@ internal fun fitted(page: PdfPage, width: Float, height: Float): Rect {
  * The PDF reader (APPS-ROADMAP.md, W7): the pages side by side in a pager, each one zoomed
  * with two fingers or a double tap, a bar that says where one is and jumps to a page, all
  * pages small to choose from, and a search that marks what it found on the pages.
+ *
+ * With [onClose] the reader shows inside another app, which opened a document of its own in it:
+ * its bar begins with the way back there.
  */
-class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
+class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val onClose: (() -> Unit)? = null) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("PDF reader")
 
@@ -55,8 +58,9 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
     // over the page's own. Only the pages around the one shown are kept.
     private var details: Map<Int, Tiling> by state(emptyMap())
 
-    // Each page's stage as its paper last painted: the tiles are laid out on it. Read when a
-    // zoom settles, which comes after the page has been painted, and not by `render`.
+    // Each page's stage as it was last laid out, which is its size without the zoom: the tiles
+    // are laid out on it. Read when a zoom settles, which comes after the page has been
+    // painted, and not by `render`.
     private val stages = HashMap<Int, Size>()
 
     private var password by state("")
@@ -68,7 +72,9 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
      * at, so a page is as sharp as the zoom up to [MAX_ZOOM].
      */
     internal fun sharpen(index: Int, zoom: Float) {
-        val detail = if (zoom < 1.2f) 1 else ceil(zoom).toInt().coerceIn(2, MAX_DETAIL)
+        // A hair over a whole zoom is that zoom: fingers that end at 4 end at 4.0000005, where
+        // tiles for 5 would be too small to be drawn.
+        val detail = if (zoom < 1.2f) 1 else ceil(zoom - 0.01f).toInt().coerceIn(2, MAX_DETAIL)
         val stage = stages[index]
         val tiling = if (detail > 1 && stage != null) Tiling(detail, stage.width, stage.height) else null
         if (details[index] == tiling) return
@@ -81,6 +87,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        // A file's first PDF, or what else was dropped, which then says that it is none.
+        if (model.takesFiles) onFileDrop { event ->
+            (event.files.firstOrNull { it.name.endsWith(".pdf", ignoreCase = true) } ?: event.files.firstOrNull())?.let(model::openFile)
+        }
         navHost(model.nav, back = model::back) { screen ->
             when (screen) {
                 PdfScreen.Reader -> reader()
@@ -105,7 +115,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
             )
             PdfStatus.Opening -> div {
                 id("opening"); col(); flex1(); center()
-                text("Opening...") { color(theme.palette.textMuted) }
+                text("Opening…") { color(theme.palette.textMuted) }
             }
             is PdfStatus.Locked -> locked(status)
             is PdfStatus.Failed -> notice("This document cannot be opened", status.reason)
@@ -126,7 +136,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
 
     private fun Div.topBar(document: PdfDocument?) = div {
         val palette = theme.palette
-        row(); itemsCenter(); h(56.px); pl(20.px); pr(8.px); gap(2.px); flexNone()
+        row(); itemsCenter(); h(56.px); pl(if (onClose == null) 20.px else 8.px); pr(8.px); gap(2.px); flexNone()
+        if (onClose != null) barButton("close", AppIcons.Back, "Back") { onClose() }
         text(document?.name ?: "PDF reader") { flex1(); size(if (document == null) 22.px else 16.px); weight(FontWeight.Medium); ellipsis() }
         if (document != null) {
             barButton("search", AppIcons.Search, "Search") { if (model.searching) model.closeSearch() else model.openSearch() }
@@ -212,12 +223,11 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
         val tiling = details[index]
         val mark = theme.palette.accent
         zoomPan(maxZoom = MAX_ZOOM, onZoomChange = { zoom -> sharpen(index, zoom) }, block = { flex1() }) {
-            div {
+            stage({ width, height -> if (stages[index]?.let { it.width == width && it.height == height } != true) stages[index] = Size(width, height) }) {
                 flex1(); relative(); m(8.px)
                 // The paper, there before the page's picture has come, and under a page that
                 // leaves its background out.
                 canvas(block = { absolute(); inset(0.px) }) {
-                    stages[index] = Size(width, height)
                     quad(fitted(page, width, height), Color.White)
                 }
                 img(PagePicture(document.picture(index), document.pages[index])) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
@@ -227,6 +237,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
                     // A tap on a link follows it; anywhere else it is the page's (a double tap zooms).
                     div {
                         id("links"); absolute(); inset(0.px)
+                        // Not a button: it would be one without a name, as large as the page.
+                        role(Role.None)
                         onClick { event ->
                             val paper = fitted(page, event.bounds.width, event.bounds.height)
                             val x = (event.localPosition.x - paper.x) / paper.width * page.width
@@ -347,7 +359,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
         val matches = model.matches
         val counted = when {
             model.query.isBlank() -> ""
-            matches == null -> "..."
+            matches == null -> "…"
             matches.isEmpty() -> "None"
             else -> "${model.found + 1} of ${matches.size}"
         }
@@ -362,18 +374,21 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
     // All pages
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.pages() {
+    // The pages run on under the bar and the status bar (docs/LOOK.md, "The top is the page's").
+    private fun Div.pages() = underTop(height = 56.px, bar = {
+        div {
+            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") { size(20.px); weight(FontWeight.Medium) } }
+        }
+    }) { room -> pageTiles(room) }
+
+    private fun Div.pageTiles(room: Px) {
         val palette = theme.palette
         val document = model.document
-        div {
-            row(); itemsCenter(); h(56.px); pl(4.px); pr(8.px); gap(4.px); flexNone()
-            barButton("pages-back", AppIcons.Back, "Back") { model.back() }
-            text("Pages") { flex1(); size(20.px); weight(FontWeight.Medium) }
-        }
         if (document == null) return
         val count = document.pages.size
         val rows = (count + COLUMNS - 1) / COLUMNS
-        list(count = rows, estimatedHeight = TILE_HEIGHT.px, handle = overview, block = { id("page-list"); flex1(); minH(0.px) }) { row ->
+        list(count = rows, estimatedHeight = TILE_HEIGHT.px, handle = overview, block = { id("page-list"); flex1(); minH(0.px); pt(room); scrollPadding(top = room) }) { row ->
             row(); gap(8.px); px(12.px); pb(8.px)
             for (column in 0 until COLUMNS) {
                 val index = row * COLUMNS + column
@@ -432,6 +447,20 @@ private class PagePicture(private val picture: ImageRequest, private val page: P
         return picture.load(max(1, ceil(paper.width).toInt()), max(1, ceil(paper.height).toInt()))
     }
 }
+
+/**
+ * A page's stage, which tells [laidOut] its size whenever it is painted: the size it has
+ * without the zoom, while what is painted on it is as large as the zoom makes it. A zoom of two
+ * fingers ends on a page painted large, and tiles cut for that size would lie nowhere.
+ */
+private class Stage(private val laidOut: (Float, Float) -> Unit) : Div() {
+    override fun paint(origin: Point, cx: Window) {
+        laidOut(node.width, node.height)
+        super.paint(origin, cx)
+    }
+}
+
+private fun ParentElement.stage(laidOut: (Float, Float) -> Unit, block: Stage.() -> Unit): Stage = add(Stage(laidOut).apply(block))
 
 /**
  * The tiles of a page zoomed into. They lie where the paper was on a stage of [width] ×

@@ -3,20 +3,26 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-    <meta name="theme-color" content="#0b1220">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#222328" media="(prefers-color-scheme: dark)">
     <meta name="description" content="Try the kpui example apps in the browser: Isle, the launcher, calculator, weather, notes, calendar and more, each on its own.">
     <title>kpui apps</title>
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-full-180.png">
     <style>
-        html, body { margin: 0; height: 100%; overflow: hidden; background: #05080f; }
-        body { display: flex; flex-direction: column; font: 15px/1.5 system-ui, sans-serif; color: #9ca3af; }
+        /* The colours of the site's pages (site/style.css), light and dark from the system as the apps are. */
+        :root { --bg: #f7f7f8; --line: #e2e3e7; --muted: #5d6170; --accent: #2456d8; --lift: 0 24px 60px -24px rgb(0 0 0 / 0.3); color-scheme: light dark; }
+        @media (prefers-color-scheme: dark) {
+            :root { --bg: #1b1c20; --line: #34363d; --muted: #a4a7b3; --accent: #5b9bff; --lift: 0 24px 80px rgb(0 0 0 / 0.6); }
+        }
+        html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
+        body { display: flex; flex-direction: column; font: 15px/1.5 system-ui, sans-serif; color: var(--muted); }
         /* The way back to the list, over an app that is shown on its own. */
         header { display: none; flex: none; align-items: center; gap: 12px; height: 40px; padding: 0 16px; }
-        header a { color: #93c5fd; text-decoration: none; border-radius: 4px; }
+        header a { color: var(--accent); text-decoration: none; border-radius: 4px; }
         header a:hover { text-decoration: underline; }
-        header a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+        header a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         body[data-shape="phone"] header, body[data-shape="wide"] header { display: flex; }
         main { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
         #kpui-isle { display: block; width: 100%; height: 100%; outline: none; }
@@ -25,7 +31,7 @@
         @media (min-width: 600px) and (min-height: 500px) {
             body[data-shape="phone"] #kpui-isle, body[data-shape="wide"] #kpui-isle {
                 height: calc(100% - 24px); max-height: 920px; margin-bottom: 24px;
-                border-radius: 28px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+                border-radius: 28px; box-shadow: var(--lift), 0 0 0 1px var(--line);
             }
             body[data-shape="phone"] #kpui-isle { width: min(440px, 50vh); min-width: 360px; }
             body[data-shape="wide"] #kpui-isle { width: calc(100% - 48px); max-width: 1280px; border-radius: 12px; }
@@ -47,6 +53,14 @@
     <canvas id="kpui-isle"></canvas>
     <div id="message">Loading…</div>
 </main>
+<script>
+  // A file let go beside an app: the browser would leave the page and show it.
+  for (const type of ['dragover', 'drop']) addEventListener(type, e => {
+    if (e.defaultPrevented || !e.dataTransfer || !e.dataTransfer.types.includes('Files')) return;
+    e.dataTransfer.dropEffect = 'none';
+    e.preventDefault();
+  });
+</script>
 <script src="kpui-isle.js"></script>
 </body>
 </html>

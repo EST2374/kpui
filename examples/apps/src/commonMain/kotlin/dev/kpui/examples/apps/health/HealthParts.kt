@@ -23,22 +23,31 @@ internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = div 
     id(key); col(); p(16.px); drop(theme.palette.surface, 20f); block()
 }
 
+/**
+ * A page of kpui Health under its [header]: what [content] shows runs on under it and the status
+ * bar (docs/LOOK.md, "The top is the page's"), and leaves the room it gets.
+ */
+internal fun Div.underHeader(header: Div.() -> Unit, content: Div.(room: Px) -> Unit) =
+    underTop(height = 60.px, bar = header, content = content)
+
 /** The bar on top of a page below the overview: back, its [title], and what [actions] adds. */
 internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> Unit = {}) = div {
-    row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-    roundButton("back", AppIcons.Back, "Back") { back() }
-    text(title) { flex1(); size(20.px); weight(FontWeight.Medium) }
+    row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
+    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { size(20.px); weight(FontWeight.Medium); ellipsis() } }
     actions()
 }
 
-/** The column under a header, which scrolls and stays as wide as a phone. */
-internal fun Div.page(key: String, block: Div.() -> Unit) = div {
-    id(key); col(); flex1(); minH(0.px); overflowYScroll(); itemsCenter()
+/**
+ * The column under a header, which scrolls and stays as wide as a phone. It begins under the
+ * header and the status bar ([underTop]), and leaves them [top] at rest.
+ */
+internal fun Div.page(key: String, top: Px = 0.px, block: Div.() -> Unit) = div {
+    id(key); col(); flex1(); minH(0.px); overflowYScroll(); itemsCenter(); pt(top); scrollPadding(top = top)
     div { col(); wFull(); maxW(560.px); px(12.px); pb(24.px); gap(8.px); flexNone(); block() }
 }
 
 internal fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-    id(key); size(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+    id(key); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
     role(Role.Button); label(label)
     active { bg(theme.palette.surfacePressed) }
     onClick { onTap() }
@@ -118,12 +127,14 @@ internal fun ParentElement.settingLine(name: String, value: String) = div {
     text(value) { size(15.px); color(theme.palette.accent) }
 }
 
-internal fun ParentElement.settingSwitch(key: String, name: String, says: String, on: Boolean, change: (Boolean) -> Unit) = div {
-    row(); itemsCenter(); gap(16.px); py(8.px)
+internal fun ParentElement.settingSwitch(key: String, name: String, says: String?, on: Boolean, change: (Boolean) -> Unit) = div {
+    // The whole row takes the tap, as a settings row does; the switch keeps its own for the keyboard.
+    id("$key-row"); row(); itemsCenter(); gap(16.px); py(8.px); minH(44.px); cursorPointer()
+    onClick { change(!on) }
     div {
         col(); flex1(); minW(0.px); gap(2.px)
         text(name) { size(16.px) }
-        text(says) { size(13.px); color(theme.palette.textMuted) }
+        if (says != null) text(says) { size(13.px); color(theme.palette.textMuted) }
     }
     switch(on, style = { id(key); label(name) }) { change(it) }
 }
@@ -147,6 +158,12 @@ internal fun weekName(start: Long, current: Long, today: Long): String {
 /** "14:00", or "2 PM" where the phone shows twelve hours. */
 internal fun hourName(hour: Int, time: ClockTime): String =
     if (time.is24Hour) "$hour:00" else "${(hour + 11) % 12 + 1} ${if (hour < 12) "AM" else "PM"}"
+
+/** The hour from which a night without a longer rest counts as one: before it, the night goes on. */
+internal const val MORNING = 6
+
+/** The hour of the day at [millis], by the clock of [time]. */
+internal fun hourOf(millis: Long, time: ClockTime): Int = ((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 3_600_000L).toInt()
 
 /** The time of day at [millis]: "7:05", or "7:05 AM". */
 internal fun clockName(millis: Long, time: ClockTime): String {

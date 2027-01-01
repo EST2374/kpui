@@ -54,6 +54,7 @@ object SkiaFonts : FontSystem {
     private val requested = HashMap<Request, FontId>()
     private val byTypeface = HashMap<Long, FontId>()
     private val fallbacks = HashMap<Long, FontId?>()
+    private val emoji = HashMap<Long, FontId?>()
     private val coverage = HashMap<Long, Boolean>()
     private val fonts = HashMap<Long, Font>()
     private val metrics = HashMap<Long, FontMetrics>()
@@ -122,21 +123,31 @@ object SkiaFonts : FontSystem {
     override fun fallback(font: FontId, codePoint: Int): FontId? {
         val key = key(font, codePoint)
         if (key in fallbacks) return fallbacks[key]
-        val wanted = faces[font.value]
         // An emoji is asked for in its coloured form; many text fonts have a plain outline of it.
-        val languages = if (isEmoji(codePoint)) EMOJI else NO_LANGUAGES
-        val typeface = FontMgr.default.matchFamilyStyleCharacter(null, wanted.typeface.fontStyle, languages, codePoint)
-        val found = when {
-            typeface == null || typeface.getUTF32Glyph(codePoint) == 0.toShort() -> null
-            else -> {
-                val looks = (if (wanted.embolden) 1L else 0L) or (if (wanted.slant) 2L else 0L)
-                byTypeface.getOrPut((typeface.uniqueId.toLong() shl 2) or looks) {
-                    register(Face(typeface, wanted.embolden, wanted.slant))
-                }
-            }
-        }
+        val found = find(faces[font.value], codePoint, if (isEmoji(codePoint)) EMOJI else NO_LANGUAGES)
         fallbacks[key] = found
         return found
+    }
+
+    @Synchronized
+    override fun emoji(font: FontId, codePoint: Int): FontId? {
+        val key = key(font, codePoint)
+        if (key in emoji) return emoji[key]
+        val found = find(faces[font.value], codePoint, EMOJI)?.takeIf { id ->
+            faces[id.value].typeface.tableTags.any { it in COLOR_TABLES }
+        }
+        emoji[key] = found
+        return found
+    }
+
+    /** The system's face for [codePoint] that goes with [wanted], or null if none has it. */
+    private fun find(wanted: Face, codePoint: Int, languages: Array<String>): FontId? {
+        val typeface = FontMgr.default.matchFamilyStyleCharacter(null, wanted.typeface.fontStyle, languages, codePoint)
+        if (typeface == null || typeface.getUTF32Glyph(codePoint) == 0.toShort()) return null
+        val looks = (if (wanted.embolden) 1L else 0L) or (if (wanted.slant) 2L else 0L)
+        return byTypeface.getOrPut((typeface.uniqueId.toLong() shl 2) or looks) {
+            register(Face(typeface, wanted.embolden, wanted.slant))
+        }
     }
 
     private fun isEmoji(codePoint: Int): Boolean =
@@ -176,6 +187,9 @@ object SkiaFonts : FontSystem {
     private fun key(font: FontId, number: Int): Long = (font.value.toLong() shl 32) or (number.toLong() and 0xFFFFFFFFL)
 
     private val EMOJI = arrayOf("und-Zsye")
+
+    /** The tables that hold a font's coloured glyphs. */
+    private val COLOR_TABLES = setOf("CBDT", "COLR", "sbix", "SVG ")
     private val NO_LANGUAGES = arrayOf<String>()
 }
 

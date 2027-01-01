@@ -16,6 +16,26 @@ interface ProjectFs {
     /** The whole text of the file at [path], decoded as UTF-8. */
     suspend fun read(path: String): String
 
+    /**
+     * The whole text of the file at [path] for an editor, which keeps it as a rope. An
+     * implementation that can read a large file in several places at the same time does.
+     */
+    suspend fun readRope(path: String): FileText = FileText(read(path))
+
+    /**
+     * The text of the file at [path], or `null` when it looks like none ([BINARY_START]): what a
+     * search in every file of a project reads. An implementation that can tell from the file's
+     * start leaves the rest of a picture unread.
+     */
+    suspend fun readIfText(path: String): String? = read(path).takeUnless(::looksBinary)
+
+    /**
+     * The file at [path] as it is, for what is no text. Fails for one of more than [atMost]
+     * bytes, before all of it was read where that is known: it has to fit into memory, and
+     * maybe through a network. By default an implementation reads nothing but text.
+     */
+    suspend fun readBytes(path: String, atMost: Int): ByteArray = throw UnsupportedOperationException("Only text can be read here")
+
     /** Replaces the file at [path] with [text], encoded as UTF-8. */
     suspend fun write(path: String, text: String)
 
@@ -25,6 +45,19 @@ interface ProjectFs {
      * by default: an implementation says so once it has all four.
      */
     val managesFiles: Boolean get() = false
+
+    /**
+     * Whether what is at [path], a file or a project's folder, is only to be looked at: the editor
+     * shows such files and offers no command that would change them.
+     */
+    fun isReadOnly(path: String): Boolean = false
+
+    /**
+     * Whether the file at [path] can be read without a second thought. Where reading one is a
+     * request to somebody's server, a search through the whole project would be thousands: the
+     * editor then looks only into the files that are here, those opened before.
+     */
+    fun isNear(path: String): Boolean = true
 
     /**
      * Whether [delete] puts things into the system's trash, where they can be found again,
@@ -38,7 +71,7 @@ interface ProjectFs {
     /** Makes the folder [path] and the folders above it that are missing. Fails when something is there already. */
     suspend fun createFolder(path: String): Unit = throw UnsupportedOperationException("Folders cannot be made here")
 
-    /** Gives the file or folder at [from] the path [to]. Fails when something is there already. */
+    /** Gives the file or folder at [from] the path [to], in the same folder or in another one that is there. Fails when something is at [to] already. */
     suspend fun rename(from: String, to: String): Unit = throw UnsupportedOperationException("Nothing can be renamed here")
 
     /** Deletes the file at [path], or the folder with everything in it; see [deletesToTrash]. */
@@ -81,12 +114,36 @@ interface ProjectFs {
      */
     fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? = null
 
+    /**
+     * Whether every folder of a project can be watched: not where each one is a message to
+     * another machine, or where nothing can be watched at all.
+     */
+    val watchesProjects: Boolean get() = false
+
     /** What Git knows about the files here; `null`, as by default, where nobody can ask it. */
     val git: Git? get() = null
+
+    /** The texts that the files here had before, or `null`, as by default, where nobody keeps them ([RecordedFs]). */
+    val history: LocalHistory? get() = null
 }
 
-/** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */
-data class FsEntry(val name: String, val path: String, val isDirectory: Boolean)
+/**
+ * An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is
+ * a folder; [isLink] where that is known and it is a link to one somewhere else.
+ */
+data class FsEntry(val name: String, val path: String, val isDirectory: Boolean, val isLink: Boolean = false)
+
+/** How much of a file's start tells whether it is a text: one with a NUL in it is none, as Git and grep have it. */
+const val BINARY_START: Int = 4096
+
+/** Whether [text] has a NUL among its first characters ([BINARY_START]). */
+fun looksBinary(text: String): Boolean {
+    for (i in 0 until minOf(text.length, BINARY_START)) if (text[i] == '\u0000') return true
+    return false
+}
+
+/** Why a file is not read by [ProjectFs.readBytes] that may have [atMost] bytes and has more. */
+fun largerThan(atMost: Int): String = "it is larger than ${fileSize(atMost.toLong())}"
 
 /** Sorts entries the way [ProjectFs.list] returns them: folders first, then by name, ignoring case. */
 fun List<FsEntry>.sortedForListing(): List<FsEntry> =
