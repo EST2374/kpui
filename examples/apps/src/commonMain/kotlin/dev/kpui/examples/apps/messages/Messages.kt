@@ -253,6 +253,10 @@ interface MessageStore {
      * outbox at once, shows as [Delivery.Sending], and moves to sent, delivered or failed as
      * the network reports. A long text goes as several parts that the phone at the other end
      * puts together. Clears the conversation's draft.
+     *
+     * It throws when the phone did not take the message: then nothing was sent and nothing here
+     * holds the text, which is for the caller to keep. What goes wrong later is the message's
+     * [Delivery.Failed].
      */
     suspend fun send(thread: Long, to: String, text: String)
 
@@ -263,7 +267,8 @@ interface MessageStore {
      * moves to sent or failed as the network answers. Clears the conversation's draft.
      *
      * Returns the attachments that do not fit in one MMS of [mmsMaxBytes] (or could not be
-     * read); then it sent nothing, so that nothing goes without the user knowing.
+     * read); then it sent nothing, so that nothing goes without the user knowing. It throws as
+     * [send] does when the phone did not take the message.
      */
     suspend fun sendMms(thread: Long, to: List<String>, text: String, attachments: List<Attachment>): List<Attachment>
 
