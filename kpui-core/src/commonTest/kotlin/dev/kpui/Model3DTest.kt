@@ -289,6 +289,54 @@ class Model3DTest {
     }
 
     @Test
+    fun aFileThatAsksForMoreThanItHasDataForIsRefused() {
+        fun refused(json: String) {
+            val message = assertFailsWith<ModelFormatException> { Model3D.gltf(json.encodeToByteArray()) }.message!!
+            assertTrue("more memory than the file has data for" in message, message)
+        }
+        fun zeros(count: Int, type: String = "VEC3") = """{"componentType":5126,"count":$count,"type":"$type"}"""
+        fun file(accessors: String, primitive: String, more: String = "") =
+            """{"asset":{"version":"2.0"},"accessors":[$accessors],"meshes":[{"primitives":[$primitive]}]$more}"""
+        // An accessor without a buffer view is all zeros, and nothing says how many are meant: 72 MB here.
+        refused(file(zeros(6_000_000), """{"attributes":{"POSITION":0}}"""))
+        refused(file(zeros(49_999_999), """{"attributes":{"POSITION":0}}"""))
+        // Neither do many small ones together: 100,000 vertices are few, two hundred times they are not.
+        val few = zeros(100_000)
+        refused(file(few, """{"attributes":{"POSITION":0,"NORMAL":0},"targets":[${List(200) { "{\"POSITION\":0}" }.joinToString(",")}]}"""))
+        refused(file(few, """{"attributes":{"POSITION":0,"NORMAL":0},"targets":[${List(200) { "{}" }.joinToString(",")}]}"""))
+        refused(file(few, List(200) { """{"attributes":{"POSITION":0,"NORMAL":0}}""" }.joinToString(",")))
+        refused(file(few, """{"attributes":{"POSITION":0,"NORMAL":0}}""", ""","nodes":[{}],"animations":[{"channels":[${
+            List(200) { """{"sampler":0,"target":{"node":0,"path":"translation"}}""" }.joinToString(",")
+        }],"samplers":[{"input":1,"output":0}]}]""").replace(few, few + "," + zeros(100_000, "SCALAR")))
+        // A few of them are a model like any other.
+        val model = Model3D.gltf(file(zeros(300), """{"attributes":{"POSITION":0,"NORMAL":0},"targets":[{},{"POSITION":0}]}""", ""","nodes":[{"mesh":0}]""").encodeToByteArray())
+        assertEquals(100, model.triangleCount)
+    }
+
+    @Test
+    fun partsThatShareTheirDataAreCountedAgainstIt() {
+        // One accessor of real data that many morph targets name: 30,000 vertices, 360 kB.
+        val file = File()
+        val positions = file.floats("VEC3", *FloatArray(90_000))
+        fun sharing(targets: Int) = file.json(
+            """"meshes":[{"primitives":[{"attributes":{"POSITION":$positions,"NORMAL":$positions},"targets":[${List(targets) { "{\"POSITION\":$positions}" }.joinToString(",")}]}]}]""",
+            """{"uri":"data:application/octet-stream;base64,${Base64.encode(file.binary)}","byteLength":${file.binary.size}}""",
+        ).encodeToByteArray()
+        Model3D.gltf(sharing(20))
+        val message = assertFailsWith<ModelFormatException> { Model3D.gltf(sharing(500)) }.message!!
+        assertTrue("more memory than the file has data for" in message, message)
+    }
+
+    @Test
+    fun aChunkThatSaysItIsLargerThanTheFileIsRefused() {
+        val file = File()
+        val whole = file.glb(""""meshes":[{"primitives":[{"attributes":{${file.triangle()}}}]}]""")
+        for (i in 0 until 4) whole[12 + i] = (0x7FFFFFF0 ushr (8 * i)).toByte()
+        val message = assertFailsWith<ModelFormatException> { Model3D.gltf(whole) }.message!!
+        assertTrue("a chunk of it reaches past its end" in message, message)
+    }
+
+    @Test
     fun aSheetWithTwoSidesGetsBacksAndAClosedShapeNone() {
         val file = File()
         val attributes = file.triangle()

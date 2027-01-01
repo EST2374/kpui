@@ -87,7 +87,7 @@ class TodoTool internal constructor(private val fs: ProjectFs) : View() {
 
     private suspend fun hitsIn(files: List<FileIndex.File>): Pair<List<ProjectFileHits>, Boolean> {
         val open = onOpenTexts()
-        return withContext(Dispatchers.Default) {
+        return withContext(fs.readsOn) {
             ProjectSearch.find(files, { path -> open[path]?.toString() ?: fs.readIfText(path) }, MOST) { file, text, limit -> Todos.of(file.name, text, limit) }
         }
     }

@@ -39,14 +39,6 @@ object ToolboxIcons {
         AppIconLayer("M42.7 51.46c3.02 5.94 7.9 10.79 13.84 13.84l4.62 -4.62c0.57 -0.57 1.41 -0.76 2.14 -0.5 2.35 0.78 4.89 1.2 7.5 1.2 1.16 0 2.1 0.95 2.1 2.1V70.8c0 1.16 -0.95 2.1 -2.1 2.1 -19.72 0 -35.7 -15.98 -35.7 -35.7 0 -1.16 0.95 -2.1 2.1 -2.1h7.35c1.16 0 2.1 0.95 2.1 2.1 0 2.62 0.42 5.15 1.2 7.5 0.23 0.73 0.06 1.55 -0.53 2.14l-4.62 4.62z"),
     )
 
-    /** `ic_music`. */
-    val Music = AppIcon(
-        rgb(0xFF6B9A), rgb(0xD6295F),
-        AppIconLayer("M32,70 a8,8 0 1 0 16,0 a8,8 0 1 0 -16,0 z"),
-        AppIconLayer("M60,64 a8,8 0 1 0 16,0 a8,8 0 1 0 -16,0 z"),
-        AppIconLayer("M44,36 h4 v34 h-4 z M72,28 h4 v36 h-4 z M44,36 L76,28 V36 L44,44 z"),
-    )
-
     /** `ic_photos`; the hills run the other way round than there, where the fill rule is even-odd, to stay a hole here. */
     val Photos = AppIcon(
         rgb(0xFFC24B), rgb(0xF07D0C),
