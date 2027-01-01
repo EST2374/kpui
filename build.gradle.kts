@@ -240,6 +240,9 @@ tasks.register("verify") {
     // Isle and the example apps as a page: the part of examples/apps that is compiled for the
     // browser, and its stand-in for Java's decimals against what the JVM gives.
     dependsOn(":examples:isle-web:wasmJsBrowserTest")
+    // The messenger as a page (MESSENGER-ROADMAP C14): the chat and its Matrix side compiled for the
+    // browser, and the page's own store, sign-in and pictures.
+    dependsOn(":examples:messenger-web:wasmJsBrowserTest")
     // The editor as a page (track E): its model's and views' tests, and the page's own way to files.
     dependsOn(":examples:editor:shared:wasmJsBrowserTest", ":examples:editor:web:wasmJsBrowserTest")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {

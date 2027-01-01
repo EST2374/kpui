@@ -21,6 +21,9 @@ import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.RemoteProtocol
 import dev.kpui.editor.model.remote.SocketLspTransport
+import dev.kpui.editor.model.remote.SshAddress
+import dev.kpui.editor.model.remote.SshProject
+import dev.kpui.editor.ui.ElsewhereProject
 import dev.kpui.editor.ui.IdeView
 import dev.kpui.editor.ui.OpenedProbe
 import dev.kpui.editor.ui.Workbench
@@ -75,6 +78,11 @@ import kotlin.system.exitProcess
  * its programs. The connection is sealed with keys from the
  * token (`RemoteProtocol`), so the network it crosses cannot read or change the code.
  *
+ * Projects over SSH: File | Open over SSH… asks for `user@machine:/folder` and opens that folder
+ * with this machine's `ssh` ([SshProject]), and `--ssh=user@machine:/folder` does so at the
+ * start. Nothing of the editor runs on the other machine: its files go over SFTP, and Git, the
+ * language servers that are installed there and the terminal are started there by `ssh`.
+ *
  * With `--startup` (stage E4) the program ends once the file it was given is painted, and prints
  * the memory it held then (the time to it is measured from outside), for comparing with the
  * native program; it opens one path, the folder it was started in without one, and remembers nothing.
@@ -92,6 +100,7 @@ fun main(args: Array<String>) {
         println("The one before is refused from now on, but by an editor that already serves only once it is started again.")
         return
     }
+    val ssh = args.firstOrNull { it.startsWith("--ssh=") }?.removePrefix("--ssh=")
     if ("--serve" in args || startup || remote != null) {
         // One project for the whole run: served, measured, or on another machine.
         val given = paths.firstOrNull() ?: File(".").absoluteFile.normalize()
@@ -125,11 +134,22 @@ fun main(args: Array<String>) {
         })
         searchOnDoubleShift(window.frame, bench)
         if (LinuxShells.available) bench.shells = LinuxShells
+        bench.openElsewhere = { address -> overSsh(address, commands, log) }
         bench.links = DesktopLinks
         bench.pdfs = PopplerPdfs(ProcessConverters)
         bench.onOpenUrl = Browser::open
         bench.start(plan)
+        ssh?.let { bench.openPath(SshAddress.parse(it)?.url() ?: it) }
     }
+}
+
+// A folder on another machine as the workbench opens one: its files, and what runs there.
+private suspend fun overSsh(address: SshAddress, commands: List<ServerCommand>, log: (String) -> Unit): ElsewhereProject {
+    val project = SshProject.open(address, commands, log)
+    return ElsewhereProject(
+        project.fs, project.root, address.url(project.root), address.host, project.servers,
+        if (LinuxShells.available) project.shells(LinuxShells) else null, project.file, project::close,
+    )
 }
 
 /**

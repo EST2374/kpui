@@ -2021,6 +2021,38 @@ class ChatTest {
         assertFalse(fresh.signedIn)
     }
 
+    /** A page in a browser has no kpui account: a server's name is the way in, and its own page takes this page's place. */
+    @Test
+    fun aPageInABrowserBeginsWithTheServersName() {
+        val inside = FakeChatBackend(signedIn = false)
+        var went: ChatServer? = null
+        val page = object : ChatBackend by inside {
+            override val inPage: Boolean get() = true
+
+            override suspend fun findServer(name: String) = ChatServer(name, "https://$name", password = false, browser = true)
+
+            override suspend fun signInWithBrowser(server: ChatServer) {
+                went = server
+                inside.signInWithBrowser(server)
+            }
+        }
+        val fresh = ChatModel(page)
+        val window = open { ChatView(fresh) }
+        assertFalse(window.shows("kpui account"))
+        assertFalse(window.shows("I have an invite"))
+        window.click("other-server")
+        window.renderPng()
+        window.window.textInput("chat.example")
+        window.click("start-go")
+        window.renderPng()
+        assertTrue(window.shows("Go to its page"))
+        assertFalse(window.shows("Open the browser"))
+        window.click("start-go")
+        window.renderPng()
+        assertEquals("chat.example", went?.name)
+        assertTrue(fresh.signedIn)
+    }
+
     @Test
     fun aDeviceWithoutAnAccountGetsOneFirst() {
         val door = Door()
