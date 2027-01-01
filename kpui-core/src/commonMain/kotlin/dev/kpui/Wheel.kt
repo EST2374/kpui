@@ -197,6 +197,8 @@ class Wheel internal constructor(
     // -----------------------------------------------------------------------------------------
 
     private fun press(event: MouseEvent) {
+        // Only the left button catches it: the release of another one need not come back here.
+        if (event.button != MouseButton.Left) return event.propagate()
         val window = event.window
         val mem = memoryOf(window)
         mem.caught = mem.settleMillis > 0f
@@ -205,7 +207,9 @@ class Wheel internal constructor(
         if (mem.caught) window.invalidate(elementId)
     }
 
-    private fun release(event: MouseEvent) = letGo(event.window)
+    private fun release(event: MouseEvent) {
+        if (event.button == MouseButton.Left) letGo(event.window) else event.propagate()
+    }
 
     private fun cancel() {
         letGo(window ?: return)

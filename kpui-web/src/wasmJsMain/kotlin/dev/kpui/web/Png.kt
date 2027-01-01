@@ -6,7 +6,9 @@ internal class Pixels(val width: Int, val height: Int, val argb: IntArray)
 /**
  * Decodes a PNG of 8 bits per channel (grey, grey and alpha, RGB, RGBA or a palette of up to 8
  * bits), not interlaced, at once: a page's own decoders answer later, and a glyph is wanted
- * while a frame is drawn. Null if [bytes] are not such a PNG.
+ * while a frame is drawn. What is see-through (`tRNS`) is so, in a palette and as the one colour
+ * that a grey or an RGB picture names. Null if [bytes] are not such a PNG, or one of more pixels
+ * than a page should hold.
  */
 internal fun decodePng(bytes: ByteArray): Pixels? {
     if (bytes.size < 8 || bytes[1] != 'P'.code.toByte() || bytes[2] != 'N'.code.toByte() || bytes[3] != 'G'.code.toByte()) return null
@@ -56,14 +58,18 @@ internal fun decodePng(bytes: ByteArray): Pixels? {
     val compressed = ByteArray(data.sumOf { it.size })
     var offset = 0
     for (part in data) { part.copyInto(compressed, offset); offset += part.size }
+    // As many as kpui-core takes in a JPEG or a WebP. Below it, what is worked out from the size
+    // here fits its numbers.
+    if (width.toLong() * height > MOST_PIXELS) return null
     val bitsPerPixel = channels * depth
-    val rawSize = ((width.toLong() * bitsPerPixel + 7) / 8 + 1) * height
+    val rowSize = (width.toLong() * bitsPerPixel + 7) / 8
+    val rawSize = (rowSize + 1) * height
     // The header can claim any size, and the page ends for good when it asks for more memory
     // than there is. What the data can become says how much the picture really has: deflate
     // makes at most 1032 bytes of one.
-    if (width.toLong() * height * 4 > Int.MAX_VALUE || rawSize > MOST_OF_A_BYTE * compressed.size + 1024) return null
-    val stride = (width * bitsPerPixel + 7) / 8
-    val raw = ByteArray((stride + 1) * height)
+    if (rawSize > MOST_OF_A_BYTE * compressed.size + 1024) return null
+    val stride = rowSize.toInt()
+    val raw = ByteArray(rawSize.toInt())
     // The zlib stream: two header bytes, then deflate.
     if (compressed.size < 2 || Inflater(compressed, 2, raw).inflate() < raw.size) return null
 
@@ -94,6 +100,14 @@ internal fun decodePng(bytes: ByteArray): Pixels? {
         }
     }
 
+    // The one colour that is clear in a picture without alpha: two bytes a channel, of which one of
+    // 8 bits has the lower. A chunk of another length says nothing, as libpng takes it.
+    val clear = when {
+        type == 0 && transparency.size == 2 -> (transparency[1].toInt() and 0xFF) * 0x010101
+        type == 2 && transparency.size == 6 ->
+            ((transparency[1].toInt() and 0xFF) shl 16) or ((transparency[3].toInt() and 0xFF) shl 8) or (transparency[5].toInt() and 0xFF)
+        else -> -1
+    }
     val argb = IntArray(width * height)
     for (y in 0 until height) {
         val row = y * (stride + 1) + 1
@@ -118,6 +132,7 @@ internal fun decodePng(bytes: ByteArray): Pixels? {
                     if (index < transparency.size) alpha = transparency[index].toInt() and 0xFF
                 }
             }
+            if ((r shl 16) or (g shl 8) or b == clear) alpha = 0
             if (alpha < 255) {
                 r = (r * alpha + 127) / 255
                 g = (g * alpha + 127) / 255
@@ -131,6 +146,9 @@ internal fun decodePng(bytes: ByteArray): Pixels? {
 
 // How many bytes deflate can make of one at most (zlib's technical details: 1032 to 1).
 private const val MOST_OF_A_BYTE = 1032L
+
+// The most pixels of a picture that is read, 8192 by 8192.
+private const val MOST_PIXELS = 1L shl 26
 
 private fun u32(bytes: ByteArray, at: Int): Int =
     ((bytes[at].toInt() and 0xFF) shl 24) or ((bytes[at + 1].toInt() and 0xFF) shl 16) or
