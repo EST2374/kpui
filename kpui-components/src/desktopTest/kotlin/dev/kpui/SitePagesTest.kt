@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 /**
  * Keeps the project's site (`site/`) and its documents in step with the code: that the pages show
  * the samples [GuideSamplesTest] runs, that every component and style selector has its place on
- * them, and that links lead somewhere. A new component without a line on its page fails here,
+ * them, that the names and the measurements on them exist, and that links lead somewhere. A new component without a line on its page fails here,
  * in the change that adds it, and not months later when somebody reads the page.
  */
 class SitePagesTest {
@@ -16,6 +16,9 @@ class SitePagesTest {
     private val site = File(root, "site")
     private val guides = pages("docs")
     private val components = pages("components")
+
+    /** Pages with the guides' navigation that are a folder of their own. */
+    private val alone = listOf("downloads", "numbers", "platforms").map { File(site, "$it/index.html") }
 
     private fun pages(folder: String): List<File> =
         File(site, folder).listFiles { file -> file.extension == "html" }!!.sortedBy { it.name }.also { check(it.isNotEmpty()) }
@@ -59,11 +62,59 @@ class SitePagesTest {
         nothing(selectors.filterNot { it in shown }, "Style selectors no page in site/components names")
     }
 
+    /**
+     * What a guide or a component's page calls by name has to be in the API dumps. It looks at what
+     * is written as code in the text: what is called (`name(`, `name { }`), what comes after a dot
+     * and what begins with a capital. It does not see a parameter's name that stands alone, nor a
+     * name that exists, but in another class than the one the page means.
+     */
+    @Test
+    fun theNamesOnThePagesExist() {
+        val dumps = root.listFiles { file -> File(file, "api").isDirectory }!!.filter { it.name.startsWith("kpui-") }
+            .flatMap { module -> File(module, "api").walk().filter { it.extension == "api" } }
+        val known = HashSet<String>(FOREIGN)
+        for (dump in dumps) dump.forEachLine { line -> WORD.findAll(line.substringBefore("//")).forEach { known += it.value } }
+        assertTrue("textField" in known && "HeadlessWindow" in known, "the dumps are read: ${dumps.map { it.fromRoot() }}")
+        // The views of the samples, and the parts of the style selectors, `slider.thumb`.
+        WORD.findAll(File("src/desktopTest/kotlin/dev/kpui/GuideSamplesTest.kt").readText()).forEach { known += it.value }
+        for (file in sources()) SELECTOR.findAll(file.readText()).forEach { known += it.groupValues[1].split('.') }
+        val unknown = (guides + components).filter { "class=\"version\"" in it.readText() }.flatMap { page ->
+            CODE.findAll(page.readText().replace(BLOCK, "")).map { it.groupValues[1].replace(TAG, "").unescaped().replace(QUOTED, "\"\"") }
+                .filterNot { NO_KOTLIN.containsMatchIn(it) }
+                .flatMap { code -> NAMES.flatMap { names -> names.findAll(code).map { it.groupValues[1] } }.filterNot { it in known }.map { "${page.fromRoot()}: $it in $code" } }
+        }
+        nothing(unknown.distinct(), "Names on the site that no API dump has")
+    }
+
+    /**
+     * Every number in the tables and bars of the site's measurements is one of docs/PERFORMANCE.md.
+     * That the number belongs to what stands beside it, a reader has to check.
+     */
+    @Test
+    fun theMeasurementsAreTheDocuments() {
+        fun numbers(text: String) = NUMBER.findAll(text.replace(GROUPED, "$1")).map { it.value }
+        val measured = numbers(File(root, "docs/PERFORMANCE.md").readText()).toSet()
+        val start = File(site, "index.html").readText()
+        val section = start.substring(start.indexOf("<section id=\"numbers\""), start.indexOf("<section class=\"room\" id=\"gpui\""))
+        val shown = mapOf(
+            "site/index.html" to MEASURED.findAll(section).toList() + MEASURED.findAll(start.substringBefore("<section id=\"numbers\"").substringAfter("id=\"editor\"")),
+            "site/numbers/index.html" to CELL.findAll(File(site, "numbers/index.html").readText()).toList(),
+        )
+        for ((page, found) in shown) assertTrue(found.size > 3, "the numbers of $page are found")
+        val invented = shown.flatMap { (page, found) ->
+            found.flatMap { match ->
+                val text = match.groupValues[1].replace(TAG, "")
+                numbers(text).filterNot { it in measured }.map { "$page: $it in $text" }
+            }
+        }
+        nothing(invented, "Measurements on the site that docs/PERFORMANCE.md does not have")
+    }
+
     @Test
     fun everyPageHasTheSameNavigation() {
         fun navigation(page: File) = NAVIGATION.find(page.readText())!!.value.replace(" aria-current=\"page\"", "")
         val first = navigation(guides.first())
-        for (page in guides + components) {
+        for (page in guides + components + alone) {
             assertEquals(first, navigation(page), "the pages beside ${page.fromRoot()}")
             val name = "../${page.parentFile.name}/${page.name}"
             assertTrue("href=\"$name\"" in first, "$name is in no page's navigation")
@@ -130,6 +181,20 @@ class SitePagesTest {
         val BUILDER = Regex("(?m)^fun ParentElement\\.(\\w+)\\(")
         val SELECTOR = Regex("styles\\.apply\\([^\"\\n]*\"([a-z.]+)\"")
         val LINK = Regex("(?:href|src|srcset)=\"([^\"]+)\"")
+        val CODE = Regex("<code>(.*?)</code>", RegexOption.DOT_MATCHES_ALL)
+        val BLOCK = Regex("<pre.*?</pre>", RegexOption.DOT_MATCHES_ALL)
+        val QUOTED = Regex("\"[^\"]*\"")
+        val WORD = Regex("[A-Za-z_]\\w*")
+        /** Paths, commands, files, and the ends of selectors, `.primary`. */
+        val NO_KOTLIN = Regex("[/\\\\]|\\.(md|kt|kts|json|css|glb|desktop|properties)\\b|^[:\\-.]")
+        val NAMES = listOf(Regex("\\b([A-Za-z_]\\w*)\\s*(?=[({])"), Regex("[\\w)]\\.([A-Za-z_]\\w*)"), Regex("\\b([A-Z]\\w*[a-z]\\w*)"))
+        /** What the pages name that is Kotlin's, Android's, Gradle's or this test's. */
+        val FOREIGN = listOf("Application", "Dispatchers", "GuideSamplesTest", "IO", "Main", "dir", "github", "if", "includeBuild")
+        /** The bars and the large numbers of the start page, and a cell of a table. */
+        val MEASURED = Regex("<(?:span class=\"track\"[^>]*|dd class=\"big\")>(.*?)</(?:span></dd|dd)>")
+        val CELL = Regex("<td>(.*?)</td>")
+        val NUMBER = Regex("\\d+(?:\\.\\d+)?")
+        val GROUPED = Regex("(\\d)[ ,\u00a0](?=\\d{3}(?!\\d))")
         val FENCE = Regex("```.*?```", RegexOption.DOT_MATCHES_ALL)
         val INLINE_CODE = Regex("`[^`\\n]*`")
         val MARKDOWN_LINK = Regex("]\\(([^)\\s]+)\\)")
