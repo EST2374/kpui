@@ -119,14 +119,17 @@ private class AndroidLocation(private val context: Context) : WeatherPlatform {
     }
 
     // The town's name from Android's geocoder, which needs the network; a position does without.
+    // The maps may have been allowed the exact place, and the permission is the whole app's. The
+    // weather needs a kilometre only, so the place is rounded before anybody is asked about it.
     private suspend fun name(location: Location): Place = withContext(Dispatchers.IO) {
+        val near = Place("", "", location.latitude, location.longitude, here = true).rounded()
         val address = runCatching {
             @Suppress("DEPRECATION")
-            Geocoder(context, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()
+            Geocoder(context, Locale.getDefault()).getFromLocation(near.latitude, near.longitude, 1)?.firstOrNull()
         }.getOrNull()
         val name = address?.locality ?: address?.subAdminArea ?: address?.adminArea ?: "My location"
         val region = listOfNotNull(address?.adminArea, address?.countryName).filter { it != name }.joinToString(", ")
-        Place(name, region, location.latitude, location.longitude, here = true)
+        near.copy(name = name, region = region)
     }
 
     companion object {

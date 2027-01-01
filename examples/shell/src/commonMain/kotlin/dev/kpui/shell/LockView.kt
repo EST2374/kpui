@@ -5,6 +5,18 @@ import dev.kpui.*
 /** What came of asking whether a password is right; [said] is what the system had to say about it. */
 class Verdict(val right: Boolean, val said: String = "")
 
+/** One way to lock the session; [lock] tells whether the session is locked now. */
+class LockWay(val name: String, val lock: suspend () -> Boolean)
+
+/**
+ * Locks with the first of [ways] that works and tells whether one did. A way that cannot lock
+ * must say so: what comes after it is tried only then, and the user is told only when none did.
+ */
+suspend fun lockWith(ways: List<LockWay>): Boolean {
+    for (way in ways) if (way.lock()) return true
+    return false
+}
+
 /**
  * What the lock screen is asked and shows. There is one for all the monitors, so what is typed on
  * one shows on the others. [check] asks the system, and [open] unlocks: it is called only once
