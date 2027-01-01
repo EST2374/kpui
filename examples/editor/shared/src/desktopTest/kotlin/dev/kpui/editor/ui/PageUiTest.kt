@@ -34,7 +34,7 @@ class PageUiTest {
     }
 
     private fun window(theme: Theme = Theme.light(), scale: Float = 1f, width: Int = 1300, height: Int = 800): Pair<IdeView, HeadlessWindow> {
-        val ide = IdeView(NioProjectFs, root.path)
+        val ide = IdeView(NioProjectFs, root.invariantSeparatorsPath)
         val window = HeadlessWindow(width, height, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         pass(window)
@@ -59,7 +59,7 @@ class PageUiTest {
         }
     }
 
-    private fun put(name: String, text: String): String = File(root, name).apply { parentFile.mkdirs(); writeText(text) }.path
+    private fun put(name: String, text: String): String = File(root, name).apply { parentFile.mkdirs(); writeText(text) }.invariantSeparatorsPath
 
     private fun open(ide: IdeView, window: HeadlessWindow, path: String): EditorView {
         ide.open(path)
@@ -193,7 +193,7 @@ class PageUiTest {
         val (ide, window) = window()
         val editor = open(ide, window, put("a.txt", "# One\n"))
         assertNull(editor.page)
-        editor.moved(File(root, "a.md").path)
+        editor.moved(File(root, "a.md").invariantSeparatorsPath)
         until(window, "the page") { editor.page?.page != null }
         assertNotNull(editor.page)
     }
@@ -252,7 +252,7 @@ class PageUiTest {
         editor.code.refresh()
         until(window, "the other colour") { middle() == Color.RED }
         // Other files of Android's stay the text they are.
-        assertNull(open(ide, window, "$root/res/values/colors.xml").drawing)
+        assertNull(open(ide, window, "${root.invariantSeparatorsPath}/res/values/colors.xml").drawing)
     }
 
     @Test
@@ -295,7 +295,7 @@ class PageUiTest {
             for (file in listOf("sample.md", "sample.adoc", "README.md", "layers.svg", "icon.svg", "ic_weather.xml")) {
                 val (ide, window) = window(theme, scale = 2f, width = 1500, height = 1000)
                 ide.onOpenUrl = {}
-                open(ide, window, File(root, file).path)
+                open(ide, window, File(root, file).invariantSeparatorsPath)
                 pass(window, 300)
                 pass(window, 300)
                 window.screenshot(File(out, "page-$file-$name.png"))
@@ -305,7 +305,7 @@ class PageUiTest {
         }
         val (ide, window) = window(Theme.light(), scale = 2f, width = 390, height = 800)
         ide.changeSettings(ide.settings.copy(pageSide = PageSide.Page))
-        open(ide, window, File(root, "sample.md").path)
+        open(ide, window, File(root, "sample.md").invariantSeparatorsPath)
         pass(window, 300)
         window.screenshot(File(out, "page-phone.png"))
     }

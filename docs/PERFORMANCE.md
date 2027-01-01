@@ -2,7 +2,8 @@
 
 What a frame costs on the JVM and on Kotlin/Native, measured with the scenarios of
 [benchmarks/README.md](../benchmarks/README.md) (roadmap M0), how that compares with Compose
-Desktop drawing the same views (P1), and what was learnt making the native build keep up (M9). Start-up and memory are in the roadmap (M6, part 5) and repeated below.
+Desktop drawing the same views (P1), and what was learnt making the native build keep up (M9). Start-up and memory are in the roadmap (M6, part 5) and repeated below. The latest measurement of all of it,
+with the state before it run beside it, is the first section after "How to measure".
 
 ## How to measure
 
@@ -32,6 +33,141 @@ KPUI_RENDERER=gpu taskset -c 0-11 ./gradlew --no-daemon :benchmarks:run
 `--no-daemon` matters for the JVM: the benchmark's JVM is forked by Gradle and inherits its
 affinity, which a daemon started earlier does not have. Compare numbers from one sitting only;
 the power profile (and whether the machine runs on battery) moves all of them.
+
+## The state on 2026-12-31, against 2026-12-11
+
+Everything below was measured again on 2026-12-31 at `1ea9898fa`, on the laptop of the other
+sections (Core Ultra 7 155H, Intel Arc graphics through Vulkan, Linux 7.4), in its power-saver
+profile on mains, pinned to the performance cores and without a Gradle daemon, with OpenJDK
+25.0.5 and Kotlin/Native 2.4.20. The tables further down are the measurements of their own days
+and stay as they were: numbers of two sittings do not compare, as the first table shows.
+
+**The machine was slower that evening, by what Compose tells.** The Compose twin has not changed
+since 2026-11-28 (Compose Desktop 1.12.2, the same views), and yet it took a quarter to a half
+longer than in the table of that day: 252 ms instead of 188 for a steady frame of the tree of
+10 000 rows. So only the ratio to Compose says something about kpui here. Each number is the mean
+of the second and third of three runs (the first ran beside another build and was left out); the
+two runs differed by under 10 % except where a range is given.
+
+| Scenario | kpui frame | Compose frame | kpui latency | Compose latency | kpui alloc | Compose alloc |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bigList` / `firstFrame` | 389 | 3 708 | – | – | 99.1 MB | 979 MB |
+| `bigList` / `steady` | 4.1–4.7 | 252 | 4.1–4.7 | 252 | 1.9 kB | 9.7 kB |
+| `smallChange` / `frame` | 1.14 | 259 | 1.15 | 261 | 4.4 kB | 8.1 kB |
+| `bigList` / `firstFrameLazy` | 4.2 | 71 | – | – | 284 kB | 1.07 MB |
+| `bigList` / `steadyLazy` | 1.32 | 2.5–2.9 | 1.35 | 4.7–5.3 | 14 kB | 12 kB |
+| `smallChange` / `frameLazy` | 0.94 | 1.13 | 0.95 | 1.18 | 4.4 kB | 8.8 kB |
+| `textHeavy` / `scroll` | 41.2 | 43.2 | 41.3 | 49.3 | 39 kB | 14 kB |
+| `feed` / `scroll` | 2.3 | 2.6 | 2.3 | 3.6 | 12 kB | 8.6 kB |
+| `feed` / `jump` | 3.6 | 18.3 | 3.6 | 106 | 189 kB | 935 kB |
+
+Against Compose kpui stands where it stood or better: a steady frame of the whole tree takes a
+sixtieth of Compose's time (a thirty-seventh in November, before a frame visited only what
+changed), scrolling the lazy list half of it (two thirds), and the text-heavy editor is still a
+tie in time in which Compose allocates a third of what kpui does.
+
+**Old against new, in one sitting.** To tell what the code changed from what the evening
+changed, the state of 2026-12-11 (`84ced04b6`, the commit of the editor's tables below) was built
+beside today's and the two were run in turn: three runs each of the native benchmark program, two
+each on the JVM. Medians in milliseconds a frame; the last column is new over old.
+
+| Scenario | Native, 12-11 | Native, 12-31 | | JVM Skia, 12-11 | JVM Skia, 12-31 | |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bigList` / first frame | 347 | 346 | 1.00 | 385 | 391 | 1.01 |
+| `bigList` / steady | 3.85 | 4.31 | 1.12 | 3.55 | 4.12 | 1.16 |
+| `bigList` / first frame, lazy | 1.69 | 1.24 | 0.73 | 4.05 | 4.42 | 1.09 |
+| `bigList` / steady, lazy | 0.72 | 0.81 | 1.13 | 1.22 | 1.32 | 1.08 |
+| `smallChange` | 0.93 | 0.87 | 0.94 | 1.10 | 1.17 | 1.06 |
+| `textHeavy` / scroll | 6.61 | 5.92 | 0.90 | 40.3 | 40.4 | 1.00 |
+| `editorScroll` / open | 4.02 | 5.98 | **1.49** | 10.6 | 16.1 | **1.52** |
+| `editorScroll` / scroll | 1.47 | 1.63 | 1.11 | 2.85 | 3.06 | 1.07 |
+| `editorScroll` / jump | 2.74 | 3.54 | 1.29 | 4.19 | 4.57 | 1.09 |
+| `editorType` / type | 2.70 | 3.62 | **1.34** | 4.33 | 4.74 | 1.09 |
+| `editorType` / caret | 2.52 | 3.11 | 1.23 | 3.66 | 4.02 | 1.10 |
+| `editorProblems` / scroll | 1.50 | 1.65 | 1.10 | 2.67 | 2.88 | 1.08 |
+| `editorProblems` / type | 3.20 | 3.34 | 1.04 | 4.12 | 7.75 | **1.88** |
+| `editorSemantic` / scroll | 1.48 | 1.44 | 0.97 | 2.62 | 2.84 | 1.08 |
+| `editorSemantic` / type | 3.59 | 4.59 | 1.28 | 5.08 | 8.78 | **1.73** |
+| `ideSwitch` / tabs | 3.28 | 3.89 | 1.19 | 4.73 | 5.70 | 1.21 |
+| `ideSwitch` / goToFile | 3.90 | 4.21 | 1.08 | 7.52 | 7.93 | 1.05 |
+
+- **The framework's own scenarios hold.** First frames, the changed row and the text-heavy view
+  cost what they cost three weeks before, natively a tenth less where text is drawn. Scrolling
+  the list of 10 000 rows costs an eighth more on both; nobody has looked for the reason.
+- **The editor's frames got heavier while it grew.** Opening the file takes half as long again
+  on both runtimes, a typed character a third more natively. Two scenarios nearly doubled on the
+  JVM with Skia's CPU rasteriser and not natively, typing with problems or a language server's
+  colours shown: the time is in the replay, so more is painted per key there than before. Since
+  2026-12-22 the runner also drives the editor's own coroutines (`b0cf74725`), which the old
+  state's scenarios did not; part of these two may be work that was always there and not
+  measured. Every frame is still far inside a refresh of 120 Hz. Finding what was added per key
+  is open.
+
+**Start-up and memory**, the same two states in turn, seven warm starts each, the median and the
+range of the wall time until the program ended after its first frame (`--startup`), and the peak
+resident memory by then:
+
+| Program | 12-11 | 12-31 | Peak, 12-11 | Peak, 12-31 |
+| --- | ---: | ---: | ---: | ---: |
+| Gallery, native, WebGPU | 216 ms (210–240) | 247 ms (229–332) | 100 MB | 105 MB |
+| Gallery, JVM, Skia | 1 299 ms (1 249–1 579) | 1 772 ms (1 722–1 796) | 224 MB | 235 MB |
+| Gallery, JVM, WebGPU | 1 628 ms (1 532–1 759) | 2 011 ms (1 959–2 053) | 241 MB | 267 MB |
+| Editor, native, 12-line C file | 217 ms (205–233) | 280 ms (271–343) | 101 MB | 133 MB |
+| Editor, native, Kotlin file of 100 000 lines (3.2 MB) | 235 ms (228–253) | 296 ms (272–317) | 117 MB | 143 MB |
+| Editor, JVM, Skia, the C file | 1 540 ms (1 512–1 562) | 1 812 ms (1 793–1 872) | 211 MB | 225 MB |
+| Editor, JVM, Skia, the Kotlin file | 1 569 ms (1 560–1 673) | 1 902 ms (1 832–1 948) | 235 MB | 231 MB |
+
+The old state starts as the tables below say it did (216 and 217 ms natively), so here the
+evening changed nothing and the difference is the programs'. They grew: the native gallery is
+6.2 MB (3.0 MB when it was first measured), the native editor 19.2 MB with its symbols (5 MB),
+and the desktop example, whose `--startup` is the "Gallery, JVM" of these tables, has become the
+program that starts every example app: its class path went from 14 jars and 22 MB to 73 jars and
+82 MB, with the messenger's libraries among them, and it loads 3 860 classes until the first
+frame where it loaded 3 540. That is where its 470 ms went, not into the gallery's views. A
+gallery of its own with only kpui on its class path, or the cache of loaded classes that the
+editor's `bin/kpui-editor` already has (below), would give them back. The native editor holds
+32 MB more at its first frame; nobody has looked at what.
+
+**The web gallery's download**, built as the site publishes it
+(`:examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site`), in bytes as built and
+compressed with `gzip -9`, beside the table of "The web gallery" below:
+
+| Part | Size then | gzip then | Size, 12-31 | gzip, 12-31 |
+| --- | ---: | ---: | ---: | ---: |
+| kpui and the gallery (WebAssembly) | 545 KB | 205 KB | 1.21 MB | 431 KB |
+| HarfBuzz (WebAssembly) | 444 KB | 179 KB | 444 KB | 179 KB |
+| JavaScript | 107 KB | 38 KB | 123 KB | 42 KB |
+| **Code** | **1.10 MB** | **422 KB** | **1.78 MB** | **654 KB** |
+| Fonts (Noto Sans in four faces, Hebrew, Arabic, and since then three small subsets for the symbols, CJK and emoji the gallery shows) | 2.77 MB | 1.39 MB | 2.80 MB | 1.41 MB |
+| **With fonts** | **3.87 MB** | **1.81 MB** | **4.58 MB** | **2.06 MB** |
+
+The gallery's own module has more than doubled, with the 3D section, the animated pictures and
+the components that came since; the fonts are still two thirds of what a visitor fetches. Time
+to the first frame and the frame's cost in a browser were not measured again.
+
+**On the phone.** A Galaxy S24 Ultra (SM-S928B, Android 17, One UI 9, 120 Hz) with the release
+build of the same commit, charging over USB, on 2026-12-31:
+
+| What | Measured | How |
+| --- | --- | --- |
+| An app's screen opens, in the running process | 40–63 ms, the median of five for each of 17 apps (calculator 45, clock 41, notes 41, calendar 51, weather 63) | `am start -W`, `TotalTime`; each app's five within 23 ms |
+| Isle starts cold (a package of its own) | 537 ms (532–750) | `am start -S -W`, five times |
+| Swiping the launcher's pages | median 5 ms, 90th percentile 6, 99th 14–15, 1.8 % of frames late | `dumpsys gfxinfo`, 900 frames, twice |
+| Opening and closing the drawer | median 6 ms, 90th 13–14, 99th 15–16, 13 % late | 265 frames, twice |
+| Scrolling the settings, the component gallery | median 7 and 6 ms, 99th 9 and 10, under 0.5 % late | 1 700 frames each, twice |
+| At rest on the home screen, a minute | 50 ms of processor time, 1 frame | `/proc/<pid>/stat` |
+| Screen off, three minutes | 80 ms of processor time, no frame | the same |
+| Memory of the process with all apps | 164–264 MB (PSS), by what was open before | `dumpsys meminfo` |
+| Memory of the keyboard, of Isle | 39–71 MB, 71 MB | the same |
+| The weather's scene, as it was set, half a minute | 24 frames a second, median 10 ms, 99th percentile 14, none late; 24 % of one core | `dumpsys gfxinfo`, `/proc/<pid>/stat` |
+| Isle at rest, twice half a minute | 20–25 frames a second with the display at 60 Hz, median 12–13 ms; 27–32 % of one core, and 14 % for SurfaceFlinger | the same |
+
+A cold start of the package with all apps was not measured: it holds the phone's home, phone and
+SMS roles and its alarms, and stopping it by force for a number would take those from the phone
+in daily use. The battery was not measured either, as the phone was charging; the processor time
+at rest is all that can be said. The launcher's pages turn faster than in its roadmap's table of
+2026-12-04 (median 8 ms, 99th percentile 23); the drawer has the same median and 99th percentile
+and more frames counted late (13 % against 9 %); whether the two days counted late frames alike was not checked.
 
 ## kpui against Compose
 
@@ -407,6 +543,17 @@ the window's list and back into the cache, about 0.15 ms on the JVM. Scrolling
 paint now is the first to fetch the rows' caches from memory; views out of sight are not
 recorded for painting around them, which would otherwise cost each scrolled frame a write per
 row. The other scenarios are unchanged.
+
+## What the benchmarks do not draw with
+
+The benchmarks and the tests draw through `HeadlessWindow`, which keeps one `SkiaSceneRenderer`
+for its life. The desktop window made a new one for every frame (found 2026-12-31), with its
+paint and every blur and colour filter, so none of what the renderer keeps lived longer than a
+frame there. It keeps one now. A frame of 60 cards with shadows allocates 5.7 kB less on the JVM
+(2.9 kB instead of 8.6 kB with the test run alone, 9.3 instead of 15.0 kB among the module's other
+tests), beside the native objects; the time is the same within what can be told (7.5 against
+7.7 ms, medians of 200 frames, each way twice in turn). `SkiaRendererKeptTest` holds the
+difference and that both draw the same picture.
 
 ## Follow-ups
 

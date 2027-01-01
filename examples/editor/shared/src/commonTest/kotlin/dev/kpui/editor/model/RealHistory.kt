@@ -4,8 +4,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Checks a [HistoryStore] on a real disk, whose folder is not there yet; [mode] is what its owner and others may do with it. */
-internal suspend fun checkHistoryStore(store: HistoryStore, mode: () -> String) {
+/** Checks a [HistoryStore] on a real disk, whose folder is not there yet; [mode] is what its owner and others may do with it, `null` where the system does not say so. */
+internal suspend fun checkHistoryStore(store: HistoryStore, mode: () -> String?) {
     assertNull(store.read("0a"))
     assertEquals(emptyList(), store.entries())
     store.delete("0a")
@@ -15,7 +15,7 @@ internal suspend fun checkHistoryStore(store: HistoryStore, mode: () -> String) 
     store.write("0a", text)
     store.write("deleted", "x")
     assertEquals(text, store.read("0a"))
-    assertEquals("700", mode())
+    mode()?.let { assertEquals("700", it) }
     val entries = store.entries().associateBy { it.name }
     assertEquals(setOf("0a", "deleted"), entries.keys)
     assertEquals(text.encodeToByteArray().size.toLong(), entries.getValue("0a").bytes)

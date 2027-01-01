@@ -95,9 +95,10 @@ class GeoSphereWarnings(private val get: suspend (url: String) -> String) : Warn
     override fun read(text: String): List<WeatherWarning> = parse(text)
 
     companion object {
-        /** The warnings' URL for [place]. */
-        fun url(place: Place): String =
-            "https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=${place.longitude}&lat=${place.latitude}&lang=en"
+        /** The warnings' URL for [place], [rounded][Place.rounded]. */
+        fun url(place: Place): String = place.rounded().let {
+            "https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=${it.longitude}&lat=${it.latitude}&lang=en"
+        }
 
         // "24.12.2026 18:00"
         private val LOCAL = Regex("""(\d\d)\.(\d\d)\.(\d{4}) (\d\d):(\d\d)""")

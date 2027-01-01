@@ -105,6 +105,9 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             return code.document.isModified
         }
 
+    /** Why the last save wrote nothing, or `null`: another [error] is about reading the file. */
+    internal val notSaved: String? get() = error?.takeIf { it.startsWith("Not saved") }
+
     /** What the bar shows on its right: the caret's line and column, the number of lines, or what is going on. */
     fun status(): String {
         val name = fileName
@@ -1127,9 +1130,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 row(); itemsCenter(); gap(12.px); px(12.px); h(32.px); shrink0()
                 bg(palette.surface); borderB(1.px); borderColor(palette.border)
                 text((name ?: "No file") + if (modified) " •" else "") { medium() }
-                if (problem?.startsWith("Not saved") == true) {
-                    text(problem) { color(palette.danger) }
-                }
+                notSaved?.let { text(it) { color(palette.danger) } }
                 spacer()
                 // On a phone the bar is narrow: the status gives way on one line, the buttons stay.
                 text(status()) { color(palette.textMuted); ellipsis(); minW(0.px) }
@@ -1140,7 +1141,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             bar.popover(findOpen, onClose = { closeFind() }, placement = Placement.BelowEnd, takesFocus = true, dismissible = false, gap = 4f) {
                 findBar(this)
             }
-            if (problem != null && !problem.startsWith("Not saved")) {
+            if (problem != null && notSaved == null) {
                 div { p(16.px); text(problem) { color(palette.danger) } }
             } else if (name == null && !busy && pick != null) {
                 div {
