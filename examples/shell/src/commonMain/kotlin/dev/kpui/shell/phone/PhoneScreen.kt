@@ -31,8 +31,9 @@ class PhoneScreen(private val phone: PhoneModel, private val look: Themes) : Vie
         div { absolute(); inset(0.px); child(front) }
         // A view that is away leaves the pointer to what is below it.
         if (phone.home.showing) div { absolute(); inset(0.px); child(home) }
-        div { absolute(); left(0.px); right(0.px); bottom(0.px); h(PHONE_STRIP.px); child(strip) }
-        div { absolute(); inset(0.px); child(bar) }
+        // By names, not by their places among the others: the home screen comes before them while a finger pulls it up, and they are to stay who they are.
+        div { id("strip-place"); absolute(); left(0.px); right(0.px); bottom(0.px); h(PHONE_STRIP.px); child(strip) }
+        div { id("bar-place"); absolute(); inset(0.px); child(bar) }
         if (phone.locked) div { absolute(); inset(0.px); child(lock) }
     }
 }
