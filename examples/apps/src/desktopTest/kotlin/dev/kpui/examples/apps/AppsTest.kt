@@ -2,15 +2,11 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.camera.CameraModel
+import dev.kpui.examples.apps.camera.CameraView
+import dev.kpui.examples.apps.camera.SampleCamera
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
-import dev.kpui.examples.apps.music.MusicModel
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.NextTrack
-import dev.kpui.examples.apps.music.Page
-import dev.kpui.examples.apps.music.PreviousTrack
-import dev.kpui.examples.apps.music.TogglePlayback
-import dev.kpui.examples.apps.music.installMusicKeys
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -20,9 +16,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Drives the two example apps through a [HeadlessWindow], clicking what the screen shows: a
+ * Drives the chat through a [HeadlessWindow], clicking what the screen shows: a
  * label with `clickText`, a control without one by the `id` its view gave it. Each window runs
- * on a [VirtualClock], so the models' `delay`s (a reply, a playing track) pass when a test
+ * on a [VirtualClock], so the models' `delay`s (a reply) pass when a test
  * calls `advance`, never on the wall clock.
  */
 class AppsTest {
@@ -38,7 +34,7 @@ class AppsTest {
 
     /**
      * A window on a clock of its own. A model starts its coroutines on the clock there is at the
-     * time, so a test makes the window before it sends a message or plays a track.
+     * time, so a test makes the window before it sends a message.
      */
     private fun open(width: Int, height: Int, view: () -> View): HeadlessWindow =
         HeadlessWindow(width, height, clock = VirtualClock()) { view() }.also { host = it; it.renderPng() }
@@ -47,26 +43,26 @@ class AppsTest {
     fun reset() {
         host?.dispose()
         Kpui.staleReadCheck = null
-        Kpui.keymap.clear()
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
     @Test
     fun theAppsBringTheirLooksAlongAndLeaveTheProcessAlone() {
         val chat = HeadlessWindow(1200, 780) { ChatView(ChatModel()) }
-        val music = HeadlessWindow(1280, 800) { MusicView(MusicModel()) }
+        // The camera is dark whatever the system says.
+        val camera = HeadlessWindow(390, 800) { CameraView(CameraModel(SampleCamera())) }
         try {
             chat.renderPng()
-            music.renderPng()
+            camera.renderPng()
             // Side by side, each with its own theme and its own system bars.
             assertEquals(false, chat.window.contentIsDark)
-            assertEquals(true, music.window.contentIsDark)
+            assertEquals(true, camera.window.contentIsDark)
             assertEquals(Theme.light(), ThemeManager.light)
             assertEquals(Theme.dark(), ThemeManager.dark)
             assertEquals(ThemeMode.System, ThemeManager.mode)
         } finally {
             chat.dispose()
-            music.dispose()
+            camera.dispose()
         }
     }
 
@@ -264,152 +260,5 @@ class AppsTest {
         assertEquals("", model.search)
         window.renderPng()
         assertTrue(window.find { it.key == "clear" }.isEmpty())
-    }
-
-    // -----------------------------------------------------------------------------------------
-    // Music
-    // -----------------------------------------------------------------------------------------
-
-    @Test
-    fun aPlayingTrackMovesOnToTheNextAtItsEnd() {
-        val model = MusicModel()
-        val window = open(1280, 800) { MusicView(model) }
-        model.play(1, 0)
-        window.advance(2_000)
-        assertTrue(window.shows("0:02"), "the position in the player")
-
-        window.advance(model.current.seconds * 1000L - 1_000L)
-        assertEquals(1, model.index)
-        assertEquals(1f, model.position, 0.01f)
-        assertTrue(model.playing)
-        assertTrue(window.shows(model.current.title))
-    }
-
-    @Test
-    fun aPlaylistKeepsTheTabItWasOpenedFrom() {
-        val model = MusicModel()
-        assertEquals(Page.Home, model.tab)
-        model.open(Page.OfPlaylist(1))
-        assertEquals(Page.Home, model.tab, "opened from Home")
-        model.back()
-        model.open(Page.Library)
-        model.open(Page.OfPlaylist(1))
-        assertEquals(Page.Library, model.tab, "opened from the library")
-        model.open(Page.OfPlaylist(2))
-        assertEquals(Page.Library, model.tab, "and from a playlist there")
-    }
-
-    @Test
-    fun pausingHoldsThePosition() {
-        val model = MusicModel()
-        val window = open(1280, 800) { MusicView(model) }
-        model.play(1, 0)
-        window.advance(3_000)
-        window.click("play")
-        assertFalse(model.playing)
-        window.advance(10_000)
-        assertEquals(3f, model.position)
-
-        window.click("play")
-        window.advance(1_000)
-        assertEquals(4f, model.position)
-    }
-
-    @Test
-    fun thePlayerStopsAfterTheLastTrackUnlessItRepeats() {
-        val model = MusicModel()
-        val window = open(1280, 800) { MusicView(model) }
-        model.play(4, 3)
-        window.advance(model.current.seconds * 1000L)
-        assertFalse(model.playing)
-        assertEquals(0, model.index)
-        window.advance(5_000)
-        assertEquals(0f, model.position, "a stopped player stays where it stopped")
-
-        window.click("repeat")
-        assertTrue(model.repeat)
-        model.play(4, 3)
-        window.advance(model.current.seconds * 1000L)
-        assertTrue(model.playing)
-        assertEquals(0, model.index)
-    }
-
-    @Test
-    fun previousRestartsATrackThatHasRunForAWhile() {
-        val model = MusicModel()
-        val window = open(1280, 800) { MusicView(model) }
-        model.play(1, 2)
-        window.advance(10_000)
-        window.click("previous")
-        assertEquals(2, model.index)
-        assertEquals(0f, model.position)
-        window.click("previous")
-        assertEquals(1, model.index)
-        window.click("next")
-        window.click("next")
-        assertEquals(3, model.index)
-    }
-
-    @Test
-    fun theMiniPlayerAndTheTabsWorkOnAPhone() {
-        val model = MusicModel()
-        val window = open(390, 800) { MusicView(model) }
-        assertFalse(model.playing)
-
-        // The play button at the right end of the mini player, above the tab bar.
-        window.click("mini-play")
-        assertTrue(model.playing)
-        window.click("mini-play")
-        assertFalse(model.playing)
-
-        window.clickText("Search")
-        assertEquals(Page.Search, model.page)
-        window.clickText("Your Library")
-        assertEquals(Page.Library, model.page)
-
-        // Back retraces the tabs, then leaves back to the platform.
-        assertTrue(window.window.back())
-        window.renderPng()
-        assertEquals(Page.Search, model.page)
-        assertTrue(window.window.back())
-        window.renderPng()
-        assertEquals(Page.Home, model.page)
-        assertFalse(window.window.back())
-    }
-
-    @Test
-    fun keysAndActionsDriveThePlayerButNotTheSearchField() {
-        installMusicKeys()
-        installMusicKeys()
-        val model = MusicModel()
-        val window = open(1280, 800) { MusicView(model) }
-        val ctrl = Modifiers(control = true)
-
-        // Nothing has focus: the keys go to the player at the root.
-        assertTrue(window.window.keyDown(Keys.Space))
-        assertTrue(model.playing)
-        window.window.keyDown(Keys.Right, ctrl)
-        window.window.keyDown(Keys.Right, ctrl)
-        assertEquals(2, model.index)
-        assertTrue(window.window.dispatch(PreviousTrack))
-        assertEquals(1, model.index)
-        assertEquals(listOf(TogglePlayback::class, NextTrack::class, PreviousTrack::class), window.window.availableActions())
-        assertEquals(listOf("space"), window.window.keyBindingsFor(TogglePlayback).map { it.toString() })
-
-        // In the search field Space types a space and leaves the player alone.
-        model.open(Page.Search)
-        window.clickText("What do you want to play?")
-        window.window.keyDown(Keys.Space)
-        window.window.textInput(" ")
-        window.renderPng()
-        assertEquals(" ", model.search)
-        assertTrue(model.playing)
-    }
-
-    @Test
-    fun searchFindsTracksByArtist() {
-        val model = MusicModel()
-        model.search = "nordlys"
-        assertEquals(listOf("Tidal", "Glass Rain"), model.searchResults.map { it.second.title })
     }
 }

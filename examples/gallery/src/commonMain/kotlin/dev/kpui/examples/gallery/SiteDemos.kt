@@ -13,7 +13,10 @@ object SiteDemos {
     val all: Map<String, () -> View> = linkedMapOf(
         "buttons" to ::ButtonsDemo,
         "selection" to ::SelectionDemo,
+        "chips" to ::ChipsDemo,
         "sliders" to ::SlidersDemo,
+        "pickers" to ::PickersDemo,
+        "charts" to ::ChartsDemo,
         "text-field" to ::TextFieldDemo,
         "containers" to ::ContainersDemo,
         "lists" to ::ListsDemo,
@@ -87,6 +90,32 @@ private class SelectionDemo : View() {
     }
 }
 
+/** One of a few, one of several and one of many; the badge counts the chips that are on. */
+private class ChipsDemo : View() {
+    private var tags by state(setOf("Work"))
+    private var range by state("Week")
+    private var language by state("English")
+    private var open by state(false)
+
+    override fun render() = demoPage {
+        div {
+            col(); gap(4); itemsStart()
+            div {
+                row(); itemsCenter(); gap(2)
+                for (tag in listOf("Work", "Home", "Garden")) {
+                    chip(tag, selected = tag in tags) { onClick { tags = if (tag in tags) tags - tag else tags + tag } }
+                }
+                badge(tags.size, label = "${tags.size} chosen")
+            }
+            segmentedButton(listOf("Day", "Week", "Month"), range) { range = it }
+            select(listOf("English", "German", "Italian", "Spanish"), language, open, onOpenChange = { open = it }, name = "Language") {
+                language = it
+            }
+        }
+        caption("$range, in $language")
+    }
+}
+
 private class SlidersDemo : View() {
     private var volume by state(0.6f)
     private var steps by state(3f)
@@ -109,6 +138,41 @@ private class SlidersDemo : View() {
             caption("Progress follows the volume")
             progressBar(volume)
         }
+    }
+}
+
+/** A time on two wheels beside a day of the month; a narrow page has room for the calendar only. */
+private class PickersDemo : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+    private var day by state(CalendarDate(2026, 12, 20))
+    private var month by state(day)
+
+    override fun render() = surface {
+        row(); center(); gap(8)
+        datePicker(day, month, onMonthChange = { month = it }) { day = it }
+        if (windowSize().width >= 560f) timeWheels(hour, minute) { h, m -> hour = h; minute = m }
+    }
+}
+
+/** A week's steps; a narrow page leaves the code out. */
+private class ChartsDemo : View() {
+    private val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    private val steps = listOf(6204f, 9120f, 4310f, 11020f, 7600f, 2980f, 5400f)
+    private var day by state(3)
+    private val code = QrCode.of("https://est2374.github.io/kpui/")
+
+    override fun render() = surface {
+        row(); center(); gap(10); p(6)
+        div {
+            col(); gap(3); w(300.px)
+            text("${days[day]}: ${steps[day].toInt()} steps")
+            barChart(
+                steps, days, selected = day, goal = 8000f,
+                describe = { "${days[it]}, ${steps[it].toInt()} steps" },
+            ) { day = it }
+        }
+        if (code != null && windowSize().width >= 560f) qrCode(code, "The address of kpui's site as a QR code", size = 160.px)
     }
 }
 

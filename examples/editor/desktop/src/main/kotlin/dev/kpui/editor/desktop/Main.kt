@@ -1,6 +1,7 @@
 package dev.kpui.editor.desktop
 
 import dev.kpui.*
+import dev.kpui.desktop.SkiaTextSystem
 import dev.kpui.desktop.application
 import dev.kpui.editor.model.Browser
 import dev.kpui.editor.model.DoublePress
@@ -8,6 +9,8 @@ import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.FolderHistoryStore
 import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
@@ -69,9 +72,13 @@ import kotlin.system.exitProcess
  *
  * Remote projects (stage EM4): `--serve` serves the folder (the one it was started in without a
  * path) to the editor on a phone instead of opening a window, on port 7341 of this machine only
- * (`--port=`, and `--listen=0.0.0.0` for the network); it prints the token the phone asks for,
- * which stays the same across starts. `--remote=host:port --token=...` opens such a served
- * project in a window here, as the phone does. The connection is sealed with keys from the
+ * (`--port=`, and `--listen=0.0.0.0` for the network); it prints the token the phone asks for.
+ * Whoever has the token can change the served files and so run programs on this computer. It
+ * stays the same across starts and projects, until `--new-token` replaces it, with `--serve` or
+ * alone: after a phone was lost, for one. `--remote=host:port` opens such a served project in a
+ * window here, as the phone does, with the token from the variable `KPUI_EDITOR_TOKEN` of the
+ * environment, or from `--token=...`, which other users of this computer can read in the list of
+ * its programs. The connection is sealed with keys from the
  * token (`RemoteProtocol`), so the network it crosses cannot read or change the code.
  *
  * Projects over SSH: File | Open over SSH… asks for `user@machine:/folder` and opens that folder
@@ -84,6 +91,7 @@ import kotlin.system.exitProcess
  * native program; it opens one path, the folder it was started in without one, and remembers nothing.
  */
 fun main(args: Array<String>) {
+    prepareFonts()
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     val paths = args.filter { !it.startsWith("--") }.map { File(it).absoluteFile.normalize() }
     val log: (String) -> Unit = if ("--lsp-log" in args) { line -> System.err.println("[lsp] $line") } else { _ -> }
@@ -92,6 +100,11 @@ fun main(args: Array<String>) {
     val startup = "--startup" in args
     val remote = args.firstOrNull { it.startsWith("--remote=") }?.removePrefix("--remote=")
     val ssh = args.firstOrNull { it.startsWith("--ssh=") }?.removePrefix("--ssh=")
+    if ("--new-token" in args && "--serve" !in args) {
+        println("Token: ${newToken()}")
+        println("The one before is refused from now on, but by an editor that already serves only once it is started again.")
+        return
+    }
     if ("--serve" in args || startup || remote != null) {
         // One project for the whole run: served, measured, or on another machine.
         val given = paths.firstOrNull() ?: File(".").absoluteFile.normalize()
@@ -102,9 +115,11 @@ fun main(args: Array<String>) {
             serve(folder, installed.map { ProcessLspTransport.spec(it, log) }, args)
             return
         }
-        val project = remote?.let { openRemote(it, args.firstOrNull { a -> a.startsWith("--token=") }?.removePrefix("--token=").orEmpty()) }
+        val project = remote?.let { openRemote(it, Serving.tokenFor(args.toList(), System::getenv)) }
+        // The file is read while the window is made, and is in its first picture.
+        val near = ReadAhead(NioProjectFs, listOfNotNull(given.invariantSeparatorsPath.takeIf { project == null && given.isFile }))
         application {
-            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(NioProjectFs, folder.invariantSeparatorsPath, servers)
+            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(near, folder.invariantSeparatorsPath, servers)
             val file = given.invariantSeparatorsPath.takeIf { given.isFile }
             window(title = titleOf(project?.root ?: folder.path), width = 1200, height = 800) {
                 if (startup) OpenedProbe(ide, file) { reportAndExit() } else ide
@@ -114,9 +129,12 @@ fun main(args: Array<String>) {
         return
     }
     val plan = StartPlan.of(paths.map { it.invariantSeparatorsPath }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
+    val home = File(System.getProperty("user.home")).invariantSeparatorsPath
+    val store = FileStore(File(home, ".config/kpui-editor"))
+    // The files to show are read while the window is made, and are in its first picture.
+    val near = ReadAhead(NioProjectFs, Workbench.filesAtStart(plan, store))
     application {
-        val home = File(System.getProperty("user.home")).invariantSeparatorsPath
-        val bench = Workbench(recorded(home), servers, home, FileStore(File(home, ".config/kpui-editor"))) { File(it).exists() }
+        val bench = Workbench(recorded(home, near), servers, home, store) { File(it).exists() }
         val window = window(title = titleOf(plan.root), width = 1200, height = 800) { bench }
         bench.onProjectChange = { root -> window.frame.title = titleOf(root) }
         // Which files were open is written down before the window goes, on the UI thread.
@@ -166,10 +184,25 @@ private fun searchOnDoubleShift(frame: Window, bench: Workbench) {
     }, AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK)
 }
 
+// The families of the first picture, the code's and the tool windows', looked up while the
+// window is made: fontconfig goes through every installed font for each, which on a desktop
+// with two thousand of them held the first picture up by tens of milliseconds.
+private fun prepareFonts() {
+    val work = Runnable {
+        try {
+            val text = SkiaTextSystem()
+            for (family in listOf("monospace", "sans-serif")) text.layout("kpui", TextStyle(fontFamily = family))
+        } catch (failure: Throwable) {
+            // The window meets the same and says so where it is seen.
+        }
+    }
+    Thread(work, "editor-fonts").apply { isDaemon = true }.start()
+}
+
 private fun titleOf(root: String?): String = if (root == null) "kpui Editor" else "kpui Editor — ${File(root).name.ifEmpty { root }}"
 
 // The computer's files, whose earlier texts are kept where programs keep what is theirs alone.
-private fun recorded(home: String): RecordedFs = RecordedFs(NioProjectFs, LocalHistory(FolderHistoryStore(File(home, HISTORY))))
+private fun recorded(home: String, fs: ProjectFs = NioProjectFs): RecordedFs = RecordedFs(fs, LocalHistory(FolderHistoryStore(File(home, HISTORY))))
 
 private const val HISTORY = ".local/state/kpui-editor/history"
 
@@ -198,19 +231,20 @@ private fun serve(folder: File, servers: List<dev.kpui.editor.model.lsp.Language
     val port = args.firstOrNull { it.startsWith("--port=") }?.removePrefix("--port=")?.toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
     val listen = args.firstOrNull { it.startsWith("--listen=") }?.removePrefix("--listen=")
     val address = if (listen == null) InetAddress.getLoopbackAddress() else InetAddress.getByName(listen)
-    val token = savedToken()
+    val token = if ("--new-token" in args) newToken() else savedToken()
     val host = RemoteHost(folder.invariantSeparatorsPath, recorded(System.getProperty("user.home")), token, servers, EditorServer::secureBytes) { println(it) }
     val server = EditorServer(host, port, address).start()
-    println("Serving ${folder.path} on ${address.hostAddress}:${server.port}")
-    println("Token: $token")
-    println("Language servers: ${servers.joinToString { it.name }.ifEmpty { "none installed" }}")
-    if (listen == null) println("From a phone on USB: adb reverse tcp:${server.port} tcp:${server.port}, then connect to 127.0.0.1:${server.port}")
+    Serving.words(folder.path, address, server.port, token, servers.map { it.name }).forEach(::println)
     Thread.currentThread().join()
 }
 
-// The token of this machine, made once and kept where only its user can read it.
-private fun savedToken(): String =
-    TokenFile.read(File(System.getProperty("user.home"), ".config/kpui-editor/token")) { RemoteProtocol.newToken(EditorServer::secureBytes) }
+// Where the token of this machine is, for its user alone to read.
+private val tokenFile: File get() = File(System.getProperty("user.home"), ".config/kpui-editor/token")
+
+// Made once, and kept.
+private fun savedToken(): String = TokenFile.read(tokenFile) { RemoteProtocol.newToken(EditorServer::secureBytes) }
+
+private fun newToken(): String = TokenFile.renew(tokenFile) { RemoteProtocol.newToken(EditorServer::secureBytes) }
 
 // Connects to a served project, or ends the program with the reason.
 private fun openRemote(address: String, token: String): RemoteProject {

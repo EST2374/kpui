@@ -57,7 +57,11 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+html { scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 16px; top: 12px; z-index: 20; background: var(--accent); color: var(--accent-text); padding: 8px 14px; border-radius: 8px; }
 
 body {
   margin: 0;
@@ -116,7 +120,7 @@ pre { margin: 0; padding: 20px 22px; overflow-x: auto; font-size: 0.86rem; line-
 table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
 th, td { text-align: left; padding: 12px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { background: var(--bg); font-weight: 600; }
-tbody tr:last-child td { border-bottom: 0; }
+tbody tr:last-child :is(td, th) { border-bottom: 0; }
 
 .foot {
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
@@ -127,11 +131,21 @@ tbody tr:last-child td { border-bottom: 0; }
 /* Documentation (site/docs): a column of guides beside a narrow text column. */
 nav a[aria-current] { color: var(--text); font-weight: 600; }
 .docs-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; padding-top: 40px; }
-.docs-nav { display: block; position: sticky; top: 84px; align-self: start; font-size: 0.93rem; }
+.docs-nav { display: block; position: sticky; top: 84px; align-self: start; max-height: calc(100vh - 84px); overflow-y: auto; padding: 0 2px 16px 10px; margin-left: -10px; font-size: 0.93rem; }
 .docs-nav p { margin: 0 0 6px; color: var(--muted); font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
 .docs-nav ul { list-style: none; margin: 0 0 24px; padding: 0; }
 .docs-nav a { display: block; padding: 5px 10px; margin-left: -10px; border-radius: 7px; color: var(--text); text-decoration: none; }
 .docs-nav a:hover { background: var(--code-bg); }
+/* Folded on a phone, where all of it stood before the page's title, and always open beside the text.
+   A browser that cannot keep it open there shows the same fold. */
+.docs-nav summary { cursor: pointer; font-weight: 600; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.docs-nav details[open] summary { margin-bottom: 16px; }
+@media (min-width: 901px) {
+  @supports selector(::details-content) {
+    .docs-nav summary { display: none; }
+    .docs-nav details::details-content { content-visibility: visible; display: block; block-size: auto; }
+  }
+}
 .docs-nav a[aria-current="page"] { background: var(--plan-bg); color: var(--plan-text); font-weight: 600; }
 .docs-main { max-width: 46rem; min-width: 0; }
 .docs-main h1 { font-size: clamp(1.9rem, 4vw, 2.5rem); }
@@ -141,6 +155,7 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 .docs-main ul, .docs-main ol { padding-left: 1.3em; margin: 0 0 1em; }
 .docs-main li { margin-bottom: 0.4em; }
 .docs-main :not(pre) > code { white-space: normal; }
+.docs-main p code, .docs-main li code { overflow-wrap: anywhere; }
 .docs-main pre.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; margin: 0 0 1.2em; }
 .docs-main table { margin: 0 0 1.2em; border: 1px solid var(--line); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
 .docs-main th, .docs-main td { padding: 9px 14px; }
@@ -153,6 +168,28 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 .doc-cards .api { border-color: var(--accent); }
 .docs .foot { margin-top: 72px; }
 
+/*
+ * The one mark for what is not finished or not released: "in development", "prototype", "on main,
+ * not in 0.1.0". Always the same look, in words, so that it says something without its colour too.
+ */
+.state {
+  display: inline-block; padding: 0 8px; border: 1px solid var(--plan-text); border-radius: 9px 3px 9px 9px;
+  background: var(--plan-bg); color: var(--plan-text); font-size: 0.78rem; font-weight: 600; line-height: 1.55;
+  letter-spacing: 0; vertical-align: 0.1em; white-space: nowrap;
+}
+.docs-main h1 .state, .docs-main h2 .state, .docs-main h3 .state { vertical-align: 0.25em; }
+/* Under a title: which version a page is about; under a heading: which names in it are newer. */
+.version, .since { color: var(--muted); font-size: 0.93rem; }
+/* What is built from the source: a name, its command, what it needs. */
+.docs-main .commands { list-style: none; padding: 0; }
+.docs-main .commands li { padding: 14px 0; margin: 0; border-top: 1px solid var(--line); }
+.docs-main .commands li > strong + code, .docs-main .commands li > .state + code { display: block; width: fit-content; max-width: 100%; margin: 6px 0; padding: 6px 10px; }
+/* The components by name. */
+.docs-main .names { list-style: none; padding: 0; columns: 3 10em; column-gap: 24px; }
+.docs-main .names li { break-inside: avoid; margin-bottom: 0.3em; }
+.docs-main .picture { margin: 0 0 1.2em; }
+.docs-main .picture img { border: 1px solid var(--line); border-radius: 12px; }
+
 /* Live demos (site/components): a picture of the demo until kpui draws it in the canvas above. */
 .demo { position: relative; margin: 28px 0 8px; }
 .demo picture img, .demo canvas {
@@ -161,6 +198,8 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 }
 .demo canvas { position: absolute; top: 0; left: 0; visibility: hidden; touch-action: pan-y; }
 .demo.live canvas { visibility: visible; }
+/* A screen reader meets the demo or its picture, never both. */
+.demo.live picture { visibility: hidden; }
 .demo figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 10px; }
 
 /* The components' overview */
@@ -175,8 +214,8 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 .comp-card strong { color: var(--text); font-size: 1rem; }
 
 @media (max-width: 900px) {
-  .docs-layout { grid-template-columns: 1fr; gap: 8px; padding-top: 24px; }
-  .docs-nav { position: static; }
+  .docs-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 20px; }
+  .docs-nav { position: static; max-height: none; overflow: visible; padding: 0; margin: 0; }
   .docs-nav ul { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .docs-nav a { margin-left: 0; }
 }
@@ -189,6 +228,7 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 @media (max-width: 600px) {
   .wrap { padding-left: 16px; padding-right: 16px; }
   .doc-cards, .comp-grid { grid-template-columns: 1fr; }
+  .docs-main table:not(.wide-table table) td code { overflow-wrap: anywhere; }
   pre { font-size: 0.8rem; padding: 16px; }
   /* Three columns of plain words fit a phone, and nobody has to scroll for the reason. */
   .guide td, .guide th { padding: 8px 9px; font-size: 0.88rem; }
@@ -197,6 +237,8 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
 /* A table too wide for a phone scrolls sideways on its own instead of widening the page. */
 .wide-table { overflow-x: auto; margin: 0 0 1.2em; }
 .wide-table table { margin: 0; min-width: 560px; }
+.wide-table.platforms table { min-width: 700px; }
+.docs-main tbody th { background: none; font-weight: 600; }
 
 /* A colour of the palette, in the drop shape, beside its value. */
 .swatch {

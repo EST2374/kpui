@@ -597,7 +597,7 @@ class IconButtonSample : View() {
     }
 }
 
-// --- Checkbox, radio and switch (site/components/selection.html) -----------------------------------
+// --- Choices and the main pages (site/components/selection.html, chips.html, navigation-bar.html) ---
 
 class SelectionSample : View() {
     private var subscribed by state(true)
@@ -748,7 +748,7 @@ class SwipeSample : View() {
     }
 }
 
-// --- Slider and progress (site/components/sliders.html) --------------------------------------------
+// --- Values and progress (site/components/sliders.html, pickers.html, charts.html) -----------------
 
 class SlidersSample : View() {
     private var volume by state(0.4f)
@@ -1048,7 +1048,7 @@ class FilesSample : View() {
     }
 }
 
-// --- Navigation and drawer (site/components/navigation.html) ---------------------------------------
+// --- Screens, top bar and drawer (site/components/navigation.html) ---------------------------------
 
 class FoldersSample : View() {
     private val nav = Nav("Inbox")

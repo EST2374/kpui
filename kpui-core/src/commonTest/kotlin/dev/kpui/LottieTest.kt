@@ -267,6 +267,81 @@ class LottieTest {
     }
 
     @Test
+    fun aKeyframeWithoutANumberIsOneThatDoesNotSayItsValue() {
+        // One keyframe, the first of two, the last of two, and an end that is empty.
+        val empties = listOf(
+            """[{"t":0,"s":[]}]""", """[{"t":0,"s":[],"e":[]},{"t":30,"s":[]}]""",
+            """[{"t":0,"s":[]},{"t":30,"s":[50]}]""", """[{"t":0,"s":[50]},{"t":30,"s":[]}]""", """[{"t":0,"s":[50],"e":[]},{"t":30}]""",
+        )
+        for (empty in empties) {
+            val v = """{"a":1,"k":$empty}"""
+            val transform = """"a":$v,"p":$v,"s":$v,"r":$v,"o":$v,"sk":$v,"sa":$v"""
+            val shapes = listOf(
+                """{"ty":"rc","p":$v,"s":$v,"r":$v}""", """{"ty":"el","p":$v,"s":$v}""",
+                """{"ty":"sr","sy":1,"p":$v,"r":$v,"pt":$v,"ir":$v,"is":$v,"or":$v,"os":$v}""",
+                """{"ty":"rc","p":{"k":[50,50]},"s":{"k":[40,40]},"r":{"k":0}}""",
+                """{"ty":"tm","s":$v,"e":$v,"o":$v}""", """{"ty":"fl","c":$v,"o":$v}""", black,
+                """{"ty":"st","c":$v,"o":{"k":100},"w":$v,"d":[{"n":"d","v":$v},{"n":"o","v":$v}]}""",
+                """{"ty":"gf","t":1,"o":$v,"s":$v,"e":$v,"g":{"p":2,"k":$v}}""",
+                """{"ty":"rp","c":$v,"o":$v,"tr":{$transform,"so":$v,"eo":$v}}""",
+            )
+            val effects = listOf(20, 21, 23, 25, 29).joinToString(",") { type -> """{"ty":$type,"en":1,"ef":[${List(7) { """{"v":$v}""" }.joinToString(",")}]}""" }
+            val styles = (0..7).joinToString(",") { """{"ty":$it,"c":$v,"o":$v,"so":$v,"s":$v,"a":$v,"d":$v,"ch":$v,"sr":$v}""" }
+            val mask = """{"mode":"a","pt":{"k":{"v":[[0,0],[90,0],[90,90]],"c":true}},"o":$v,"f":$v,"x":$v}"""
+            val layers = shapes.map { """{"ty":4,"ip":0,"op":30,"st":0,"ks":{},"shapes":[{"ty":"rc","p":{"k":[50,50]},"s":{"k":[40,40]},"r":{"k":0}},$it,$black]}""" } +
+                listOf(""""ks":{$transform}""", """"ks":{},"ef":[$effects]""", """"ks":{},"sy":[$styles]""", """"ks":{},"masksProperties":[$mask]""")
+                    .map { """{"ty":4,"ip":0,"op":30,"st":0,$it,"shapes":[${shapes[3]},$black]}""" } +
+                """{"ty":0,"ip":0,"op":30,"st":0,"refId":"in","tm":$v,"w":100,"h":100,"ks":{}}"""
+            for (layer in layers) {
+                val animation = Lottie.parse(
+                    """{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[{"id":"in","layers":[${square(black)}]}],"layers":[$layer]}""",
+                )
+                // What is broken is told when it is read; painting throws nothing.
+                for (frame in listOf(0f, 12f, 29.9f)) animation.paint(Scene(), frame, 0f, 0f, 100f, 100f)
+            }
+        }
+        // Without its own value a keyframe has the property's first one, or what the property is by itself.
+        fun shown(keys: String) = ops(square(black).replace("\"ks\":{}", "\"ks\":{\"o\":{\"a\":1,\"k\":$keys}}")).count { it is DrawOp.Vector }
+        assertEquals(1, shown("""[{"t":0,"s":[]}]"""), "a layer's opacity is 100")
+        assertEquals(0, shown("""[{"t":0,"s":[0]},{"t":30,"s":[]}]"""))
+    }
+
+    @Test
+    fun aPathMayHaveNoPointsForAWhile() {
+        // Unlike a number that is missing, that says something: nothing is there.
+        val path = """{"ty":"sh","ks":{"a":1,"k":[{"t":0,"h":1,"s":[{"v":[],"i":[],"o":[],"c":true}]},{"t":15,"s":[{"v":[[0,0],[9,0],[9,9]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]],"c":true}]}]}}"""
+        val layer = """{"ty":4,"ip":0,"op":30,"st":0,"ks":{},"shapes":[$path,$black]}"""
+        val animation = Lottie.parse("""{"fr":30,"ip":0,"op":30,"w":100,"h":100,"layers":[$layer]}""")
+        assertEquals(0, vectors(animation, 5f, h = 100f).size)
+        assertEquals(1, vectors(animation, 20f, h = 100f).size)
+    }
+
+    @Test
+    fun aDamagedFileIsRefusedOrDrawnAndNothingElse() {
+        val whole = mover(extra = "," + square(black, extra = styled("""{"ty":1,"c":{"k":[0,0,0]},"o":{"k":[50]},"s":{"k":[4]},"d":{"k":[3]}}""")))
+            .replace("\"ks\":{}", """"ks":{"o":{"a":1,"k":[{"t":0,"s":[50]},{"t":30,"s":[90]}]}}""")
+        val random = kotlin.random.Random(31)
+        var refused = 0
+        var drawn = 0
+        repeat(1500) { round ->
+            val chars = whole.toCharArray()
+            repeat(1 + round % 3) { chars[random.nextInt(chars.size)] = "{}[],:\"-e.905"[random.nextInt(13)] }
+            // A list that loses what is in it, which single signs seldom do.
+            val lists = Regex("\\[[-0-9.,]*]").findAll(whole).toList()
+            val damaged = if (round % 3 == 0) whole.replaceRange(lists[random.nextInt(lists.size)].range, "[]") else chars.concatToString()
+            val animation = try {
+                Lottie.parse(damaged)
+            } catch (_: IllegalArgumentException) {
+                refused++
+                return@repeat
+            }
+            for (frame in listOf(0f, 7f, 29f)) animation.paint(Scene(), frame, 0f, 0f, 100f, 50f)
+            drawn++
+        }
+        assertTrue(refused > 200 && drawn > 200, "$refused refused, $drawn drawn")
+    }
+
+    @Test
     fun whatIsNotDrawnYetIsReadAndLeftOut() {
         // An image that is not in the file, a text that says nothing and a merge: read, and nothing drawn for them.
         val extra = """,{"ty":2,"ind":5,"ip":0,"op":30,"st":0,"refId":"img","ks":{}},
