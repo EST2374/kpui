@@ -20,7 +20,13 @@ data class Place(
     val here: Boolean = false,
 ) {
     /** The same place, whatever its name: its position to about a kilometre. */
-    val id: String get() = if (here) HERE else "${round2(latitude)},${round2(longitude)}"
+    val id: String get() = if (here) HERE else rounded().let { "${it.latitude},${it.longitude}" }
+
+    /**
+     * The same place with its position to two decimals, about a kilometre: enough for its
+     * weather, and all of it that leaves the device, however exactly the place is known.
+     */
+    fun rounded(): Place = copy(latitude = round2(latitude), longitude = round2(longitude))
 
     /** One line for the settings. */
     internal fun line(): String = listOf(name, region, latitude, longitude).joinToString("\t")
@@ -211,9 +217,12 @@ class OpenMeteo(
     }
 
     companion object {
-        /** The forecast's URL for [place]: ten days, times as Unix seconds, in the place's time zone. */
+        /**
+         * The forecast's URL for [place], [rounded][Place.rounded]: ten days, times as Unix
+         * seconds, in the place's time zone.
+         */
         fun forecastUrl(place: Place): String =
-            "https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}" +
+            "https://api.open-meteo.com/v1/forecast?" + place.rounded().let { "latitude=${it.latitude}&longitude=${it.longitude}" } +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,wind_speed_10m" +
                 "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
                 // Four hours of quarters: a forecast half an hour old still knows the next two.

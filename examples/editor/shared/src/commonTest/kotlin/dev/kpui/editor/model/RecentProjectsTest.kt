@@ -61,6 +61,15 @@ class RecentProjectsTest {
         assertTrue(PathText.isAbsolute("/x") && PathText.isAbsolute("C:/x") && !PathText.isAbsolute("x/y") && !PathText.isAbsolute("~/x"))
     }
 
+    @Test
+    fun aWindowsPathIsWrittenWithSlashes() {
+        assertEquals("C:/Users/me/A b.kt", PathText.slashed("C:\\Users\\me/A b.kt"))
+        assertEquals("//server/share/x", PathText.slashed("\\\\server\\share\\x"))
+        assertEquals("/home/me/a\\b", PathText.slashed("/home/me/a\\b"), "a name on Linux")
+        assertEquals("~/Work", PathText.abbreviate("C:/Users/me/Work", "C:\\Users\\me"))
+        assertEquals("~", PathText.abbreviate("C:/Users/me", "C:\\Users\\me\\"))
+    }
+
     private val disk = TestDisk(
         "/work/kpui/settings.gradle.kts" to "",
         "/work/kpui/app/build.gradle.kts" to "",

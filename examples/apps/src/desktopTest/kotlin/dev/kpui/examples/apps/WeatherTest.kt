@@ -16,6 +16,7 @@ import dev.kpui.examples.apps.weather.WeatherKind
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
 import dev.kpui.examples.apps.weather.WeatherScreen
+import dev.kpui.examples.apps.weather.WeatherService
 import dev.kpui.examples.apps.weather.WeatherView
 import dev.kpui.examples.apps.weather.PrecipitationUnit
 import dev.kpui.examples.apps.weather.TemperatureUnit
@@ -68,6 +69,7 @@ class WeatherTest {
         location: PermissionState? = null,
         platform: WeatherPlatform = WeatherPlatform { Place("Graz", "Styria, Austria", 47.07, 15.44) },
         warningService: WarningService = WarningService.None,
+        service: WeatherService = this.service,
     ): Pair<HeadlessWindow, WeatherModel> {
         lateinit var window: HeadlessWindow
         val asker = if (location == null) null else object : PlatformAsker {
@@ -537,6 +539,45 @@ class WeatherTest {
     }
 
     @Test
+    fun thePlaceIsAskedAboutToAKilometre() {
+        val exact = Place("Home", "", 48.2083537, 16.3725042, here = true)
+        // Some 300 m to the north-east, in the same hundredth of a degree.
+        val near = Place("Corner", "", 48.2101234, 16.3741234, here = true)
+        val south = Place("Farm", "", -33.8567844, -0.0012345)
+        val decimals = Regex("""(?:latitude|longitude|lat|lon)=(-?[0-9.E-]+)""")
+        for (url in listOf<(Place) -> String>(OpenMeteo::forecastUrl, GeoSphereWarnings::url)) {
+            for (place in listOf(exact, near, south)) {
+                val said = decimals.findAll(url(place)).map { it.groupValues[1] }.toList()
+                assertEquals(2, said.size, "a latitude and a longitude in ${url(place)}")
+                assertTrue(said.all { Regex("""-?\d+\.\d{1,2}""").matches(it) }, "$said has two decimals at most")
+            }
+            assertEquals(url(exact), url(near), "a few hundred metres are not told")
+        }
+        assertTrue("latitude=48.21&longitude=16.37&" in OpenMeteo.forecastUrl(exact))
+        // What the user reads stays, and rounding twice changes nothing.
+        assertEquals(Place("Home", "", 48.21, 16.37, here = true), exact.rounded())
+        assertEquals(exact.rounded(), exact.rounded().rounded())
+    }
+
+    @Test
+    fun theServicesAreAskedWithARoundedPlace() {
+        val asked = ArrayList<String>()
+        val get: suspend (String) -> String = { url ->
+            asked += url
+            if ("open-meteo" in url) SampleWeather.forecastText(vienna, now) else """{"properties":{"warnings":[]}}"""
+        }
+        val found = Place("Vienna", "Austria", 48.2083537, 16.3725042)
+        val (window, model) = open(
+            location = PermissionState.Granted, platform = WeatherPlatform { found },
+            service = OpenMeteo(get), warningService = GeoSphereWarnings(get),
+        )
+        window.settle()
+        assertEquals("Vienna", model.here?.name)
+        assertEquals(2, asked.size, "the forecast and the warnings: $asked")
+        assertTrue(asked.none { "48.208" in it || "16.372" in it }, "$asked")
+    }
+
+    @Test
     fun viennasTimeIsThatOfTheZone() {
         val zone = java.time.ZoneId.of("Europe/Vienna")
         // Every quarter of an hour of two years, the four changes of the clock among them.
@@ -617,7 +658,9 @@ class WeatherTest {
             val next = window.find { it.text == "10 days" }.single()
             assertEquals(6, chances.size, what)
             for (chance in chances) {
-                assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
+                // The text's baseline and the row's edge are each put on a whole pixel, which with some
+                // fonts leaves up to one of the empty part under the digits outside.
+                assertEquals(chance.bounds.height, chance.visibleBounds.height, 1.01f, "$what: ${chance.text} is cut off")
                 assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
             }
             return next.bounds.top

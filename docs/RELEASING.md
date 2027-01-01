@@ -5,6 +5,10 @@ The libraries go to Maven Central as `io.github.est2374:kpui-core`, `kpui-compon
 [the release workflow](../.github/workflows/release.yml), which checks everything and uploads a
 signed deployment to the Central Portal; it is published there by hand.
 
+The workflows name each action by its commit; Dependabot proposes the newer ones once a week. They
+build SDL3 from source and stop when its tag is not at the commit in `SDL_COMMIT`. A new version of
+SDL3 changes the tag and that commit together, in `ci.yml` and `release.yml`.
+
 ## Once: accounts and secrets
 
 1. Sign in at [central.sonatype.com](https://central.sonatype.com) with the GitHub account
@@ -36,10 +40,10 @@ signed deployment to the Central Portal; it is published there by hand.
    git push origin v0.1.0
    ```
 
-3. The workflow runs `verify`, checks that the tag is the version in `gradle.properties`, and
-   uploads. In the Central Portal under "Deployments", look at the deployment (every module,
-   every target, POMs, signatures) and press "Publish". It is on Maven Central within about
-   half an hour.
+3. The workflow checks that the tag is the version in `gradle.properties` and that its commit is on
+   `main`, runs `verify` without a cache of Gradle's from another run, and uploads. In the Central
+   Portal under "Deployments", look at the deployment (every module, every target, POMs,
+   signatures) and press "Publish". It is on Maven Central within about half an hour.
 4. On a branch: set `kpui.version` to the next version with `-SNAPSHOT` (`0.2.0-SNAPSHOT`).
 
 ## Before a release, locally
@@ -144,8 +148,9 @@ workflows. Commands for fish as well as bash.
    on it, which runs the tests, builds the APK twice, compares the two and runs the upgrade check
    again, on the very APK it is about to sign.
 4. Approve the job `release` when GitHub asks (Actions, the run, "Review deployments"). Only then
-   is the key used. The APK is then under the repository's Releases, and a few minutes later in
-   the F-Droid repository and on the site's page about the apps, `https://est2374.github.io/kpui/apps/`.
+   is the key used, and only on the APK whose SHA-256 the job `build` handed over. The APK is then
+   under the repository's Releases, and a few minutes later in the F-Droid repository and on the
+   site's page about the apps, `https://est2374.github.io/kpui/apps/`.
 
 An app that syncs and needs something new of kpui-backend waits until that is in a release of the
 server: people update their servers themselves, and until then the app only says that the server
