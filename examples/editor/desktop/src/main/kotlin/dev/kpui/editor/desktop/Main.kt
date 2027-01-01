@@ -95,7 +95,7 @@ fun main(args: Array<String>) {
     if ("--serve" in args || startup || remote != null) {
         // One project for the whole run: served, measured, or on another machine.
         val given = paths.firstOrNull() ?: File(".").absoluteFile.normalize()
-        val folder = if (given.isDirectory) given else File(projectRoot(given.parentFile.path) { File(it).exists() })
+        val folder = if (given.isDirectory) given else File(projectRoot(given.parentFile.invariantSeparatorsPath) { File(it).exists() })
         if ("--serve" in args) {
             // Only the servers that are there: the phone offers what it is told about.
             val installed = commands.filter { ProcessLspTransport.find(it.command.first()) != null }
@@ -104,8 +104,8 @@ fun main(args: Array<String>) {
         }
         val project = remote?.let { openRemote(it, Serving.tokenFor(args.toList(), System::getenv)) }
         application {
-            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(NioProjectFs, folder.path, servers)
-            val file = given.path.takeIf { given.isFile }
+            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(NioProjectFs, folder.invariantSeparatorsPath, servers)
+            val file = given.invariantSeparatorsPath.takeIf { given.isFile }
             window(title = titleOf(project?.root ?: folder.path), width = 1200, height = 800) {
                 if (startup) OpenedProbe(ide, file) { reportAndExit() } else ide
             }
@@ -113,9 +113,9 @@ fun main(args: Array<String>) {
         }
         return
     }
-    val plan = StartPlan.of(paths.map { it.path }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
+    val plan = StartPlan.of(paths.map { it.invariantSeparatorsPath }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
     application {
-        val home = System.getProperty("user.home")
+        val home = File(System.getProperty("user.home")).invariantSeparatorsPath
         val bench = Workbench(recorded(home), servers, home, FileStore(File(home, ".config/kpui-editor"))) { File(it).exists() }
         val window = window(title = titleOf(plan.root), width = 1200, height = 800) { bench }
         bench.onProjectChange = { root -> window.frame.title = titleOf(root) }
@@ -179,7 +179,7 @@ private class FileStore(private val folder: File) : EditorStore {
         }
     }
 
-    override fun pathOf(name: String): String = File(folder, name).path
+    override fun pathOf(name: String): String = File(folder, name).invariantSeparatorsPath
 }
 
 /** Serves [folder] to editors elsewhere until the program is ended. */
@@ -188,7 +188,7 @@ private fun serve(folder: File, servers: List<dev.kpui.editor.model.lsp.Language
     val listen = args.firstOrNull { it.startsWith("--listen=") }?.removePrefix("--listen=")
     val address = if (listen == null) InetAddress.getLoopbackAddress() else InetAddress.getByName(listen)
     val token = if ("--new-token" in args) newToken() else savedToken()
-    val host = RemoteHost(folder.path, recorded(System.getProperty("user.home")), token, servers, EditorServer::secureBytes) { println(it) }
+    val host = RemoteHost(folder.invariantSeparatorsPath, recorded(System.getProperty("user.home")), token, servers, EditorServer::secureBytes) { println(it) }
     val server = EditorServer(host, port, address).start()
     Serving.words(folder.path, address, server.port, token, servers.map { it.name }).forEach(::println)
     Thread.currentThread().join()

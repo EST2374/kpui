@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
 import java.io.File
+import java.io.IOException
+import org.junit.Assume.assumeTrue
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -25,6 +27,7 @@ import kotlin.test.assertTrue
 /** The debugger as one uses it in the IDE, with a real JVM that runs the program of JvmDebuggerTest. */
 class DebugUiTest {
     private var host: HeadlessWindow? = null
+    private var ide: IdeView? = null
     private val shells = PlainShells()
     private val source = File("src/desktopTest/kotlin/dev/kpui/editor/model/debug/Debuggee.kt").readText()
     private val path = "/work/src/Debuggee.kt"
@@ -46,6 +49,9 @@ class DebugUiTest {
     /** Runs commands without a terminal, which the debugger does not need. */
     private class PlainShells : Shells {
         val started = ArrayList<PlainShell>()
+
+        /** Whether a program goes on after its shell has ended, as one that Gradle started or that has much to put away. */
+        var isOutlived = false
         override val name = "sh"
 
         // Never the machine's own: a phone may be attached to it.
@@ -70,24 +76,35 @@ class DebugUiTest {
             val builder = ProcessBuilder("sh", "-c", (if (checkNotNull(command).startsWith("java")) "exec " else "") + command).redirectErrorStream(true)
             builder.environment()["CLASSPATH"] = System.getProperty("java.class.path")
             builder.environment()["PATH"] = "$tools:" + System.getProperty("java.home") + "/bin:" + System.getenv("PATH")
-            return PlainShell(command, builder.start()).also { started += it }
+            return PlainShell(command, builder.start(), isOutlived).also { started += it }
         }
     }
 
-    private class PlainShell(val command: String, val process: Process) : Shell {
+    private class PlainShell(val command: String, val process: Process, val isOutlived: Boolean) : Shell {
+        @Volatile
+        var printed = ""
+
         override suspend fun run(output: suspend (ByteArray) -> Unit): Int {
             val buffer = ByteArray(8192)
             while (true) {
-                val count = runInterruptible(Dispatchers.IO) { process.inputStream.read(buffer) }
+                val count = try {
+                    runInterruptible(Dispatchers.IO) { process.inputStream.read(buffer) }
+                } catch (closed: IOException) {
+                    // [Process.destroy] closes it at once, while the program is still about to end.
+                    -1
+                }
                 if (count < 0) break
+                printed += String(buffer, 0, count)
                 output(buffer.copyOf(count))
             }
-            return runInterruptible(Dispatchers.IO) { process.waitFor() }
+            return if (isOutlived) 129 else runInterruptible(Dispatchers.IO) { process.waitFor() }
         }
 
         override fun send(bytes: ByteArray) {}
         override fun resize(columns: Int, rows: Int) {}
-        override fun hangUp() = process.destroy()
+        override fun hangUp() {
+            if (isOutlived) runCatching { process.inputStream.close() } else process.destroy()
+        }
     }
 
     private val target = RunTarget("Debuggee", "java dev.kpui.editor.model.debug.Debuggee", "/work", path)
@@ -96,6 +113,7 @@ class DebugUiTest {
 
     private fun open(theme: Theme = Theme.light()): Pair<IdeView, HeadlessWindow> {
         val ide = IdeView(files, "/work")
+        this.ide = ide
         ide.mainMenu = true
         ide.shells = shells
         ide.links = SocketLinks
@@ -120,8 +138,16 @@ class DebugUiTest {
     private fun HeadlessWindow.until(done: () -> Boolean) {
         val end = System.nanoTime() + 30_000_000_000
         while (!done() && System.nanoTime() < end) pass()
-        assertTrue(done(), "it never came")
+        assertTrue(done(), "it never came: ${state()}")
         repeat(3) { pass() }
+    }
+
+    // What a program of its own was doing when it did not do what was waited for: a log of CI has nothing else to go by.
+    private fun state(): String {
+        val ide = ide
+        val tool = ide?.debug
+        val programs = shells.started.joinToString { "${if (it.process.isAlive) "runs" else "ended with ${it.process.exitValue()}"} after printing “${it.printed}”" }
+        return "the debugger is ${tool?.state}, held at ${tool?.frames?.firstOrNull()?.function}, in front is ${ide?.bottomTool}, programs: $programs"
     }
 
     private fun HeadlessWindow.key(key: String, vararg modifiers: String) {
@@ -244,6 +270,29 @@ class DebugUiTest {
     }
 
     @Test
+    fun startedAgainItWaitsForAProgramThatOutlivesItsShell() {
+        shells.isOutlived = true
+        val (ide, window) = open()
+        ide.activeEditor!!.code.toggleBreakpoint(line("first"))
+        ide.debug(target.copy(command = "${target.command} forever"))
+        window.until { ide.debug?.isHeld == true }
+        // Pressed twice, since nothing happens at once.
+        window.key("f9", "shift")
+        repeat(20) { window.pass() }
+        assertEquals(1, shells.started.size, "two of them cannot wait at the same port: ${state()}")
+        window.key("f9", "shift")
+        repeat(20) { window.pass() }
+        assertTrue(shells.started.single().process.isAlive)
+        window.until { window.find { it.text?.startsWith("Waiting until Debuggee has ended") == true }.isNotEmpty() }
+        shells.started[0].process.destroy()
+        window.until { shells.started.size == 2 && ide.debug!!.isHeld }
+        assertFalse(shells.started[0].process.isAlive)
+        assertTrue(shells.started[1].process.isAlive)
+        repeat(20) { window.pass() }
+        assertEquals(2, shells.started.size)
+    }
+
+    @Test
     fun aClickOnANumberSetsABreakpointWhereThereIsCode() {
         val (ide, window) = open()
         val code = ide.activeEditor!!.code
@@ -356,6 +405,8 @@ class DebugUiTest {
 
     @Test
     fun attachesToAnAppOnAPhone() {
+        // On Windows the editor has no terminal to ask adb in, and a script is no program that stands in for adb.
+        assumeTrue(File.separatorChar == '/')
         val (port, process) = runForever()
         try {
             while (runCatching { java.net.Socket("127.0.0.1", port).close() }.isFailure) Thread.sleep(50)
