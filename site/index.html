@@ -190,13 +190,20 @@
         <div class="head mid show">
           <h2>The same view, wherever it runs</h2>
         </div>
-        <!-- film: gallery -->
-        <div class="stage">
-          <div class="frame desk"><img src="images/gallery-dark.png" width="2200" height="1520" loading="lazy"
-            alt="The kpui gallery on the desktop: a counter, theme switches, inputs, a to-do list, a virtual list with 100,000 rows and a canvas."></div>
-          <div class="frame hand"><img src="images/android-dark.png" width="1080" height="2400" loading="lazy"
-            alt="The same gallery on an Android phone."></div>
-        </div>
+        <figure class="clip">
+          <div class="stage">
+            <div class="frame desk">
+              <video controls muted playsinline loop preload="none" loading="lazy" poster="images/films/gallery.webp" width="1280" height="880" data-name="the gallery"
+                aria-label="The kpui gallery on the desktop: the accent colour changes, a name is typed, a slider moves the bars of a chart, the theme turns dark, a list of 100,000 rows flies past, and a figure walks past a house in 3D.">
+                <source src="images/films/gallery.av1.mp4" type='video/mp4; codecs="av01.0.08M.10"'>
+                <source src="images/films/gallery.mp4" type="video/mp4">
+              </video>
+            </div>
+            <div class="frame hand"><img src="images/android-dark.png" width="1080" height="2400" loading="lazy"
+              alt="The same gallery on an Android phone."></div>
+          </div>
+          <figcaption><span>The component gallery on the desktop, and the same page on an Android phone. Everything in it is made up.</span></figcaption>
+        </figure>
         <div class="where">
           <article class="show"><h3>Desktop, JVM</h3><p class="on">Linux. Windows, checked once. macOS, tested without a window</p>
             <p>An AWT window drawn with Skia. With <code>kpui-wgpu</code> it draws with WebGPU: on Linux, and on Windows when it is built there.</p></article>
