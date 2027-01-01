@@ -191,7 +191,8 @@ class NotesView(
         }
         val trashed = model.trashed
         val exported = model.exported
-        if (trashed != null) undoBar(trashed) else if (model.unsaved != null) unsavedBar(model) else if (exported != null) exportBar(exported) else pictureBar(model)
+        if (trashed != null) undoBar(trashed) else if (model.unsaved != null) unsavedBar(model) else if (exported != null) exportBar(exported)
+        else if (model.pictureProblem != null || model.adding > 0) pictureBar(model) else unreadBar(model)
     }
 
     private fun Div.notesList(top: Px) {
@@ -210,7 +211,11 @@ class NotesView(
             !model.loaded -> div { flex1() }
             entries.isEmpty() -> div {
                 col(); flex1(); center(); px(32.px); pt(top)
-                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
+                val text = when {
+                    model.query.isNotBlank() -> "No note matches."
+                    model.unread != null -> "Your notes could not be read. They are not deleted."
+                    else -> "No notes yet. Tap + to write one."
+                }
                 text(text) { color(palette.textMuted); textCenter() }
             }
             else -> list(
@@ -839,6 +844,21 @@ private fun Div.unsavedBar(model: NotesModel, above: Float = 28f) {
     }
     snackbar(message, action = "Try again", onAction = model::saveAgain, style = { id("unsaved-bar"); right(96.px); bottom(above.px) }) {
         text("The changes are kept only while the app is open. ${unsaved.reason}") { size(12.px); color(rgb(0xBBBBBB)); maxLines(8) }
+    }
+}
+
+/** That notes could not be read, and why, at the bottom over the list until they are. */
+private fun Div.unreadBar(model: NotesModel) {
+    val unread = model.unread ?: return
+    val one = unread.names.size == 1
+    val message = when {
+        model.readingAgain -> "Reading…"
+        unread.names.isEmpty() -> "Not all notes could be read"
+        one -> "A note could not be read"
+        else -> "${unread.names.size} notes could not be read"
+    }
+    snackbar(message, action = "Try again", onAction = model::readAgain, style = { id("unread-bar"); right(96.px); bottom(28.px) }) {
+        text((if (one) "It is not deleted. " else "They are not deleted. ") + unread.reason) { size(12.px); color(rgb(0xBBBBBB)); maxLines(8) }
     }
 }
 
