@@ -9,6 +9,7 @@ import dev.kpui.editor.model.debug.DesktopLinks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import java.io.File
+import java.io.IOException
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -49,7 +50,12 @@ class OtherDebuggersUiTest {
                 override suspend fun run(output: suspend (ByteArray) -> Unit): Int {
                     val buffer = ByteArray(8192)
                     while (true) {
-                        val count = runInterruptible(Dispatchers.IO) { process.inputStream.read(buffer) }
+                        val count = try {
+                            runInterruptible(Dispatchers.IO) { process.inputStream.read(buffer) }
+                        } catch (closed: IOException) {
+                            // [Process.destroy] closes it at once, while the program is still about to end.
+                            -1
+                        }
                         if (count < 0) break
                         output(buffer.copyOf(count))
                     }

@@ -1168,6 +1168,11 @@ around it and a list over the draggable panel it is in. One panel turns that rou
 consumed the press keeps it from the elements around, as a slider in a draggable page does with
 the mouse. For a finger the slider is an element with a horizontal `onDrag` instead: it leaves the
 press alone until it knows whether the finger scrolls the page.
+The pager is such an element too: its pages are dragged with `onDrag(DragAxis.Horizontal)`, and
+its `onMouseDown` only stops pages on their way and lets the press pass, so the way up and down
+stays with what is around it. A gesture made of `onMouseMove` that has claimed the press can
+give it to a drag around it later (`Window.handPressOver`, internal): a zoomed photo does at
+its edge, and the pager's drag begins where the finger is then.
 `onDragAfterLongPress` is the same drag begun by the long press's time instead of the slop: it
 stands where `onLongPress` would, so a list scrolls until the finger has rested; a mouse, which
 has no long press, begins it like any drag.
