@@ -60,6 +60,7 @@ new contributors.
 | Run the notes without a JVM (made-up ones, or a folder of Markdown files with `-PrunArgs=--folder=<path>`) | `./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64` |
 | Run the weather without a JVM (needs the system's libcurl; made-up weather with `-PrunArgs=--sample`) | `./gradlew :examples:apps-native:runWeatherReleaseExecutableLinuxX64` |
 | Run the calculator or the clock without a JVM (the calculator follows a skin with `-PrunArgs=--skin=<path>`; the clock reads the system's zone files and rings while it runs) | `./gradlew :examples:apps-native:runCalculatorReleaseExecutableLinuxX64` / `runClockReleaseExecutableLinuxX64` |
+| Run the calendar without a JVM (made-up calendars, or a folder of them with `-PrunArgs=--folder=<path>`, the same the JVM's `--app=calendar --folder=<path>` opens; no sync and no reminders there yet) | `./gradlew :examples:apps-native:runCalendarReleaseExecutableLinuxX64` |
 | The decimal numbers and time zones the apps count with where there is no JVM, against Java's answers: on the JVM, on Linux and in a headless Chrome | `./gradlew :examples:platform:desktopTest :examples:platform:linuxX64Test :examples:platform:wasmJsBrowserTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
