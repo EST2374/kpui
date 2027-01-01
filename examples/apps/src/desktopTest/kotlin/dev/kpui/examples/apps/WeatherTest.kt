@@ -618,7 +618,7 @@ class WeatherTest {
             assertEquals(6, chances.size, what)
             for (chance in chances) {
                 assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
-                assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
+                assertTrue(next.bounds.top - chance.bounds.bottom >= 24f + CARD_GAP, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
             }
             return next.bounds.top
         }
@@ -691,8 +691,9 @@ class WeatherTest {
             val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
             // To a pixel: where a corner's arc leaves the column is rounded to one.
             assertTrue(between.all { kotlin.math.abs(it - between[0]) <= 1 }, "the same space between all of them: $between of $edges")
-            // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
-            assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
+            // The gap of cards and, on each side of it, the part of a corner of 20 that leaves the column.
+            val gap = CARD_GAP.toInt()
+            assertTrue(between[0] in gap + 20..gap + 40, "$gap px and two corners: $between")
             java.io.File("build/weather").mkdirs()
             window.screenshot(java.io.File("build/weather/cards.png"))
         } finally {

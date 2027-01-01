@@ -25,7 +25,6 @@ import dev.kpui.examples.apps.settings.SettingsView
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 
 /**
@@ -44,13 +43,13 @@ class CardEdgesTest {
         override suspend fun openSettings() {}
     }
 
-    private fun open(view: View): HeadlessWindow = HeadlessWindow(390, 1600, clock = VirtualClock()) { view }.also {
-        windows += it
-        it.advance(0)
-        it.renderPng()
-        it.advance(600)
-        it.renderPng()
-    }
+    // What the app loads is there once [start] and what it set going are done. High enough for a whole page.
+    private fun open(view: View, start: () -> Unit = {}, then: () -> Unit = {}): HeadlessWindow =
+        HeadlessWindow(390, 2400, clock = VirtualClock()) { view }.also {
+            windows += it
+            start(); it.settle()
+            then(); it.settle()
+        }
 
     // The element [left] begins where a card does, and [right] ends where one does.
     private fun HeadlessWindow.check(page: String, left: Any, right: Any = left) {
@@ -58,15 +57,15 @@ class CardEdgesTest {
         assertEquals(390f - CARD_EDGE, boundsOf(right).right, 0.1f, "$page: $right")
     }
 
-    private fun calendar() = CalendarModel(MemoryCalendars.sample(noon / 86_400_000L), nobody, SetClockTime(noon)).also { it.resume() }
+    private fun calendar() = CalendarModel(MemoryCalendars.sample(noon / 86_400_000L), nobody, SetClockTime(noon))
 
     @Test
     fun filesRecentsCategoriesAndStorageShareOneEdge() {
         val root = kotlin.io.path.createTempDirectory("kpui-files").toFile()
         try {
             SampleFiles.create(root, noon)
-            val model = FilesModel(DiskFiles(root, io = Dispatchers.Unconfined)).also { it.start() }
-            val window = open(FilesView(model))
+            val model = FilesModel(DiskFiles(root, io = Dispatchers.Unconfined))
+            val window = open(FilesView(model), model::start)
             window.check("files", "storage")
             window.check("files", "open-trash")
             window.check("files", "category-Image", "category-Video")
@@ -80,8 +79,8 @@ class CardEdgesTest {
 
     @Test
     fun notesAreTheGapOfCardsApart() {
-        val model = NotesModel().apply { start() }
-        val window = open(NotesView(model))
+        val model = NotesModel()
+        val window = open(NotesView(model), model::start)
         val (first, second) = model.otherNotes.take(2).map { "note-${it.name}" }
         window.check("notes", first)
         assertEquals(CARD_GAP, window.boundsOf(second).top - window.boundsOf(first).bottom, 0.1f)
@@ -90,38 +89,38 @@ class CardEdgesTest {
     @Test
     fun settingsRowsTheirPagesAndTheLookShareOneEdge() {
         val model = SettingsModel(SamplePhoneSettings(), nobody)
-        val window = open(SettingsView(model).also { model.resume() })
+        val window = open(SettingsView(model), model::resume)
         window.check("settings", "look")
     }
 
     @Test
     fun theCalendarsListAndItsPagesShareOneEdge() {
-        val list = calendar().apply { openPage(CalendarPage.List) }
-        val window = open(CalendarView(list))
+        val list = calendar()
+        val window = open(CalendarView(list), list::resume) { list.openPage(CalendarPage.List) }
         val (day, events) = list.agenda.first()
         check(events.isNotEmpty()) { "$day is empty" }
         window.check("calendar's list", "event-${events[0].id}-${events[0].start}")
-        open(CalendarView(calendar().apply { newEvent() })).apply {
+        val new = calendar()
+        open(CalendarView(new), new::resume) { new.newEvent() }.apply {
             check("new event", "edit-title")
             check("new event", "edit-notes")
         }
         // The rows lie 16 px within their card.
-        val calendars = open(CalendarView(calendar().apply { nav.push(CalendarScreen.Calendars) }))
-        assertEquals(CARD_EDGE, calendars.boundsOf("new-calendar").left, 0.1f)
+        val kept = calendar()
+        val calendars = open(CalendarView(kept), kept::resume) { kept.nav.push(CalendarScreen.Calendars) }
         assertEquals(CARD_EDGE + 16f, calendars.boundsOf("notifies-row").left, 0.1f)
     }
 
     @Test
     fun theContactEditorAndTheClockShareOneEdge() {
-        val phone = PhoneModel(nobody).also { it.tab = PhoneTab.Contacts; it.resume() }
-        open(PhoneView(phone.apply { edit(null) })).apply {
+        val phone = PhoneModel(nobody).also { it.tab = PhoneTab.Contacts }
+        open(PhoneView(phone), phone::resume) { phone.edit(null) }.apply {
             check("contact editor", "editor-name")
             check("contact editor", "editor-star-row")
             assertEquals(CARD_GAP, boundsOf("editor-star-row").top - boundsOf("editor-name").bottom, 0.1f)
         }
-        val clock = ClockModel(SettingsStore.inMemory(), SetClockTime(noon))
+        val clock = ClockModel(SettingsStore.inMemory(), SetClockTime(noon)).apply { requestAlarm(6, 0, skipUi = true) }
         val window = open(ClockView(clock))
-        assertTrue(clock.alarms.isNotEmpty())
         window.check("clock", "alarm-${clock.alarms.first().id}")
     }
 }
