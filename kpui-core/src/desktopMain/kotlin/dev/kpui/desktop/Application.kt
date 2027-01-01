@@ -205,6 +205,9 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     override val component: java.awt.Component get() = layer
     private val triangles = SkiaTriangles()
     private val frames = SkiaFrames(layer)
+    // One for the window's life: made for each frame, it made its paint and every filter again
+    // sixty times a second.
+    private var renderer: SkiaSceneRenderer? = null
 
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
@@ -215,7 +218,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
                 canvas.save()
                 canvas.scale(scale, scale)
                 val scene = window.draw(width / scale, height / scale, scale)
-                SkiaSceneRenderer(canvas, triangles).render(scene)
+                (renderer?.drawOn(canvas) ?: SkiaSceneRenderer(canvas, triangles).also { renderer = it }).render(scene)
                 canvas.restore()
                 frames.drawn()
             }

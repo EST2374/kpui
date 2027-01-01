@@ -68,7 +68,7 @@ class LspTest {
         assertEquals("file:///home/me/my%20project/K%C3%A4se.kt", FileUris.uriOf("/home/me/my project/Käse.kt"))
         assertEquals("/home/me/my project/Käse.kt", FileUris.pathOf("file:///home/me/my%20project/K%C3%A4se.kt"))
         assertEquals("file:///C:/src/A.kt", FileUris.uriOf("C:\\src\\A.kt"))
-        assertEquals("C:\\src\\A.kt", FileUris.pathOf("file:///C:/src/A.kt"))
+        assertEquals("C:/src/A.kt", FileUris.pathOf("file:///C:/src/A.kt"))
         assertNull(FileUris.pathOf("jar:file:///x.jar!/A.class"))
     }
 

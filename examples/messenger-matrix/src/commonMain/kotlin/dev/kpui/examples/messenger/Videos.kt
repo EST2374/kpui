@@ -9,7 +9,7 @@ internal class VideoStill(val image: Image, val width: Int, val height: Int, val
  * A picture out of the video in [bytes], for the chats it goes to. `null` where this device can't
  * look into it: the video goes without one then, as a file with a name.
  */
-internal expect fun videoStill(bytes: ByteArray): VideoStill?
+internal expect suspend fun videoStill(bytes: ByteArray): VideoStill?
 
 /** Whether [bytes] begin as a Matroska or WebM file does. */
 internal fun isMatroska(bytes: ByteArray): Boolean =

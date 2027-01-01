@@ -42,8 +42,8 @@ class File(path: String) {
     val isFile: Boolean get() = node?.children == null && node != null
     val isDirectory: Boolean get() = node?.children != null
 
-    /** Nothing here is a program. */
-    fun canExecute(): Boolean = false
+    /** Nothing here is a program; of a folder it says that it may be entered. */
+    fun canExecute(): Boolean = isDirectory
 
     fun length(): Long = node?.length ?: 0L
     fun lastModified(): Long = node?.modified ?: 0L
