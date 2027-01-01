@@ -201,7 +201,7 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
             for (item in model.tray) div {
                 id("tray-${item.id}"); relative(); size(26.px); row(); center(); drop(9f); cursorPointer(); role(Role.Button); label(item.title)
                 hover { bg(theme.palette.surfacePressed) }
-                picture(model.system, item.icon, item.title, 17f)
+                picture(model.system, item.icon, PictureKind.Passing, item.title, 17f)
                 if (item.attention) div { absolute(); top(3.px); right(3.px); size(6.px); roundedFull(); bg(theme.palette.danger) }
                 onClick { if (model.panel == Panel.Tray) model.close() else model.system.activate(item) }
                 onContextMenu { model.openTrayMenu(item); if (item.menu != null) model.open(Panel.Tray, screen) }

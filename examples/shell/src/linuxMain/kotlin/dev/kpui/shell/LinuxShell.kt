@@ -120,6 +120,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         followClock { model.followMinute() }
         scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
         readWallpapers()
+        scope.launch { withContext(Threads.picture()) { pictures.tidy() } }
         // Who and where: there before the control center opens for the first time.
         scope.launch { withContext(Threads.reads) { readFacts() } }
 
@@ -497,7 +498,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             .distinctBy { it.name }.sortedBy { it.name.lowercase() }
     }
 
-    override fun picture(source: String): ImageRequest? = pictures.request(source)
+    override fun picture(source: String, kind: PictureKind): ImageRequest? = pictures.request(source, kind)
 
     override fun wallpaper(path: String): ImageRequest? = pictures.wallpaper(path)
 

@@ -55,6 +55,14 @@ class NotifierTest {
     }
 
     @Test
+    fun anAddressInTheWebIsNoPicture() {
+        val hints = mapOf("image-path" to "https://example.org/a.png", "desktop-entry" to "chat")
+        assertEquals("chat", notice(notify(icon = "http://example.org/b.png", hints = hints)).icon, "the application's own icon instead")
+        assertEquals("", notice(notify(icon = "https://example.org/b.png")).icon)
+        assertEquals("/tmp/a.png", notice(notify(hints = mapOf("image-path" to "/tmp/a.png"))).icon)
+    }
+
+    @Test
     fun aPictureWhoseRowsReachPastItsBytesIsNone() {
         val order = intArrayOf(0, 1, 2, 3)
         assertNotNull(Pictures.fromPixels(4, 4, 16, 4, ByteArray(64), order))
