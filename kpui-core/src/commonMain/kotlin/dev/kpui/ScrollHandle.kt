@@ -138,7 +138,7 @@ class ScrollHandle {
         }
         if (!pendingY.isNaN()) {
             state.scrollY = pendingY
-            state.glideY = 0f
+            state.glideY = 0.0
             pendingY = Float.NaN
         }
         if (target == null && !gliding) return

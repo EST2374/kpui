@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -139,6 +140,24 @@ class LongListTest {
         window.assertEven()
         assertTrue(handle.firstVisibleIndex in 4_500_000..5_500_000, "${handle.firstVisibleIndex}")
         window.mouseUp(195f, 125f)
+    }
+
+    @Test
+    fun aNotchOfTheWheelGoesToTheEndAndNoFurther() = eachList { window ->
+        val last = window.rows().getValue(9)
+        handle.scrollToItem(count - 20)
+        window.redraw()
+        // Off the whole pixels, as a touchpad leaves it.
+        repeat(3) { window.scroll(100f, 100f, 0f, 0.1f) }
+        window.redraw()
+        assertTrue(window.scrollInFrames(100f, 100f, 0f, 1000f))
+        assertFalse(window.scrollInFrames(100f, 100f, 0f, 48f), "on its way to the end already")
+        for (millis in listOf(16L, 100L, 1000L, 1016L)) {
+            window.testNanos = millis * 1_000_000L
+            window.draw(200f, 240f)
+        }
+        assertEquals(last, window.rows().getValue(count - 1), 0.01f)
+        assertTrue(handle.isAtEnd)
     }
 
     @Test
