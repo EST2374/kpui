@@ -539,7 +539,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 div {
                     id("crumb-$i"); h(32.px); px(6.px); row(); center(); flexNone(); drop(10f)
                     if (!last) {
-                        cursorPointer()
+                        cursorPointer(); asButton()
                         active { bg(palette.surfacePressed) }
                         onClick { model.goTo(at) }
                     }
@@ -675,7 +675,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") }
             if (model.trash.isNotEmpty()) topActions {
                 div {
-                    id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
+                    id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f); asButton()
                     active { bg(palette.surfacePressed) }
                     onClick {
                         asking = Confirmation(

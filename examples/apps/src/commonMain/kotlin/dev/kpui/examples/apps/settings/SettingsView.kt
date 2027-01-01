@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
 import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.deleteButton
@@ -705,7 +706,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     val on = draft.on(day)
                     div {
                         id("schedule-day-$day"); w(40.px); h(40.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                        label(QuietSchedule.WEEKDAY_NAMES[day])
+                        asButton(QuietSchedule.WEEKDAY_NAMES[day]); selected(on)
                         if (on) bg(palette.accent) else border(1.px, palette.border)
                         onClick { model.changeDraft { it.copy(days = it.days xor (1 shl day)) } }
                         text(QuietSchedule.WEEKDAY_LETTERS[day]) {
@@ -927,7 +928,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                         state == PermissionState.Granted ->
                             button("Give back", ButtonVariant.Ghost) { id("give-back-${group.name}"); onClick { model.giveBack(group) } }
                         state == PermissionState.DeniedForGood -> div {
-                            id("allow-${group.name}"); row(); itemsCenter(); gap(6.px); px(8.px); h(36.px); cursorPointer()
+                            id("allow-${group.name}"); row(); itemsCenter(); gap(6.px); px(8.px); h(36.px); cursorPointer(); drop(12f); asButton()
                             onClick { model.allow(group) }
                             text("Allow") { size(14.px) }
                             outsideIcon()

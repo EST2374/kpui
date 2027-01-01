@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
 import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.toggleItem
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.FollowedLook
@@ -40,16 +41,7 @@ class LookView(
 /** The row that turns [FollowedLook.follows] on and off, where there is somebody to look like. */
 internal fun Div.followSwitch(followed: FollowedLook, name: String, about: String) {
     if (!followed.hasOthers) return
-    div {
-        val palette = theme.palette
-        id("look-follows"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mt(4.px); mb(12.px); px(16.px); py(12.px); flexNone()
-        drop(20f); bg(palette.surface); cursorPointer(); active { bg(palette.surfacePressed) }
-        onClick { followed.follow(!followed.follows) }
-        div {
-            col(); flex1(); minW(0.px); gap(2.px)
-            text(name) { size(15.px) }
-            text(about) { size(12.px); color(palette.textMuted); lineHeight(1.35f) }
-        }
-        switch(followed.follows, style = { id("look-follows-switch"); label(name) }) { followed.follow(it) }
-    }
+    toggleItem("look-follows", "look-follows-switch", name, followed.follows, about, style = {
+        gap(12.px); mx(CARD_EDGE.px); mt(4.px); mb(12.px); py(12.px); drop(20f)
+    }) { followed.follow(it) }
 }
