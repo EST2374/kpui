@@ -2170,8 +2170,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     vertical `onDrag` of the page it is on, the day's list below hands over at its top as it should, but a
     finger on the month itself did nothing: the pager takes the press as it goes down, for the way
     to the side, and a press that is taken goes to nobody around it, whichever way it moves. Workaround: the same
-    handler on every page of the pager as well. *Would help:* the pager built on
-    `onDrag(DragAxis.Horizontal)`, so that it leaves the other way to what is around it.
+    handler on every page of the pager as well. *Done:* the pager is built on
+    `onDrag(DragAxis.Horizontal)` and takes only the way to the side; its press is also that of
+    what is around it. The month's pages have no handler of their own any more. A zoomed photo
+    gives its press to the pager at its edge through the window, not through moves it lets pass.
 259. **A box that is wider than its content keeps the height of the narrower one (calendar).** A `dialog` is
     at least 280 wide. With a row in it whose text is `flex1()`, everything in it asked for less, and in
     that width the text had no room at all: the row was measured as high as "Before" with a letter on
@@ -2272,3 +2274,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     phone the lower cards of the calculator's skins had no place at all, so a finger could not find
     them. *Done:* a popover that slides counts as a change in each of its frames
     (`SheetSemanticsTest`).
+276. **Back leaves an app whose search has words in it (files, notes, contacts, messages, settings).**
+    `searchField` empties itself on Escape, but the system's back goes past it: on an app's first page
+    `navHost` takes none, so back closed the app instead of the search. *Done here:* `searchPill` in
+    `Common.kt` has an `onBack` while words are in the field. *Would help:* `searchField` doing so
+    itself, with a parameter for a page that is open only to search.

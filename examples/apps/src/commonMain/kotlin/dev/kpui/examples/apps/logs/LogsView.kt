@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.fadingRow
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.noMatchWords
+import dev.kpui.examples.apps.searchPill
 
 /** The log viewer's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun logsThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
@@ -55,8 +57,8 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
                     text(when {
                         model.filtering -> "Filtering"
                         model.reading -> "Reading"
-                        model.total == 0 -> "The log is empty"
-                        else -> "No line matches the filter"
+                        model.total == 0 -> "The log is empty."
+                        else -> noMatchWords("line")
                     }) { color(palette.textMuted) }
                 }
             } else {
@@ -98,9 +100,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         row(); wrap(); itemsCenter(); gap(8.px); px(12.px); pb(10.px); flexNone()
         div {
             id("filter"); row(); flex1(); minW(180.px)
-            textField(model.query, placeholder = "Filter", style = {
-                id("filter-field"); includeComposition(); flex1(); h(40.px); drop(12f)
-            }) { model.filter(it) }
+            searchPill(model.query, "Search lines", "filter-field", style = { flex1(); minW(0.px) }) { model.filter(it) }
         }
         // Narrower than the levels themselves, a phone: they are swiped through.
         fadingRow(theme.palette.window) {
@@ -187,7 +187,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             if (line.source.isNotEmpty()) text(line.source) { size(12.px); color(palette.textMuted) }
             div { flex1() }
             text(line.time) { size(12.px); color(palette.textMuted) }
-            copyButton(line.raw, variant = ButtonVariant.Ghost, key = index) { id("line-copy"); h(30.px) }
+            copyButton(line.raw, variant = ButtonVariant.Ghost, key = index) { id("line-copy") }
         }
         div {
             overflowYScroll(); minH(0.px)

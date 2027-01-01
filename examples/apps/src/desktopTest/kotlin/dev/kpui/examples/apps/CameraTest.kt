@@ -599,7 +599,7 @@ class CameraTest {
         window.click("shutter")
         window.advance(4000)
         window.renderFrame()
-        assertTrue(window.shows("of 00:10"))
+        assertTrue(window.shows("of 0:10"))
         // The time it is held does not count.
         window.click("pause-video")
         window.advance(20_000)

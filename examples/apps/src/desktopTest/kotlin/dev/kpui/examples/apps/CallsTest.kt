@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.phone.CallSource
 import dev.kpui.examples.apps.phone.CallType
 import dev.kpui.examples.apps.phone.CallsModel
 import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PlacedCall
@@ -47,6 +48,7 @@ class CallsTest {
         source: CallSource = SampleCalls(),
         allowed: Boolean = true,
         contacts: SampleContacts = SampleContacts(),
+        themes: Themes = phoneThemes(),
     ): Pair<HeadlessWindow, PhoneModel> {
         lateinit var window: HeadlessWindow
         val model = PhoneModel(object : PlatformAsker {
@@ -54,7 +56,7 @@ class CallsTest {
             override suspend fun openSettings() {}
         }, contacts, line, source, dates)
         model.tab = PhoneTab.Recents
-        window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model, themes) }
         if (!allowed) {
             window.answerRequests = { r ->
                 if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Denied }) else r.fallback
@@ -184,6 +186,22 @@ class CallsTest {
         window.click("calls-missed")
         assertFalse(model.calls.missedOnly)
         assertTrue(window.shows("0221 4455667"))
+    }
+
+    /** The light theme's green nearly vanishes on a dark card (2.7:1). */
+    @Test
+    fun theArrowOfACallMadeIsTheGreenOfTheTheme() {
+        for ((mode, green, other) in listOf(Triple(ThemeMode.Light, KpuiGreen.Light, KpuiGreen.Dark), Triple(ThemeMode.Dark, KpuiGreen.Dark, KpuiGreen.Light))) {
+            val (window, model) = open(themes = phoneThemes(mode))
+            val made = model.calls.groups.first { it.latest.type == CallType.Outgoing }
+            // The arrow stands before the name, in the row's first 50 pixels.
+            window.renderFrame()
+            val name = window.find { it.text == made.latest.name }.first().bounds
+            val drawn = window.coloursIn(Rect(0f, name.y - 4f, name.x, name.height + 8f))
+            assertTrue(green.drawn in drawn, "$mode")
+            assertFalse(other.drawn in drawn, "$mode, the other theme's")
+            window.dispose()
+        }
     }
 
     @Test

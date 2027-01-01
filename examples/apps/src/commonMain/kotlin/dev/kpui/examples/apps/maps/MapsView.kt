@@ -1,14 +1,19 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
 import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.whatsNew
+import dev.kpui.examples.apps.searchPill
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -34,15 +39,8 @@ private val darkGround = DarkMap.color(ground)
  * The maps app's light and dark theme, starting in [mode]. In the dark one the map goes dark
  * too: its tiles through [DarkMap] where the platform can, else dimmed.
  */
-fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(mapsAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F3EF), surface = Color.White, text = rgb(0x14181A)))
-    },
-    dark = Theme.dark().withAccent(rgb(0x58C48D), onAccent = rgb(0x04210F)).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x101213), surface = rgb(0x1E2123)))
-    },
-    mode = mode,
-)
+fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = mapsAccent, accentDark = rgb(0x58C48D), onAccentDark = rgb(0x04210F))
 
 /**
  * The map's box: the window less the system's bars and the keyboard, which the app's surface
@@ -611,17 +609,15 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             DirectionsPanels.beside(map.width, map.height) -> w(SEARCH_WIDTH.px)
             else -> right(12.px)
         }
-        textField(model.query, placeholder = "Search places", style = {
-            id("search-field"); trackFocus(searchFocus); includeComposition(); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
-            onSubmit { model.submit() }
-            onFocusChange { focused -> if (focused) model.openSearch() }
-        }) { model.type(it) }
-        if (model.query.isNotEmpty()) roundButton("search-clear", AppIcons.Close, "Clear the search") { _ -> model.clearSearch() }
-        roundButton("search-go", AppIcons.Search, "Search", filled = true, enabled = model.query.isNotBlank()) { event ->
-            // The keyboard makes room for what the search finds.
-            event.window.blur()
-            model.submit()
-        }
+        // What back closes first, the panel, a place or a route, the model knows ([MapsModel.back]).
+        searchPill(
+            model.query, "Search places", "search-field", onSubmit = { model.submit() }, backEmpties = false,
+            style = { flex1(); minW(0.px) },
+            field = {
+                trackFocus(searchFocus)
+                onFocusChange { focused -> if (focused) model.openSearch() }
+            },
+        ) { model.type(it) }
         if (split) return@div
         roundButton("directions-open", RouteIcons.Directions, "Directions") { event ->
             event.window.blur()
@@ -762,20 +758,14 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         icon(path) { size(22.px); stroke(1.9f); color(tint ?: palette.text) }
     }
 
-    private fun Div.roundButton(key: String, path: String, name: String, filled: Boolean = false, enabled: Boolean = true, onTap: (ClickEvent) -> Unit) = div {
+    private fun Div.roundButton(key: String, path: String, name: String, onTap: (ClickEvent) -> Unit) = div {
         val palette = theme.palette
         id(key); size(48.px); flexNone(); row(); center(); roundedFull(); shadowMd()
-        bg(if (filled && enabled) palette.accent else palette.surface)
+        bg(palette.surface); cursorPointer()
         role(Role.Button); label(name)
-        if (enabled) {
-            cursorPointer()
-            active { opacity(0.8f) }
-            onClick { event -> onTap(event) }
-        }
-        icon(path) {
-            size(22.px); stroke(1.9f)
-            color(if (filled && enabled) theme.palette.onAccent else if (enabled) palette.text else palette.textMuted)
-        }
+        active { opacity(0.8f) }
+        onClick { event -> onTap(event) }
+        icon(path) { size(22.px); stroke(1.9f); color(palette.text) }
     }
 
     // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'
@@ -846,7 +836,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
         id("place-card"); gap(4.px)
-        p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
+        p(16.px); pt(8.px); sheetCorners(); bg(palette.surface); shadowLg()
         // Its handle says that it can be dragged away.
         div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
         div {
@@ -873,20 +863,20 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun Div.settings() = div {
         id("map-settings"); col(); flex1(); minH(0.px)
-        underTop(height = 56.px, bar = { settingsBar() }) { room -> settingsPage(room) }
+        underTop(height = HEADER.px, bar = { settingsBar() }) { room -> settingsPage(room) }
     }
 
     private fun Div.settingsBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
             topHeading(back = { div {
                 id("settings-back"); size(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 role(Role.Button); label("Back")
                 active { bg(palette.surfacePressed) }
                 onClick { model.back() }
                 icon(AppIcons.Back) { size(22.px); stroke(1.8f); color(palette.text) }
-            } }) { text("Map settings") { size(20.px); weight(FontWeight.Medium); role(Role.Heading); ellipsis() } }
+            } }) { text("Map settings") { role(Role.Heading); ellipsis() } }
             topActions { child(feedback) }
         }
     }
@@ -894,7 +884,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.settingsPage(room: Px) {
         val palette = theme.palette
         div {
-            id("map-settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pt(room); pb(24.px); gap(18.px); scrollPadding(top = room)
+            id("map-settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(CARD_EDGE.px); pt(room); pb(24.px); gap(CARD_GAP.px); scrollPadding(top = room)
             val drawn = model.defaultTiles != MapDefaults.TILES
             section(
                 "Map tiles",

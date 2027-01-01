@@ -13,7 +13,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** The viewer's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /**
  * The animation viewer's page: the list of files and samples at the side (on a narrow window

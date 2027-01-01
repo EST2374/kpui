@@ -117,8 +117,8 @@ internal fun ParentElement.customLeadDialog(lead: CustomLead?, close: () -> Unit
     }
     div {
         row(); gap(8.px); justifyEnd()
-        button("Cancel", ButtonVariant.Ghost) { id("lead-cancel"); h(44.px); onClick { close() } }
-        button("Set", ButtonVariant.Primary) { id("lead-set"); h(44.px); onClick { close(); lead.take() } }
+        button("Cancel", ButtonVariant.Ghost) { id("lead-cancel"); onClick { close() } }
+        button("Set", ButtonVariant.Primary) { id("lead-set"); onClick { close(); lead.take() } }
     }
 }
 

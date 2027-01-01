@@ -289,7 +289,7 @@ class PhoneSettingsTest {
 
         model.query = "zzz"
         window.settle()
-        assertTrue(window.shows("Nothing here is called like that."))
+        assertTrue(window.shows("No setting matches."))
         window.click("search-system")
         assertEquals(listOf(PhoneSetting.Everything), phone.opened)
 
@@ -943,7 +943,7 @@ class PhoneSettingsTest {
 
         window.click("app-de.bahn.navigator")
         window.slideDone()
-        assertTrue(window.shows("2025-08-14"))
+        assertTrue(window.shows("14 Aug 2025"))
         assertTrue(window.shows("de.bahn.navigator"))
         window.click("app-open")
         window.click("app-uninstall")

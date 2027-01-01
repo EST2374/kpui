@@ -938,7 +938,8 @@ class MapsTest {
         assertEquals(emptyList<String>(), server.searchesAsked, "typing does not ask Nominatim")
         assertNull(model.results)
 
-        window.click("search-go")
+        window.click("search-field")
+        window.window.keyDown(Keys.Enter)
         window.settle()
         assertEquals(1, server.searchesAsked.size)
         assertTrue(window.shows("Entity Park"))
@@ -960,7 +961,8 @@ class MapsTest {
         assertEquals(1, opened.settings.lines("recents").size)
 
         // The same words again cost no request; other words that find nothing say so.
-        window.click("search-go")
+        window.click("search-field")
+        window.window.keyDown(Keys.Enter)
         window.settle()
         assertEquals(1, server.searchesAsked.size)
         model.type("zebra")
@@ -972,10 +974,10 @@ class MapsTest {
         window.advance(Nominatim.GAP_MILLIS)
         window.settle()
         assertEquals(2, server.searchesAsked.size)
-        assertTrue(window.shows("Nothing found for \"zebra\"."))
+        assertTrue(window.shows("No place matches."))
 
         // With nothing typed, the panel offers the last places.
-        window.click("search-clear")
+        window.click("clear")
         window.settle()
         assertTrue(window.shows("Last places"))
         window.click(window.find { it.key.toString().startsWith("recent-Entity Park") }.single().key.toString())
@@ -1471,6 +1473,33 @@ class MapsTest {
         assertNull(model.place)
         assertFalse(model.back())
         window.settle()
+    }
+
+    @Test
+    fun backEmptiesTheSearchBeforeItLeavesTheApp() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        assertFalse(model.closesOnBack)
+        window.click("search-field")
+        model.type("harbour")
+        window.settle()
+        assertTrue(window.window.back())
+        window.settle()
+        assertEquals("", model.query)
+        assertFalse(model.searchOpen, "one back closes the panel with its words")
+
+        // Words that led to a place stay beside its card, and go after it.
+        model.type("harbour")
+        model.choose(model.results?.firstOrNull() ?: MapPlace("Harbour", "", GeoPoint(0.0, 0.0), kind = PlaceKind.Pin), remember = false)
+        window.settle()
+        assertEquals("harbour", model.query)
+        assertTrue(window.window.back())
+        assertNull(model.place)
+        window.settle()
+        assertTrue(window.window.back())
+        assertEquals("", model.query)
+        window.settle()
+        assertFalse(window.window.handlesBack, "and only then the app")
     }
 
     @Test

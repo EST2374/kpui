@@ -146,7 +146,7 @@ class ToolboxTest {
         val window = window(model)
         window.window.textInput("zzz")
         window.renderPng()
-        assertTrue(window.shows("No app matches “zzz”"))
+        assertTrue(window.shows("No app matches."))
         window.window.keyDown(Keys.Enter)
         assertEquals(emptyList(), started)
         window.window.keyDown(Keys.Escape)

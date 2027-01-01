@@ -1148,6 +1148,12 @@ class MapsModel(
         searchOpen = false
     }
 
+    /** Closes the search's panel and empties its field. */
+    private fun leaveSearch() {
+        clearSearch()
+        searchOpen = false
+    }
+
     // -----------------------------------------------------------------------------------------
     // Where the phone is
     // -----------------------------------------------------------------------------------------
@@ -1511,9 +1517,12 @@ class MapsModel(
      * map takes back on its own as long as this is true, or Android would leave the app.
      */
     val closesOnBack: Boolean
-        get() = nav.top == MapsScreen.Map && (journey.active || directions.open || searchOpen || place != null)
+        get() = nav.top == MapsScreen.Map && (journey.active || directions.open || searchOpen || place != null || query.isNotEmpty())
 
-    /** One step back: from a journey to the choice of routes, the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
+    /**
+     * One step back: from a journey to the choice of routes, the directions' steps, the search with
+     * its words, then the place's card, then the words that led to it, then the screen; `false` at the map itself.
+     */
     fun back(): Boolean {
         if (nav.top == MapsScreen.Map) {
             if (journey.active) {
@@ -1522,12 +1531,16 @@ class MapsModel(
             }
             if (directions.back()) return true
             if (searchOpen) {
-                searchOpen = false
+                leaveSearch()
                 return true
             }
             if (departures.unfollow()) return true
             if (place != null) {
                 closePlace()
+                return true
+            }
+            if (query.isNotEmpty()) {
+                leaveSearch()
                 return true
             }
         }

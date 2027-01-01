@@ -4,6 +4,9 @@ import dev.kpui.*
 import dev.kpui.examples.apps.hourText
 import dev.kpui.examples.apps.clockText
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.card
 import dev.kpui.examples.apps.calendar.CalendarText
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.drop
@@ -21,8 +24,9 @@ object HealthIcons {
 
 // The pieces the pages of kpui Health are made of, the steps' among them.
 
-internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = div {
-    id(key); col(); p(16.px); drop(theme.palette.surface, 20f); block()
+/** A [card] of one thing, in the column of a [page], which stands [CARD_EDGE] from the edge already. */
+internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = card(edge = 0f) {
+    id(key); gap(0.px); p(16.px); bg(theme.palette.surface); block()
 }
 
 /**
@@ -35,7 +39,7 @@ internal fun Div.underHeader(header: Div.() -> Unit, content: Div.(room: Px) -> 
 /** The bar on top of a page below the overview: back, its [title], and what [actions] adds. */
 internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> Unit = {}) = div {
     row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { ellipsis() } }
     actions()
 }
 
@@ -45,7 +49,7 @@ internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> 
  */
 internal fun Div.page(key: String, top: Px = 0.px, block: Div.() -> Unit) = div {
     id(key); col(); flex1(); minH(0.px); overflowYScroll(); itemsCenter(); pt(top); scrollPadding(top = top)
-    div { col(); wFull(); maxW(560.px); px(12.px); pb(24.px); gap(8.px); flexNone(); block() }
+    div { col(); wFull(); maxW(560.px); px(CARD_EDGE.px); pb(24.px); gap(CARD_GAP.px); flexNone(); block() }
 }
 
 internal fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
@@ -87,7 +91,7 @@ internal fun ParentElement.notice(key: String, says: String, action: String, onT
     id(key); row(); itemsCenter(); gap(8.px); pl(16.px); pr(8.px); py(6.px)
     drop(theme.palette.surface, 20f)
     text(says) { flex1(); size(14.px); color(theme.palette.textMuted) }
-    button(action, ButtonVariant.Ghost) { id("$key-action"); h(44.px); onClick { onTap() } }
+    button(action, ButtonVariant.Ghost) { id("$key-action"); onClick { onTap() } }
 }
 
 /** A bar for each of the 24 [values] of a day, and the hours below. [says] is a value in words. */

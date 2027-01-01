@@ -1,9 +1,12 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupHeading
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppShape
+import dev.kpui.examples.apps.FINGER_CONTROL
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
@@ -13,14 +16,13 @@ import dev.kpui.examples.apps.withAppNavigation
  * pages and its green (docs/LOOK.md), with buttons, chips, fields and menus cut as the user
  * wants them in every app ([AppLook]), which is a drop until they pick something else.
  */
-fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true) { it.withAppNavigation().withChatControls() }
+fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode) { it.withAppNavigation().withChatControls() }
 
 /** Whether the components bring Material's colours and small corners, which stay as they are. */
 private val isMaterial: Boolean get() = AppLook.shape == AppShape.Material
 
 private fun Theme.withChatControls(): Theme = copy(
-    // Everything a finger presses is as tall as it needs; a switch that is off is a grey that shows.
-    metrics = metrics.copy(controlHeight = CONTROL.px),
+    // A switch that is off is a grey that shows.
     palette = palette.copy(track = if (isDark) rgb(0x6A6A6A) else rgb(0x8A8D88)),
     // Sizes hold for every look; what follows an `if (!isMaterial)` is the suite's own.
     styles = styles.extend {
@@ -129,8 +131,8 @@ internal fun <S : Styled> S.bubbleCorners(mine: Boolean, first: Boolean, radius:
 /** A little closer to the text's colour, which is how a control answers the pointer in light and dark. */
 private fun Color.towardsText(amount: Float = 0.06f): Color = mix(theme.palette.text, amount)
 
-/** The height of what a finger presses. */
-internal const val CONTROL = 48
+/** The height of a row of a menu here, as [FINGER_CONTROL] is that of the components. */
+internal const val CONTROL = 44
 
 /** The colours of the messenger that the [theme] has no name for. */
 internal class ChatColors(
@@ -213,14 +215,11 @@ internal object ChatIcons {
 }
 
 /** A small heading over a group of rows. */
-internal fun ParentElement.section(title: String) = div {
-    px(20.px); pt(18.px); pb(8.px); flexNone()
-    text(title) { size(14.px); weight(FontWeight.Medium); color(theme.palette.textMuted); role(Role.Heading) }
-}
+internal fun ParentElement.section(title: String) = groupHeading(title)
 
 /** White paper in the drop shape that holds a few rows. */
 internal fun ParentElement.sheetOfRows(block: Div.() -> Unit) = div {
-    col(); mx(12.px); py(4.px); flexNone(); drop(18f); bg(theme.palette.surface); overflowHidden()
+    col(); mx(CARD_EDGE.px); py(4.px); flexNone(); drop(18f); bg(theme.palette.surface); overflowHidden()
     block()
 }
 
