@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a `uniformList` or a `list` taller than 16 million pixels (700,000 lines of 24) scrolls
+  as smoothly as a short one, ten million rows down too. The small steps of a finger, a touchpad or
+  the end of a fling were rounded away there, rows stood unevenly, and `scrollToItem` missed by some
+  pixels. `ScrollHandle.scrollY` stays a `Float` and says such a place only roughly; `ListHandle`
+  names the item.
 - `kpui-core`: `Div.onPinch` calls the handler of the element as it is shown now, as a drag does. A
   view that rendered during a pinch went on getting the steps in the handler, and with the
   bounds, of the frame the pinch began in, so a zoom written as `zoom = shown * event.scale` did
