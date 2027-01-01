@@ -3,6 +3,7 @@ package dev.kpui.examples.android
 import android.app.Activity
 import android.content.Intent
 import android.database.Cursor
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.net.Uri
@@ -10,6 +11,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.SaidException
 import dev.kpui.examples.apps.db.CellWritten
 import dev.kpui.examples.apps.db.Database
 import dev.kpui.examples.apps.db.DatabaseError
@@ -30,7 +32,9 @@ import java.io.File
  * button is shown instead. SQLite opens files, not what a content provider streams, so such a
  * file is copied into the cache first, and what is changed stays in the copy; the client says
  * so under the file's name. Only a file that this app's own Files hands over is opened where
- * it lies, since both are one app with one access to the storage.
+ * it lies, since both are one app with one access to the storage. Files does so through a name
+ * of this activity that no other app can start ([IN_PLACE]): what an intent says of itself, such
+ * as the address of the file, any app can write.
  */
 class DatabaseActivity : Activity() {
     // The file of an "open with", or null when the client was started from its icon.
@@ -52,25 +56,27 @@ class DatabaseActivity : Activity() {
 
     override fun onDestroy() {
         model.database.close()
+        // The copy of somebody's file has no reason to stay once nothing shows it.
+        File(cacheDir, HANDED_COPY).delete()
         super.onDestroy()
     }
 
     // A file of the shared storage that this app's Files handed over is opened itself when the
     // app may write there; anything else as a copy.
     private fun openHanded(uri: Uri): Database {
-        if (uri.authority == "$packageName.files") {
+        if (opensInPlace(intent?.component?.className, uri.authority, packageName)) {
             val root = Environment.getExternalStorageDirectory().canonicalFile
             val file = File(root, uri.path.orEmpty().removePrefix("/")).canonicalFile
             if (file.path.startsWith(root.path + File.separator) && file.isFile && file.canWrite()) {
-                return AndroidDatabase(SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE))
+                return AndroidDatabase(openKeeping(file.path))
             }
         }
-        val copy = File(cacheDir, "opened.db")
+        val copy = File(cacheDir, HANDED_COPY)
         contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { "the file cannot be read" }
             copy.outputStream().use { input.copyTo(it) }
         }
-        return AndroidDatabase(SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE), copyOf = nameOf(uri))
+        return AndroidDatabase(openKeeping(copy.path), copyOf = nameOf(uri))
     }
 
     private fun nameOf(uri: Uri): String = runCatching {
@@ -86,7 +92,7 @@ class DatabaseActivity : Activity() {
         val copy = File(cacheDir, "picked-${System.nanoTime()}.db")
         cacheDir.listFiles { file -> file.name.startsWith("picked-") }?.forEach { it.delete() }
         copy.writeBytes(bytes)
-        return AndroidDatabase(SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE), copyOf = name)
+        return AndroidDatabase(openKeeping(copy.path), copyOf = name)
     }
 
     private fun openOrMake(): SQLiteDatabase {
@@ -114,6 +120,43 @@ class DatabaseActivity : Activity() {
             db.endTransaction()
         }
     }
+
+    companion object {
+        /**
+         * The name under which this app's own Files starts the client for a file it is to change
+         * where it lies. The manifest keeps it shut to other apps (`exported="false"`).
+         */
+        const val IN_PLACE = "dev.kpui.examples.android.DatabaseInPlace"
+
+        private const val HANDED_COPY = "opened.db"
+    }
+}
+
+/**
+ * Whether a handed file is opened where it lies: only when the start came through the name that
+ * this app alone can use, and the file is one of this app's Files. The address in an intent is
+ * no proof of who sent it, and the file is opened by its path, so nobody checks a grant.
+ */
+internal fun opensInPlace(startedAs: String?, authority: String?, packageName: String): Boolean =
+    startedAs == DatabaseActivity.IN_PLACE && authority == "$packageName.files"
+
+/**
+ * Opens the SQLite file at [path] to read and write it. A file that is no database, an encrypted
+ * one or a damaged one is refused and stays as it is: left to itself, Android deletes a file it
+ * cannot read as a database, which here would be somebody's photo or another app's store.
+ */
+internal fun openKeeping(path: String): SQLiteDatabase {
+    if (!File(path).startsAsSqlite()) throw SaidException("It is not an SQLite database, or it is encrypted.")
+    return SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE, DatabaseErrorHandler { })
+}
+
+// An empty file is a database without tables yet; anything else begins with SQLite's own words.
+private fun File.startsAsSqlite(): Boolean {
+    if (length() == 0L) return true
+    val magic = "SQLite format 3\u0000".toByteArray(Charsets.ISO_8859_1)
+    val head = ByteArray(magic.size)
+    val read = inputStream().use { it.read(head) }
+    return read == magic.size && head.contentEquals(magic)
 }
 
 /** Android's SQLite behind the client's [Database]; [copyOf] names the file it is a copy of, when it is one. */

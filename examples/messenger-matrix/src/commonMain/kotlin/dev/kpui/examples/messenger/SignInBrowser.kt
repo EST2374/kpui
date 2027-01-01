@@ -1,7 +1,6 @@
 package dev.kpui.examples.messenger
 
 import kotlinx.coroutines.CompletableDeferred
-import java.security.SecureRandom
 
 /**
  * The device's browser, for a server that signs people in on a page of its own. The desktop
@@ -52,6 +51,3 @@ class AppLinkBrowser(private val scheme: String, private val open: (address: Str
         return address.substringBefore('?') == returnTo && back.complete(address)
     }
 }
-
-/** Nobody can guess it. */
-internal fun randomWord(): String = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }

@@ -5,6 +5,10 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.ProviderInfo
+import android.content.pm.Signature
 import android.net.Uri
 import dev.kpui.examples.apps.launcher.AppJob
 import java.util.Calendar
@@ -46,6 +50,40 @@ class WidgetsAndChosenAppsTest {
 
         StepsWidgets.sleep(app)
         assertNull(alarms.peekNextScheduledAlarm(), "the last widget is gone")
+    }
+
+    @Test
+    fun onlyALauncherSignedAsThisAppIsAskedForTheChoices() {
+        val packages = shadowOf(app.packageManager)
+        fun install(name: String, authority: String, signature: Signature) = packages.installPackage(
+            PackageInfo().apply {
+                packageName = name
+                applicationInfo = ApplicationInfo().apply { packageName = name }
+                @Suppress("DEPRECATION")
+                signatures = arrayOf(signature)
+                providers = arrayOf(
+                    ProviderInfo().apply {
+                        packageName = name
+                        this.name = "$name.Choices"
+                        this.authority = authority
+                        applicationInfo = this@apply.applicationInfo
+                    },
+                )
+            },
+        )
+        val ours = Signature("0a")
+        val others = Signature("0b")
+        @Suppress("DEPRECATION")
+        packages.getInternalMutablePackageInfo(app.packageName).signatures = arrayOf(ours)
+        assertEquals(emptyList(), ChosenApps.launchersBeside(app), "none installed")
+
+        install("org.example.other", "dev.kpui.launcher.apps", others)
+        assertNotNull(app.packageManager.resolveContentProvider("dev.kpui.launcher.apps", 0), "it answers to the name")
+        assertEquals(emptyList(), ChosenApps.launchersBeside(app), "but is not kpui's")
+
+        packages.deletePackage("org.example.other")
+        install("dev.kpui.launcher", "dev.kpui.launcher.apps", ours)
+        assertEquals(listOf("dev.kpui.launcher"), ChosenApps.launchersBeside(app))
     }
 
     @Test
