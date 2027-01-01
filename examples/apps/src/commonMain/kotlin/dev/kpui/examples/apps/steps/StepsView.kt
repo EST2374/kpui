@@ -78,7 +78,7 @@ class StepsView(
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
             row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
             if (onBack == null) topTitle("Steps") else topHeading(back = { roundButton("steps-back", AppIcons.Back, "Back") { onBack() } }) {
-                text("Steps") { size(20.px); weight(FontWeight.Medium) }
+                text("Steps")
             }
             if (onBack == null || model.hasSensor) topActions {
                 if (onBack == null) child(feedback)

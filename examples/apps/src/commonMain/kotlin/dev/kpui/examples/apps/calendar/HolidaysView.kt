@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.HEADER
 
@@ -13,16 +14,16 @@ private fun Div.holidaysBody(view: CalendarView, room: Px) {
     val palette = theme.palette
     val (home, others) = model.holidayCountries.partition(model::isHome)
     div {
-        id("holiday-places"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(12.px); scrollPadding(top = room)
+        id("holiday-places"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt((room.value + 4f).px); pb(32.px); gap(CARD_GAP.px); scrollPadding(top = room)
         for (countries in listOf(home, others)) {
             if (countries.isEmpty()) continue
-            if (home.isNotEmpty()) groupTitle(if (countries === home) "Your country" else "Other countries").px(4.px)
+            if (home.isNotEmpty()) groupTitle(if (countries === home) "Your country" else "Other countries").px(12.px)
             group { for (country in countries) country(view, country) }
         }
         text(
             "They are computed on this device from what the law in each country says, so nothing is fetched. They start in ${HolidayPlace.FIRST_YEAR}. " +
                 "What a government announces for one year only is missing. For any other country a calendar from the web shows them.",
-        ) { px(4.px); size(13.px); color(palette.textMuted) }
+        ) { px(12.px); size(13.px); color(palette.textMuted) }
     }
 }
 

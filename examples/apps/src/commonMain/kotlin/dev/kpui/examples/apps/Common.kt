@@ -91,6 +91,13 @@ object KpuiGreen {
 }
 
 /**
+ * The red of the apps' light themes for what is wrong and what deletes. The components' own
+ * (`#D63B30`) is read well on white but stays at 4.2:1 on the apps' window, where "Overdue" and
+ * "Delete contact" stand; this one has 4.8:1 there and 5.2:1 on white or with white on it.
+ */
+private val lightDanger = rgb(0xC9342A)
+
+/**
  * The default apps' light and dark theme (docs/LOOK.md): an off-white or near-black window,
  * white or dark grey surfaces, and one calm accent, kpui's green unless an app picks another.
  * With [snackbars] the themes carry the apps' snackbar look ([withAppSnackbars]); [style] adds
@@ -103,7 +110,7 @@ fun kpuiThemes(
     onAccentLight: Color = Color.White,
     accentDark: Color = KpuiGreen.Dark,
     onAccentDark: Color = KpuiGreen.OnDark,
-    snackbars: Boolean = false,
+    snackbars: Boolean = true,
     follows: Follows = Follows.Everything,
     style: (Theme) -> Theme = { it },
 ): Themes {
@@ -111,7 +118,7 @@ fun kpuiThemes(
     val light = Theme.light().withAccent(accentLight, onAccentLight)
     val dark = Theme.dark().withAccent(accentDark, onAccentDark)
     return AppThemes(
-        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).finish(),
+        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111), danger = lightDanger)).finish(),
         dark = dark.copy(palette = dark.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).finish(),
         mode = mode,
         follows = follows,
@@ -125,6 +132,18 @@ fun kpuiThemes(
  * that gives all of them another shape when the user picked one ([AppLook.shape]).
  */
 fun <S : Styled> S.drop(radius: Float = 14f): S = corners(radius.px, AppLook.shape.corners)
+
+/**
+ * The corners of what lies along the foot of the screen: cut like a button, in the shape the user
+ * picked, at its top, and square where it meets the edge. The components' [sheet] does so by
+ * itself; this is for a panel that is not one and looks the same, as a [standingSheet].
+ */
+fun <S : Styled> S.sheetCorners(): S = drop(SHEET_RADIUS).apply {
+    style.radii = style.radii.copy(bottomRight = 0f, bottomLeft = 0f)
+}
+
+// That of a sheet in the apps' themes: three times their radius of 10.
+private const val SHEET_RADIUS = 30f
 
 /** The [drop] shape filled with [fill]. */
 fun Div.drop(fill: Color, radius: Float = 14f) {
@@ -414,11 +433,34 @@ internal fun Div.topNotices(room: Px, block: Div.() -> Unit): Px {
     return 0.px
 }
 
-/** The default apps' header, 60 px high (docs/LOOK.md). */
+/** The default apps' header, 60 px high (docs/LOOK.md), on the first page and on those behind it. */
 internal const val HEADER = 60f
 
+/** The bar with the tabs at the foot of the default apps (docs/LOOK.md): the chosen one is a block of 48. */
+internal const val TAB_BAR = 56f
+
+/**
+ * How far a card stands from the window's edge, and a row or a grid of them with its first and last one
+ * (docs/DESIGN-STANDARDS.md, section 3): as far as the search field and the actions in the bar above it,
+ * so that the edges are one line from the top of the page to its foot.
+ */
+internal const val CARD_EDGE = 12f
+
+/** The gap between two cards that stand for a thing each, over one another and side by side. */
+internal const val CARD_GAP = 8f
+
+/**
+ * Rows that share a card, [CARD_EDGE] from the edge of the page, or [edge] in a column that stands
+ * there already. Each row brings its own ground: the lines between them come from the gap, through
+ * which the window shows.
+ */
+internal fun ParentElement.card(edge: Float = CARD_EDGE, rows: Div.() -> Unit): Div = div {
+    col(); gap(1.px); mx(edge.px); flexNone(); overflowHidden(); drop(20f)
+    rows()
+}
+
 // From this width on a list has company.
-private const val SIDE_BY_SIDE = 720f
+internal const val SIDE_BY_SIDE = 720f
 
 private const val LIST_WIDTH = 400f
 
@@ -426,7 +468,7 @@ private const val LIST_WIDTH = 400f
 private const val NARROW_LIST = 360f
 
 // Lower than any phone held upright and higher than any held sideways.
-private const val LOW_PAGE = 480f
+internal const val LOW_PAGE = 480f
 
 // A title, a field and two rows of what it finds.
 private const val TYPING_PAGE = 240f
@@ -461,14 +503,14 @@ fun Theme.withAppSnackbars(): Theme = copy(
 )
 
 /**
- * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: no
- * bar of its own colour, and the chosen page a drop of the surface colour in the text's colour
+ * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: a bar
+ * [TAB_BAR] high and without a colour of its own, and the chosen page a drop of the surface colour in the text's colour
  * instead of a tinted icon. A tap on an item leaves the focus where it was, as the apps' own
  * bars did; the Tab key still stops at each, or an app could not be walked without a pointer.
  */
 fun Theme.withAppNavigation(): Theme = copy(
     styles = styles.extend {
-        rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
+        rule("navigationbar") { h(TAB_BAR.px); bg(Color.Transparent); borderT(0.px) }
         rule("navigationrail") { bg(Color.Transparent); borderR(0.px) }
         rule("navigationaction") { drop(20f) }
         rule("navigationitem") { textColor(theme.palette.textMuted); keepFocus() }

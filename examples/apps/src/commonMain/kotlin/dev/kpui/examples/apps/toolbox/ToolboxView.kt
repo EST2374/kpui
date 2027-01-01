@@ -8,7 +8,7 @@ import dev.kpui.examples.apps.noMatch
 import dev.kpui.examples.apps.searchPill
 
 /** The toolbox's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun toolboxThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun toolboxThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /**
  * The toolbox's page: its name and the search field on top, below them a tile for every app
