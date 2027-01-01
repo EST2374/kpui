@@ -9,6 +9,7 @@ import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryStore
 import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecentProjects
+import dev.kpui.editor.model.SavingFrames
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.TestDisk
 import kotlinx.coroutines.runBlocking
@@ -170,6 +171,62 @@ class WorkbenchTest {
         val second = bench(fs, store)
         open(second, kpui)
         assertEquals(chosen, second.ide!!.settings)
+    }
+
+    @Test
+    fun theWindowDrawsFewerPicturesWhileTheSystemSavesPower() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench, kpui)
+        assertEquals(0f, window.window.maxFrameRate, "nobody said that the system saves power")
+        window.key("s", Modifiers(control = true, alt = true))
+        assertFalse(window.shows("Pictures a second while the system saves power"), "a choice that would change nothing")
+        window.key(Keys.Escape)
+
+        // As the thread that follows the power profile says it.
+        val teller = Thread { bench.systemSavesPower(true) }
+        teller.start()
+        teller.join()
+        settle(window)
+        assertTrue(bench.savingPower)
+        assertEquals(30f, window.window.maxFrameRate)
+
+        window.key("s", Modifiers(control = true, alt = true))
+        assertTrue(window.shows("Pictures a second while the system saves power"))
+        window.clickText("At most 60")
+        settle(window)
+        assertEquals(SavingFrames.Sixty, bench.settings.savingFrames)
+        assertEquals(60f, window.window.maxFrameRate)
+        window.clickText("No limit")
+        settle(window)
+        assertEquals(0f, window.window.maxFrameRate)
+        window.clickText("At most 30")
+        settle(window)
+        assertEquals(30f, window.window.maxFrameRate)
+        window.key(Keys.Escape)
+
+        bench.systemSavesPower(false)
+        settle(window)
+        assertEquals(0f, window.window.maxFrameRate, "the system stopped saving power")
+
+        // The start screen is the same window, and the next project offers the choice too.
+        bench.systemSavesPower(true)
+        bench.closeProject()
+        settle(window)
+        assertEquals(30f, window.window.maxFrameRate)
+        bench.openFolder(site)
+        settle(window)
+        window.key("s", Modifiers(control = true, alt = true))
+        assertTrue(window.shows("At most 60"))
+        window.dispose()
+
+        // Kept for the next start.
+        val chosen = bench(fs, store.also { it.write(EditorStore.SETTINGS, EditorSettings(savingFrames = SavingFrames.Sixty).encode()) })
+        val next = open(chosen, kpui)
+        chosen.systemSavesPower(true)
+        settle(next)
+        assertEquals(60f, next.window.maxFrameRate)
     }
 
     @Test

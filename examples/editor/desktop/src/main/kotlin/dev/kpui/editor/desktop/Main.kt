@@ -9,6 +9,7 @@ import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.FolderHistoryStore
 import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.PowerProfileWatch
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecordedFs
@@ -138,6 +139,8 @@ fun main(args: Array<String>) {
         bench.links = DesktopLinks
         bench.pdfs = PopplerPdfs(ProcessConverters)
         bench.onOpenUrl = Browser::open
+        // While the system saves power the window draws fewer pictures, as the settings say.
+        if (PowerProfileWatch.available) PowerProfileWatch(onChange = bench::systemSavesPower)
         bench.start(plan)
         ssh?.let { bench.openPath(SshAddress.parse(it)?.url() ?: it) }
     }

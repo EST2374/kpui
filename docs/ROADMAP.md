@@ -3784,8 +3784,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     up while the window is made and once per family (kpui-core): with two thousand fonts installed the first picture
     spent 40 ms asking fontconfig for them. A file of 60 lines was on the screen after 0.43 s there, now after
     0.37 s. Not measured here: against Zed itself, on a GPU, and in watts, which the laptop has to show. Not done:
-    the same look at the fonts in the native program (17 ms there), a frame rate that follows the system's power
-    saving as Zed's does.
+    the same look at the fonts in the native program (17 ms there).
+  - [x] Fewer pictures while the system saves power. In that comparison Zed drew 30 pictures a second while the
+    laptop's power profile was "power saver", the editor as many as the screen shows (96 and 119), and so a text that
+    scrolled cost it more watts (2.6 and 3.5 against 2.2). Now the editor's window draws at most 30 a second while
+    the profile is "power saver" (`Window.maxFrameRate` in kpui-core, followed by the JVM's and the native desktop
+    window). Only pictures that follow one another are held back: the first after a pause and the one after a key,
+    typed text or a click come at once, so a typed letter shows as soon as before. The settings offer 60 and no
+    limit too (`EditorSettings.savingFrames`), on systems where the profile can be read: the programs ask
+    power-profiles-daemon, or TLP and tuned under the same names, through `gdbus`, and follow its changes
+    (`PowerProfile`). Not measured: watts, on the laptop. Not done: Android, where the system has a battery saver
+    of its own and the screen sets the step; the browser; macOS and Windows.
   - [x] What a find field opens with is selected: typing takes its place, in the editor's bar, in a PDF's and in Find in
     Files, also when they are asked for again while they are open, from the code or from the field itself (`focusAnew`).
   - [x] Matches of Find in Files edited where they are found: "Edit in place" shows them with the
