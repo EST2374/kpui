@@ -493,8 +493,8 @@ internal class LauncherSettingsView(
         // of their own (R4).
         if (Moving.exports) {
             val said = Moving.problem
-                ?: if (Moving.exported) "Saved. Each new app asks for the file on its first screen, the new launcher here."
-                else "Saves this test build's settings and notes to a file for them"
+                ?: if (Moving.exported) "Saved. Each new app asks for the file on its first screen, the new launcher here. Delete it once they all have it."
+                else "Saves this test build's settings and notes to a file for them. It is not protected: delete it once they all have it."
             linkRow("move-export", "Move to the new apps", said) { event -> Moving.export(event.window) }
         }
     }

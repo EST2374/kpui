@@ -8,7 +8,7 @@ import dev.kpui.android.AndroidFiles
 import dev.kpui.android.setKpuiContent
 
 /**
- * A check for picking and sharing files (K5) on a phone, with no icon of its own:
+ * A check for picking and sharing files (K5) on a phone, in the debug build only and with no icon of its own:
  * `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.FileRequestsActivity`.
  * "Pick" opens the system's picker, "Share" offers two files of one name and one whose name
  * points out of its folder, and an explicit `ACTION_SEND` to the activity shows what

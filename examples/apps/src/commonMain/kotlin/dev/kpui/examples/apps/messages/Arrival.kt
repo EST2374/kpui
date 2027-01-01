@@ -10,23 +10,40 @@ import dev.kpui.NotificationImportance
 import dev.kpui.NotificationMessage
 import dev.kpui.NotificationResponse
 import dev.kpui.NotificationStyle
+import dev.kpui.examples.apps.reasonOf
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 
 /**
  * What the default SMS app does when a message arrives (APPS-ROADMAP.md, S2): store it first,
- * then tell the user. Android's receivers call it without any activity running; a message that
- * [store] cannot keep is lost, so storing comes before anything that could fail.
+ * then tell the user. Android's receivers call it without any activity running. A message that
+ * [store] cannot keep is in no other place, as the network does not send it again: the user gets
+ * it in a notification that stays ([MessageNotifier.unkept]).
  */
 class MessageArrival(
     private val store: MessageStore,
     private val notifier: MessageNotifier,
     private val now: () -> Long,
 ) {
-    /** Stores the messages that [parts] make up and updates their conversations' notifications. */
+    /**
+     * Stores the messages that [parts] make up and updates their conversations' notifications.
+     * What kept one from being stored is thrown at the end, for the log: the user has been told.
+     */
     suspend fun sms(parts: List<SmsPart>) {
         val threads = LinkedHashSet<Long>()
-        for (sms in joinParts(parts)) threads += store.storeIncoming(sms, now())
+        var failure: Exception? = null
+        for (sms in joinParts(parts)) {
+            try {
+                threads += store.storeIncoming(sms, now())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notifier.unkept(sms.from, sms.body, now())
+                failure = failure ?: e
+            }
+        }
         for (thread in threads) notifier.update(thread)
+        failure?.let { throw it }
     }
 
     /**
@@ -35,7 +52,15 @@ class MessageArrival(
      */
     suspend fun mms(pdu: ByteArray): Boolean {
         val notice = MmsNotice.parse(pdu) ?: return false
-        notifier.update(store.storeMmsNotice(notice, now()))
+        val thread = try {
+            store.storeMmsNotice(notice, now())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notifier.unkept(notice.from, notice.subject?.let { "Picture message: $it" } ?: "Picture message", now())
+            throw e
+        }
+        notifier.update(thread)
         return true
     }
 }
@@ -103,6 +128,10 @@ class MessageNotifier(
      * "Mark as read" marks it read. Register it for the channel where the process starts.
      */
     suspend fun respond(response: NotificationResponse) {
+        if (response.action == DISMISS) {
+            notifications.cancel(response.id)
+            return
+        }
         val thread = threadOf(response) ?: return
         when (response.action) {
             null -> onOpen?.invoke(thread)
@@ -117,7 +146,8 @@ class MessageNotifier(
     /**
      * Sends [text] to conversation [thread] from its notification, marks the conversation read
      * and shows the reply under what it answered, quietly. Android shows the notification as
-     * busy until it is posted again, so it is posted again also when nothing was sent.
+     * busy until it is posted again, so it is posted again also when nothing was sent: beside it
+     * another one says so then, with the text, which is the conversation's draft where there was none.
      */
     suspend fun reply(thread: Long, text: String) {
         val conversation = store.conversation(thread)
@@ -132,9 +162,22 @@ class MessageNotifier(
         val draft = store.draft(thread)
         try {
             store.send(thread, to.number, body)
-        } catch (e: IllegalStateException) {
-            // A captured chat whose own notification went meanwhile, and no number for an SMS
-            // (S8): nothing was sent, and the notification says what it said.
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Nothing was sent, and the notification says what it said.
+            val kept = draft.isEmpty() && try {
+                store.saveDraft(thread, body)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            // An illegal state is a captured chat whose own notification went meanwhile, and no
+            // number for an SMS (S8).
+            val why = if (e is IllegalStateException) "The chat can no longer be answered from here." else reasonOf(e)
+            unsent(conversation.title, body, why, answered.lastOrNull()?.at ?: conversation.at, thread, kept)
             update(thread)
             return
         }
@@ -147,6 +190,51 @@ class MessageNotifier(
         val sent = store.messages(thread).lastOrNull { it.outgoing && it.text == body }
             ?: Message("reply", listOf(MessagePart.Text(body)), answered.lastOrNull()?.at ?: 0L, outgoing = true)
         notifications.post(notificationOf(conversation, answered + sent, quiet = true))
+    }
+
+    /**
+     * Shows the message [text] from [from], which came at [at] and could not be stored. The
+     * notification is the only place it is in, so it stays until the user takes it away.
+     */
+    fun unkept(from: String, text: String, at: Long) {
+        val sender = from.ifEmpty { "Unknown" }
+        val note = "This message could not be saved. Write down what you need of it before you close it."
+        notifications.post(
+            Notification(
+                id = "unkept-$at-${(from + text).hashCode()}",
+                channel = channel,
+                title = sender,
+                text = text,
+                actions = listOf(NotificationAction(DISMISS, "Close")),
+                // The style that shows a long text whole. Folded up, Android shows its last message.
+                style = NotificationStyle.Conversation(listOf(NotificationMessage(note, at, "Not saved"), NotificationMessage(text, at, sender))),
+                time = at,
+                ongoing = true,
+            ),
+        )
+    }
+
+    /**
+     * Says that [text], an answer to [to] given outside the app at about [at], was not sent, and
+     * [why]. A tap opens conversation [thread], if given. The notification stays until the user
+     * takes it away, unless the text is [kept] as the conversation's draft.
+     */
+    fun unsent(to: String, text: String, why: String, at: Long, thread: Long? = null, kept: Boolean = false) {
+        val title = "Not sent to $to"
+        notifications.post(
+            Notification(
+                // One for each text: a second one must not take the place of the first.
+                id = "unsent-${thread ?: to}-${text.hashCode()}",
+                channel = channel,
+                title = title,
+                text = text,
+                target = thread?.let { TARGET + it },
+                actions = listOf(NotificationAction(DISMISS, "Close")),
+                // Folded up, Android shows the last message: that it was not sent, and why.
+                style = NotificationStyle.Conversation(listOf(NotificationMessage(text, at, null), NotificationMessage(why, at, title))),
+                ongoing = !kept,
+            ),
+        )
     }
 
     /** The conversation a notification or its [target][Notification.target] belongs to. */
@@ -207,6 +295,9 @@ class MessageNotifier(
 
         /** The action that answers a conversation from its notification. */
         const val REPLY = "reply"
+
+        /** The action that takes away a notification that stays otherwise ([unkept], [unsent]). */
+        const val DISMISS = "dismiss"
 
         private const val ID = "conversation-"
         private const val TARGET = "conversation/"

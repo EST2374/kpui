@@ -27,17 +27,22 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.WatchKey
 import java.nio.file.WatchService
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isDirectory
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
-/** [ProjectFs] on the desktop's file system, through `java.nio`; paths are the system's own. */
+/**
+ * [ProjectFs] on the desktop's file system, through `java.nio`. It takes paths as the system writes
+ * them and gives them with slashes, on Windows too: the editor compares and cuts paths as text, and
+ * Git and the language servers write them so.
+ */
 object NioProjectFs : ProjectFs {
     override suspend fun list(path: String): List<FsEntry> = withContext(Dispatchers.IO) {
         saying("Cannot list", path) {
             Files.list(Paths.get(path)).use { entries ->
-                entries.map { entry -> entry.isDirectory().let { FsEntry(entry.name, entry.toString(), it, isLink = it && Files.isSymbolicLink(entry)) } }.toList()
+                entries.map { entry -> entry.isDirectory().let { FsEntry(entry.name, entry.invariantSeparatorsPathString, it, isLink = it && Files.isSymbolicLink(entry)) } }.toList()
             }.sortedForListing()
         }
     }
@@ -267,7 +272,7 @@ object NioProjectFs : ProjectFs {
     ) { call ->
         withContext(Dispatchers.IO) {
             try {
-                val builder = ProcessBuilder(listOf("git") + call.arguments)
+                val builder = ProcessBuilder(listOf("git") + ProcessArguments.of(call.arguments))
                 if (call.complaints) builder.redirectErrorStream(true) else builder.redirectError(ProcessBuilder.Redirect.DISCARD)
                 builder.environment() += environment + call.environment
                 val process = builder.start()
@@ -297,7 +302,7 @@ object NioProjectFs : ProjectFs {
                 // More at once than are kept, as when another branch is checked out: any of the
                 // folder's files may be among them.
                 val paths = if (name != null) listOf(dir.resolve(name)) else runCatching { Files.list(dir).use { it.toList() } }.getOrDefault(emptyList())
-                for (path in paths) listeners[key]?.forEach { it(path.toString()) }
+                for (path in paths) listeners[key]?.forEach { it(path.invariantSeparatorsPathString) }
             }
             key.reset()
         }

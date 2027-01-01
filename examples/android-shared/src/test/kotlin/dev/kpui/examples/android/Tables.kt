@@ -21,6 +21,9 @@ class Tables : ContentProvider() {
     /** What every query is refused with, as a provider does without its permission. */
     var refusal: SecurityException? = null
 
+    /** Whether an insert is answered with nothing, as the phone's messages answer an app that is not the default one. */
+    var takesNothing = false
+
     /** The paths asked, oldest first. */
     val asked = ArrayList<String>()
 
@@ -47,8 +50,9 @@ class Tables : ContentProvider() {
     }
 
     override fun getType(uri: Uri): String? = null
-    override fun insert(uri: Uri, values: ContentValues?): Uri {
+    override fun insert(uri: Uri, values: ContentValues?): Uri? {
         refusal?.let { throw it }
+        if (takesNothing) return null
         inserted += uri.path.orEmpty() to ContentValues(values)
         return ContentUris.withAppendedId(uri, inserted.size.toLong())
     }
