@@ -68,7 +68,7 @@ class DebugUiTest {
         }
 
         fun close() {
-            started.forEach { it.process.destroyForcibly().waitFor() }
+            started.forEach { it.end(); it.process.destroyForcibly().waitFor() }
             tools.deleteRecursively()
         }
 
@@ -103,7 +103,14 @@ class DebugUiTest {
         override fun send(bytes: ByteArray) {}
         override fun resize(columns: Int, rows: Int) {}
         override fun hangUp() {
-            if (isOutlived) runCatching { process.inputStream.close() } else process.destroy()
+            if (isOutlived) runCatching { process.inputStream.close() } else end()
+        }
+
+        /** Ends the program too where it is a child of the shell: on Windows `exec` does not put it in the shell's place. */
+        fun end() {
+            val children = process.descendants().toList()
+            process.destroy()
+            children.forEach { it.destroy() }
         }
     }
 
@@ -284,7 +291,7 @@ class DebugUiTest {
         repeat(20) { window.pass() }
         assertTrue(shells.started.single().process.isAlive)
         window.until { window.find { it.text?.startsWith("Waiting until Debuggee has ended") == true }.isNotEmpty() }
-        shells.started[0].process.destroy()
+        shells.started[0].end()
         window.until { shells.started.size == 2 && ide.debug!!.isHeld }
         assertFalse(shells.started[0].process.isAlive)
         assertTrue(shells.started[1].process.isAlive)
@@ -580,7 +587,7 @@ class DebugUiTest {
             save(window, "debug-exception-$name")
             ide.debug!!.leave()
             window.dispose()
-            shells.started.forEach { it.process.destroyForcibly().waitFor() }
+            shells.started.forEach { it.end(); it.process.destroyForcibly().waitFor() }
         }
         host = null
     }
