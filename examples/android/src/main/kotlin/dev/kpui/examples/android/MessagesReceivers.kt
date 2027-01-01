@@ -16,13 +16,16 @@ import android.util.Log
 import dev.kpui.Kpui
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.examples.android.shared.R
+import dev.kpui.examples.apps.SaidException
 import dev.kpui.examples.apps.messages.ChatArrival
 import dev.kpui.examples.apps.messages.ChatCapture
 import dev.kpui.examples.apps.messages.ChatMessages
 import dev.kpui.examples.apps.messages.MessageArrival
 import dev.kpui.examples.apps.messages.MessageNotifier
 import dev.kpui.examples.apps.messages.SmsPart
+import dev.kpui.examples.apps.reasonOf
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,7 +58,16 @@ object Messaging {
 
         init {
             Kpui.notifications.onResponse(MessageNotifier.channel.id) { response ->
-                scope.launch(Kpui.uiDispatcher) { notifier.respond(response) }
+                scope.launch(Kpui.uiDispatcher) {
+                    try {
+                        notifier.respond(response)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // The phone's messages can refuse to be read or marked; no reason to end the app.
+                        Log.e(TAG, "Could not act on a notification", e)
+                    }
+                }
             }
         }
     }
@@ -77,7 +89,8 @@ object Messaging {
             try {
                 block()
             } catch (e: Exception) {
-                // No one can be asked: the broadcast is not sent again. Say so in the log.
+                // No one can be asked: the broadcast is not sent again. A message that could not be
+                // stored was shown to the user before it came to this ([MessageArrival]).
                 Log.e(TAG, "Could not handle $what", e)
             } finally {
                 pending.finish()
@@ -128,7 +141,15 @@ class RespondViaMessageService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val address = intent?.data?.let(::addressOf)
         val text = intent?.getStringExtra(Intent.EXTRA_TEXT)
-        if (!address.isNullOrBlank() && !text.isNullOrBlank()) SmsSending.send(this, address, text)
+        if (!address.isNullOrBlank() && !text.isNullOrBlank()) {
+            try {
+                SmsSending.send(this, address, text)
+            } catch (e: Exception) {
+                // The caller waits for an answer that does not come, and no app shows it.
+                Log.e("kpui-messages", "Could not send a quick reply", e)
+                Messaging.of(this).notifier.unsent(address, text, reasonOf(e), System.currentTimeMillis())
+            }
+        }
         stopSelf(startId)
         return START_NOT_STICKY
     }
@@ -146,7 +167,9 @@ fun addressOf(uri: Uri): String? =
 object SmsSending {
     /**
      * Puts [text] for [address] into the outbox and sends it with SIM [subscription] (S6; -1
-     * for the phone's default); returns its row.
+     * for the phone's default); returns its row, or `null` beside the phone's own messages app,
+     * where Android keeps the message. Throws when nothing took it: then nothing was sent and
+     * the text is nowhere but with the caller.
      */
     fun send(context: Context, address: String, text: String, subscription: Int = -1): Uri? {
         val app = context.applicationContext
@@ -158,7 +181,7 @@ object SmsSending {
                 manager.sendMultipartTextMessage(address, null, manager.divideMessage(text), null, null)
             } catch (e: RuntimeException) {
                 // SEND_SMS was taken back, or the radio refused the number.
-                Log.e("kpui-messages", "Could not send an SMS beside the default app", e)
+                throw SaidException("The phone refused the message. Check the number, and that kpui may send SMS", e)
             }
             return null
         }
@@ -172,7 +195,7 @@ object SmsSending {
             // The SIM it goes with, so that a retry takes the same one.
             if (subscription >= 0) put(Telephony.Sms.SUBSCRIPTION_ID, subscription)
         }
-        val row = app.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) ?: return null
+        val row = MmsTransport.storing { app.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values) }
         transmit(app, row, address, text, subscription)
         return row
     }
@@ -198,24 +221,30 @@ object SmsSending {
         transmit(app, row, address, text, subscription)
     }
 
+    // From here on the row in the outbox has the text: a failure is the row's, not the caller's.
     private fun transmit(app: Context, row: Uri, address: String, text: String, subscription: Int) {
-        val manager = MmsTransport.manager(app, subscription)
-        val parts = manager.divideMessage(text)
-        val sent = ArrayList<PendingIntent>(parts.size)
-        val delivered = ArrayList<PendingIntent>(parts.size)
-        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        for (i in parts.indices) {
-            val last = i == parts.lastIndex
-            val report = Intent(app, SmsSentReceiver::class.java).setData(row).putExtra(SmsSentReceiver.LAST, last)
-            sent += PendingIntent.getBroadcast(app, row.hashCode() * 31 + i, report, flags)
-            // The delivery report must be mutable: the radio adds the network's report (its PDU).
-            val delivery = Intent(app, SmsDeliveredReceiver::class.java).setData(row).putExtra(SmsSentReceiver.LAST, last)
-            delivered += PendingIntent.getBroadcast(app, row.hashCode() * 31 + i + DELIVERY, delivery, mutable())
-        }
         try {
+            val manager = MmsTransport.manager(app, subscription)
+            val parts = manager.divideMessage(text)
+            val sent = ArrayList<PendingIntent>(parts.size)
+            val delivered = ArrayList<PendingIntent>(parts.size)
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            for (i in parts.indices) {
+                val last = i == parts.lastIndex
+                val report = Intent(app, SmsSentReceiver::class.java).setData(row).putExtra(SmsSentReceiver.LAST, last)
+                sent += PendingIntent.getBroadcast(app, row.hashCode() * 31 + i, report, flags)
+                // The delivery report must be mutable: the radio adds the network's report (its PDU).
+                val delivery = Intent(app, SmsDeliveredReceiver::class.java).setData(row).putExtra(SmsSentReceiver.LAST, last)
+                delivered += PendingIntent.getBroadcast(app, row.hashCode() * 31 + i + DELIVERY, delivery, mutable())
+            }
             manager.sendMultipartTextMessage(address, null, parts, sent, delivered)
         } catch (e: RuntimeException) {
-            SmsSentReceiver.move(app, row, Telephony.Sms.MESSAGE_TYPE_FAILED)
+            Log.e("kpui-messages", "Could not send $row", e)
+            try {
+                SmsSentReceiver.move(app, row, Telephony.Sms.MESSAGE_TYPE_FAILED)
+            } catch (second: RuntimeException) {
+                Log.e("kpui-messages", "Could not mark $row as failed", second)
+            }
         }
     }
 
