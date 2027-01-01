@@ -617,7 +617,9 @@ class WeatherTest {
             val next = window.find { it.text == "10 days" }.single()
             assertEquals(6, chances.size, what)
             for (chance in chances) {
-                assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
+                // The text's baseline and the row's edge are each put on a whole pixel, which with some
+                // fonts leaves up to one of the empty part under the digits outside.
+                assertEquals(chance.bounds.height, chance.visibleBounds.height, 1.01f, "$what: ${chance.text} is cut off")
                 assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
             }
             return next.bounds.top

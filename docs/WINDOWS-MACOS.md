@@ -20,6 +20,13 @@ checks those parts, and what to look at when one of those machines is at hand.
 A virtual machine is no substitute for the last row: VirtualBox's 3D is too weak for D3D12 or
 WebGPU, and macOS may run in a virtual machine only on Apple's hardware.
 
+Some tests need what one of the systems lacks, and are skipped there with the reason beside
+`assumeTrue`: on Windows the launcher's commands (no `/bin/sh`), the apps on a phone that the editor
+can debug and C through gdb (the editor's terminal, which starts both, is Linux's only). The editor's
+Git tests run their commands with `sh`: on Windows that is Git's, so run them from Git Bash or with
+Git's `usr\bin` on `PATH`. The editor writes every path with slashes, also `C:/src/A.kt`; a test that
+hands it a `File` takes `invariantSeparatorsPath`.
+
 The screenshots the workflow uploads (`screenshots-windows-latest`, `screenshots-macos-latest`)
 are for looking at. They are not compared with Linux's: other fonts and other hinting move every
 text by a pixel or more.

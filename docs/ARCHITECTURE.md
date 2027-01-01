@@ -1022,8 +1022,12 @@ Android can end.
 A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
 `~/Library/Application Support` or `%APPDATA%`). So does a page, with
-`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`, and there is
-no place for secrets, since what a script can read, any script of the site can.
+`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`. Secrets get
+no place by that, since what a script can read, any script of the site can. A page that serves
+no scripts but its own can ask for one, `BrowserStorage.keepSecrets("my-app")`: `BrowserSecrets`
+encrypts each value under a WebCrypto key that the browser hands out to no script, and keeps key
+and values in IndexedDB. Nothing readable is in the storage then, and nothing a script sends away
+opens what is kept later; clearing the site's data loses all of it.
 
 A native program does the same with kpui-native's `NativeStorage.install("my-app")`. Its
 `FileSettingsHost` and `SecretServiceSecrets` keep to the JVM's folder, files and keyring entries,

@@ -44,6 +44,7 @@ new contributors.
 | The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
 | The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |
 | Its tests, without a server, and against real ones (`ServerSignInTest` says which) | `./gradlew :examples:messenger-matrix:desktopTest` / `:examples:messenger-matrix:serverTest` |
+| Serve the messenger as a web page of its own, on a real Matrix server (C14; `?webgl` and `?cpu` as for the gallery), and its tests in a headless Chrome | `./gradlew :examples:messenger-web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:messenger-web:wasmJsBrowserTest` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
@@ -121,7 +122,7 @@ examples/apps/     the example apps: home-screen launcher, phone, messages, note
 examples/platform/  what the apps need of a system (files, requests, work in the background, the clock), an
                    interface each and an adapter per system; apps move to it off Java's classes (M11)
 examples/apps-native/  the apps that have moved, as Kotlin/Native programs for Linux
-examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; the only module with the Matrix library
+examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; with examples/messenger-web the only module with the Matrix library
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps
 examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
@@ -145,6 +146,9 @@ examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
 examples/isle-web/ the example apps that run in a browser, each on its own page, and Isle and the
                    launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
                    sources that its build file lists
+examples/messenger-web/  the messenger as a web page of its own (Kotlin/Wasm): the chat of examples/apps and
+                   the Matrix side of examples/messenger-matrix, compiled once more as examples/isle-web
+                   does it (the list of the apps' sources they share is gradle/web-apps-sources.gradle.kts)
 examples/web-offline/  the service worker with which examples/isle-web and examples/editor/web start
                    without a network, and how a page speaks to it; both compile it from here
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
