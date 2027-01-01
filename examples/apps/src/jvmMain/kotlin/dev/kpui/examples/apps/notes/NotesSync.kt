@@ -9,6 +9,8 @@ import dev.kpui.backend.FieldClocks
 import dev.kpui.backend.Iso
 import dev.kpui.backend.LineMerge
 import dev.kpui.backend.Merged
+import dev.kpui.backend.Problem
+import dev.kpui.backend.ProblemException
 import dev.kpui.backend.Sync
 import dev.kpui.backend.SyncStore
 import dev.kpui.backend.SyncedCollection
@@ -39,7 +41,7 @@ class NotesSync(
 
     init {
         model.onLocalChange = { sync.requestSync() }
-        // The first round waits for the notes to be read: an empty list is not "all deleted".
+        // The first round waits for all notes to be read: an empty list is not "all deleted".
         model.onLoaded = { sync.start() }
         if (model.loaded) sync.start()
     }
@@ -68,6 +70,9 @@ internal class NotesCollection(private val model: NotesModel) : SyncedCollection
 
     override suspend fun snapshot(base: (key: String) -> Map<String, Any?>?): Map<String, Map<String, Any?>> {
         while (!model.loaded) delay(50)
+        // A note that is missing here is deleted on the server and with it on every other device. One
+        // that could not be read is not deleted, so nothing is synced until all of them are.
+        if (model.unread != null) throw ProblemException(Problem(0, "notes_unread", "Some notes on this device could not be read. Nothing is synced until they are."))
         val (notes, trash) = model.allNotes()
         val out = LinkedHashMap<String, Map<String, Any?>>()
         for (note in notes) out[note.name] = fields(note, null, base(note.name))

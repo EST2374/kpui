@@ -52,7 +52,7 @@ class PictureUiTest {
     private fun put(name: String, picture: BufferedImage, kind: String = name.substringAfterLast('.')): String {
         val file = File(root, name)
         assertTrue(ImageIO.write(picture, kind, file), name)
-        return file.path
+        return file.invariantSeparatorsPath
     }
 
     private fun putMoving(name: String, vararg frames: BufferedImage): String {
@@ -72,11 +72,11 @@ class PictureUiTest {
             writer.endWriteSequence()
         }
         writer.dispose()
-        return file.path
+        return file.invariantSeparatorsPath
     }
 
     private fun window(theme: Theme = Theme.light(), scale: Float = 1f, width: Int = 1000, height: Int = 700): Pair<IdeView, HeadlessWindow> {
-        val ide = IdeView(NioProjectFs, root.path)
+        val ide = IdeView(NioProjectFs, root.invariantSeparatorsPath)
         val window = HeadlessWindow(width, height, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         pass(window)
@@ -127,7 +127,7 @@ class PictureUiTest {
         assertFalse(window.shows("UTF-8"))
         // And the code is back with a file that has some.
         File(root, "Main.kt").writeText("fun main() {}\n")
-        assertNull(open(ide, window, File(root, "Main.kt").path).picture)
+        assertNull(open(ide, window, File(root, "Main.kt").invariantSeparatorsPath).picture)
         assertTrue(window.shows("UTF-8"))
     }
 
@@ -137,7 +137,7 @@ class PictureUiTest {
         val webp = File(root, "d.webp").apply {
             val bitmap = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(30, 20) }
             writeBytes(org.jetbrains.skia.Image.makeFromBitmap(bitmap).encodeToData(org.jetbrains.skia.EncodedImageFormat.WEBP)!!.bytes)
-        }.path
+        }.invariantSeparatorsPath
         val files = listOf(put("a.png", badge(30, 20)), put("b.jpg", opaque), put("B.JPEG", opaque, "jpg"), putMoving("c.gif", badge(30, 20)), webp)
         val (ide, window) = window()
         for (path in files) {
@@ -309,7 +309,7 @@ class PictureUiTest {
         val (ide, window) = window()
         fun said(name: String, bytes: ByteArray): String? {
             File(root, name).writeBytes(bytes)
-            return open(ide, window, File(root, name).path).error
+            return open(ide, window, File(root, name).invariantSeparatorsPath).error
         }
         assertEquals("This is no picture that the editor can show", said("none.png", ByteArray(100)))
         val whole = File(put("logo.png", badge(64, 40))).readBytes()
@@ -330,13 +330,13 @@ class PictureUiTest {
         File(root, "Main.kt").writeText("fun main() {}\n")
         val path = put("logo.png", badge(64, 40))
         val (ide, window) = window()
-        val code = open(ide, window, File(root, "Main.kt").path)
+        val code = open(ide, window, File(root, "Main.kt").invariantSeparatorsPath)
         code.focus()
         pass(window)
         assertTrue(code.isFocused)
         val editor = open(ide, window, path)
         assertTrue(editor.isFocused, "the picture has it")
-        ide.open(File(root, "Main.kt").path)
+        ide.open(File(root, "Main.kt").invariantSeparatorsPath)
         pass(window)
         assertTrue(code.isFocused, "and gives it back")
     }
@@ -345,7 +345,7 @@ class PictureUiTest {
     fun theKeyboardGoesToWhatWasReadBeforeTheFirstFrame() {
         File(root, "Main.kt").writeText("fun main() {}\n")
         val (ide, window) = window()
-        ide.open(File(root, "Main.kt").path)
+        ide.open(File(root, "Main.kt").invariantSeparatorsPath)
         // Nothing draws while a file is read, as when it takes less than a frame.
         clock.awaitBackground()
         ide.activeEditor!!.focus()
@@ -362,7 +362,7 @@ class PictureUiTest {
     fun aFileThatComesLateLeavesTheKeyboardWhereItWent() {
         File(root, "Main.kt").writeText("fun main() {}\n")
         val (ide, window) = window()
-        open(ide, window, File(root, "Main.kt").path).focus()
+        open(ide, window, File(root, "Main.kt").invariantSeparatorsPath).focus()
         pass(window)
         ide.open(put("logo.png", badge(64, 40)))
         // Drawn while it is read, and the user goes on to the tree before it is there.
@@ -385,7 +385,7 @@ class PictureUiTest {
             val (ide, window) = window(theme, scale = 2f)
             open(ide, window, logo)
             window.screenshot(File(out, "picture-$name.png"))
-            open(ide, window, File(root, "wide.png").path)
+            open(ide, window, File(root, "wide.png").invariantSeparatorsPath)
             window.click("actual")
             pass(window)
             window.screenshot(File(out, "picture-close-$name.png"))

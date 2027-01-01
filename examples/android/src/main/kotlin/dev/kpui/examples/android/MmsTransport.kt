@@ -8,6 +8,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
+import android.database.sqlite.SQLiteFullException
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -22,6 +23,7 @@ import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Log
+import dev.kpui.examples.apps.SaidException
 import dev.kpui.examples.apps.messages.Attachment
 import dev.kpui.examples.apps.messages.BackupMessage
 import dev.kpui.examples.apps.messages.BackupPart
@@ -35,6 +37,7 @@ import dev.kpui.examples.apps.messages.OwnNumber
 import dev.kpui.examples.apps.messages.mmsConversation
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /*
@@ -134,6 +137,7 @@ object MmsTransport {
      *
      * Returns the attachments that do not fit in what the network takes, or could not be read:
      * then nothing was sent, so that the user can take them out rather than have them vanish.
+     * Throws when the phone's messages do not take it: then nothing was sent either.
      */
     fun send(
         context: Context,
@@ -175,7 +179,7 @@ object MmsTransport {
         }
         if (parts.isEmpty() && text.isBlank()) return emptyList()
         val message = MmsPdu.slides(text, parts)
-        val row = store(app, thread, to, message, Telephony.Mms.MESSAGE_BOX_OUTBOX, subscription) ?: return emptyList()
+        val row = store(app, thread, to, message, Telephony.Mms.MESSAGE_BOX_OUTBOX, subscription)
         transmit(app, row, to, message, subscription)
         return emptyList()
     }
@@ -371,7 +375,23 @@ object MmsTransport {
     // The table
     // -----------------------------------------------------------------------------------------
 
-    private fun store(app: Context, thread: Long, to: List<String>, parts: List<MmsPart>, box: Int, subscription: Int): Uri? {
+    /**
+     * The row that [insert] made in the phone's messages. Throws, in words for the user, when
+     * they did not take it: `null` from another app than the default one, or a provider's error.
+     */
+    inline fun storing(insert: () -> Uri?): Uri {
+        val failure = try {
+            insert()?.let { return it }
+            null
+        } catch (e: SQLiteFullException) {
+            throw e
+        } catch (e: RuntimeException) {
+            e
+        }
+        throw SaidException("The phone's messages did not take it. Check that kpui is still the default SMS app, and try again", failure)
+    }
+
+    private fun store(app: Context, thread: Long, to: List<String>, parts: List<MmsPart>, box: Int, subscription: Int): Uri {
         val values = ContentValues().apply {
             put(Telephony.Mms.THREAD_ID, thread)
             // The SIM it goes with (S6), so that a retry takes the same one.
@@ -390,11 +410,21 @@ object MmsTransport {
             put(Telephony.Mms.READ_REPORT, NO)
             put(Telephony.Mms.MESSAGE_SIZE, parts.sumOf { it.data.size })
         }
-        val row = app.contentResolver.insert(Telephony.Mms.Outbox.CONTENT_URI, values) ?: return null
+        val row = storing { app.contentResolver.insert(Telephony.Mms.Outbox.CONTENT_URI, values) }
         val id = row.lastPathSegment!!
-        writeParts(app, id, parts)
-        writeAddress(app, id, "insert-address-token", ADDRESS_FROM)
-        for (a in to) writeAddress(app, id, a, ADDRESS_TO)
+        try {
+            writeParts(app, id, parts, whole = true)
+            writeAddress(app, id, "insert-address-token", ADDRESS_FROM)
+            for (a in to) writeAddress(app, id, a, ADDRESS_TO)
+        } catch (e: Exception) {
+            // Half a message would stand in the conversation as one being sent.
+            try {
+                app.contentResolver.delete(row, null, null)
+            } catch (second: RuntimeException) {
+                Log.w(TAG, "Could not take back $row", second)
+            }
+            throw e
+        }
         return row
     }
 
@@ -502,7 +532,9 @@ object MmsTransport {
         return true
     }
 
-    private fun writeParts(app: Context, id: String, parts: List<MmsPart>) {
+    // With [whole], a part that the table does not take is an error: what is sent is all there. Of
+    // a message that came in, the rest is worth having.
+    private fun writeParts(app: Context, id: String, parts: List<MmsPart>, whole: Boolean = false) {
         val resolver = app.contentResolver
         for ((seq, part) in parts.withIndex()) {
             val textual = part.layout || part.contentType.startsWith("text/", ignoreCase = true)
@@ -520,8 +552,11 @@ object MmsTransport {
                     put(Telephony.Mms.Part.TEXT, part.text)
                 }
             }
-            val uri = resolver.insert(Uri.parse("content://mms/$id/part"), values) ?: continue
-            if (!textual) resolver.openOutputStream(uri)?.use { it.write(part.data) }
+            val uri = resolver.insert(Uri.parse("content://mms/$id/part"), values)
+                ?: if (whole) throw IOException("the part ${part.contentType} was not stored") else continue
+            if (textual) continue
+            val out = resolver.openOutputStream(uri)
+            if (out != null) out.use { it.write(part.data) } else if (whole) throw IOException("the part ${part.contentType} has no file")
         }
     }
 
