@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -158,7 +159,8 @@ internal fun Div.wayStops(departures: Departures, open: Boolean, onStop: (MapPla
     if (note != null || run == null) {
         div {
             flexNone(); liveRegion()
-            text(note ?: "Looking up its way...") { p(16.px); size(14.px); color(palette.textMuted) }
+            if (note != null) text(note) { p(16.px); size(14.px); color(palette.textMuted) }
+            else loadingRows("Looking up its way", lines = 1) { px(16.px); h(36.px) }
         }
     }
     if (run == null) return
@@ -173,7 +175,7 @@ internal fun Div.wayStops(departures: Departures, open: Boolean, onStop: (MapPla
                 role(Role.Button); label(spoken("$count, from ${run.calls.first().name}", if (shown) "hide" else "show"))
                 onClick { departures.toggleEarlier() }
                 text("$count · from ${run.calls.first().name}") { size(12.px); minW(0.px); ellipsis(); color(palette.accent) }
-                text(if (shown) "▴" else "▾") { size(12.px); flexNone(); color(palette.accent) }
+                foldSign(shown, palette.accent)
             }
             if (shown) for (index in 0 until run.here) wayStop(departures, run, index, open, onStop)
         }
@@ -236,4 +238,4 @@ private fun Div.wayStop(departures: Departures, run: LineRun, index: Int, open: 
 // How high a stop's row is at least: a fingertip.
 private const val ROW = 40f
 
-private const val TIME = 44f
+private val TIME: Float get() = DirectionsPanels.TIME_WIDTH

@@ -622,7 +622,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val most = extras.getInt(Notification.EXTRA_PROGRESS_MAX)
         val progress = if (most > 0 && !extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)) {
-            "${(extras.getInt(Notification.EXTRA_PROGRESS) * 100L / most).coerceIn(0, 100)} %"
+            "${(extras.getInt(Notification.EXTRA_PROGRESS) * 100L / most).coerceIn(0, 100)}%"
         } else {
             ""
         }

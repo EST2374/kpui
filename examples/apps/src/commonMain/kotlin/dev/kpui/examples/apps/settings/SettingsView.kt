@@ -1,26 +1,34 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.deleteButton
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.AppLook
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.card
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.headGlow
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.shadeOnceScrolled
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 import dev.kpui.examples.apps.besideWidth
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.sideBySide
+import dev.kpui.examples.apps.noMatchWords
 
 // The search field's row under the list's title: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
@@ -29,15 +37,8 @@ private const val SEARCH_ROW = 52f
 private val settingsAccent = rgb(0x4A6FA5)
 
 /** The settings app's light and dark theme, starting in [mode]. */
-fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(settingsAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(rgb(0x7FA3D9), onAccent = rgb(0x0E1622)).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = settingsAccent, accentDark = rgb(0x7FA3D9), onAccentDark = rgb(0x0E1622))
 
 /** The settings' own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object SettingsIcons {
@@ -60,8 +61,8 @@ internal object SettingsIcons {
     const val Tiles = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"
     const val Rows = "M4 6h.5M8 6h12M4 12h.5M8 12h12M4 18h.5M8 18h12"
-    const val Sliders = "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"
-    const val Chevron = "M9 5l7 7-7 7"
+    const val Sliders = AppIcons.Settings
+    const val Chevron = AppIcons.Chevron
     /** A SIM card: its cut corner and the chip. */
     const val Sim = "M7 3h7l4 4v14H7zM10 11h5v6h-5zM12.5 11v6"
     /** A figure with open arms. */
@@ -71,8 +72,8 @@ internal object SettingsIcons {
     /** An eye. */
     const val Eye = "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
     /** An arrow coming round: an update. */
-    const val Update = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
-    const val Plus = "M12 5v14M5 12h14"
+    const val Update = AppIcons.Refresh
+    const val Plus = AppIcons.Plus
     /** An arrow out of a box: this opens Android's settings. */
     const val Outside = "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
     const val Key = "M8 14a4 4 0 1 1 3.5-6h8.5v3h-2v3h-3v-3h-3.5A4 4 0 0 1 8 14zM7 10.5v.5"
@@ -155,15 +156,7 @@ private fun iconOf(switch: AppSwitch): String = when (switch.store) {
 }
 
 /** The name of a group of settings, over its [card]. */
-internal fun ParentElement.heading(title: String) = text(title) {
-    px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
-}
-
-/** Rows that share a card; the lines between them come from the gap, through which the window shows. */
-internal fun ParentElement.card(rows: Div.() -> Unit) = div {
-    col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
-    rows()
-}
+internal fun ParentElement.heading(title: String) = groupHeading(title)
 
 /**
  * The settings app (APPS-ROADMAP.md, W9): a search, the system's settings people change most
@@ -255,7 +248,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         val palette = theme.palette
         val missing = model.missing ?: return
         div {
-            id("missing"); row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(8.px); py(8.px); flexNone()
+            id("missing"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(8.px); py(8.px); flexNone()
             drop(16f); bg(palette.surface)
             text("This phone has no page for ${missing.title}.") { flex1(); size(13.px); color(palette.textMuted) }
             if (missing != PhoneSetting.Everything) {
@@ -281,7 +274,17 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun Div.noteBelow(room: Px, key: String, words: String) = div { col(); flexNone(); pt(room); note(key, words) }
 
     /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
-    private fun Div.page(setting: PhoneSetting) = screen(bar = { header(setting.title, first = true) }) { room -> pageBody(setting, room) }
+    private fun Div.page(setting: PhoneSetting) {
+        // The apps are looked through by their names: that field stays at the top, as the settings' own does.
+        val searches = setting == PhoneSetting.AllApps
+        underTop(height = (titleHeight() + if (searches) SEARCH_ROW else 0f).px, bar = {
+            header(setting.title, first = true)
+            if (searches) div {
+                px(12.px); pb(8.px); flexNone()
+                searchPill(model.appQuery, "Search apps", "apps-search") { model.appQuery = it }
+            }
+        }) { room -> pageBody(setting, room) }
+    }
 
     private fun Div.pageBody(setting: PhoneSetting, room: Px) {
         val palette = theme.palette
@@ -295,7 +298,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             val waiting = knobs.mapNotNull { (model.control(it) as? Control.After)?.grant }.distinct()
             for (grant in waiting) {
                 div {
-                    id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+                    id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px)
                     flexNone(); cursorPointer(); drop(20f); bg(theme.palette.accent.withAlpha(0.12f))
                     active { bg(theme.palette.accent.withAlpha(0.2f)) }
                     onClick { model.nav.push(SettingsScreen.Unlock(grant)) }
@@ -434,7 +437,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         } else {
             makersPage(
                 "lock-editor", "Samsung's editor is turned off",
-                "The shortcuts can only be changed with Samsung's app \"${editor.name}\". Turn it on there, then come back here.",
+                "The shortcuts can only be changed with Samsung's app “${editor.name}”. Turn it on there, then come back here.",
             ) { model.openLockEditor() }
         }
     }
@@ -443,7 +446,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun ParentElement.makersPage(key: String, title: String, what: String, open: () -> Unit) {
         val palette = theme.palette
         div {
-            id(key); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+            id(key); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px)
             flexNone(); cursorPointer(); drop(20f); bg(palette.accent.withAlpha(0.12f))
             active { bg(palette.accent.withAlpha(0.2f)) }
             onClick { open() }
@@ -499,14 +502,14 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun ParentElement.note(key: String, words: String, action: String? = null, onAction: () -> Unit = {}) {
         val palette = theme.palette
         div {
-            id(key); col(); gap(8.px); mx(16.px); mb(12.px); px(16.px); py(12.px); flexNone(); drop(20f); bg(palette.surface)
+            id(key); col(); gap(8.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); py(12.px); flexNone(); drop(20f); bg(palette.surface)
             text(words) { size(14.px); color(palette.textMuted); lineHeight(1.35f) }
             if (action != null) button(action) { id("$key-action"); onClick { onAction() } }
         }
     }
 
-    // A row of a list: [title] over [detail], tapped for [onTap], with [trailing] at its end.
-    private fun ParentElement.listRow(key: String, title: String, detail: String?, onTap: (() -> Unit)?, trailing: Div.() -> Unit = {}) {
+    // A row of a list: [title] over [detail], tapped for [onTap], with [trailing] at its end; [danger] is for one that deletes.
+    private fun ParentElement.listRow(key: String, title: String, detail: String?, onTap: (() -> Unit)?, danger: Boolean = false, trailing: Div.() -> Unit = {}) {
         val palette = theme.palette
         div {
             id(key); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); bg(palette.surface)
@@ -517,7 +520,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             }
             div {
                 col(); flex1(); minW(0.px)
-                text(title) { size(15.px); ellipsis() }
+                text(title) { size(15.px); ellipsis(); if (danger) color(palette.danger) }
                 if (detail != null) text(detail) { size(12.px); color(palette.textMuted) }
             }
             trailing()
@@ -720,7 +723,16 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     private fun Div.schedulePage() {
         val draft = model.draft
         val new = draft == null || draft.id.isEmpty()
-        screen(bar = { topBar(if (new) "New schedule" else "Schedule", onBack = { leaveSchedule() }) }) { room -> scheduleBody(room) }
+        screen(bar = {
+            div {
+                row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
+                topHeading(back = {
+                    iconButton(AppIcons.Back, "Back") { id("back"); size(44.px); p(10.px); onClick { leaveSchedule() } }
+                }) { text(if (new) "New schedule" else "Schedule") { size(20.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) } }
+                // The page's one way on, where every editor has it.
+                button("Save", ButtonVariant.Primary, enabled = draft != null && draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
+            }
+        }) { room -> scheduleBody(room) }
     }
 
     private fun Div.scheduleBody(room: Px) {
@@ -765,7 +777,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             }
             heading("Time")
             div {
-                row(); gap(8.px); px(16.px); flexNone()
+                row(); gap(8.px); px(CARD_EDGE.px); flexNone()
                 chip("Starts ${QuietSchedule.clockTime(draft.start)}", selected = !model.draftEnd) {
                     id("schedule-start"); cursorPointer(); onClick { model.pickDraftTime(end = false) }
                 }
@@ -792,12 +804,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     }
                 }
             }
-            div {
-                row(); gap(8.px); px(16.px); pt(20.px); flexNone()
-                button(if (new) "Add it" else "Keep it", enabled = draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
-                if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick {
-                    asking = Confirmation("Remove this schedule?", "Do not disturb no longer goes on by itself at its times.", "Remove") { model.removeSchedule() }
-                } }
+            if (!new) deleteButton("Remove schedule", "schedule-remove", style = { mx(CARD_EDGE.px); mt(20.px) }) {
+                asking = Confirmation("Remove this schedule?", "Do not disturb no longer goes on by itself at its times.", "Remove") { model.removeSchedule() }
             }
         }
     }
@@ -860,7 +868,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
         when (val wifi = model.wifi) {
             WifiScan.Unknown -> {}
-            WifiScan.Off -> note("wifi-off", "The Wi-Fi is off. Android lets only its own panel turn it on: \"More in Android's settings\" below.")
+            WifiScan.Off -> note("wifi-off", "The Wi-Fi is off. Android lets only its own panel turn it on: “More in Android's settings” below.")
             WifiScan.NeedsLocation -> note(
                 "wifi-location",
                 "Android shows the networks around only to an app that may use the location.",
@@ -876,7 +884,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             is WifiScan.Found -> {
                 div {
                     row(); itemsCenter(); pl(24.px); pr(16.px); pt(4.px); flexNone()
-                    text("Networks here") { flex1(); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+                    groupTitle("Networks here").flex1()
                     button("Scan again", ButtonVariant.Ghost) { id("wifi-scan"); onClick { model.scanWifi() } }
                 }
                 if (wifi.networks.isEmpty()) {
@@ -929,7 +937,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 }
                 div {
                     row(); itemsCenter(); pl(24.px); pr(16.px); pt(12.px); flexNone()
-                    text("Nearby") { flex1(); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+                    groupTitle("Nearby").flex1()
                     if (model.phone.bluetooth == true) {
                         if (model.searching) button("Stop", ButtonVariant.Ghost) { id("devices-stop"); onClick { model.stopSearch() } }
                         else button("Search", ButtonVariant.Ghost) { id("devices-search"); onClick { model.search() } }
@@ -1011,24 +1019,17 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun Div.appList() {
-        div {
-            px(16.px); pb(8.px); flexNone()
-            textField(model.appQuery, placeholder = "Search apps", style = {
-                includeComposition(); id("apps-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
-                border(0.px, Color.Transparent)
-            }) { model.appQuery = it }
-        }
         if (model.needsUsageAccess) {
             usageNote("apps-usage", "With usage access, the apps can be ordered by their size and by how long they were used.")
         } else if (model.usage.isNotEmpty()) {
             div {
-                px(16.px); pb(12.px); flexNone()
+                px(CARD_EDGE.px); pb(12.px); flexNone()
                 segmentedButton(AppOrder.entries, model.appOrder, label = { it.title }, style = { id("apps-order") }) { model.appOrder = it }
             }
         }
         val shown = model.shownApps
         if (shown.isEmpty()) {
-            if (model.apps.isNotEmpty()) note("apps-none", "No app is called like that.")
+            if (model.apps.isNotEmpty()) note("apps-none", noMatchWords("app"))
             return
         }
         card {
@@ -1267,7 +1268,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             card {
                 listRow("app-open", "Open", null, onTap = { model.launchApp(app) })
                 if (!app.system) {
-                    listRow("app-uninstall", "Uninstall", "Android asks before it removes the app", onTap = { model.uninstall(app) })
+                    listRow("app-uninstall", "Uninstall", "Android asks before it removes the app", danger = true, onTap = { model.uninstall(app) })
                 }
             }
             div { h(16.px); flexNone() }
@@ -1293,7 +1294,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             if (grant == Grant.SecureSettings) {
                 val command = SECURE_SETTINGS_COMMAND
                 div {
-                    id("unlock-command"); px(16.px); py(12.px); drop(16f); bg(palette.surface)
+                    id("unlock-command"); mx((CARD_EDGE - 24f).px); px(16.px); py(12.px); drop(16f); bg(palette.surface)
                     text(command) { fontFamily("monospace"); size(13.px); lineHeight(1.4f) }
                 }
                 button("Copy the command", ButtonVariant.Ghost) {
@@ -1344,7 +1345,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         if (matches.isEmpty) {
             div {
                 id("no-results"); col(); itemsCenter(); gap(12.px); px(32.px); pt(48.px)
-                text("Nothing here is called like that.") { color(palette.textMuted); textCenter() }
+                text(noMatchWords("setting")) { color(palette.textMuted); textCenter() }
                 button("Search Android's settings", ButtonVariant.Ghost) {
                     id("search-system"); onClick { model.open(PhoneSetting.Everything) }
                 }

@@ -67,12 +67,12 @@ class AccountDataTest {
         val wrong = server.invite()
         val shown = page()
         val open = phone.backend.invites!!.single()
-        assertTrue(shown.shows("Invite until ${open.expiresAt.take(10)}"))
-        assertTrue(shown.shows("made ${open.createdAt.take(10)} on the server itself"))
+        assertTrue(shown.shows("Invite until ${dayWords(open.expiresAt, System.currentTimeMillis())}"))
+        assertTrue(shown.shows("made ${dayWords(open.createdAt, System.currentTimeMillis())} on the server itself"))
 
         shown.press("invite-someone")
         assertEquals(2, phone.backend.invites!!.size)
-        assertTrue(shown.shows("made ${open.createdAt.take(10)} by you"))
+        assertTrue(shown.shows("made ${dayWords(open.createdAt, System.currentTimeMillis())} by you"))
 
         shown.press("invite-withdraw-${open.id}")
         assertTrue(shown.shows("Whoever has it can no longer make an account with it."))

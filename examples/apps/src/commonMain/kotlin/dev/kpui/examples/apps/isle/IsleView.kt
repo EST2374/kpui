@@ -1,8 +1,10 @@
 package dev.kpui.examples.apps.isle
 
 import dev.kpui.*
+import dev.kpui.examples.apps.noMatchWords
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.clockText
 import kotlin.math.abs
@@ -261,7 +263,7 @@ class IsleView(
         text(
             when {
                 model.query.isBlank() -> "What you type flies to the middle"
-                found.isEmpty() -> "No app is called that"
+                found.isEmpty() -> noMatchWords("app")
                 found.size == 1 -> "Enter opens ${found[0].label}"
                 else -> "${found.size} apps · Enter opens ${found[0].label}"
             },
@@ -282,7 +284,7 @@ class IsleView(
             // Its colour goes on behind the buttons at the side of a phone held sideways.
             w((STUDIO_WIDE + safe.right).px); top(0.px); pt(safe.top.px); pr(safe.right.px)
         } else {
-            left(0.px); h((size.height * 0.56f - BAR - safe.bottom).px); rounded(28.px, theme.metrics.dropCorner, 0.px, 0.px); overflowHidden()
+            left(0.px); h((size.height * 0.56f - BAR - safe.bottom).px); sheetCorners(); overflowHidden()
         }
         val still = SystemAppearance.motion != MotionPreference.Full
         animate(if (shown) 1f else 0f, if (still) 0 else 320, Easing.EaseOut) { t ->
@@ -363,7 +365,7 @@ class IsleView(
             field = { includeComposition() }, style = { id("search-field"); h(48.px) },
         ) { model.query = it }
         if (found.isEmpty()) {
-            div { h(120.px); col(); center(); caption("No app is called that") }
+            div { h(120.px); col(); center(); caption(noMatchWords("app")) }
         } else {
             val height = (windowSize().height * 0.5f).coerceAtMost(found.size * ROW)
             uniformList(found.size, ROW.px, block = { id("search-list"); h(height.px) }) { index -> row(found[index]) }

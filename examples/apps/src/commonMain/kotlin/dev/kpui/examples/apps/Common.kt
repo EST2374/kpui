@@ -31,7 +31,14 @@ object AppIcons {
     const val MoreVertical = "M12 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 17.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"
 
     const val Shuffle = "M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"
+    /** Once more: a song that starts again, an event that comes every week. What goes to a server and back is [Sync]. */
     const val Repeat = "M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"
+
+    /** Two arrows after each other in a circle: kept the same on every device. */
+    const val Sync = "M19.5 10.5A7.8 7.8 0 0 0 5.6 7.6L4 9.5M4 4.5v5h5M4.5 13.5A7.8 7.8 0 0 0 18.4 16.4L20 14.5M20 19.5v-5h-5"
+
+    /** One arrow in a circle: fetched anew. */
+    const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
     const val Check = "M4.5 12.5 9 17 19.5 6.5"
 
@@ -40,6 +47,17 @@ object AppIcons {
     const val DoubleCheck = "M2 12.5 6.5 17 17 6.5M11.5 16l1 1L23 6.5"
     const val Back = "M15 5l-7 7 7 7"
     const val Plus = "M12 5v14M5 12h14"
+    const val Minus = "M5 12h14"
+
+    /** What a row opens: a page to the side, or what is folded under it. */
+    const val Chevron = "M9 5l7 7-7 7"
+    const val ChevronDown = "M5 9l7 7 7-7"
+    const val ChevronUp = "M5 15l7-7 7 7"
+    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
+    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+
+    /** Two sliders: an app's settings. */
+    const val Settings = "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"
     const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
     const val Home = "M3 11 12 3.5 21 11M5.5 9v11h13V9"
     const val Library = "M5 4v16M10 4v16M14.5 4.5l5 15"
@@ -91,6 +109,13 @@ object KpuiGreen {
 }
 
 /**
+ * The red of the apps' light themes for what is wrong and what deletes. The components' own
+ * (`#D63B30`) is read well on white but stays at 4.2:1 on the apps' window, where "Overdue" and
+ * "Delete contact" stand; this one has 4.8:1 there and 5.2:1 on white or with white on it.
+ */
+private val lightDanger = rgb(0xC9342A)
+
+/**
  * The default apps' light and dark theme (docs/LOOK.md): an off-white or near-black window,
  * white or dark grey surfaces, and one calm accent, kpui's green unless an app picks another.
  * With [snackbars] the themes carry the apps' snackbar look ([withAppSnackbars]); [style] adds
@@ -103,7 +128,7 @@ fun kpuiThemes(
     onAccentLight: Color = Color.White,
     accentDark: Color = KpuiGreen.Dark,
     onAccentDark: Color = KpuiGreen.OnDark,
-    snackbars: Boolean = false,
+    snackbars: Boolean = true,
     follows: Follows = Follows.Everything,
     style: (Theme) -> Theme = { it },
 ): Themes {
@@ -111,7 +136,7 @@ fun kpuiThemes(
     val light = Theme.light().withAccent(accentLight, onAccentLight)
     val dark = Theme.dark().withAccent(accentDark, onAccentDark)
     return AppThemes(
-        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).finish(),
+        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111), danger = lightDanger)).finish(),
         dark = dark.copy(palette = dark.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).finish(),
         mode = mode,
         follows = follows,
@@ -126,25 +151,69 @@ fun kpuiThemes(
  */
 fun <S : Styled> S.drop(radius: Float = 14f): S = corners(radius.px, AppLook.shape.corners)
 
+/**
+ * The corners of what lies along the foot of the screen: cut like a button, in the shape the user
+ * picked, at its top, and square where it meets the edge. The components' [sheet] does so by
+ * itself; this is for a panel that is not one and looks the same, as a [standingSheet].
+ */
+fun <S : Styled> S.sheetCorners(): S = drop(SHEET_RADIUS).apply {
+    style.radii = style.radii.copy(bottomRight = 0f, bottomLeft = 0f)
+}
+
+// That of a sheet in the apps' themes: three times their radius of 10.
+private const val SHEET_RADIUS = 30f
+
 /** The [drop] shape filled with [fill]. */
 fun Div.drop(fill: Color, radius: Float = 14f) {
     drop(radius); bg(fill)
 }
 
 /**
- * The search of a list at the top of its page: a [searchField], so with a magnifying glass before
+ * The search field of every app: a [searchField], so with a magnifying glass before
  * the words and a button that clears them, 44 px high in the [drop] shape. It floats over the list
  * ([underTop]), so it has the [floatingEdge] of what does.
  * It takes the word a keyboard is still composing; [key] is the id of the field in it.
+ *
+ * While words are in it, back empties it before it goes anywhere else: whoever searches the first
+ * page of an app wants the list back and not to leave the app. A page that is open only to search
+ * goes with one back, words or not, and says `backEmpties = false`; so does an app that sorts out
+ * by itself what back closes first.
+ *
+ * Enter calls [onSubmit]. [style] places the whole (`flex1()` in a bar), [field] is for the text
+ * field inside (`autoFocus()`).
  */
-fun ParentElement.searchPill(value: String, placeholder: String, key: String, onChange: (String) -> Unit): Div =
+fun ParentElement.searchPill(
+    value: String,
+    placeholder: String,
+    key: String,
+    onSubmit: (() -> Unit)? = null,
+    backEmpties: Boolean = true,
+    style: Div.() -> Unit = {},
+    field: TextInput.() -> Unit = {},
+    onChange: (String) -> Unit,
+): Div =
     // The glass and the button stand by the theme's height of a control.
-    themed(theme.copy(metrics = theme.metrics.copy(controlHeight = 44.px))) {
-        searchField(value, placeholder, field = {
+    themed(theme.copy(metrics = theme.metrics.copy(controlHeight = SEARCH_HEIGHT.px))) {
+        if (backEmpties && value.isNotEmpty()) onBack { onChange("") }
+        searchField(value, placeholder, onSubmit, field = {
             includeComposition(); id(key); drop(20f)
             floatingEdge()
+            field()
         }, onChange = onChange)
+        style()
     }
+
+/** How high a [searchPill] is, and what stands beside it. */
+internal const val SEARCH_HEIGHT = 44f
+
+/**
+ * Makes this box the page of a search that found nothing, in the same words in every app: "No note
+ * matches." for a [what] of "note". [hint] says what else to try, where there is something.
+ */
+internal fun Div.noMatch(what: String, hint: String? = null) = emptyPage(noMatchWords(what), hint)
+
+/** The words of [noMatch], where they do not have a page to themselves. */
+internal fun noMatchWords(what: String): String = "No $what matches."
 
 /**
  * A row that is swiped sideways and goes pale into [ground] at its right edge, so that what is cut
@@ -343,9 +412,7 @@ internal fun ParentElement.listHalf(content: Div.() -> Unit): Div = div {
 
 /** The other part of it, until something of the list is chosen: [icon], and [words] that say what to do. */
 internal fun Div.nothingOpen(icon: String, words: String) {
-    id("nothing-open"); col(); flex1(); center(); gap(12.px); px(32.px)
-    icon(icon) { size(40.px); stroke(); color(theme.palette.textMuted) }
-    text(words) { color(theme.palette.textMuted) }
+    id("nothing-open"); emptyPage(words, icon = icon)
 }
 
 /** The colour behind the row of what is open beside its list. */
@@ -384,11 +451,34 @@ internal fun Div.topNotices(room: Px, block: Div.() -> Unit): Px {
     return 0.px
 }
 
-/** The default apps' header, 60 px high (docs/LOOK.md). */
+/** The default apps' header, 60 px high (docs/LOOK.md), on the first page and on those behind it. */
 internal const val HEADER = 60f
 
+/** The bar with the tabs at the foot of the default apps (docs/LOOK.md): the chosen one is a block of 48. */
+internal const val TAB_BAR = 56f
+
+/**
+ * How far a card stands from the window's edge, and a row or a grid of them with its first and last one
+ * (docs/DESIGN-STANDARDS.md, section 3): as far as the search field and the actions in the bar above it,
+ * so that the edges are one line from the top of the page to its foot.
+ */
+internal const val CARD_EDGE = 12f
+
+/** The gap between two cards that stand for a thing each, over one another and side by side. */
+internal const val CARD_GAP = 8f
+
+/**
+ * Rows that share a card, [CARD_EDGE] from the edge of the page, or [edge] in a column that stands
+ * there already. Each row brings its own ground: the lines between them come from the gap, through
+ * which the window shows.
+ */
+internal fun ParentElement.card(edge: Float = CARD_EDGE, rows: Div.() -> Unit): Div = div {
+    col(); gap(1.px); mx(edge.px); flexNone(); overflowHidden(); drop(20f)
+    rows()
+}
+
 // From this width on a list has company.
-private const val SIDE_BY_SIDE = 720f
+internal const val SIDE_BY_SIDE = 720f
 
 private const val LIST_WIDTH = 400f
 
@@ -396,7 +486,7 @@ private const val LIST_WIDTH = 400f
 private const val NARROW_LIST = 360f
 
 // Lower than any phone held upright and higher than any held sideways.
-private const val LOW_PAGE = 480f
+internal const val LOW_PAGE = 480f
 
 // A title, a field and two rows of what it finds.
 private const val TYPING_PAGE = 240f
@@ -406,10 +496,11 @@ internal fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() && it[0].isLetterOrDigit() }.take(2)
         .joinToString("") { it.take(1).uppercase() }
 
-/** Minutes and seconds, as players show them: `3:07`. */
+/** Minutes and seconds, as players and timers show them: `3:07`, and from an hour on `1:02:03`. */
 internal fun formatDuration(seconds: Int): String {
     val s = seconds.coerceAtLeast(0)
-    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    fun two(n: Int) = n.toString().padStart(2, '0')
+    return if (s < 3600) "${s / 60}:${two(s % 60)}" else "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}"
 }
 
 /**
@@ -431,14 +522,14 @@ fun Theme.withAppSnackbars(): Theme = copy(
 )
 
 /**
- * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: no
- * bar of its own colour, and the chosen page a drop of the surface colour in the text's colour
+ * The apps' look for the components' [navigationBar] and [navigationRail], as style rules on top of the theme: a bar
+ * [TAB_BAR] high and without a colour of its own, and the chosen page a drop of the surface colour in the text's colour
  * instead of a tinted icon. A tap on an item leaves the focus where it was, as the apps' own
  * bars did; the Tab key still stops at each, or an app could not be walked without a pointer.
  */
 fun Theme.withAppNavigation(): Theme = copy(
     styles = styles.extend {
-        rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
+        rule("navigationbar") { h(TAB_BAR.px); bg(Color.Transparent); borderT(0.px) }
         rule("navigationrail") { bg(Color.Transparent); borderR(0.px) }
         rule("navigationaction") { drop(20f) }
         rule("navigationitem") { textColor(theme.palette.textMuted); keepFocus() }

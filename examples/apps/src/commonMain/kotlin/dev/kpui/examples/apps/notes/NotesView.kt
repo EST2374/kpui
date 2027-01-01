@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.floatingAction
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.awayWhileTyping
@@ -14,6 +17,9 @@ import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.moving
@@ -21,17 +27,13 @@ import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
 
 /** The search field's row under the list's title: the 44 px field and 8 px under it. */
 private const val SEARCH_ROW = 52f
-
-/** How high the bar over an open note is, and the one over the trash. */
-private const val NOTE_BAR = 64f
-private const val TRASH_BAR = 64f
 
 /** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
 private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
@@ -45,12 +47,12 @@ private fun freeHeight(): Float = pageHeight()
 /** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
-    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
-    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+    const val Trash = AppIcons.Trash
+    const val Share = AppIcons.Share
     const val Checklist = "M4 6.5l1.8 1.8L9 5M4 13.5l1.8 1.8L9 12M12 7h8M12 14h8M12 20h8M4.5 19.5h3"
     const val Close = "M7 7l10 10M17 7 7 17"
     const val Read = "M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1zM12 6.5V20"
-    const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+    const val Edit = AppIcons.Edit
     const val Present = "M3 4h18v12H3zM12 16v4M8 20h8M10 7.5v5l4.5-2.5z"
     const val Markdown = "M3 6h18v12H3zM6.5 15V9l2.5 3 2.5-3v6M15.5 9v6M13.5 13l2 2 2-2"
     const val Components = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
@@ -164,9 +166,9 @@ class NotesView(
             }
         }) { room ->
             val top = topNotices(room) {
-                sync?.apply { notice { mx(16.px); mb(8.px) } }
-                whatsNew { mx(16.px); mb(8.px) }
-                moving { mx(16.px); mb(8.px) }
+                sync?.apply { notice { mx(CARD_EDGE.px); mb(CARD_GAP.px) } }
+                whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+                moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             }
             notesList(top)
         }
@@ -174,21 +176,12 @@ class NotesView(
         // lie on the search field that is being typed in. Beside an open note it is at the top:
         // that one has a plus of its own there, which adds something to it.
         val fits = freeHeight() >= LIST_ROOM
-        if (!sideBySide()) div {
-            id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
-            // No soft shadow (docs/LOOK.md): the accent stands out from the page by itself, and
-            // in the dark a faint edge keeps it apart from what scrolls under it.
-            drop(22f); bg(palette.accent)
-            if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
-            active { opacity(0.8f) }
+        if (!sideBySide()) floatingAction("new-note", AppIcons.Plus, "New note") { model.create() }.apply {
             animate(if (fits) 1f else 0f, if (fits) 150 else 100) { t ->
                 // At rest the pressed look above stays.
                 if (t < 1f) opacity(t)
                 if (t == 0f) hidden()
             }
-            label("New note")
-            onClick { model.create() }
-            icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
         }
         val trashed = model.trashed
         val exported = model.exported
@@ -210,9 +203,8 @@ class NotesView(
         when {
             !model.loaded -> div { flex1() }
             entries.isEmpty() -> div {
-                col(); flex1(); center(); px(32.px); pt(top)
-                val text = if (model.query.isBlank()) "No notes yet. Tap + to write one." else "No note matches."
-                text(text) { color(palette.textMuted); textCenter() }
+                pt(top)
+                if (model.query.isBlank()) emptyPage("No notes yet.", "The + adds one.", NoteIcons.Edit) else emptyPage("No note matches.")
             }
             else -> list(
                 count = entries.size,
@@ -222,11 +214,10 @@ class NotesView(
             ) { index ->
                 when (val entry = entries[index]) {
                     is Entry.Heading -> {
-                        px(24.px); pt(12.px); pb(4.px)
-                        text(entry.text) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                        groupHeading(entry.text, first = index == 0)
                     }
                     is Entry.Cards -> {
-                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
+                        row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py((CARD_GAP / 2f).px); itemsStart()
                         for (note in entry.notes) noteCard(note)
                         repeat(columns - entry.notes.size) { div { flex1() } }
                     }
@@ -296,13 +287,13 @@ class NotesView(
     // -----------------------------------------------------------------------------------------
 
 
-    private fun Div.trashScreen() = underTop(height = TRASH_BAR.px, bar = { trashBar() }) { room -> trashList(room) }
+    private fun Div.trashScreen() = underTop(height = HEADER.px, bar = { trashBar() }) { room -> trashList(room) }
 
     private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(TRASH_BAR.px); px(12.px); flexNone(); gap(6.px)
-            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") { size(22.px) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone(); gap(6.px)
+            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") }
             if (model.trash.isNotEmpty()) topActions {
                 div {
                     id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
@@ -327,10 +318,7 @@ class NotesView(
         val trash = model.trash
         if (trash.isEmpty()) {
             div { col(); flexNone(); pt(room); rule() }
-            div {
-                col(); flex1(); center()
-                text("The trash is empty.") { color(palette.textMuted) }
-            }
+            div { emptyPage("The trash is empty.", icon = NoteIcons.Trash) }
         } else {
             list(count = trash.size + 1, key = { if (it == 0) "rule" else "t-${trash[it - 1].name}" }, estimatedHeight = 110.px, block = { id("trash-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
                 if (index == 0) {
@@ -338,7 +326,7 @@ class NotesView(
                     return@list
                 }
                 val note = trash[index - 1]
-                col(); gap(6.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
+                col(); gap(6.px); mx(CARD_EDGE.px); my((CARD_GAP / 2f).px); p(14.px); drop(18f); bg(palette.surface)
                 val (title, body) = NoteText.split(note.text)
                 if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
                 NoteText.preview(body, 1).firstOrNull()?.let { line -> text(line.text) { size(14.px); color(palette.textMuted); ellipsis() } }
@@ -364,11 +352,7 @@ class NotesView(
     }
 
     /** When a note was changed, short: the time today, the day before. */
-    private fun shortWhen(millis: Long): String {
-        val dates = model.dates
-        val day = dates.day(millis)
-        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
-    }
+    private fun shortWhen(millis: Long): String = model.dates.timeOrDate(millis)
 }
 
 /**
@@ -388,7 +372,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
         // The note runs on under its bar and the status bar, in its own colour (docs/LOOK.md, "The top is the page's").
-        underTop(height = titleHeight(NOTE_BAR).px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
+        underTop(height = titleHeight().px, shade = if (color != NoteColor.None) tinted(theme, color) else null, bar = { noteBar(color) }) { room ->
             if (draft.reading) readingPage(room) else writingPage(room)
         }
         if (draft.reading) {
@@ -407,7 +391,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun Div.noteBar(color: NoteColor) {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(NOTE_BAR.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
             if (!sideBySide()) topActions { iconButton("note-back", AppIcons.Back, "Back") { model.close() } }
             div { flex1() }
             topActions {
@@ -538,11 +522,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
     }
 
-    private fun whenText(millis: Long): String {
-        val dates = model.dates
-        val day = dates.day(millis)
-        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
-    }
+    private fun whenText(millis: Long): String = model.dates.timeOrDate(millis)
 
     private fun Div.textBlock(block: NoteBlock) {
         val field = dev.kpui.textArea(block.text, { draft.edit(block.id, it) }) {
@@ -710,19 +690,12 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
      * and each of the two opens its menu. With hardly a line's room above the keyboard it lies
      * in the bar ([inBar]), which keeps its right end free for it, and not on the header.
      */
-    private fun ParentElement.insertFab(inBar: Boolean) = div {
-        val palette = theme.palette
+    private fun ParentElement.insertFab(inBar: Boolean) = floatingAction(
+        "insert", if (fabOpen) NoteIcons.Close else AppIcons.Plus, "Insert", bottom = FAB_CLEARANCE, low = inBar,
+    ) { fabOpen = !fabOpen }.apply {
         val window = Kpui.currentWindow()
-        id("insert"); absolute(); right(16.px); row(); center(); cursorPointer()
-        if (inBar) { bottom(4.px); size(44.px) } else { bottom(FAB_CLEARANCE.px); size(52.px) }
-        drop(18f); bg(palette.accent)
-        if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
-        label("Insert")
         // The field being written in keeps the focus, and the keyboard stays.
         keepFocus()
-        active { opacity(0.8f) }
-        onClick { fabOpen = !fabOpen }
-        icon(if (fabOpen) NoteIcons.Close else AppIcons.Plus) { size(24.px); stroke(2f); color(palette.onAccent) }
         popover(open = fabOpen, onClose = { fabOpen = false }, placement = Placement.AboveEnd, takesFocus = false) {
             col(); itemsEnd(); gap(10.px); pb(12.px)
             keepFocus()
@@ -808,10 +781,10 @@ private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     }
 }
 
-/** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
+/** The components' icon button at the size of the other apps' bars: 44 pixels, a 24 pixel icon. */
 private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit): Div =
     add(dev.kpui.iconButton(path, label, selected = active, filled = filled) {
-        id(key); size(48.px); p(12.px); keepFocus()
+        id(key); size(44.px); p(10.px); keepFocus()
         onClick { onTap() }
     })
 

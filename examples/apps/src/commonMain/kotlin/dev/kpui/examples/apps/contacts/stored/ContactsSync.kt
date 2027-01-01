@@ -6,6 +6,8 @@ import dev.kpui.backend.Backend
 import dev.kpui.backend.Sync
 import dev.kpui.backend.SyncStore
 import dev.kpui.backend.outdatedNote
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.calendar.ICalendar
 import dev.kpui.examples.apps.contacts.ContactsAccount
 import dev.kpui.examples.apps.sync.FolderSync
@@ -43,7 +45,7 @@ class ContactsSync(
     fun account(phone: PhoneContacts? = null): ContactsAccount = object : ContactsAccount {
         override val signedIn: Boolean get() = this@ContactsSync.signedIn
         override fun view(onBack: () -> Unit): View = accountView(sync, backend, onBack, phone?.let { it::show })
-        override fun note(place: ParentElement) = place.outdatedNote(sync) { mx(16.px); mb(8.px) }
+        override fun note(place: ParentElement) = place.outdatedNote(sync) { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
         override fun refresh() {
             phone?.refresh()
         }

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.FollowedLook
@@ -41,7 +42,7 @@ internal fun Div.followSwitch(followed: FollowedLook, name: String, about: Strin
     if (!followed.hasOthers) return
     div {
         val palette = theme.palette
-        id("look-follows"); row(); itemsCenter(); gap(12.px); mx(16.px); mt(4.px); mb(12.px); px(16.px); py(12.px); flexNone()
+        id("look-follows"); row(); itemsCenter(); gap(12.px); mx(CARD_EDGE.px); mt(4.px); mb(12.px); px(16.px); py(12.px); flexNone()
         drop(20f); bg(palette.surface); cursorPointer(); active { bg(palette.surfacePressed) }
         onClick { followed.follow(!followed.follows) }
         div {

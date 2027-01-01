@@ -183,7 +183,7 @@ class MapsJourneyTest {
     private val station get() = SampleTown.places.first { it.name == "Central Station" }
     private val harbour get() = SampleTown.places.first { it.name == "Harbour" }
 
-    private fun clock(millis: Long): String = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(millis).atZone(vienna))
+    private fun clock(millis: Long): String = java.time.format.DateTimeFormatter.ofPattern("H:mm").format(Instant.ofEpochMilli(millis).atZone(vienna))
 
     // From the Central Station to the harbour, the first route in detail, and "Start".
     private fun Opened.travel() {

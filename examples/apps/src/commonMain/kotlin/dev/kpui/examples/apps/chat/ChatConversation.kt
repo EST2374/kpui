@@ -2,6 +2,9 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
@@ -70,7 +73,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             val looking = searching == chat.id
             // The messages run on under the header and the status bar (docs/LOOK.md, "The top is the page's").
             underTop(
-                height = (if (looking) HEADER_HEIGHT.toFloat() else titleHeight(HEADER_HEIGHT.toFloat())).px,
+                height = (if (looking) HEADER else titleHeight()).px,
                 bar = { if (looking) searchBar(chat) else header(chat) },
             ) { room ->
                 timeline(chat, topNotices(room) { if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat) })
@@ -89,11 +92,11 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     /** Somebody waits to be let in, and the user may say yes. */
     private fun Div.knocking(chat: Chat) = div {
-        id("knocking"); row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(8.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        id("knocking"); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(18.px); pr(10.px); py(8.px); flexNone(); drop(18f); bg(theme.palette.surface)
         icon(ChatIcons.People) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         val first = chat.knocking.first()
         text(if (chat.knocking.size == 1) "${first.name} wants to join" else "${chat.knocking.size} people want to join") { size(15.px); flex1(); minW(0.px); ellipsis() }
-        button("Answer") { id("answer-knocking"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
+        button("Answer") { id("answer-knocking"); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
     }
 
     /** Whether files dropped on the window go beside the draft of [chat]. */
@@ -107,7 +110,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         div {
             col(); itemsCenter(); gap(4.px); px(24.px); py(18.px); drop(18f); bg(palette.surface); raisedEdge()
             text(if (chat.group) "Drop for ${chat.name}" else "Drop for ${chat.firstName}") { size(17.px); weight(FontWeight.Medium) }
-            text("Nothing is sent yet") { size(13.px); color(palette.textMuted) }
+            text("Nothing is sent yet.") { size(13.px); color(palette.textMuted) }
         }
     }
 
@@ -117,16 +120,16 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun Div.header(chat: Chat) = div {
         val palette = theme.palette
-        row(); itemsCenter(); gap(6.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px); awayWhileTyping()
+        row(); itemsCenter(); gap(6.px); h(HEADER.px); flexNone(); px(12.px); awayWhileTyping()
         topHeading(back = if (compact) ({ tool(AppIcons.Back, "Back", "back") { model.closeChat() } }) else null) {
-            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); minH(48.px); cursorPointer(); role(Role.Button); keepFocus()
+            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); cursorPointer(); role(Role.Button); keepFocus()
             onClick { model.open(ChatPage.Info) }
             face(model, chat, 40f)
             div {
                 col(); minW(0.px); gap(1.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 div {
-                    row(); itemsCenter(); gap(4.px)
+                    row(); itemsCenter(); gap(4.px); fontWeight(FontWeight.Normal)
                     when {
                         chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
                         chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); minW(0.px) }
@@ -158,7 +161,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // Render's window: a field's change comes without one.
         val window = Kpui.currentWindow()
         val hits = hits(chat, words)
-        row(); itemsCenter(); gap(8.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px)
+        row(); itemsCenter(); gap(8.px); h(HEADER.px); flexNone(); px(12.px)
         onBack { searching = null }
         topActions { tool(AppIcons.Back, "Close the search", "close-search") { searching = null } }
         textField(words, placeholder = "Search this chat", style = {
@@ -596,9 +599,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.pollDialog(chat: Chat) = dialog(pollFor == chat.id, onClose = { pollFor = null }, title = "Ask ${if (chat.group) "the group" else chat.firstName}", style = { w(360.px) }) {
         id("poll-form")
         val page = theme.palette.window
-        textField(question, placeholder = "Question", style = { id("poll-question"); autoFocus(); h(CONTROL.px); px(16.px); bg(page) }) { question = it }
+        textField(question, placeholder = "Question", style = { id("poll-question"); autoFocus(); px(16.px); bg(page) }) { question = it }
         for ((index, answer) in answers.withIndex()) {
-            textField(answer, placeholder = "Answer ${index + 1}", style = { id("poll-answer-$index"); h(CONTROL.px); px(16.px); bg(page) }) { text ->
+            textField(answer, placeholder = "Answer ${index + 1}", style = { id("poll-answer-$index"); px(16.px); bg(page) }) { text ->
                 answers = answers.mapIndexed { i, old -> if (i == index) text else old }
             }
         }
@@ -812,8 +815,6 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     private companion object {
-        const val HEADER_HEIGHT = 64
-
         /** The composer's field and the button beside it. */
         const val CONTROL_HEIGHT = 50
 

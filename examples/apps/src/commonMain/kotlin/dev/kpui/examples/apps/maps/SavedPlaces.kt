@@ -221,7 +221,7 @@ internal fun Div.savePlaceDialog(model: MapsModel) {
         }
         if (draft.tag == PlaceTag.Other) {
             textField(draft.name, placeholder = "Name", style = {
-                id("place-name"); label("Name"); includeComposition(); h(44.px); onSubmit { save() }
+                id("place-name"); label("Name"); includeComposition(); onSubmit { save() }
                 // A point on the map has to be called something; the others have a name that will do.
                 if (draft.name.isEmpty()) autoFocus()
             }) { draft.name = it.take(MAX_NAME) }

@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.gallery.balancedLight
 import dev.kpui.examples.apps.gallery.countedMedia
 import dev.kpui.examples.apps.gallery.shrunk
 import dev.kpui.examples.apps.gallery.GalleryView
+import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.gallery.GridRow
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
 import dev.kpui.examples.apps.gallery.MAX_ZOOM
@@ -93,13 +94,14 @@ class GalleryTest {
         grant: (String) -> PermissionState = { PermissionState.Granted },
         width: Int = 390,
         settings: SettingsStore = SettingsStore.inMemory(),
+        themes: Themes = galleryThemes(),
     ): Pair<HeadlessWindow, GalleryModel> {
         lateinit var window: HeadlessWindow
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
         }, source, dates, EmptyCoroutineContext, settings)
-        window = HeadlessWindow(width, 800, clock = VirtualClock()) { GalleryView(model) }
+        window = HeadlessWindow(width, 800, clock = VirtualClock()) { GalleryView(model, themes) }
         window.answerRequests = { r ->
             if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith(grant)) else r.fallback
         }
@@ -594,7 +596,7 @@ class GalleryTest {
         assertTrue(model.trashed.isEmpty())
         assertNull(model.viewing, "nothing left in the trash to show")
         assertTrue(model.media.any { it.id == second.id }, "back in the library")
-        assertTrue(window.shows("Nothing in the trash."))
+        assertTrue(window.shows("The trash is empty."))
     }
 
     @Test
@@ -1835,9 +1837,22 @@ class GalleryTest {
         assertEquals(before, window.boundsOf("media-${photo.id}"), "the photo is where it was in the grid")
     }
 
-    private fun openEditor(): Triple<HeadlessWindow, GalleryModel, SampleMedia> {
+    /** The editor is black whatever the app is: the light theme's blue is at 3.4:1 on it. */
+    @Test
+    fun whatIsChosenInTheEditorCanBeReadInALightAppToo() {
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            val (window, _, _) = openEditor(galleryThemes(mode))
+            val blue = galleryThemes(ThemeMode.Dark).current.palette.accent
+            for (key in listOf("edit-tab-crop", "aspect-Free")) {
+                assertTrue(blue.drawn in window.coloursIn(window.boundsOf(key)), "$key, $mode")
+            }
+            window.dispose()
+        }
+    }
+
+    private fun openEditor(themes: Themes = galleryThemes()): Triple<HeadlessWindow, GalleryModel, SampleMedia> {
         val source = editable()
-        val (window, model) = open(source)
+        val (window, model) = open(source, themes = themes)
         val photo = model.media.first { !it.video && it.width > it.height }
         window.click("media-${photo.id}")
         window.advance(0)
@@ -1978,9 +1993,10 @@ class GalleryTest {
         assertEquals("Unknown", model.sizeOf(0))
         assertEquals("830 KB", model.sizeOf(830_400))
         assertEquals("999 KB", model.sizeOf(999_499))
-        assertEquals("1.0 MB", model.sizeOf(999_500), "not 1000 KB")
+        assertEquals("999 KB", model.sizeOf(999_700), "as the files app says it, and not 1000 KB")
+        assertEquals("3 MB", model.sizeOf(3_000_000))
         assertEquals("2.4 MB", model.sizeOf(2_449_000))
-        assertEquals("999.9 MB", model.sizeOf(999_999_999))
+        assertEquals("999 MB", model.sizeOf(999_999_999))
         assertEquals("5.3 GB", model.sizeOf(5_321_000_000), "a long video, not 5321.0 MB")
     }
 

@@ -29,7 +29,7 @@ internal fun Div.proofDialog(model: ChatModel, password: String, onPassword: (St
         }
         text("Your server asks for the password of your chat account.") { size(15.px); lineHeight(1.4f); color(theme.palette.textMuted) }
         textField(password, placeholder = "Password", enabled = !model.proving, style = {
-            id("proof-password"); password(); autoFocus(); h(CONTROL.px); px(16.px); bg(theme.palette.window); onSubmit { go() }
+            id("proof-password"); password(); autoFocus(); px(16.px); bg(theme.palette.window); onSubmit { go() }
         }) { onPassword(it) }
         question?.problem?.let { text(it) { size(14.px); lineHeight(1.4f); color(theme.palette.danger) } }
         div {

@@ -15,7 +15,6 @@ import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
-import dev.kpui.examples.apps.files.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -385,7 +384,7 @@ class FilesTest {
         // A name that is taken is said, not overwritten.
         model.makeFolder("Documents", "Taxes")
         window.settle()
-        assertEquals("\"Taxes\" is there already.", model.message)
+        assertEquals("“Taxes” is there already.", model.message)
     }
 
     @Test

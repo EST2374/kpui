@@ -219,7 +219,7 @@ class IsleTest {
         model.openSearch()
         model.query = "zzz"
         window.run(500)
-        assertTrue(window.shows("No app is called that"))
+        assertTrue(window.shows("No app matches."))
     }
 
     @Test
@@ -396,7 +396,7 @@ class IsleTest {
         assertFalse(model.search)
         model.openSearch("zzz")
         window.run(3000)
-        assertTrue(window.shows("No app is called that"))
+        assertTrue(window.shows("No app matches."))
         window.picture("sky-search-nothing")
         window.window.keyDown(Keys.Escape)
         window.run(100)

@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.phone
 
 import dev.kpui.Entity
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.formatDuration
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -398,10 +399,4 @@ class CallModel(private val dates: Dates) : Entity() {
 }
 
 /** A call's length as the screen counts it: `0:07`, `12:30`, `1:02:03`. */
-fun callTimer(seconds: Int): String {
-    val s = seconds.coerceAtLeast(0)
-    val h = s / 3600
-    val m = s / 60 % 60
-    val rest = (s % 60).toString().padStart(2, '0')
-    return if (h > 0) "$h:${m.toString().padStart(2, '0')}:$rest" else "$m:$rest"
-}
+fun callTimer(seconds: Int): String = formatDuration(seconds)

@@ -1,7 +1,9 @@
 package dev.kpui.examples.apps.camera
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.formatDuration
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
@@ -48,7 +50,7 @@ object CameraIcons {
     const val Sound = "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"
     const val SoundOff = "M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5l5 5M20.5 9.5l-5 5"
     const val Qr = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h2M20 14v2"
-    const val Close = "M6 6l12 12M18 6 6 18"
+    const val Close = AppIcons.Close
     const val Camera = "M4 8h3.5l1.5-2.5h6L16.5 8H20v11H4zM12 10.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"
     const val Light = "M9 3h6v4l-1.5 2.5V21h-3V9.5L9 7zM12 12.5v2"
     const val LightOff = "M9 3h6v4l-1.5 2.5V21h-3V9.5L9 7zM4 4l16 16"
@@ -281,7 +283,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                         role(Role.Button); label(mode.label); selected(on)
                         if (on) bg(Chip)
                         onClick { model.switchMode(mode) }
-                        text(mode.label.uppercase()) { size(13.px); weight(FontWeight.SemiBold); color(if (on) Sun else White) }
+                        text(mode.label) { size(14.px); weight(FontWeight.Medium); color(if (on) Sun else White) }
                     }
                 }
             }
@@ -325,8 +327,8 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         div {
             id("recording"); row(); itemsCenter(); gap(8.px); px(14.px); py(6.px); drop(16f); bg(Shade)
             if (held) icon(CameraIcons.Pause) { size(14.px); stroke(3f); color(White) } else div { size(10.px); roundedFull(); bg(Record) }
-            text(clock(model.recordedSeconds)) { size(16.px); weight(FontWeight.Medium); color(White) }
-            if (most != null) text("of ${clock(most)}") { size(14.px); color(Dim) }
+            text(formatDuration(model.recordedSeconds)) { size(16.px); weight(FontWeight.Medium); color(White) }
+            if (most != null) text("of ${formatDuration(most)}") { size(14.px); color(Dim) }
             if (held) text("Paused") { size(14.px); color(Dim) }
         }
     }
@@ -528,7 +530,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                     absolute(); inset(0.px); col(); center(); gap(12.px)
                     icon(CameraIcons.Play) { size(72.px); color(White) }
                     val seconds = model.recordedSeconds
-                    text("Video, ${seconds / 60}:${pad(seconds % 60)}") { size(16.px); color(Dim) }
+                    text("Video, ${formatDuration(seconds)}") { size(16.px); color(Dim) }
                 }
             }
         }
@@ -596,11 +598,6 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
         /** How far a finger moves across the preview for a swipe, and how fast for a flick. */
         const val SWIPE = 60f
         const val FLICK = 600f
-
-        fun pad(value: Int) = if (value < 10) "0$value" else "$value"
-
-        /** A video's length: "01:05", with hours only once there are any. */
-        fun clock(seconds: Int) = "${pad(seconds / 3600)}:${pad(seconds / 60 % 60)}:${pad(seconds % 60)}".removePrefix("00:")
 
         /** An exposure as the slider writes it: "+0.7", "-1.3". */
         fun exposureLabel(ev: Float): String {
