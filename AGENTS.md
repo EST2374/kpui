@@ -37,6 +37,9 @@ new contributors.
 | Render the site's component demos (`SiteDemos`) to the pictures in `site/components/images/` | `./gradlew :examples:desktop:siteImages` |
 | Render the example apps and the editor to the pictures of the site's start page in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
 | Film the island at the top of the site's start page into `site/images/island/` (needs ffmpeg, takes about a quarter of an hour; `-Pat=0,5` writes only the frames at those seconds) | `./gradlew :examples:desktop:siteIsland` |
+| Film the gallery, the apps on a phone, the editor, the messenger and the weather for the site's start page into `site/images/films/` (needs ffmpeg with x264 and SVT-AV1, about ten minutes; `-Pfilm=editor` makes one, `-Pat=3,8.5` writes only the frames at those seconds into `examples/desktop/build/site-films/`) | `./gradlew :examples:desktop:siteFilms` |
+| The same of the Linux shell and the phone's shell, with a made-up system and without a screen | `examples/shell/scripts/films.sh` |
+| The same of the web version, in a browser without a window (needs Node.js and Playwright; build the pages first) | `./gradlew :examples:isle-web:wasmJsBrowserDistribution :examples:editor:web:wasmJsBrowserDistribution`, `node examples/isle-web/scripts/film.js examples/desktop/build/site-films/web`, then `./gradlew :examples:desktop:siteFilms -Pfilm=web` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | The calculator in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
