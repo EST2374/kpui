@@ -21,6 +21,8 @@ import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.noMatch
+import dev.kpui.examples.apps.searchPill
 import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
@@ -469,13 +471,17 @@ class ClockView(
                     icon(AppIcons.Back) { size(22.px); stroke(2f) }
                 }
             }
-            textField(model.cityQuery, placeholder = "Search a city", style = { id("city-search"); includeComposition(); flex1(); autoFocus() }) { model.cityQuery = it }
+            searchPill(model.cityQuery, "Search cities", "city-search", backEmpties = false, style = { flex1(); minW(0.px) }, field = { autoFocus() }) { model.cityQuery = it }
         }
     }
 
     private fun Div.cityList(room: Px) {
         val palette = theme.palette
         val found = model.foundCities
+        if (found.isEmpty()) {
+            div { pt(room); noMatch("city") }
+            return
+        }
         list(count = found.size, key = { found[it] }, estimatedHeight = 56.px, block = { id("city-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
             val id = found[index]
             div {

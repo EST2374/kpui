@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.Entity
+import dev.kpui.examples.apps.noMatchWords
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,7 +81,7 @@ class PlaceFinder internal constructor(private val maps: MapsModel) : Entity() {
                 if (found.isNotEmpty() || results == null) {
                     results = found.ifEmpty { null }
                     credit = search.credit
-                    note = if (found.isEmpty()) "Nothing found for \"$words\"." else null
+                    note = if (found.isEmpty()) noMatchWords("place") else null
                 }
             } catch (e: CancellationException) {
                 throw e

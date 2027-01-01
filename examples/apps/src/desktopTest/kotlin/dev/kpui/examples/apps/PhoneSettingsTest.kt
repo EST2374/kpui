@@ -289,7 +289,7 @@ class PhoneSettingsTest {
 
         model.query = "zzz"
         window.settle()
-        assertTrue(window.shows("Nothing here is called like that."))
+        assertTrue(window.shows("No setting matches."))
         window.click("search-system")
         assertEquals(listOf(PhoneSetting.Everything), phone.opened)
 

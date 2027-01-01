@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.searchPill
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -351,11 +352,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
             barButton("search-close", AppIcons.Close, "Close the search") { model.closeSearch() }
             return@div
         }
-        textField(model.query, placeholder = "Search the document", style = {
-            includeComposition(); autoFocus(); flex1(); minW(0.px); h(40.px); px(14.px); roundedFull()
-            border(0.px, Color.Transparent)
-            onSubmit { model.stepMatch(1) }
-        }) { model.search(it) }
+        searchPill(
+            model.query, "Search the document", "document-search", onSubmit = { model.stepMatch(1) }, backEmpties = false,
+            style = { flex1(); minW(0.px) }, field = { autoFocus() },
+        ) { model.search(it) }
         val matches = model.matches
         val counted = when {
             model.query.isBlank() -> ""

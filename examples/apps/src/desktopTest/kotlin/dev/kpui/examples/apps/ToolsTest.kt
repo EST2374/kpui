@@ -134,7 +134,7 @@ class ToolsTest {
 
         model.filter("no such words")
         window.renderFrame()
-        assertTrue(window.window.shows("No line matches the filter"))
+        assertTrue(window.window.shows("No line matches."))
     }
 
     /** A row that is cut at the window's edge goes pale there, which says that it is swiped. */

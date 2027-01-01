@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
+import dev.kpui.examples.apps.searchPill
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -611,17 +612,15 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             DirectionsPanels.beside(map.width, map.height) -> w(SEARCH_WIDTH.px)
             else -> right(12.px)
         }
-        textField(model.query, placeholder = "Search places", style = {
-            id("search-field"); trackFocus(searchFocus); includeComposition(); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
-            onSubmit { model.submit() }
-            onFocusChange { focused -> if (focused) model.openSearch() }
-        }) { model.type(it) }
-        if (model.query.isNotEmpty()) roundButton("search-clear", AppIcons.Close, "Clear the search") { _ -> model.clearSearch() }
-        roundButton("search-go", AppIcons.Search, "Search", filled = true, enabled = model.query.isNotBlank()) { event ->
-            // The keyboard makes room for what the search finds.
-            event.window.blur()
-            model.submit()
-        }
+        // What back closes first, the panel, a place or a route, the model knows ([MapsModel.back]).
+        searchPill(
+            model.query, "Search places", "search-field", onSubmit = { model.submit() }, backEmpties = false,
+            style = { flex1(); minW(0.px) },
+            field = {
+                trackFocus(searchFocus)
+                onFocusChange { focused -> if (focused) model.openSearch() }
+            },
+        ) { model.type(it) }
         if (split) return@div
         roundButton("directions-open", RouteIcons.Directions, "Directions") { event ->
             event.window.blur()
@@ -762,20 +761,14 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         icon(path) { size(22.px); stroke(1.9f); color(tint ?: palette.text) }
     }
 
-    private fun Div.roundButton(key: String, path: String, name: String, filled: Boolean = false, enabled: Boolean = true, onTap: (ClickEvent) -> Unit) = div {
+    private fun Div.roundButton(key: String, path: String, name: String, onTap: (ClickEvent) -> Unit) = div {
         val palette = theme.palette
         id(key); size(48.px); flexNone(); row(); center(); roundedFull(); shadowMd()
-        bg(if (filled && enabled) palette.accent else palette.surface)
+        bg(palette.surface); cursorPointer()
         role(Role.Button); label(name)
-        if (enabled) {
-            cursorPointer()
-            active { opacity(0.8f) }
-            onClick { event -> onTap(event) }
-        }
-        icon(path) {
-            size(22.px); stroke(1.9f)
-            color(if (filled && enabled) theme.palette.onAccent else if (enabled) palette.text else palette.textMuted)
-        }
+        active { opacity(0.8f) }
+        onClick { event -> onTap(event) }
+        icon(path) { size(22.px); stroke(1.9f); color(palette.text) }
     }
 
     // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'

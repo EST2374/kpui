@@ -10,6 +10,8 @@ import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
 import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.pageWidth
+import dev.kpui.examples.apps.noMatch
+import dev.kpui.examples.apps.searchPill
 
 // The edges of a page of text and settings: no line grows wider than a hand's width on a desktop.
 internal fun sides(): Px = ((pageWidth() - 640f) / 2f).coerceAtLeast(20f).px
@@ -428,7 +430,10 @@ private fun Div.searchBar(view: CalendarView) {
     div {
         row(); itemsCenter(); h(60.px); px(12.px); gap(8.px); flexNone()
         topActions { iconButton("back", AppIcons.Back, "Back") { view.back() } }
-        textField(model.query, placeholder = if (model.keepsTasks) "Search events, tasks and places" else "Search events and places", style = { includeComposition(); id("search-field"); flex1(); minW(0.px); h(44.px); autoFocus() }) { model.query = it }
+        searchPill(
+            model.query, if (model.keepsTasks) "Search events, tasks and places" else "Search events and places", "search-field",
+            backEmpties = false, style = { flex1(); minW(0.px) }, field = { autoFocus() },
+        ) { model.query = it }
     }
 }
 
@@ -437,7 +442,7 @@ private fun Div.searchBody(view: CalendarView, room: Px) {
     val hits = model.hits
     when {
         model.query.isBlank() -> nothing(AppIcons.Search, "Finds what was in the last year and what comes in the next two.")
-        hits.isEmpty() -> nothing(AppIcons.Search, "No event matches.")
+        hits.isEmpty() -> div { pt(room); noMatch("event") }
         else -> list(count = hits.size, key = { hits[it].let { event -> "${event.id}-${event.start}" } }, estimatedHeight = 70.px, block = { id("hits"); flex1(); px(12.px); pt((room.value + 4f).px); pb(24.px); scrollPadding(top = room) }) { index ->
             val event = hits[index]
             eventRow(model, event, event.firstDay, taskTime(model, event))

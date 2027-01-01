@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.isle
 
 import dev.kpui.*
+import dev.kpui.examples.apps.noMatchWords
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.launcher.LauncherApp
@@ -261,7 +262,7 @@ class IsleView(
         text(
             when {
                 model.query.isBlank() -> "What you type flies to the middle"
-                found.isEmpty() -> "No app is called that"
+                found.isEmpty() -> noMatchWords("app")
                 found.size == 1 -> "Enter opens ${found[0].label}"
                 else -> "${found.size} apps · Enter opens ${found[0].label}"
             },
@@ -363,7 +364,7 @@ class IsleView(
             field = { includeComposition() }, style = { id("search-field"); h(48.px) },
         ) { model.query = it }
         if (found.isEmpty()) {
-            div { h(120.px); col(); center(); caption("No app is called that") }
+            div { h(120.px); col(); center(); caption(noMatchWords("app")) }
         } else {
             val height = (windowSize().height * 0.5f).coerceAtMost(found.size * ROW)
             uniformList(found.size, ROW.px, block = { id("search-list"); h(height.px) }) { index -> row(found[index]) }
