@@ -71,5 +71,9 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   pages hold several canvases and a history of their own.
 - `BrowserStorage.install(app)` keeps `Kpui.settings` in `localStorage` under `app/store/key`;
   without it settings last as long as the page.
+- `BrowserStorage.keepSecrets(app)` gives `Kpui.secrets` a place (`BrowserSecrets`): values
+  encrypted with AES-GCM under a key that cannot be read out, both in the IndexedDB database
+  `kpui-secrets/<app>`. Not part of `install`: every script of the site can have a value opened,
+  so a page says itself that it serves none but its own.
 - `./gradlew :kpui-web:bench` measures a gallery frame in a browser window (`GalleryBenchTest`,
   which returns at once in the ordinary run); a headless Chrome for Testing gets SwiftShader.

@@ -264,10 +264,10 @@ class AutoSaveTest {
         val folder = Files.createTempDirectory("kpui-follow").toFile()
         try {
             val file = File(folder, "Notes.md").apply { writeText("# Notes\n") }
-            val ide = IdeView(NioProjectFs, folder.path)
+            val ide = IdeView(NioProjectFs, folder.invariantSeparatorsPath)
             val window = HeadlessWindow(1100, 700, clock = clock) { Themed(Theme.light(), ide) }
             host = window
-            ide.open(file.path)
+            ide.open(file.invariantSeparatorsPath)
             val editor = ide.activeEditor!!
             until(window, "the file") { !editor.loading }
             // As most programs save: beside it first, then over it.
