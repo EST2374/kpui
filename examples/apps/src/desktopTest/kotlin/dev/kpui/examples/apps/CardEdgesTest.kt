@@ -96,7 +96,7 @@ class CardEdgesTest {
 
     @Test
     fun theCalendarsListAndItsPagesShareOneEdge() {
-        val list = calendar().apply { page = CalendarPage.List }
+        val list = calendar().apply { openPage(CalendarPage.List) }
         val window = open(CalendarView(list))
         val (day, events) = list.agenda.first()
         check(events.isNotEmpty()) { "$day is empty" }
