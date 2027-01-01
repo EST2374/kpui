@@ -16,6 +16,7 @@ import org.jetbrains.skia.FontHinting
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontSlant
 import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.FontStyleSet
 import org.jetbrains.skia.FontWidth
 import org.jetbrains.skia.ManagedString
 import org.jetbrains.skia.Point
@@ -52,6 +53,9 @@ object SkiaFonts : FontSystem {
 
     private val faces = ArrayList<Face>()
     private val requested = HashMap<Request, FontId>()
+
+    // The faces of each family that was asked for; `null` for one that is not installed.
+    private val families = HashMap<String, FontStyleSet?>()
     private val byTypeface = HashMap<Long, FontId>()
     private val fallbacks = HashMap<Long, FontId?>()
     private val emoji = HashMap<Long, FontId?>()
@@ -98,8 +102,13 @@ object SkiaFonts : FontSystem {
 
     /** The face of [family] closest to [style], the way Skia's font collections look it up. */
     private fun match(family: String, style: FontStyle): Typeface? {
-        val set = FontMgr.default.matchFamily(family)
-        return if (set.count() == 0) null else set.matchStyle(style)
+        // Asked once per family: fontconfig goes through every installed font for the answer,
+        // milliseconds each time on a desktop with two thousand of them, and a text without a
+        // family of its own asks for each of the defaults in each weight it comes in.
+        // Not `getOrPut`, which would ask again for a family that is not installed: "Inter", the
+        // first of the defaults, is missing on most desktops.
+        if (family !in families) families[family] = FontMgr.default.matchFamily(family).takeIf { it.count() > 0 }
+        return families[family]?.matchStyle(style)
     }
 
     private fun register(face: Face): FontId {

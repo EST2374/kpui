@@ -8,7 +8,7 @@ class PhoneFrontView(private val phone: PhoneModel, private val look: Themes, pr
     override fun render(): Element = themed(look) {
         id("phone-front"); sizeFull(); col(); center(); gap(14.px); textColor(theme.palette.text); bg(theme.palette.window)
         val app = phone.front ?: return@themed
-        picture(phone.shell.system, app.icon, app.name, 84f)
+        picture(phone.shell.system, app.icon, PictureKind.Kept, app.name, 84f)
         text(app.name) { size(20.px) }
         if (hint.isNotEmpty()) muted(hint) { px(32.px); textCenter() }
     }
@@ -31,8 +31,9 @@ class PhoneScreen(private val phone: PhoneModel, private val look: Themes) : Vie
         div { absolute(); inset(0.px); child(front) }
         // A view that is away leaves the pointer to what is below it.
         if (phone.home.showing) div { absolute(); inset(0.px); child(home) }
-        div { absolute(); left(0.px); right(0.px); bottom(0.px); h(PHONE_STRIP.px); child(strip) }
-        div { absolute(); inset(0.px); child(bar) }
+        // By names, not by their places among the others: the home screen comes before them while a finger pulls it up, and they are to stay who they are.
+        div { id("strip-place"); absolute(); left(0.px); right(0.px); bottom(0.px); h(PHONE_STRIP.px); child(strip) }
+        div { id("bar-place"); absolute(); inset(0.px); child(bar) }
         if (phone.locked) div { absolute(); inset(0.px); child(lock) }
     }
 }

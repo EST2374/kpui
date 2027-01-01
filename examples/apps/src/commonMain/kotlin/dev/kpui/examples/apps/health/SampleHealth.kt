@@ -47,7 +47,7 @@ class SampleUse(private val time: ClockTime, var allowed: Boolean = true) : Heal
 
     companion object {
         private val names = linkedMapOf(
-            "org.mozilla.firefox" to "Firefox", "com.whatsapp" to "WhatsApp", "dev.kpui.music" to "Music",
+            "org.mozilla.firefox" to "Firefox", "com.whatsapp" to "WhatsApp", "org.example.music" to "Music",
             "org.schabi.newpipe" to "NewPipe", "dev.kpui.notes" to "Notes", "dev.kpui.photos" to "Photos", "dev.kpui.maps" to "Maps",
         )
 

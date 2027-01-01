@@ -1,6 +1,8 @@
 package dev.kpui.editor.model
 
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 
 /**
  * The files the editor works on, behind what each platform has: `java.nio` on the desktop
@@ -28,6 +30,28 @@ interface ProjectFs {
      * start leaves the rest of a picture unread.
      */
     suspend fun readIfText(path: String): String? = read(path).takeUnless(::looksBinary)
+
+    /**
+     * The text of the file at [path] where [wanted] may have a match in it; `null` where it has
+     * none, or the file looks like no text ([readIfText]): what a search for a text in every file
+     * of a project reads. By default every text; an implementation that has a file's bytes before
+     * its text asks [wanted] about them, and makes a text only of the few files with a match.
+     */
+    suspend fun readIfHas(path: String, wanted: ByteScan): String? = readIfText(path)
+
+    /**
+     * Where the reads of this file system run by themselves. Who reads many files in a row, as a
+     * search through a project does, runs there itself (`withContext(fs.readsOn)`): the reads
+     * then change no thread for each file, which costs more than reading a small one. Where an
+     * implementation does not say, such work runs where the computing does.
+     */
+    val readsOn: CoroutineContext get() = Dispatchers.Default
+
+    /**
+     * What a program began to read of these files before anybody asked for it ([ReadAhead]),
+     * through whatever is wrapped around that; `null` where nothing was, which is the rule.
+     */
+    val ahead: ReadAhead? get() = null
 
     /**
      * The file at [path] as it is, for what is no text. Fails for one of more than [atMost]
@@ -113,6 +137,14 @@ interface ProjectFs {
      * the editor then shows what it listed until it lists again.
      */
     fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? = null
+
+    /**
+     * Whether a link on the way takes [path], which by its text is [folder] or lies in it, to
+     * somewhere outside of [folder]; also of what is not there yet, and `true` where nobody can say.
+     * It asks the disk at once, so the UI does not call it. `false`, as by default, where files
+     * have no links.
+     */
+    fun leadsOut(folder: String, path: String): Boolean = false
 
     /**
      * Whether every folder of a project can be watched: not where each one is a message to

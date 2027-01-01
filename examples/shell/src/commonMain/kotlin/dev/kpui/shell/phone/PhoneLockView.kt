@@ -65,7 +65,7 @@ class PhoneLockView(private val phone: PhoneModel, private val look: Themes, pri
         val waiting = shell.history.groupBy { it.app.ifEmpty { "Other" } }.entries
         for ((app, notices) in waiting.take(MOST_APPS)) div {
             id("waiting-$app"); row(); itemsCenter(); gap(12.px); p(12.px); drop(18f); bg(theme.palette.surface)
-            picture(shell.system, notices.first().icon, app, 32f)
+            picture(shell.system, notices.first().icon, PictureKind.Passing, app, 32f)
             text(app) { weight(FontWeight.Medium); flex1(); ellipsis() }
             muted(if (notices.size == 1) "1 notification" else "${notices.size} notifications") { flexNone() }
         }
