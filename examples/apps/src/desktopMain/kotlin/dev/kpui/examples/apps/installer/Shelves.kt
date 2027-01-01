@@ -118,7 +118,8 @@ class FdroidShelf(
             part.delete()
             throw SaidException("The download of ${app.name} was not the file the repository names; nothing was installed")
         }
-        if (!part.renameTo(kept)) throw SaidException("The download could not be kept in ${cache.path}")
+        // Windows renames onto no file that is there, such as an older or a broken download.
+        if (!part.renameTo(kept) && !(kept.delete() && part.renameTo(kept))) throw SaidException("The download could not be kept in ${cache.path}")
         return kept
     }
 

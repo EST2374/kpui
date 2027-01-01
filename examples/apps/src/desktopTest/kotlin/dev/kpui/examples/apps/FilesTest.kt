@@ -582,38 +582,39 @@ class FilesTest {
     @Test
     fun filesArePackedIntoAZipAndUnpackedAgain() {
         val (window, model) = open()
-        File(root, "Documents/notes").mkdirs()
-        File(root, "Documents/notes/a.txt").writeText("first")
-        File(root, "Documents/notes/deeper").mkdirs()
-        File(root, "Documents/notes/deeper/b.txt").writeText("second")
+        // No "notes": beside the samples' "Notes" that is the same folder on Windows' and macOS' disks.
+        File(root, "Documents/trip").mkdirs()
+        File(root, "Documents/trip/a.txt").writeText("first")
+        File(root, "Documents/trip/deeper").mkdirs()
+        File(root, "Documents/trip/deeper/b.txt").writeText("second")
         model.goTo("Documents")
         window.settle()
 
-        model.toggle("Documents/notes")
+        model.toggle("Documents/trip")
         window.settle()
         window.click("selection-more")
         window.settle()
         window.clickText("Compress")
         window.settle()
-        assertTrue(File(root, "Documents/notes.zip").isFile)
-        assertEquals("1 item packed into notes.zip", model.message)
-        java.util.zip.ZipFile(File(root, "Documents/notes.zip")).use { zip ->
+        assertTrue(File(root, "Documents/trip.zip").isFile)
+        assertEquals("1 item packed into trip.zip", model.message)
+        java.util.zip.ZipFile(File(root, "Documents/trip.zip")).use { zip ->
             assertEquals(
-                setOf("notes/", "notes/a.txt", "notes/deeper/", "notes/deeper/b.txt"),
+                setOf("trip/", "trip/a.txt", "trip/deeper/", "trip/deeper/b.txt"),
                 zip.entries().toList().map { it.name }.toSet(),
             )
         }
 
         // Unpacked beside itself, in a folder of its own name; a taken name gets a number.
-        val zip = model.itemsOf(FilesScreen.Folder("Documents"))!!.first { it.name == "notes.zip" }
+        val zip = model.itemsOf(FilesScreen.Folder("Documents"))!!.first { it.name == "trip.zip" }
         model.toggle(zip.path)
         window.settle()
         window.click("selection-more")
         window.settle()
         window.clickText("Extract")
         window.settle()
-        assertEquals("second", File(root, "Documents/notes (2)/notes/deeper/b.txt").readText())
-        assertEquals("Unpacked into notes (2)", model.message)
+        assertEquals("second", File(root, "Documents/trip (2)/trip/deeper/b.txt").readText())
+        assertEquals("Unpacked into trip (2)", model.message)
 
         // A zip whose entries climb out of their folder is refused, and leaves nothing behind.
         java.util.zip.ZipOutputStream(File(root, "Documents/evil.zip").outputStream()).use { out ->
