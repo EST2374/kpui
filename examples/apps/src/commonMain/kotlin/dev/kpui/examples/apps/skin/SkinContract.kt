@@ -29,7 +29,7 @@ class RoleSpec(
 class SlotSpec(val id: String, val role: String, val sign: String, val label: String, val required: Boolean = true)
 
 /** Two colours of the theme that the app writes one on the other with, and the contrast it needs. */
-class ContrastPair(val name: String, val text: (Palette) -> Color, val ground: (Palette) -> Color, val least: Float = SMALL_TEXT)
+class ContrastPair(val name: String, val text: ColorToken, val ground: ColorToken, val least: Float = SMALL_TEXT)
 
 /** WCAG AA for text, and for text from 24 px on. */
 const val SMALL_TEXT = 4.5f

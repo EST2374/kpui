@@ -77,6 +77,8 @@ The root `AGENTS.md` applies; besides it:
 - **Skins** (`skin/`, `docs/SKINS.md`). The calculator's look and arrangement can come from a manifest. A
   new basic key gets a slot in `CalculatorContract`, whose version goes up; colours and sizes of keys
   come from `Skin.look`, never from the view, or the validator measures something else than is drawn.
+  In the workshop the text of the manifest is all there is: a new control sets a path in it
+  (`SkinWorkshop.set`) and keeps nothing of its own beside it.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

@@ -2274,3 +2274,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     phone the lower cards of the calculator's skins had no place at all, so a finger could not find
     them. *Done:* a popover that slides counts as a change in each of its frames
     (`SheetSemanticsTest`).
+276. **No way to choose a colour (skins).** kpui has no colour picker and no way from a `Color` back to hue,
+    saturation and lightness, though `hsla` takes them. The workshop has its own three sliders and
+    `Color.hsl()`. A slider's track takes one colour, so the strip of hues is a `div` behind a slider
+    with a transparent track, placed by hand to where the track would be. *Would help:* a `Fill` for
+    the slider's track, a public `Color.hsl()`, and with both a `colorPicker` component.
+277. **A view cannot be told that it has a part of the window (skins).** The calculator beside the controls
+    asks `pageWidth()` for its arrangement and takes the focus and the keys as the whole page does. It
+    needed a `framed` parameter for that. *Would help:* a host element that gives the view inside it a
+    size, insets and a focus scope of its own.
+278. **Sharing a file does nothing on the desktop (skins, calendar).** `shareFiles` returns there as if it
+    had worked, so both apps hand in an asker that opens the dialog to save. An app that forgets it has
+    a button that does nothing. *Would help:* the desktop host saves the file itself, or the window says
+    whether it can share.

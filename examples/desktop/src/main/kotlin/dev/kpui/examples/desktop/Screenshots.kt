@@ -1554,6 +1554,16 @@ private fun appShots(shot: Shot) {
     skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
     skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
     skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("skin") }
+    // A skin of one's own: on a phone, and beside the calculator in a wide window.
+    fun made(name: String, skin: String, mode: ThemeMode, width: Int = 390, height: Int = 800, interact: (HeadlessWindow) -> Unit = {}) =
+        skinned(name, skin, mode, width, height) { it.click("skin"); it.settle(); it.click("adjust-skin"); it.settle(); interact(it) }
+    made("calculator-workshop", "kpui", ThemeMode.Light) { it.click("color-accent") }
+    made("calculator-workshop-shape-dark", "Paper", ThemeMode.Dark) { it.click("workshop-Shape") }
+    made("calculator-workshop-keys", "Pocket", ThemeMode.Light) { it.click("workshop-Keys"); it.settle(); it.click("role-Operator"); it.settle(); it.click("role-fill") }
+    made("calculator-workshop-wide", "Numpad", ThemeMode.Light, 1200, 820) { it.click("color-surface") }
+    made("calculator-workshop-text", "Pocket", ThemeMode.Light, 1200, 820) { it.click("workshop-Text") }
+    made("calculator-workshop-fault", "kpui", ThemeMode.Light, 1200, 820) { it.click("color-window"); it.settle(); it.click("color-window-light") }
+    made("calculator-workshop-fault-phone", "kpui", ThemeMode.Light) { it.click("color-window"); it.settle(); it.click("color-window-light") }
     // A skin from a file: looked at, added beside the others, and one that has faults.
     fun offered(name: String, mode: ThemeMode, manifest: String, width: Int = 390, height: Int = 800, interact: (HeadlessWindow) -> Unit = {}) =
         skinned(name, "kpui", mode, width, height) { window ->

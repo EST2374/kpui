@@ -28,8 +28,15 @@ fun ParentElement.skinSheet(choice: SkinChoice, themes: SkinThemes, picture: Div
 
 private fun Div.skinList(choice: SkinChoice, themes: SkinThemes, picture: Div.(Skin) -> Unit) {
     div {
-        row(); itemsCenter(); justifyBetween(); flexNone()
+        row(); wrap(); itemsCenter(); flexNone()
         heading("Look")
+        div { flex1() }
+        button(variant = ButtonVariant.Ghost) {
+            id("adjust-skin"); label("Make your own from ${choice.current.name}"); minH(TOUCH_SIZE.px)
+            onClick { choice.adjust() }
+            icon(AppIcons.Edit) { size(20.px); stroke(1.8f) }
+            text("Adjust")
+        }
         button(variant = ButtonVariant.Ghost) {
             id("add-skin"); label("Add a skin from a file"); minH(TOUCH_SIZE.px)
             onClick { choice.pick(it.window) }

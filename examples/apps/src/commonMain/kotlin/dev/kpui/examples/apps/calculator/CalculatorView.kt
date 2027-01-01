@@ -110,6 +110,8 @@ class CalculatorView(
     val symbols: NumberSymbols = NumberSymbols.system(),
     /** How it looks and is arranged; the host keeps the choice in its settings. */
     val skins: SkinChoice = calculatorSkins(),
+    /** Whether it is a picture of itself in another page, the size of a phone held upright: then it leaves that page's keys and window alone. */
+    private val framed: Boolean = false,
 ) : View() {
     private val look = SkinThemes(skins, themes)
 
@@ -123,20 +125,32 @@ class CalculatorView(
     private var fromMenuOpen by state(false)
     private var toMenuOpen by state(false)
 
-    override fun render(): Element = surface(look) {
+    override fun render(): Element = skins.workshop?.let(::workshop) ?: calculator()
+
+    private fun workshop(shop: SkinWorkshop): Element = surface(themes) {
+        child(shop, {
+            SkinWorkshopView(shop, skins, themes, { skinPicture(it) }) { choice, itsThemes ->
+                val shown = CalculatorModel().apply { for (key in listOf("1", "2", "5", "0", "×", "1", "5", "%")) press(key) }
+                CalculatorView(shown, itsThemes, symbols, choice, framed = true)
+            }
+        })
+    }
+
+    private fun calculator(): Element = surface(look) {
         col(); bg(theme.palette.window)
         val skin = skins.current
-        skinSheet(skins, look) { skinPicture(it) }
+        if (!framed) skinSheet(skins, look) { skinPicture(it) }
         confirmDialog(asking, onClose = { asking = null })
         // By the room between the bars; the keyboard, which the feedback form opens, turns nothing.
-        val landscape = pageWidth() > pageHeight() + SystemAppearance.keyboardHeight
+        val landscape = !framed && pageWidth() > pageHeight() + SystemAppearance.keyboardHeight
         // A keyboard types digits, signs, Enter, Backspace and Escape. Not through onTextInput:
         // on Android that makes the screen a text field and brings up the keyboard over the keys
         // (FEEDBACK.md 48). What a key types is asked first: Shift+8 is no 8, but × on a US
         // keyboard and a bracket on a German one.
-        focusable(); autoFocus()
+        focusable()
+        if (!framed) autoFocus()
         // A skin dragged here from a file manager, as its designer has it at hand.
-        onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }
+        if (!framed) onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }
         onKeyDown { event ->
             when (val typed = event.text ?: event.key) {
                 in DIGIT_KEYS -> pressDigit(typed)
@@ -149,7 +163,7 @@ class CalculatorView(
                 }
                 Keys.Enter, "=" -> if (model.programmer.open) model.programmer.press("=") else if (!model.converter.open) model.press("=")
                 Keys.Backspace -> backspace()
-                Keys.Escape -> when {
+                Keys.Escape -> if (framed) event.propagate() else when {
                     // Before it clears what is typed.
                     skins.offer != null -> skins.decline()
                     skins.open -> skins.close()
@@ -178,7 +192,7 @@ class CalculatorView(
             return@surface
         }
         // What the app has to say goes first in every skin.
-        if (!landscape && !model.converter.open && !model.programmer.open) {
+        if (!framed && !landscape && !model.converter.open && !model.programmer.open) {
             // On its side the display has no line to spare.
             whatsNew { mx(12.px); mt(8.px) }
             moving { mx(12.px); mt(8.px) }
@@ -322,7 +336,7 @@ class CalculatorView(
             else -> div { h(if (landscape) 24.px else 34.px) }
         }
         // In the free corner, and in no skin's hands: whatever a skin does, the way out of it is here.
-        if (!landscape) skinButton(below.text) { absolute(); top(4.px); right(if (panel) 0.px else 14.px) }
+        if (!landscape && !framed) skinButton(below.text) { absolute(); top(4.px); right(if (panel) 0.px else 14.px) }
     }
 
     private fun ParentElement.skinButton(color: Color, block: Div.() -> Unit = {}) =
@@ -382,7 +396,7 @@ class CalculatorView(
         }
         div { flex1() }
         if (landscape) skinButton(palette.textMuted)
-        child(feedback)
+        if (!framed) child(feedback)
         iconButton("backspace", drawn("backspace", AppIcons.Backspace), "Delete", active = false) { backspace() }
     }
 

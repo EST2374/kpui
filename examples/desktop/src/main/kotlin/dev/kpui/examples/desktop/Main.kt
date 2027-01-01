@@ -178,7 +178,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                     check.issues.forEach { println("  $it") }
                 }
             }
-            window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }.whenClosed {
+            lateinit var opened: DesktopWindow
+            skins.asker = ThisComputer { opened }
+            opened = window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }
+            opened.whenClosed {
                 skins.release()
                 model.release()
             }
@@ -615,7 +618,7 @@ private fun calendarAsked(args: Array<String>): String {
     }
 }
 
-/** What the calendar asks of a computer: files come from the system's dialog, and one to share is saved, since there is no app to hand it to. */
+/** What the calendar and the calculator ask of a computer: files come from the system's dialog, and one to share is saved, since there is no app to hand it to. */
 private class ThisComputer(private val window: () -> DesktopWindow) : PlatformAsker {
     @Suppress("UNCHECKED_CAST")
     override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {

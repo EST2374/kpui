@@ -12,10 +12,17 @@ data class SkinIssue(val part: SkinPart, val path: String, val message: String, 
 }
 
 /** The names of the corners in a manifest. */
-private val CORNERS = CornerStyle.entries.associateBy { it.name.lowercase() }
-private val WEIGHTS = mapOf("light" to FontWeight.Light, "normal" to FontWeight.Normal, "medium" to FontWeight.Medium, "semibold" to FontWeight.SemiBold, "bold" to FontWeight.Bold)
-private val FONTS = mapOf("sans" to "sans-serif", "serif" to "serif", "mono" to "monospace")
+internal val CORNERS = CornerStyle.entries.associateBy { it.name.lowercase() }
+internal val WEIGHTS = mapOf("light" to FontWeight.Light, "normal" to FontWeight.Normal, "medium" to FontWeight.Medium, "semibold" to FontWeight.SemiBold, "bold" to FontWeight.Bold)
+internal val FONTS = mapOf("sans" to "sans-serif", "serif" to "serif", "mono" to "monospace")
 private val ID = Regex("[a-z0-9]+([.-][a-z0-9]+)*")
+
+/** The opaque colour that [text] says as `#1b5e3f`, or `null`. */
+internal fun hexColor(text: String): Color? {
+    if (text.length != 7 || text[0] != '#') return null
+    if (text.drop(1).any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+    return rgb(text.drop(1).toInt(16))
+}
 
 /**
  * Reads a manifest (`docs/SKINS.md`) against a [contract]: types, names and ranges. What is wrong
@@ -191,21 +198,15 @@ internal class SkinManifest(private val contract: SkinContract, private val issu
         // Only opaque colours: what shows through one would decide on the contrast.
         fun color(key: String): Color? {
             val value = value(key) ?: return null
-            return hex(value) ?: null.also { wrong(key, "a colour as \"#1b5e3f\" is expected") }
+            return (value as? String)?.let(::hexColor) ?: null.also { wrong(key, "a colour as \"#1b5e3f\" is expected") }
         }
 
         fun paint(key: String): SkinPaint? {
             val value = value(key) ?: return null
             ColorToken.entries.firstOrNull { it.key == value }?.let { return SkinPaint(it) }
-            hex(value)?.let { return SkinPaint(fixed = it) }
+            (value as? String)?.let(::hexColor)?.let { return SkinPaint(fixed = it) }
             wrong(key, "a colour as \"#1b5e3f\" or one of ${ColorToken.entries.joinToString { it.key }} is expected")
             return null
-        }
-
-        private fun hex(value: Any?): Color? {
-            if (value !is String || value.length != 7 || value[0] != '#') return null
-            if (value.drop(1).any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
-            return rgb(value.drop(1).toInt(16))
         }
 
         fun names(key: String): List<String>? {
@@ -233,15 +234,15 @@ internal class SkinManifest(private val contract: SkinContract, private val issu
     // 40 and 2.2, and not the 40.0 that a browser would write another way than the JVM.
     private fun short(value: Float): String = if (value == value.toInt().toFloat()) value.toInt().toString() else value.toString()
 
-    private companion object {
-        const val FORMAT = 1.0
-        const val MAX_NAME = 60
-        const val MAX_ICON = 2000
-        const val MAX_TRACKS = 8
+    companion object {
+        private const val FORMAT = 1.0
+        private const val MAX_NAME = 60
+        private const val MAX_ICON = 2000
+        private const val MAX_TRACKS = 8
         // The grid and a little more, for the control points of its curves.
-        val ICON_BOX = -4f..28f
+        private val ICON_BOX = -4f..28f
         val RADII = 0f..40f
-        val VERSIONS = 1f..9999f
+        private val VERSIONS = 1f..9999f
         val GAPS = 2f..16f
     }
 }

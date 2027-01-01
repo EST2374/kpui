@@ -159,6 +159,36 @@ kilobytes, and the settings are there on every platform. It is the whole manifes
 version does not know, and it is checked again each time the app starts. Up to 24 fit. A skin of the
 user's own can be removed on the same page, with "Undo" until the page closes.
 
+## Making a look of one's own
+
+"Adjust" on the page with the skins opens the workshop on the look that applies. It is for two kinds of
+people, and both work on the same thing, the text of the manifest: every control changes one place in it
+(`SkinWorkshop.set`), and what a control does not know stays as it is.
+
+- **Colours, Shape, Keys** are for somebody who never saw a manifest. A colour opens three sliders (hue,
+  strength, lightness) or takes a value like `#246f45`. The colours are called by what they paint,
+  "Page", "Keys", "Clear and errors", not by their names in the contract.
+- **Text** is the whole manifest, for a designer. Another arrangement of the keys than the ones to
+  choose from under "Shape" is made here, in `grid`.
+
+The calculator beside it (from 800 px on; a small picture on a phone) shows the skin as it is written,
+faults included: a picture that jumps back to the app's own colours while one drags at a slider helps
+nobody. The validator answers to every change, and "Save" and "Share" wait until it has nothing against
+it. Where a text is hard to read, **"Make it readable"** makes that text lighter or darker, as little as
+it takes, and brings the ground of a key nearer to the page's only where the text alone cannot do it
+(`SkinContract.readable`).
+
+What is saved:
+
+- A skin made here is changed itself, as its next version. Any other is copied under a new id and the
+  name "My …", so that a later version of the original does not take the changes away.
+- The app's own look has no colours in its manifest, as it follows the theme. A copy of it says all of
+  them, with the accent and the corners the user picked for every kpui app.
+- "Share" hands on the manifest as a file, which is what "From a file" takes. The desktop, where there is
+  nobody to share with, asks where to save it, and a browser that cannot share downloads it.
+
+Going back with changes asks before it drops them.
+
 ## What comes next
 
 Each step is a branch of its own and leaves the app working.
@@ -192,9 +222,9 @@ Each step is a branch of its own and leaves the app working.
   contrast function that kpui lacks (FEEDBACK.md 273).
 - [ ] **SK9 Pictures and fonts.** A skin as a ZIP with a list of its files. Needs limits for the size
   of a picture once unpacked and a decision about fonts, whose readers are a target for attacks.
-- [ ] **SK10 A tool for designers.** The web page of the calculator with a manifest beside it and the
-  validator's answers under it.
-
+- [x] **SK10 A tool for designers and users.** The workshop above, in the app itself and so on its web
+  page too: controls and the manifest beside the calculator, with the validator's answers. *Open:* a real
+  phone; arranging the keys by dragging them, which today needs the text.
 - [ ] **SK11 A marketplace.** Below; needs SK5 and SK6 and accounts from kpui-backend.
 
 ## The marketplace (planned)

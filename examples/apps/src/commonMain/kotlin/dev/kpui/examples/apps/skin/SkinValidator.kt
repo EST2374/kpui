@@ -11,6 +11,11 @@ class SkinCheck(
     val issues: List<SkinIssue>,
     /** Whether there is no skin because it was made for a newer version of the app. */
     val needsUpdate: Boolean = false,
+    /**
+     * The skin as it is written: without what could not be read, but with colours nobody can read and keys
+     * too small to hit. For its designer to look at while working on it, never to be used.
+     */
+    val written: Skin? = null,
 ) {
     val errors: List<SkinIssue> get() = issues.filter { it.isError }
 
@@ -36,7 +41,7 @@ class SkinValidator(private val contract: SkinContract) {
         val issues = ArrayList<SkinIssue>()
         val manifest = SkinManifest(contract, issues)
         val read = manifest.read(text) ?: return SkinCheck(null, issues, manifest.needsUpdate)
-        return SkinCheck(settle(read, issues), issues)
+        return SkinCheck(settle(read, issues), issues, written = read)
     }
 
     /** Checks a skin that is there already; the app's own ones in a test. */
@@ -77,10 +82,10 @@ class SkinValidator(private val contract: SkinContract) {
                 val got = contrast(text, ground)
                 if (got < least) issues.add(SkinIssue(SkinPart.Colors, "colors.$mode", "$name in ${if (dark) "dark" else "light"} mode: contrast ${short(got)}, at least ${short(least)} is needed"))
             }
-            for (pair in contract.pairs) measure(pair.name, pair.text(theme.palette), pair.ground(theme.palette), pair.least)
+            for (pair in contract.pairs) measure(pair.name, pair.text.of(theme.palette), pair.ground.of(theme.palette), pair.least)
             for (role in contract.roles) {
                 val look = skin.look(role, theme)
-                measure("the text of ${role.id}", look.text, look.fill, if (look.size >= 24f && !role.shrinks) LARGE_TEXT else SMALL_TEXT)
+                measure("the text of ${role.id}", look.text, look.fill, role.leastContrast(look.size))
             }
         }
         return issues.toList()

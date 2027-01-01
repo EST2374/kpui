@@ -1,10 +1,13 @@
 package dev.kpui.examples.apps.skin
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.reasonOf
 import dev.kpui.examples.apps.weather.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlin.random.Random
 
 /**
  * A skin from a file, read and checked, while its user looks at it ([SkinChoice.offer]): nothing
@@ -65,6 +68,13 @@ class SkinChoice(
     /** The skin that was removed last, until the page closes or something else is done: [undoRemove] brings it back. */
     val removed: Skin? get() = lastRemoved?.skin
 
+    /** The skin that is being made, in the place of the app. */
+    var workshop: SkinWorkshop? by state(null)
+        private set
+
+    /** Who hands on the file of a skin where the window itself cannot: the desktop has nobody to share with, and saves it. */
+    var asker: PlatformAsker? = null
+
     init {
         // Another window of the app adds and removes too.
         own(settings.observe(FILES) { files = settings.lines(FILES) })
@@ -97,6 +107,11 @@ class SkinChoice(
         draft = null
         lastRemoved = null
         chosen = skin.id
+    }
+
+    /** Shows [skin] in the place of the choice, which is kept. */
+    internal fun show(skin: Skin) {
+        draft = skin
     }
 
     /** Closes the page; a file that was not added is forgotten. */
@@ -165,18 +180,77 @@ class SkinChoice(
     fun add() {
         val offered = offer ?: return
         val skin = offered.check.skin?.takeIf { offered.check.isClean } ?: return
-        // As short as JSON gets; what an app of a later version reads in it stays.
-        val manifest = Json.write(Json.parse(offered.manifest))
-        val old = keptNow().manifests[skin.id]
-        if (old == null && files.size >= MOST_FILES) {
+        if (!put(skin, Json.parse(offered.manifest))) {
             offer = null
-            problem = "There is room for $MOST_FILES skins of your own. Remove one, then add this one again."
+            problem = "$FULL Remove one, then add this one again."
             return
         }
-        keep(if (old == null) files + manifest else files.map { if (it == old) manifest else it })
+        // What somebody else made is theirs: changing it makes a new one.
+        settings.setLines(MADE, settings.lines(MADE) - skin.id)
         // Closed, the page lets the app be seen in it.
         close()
         choose(skin)
+    }
+
+    // Keeps [skin], whose manifest [json] is, in the place of the one with its id; `false` where there is no room.
+    private fun put(skin: Skin, json: Any?): Boolean {
+        // As short as JSON gets; what an app of a later version reads in it stays.
+        val manifest = Json.write(json)
+        val old = keptNow().manifests[skin.id]
+        if (old == null && files.size >= MOST_FILES) return false
+        keep(if (old == null) files + manifest else files.map { if (it == old) manifest else it })
+        return true
+    }
+
+    /**
+     * Opens the workshop on the skin that applies. One that the user made here is changed itself; of
+     * any other a copy is made, so that the next version of it does not take the changes away.
+     */
+    fun adjust() {
+        val from = current
+        val mine = own.find { it.id == from.id }?.takeIf { it.id in settings.lines(MADE) }
+        // Its own text where there is one: it may hold what this version of the app does not know.
+        var start = keptNow().manifests[from.id]?.let { Json.parse(it) as? Map<*, *> }?.entries?.associate { it.key.toString() to it.value } ?: contract.manifestOf(from)
+        if (mine != null) {
+            start = start.with(listOf("version"), mine.version + 1)
+        } else {
+            val suffix = (1..6).map { ID_LETTERS[Random.nextInt(ID_LETTERS.length)] }.joinToString("")
+            start = start.with(listOf("id"), slugOf(from.name).take(30).trimEnd('-') + "." + suffix)
+                .with(listOf("name"), "My ${from.name}".take(40)).with(listOf("author"), null).with(listOf("version"), 1)
+        }
+        // The app's own look says no colours, so there is none to change; now it says all of them,
+        // with what the user picked for every app.
+        if (from.isDefault && AppLook.isChanged) start = start.with(listOf("shape", "corners"), CORNERS.entries.first { it.value == AppLook.shape.corners }.key)
+        if (from.light.isEmpty() && from.dark.isEmpty()) for (dark in listOf(false, true)) {
+            val palette = contract.themeOf(from, dark).let { if (from.isDefault) AppLook.on(it) else it }.palette
+            for (token in ColorToken.entries) start = start.with(listOf("colors", if (dark) "dark" else "light", token.key), token.of(palette).hex())
+        }
+        close()
+        workshop?.release()
+        workshop = SkinWorkshop(this, start, mine)
+    }
+
+    /** Leaves the workshop; what was not kept is gone. */
+    fun leaveWorkshop() {
+        workshop?.release()
+        workshop = null
+    }
+
+    /** Keeps what the workshop made and leaves it, or says why not. */
+    internal fun keepMade(manifest: String, check: SkinCheck, replaces: Skin?): String? {
+        val skin = check.skin?.takeIf { check.isClean } ?: return "It still has faults."
+        if (builtIn.any { it.id == skin.id }) return "${skin.id} is the id of a skin that comes with the app. Give yours another."
+        if (skin.id != replaces?.id && own.any { it.id == skin.id }) return "You have another skin with the id ${skin.id}. Give this one another."
+        if (!put(skin, Json.parse(manifest))) return "$FULL Share this one as a file, remove another, then add it from the file."
+        settings.setLines(MADE, (settings.lines(MADE) + skin.id).distinct())
+        choose(skin)
+        leaveWorkshop()
+        return null
+    }
+
+    internal suspend fun share(window: Window, file: SharedFile) {
+        val request = ShareFilesRequest(listOf(file))
+        asker?.ask(request) ?: window.ask(request)
     }
 
     /** Removes one of the user's [own] skins. If it applies, the app's own look follows it. */
@@ -219,10 +293,19 @@ class SkinChoice(
         }
     }
 
+    override fun release() {
+        leaveWorkshop()
+        super.release()
+    }
+
     private companion object {
         const val FOLLOW_MILLIS = 300L
         const val FILES = "skin-files"
+        // The ids of those made here, which are changed in their place.
+        const val MADE = "skins-made"
         const val MOST_FILES = 24
+        const val FULL = "There is room for $MOST_FILES skins of your own."
+        const val ID_LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"
         const val MOST_BYTES = SkinValidator.MOST_LENGTH * 4L
 
         // JSON, and what phones and chats call a file whose kind they do not know.
