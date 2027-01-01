@@ -90,7 +90,7 @@ class LauncherPanel(private val model: ShellModel) : View() {
                     id(app.name + app.command)
                     row(); itemsCenter(); gap(12.px); px(8.px); h(ROW_HEIGHT.px); drop(12f); cursorPointer(); role(Role.MenuItem)
                     if (index == chosen) bg(palette.surfaceHover) else hover { bg(palette.surface) }
-                    picture(model.system, app.icon, app.name, 30f)
+                    picture(model.system, app.icon, PictureKind.Kept, app.name, 30f)
                     div {
                         col(); flex1(); minW(0.px)
                         text(app.name) { ellipsis() }

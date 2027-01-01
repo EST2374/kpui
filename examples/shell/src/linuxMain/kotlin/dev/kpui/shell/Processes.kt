@@ -81,7 +81,9 @@ internal fun connectTo(path: String): Int = memScoped {
 
 /** Reads what is there from [fd], waiting for the first of it; null at its end. */
 internal fun receive(fd: Int, buffer: ByteArray): ByteArray? {
-    val count = buffer.usePinned { read(fd, it.addressOf(0), buffer.size.convert()) }.toInt()
+    var count: Int
+    // A signal that comes meanwhile is not the end.
+    do count = buffer.usePinned { read(fd, it.addressOf(0), buffer.size.convert()) }.toInt() while (count < 0 && errno == EINTR)
     return if (count <= 0) null else buffer.copyOf(count)
 }
 

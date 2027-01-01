@@ -5,7 +5,6 @@ import dev.kpui.editor.model.lsp.LspTransport
 import dev.kpui.editor.model.lsp.asObject
 import dev.kpui.editor.model.lsp.asString
 import dev.kpui.editor.model.lsp.get
-import kotlin.random.Random
 
 /**
  * The protocol between the editor and a project on another machine (roadmap EM4): a desktop
@@ -187,8 +186,6 @@ object RemoteProtocol {
             null
         }
     }
-
-    internal fun defaultRandom(size: Int): ByteArray = Random.nextBytes(size)
 
     // 32 letters and digits that cannot be mistaken for each other; 256 is a multiple, so each is equally likely.
     private const val TOKEN_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"

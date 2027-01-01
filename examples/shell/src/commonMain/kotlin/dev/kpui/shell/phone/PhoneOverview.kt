@@ -82,7 +82,7 @@ internal class OverviewView(private val phone: PhoneModel) : View() {
         }
         div {
             row(); itemsCenter(); gap(10.px); h(HEAD.px); flexNone(); pl(4.px)
-            picture(phone.shell.system, app?.icon.orEmpty(), name, 28f)
+            picture(phone.shell.system, app?.icon.orEmpty(), PictureKind.Kept, name, 28f)
             div {
                 col(); flex1(); minW(0.px)
                 text(name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
@@ -96,7 +96,7 @@ internal class OverviewView(private val phone: PhoneModel) : View() {
         }
         div {
             relative(); w(width.px); h(height.px); flexNone(); overflowHidden(); drop(26f); bg(palette.surface); border(1.px, palette.border)
-            div { absolute(); inset(0.px); row(); center(); picture(phone.shell.system, app?.icon.orEmpty(), name, 64f) }
+            div { absolute(); inset(0.px); row(); center(); picture(phone.shell.system, app?.icon.orEmpty(), PictureKind.Kept, name, 64f) }
             phone.previews[window.id]?.let { image ->
                 // Its top, where it is not as high as the card, as with a keyboard below it.
                 img(image) {
