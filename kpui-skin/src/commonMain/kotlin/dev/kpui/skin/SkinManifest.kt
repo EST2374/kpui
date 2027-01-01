@@ -11,7 +11,12 @@ data class SkinPaint(val name: String? = null, val fixed: Color = Color.Black) {
 }
 
 /** A measure in a manifest: the [name] of one of its `sizes`, or a [fixed] number of pixels. */
-data class SkinSize(val name: String? = null, val fixed: Float = 0f)
+data class SkinSize(val name: String? = null, val fixed: Float = 0f) {
+    companion object {
+        /** No size of its own, as the face of a button that is filled as a whole. */
+        val None = SkinSize("none")
+    }
+}
 
 /** The colours that the theme made of a skin has names for; a manifest may set and use them. */
 enum class ThemeColor(val key: String, internal val of: (Palette) -> Color) {
@@ -43,6 +48,9 @@ enum class SkinFont(val key: String, val family: String) { Sans("sans", "sans-se
 /** Which side the content of a slot keeps to. */
 enum class SkinAlign { Start, Center, End }
 
+/** Where the word of a button goes ([SlotWord]). */
+enum class WordPlace { Under, Beside, None }
+
 /** How slots of one role, or a box of the skin's, look. What is `null` stays as the app has it. */
 data class SlotStyle(
     val fill: SkinPaint? = null,
@@ -54,11 +62,20 @@ data class SlotStyle(
     val corners: CornerStyle? = null,
     val border: SkinPaint? = null,
     val align: SkinAlign? = null,
+    /** The colours of a button that is on; without them it gets an edge. */
+    val fillOn: SkinPaint? = null,
+    val textOn: SkinPaint? = null,
+    /** The width and height of what is filled, where that is not all of the button: its word is outside then. */
+    val face: SkinSize? = null,
+    val word: WordPlace? = null,
+    /** How thick the lines of an icon are. */
+    val stroke: Float? = null,
 ) {
     /** This style, with [under] where it says nothing. */
     internal fun over(under: SlotStyle?): SlotStyle = if (under == null) this else SlotStyle(
         fill ?: under.fill, text ?: under.text, size ?: under.size, weight ?: under.weight, font ?: under.font,
         radius ?: under.radius, corners ?: under.corners, border ?: under.border, align ?: under.align,
+        fillOn ?: under.fillOn, textOn ?: under.textOn, face ?: under.face, word ?: under.word, stroke ?: under.stroke,
     )
 }
 
@@ -66,14 +83,37 @@ data class SlotStyle(
 enum class SizeRule(val key: String) {
     /** The screen is wider than it is high: a phone on its side. */
     Wide("wide"),
+
+    /**
+     * The screen is upright and lower than [SHORT_BELOW], or not much higher while a part that comes and goes
+     * takes some of it ([SHORT_WITH_MORE]). A skin without an arrangement for it has its usual one there.
+     */
+    Short("short");
+
+    companion object {
+        /** From this height on, without the system's bars, an upright screen is not [Short]. */
+        const val SHORT_BELOW = 700f
+
+        /** The same while an area that [Slot.collapses] is there. */
+        const val SHORT_WITH_MORE = 790f
+
+        /** The rule for a screen of this [size], with [more] on it than usual or not. */
+        fun of(size: Size, more: Boolean = false): SizeRule? =
+            if (size.width > size.height) Wide else if (size.height < (if (more) SHORT_WITH_MORE else SHORT_BELOW)) Short else null
+    }
 }
 
 /** One arrangement of a screen. */
 data class Arrangement(val whenSize: SizeRule?, val root: Node)
 
-/** A part of an arrangement. [weight] is its share of the room along the box it is in; without one it takes what it needs. */
+/**
+ * A part of an arrangement. [weight] is its share of the room along the box it is in; without one
+ * it takes what it needs, or its [width] and [height].
+ */
 sealed interface Node {
     val weight: Float?
+    val width: SkinSize? get() = null
+    val height: SkinSize? get() = null
 }
 
 /** Whether a [Box] puts its children under or beside each other. */
@@ -87,6 +127,8 @@ data class Box(
     val pad: List<SkinSize> = emptyList(),
     val style: String? = null,
     override val weight: Float? = null,
+    override val width: SkinSize? = null,
+    override val height: SkinSize? = null,
 ) : Node
 
 /**
@@ -98,6 +140,8 @@ data class Grid(
     val gap: SkinSize? = null,
     val pad: List<SkinSize> = emptyList(),
     override val weight: Float? = null,
+    override val width: SkinSize? = null,
+    override val height: SkinSize? = null,
 ) : Node {
     val columns: Int get() = areas.maxOfOrNull { it.size } ?: 0
     val rows: Int get() = areas.size
@@ -124,7 +168,7 @@ data class Grid(
 data class GridPlace(val slot: String, val column: Int, val row: Int, val columns: Int, val rows: Int)
 
 /** The place of a slot. */
-data class Place(val slot: String, override val weight: Float? = null) : Node
+data class Place(val slot: String, override val weight: Float? = null, override val width: SkinSize? = null, override val height: SkinSize? = null) : Node
 
 /** Nothing, as wide or high as its [weight]. */
 data class Space(override val weight: Float) : Node
@@ -162,6 +206,7 @@ data class SkinManifest(
 
 internal val CORNERS: Map<String, CornerStyle> = CornerStyle.entries.associateBy { it.name.lowercase() }
 internal val ALIGNS: Map<String, SkinAlign> = SkinAlign.entries.associateBy { it.name.lowercase() }
+internal val WORDS: Map<String, WordPlace> = WordPlace.entries.associateBy { it.name.lowercase() }
 internal val FONTS: Map<String, SkinFont> = SkinFont.entries.associateBy { it.key }
 internal val WEIGHTS: Map<String, FontWeight> =
     mapOf("light" to FontWeight.Light, "normal" to FontWeight.Normal, "medium" to FontWeight.Medium, "semibold" to FontWeight.SemiBold, "bold" to FontWeight.Bold)
@@ -192,6 +237,8 @@ private fun SkinManifest.toJson(): Map<String, Any?> = fields(
             "fill" to style.fill?.toJson(), "text" to style.text?.toJson(), "size" to style.size?.toJson(),
             "weight" to style.weight?.let(WEIGHTS::keyOf), "font" to style.font?.key, "radius" to style.radius?.toJson(),
             "corners" to style.corners?.let(CORNERS::keyOf), "border" to style.border?.toJson(), "align" to style.align?.let(ALIGNS::keyOf),
+            "fillOn" to style.fillOn?.toJson(), "textOn" to style.textOn?.toJson(), "face" to style.face?.toJson(),
+            "word" to style.word?.let(WORDS::keyOf), "stroke" to style.stroke,
         )
     },
     "screens" to screens.mapValues { (_, arrangements) ->
@@ -201,9 +248,11 @@ private fun SkinManifest.toJson(): Map<String, Any?> = fields(
 
 private fun pad(pad: List<SkinSize>): Any? = if (pad.size == 1) pad[0].toJson() else pad.map { it.toJson() }.ifEmpty { null }
 
+private fun Node.measures(): Array<Pair<String, Any?>> = arrayOf("weight" to weight, "width" to width?.toJson(), "height" to height?.toJson())
+
 private fun Node.toJson(): Map<String, Any?> = when (this) {
-    is Box -> fields(direction.key to children.map { it.toJson() }, "gap" to gap?.toJson(), "pad" to pad(pad), "style" to style, "weight" to weight)
-    is Grid -> fields("grid" to areas, "gap" to gap?.toJson(), "pad" to pad(pad), "weight" to weight)
-    is Place -> fields("slot" to slot, "weight" to weight)
+    is Box -> fields(direction.key to children.map { it.toJson() }, "gap" to gap?.toJson(), "pad" to pad(pad), "style" to style, *measures())
+    is Grid -> fields("grid" to areas, "gap" to gap?.toJson(), "pad" to pad(pad), *measures())
+    is Place -> fields("slot" to slot, *measures())
     is Space -> fields("space" to weight)
 }

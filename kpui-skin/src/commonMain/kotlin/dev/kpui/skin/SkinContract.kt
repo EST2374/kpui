@@ -18,16 +18,23 @@ sealed class Slot(
     val label: String,
     /** Whether every arrangement of a screen it is on needs it. */
     val isRequired: Boolean,
+    /**
+     * Whether it gives up its room while there is nothing to show: the second call that is seldom
+     * there. Any other slot keeps its place empty, so that nothing around it moves.
+     */
+    val collapses: Boolean = false,
 ) {
     override fun toString(): String = id
 }
 
 /** A line of text the app gives: the result of a calculation, the name of a caller. */
 class ValueSlot internal constructor(
-    id: String, role: String, label: String, isRequired: Boolean,
+    id: String, role: String, label: String, isRequired: Boolean, collapses: Boolean,
     /** Text of a usual length, for the skin's picture and to measure with. */
     val sample: String,
-) : Slot(id, role, label, isRequired)
+    /** Whether it counts, as the length of a call does: its digits are all as wide then. */
+    val isCounting: Boolean,
+) : Slot(id, role, label, isRequired, collapses)
 
 /** A button with one action. */
 open class ActionSlot internal constructor(
@@ -40,26 +47,62 @@ open class ActionSlot internal constructor(
     val fixed: FixedColors?,
     /** The id of a slot it must not be hit instead of: at least [SkinValidator.APART] pixels are between them. */
     val apartFrom: String?,
+    /** What it has besides its sign, if anything. */
+    val word: SlotWord?,
+    /** Whether its icons are filled shapes and not lines. */
+    val isFilled: Boolean,
+    /** Other icons it has at times, by a name ([Bindings.looksLike]). A skin calls them `id.name`. */
+    val icons: Map<String, String>,
+    /**
+     * The id of a slot whose place it takes while it is there: two calls are joined where one more
+     * is added otherwise. No arrangement names it, so none can forget it.
+     */
+    val insteadOf: String?,
 ) : Slot(id, role, label, isRequired)
 
 /** A button that is on or off. */
-class ToggleSlot internal constructor(id: String, role: String, label: String, isRequired: Boolean, sign: String, icon: String?) :
-    ActionSlot(id, role, label, isRequired, sign, icon, null, null)
+class ToggleSlot internal constructor(
+    id: String, role: String, label: String, isRequired: Boolean, sign: String, icon: String?,
+    word: SlotWord?, isFilled: Boolean, icons: Map<String, String>, insteadOf: String?,
+) : ActionSlot(id, role, label, isRequired, sign, icon, null, null, word, isFilled, icons, insteadOf)
+
+/**
+ * The second thing on a button: its name under the icon, the letters on a dial pad's digit. Where it goes is
+ * the skin's to say ([WordPlace]).
+ */
+class SlotWord(
+    val text: String,
+    /** The style it has. */
+    val role: String,
+    /** A sign instead of the [text]. */
+    val icon: String? = null,
+)
 
 /** A part that the app draws itself, in the look it is given: a history, a camera's picture. */
 class AreaSlot internal constructor(
-    id: String, role: String, label: String, isRequired: Boolean,
+    id: String, role: String, label: String, isRequired: Boolean, collapses: Boolean,
     /** The least room its content needs, and what it gets where a skin gives it no `weight`. */
     val room: Size,
     /** What stands for the content in a skin's picture. */
     val sample: String,
-) : Slot(id, role, label, isRequired)
+    /** Whether what is drawn ends at its box. A light around a picture goes beyond it. */
+    val isClipped: Boolean,
+) : Slot(id, role, label, isRequired, collapses)
 
 /** See [ActionSlot.fixed]. */
 class FixedColors(val fill: Color, val text: Color)
 
 /** A screen of the app that skins may arrange, and the [slots] there are for it. */
-class SkinScreen internal constructor(val contract: SkinContract, val id: String, val slots: List<Slot>)
+class SkinScreen internal constructor(
+    val contract: SkinContract,
+    val id: String,
+    val slots: List<Slot>,
+    /** How much of the height the app keeps for itself, for a bar at the foot. */
+    val kept: Float,
+) {
+    /** What stands where [slot] has its place at times. */
+    internal fun insteadOf(slot: Slot): List<Slot> = slots.filter { (it as? ActionSlot)?.insteadOf == slot.id }
+}
 
 /**
  * What an [app] promises its skins: its slots, by names that stay. An app writes its own as an
@@ -91,7 +134,7 @@ abstract class SkinContract(val app: String, val version: Int, private val defau
     val screens: List<SkinScreen> get() = allScreens.values.toList()
 
     /** The names of the styles slots have. */
-    val roles: Set<String> get() = all.values.mapTo(LinkedHashSet()) { it.role } + ownRoles
+    val roles: Set<String> get() = all.values.flatMapTo(LinkedHashSet()) { listOfNotNull(it.role, (it as? ActionSlot)?.word?.role) } + ownRoles
 
     /** Roles of what the app draws itself outside of any slot, which a skin restyles as well. */
     protected open val ownRoles: List<String> get() = emptyList()
@@ -119,26 +162,31 @@ abstract class SkinContract(val app: String, val version: Int, private val defau
         ResolvedSkin(this, manifest)
     }
 
-    /** A line of text the app gives, see [ValueSlot]. */
-    protected fun value(id: String, role: String, label: String, sample: String = "0", required: Boolean = true): ValueSlot =
-        slot(ValueSlot(id, role, label, required, sample))
+    /** A line of text the app gives, see [ValueSlot] and [Slot.collapses]. */
+    protected fun value(
+        id: String, role: String, label: String, sample: String = "0", required: Boolean = true, collapses: Boolean = false, counting: Boolean = false,
+    ): ValueSlot = slot(ValueSlot(id, role, label, required, collapses, sample, counting))
 
-    /** A button, with a [sign] or an [icon] on it; see [ActionSlot] for [fixed] and [apartFrom]. */
+    /** A button, with a [sign] or an [icon] on it; see [ActionSlot] for the rest. */
     protected fun action(
         id: String, role: String, label: String, sign: String = "", icon: String? = null,
         required: Boolean = true, fixed: FixedColors? = null, apartFrom: String? = null,
-    ): ActionSlot = slot(ActionSlot(id, role, label, required, sign, icon, fixed, apartFrom))
+        word: SlotWord? = null, filled: Boolean = false, icons: Map<String, String> = emptyMap(), insteadOf: String? = null,
+    ): ActionSlot = slot(ActionSlot(id, role, label, required, sign, icon, fixed, apartFrom, word, filled, icons, insteadOf))
 
     /** A button that is on or off. */
-    protected fun toggle(id: String, role: String, label: String, sign: String = "", icon: String? = null, required: Boolean = true): ToggleSlot =
-        slot(ToggleSlot(id, role, label, required, sign, icon))
+    protected fun toggle(
+        id: String, role: String, label: String, sign: String = "", icon: String? = null, required: Boolean = true,
+        word: SlotWord? = null, filled: Boolean = false, icons: Map<String, String> = emptyMap(), insteadOf: String? = null,
+    ): ToggleSlot = slot(ToggleSlot(id, role, label, required, sign, icon, word, filled, icons, insteadOf))
 
-    /** A part the app draws itself, see [AreaSlot]. */
-    protected fun area(id: String, role: String, label: String, room: Size, sample: String = "", required: Boolean = true): AreaSlot =
-        slot(AreaSlot(id, role, label, required, room, sample))
+    /** A part the app draws itself, see [AreaSlot] and [Slot.collapses]. */
+    protected fun area(
+        id: String, role: String, label: String, room: Size, sample: String = "", required: Boolean = true, collapses: Boolean = false, clipped: Boolean = true,
+    ): AreaSlot = slot(AreaSlot(id, role, label, required, collapses, room, sample, clipped))
 
-    /** A screen made of [slots]. */
-    protected fun screen(id: String, slots: List<Slot>): SkinScreen = SkinScreen(this, id, slots).also {
+    /** A screen made of [slots]; a slot may be on several. The app keeps [kept] of its height for itself. */
+    protected fun screen(id: String, slots: List<Slot>, kept: Float = 0f): SkinScreen = SkinScreen(this, id, slots, kept).also {
         require(allScreens.put(id, it) == null) { "The screen \"$id\" is there twice" }
     }
 

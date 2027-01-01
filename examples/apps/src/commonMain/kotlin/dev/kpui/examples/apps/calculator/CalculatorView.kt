@@ -207,7 +207,7 @@ class CalculatorView(
         // The other modes, and the phone on its side, have the app's own arrangement in every skin's
         // colours until skins can arrange them too (docs/SKINS.md).
         if (!landscape && !model.converter.open && !model.programmer.open && !model.historyOpen && !model.scientific) {
-            skinned(basic, look.worn, wide = false)
+            skinned(basic, look.worn, size = null)
             return@surface
         }
         when {

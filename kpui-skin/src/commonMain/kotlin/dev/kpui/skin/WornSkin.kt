@@ -22,19 +22,28 @@ class ResolvedSkin internal constructor(
     internal fun style(name: String): SlotStyle =
         manifest.styles[name]?.over(own.styles[name]) ?: own.styles[name] ?: SlotStyle()
 
-    internal fun icon(slot: ActionSlot): String? = manifest.tokens.icons[slot.id] ?: own.tokens.icons[slot.id] ?: slot.icon
+    /** The icon on [slot], or the one of its others that [name]s. */
+    internal fun icon(slot: ActionSlot, name: String? = null): String? {
+        val other = name?.let { slot.icons[it] }
+        val key = if (other == null) slot.id else "${slot.id}.$name"
+        return manifest.tokens.icons[key] ?: own.tokens.icons[key] ?: other ?: slot.icon
+    }
+
+    /** The app's own colours, for the styles that it names them in. */
+    internal fun ownColors(isDark: Boolean): Map<String, Color> = own.tokens.let { if (isDark) it.dark else it.light }
 
     /** Whether the arrangement of [screen] is the skin's. */
     internal fun arranges(screen: String): Boolean = !isDefault && screen in manifest.screens
 
     /**
-     * How [screen] is arranged, on a [wide] window or an upright one. A skin without an
-     * arrangement for a wide one gets the app's there; `null` when the app has none either.
+     * How [screen] is arranged on a window of this [size]. A skin without an arrangement for a
+     * wide one gets the app's there; `null` when the app has none either.
      */
-    internal fun arrangement(screen: String, wide: Boolean): Node? {
-        val rule = if (wide) SizeRule.Wide else null
-        fun SkinManifest.of(): Arrangement? = screens[screen]?.firstOrNull { it.whenSize == rule }
-        return (manifest.of() ?: own.of())?.root
+    internal fun arrangement(screen: String, size: SizeRule?): Node? = manifest.arranged(screen, size) ?: own.arranged(screen, size)
+
+    private fun SkinManifest.arranged(screen: String, size: SizeRule?): Node? {
+        fun of(rule: SizeRule?) = screens[screen]?.firstOrNull { it.whenSize == rule }?.root
+        return of(size) ?: if (size == SizeRule.Short) of(null) else null
     }
 
     /**
@@ -42,8 +51,7 @@ class ResolvedSkin internal constructor(
      * that one: a dark text on a light box of its own may lie on a dark window now, and then
      * takes the colour of the theme ([SlotLook.on]).
      */
-    internal fun standsIn(screen: String, wide: Boolean): Boolean =
-        !isDefault && screen in meant && manifest.screens[screen]?.any { it.whenSize == if (wide) SizeRule.Wide else null } != true
+    internal fun standsIn(screen: String, size: SizeRule?): Boolean = !isDefault && screen in meant && manifest.arranged(screen, size) == null
 
     /** The size [size] stands for. A skin's own names come first; those of the app's arrangements are its own. */
     internal fun size(size: SkinSize): Float = size.name?.let { manifest.tokens.sizes[it] ?: own.tokens.sizes[it] } ?: size.fixed
@@ -53,7 +61,7 @@ class ResolvedSkin internal constructor(
 }
 
 /** How a slot looks in a skin, everything decided: what the validator measures and the engine draws. */
-class SlotLook(
+data class SlotLook(
     /** `null` where what is behind it shows. */
     val fill: Color?,
     val text: Color,
@@ -64,14 +72,23 @@ class SlotLook(
     val corners: CornerStyle,
     val border: Color?,
     val align: SkinAlign,
+    /** The colours while it is on, see [SlotStyle.fillOn]. */
+    val fillOn: Color? = null,
+    val textOn: Color? = null,
+    /** See [SlotStyle.face]. */
+    val face: Float? = null,
+    val word: WordPlace = WordPlace.Under,
+    val stroke: Float = 1.8f,
+    /** The size of its box, where the skin gives it a fixed one: for a picture that fills it. */
+    val room: Size? = null,
 ) {
     /** This look for a part that the app draws itself on [ground]: with [readable] for a text that could not be read there. */
     fun on(ground: Color, readable: Color): SlotLook =
-        if (contrast(text, fill ?: ground) >= SMALL_TEXT) this else SlotLook(fill, readable, size, weight, font, radius, corners, border, align)
+        if (contrast(text, fill ?: ground) >= SMALL_TEXT) this else copy(text = readable)
 }
 
 /** A [skin] in light or dark mode: its [theme], for the app's menus and dialogs, and the look of every role. */
-class WornSkin internal constructor(val skin: ResolvedSkin, app: Theme) {
+class WornSkin internal constructor(val skin: ResolvedSkin, private val app: Theme) {
     // Of a skin with one set of colours, the one it has; what a set lacks is taken from the other.
     private val colors: Map<String, Color> = skin.manifest.tokens.let { tokens ->
         val (first, second) = if (app.isDark) tokens.dark to tokens.light else tokens.light to tokens.dark
@@ -90,23 +107,57 @@ class WornSkin internal constructor(val skin: ResolvedSkin, app: Theme) {
             size = style.size?.let(skin::size) ?: 16f, weight = style.weight ?: FontWeight.Normal,
             font = style.font?.family ?: theme.metrics.fontFamily, radius = style.radius?.let(skin::size) ?: 0f,
             corners = style.corners ?: theme.metrics.cornerStyle, border = style.border?.let(::color), align = style.align ?: SkinAlign.Center,
+            fillOn = style.fillOn?.let(::color), textOn = style.textOn?.let(::color), face = style.face?.takeIf { it != SkinSize.None }?.let(skin::size),
+            word = style.word ?: WordPlace.Under, stroke = style.stroke ?: 1.8f,
         )
     }
 
     /** The icon on [slot], the skin's own if it has one. */
     fun icon(slot: ActionSlot): String? = skin.icon(slot)
 
+    /**
+     * How the word of a button with this [look] is written on [ground]. On the button itself it is
+     * in the button's colour wherever its own could not be read there.
+     */
+    internal fun look(word: SlotWord, look: SlotLook, ground: Color): SlotLook {
+        val own = look(word.role)
+        return when {
+            look.face != null -> own.on(ground, theme.palette.text)
+            look.word == WordPlace.Beside -> own.copy(text = look.text)
+            else -> own.on(look.fill ?: ground, look.text)
+        }
+    }
+
     /** The look of [slot], with the colours that no skin changes. */
     internal fun look(slot: Slot): SlotLook {
         val look = look(slot.role)
         val fixed = (slot as? ActionSlot)?.fixed ?: return look
-        return SlotLook(fixed.fill, fixed.text, look.size, look.weight, look.font, look.radius, look.corners, null, look.align)
+        return look.copy(fill = fixed.fill, text = fixed.text, border = null)
+    }
+
+    // The app's own look in the same mode, for its arrangements.
+    private val own: WornSkin by lazy { if (skin.isDefault) this else skin.contract.defaultSkin.wear(app) }
+
+    /**
+     * The look of [slot] on an arrangement of the app that stands in for the skin's. How a button is
+     * built belongs to the arrangement: one that is filled up to its edges, with its word beside the
+     * icon, has no room where the app puts a round one. So it has the app's form and the skin's colours
+     * there, and a line of text is on the side where the app has it.
+     */
+    internal fun look(slot: Slot, standsIn: Boolean): SlotLook {
+        val look = look(slot)
+        if (!standsIn) return look
+        val form = own.look(slot.role)
+        if (slot is ValueSlot) return look.copy(align = form.align)
+        if (slot !is ActionSlot) return look
+        return if (form.face == look.face && form.word == look.word) look
+        else look.copy(face = form.face, word = form.word, size = form.size, radius = form.radius, corners = form.corners)
     }
 
     private fun color(paint: SkinPaint): Color? {
         if (paint == SkinPaint.None) return null
         val name = paint.name ?: return paint.fixed
-        return colors[name] ?: ThemeColor.entries.firstOrNull { it.key == name }?.of?.invoke(theme.palette)
+        return colors[name] ?: ThemeColor.entries.firstOrNull { it.key == name }?.of?.invoke(theme.palette) ?: skin.ownColors(theme.isDark)[name]
     }
 
     // A skin with one set of colours may be a dark one in light mode: its window decides which
@@ -147,7 +198,7 @@ class WornSkin internal constructor(val skin: ResolvedSkin, app: Theme) {
     }
 }
 
-/** The skin that applies where this runs, for the parts an app draws itself ([AreaSlot]); `null` outside of a skinned screen. */
+/** The skin that applies where this runs, for the parts an app draws itself ([AreaSlot]); `null` outside of a skinned [surface]. */
 val CurrentSkin: Inherited<WornSkin?> = Inherited("skin") { null }
 
 /** The contrast WCAG asks for (AA): of text, and of text from 24 pixels on. */

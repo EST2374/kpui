@@ -101,8 +101,8 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
 
     private fun icon(icons: Fields, slot: String): String? {
         val data = icons.text(slot, MAX_ICON) ?: return null
-        if ((contract.slot(slot) as? ActionSlot)?.icon == null) {
-            val there = contract.slots.filter { (it as? ActionSlot)?.icon != null }
+        val there = contract.slots.filterIsInstance<ActionSlot>().filter { it.icon != null }.flatMap { owner -> listOf(owner.id) + owner.icons.keys.map { "${owner.id}.$it" } }
+        if (slot !in there) {
             icons.wrong(slot, "no slot of this name has an icon; there are ${there.joinToString()}")
             return null
         }
@@ -123,6 +123,8 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         size = fields.size("size", TEXT), weight = fields.choice("weight", WEIGHTS), font = fields.choice("font", FONTS),
         radius = fields.size("radius", RADII), corners = fields.choice("corners", CORNERS),
         border = fields.paint("border", none = true), align = fields.choice("align", ALIGNS),
+        fillOn = fields.paint("fillOn"), textOn = fields.paint("textOn"), face = fields.face("face"),
+        word = fields.choice("word", WORDS), stroke = fields.number("stroke", STROKES),
     ).also { fields.finish() }
 
     // ---- arrangements ---------------------------------------------------------------------
@@ -174,7 +176,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             return null
         }
         val node: Node? = when (val kind = kinds.single()) {
-            "slot" -> fields.text("slot")?.let { Place(it, fields.number("weight", WEIGHT)) }
+            "slot" -> fields.text("slot")?.let { Place(it, fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES)) }
             "space" -> fields.number("space", WEIGHT)?.let { Space(it) }
             "grid" -> grid(fields)
             else -> {
@@ -189,7 +191,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
                         if (child is Map<*, *>) node(Fields(child, path, fields.part), screen, depth + 1)
                         else null.also { issues.add(SkinIssue(fields.part, path, "an object is expected")) }
                     },
-                    fields.size("gap", GAPS), fields.pad("pad"), style, fields.number("weight", WEIGHT),
+                    fields.size("gap", GAPS), fields.pad("pad"), style, fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES),
                 )
             }
         }
@@ -203,7 +205,10 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             fields.wrong("grid", "a list of rows, each a list of slots, is expected")
             return null
         }
-        val grid = Grid(rows.map { row -> (row as List<*>).map { it as String? } }, fields.size("gap", GAPS), fields.pad("pad"), fields.number("weight", WEIGHT))
+        val grid = Grid(
+            rows.map { row -> (row as List<*>).map { it as String? } }, fields.size("gap", GAPS), fields.pad("pad"),
+            fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES),
+        )
         when {
             grid.rows !in 1..MAX_TRACKS || grid.columns !in 1..MAX_TRACKS -> fields.wrong("grid", "1 to $MAX_TRACKS rows and columns")
             grid.areas.any { it.size != grid.columns } -> fields.wrong("grid", "rows of different lengths; an empty cell is null")
@@ -216,9 +221,13 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
     private fun complete(root: Node, screen: SkinScreen, arrangement: Fields) {
         val there = root.slots()
         val known = screen.slots.associateBy { it.id }
-        for (id in there.distinct()) if (id !in known) arrangement.wrong("root", "there is no slot \"$id\" on this screen")
+        fun instead(slot: Slot?): String? = (slot as? ActionSlot)?.insteadOf
+        for (id in there.distinct()) {
+            if (id !in known) arrangement.wrong("root", "there is no slot \"$id\" on this screen")
+            else instead(known[id])?.let { arrangement.wrong("root", "\"$id\" comes by itself where \"$it\" is") }
+        }
         for ((id, times) in there.groupingBy { it }.eachCount()) if (times > 1) arrangement.wrong("root", "\"$id\" is there $times times")
-        for (slot in screen.slots) if (slot.isRequired && slot.id !in there) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
+        for (slot in screen.slots) if (slot.isRequired && slot.id !in there && instead(slot) == null) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
     }
 
     /** An object of the manifest: each value read by its type, what is wrong told with its path. */
@@ -268,6 +277,9 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
 
         fun size(key: String, range: ClosedFloatingPointRange<Float>): SkinSize? = any(key)?.let { size(key, it, range) }
 
+        /** A size, or [SkinSize.None] for a button that is filled as a whole. */
+        fun face(key: String): SkinSize? = if (map[key] == SkinPaint.None.name) SkinSize.None.also { any(key) } else size(key, FACES)
+
         private fun size(key: String, value: Any, range: ClosedFloatingPointRange<Float>): SkinSize? {
             val number = if (value is String) tokens.sizes[value] else (value as? Double)?.toFloat()
             if (number != null && number in range) return if (value is String) SkinSize(value) else SkinSize(fixed = number)
@@ -278,7 +290,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         fun pad(key: String): List<SkinSize> {
             val value = any(key) ?: return emptyList()
             val sides = value as? List<*> ?: listOf(value)
-            if (sides.size in PADS && sides.none { it == null }) return sides.mapNotNull { size(key, it!!, 0f..64f) }.takeIf { it.size == sides.size }.orEmpty()
+            if (sides.size in PADS && sides.none { it == null }) return sides.mapNotNull { size(key, it!!, PADDINGS) }.takeIf { it.size == sides.size }.orEmpty()
             wrong(key, "one number, two or four are expected")
             return emptyList()
         }
@@ -330,7 +342,13 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         val TEXT = 10f..96f
         val RADII = 0f..64f
         val GAPS = 0f..64f
+
+        // A picture under the middle of a high screen is far from its edge.
+        val PADDINGS = 0f..200f
         val WEIGHT = 0.01f..100f
+        val MEASURES = 1f..600f
+        val FACES = 24f..160f
+        val STROKES = 0.5f..4f
     }
 }
 
