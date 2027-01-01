@@ -34,6 +34,7 @@ import platform.linux.IN_CREATE
 import platform.linux.IN_DELETE
 import platform.linux.IN_MOVED_FROM
 import platform.linux.IN_MOVED_TO
+import platform.linux.IN_Q_OVERFLOW
 import platform.linux.inotify_add_watch
 import platform.linux.inotify_init1
 import platform.linux.inotify_rm_watch
@@ -487,28 +488,58 @@ object PosixProjectFs : ProjectFs {
         }
     }
 
-    // Reads inotify's events for good: each is a watch descriptor, a mask, a cookie and the
-    // length of the name after them, all four of 32 bits in the machine's order.
+    // Reads inotify's events for good.
     private fun deliver(fd: Int) {
         val buffer = ByteArray(64 * 1024)
         while (true) {
             val count = buffer.usePinned { platform.posix.read(fd, it.addressOf(0), buffer.size.convert()) }
             if (count < 0L && errno == EINTR) continue
             if (count <= 0L) return
-            var at = 0
-            while (at + 16 <= count) {
-                val wd = buffer.int(at)
-                val length = buffer.int(at + 12)
-                var end = at + 16
-                while (end < at + 16 + length && buffer[end] != 0.toByte()) end++
-                val name = buffer.decodeToString(at + 16, end)
-                at += 16 + length
-                val watch = watches.value[wd] ?: continue
-                if (name.isEmpty()) continue
-                val path = if (watch.folder.endsWith('/')) watch.folder + name else "${watch.folder}/$name"
-                for (listener in watch.listeners) listener(path)
-            }
+            deliver(buffer, count.toInt())
         }
+    }
+
+    /**
+     * Tells the watchers of the events in the first [count] bytes of [events], as inotify writes
+     * them: each is a watch descriptor, a mask, a cookie and the length of the name after them, all
+     * four of 32 bits in the machine's order.
+     */
+    internal fun deliver(events: ByteArray, count: Int) {
+        var at = 0
+        while (at + 16 <= count) {
+            val wd = events.int(at)
+            val mask = events.int(at + 4)
+            val length = events.int(at + 12)
+            var end = at + 16
+            while (end < at + 16 + length && events[end] != 0.toByte()) end++
+            val name = events.decodeToString(at + 16, end)
+            at += 16 + length
+            if (mask and IN_Q_OVERFLOW != 0) {
+                // More at once than are kept, as when another branch is checked out. The event is of
+                // no folder: any file in any of them may be among those that were lost.
+                for (watch in watches.value.values) for (path in pathsIn(watch.folder)) for (listener in watch.listeners) listener(path)
+                continue
+            }
+            val watch = watches.value[wd] ?: continue
+            if (name.isEmpty()) continue
+            val path = if (watch.folder.endsWith('/')) watch.folder + name else "${watch.folder}/$name"
+            for (listener in watch.listeners) listener(path)
+        }
+    }
+
+    // What is in folder; nothing where it is gone.
+    private fun pathsIn(folder: String): List<String> {
+        val dir = opendir(folder) ?: return emptyList()
+        val paths = ArrayList<String>()
+        try {
+            while (true) {
+                val name = (readdir(dir)?.pointed ?: break).d_name.toKString()
+                if (name != "." && name != "..") paths += if (folder.endsWith('/')) folder + name else "$folder/$name"
+            }
+        } finally {
+            closedir(dir)
+        }
+        return paths
     }
 
     // inotify writes in the machine's byte order, which is little-endian on x86-64 and ARM64 Linux.
