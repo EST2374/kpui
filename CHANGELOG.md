@@ -9,6 +9,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-components`: a `tab` can be reached with the keyboard, as its documentation said: Tab stops
   at every tab of a `tabBar`, Left, Right, Home and End move the focus among them, and Enter or
   Space selects. The focused tab has the focus ring's colour behind it.
+- `kpui-core`: a right click on selected text keeps the selection, so that a context menu's Copy has
+  something to copy, in `textInput`, `readOnlyText` and the fields made of them; beside the selection
+  it puts the caret there. A press of the right or the middle button no longer stops a `pager`, a
+  `wheel` or a `zoomPan` on its way.
+- `kpui-components`: only the left button moves a `slider` or the hand of a `timePicker`, and only it
+  folds or opens a row of a `tree`. A right click moved the slider without `onChangeEnd`.
 - `kpui-components`: `listItem(title, detail, icon, onClick) { }` is a row of a list or of a settings
   page, `switchItem(title, checked) { }` one that turns something on and off with a click anywhere on
   it, and `listGroup(title) { }` puts rows together. `swipeActions(start, end) { }` is a row that a
