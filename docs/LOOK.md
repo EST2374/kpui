@@ -29,8 +29,8 @@ kpui is written in lower case, and its controls follow: a little smaller and qui
 platform's usual ones, with more air around them instead of bigger blocks. As a guide, about
 one step below what the first try on the phone used:
 
-- buttons and text fields about 40 px high on the phone (instead of 48–64), keys of a dial
-  pad about 56 px;
+- buttons, text fields and the rows of a menu 44 px high on the phone (instead of 48–64), keys of
+  a dial pad about 56 px;
 - the call button about 56 px high and narrower, the tab bar about 56 px;
 - corner radii scaled with it, about 14–20 px;
 - titles about 24 px, body text 15 px.
