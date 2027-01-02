@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.messages.MessagesScreen
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.Person
 import dev.kpui.examples.apps.messages.SampleMessages
+import dev.kpui.examples.apps.messages.conversationTime
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -208,6 +209,23 @@ class MessagesTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("An SMS from June"))
         assertTrue(window.shows("Later messages here were chat messages (RCS)."))
+    }
+
+    @Test
+    fun aConversationIsAsOldAsItsNewestMessage() {
+        val came = dates.now() - 20 * 3_600_000L
+        val restore = dates.now()
+        // A restore, or a draft, wrote into the thread now and left its text there.
+        assertEquals(came, conversationTime(restore, came, "An SMS of yesterday", restored = null))
+        // A restored picture leaves no text, as a chat message does; the restore's own note tells them apart.
+        assertEquals(came, conversationTime(restore, came, "", restored = restore))
+        // A chat message that came after the restore.
+        assertEquals(restore + 90_000L, conversationTime(restore + 90_000L, came, "", restored = restore))
+        assertEquals(restore, conversationTime(restore, came, "", restored = null))
+        // The phone wrote a picture down a moment after it came.
+        assertEquals(came, conversationTime(came + 5_000L, came, "", restored = null))
+        // Nothing but chat messages.
+        assertEquals(restore, conversationTime(restore, null, "", restored = null))
     }
 
     @Test
