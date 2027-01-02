@@ -1872,8 +1872,20 @@ on-screen keyboard work in the gallery's text field.
     code; the client that fetches them stays with the JVM (`UrlLinkHttp`), since it is also what
     keeps a message from making the phone talk to the user's own network, and Linux has no
     messages to show a preview in yet.
-  - Next: the files, whose store reads, moves, packs and unpacks through `java.io`; then the
-    calendars fetched from the web, whose requests `examples/platform` can make already.
+  - Done 2027-01-02: the files, as the program `kpui-files`. The app's views, its model and what
+    it asks of a storage (`FileSource`) are common code; the storage on a folder of the disk is
+    written once per system, since that is where the systems differ: `DiskFiles` on Java's files
+    for the JVM, Android and, over stand-ins, the browser, and `LinuxFiles` in
+    `examples/apps-native` on [Okio](https://square.github.io/okio/)'s file system, with the
+    room on the disk and a copy's date from the C library. Both lay a folder out alike, trash
+    included, so the two programs can have the same folder open; both refuse a path or a link
+    that leads out of it and a zip that would fill the disk, and neither writes a zip's file
+    outside its folder. A tapped
+    file is shown by the desktop's program for it (`xdg-open`), and never one the desktop would
+    start. The native program unpacks zip files and makes none yet (Okio reads them only), and
+    shows no previews of pictures.
+  - Next: the calendars fetched from the web, whose requests `examples/platform` can make
+    already; then zip files made on Linux and the pictures' previews in the files.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
