@@ -6,9 +6,13 @@ import kotlin.test.assertEquals
 import kotlinx.cinterop.toKString
 import platform.posix.getenv
 import platform.posix.setenv
+import platform.posix.symlink
 import platform.posix.unsetenv
 
-class PosixFolderTest : FolderTest(PosixFolder("/tmp/kpui-folder-${Random.nextLong().toULong()}/files"))
+class PosixFolderTest private constructor(place: String) :
+    FolderTest(PosixFolder(place), { to, at -> assertEquals(0, symlink("$place/$to", "$place/$at"), at) }) {
+    constructor() : this("/tmp/kpui-folder-${Random.nextLong().toULong()}/files")
+}
 
 class LinuxClockTest {
     private fun inZone(zone: String, block: () -> Unit) {

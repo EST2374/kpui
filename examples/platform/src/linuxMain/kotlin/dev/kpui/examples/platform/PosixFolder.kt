@@ -10,14 +10,18 @@ import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
+import platform.linux.statvfs
 import platform.posix.EINTR
 import platform.posix.F_OK
 import platform.posix.O_CLOEXEC
 import platform.posix.O_CREAT
+import platform.posix.O_EXCL
 import platform.posix.O_RDONLY
+import platform.posix.O_RDWR
 import platform.posix.O_TRUNC
 import platform.posix.O_WRONLY
 import platform.posix.S_IFDIR
+import platform.posix.S_IFLNK
 import platform.posix.S_IFMT
 import platform.posix.S_IFREG
 import platform.posix.X_OK
@@ -25,23 +29,28 @@ import platform.posix.access
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.free
 import platform.posix.fstat
+import platform.posix.ftruncate
+import platform.posix.lstat
 import platform.posix.mkdir
 import platform.posix.open
 import platform.posix.opendir
 import platform.posix.pread
+import platform.posix.pwrite
 import platform.posix.read
 import platform.posix.readdir
+import platform.posix.realpath
 import platform.posix.remove
-import platform.posix.rename
+import platform.posix.rename as posixRename
 import platform.posix.stat
 import platform.posix.strerror
 import platform.posix.timeval
 import platform.posix.utimes
 import platform.posix.write
 
-/** [Folder] over the system's files; [root] is the folder's path. */
-class PosixFolder(root: String) : Folder {
+/** [Folder], and [Disk], over the system's files; [root] is the folder's path. */
+class PosixFolder(root: String) : Disk {
     private val root = root.trimEnd('/')
 
     private fun at(path: String) = if (path.isEmpty()) root.ifEmpty { "/" } else "$root/$path"
@@ -49,14 +58,17 @@ class PosixFolder(root: String) : Folder {
     override fun list(path: String): List<FolderEntry>? {
         // One that may be listed and not entered names files of which nothing else can be known.
         if (access(at(path), X_OK) != 0) return null
+        // One that has gone since it was named is left out.
+        return names(path)?.mapNotNull { entry(at(if (path.isEmpty()) it else "$path/$it"), it) }
+    }
+
+    override fun names(path: String): List<String>? {
         val dir = opendir(at(path)) ?: return null
         try {
-            val entries = ArrayList<FolderEntry>()
+            val names = ArrayList<String>()
             while (true) {
-                val name = readdir(dir)?.pointed?.d_name?.toKString() ?: return entries
-                if (name == "." || name == "..") continue
-                // One that has gone since it was named is left out.
-                entries += entry(at(if (path.isEmpty()) name else "$path/$name"), name) ?: continue
+                val name = readdir(dir)?.pointed?.d_name?.toKString() ?: return names
+                if (name != "." && name != "..") names += name
             }
         } finally {
             closedir(dir)
@@ -79,6 +91,81 @@ class PosixFolder(root: String) : Folder {
     }
 
     override fun exists(path: String): Boolean = access(at(path), F_OK) == 0
+
+    override fun isLink(path: String): Boolean = memScoped {
+        val info = alloc<stat>()
+        lstat(at(path), info.ptr) == 0 && info.st_mode.toInt() and S_IFMT == S_IFLNK
+    }
+
+    override fun real(path: String): String? {
+        val found = realpath(at(path), null) ?: return null
+        return found.toKString().also { free(found) }
+    }
+
+    override fun makeFolder(path: String): Boolean = mkdir(at(path), 0x1FFu) == 0 // rwxrwxrwx, less the umask
+
+    override fun rename(from: String, to: String): Boolean = posixRename(at(from), at(to)) == 0
+
+    override val total: Long? get() = disk("") { it.f_blocks.toLong() * it.f_frsize.toLong() }
+
+    // What is kept for root is not for this program.
+    override fun free(path: String): Long? = disk(path) { it.f_bavail.toLong() * it.f_frsize.toLong() }
+
+    private fun disk(path: String, said: (statvfs) -> Long): Long? = memScoped {
+        val info = alloc<statvfs>()
+        if (statvfs(at(path), info.ptr) == 0) said(info) else null
+    }
+
+    override fun create(path: String): NewFile {
+        val file = open(at(path), O_RDWR or O_CREAT or O_EXCL or O_CLOEXEC, 0x1B6) // rw-rw-rw-, less the user's umask
+        if (file < 0) throw failure("open", path)
+        return PosixNewFile(file, path)
+    }
+
+    private inner class PosixNewFile(private val file: Int, private val path: String) : NewFile {
+        private var open = true
+
+        override fun write(at: Long, bytes: ByteArray, length: Int) {
+            require(length in 0..bytes.size) { "$length bytes of ${bytes.size}" }
+            var done = 0
+            while (done < length) {
+                val count = bytes.usePinned { pwrite(file, it.addressOf(done), (length - done).convert(), at + done) }
+                if (count >= 0) done += count.toInt() else if (errno != EINTR) throw failure("write", path)
+            }
+        }
+
+        override fun resize(size: Long) {
+            if (ftruncate(file, size) != 0) throw failure("ftruncate", path)
+        }
+
+        override fun close() {
+            if (!open) return
+            open = false
+            if (close(file) != 0 && errno != EINTR) throw failure("close", path)
+        }
+    }
+
+    override fun copy(from: String, to: String, step: () -> Unit) {
+        val source = open(from)
+        try {
+            val target = create(to)
+            try {
+                val piece = ByteArray(COPIED)
+                var at = 0L
+                while (true) {
+                    step()
+                    val count = source.read(at, piece)
+                    if (count == 0) break
+                    target.write(at, piece, count)
+                    at += count
+                }
+            } finally {
+                target.close()
+            }
+        } finally {
+            source.close()
+        }
+    }
 
     override fun read(path: String): ByteArray {
         val file = open(at(path), O_RDONLY or O_CLOEXEC)
@@ -150,7 +237,7 @@ class PosixFolder(root: String) : Folder {
         try {
             writeAll(temp, bytes)
             if (modified != null) mark(temp, modified)
-            if (rename(at(temp), at(path)) != 0) throw failure("rename", path)
+            if (posixRename(at(temp), at(path)) != 0) throw failure("rename", path)
         } catch (e: IOException) {
             remove(at(temp))
             throw e
@@ -180,7 +267,7 @@ class PosixFolder(root: String) : Folder {
     override fun move(from: String, to: String, modified: Long?): Boolean {
         if (!exists(from)) return false
         makeFolders(at(to))
-        if (rename(at(from), at(to)) != 0) return false
+        if (posixRename(at(from), at(to)) != 0) return false
         if (modified != null) mark(to, modified)
         return true
     }
@@ -207,5 +294,8 @@ class PosixFolder(root: String) : Folder {
 
     private companion object {
         const val PART = 64 * 1024
+
+        // How much is copied between two looks at whether to go on.
+        const val COPIED = 1024 * 1024
     }
 }

@@ -10,15 +10,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** What every system's [Folder] has to do, tried on a real disk; each system names a place that is not there yet. */
-abstract class FolderTest(private val folder: Folder) {
+/** What every system's [Folder] and [Disk] has to do, tried on a real disk; each system names a place that is not there yet. */
+abstract class FolderTest(private val folder: Disk, /** Makes a link to [to] at [at], both paths from the folder. */ private val link: (to: String, at: String) -> Unit) {
     @AfterTest
     fun empty() {
         fun clear(path: String) {
-            for (entry in folder.list(path).orEmpty()) {
-                val below = if (path.isEmpty()) entry.name else "$path/${entry.name}"
-                if (entry.isFolder) clear(below) else folder.delete(below)
-            }
+            if (folder.delete(path)) return
+            if (!folder.isLink(path)) for (name in folder.names(path).orEmpty()) clear(if (path.isEmpty()) name else "$path/$name")
             folder.delete(path)
         }
         clear("")
@@ -103,6 +101,97 @@ abstract class FolderTest(private val folder: Folder) {
         } finally {
             file.close()
         }
+    }
+
+    @Test
+    fun linksAreToldFromWhatTheyLeadTo() {
+        folder.write("web/a.md", "x".encodeToByteArray())
+        link("web", "to-web")
+        link("web/a.md", "to-a")
+        link("nowhere", "to-nothing")
+        assertEquals(setOf("web", "to-web", "to-a", "to-nothing"), folder.names()?.toSet())
+        assertEquals(setOf("web", "to-web", "to-a"), folder.list()?.map { it.name }?.toSet())
+        assertEquals(listOf(true, true, true, false, false), listOf("to-web", "to-a", "to-nothing", "web", "gone").map(folder::isLink))
+        val real = assertNotNull(folder.real(""))
+        assertEquals("$real/web/a.md", folder.real("web/a.md"))
+        assertEquals("$real/web/a.md", folder.real("to-web/a.md"))
+        assertEquals("$real/web/a.md", folder.real("to-a"))
+        assertNull(folder.real("to-nothing"))
+        assertNull(folder.real("gone"))
+        // The link goes, or gets another name, and what it leads to stays as it is.
+        assertTrue(folder.rename("to-web", "web-too"))
+        assertTrue(folder.isLink("web-too"))
+        for (name in listOf("web-too", "to-a", "to-nothing")) assertTrue(folder.delete(name), name)
+        assertEquals("x", folder.readText("web/a.md"))
+    }
+
+    @Test
+    fun foldersAreMadeAndMovedWithWhatTheyHold() {
+        folder.write("a.md", "a".encodeToByteArray())
+        assertTrue(folder.makeFolder("one"))
+        assertFalse(folder.makeFolder("one"), "there already")
+        assertFalse(folder.makeFolder("a.md"))
+        assertFalse(folder.makeFolder("two/three"), "only in one that is there")
+        assertTrue(folder.rename("a.md", "one/a.md"))
+        assertTrue(folder.rename("one", "two"))
+        assertEquals("a", folder.readText("two/a.md"))
+        assertFalse(folder.rename("one", "three"))
+        assertNull(folder.names("one"))
+        assertNull(folder.names("two/a.md"))
+        assertEquals(listOf("two"), folder.names())
+    }
+
+    @Test
+    fun aNewFileIsWrittenAtAnyPlace() {
+        folder.write("first.md", ByteArray(1))
+        val file = folder.create("made.bin")
+        file.write(3, "def".encodeToByteArray())
+        file.write(0, "abcxxx".encodeToByteArray(), 3)
+        file.close()
+        assertEquals("abcdef", folder.readText("made.bin"))
+        assertFailsWith<IOException> { folder.create("made.bin") }
+        assertEquals("abcdef", folder.readText("made.bin"), "one that is there is not touched")
+        folder.create("hole.bin").run {
+            write(0, "abc".encodeToByteArray())
+            resize(5_000_000_000)
+            close()
+        }
+        assertEquals(5_000_000_000, folder.entry("hole.bin")?.size)
+        val piece = ByteArray(5)
+        folder.open("hole.bin").run {
+            assertEquals(5, read(0, piece))
+            assertEquals("abc\u0000\u0000", piece.decodeToString())
+            assertEquals(2, read(4_999_999_998, piece))
+            close()
+        }
+        // What a link that leads nowhere points to is not made through it.
+        link("elsewhere", "dangling")
+        assertFailsWith<IOException> { folder.create("dangling") }
+        assertFalse(folder.exists("elsewhere"))
+    }
+
+    @Test
+    fun aFileIsCopiedInPiecesAndNotOverAnother() {
+        val large = ByteArray(3_000_001) { (it * 7).toByte() }
+        folder.write("a.bin", large)
+        var steps = 0
+        folder.copy("a.bin", "b.bin") { steps++ }
+        assertContentEquals(large, folder.read("b.bin"))
+        assertTrue(steps > 2, "$steps")
+        folder.write("c.bin", ByteArray(1))
+        assertFailsWith<IOException> { folder.copy("a.bin", "c.bin") }
+        assertEquals(1, folder.read("c.bin").size)
+        assertFailsWith<IOException> { folder.copy("gone.bin", "d.bin") }
+        assertFalse(folder.exists("d.bin"))
+        // Whoever has enough of it throws, and has what was copied until then.
+        assertFailsWith<IllegalStateException> { folder.copy("a.bin", "e.bin") { error("enough") } }
+    }
+
+    @Test
+    fun theDiskSaysItsRoom() {
+        folder.write("first.md", ByteArray(1))
+        val total = assertNotNull(folder.total)
+        assertTrue(total > 0 && assertNotNull(folder.free()) in 0..total)
     }
 
     @Test
