@@ -573,7 +573,7 @@ class KpuiView @JvmOverloads constructor(
     private fun tellScreen() {
         if (Build.VERSION.SDK_INT < 31) return
         val mode = display?.mode
-        val activity = activity() ?: return
+        val activity = activityOf(context) ?: return
         // Only rates the screen changes to without going dark for a moment, and none beside
         // another app, which may move.
         val rate = if (calmScreen.paceNanos == 0L || mode == null || activity.isInMultiWindowMode) 0f
@@ -595,12 +595,6 @@ class KpuiView @JvmOverloads constructor(
         return if (abs(rate - calmRate) < 1f) (1_000_000_000L / rate).toLong() else 0L
     }
 
-    private fun activity(): Activity? {
-        var at: Context? = context
-        while (at is ContextWrapper && at !is Activity) at = at.baseContext
-        return at as? Activity
-    }
-
     /** The fast screen back at once. */
     private fun wakeScreen() {
         if (calmScreen.stop()) tellScreen()
@@ -613,7 +607,7 @@ class KpuiView @JvmOverloads constructor(
      */
     private fun applySystemBars(window: Window, drawn: Boolean = true) {
         if (isInputMethod) return applyButtonsUnderKeys(window)
-        val activity = context as? Activity ?: return
+        val activity = activityOf(context) ?: return
         // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
         // system lays a scrim over that in the colour of the window's background: a strip of
         // another colour under an app's own bar. The content goes on behind the buttons

@@ -436,7 +436,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         // The list says something came later, but it is not here: an RCS chat.
         val last = messages.lastOrNull()
-        if (last != null && conversation.at > last.at + 60_000L) {
+        if (last != null && conversation.at > last.at + LATER_MILLIS) {
             div {
                 id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(16.px); mb(8.px); p(12.px); drop(14f); bg(palette.surface); flexNone()
                 icon(AppIcons.Chat) { size(18.px); stroke(2f); color(palette.textMuted); flexNone() }
