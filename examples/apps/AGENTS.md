@@ -84,6 +84,11 @@ The root `AGENTS.md` applies; besides it:
   `PhoneSkinTest`. On Android the phone, its calls and the call page share one `SkinHost` (`PhoneCalls.skins`).
   The notes' list and an open note too (`NotesSkins.kt`, `NotesContract`, `NotesSkinTest`): what the app draws in
   a part takes its look from a role (`lookOf("card")`), and what hangs from a button goes into `holds`.
+  The launcher's home screen, its edit mode and all apps too (`LauncherSkins.kt`, `LauncherContract`,
+  `LauncherSkinTest`): it lies on the wallpaper (`behind`, `ink`, `veil`, `alpha`). The pages are ordered by
+  numbers, so ask `LauncherView` for its boxes (`homeBox` and its like) and do not count heights by hand: a
+  skin may have the dock at the side. Hosts take the colour of the status bar's signs from the view (`darkSigns`),
+  not from the model.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

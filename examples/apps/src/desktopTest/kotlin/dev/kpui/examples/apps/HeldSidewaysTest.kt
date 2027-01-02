@@ -256,7 +256,7 @@ class HeldSidewaysTest {
     @Test
     fun theDrawersNextPageDoesNotShowBehindTheButtons() {
         val window = open { LauncherView(LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Friday, 18 December" })) }
-        window.press("all-apps")
+        window.press("home.apps")
         assertTrue(window.shows("Browser"))
         val beside = window.find { it.text != null && it.isVisible && it.visibleBounds.right > page.right + 1f }
         assertEquals(emptyList(), beside)

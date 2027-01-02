@@ -467,7 +467,7 @@ class LauncherTest {
     @Test
     fun theDrawerGoesOnAsFastAsTheFingerThatLetItGo() {
         // Pulled 160 of the 320 or so pixels at 625 a second, 5 a frame.
-        fun shift() = window.boundsOf("search").y
+        fun shift() = window.boundsOf("search").y - 12f
         host.renderFrame()
         fingerDown(195f, 600f)
         for (step in 1..32) {
@@ -2241,14 +2241,14 @@ class LauncherTest {
         model.startEditing()
         model.showPage(0)
         host.renderPng()
-        window.click("remove-page")
+        window.click("edit.remove-page")
         host.renderPng()
         assertTrue(window.shows("Remove page 1?"), "a page, its apps and widgets go only after a yes")
         assertTrue(window.shows("Its "), "it says what goes with the page")
         window.click("removal-cancel")
         host.renderPng()
         assertEquals(2, model.pages.size, "cancelled, the page stays")
-        window.click("remove-page")
+        window.click("edit.remove-page")
         host.renderPng()
         window.click("removal-confirm")
         host.renderPng()
@@ -2394,7 +2394,7 @@ class LauncherTest {
         window.click("removal-confirm")
         host.renderPng()
         assertNull(model.clockSpot)
-        window.click("open-settings")
+        window.click("edit.settings")
         host.renderPng()
         window.click("clock-shown")
         host.renderPng()
@@ -2468,7 +2468,7 @@ class LauncherTest {
         host.renderPng()
         model.startEditing()
         host.renderPng()
-        window.click("open-settings")
+        window.click("edit.settings")
         host.renderPng()
         window.click("search-bottom")
         window.click("clock-center")
@@ -2497,7 +2497,7 @@ class LauncherTest {
         model.startEditing()
         host.renderPng()
         assertTrue(model.darkSigns)
-        window.click("open-settings")
+        window.click("edit.settings")
         host.renderPng()
         val page = window.boundsOf("settings")
         assertEquals(Rect(0f, 0f, 390f, 800f), page, "the whole screen")
@@ -3089,7 +3089,7 @@ class LauncherTest {
     private fun pickWidget(kind: String) {
         model.startEditing()
         host.renderPng()
-        window.click("open-widgets")
+        window.click("edit.widgets")
         host.renderPng()
         window.click("widget-app-kpui")
         host.renderPng()
@@ -3188,7 +3188,7 @@ class LauncherTest {
         openWith(MemoryStore(), RecordingWidgets())
         model.startEditing()
         host.renderPng()
-        window.click("open-widgets")
+        window.click("edit.widgets")
         host.renderPng()
         assertTrue(window.shows("4 widgets"), "the app, with how many it has")
         assertTrue(runCatching { window.boundsOf("pick-sample-Weather") }.isFailure, "its widgets one tap further")
@@ -3208,7 +3208,7 @@ class LauncherTest {
         host = HeadlessWindow(390, 420, clock = VirtualClock()) { LauncherView(model) }
         model.startEditing()
         host.renderPng()
-        window.click("open-widgets")
+        window.click("edit.widgets")
         host.renderPng()
         window.click("widget-app-kpui")
         host.renderPng()
@@ -3229,7 +3229,7 @@ class LauncherTest {
         model.addPage()
         model.showPage(0)
         host.renderPng()
-        val at = centerOf("all-apps")
+        val at = centerOf("home.apps")
         fingerDown(at.x + 60f, at.y)
         fingerMove(at.x + 20f, at.y)
         fingerMove(at.x - 80f, at.y)

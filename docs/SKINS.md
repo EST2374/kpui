@@ -1,9 +1,9 @@
 # Skins: another look for an app, as data
 
 A designer can give one of the apps another look and another arrangement, and its user picks it
-while the app runs. What the app does stays the same. The engine is the module `kpui-skin`, and three
-apps are on it: the calculator, the phone and the notes (`examples/apps`, `calculator/CalculatorSkins.kt`,
-`phone/PhoneSkins.kt` and `notes/NotesSkins.kt`).
+while the app runs. What the app does stays the same. The engine is the module `kpui-skin`, and four
+apps are on it: the calculator, the phone, the notes and the launcher (`examples/apps`,
+`calculator/CalculatorSkins.kt`, `phone/PhoneSkins.kt`, `notes/NotesSkins.kt` and `launcher/LauncherSkins.kt`).
 
 ![The calculator's own look, its four skins and the page they are chosen on](images/calculator-skins.png)
 
@@ -12,6 +12,8 @@ apps are on it: the calculator, the phone and the notes (`examples/apps`, `calcu
 ![The phone's own look and its skins Paper, Handset and Board: the dial pad above, a call below](images/phone-skins.png)
 
 ![The notes' own look and its skins Paper, Dock and Index: the list above, an open note below](images/notes-skins.png)
+
+![The launcher's own look and its skins Paper, Rail and Mono: the home screen above, all apps below](images/launcher-skins.png)
 
 A skin is a JSON file. There is no code in it, no address and no file name, so a skin from a
 stranger can look bad at worst, and the validator keeps it from being unusable.
@@ -154,6 +156,17 @@ The buttons have some more:
 
 `"floats": true`, for a button or a box, draws the fine edge and the low shadow of what lies over a page, in
 place of a `border`.
+
+**On the wallpaper.** The launcher lies on a picture of its user's. A skin covers it with a `fill` for `home` and
+`drawer`, or lets it show (`"none"`), and has two things more for that:
+
+- **Three colours that go by what is behind them**: `ink`, white on a dark wallpaper and nearly black on a light
+  one; `inkMuted`, a little paler; and `veil`, the other way round, for what `ink` is read on.
+- **`alpha`**, from 0.05 to 1: how much of what is behind it a `fill` covers. Two numbers, `[0.16, 0.32]`, are
+  for a dark wallpaper and for a light one. A style with a `fill` of its own and no `alpha` is solid.
+
+Nobody can measure a word on a picture beforehand. So a colour of the skin's own is checked as it is drawn there,
+and is black or white where it could not be read. What a skin covers is measured like everywhere else.
 
 The word itself has a role of its own for its colour and size (`caption`, `letters`, `callWord`).
 Where a skin leaves the arrangement to the app, `face`, `word` and the button's shape come with the
@@ -301,6 +314,37 @@ scroll. The trash, the account and the slides keep the app's arrangement, in the
 A note may have a colour, which its user gave it. It goes before whatever the skin has behind a card or the
 page, and words that could not be read on it are black or white there.
 
+### What the launcher has
+
+Three screens: `home`; `edit`, the same while it is arranged, after a long press on a free place; and `drawer`, all
+apps. The settings, the kids mode and the choice of a widget keep the app's arrangement, in the skin's colours.
+
+| Role | Slots | Where |
+| --- | --- | --- |
+| `home`, `drawer` | None: what is behind the home screen and behind all apps. Without a `fill` it is the wallpaper | |
+| `pages` | `home.pages`, the pages with the apps, the folders, the clock and the widgets: at least 260 × 180, and 320 high on an upright phone | `home`, `edit` |
+| `clock`, `date`, `label`, `folder`, `badge` | None: the clock and the day under it, the name under an app, a folder, and the number on an app | In `home.pages`; `label`, `folder` and `badge` in `drawer.apps` too |
+| `dots` | `home.dots` and `drawer.dots`, which page is shown | All three |
+| `apps` | `home.apps`, which opens all apps; `appsWord` is the role of its word | `home` |
+| `dock` | `home.dock`. With `"columns": 1` its apps are below each other | `home`, `edit` |
+| `edit` | `edit.wallpaper`, `edit.add-page`, `edit.widgets`, `edit.remove-page`, `edit.settings`, `edit.done`; `editWord` is the role of their words, which may take two lines | `edit` |
+| `search` | `drawer.search`. Needed while the keyboard is open | `drawer` |
+| `result` | `drawer.results`, what the search finds besides apps. Needed while the keyboard is open | `drawer` |
+| `tab` | `drawer.tabs`, the user's own apps or those of the work profile | `drawer` |
+| `drawerApps` | `drawer.apps`, in up to six `columns`. With one or two they are lines, with the name beside the icon. Needed while the keyboard is open | `drawer` |
+| `panel` | None: the card of an open folder | |
+
+Not always there, and then without room: both rows of dots with a single page, the dock where its user turned it
+off, the results, and the tabs without a work profile. In the edit mode the dots are there at all times.
+
+`home` and `edit` have a usual arrangement and a `wide` one, `drawer` a usual one and a `low` one. The user may have
+chosen to have the search field at the foot. That holds in the launcher's own arrangement (`drawerFoot`, which a skin
+may have as well); a skin that arranges `drawer` and not `drawerFoot` has the field where it puts it.
+
+What a finger does is the same in every skin, wherever the parts are: a swipe turns the page or opens all apps, a
+long press arranges, an app is dragged into the dock. How many rows and columns the pages have is the user's
+choice, and the icons are of the shape the user set.
+
 JSON and not TOML: it is read with kotlinx.serialization, which the apps have already.
 
 ## The validator
@@ -342,7 +386,7 @@ For a designer the file is followed while it is edited, and what is wrong is pri
 ./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/my-skin.json"
 ```
 
-(`--app=phone` or `--app=notes` for one of theirs.)
+(`--app=phone`, `--app=notes` or `--app=launcher` for one of theirs.)
 
 A file caught halfway through saving is no skin, and the last good one stays.
 
@@ -405,6 +449,11 @@ Each step is a branch of its own and leaves the app working.
   and for half of a tablet, menus that hang from a button wherever it is, a colour of the user's that goes
   before the skin's. *Done when* the notes without a skin look as before, every skin writes, ticks, pins and
   reads alike, and a switch in the middle of a word keeps the caret.
+- [x] **SK14 The launcher.** The home screen, the same while it is arranged, and all apps, with the skins Paper,
+  Rail and Mono. *New there:* screens on a wallpaper, fills that let it through, colours that go by it, boxes that
+  are known before the layout for what is ordered by numbers, words of two lines. *Done when* the launcher without
+  a skin looks as before, every skin opens, searches, arranges and turns pages alike, and a switch keeps the page,
+  the open drawer and what was typed in it.
 - [ ] **SK5 On a phone.** The skins on a real phone, with a large font and with TalkBack.
   - The prototype before this engine was on a Galaxy S24 Ultra on 2026-12-31, with three skins that
     could arrange less. This engine has been on no phone yet.

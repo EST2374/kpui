@@ -40,6 +40,7 @@ import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.launcher.launcherSkins
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
@@ -213,15 +214,22 @@ private fun launcherShots(shot: Shot) {
         catalog: SampleCatalog = SampleCatalog(),
         guide: Boolean = false,
         runner: CommandRunner? = null,
+        skin: String = "kpui",
+        mode: ThemeMode = ThemeMode.Dark,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
+        // Its own look is always dark; a skin goes by the system.
+        SystemAppearance.isDark = mode == ThemeMode.Dark && skin != "kpui"
+        val skins = launcherSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
         val model = LauncherModel(
             catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide, commandRunner = runner,
         )
-        shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
+        shot(name, width, height, mode, { LauncherView(model, skins = skins) }) { window ->
+            if (name == "launcher-skins") skins.open()
             interact(window, model)
             window.renderPng()
         }
+        SystemAppearance.isDark = false
     }
     launcher("launcher-home")
     launcher("launcher-home-light") { _, model -> model.wallpaperTone = WallpaperTone.Light }
@@ -419,7 +427,7 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-remove-page") { window, model ->
         model.startEditing()
         window.renderPng()
-        window.window.click("remove-page")
+        window.window.click("edit.remove-page")
         window.advance(600)
     }
     // The clock lifted in the edit mode and carried down the page, where two rows are free.
@@ -549,6 +557,21 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-folder-open", layout = withFolder) { _, model ->
         model.openFolder("folder:1")
     }
+    // The same in the skins that come with it (docs/SKINS.md).
+    for (skin in listOf("Paper", "Rail", "Mono")) {
+        val shot = "launcher-skin-${skin.lowercase()}"
+        launcher(shot, skin = skin, mode = ThemeMode.Light)
+        launcher("$shot-dark", skin = skin) { _, model -> model.badges = mapOf("sample.mail" to 12, "sample.phone" to 3) }
+        launcher("$shot-light-wallpaper", skin = skin, mode = ThemeMode.Light) { _, model -> model.wallpaperTone = WallpaperTone.Light }
+        launcher("$shot-edit", skin = skin, mode = ThemeMode.Light) { _, model -> model.startEditing() }
+        launcher("$shot-drawer", skin = skin, mode = ThemeMode.Light) { window, model -> model.openDrawer(); window.advance(600) }
+        launcher("$shot-search", skin = skin, mode = ThemeMode.Light) { window, model -> model.openDrawer(); model.search("ma"); window.advance(600) }
+        launcher("$shot-landscape", 844, height = 390, skin = skin, mode = ThemeMode.Light)
+        launcher("$shot-landscape-drawer", 844, height = 390, skin = skin, mode = ThemeMode.Light) { window, model -> model.openDrawer(); window.advance(600) }
+        launcher("$shot-folder", layout = withFolder, skin = skin, mode = ThemeMode.Light) { window, model -> model.openFolder("folder:1"); window.advance(600) }
+        launcher("$shot-remove", skin = skin, mode = ThemeMode.Light) { window, model -> model.startEditing(); window.renderPng(); window.window.click("edit.remove-page"); window.advance(600) }
+    }
+    launcher("launcher-skins", mode = ThemeMode.Light)
     // A folder of 21 apps: its panel is as large as one of sixteen, with a mark for the scrolling.
     val many = SampleCatalog().apps().map { it.id }.filter { it != "sample.mail" }.take(21)
     val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +

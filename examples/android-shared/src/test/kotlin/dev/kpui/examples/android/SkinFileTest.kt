@@ -23,8 +23,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowEnvironment
 
-/** A skin that another app opens with the calculator, the phone or the notes, or shares with it (SkinFiles.kt). */
+/** A skin that another app opens with the calculator, the phone, the notes or the launcher, or shares with it (SkinFiles.kt). */
 @RunWith(RobolectricTestRunner::class)
 class SkinFileTest {
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -107,6 +108,19 @@ class SkinFileTest {
         note.destroy()
     }
 
+    @Test
+    fun theLauncherIsOfferedOneToo() {
+        Robolectric.setupContentProvider(Chat::class.java, "org.example.chat")
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://org.example.chat/launcher.json"), "application/json")
+        // The launcher asks whether it may read the wallpaper, and the simulated phone has no storage to ask about.
+        ShadowEnvironment.addExternalDir("storage")
+        val launcher = Robolectric.buildActivity(LauncherActivity::class.java, intent).create()
+        val skins = launcher.get().skins
+        skins.awaitOffer()
+        assertEquals("Harbour", skins.offer?.check?.skin?.name)
+        launcher.destroy()
+    }
+
     /** A chat with a skin somebody sent. */
     class Chat : ContentProvider() {
         override fun onCreate(): Boolean = true
@@ -119,6 +133,7 @@ class SkinFileTest {
             val app = when (uri.lastPathSegment) {
                 "phone.json" -> "phone"
                 "notes.json" -> "notes"
+                "launcher.json" -> "launcher"
                 else -> "calculator"
             }
             val skin = """{ "format": 1, "app": "$app", "contract": 1, "id": "com.example.harbour", "name": "Harbour", "tokens": { "corners": "round" } }"""

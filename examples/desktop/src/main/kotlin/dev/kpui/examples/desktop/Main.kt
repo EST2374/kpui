@@ -367,7 +367,12 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 // Windows has no such shell, and so no commands.
                 commandRunner = if (File("/bin/sh").canExecute()) ShellRunner("/bin/sh", File(System.getProperty("user.home"))) else null,
             )
-            window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
+            val skins = dev.kpui.examples.apps.launcher.launcherSkins(Kpui.settings("launcher"))
+            skins.followFile(args)
+            window(title = "Launcher", width = 400, height = 820) { LauncherView(model, skins = skins) }.also { model.startClock() }.whenClosed {
+                model.release()
+                skins.release()
+            }
         }
         "isle" -> run {
             // The showcase launcher, with the same made-up apps; settings of its own.

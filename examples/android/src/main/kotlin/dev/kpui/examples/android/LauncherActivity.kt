@@ -76,6 +76,7 @@ import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.ShellRunner
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.launcher.launcherSkins
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
 import java.io.ByteArrayInputStream
@@ -137,6 +138,9 @@ class LauncherActivity : Activity() {
     private var barHidden = false
     private val signs = ArrayList<Subscription>()
 
+    internal val skins by lazy { launcherSkins(Kpui.settings("launcher")) }
+    private lateinit var home: LauncherView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The side key, which can start kpui only as this activity: the app it stands for first,
@@ -152,7 +156,8 @@ class LauncherActivity : Activity() {
         )
         widgets.onKeptMade = model::addMadeWidget
         widgets.onGone = model::dropGoneWidgets
-        view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        home = LauncherView(model, systemWallpaper = true, skins = skins)
+        view = setKpuiContent { home }
         widgets.view = view
         // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
         // free: the insets go on saying so, or the home screen would move up into it.
@@ -166,6 +171,7 @@ class LauncherActivity : Activity() {
         StatusBarOverlay.onCurrent = ::placeStatusBar
         signs += model.observe(::placeStatusBar)
         signs += model.observeDrawer(::placeStatusBar)
+        signs += skins.observe(::placeStatusBar)
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
             model.wallpaperTone = tone
@@ -186,6 +192,8 @@ class LauncherActivity : Activity() {
         }
         // Only the system may send these, so nobody else needs to be kept out.
         registerReceiver(profiles, filter)
+        // Not again when Android brings the activity back.
+        if (savedInstanceState == null) offerSkin(intent, skins)
     }
 
     /**
@@ -201,7 +209,7 @@ class LauncherActivity : Activity() {
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
         // Before Android 11 hideSystemBar leaves the system's where it is.
-        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns, model.signsNeedShade) else null)
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(home.darkSigns, home.signsNeedShade) else null)
     }
 
     /**
@@ -270,6 +278,8 @@ class LauncherActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         // Turned, another strip of the wallpaper is behind the bar.
         readWallpaper()
+        // In dark mode a skin may have another ground. The view hears of it after this.
+        window.decorView.post(::placeStatusBar)
     }
 
     override fun onPause() {
@@ -289,6 +299,7 @@ class LauncherActivity : Activity() {
         // A new language or wallpaper makes the launcher anew: the clock and the contacts of this
         // one would go on, and keep it and every app's icon in memory.
         model.release()
+        skins.release()
         super.onDestroy()
     }
 
@@ -374,6 +385,7 @@ class LauncherActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (SideKeyStart.handle(this, intent)) return
+        offerSkin(intent, skins, again = true)
         // The home button while the launcher is already in front. Pressed in an app, the same
         // intent brings the launcher to the front: then it shows what the user left ([leave]).
         // Android's launcher tells the two apart this way.

@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.settings.heading
 import dev.kpui.examples.apps.settings.lookPage
 import dev.kpui.examples.apps.settings.lookSummary
 import dev.kpui.examples.apps.settings.settingsThemes
+import dev.kpui.skin.SkinHost
 import dev.kpui.examples.apps.whatsNew
 
 /** The narrowest a settings row's choices get, the same in every row. */
@@ -67,6 +68,7 @@ enum class LauncherSettingsPage {
  */
 internal class LauncherSettingsView(
     private val model: LauncherModel,
+    private val skins: SkinHost,
     private val glyph: ParentElement.(LauncherApp, Px) -> Unit,
 ) : View() {
     private val themes = settingsThemes(ThemeMode.Dark)
@@ -486,6 +488,11 @@ internal class LauncherSettingsView(
     }
 
     private fun ParentElement.moreRows() {
+        linkRow("skins-open", "Look", skins.current.name) {
+            // The home screen is what one wants to see in it.
+            model.closeSettings()
+            skins.open()
+        }
         linkRow("look-open", "Shape and colour", lookSummary()) { model.openLook() }
         linkRow("kids-setup-open", "Kids mode", "Large tiles of the apps you pick, behind a PIN") { model.openKidsSetup() }
         linkRow("guide-again", "Guide", "The first steps once more") { model.startGuide() }
