@@ -1,7 +1,9 @@
 package dev.kpui.shell
 
 import dev.kpui.CalendarDate
-import java.util.TimeZone
+import dev.kpui.examples.platform.name
+import dev.kpui.examples.platform.zoneNamed
+import dev.kpui.examples.platform.zoneNames
 import platform.posix.getpid
 import platform.posix.remove
 import kotlin.test.AfterTest
@@ -14,7 +16,7 @@ class CalendarFolderTest {
     private val folder = "/tmp/kpui-shell-calendars-${getpid()}"
     private val switches = "$folder/calendar-own.properties"
     private val written = LinkedHashSet<String>()
-    private var zone = TimeZone.getTimeZone("Europe/Vienna")
+    private var zone = zoneNamed("Europe/Vienna")
     private val calendars = CalendarFolder("$folder/calendar", switches) { zone }
 
     private fun file(path: String, text: String) {
@@ -75,7 +77,7 @@ class CalendarFolderTest {
         assertTrue(all.single { it.title == "Bins" }.let { it.task && it.done })
         // The other days, another clock.
         assertEquals(listOf("2027-01-05 19:00 – 20:30 Choir"), shown(day(2027, 1, 5)..day(2027, 1, 5)).filter { "Choir" in it })
-        zone = TimeZone.getTimeZone("America/New_York")
+        zone = zoneNamed("America/New_York")
         assertTrue("2026-12-23 08:00 – 08:45 Dentist" in shown())
     }
 
@@ -122,7 +124,7 @@ class CalendarFolderTest {
     @Test
     fun zonesFollowTheirRules() {
         fun hours(zone: String, year: Int, month: Int, day: Int, hour: Int) =
-            TimeZone.getTimeZone(zone).getOffset((CalendarDate(year, month, day).epochDay * 24 + hour) * 3_600_000L) / 3_600_000f
+            zoneNamed(zone).getOffset((CalendarDate(year, month, day).epochDay * 24 + hour) * 3_600_000L) / 3_600_000f
         // The changes in the file, and the rule for the years after them.
         for (year in listOf(2026, 2060)) {
             val last = (31 downTo 25).first { CalendarDate(year, 3, it).dayOfWeek == 7 }
@@ -138,8 +140,8 @@ class CalendarFolderTest {
             assertEquals(5.75f, hours("Asia/Kathmandu", year, 7, 1, 0))
             assertEquals(-3f, hours("America/Sao_Paulo", year, 1, 1, 0))
         }
-        assertEquals("UTC", TimeZone.getTimeZone("Nowhere/Nothing").id)
-        assertEquals("UTC", TimeZone.getTimeZone("../../../etc/passwd").id)
-        assertTrue("Europe/Vienna" in TimeZone.getAvailableIDs() && "America/Argentina/Buenos_Aires" in TimeZone.getAvailableIDs())
+        assertEquals("UTC", zoneNamed("Nowhere/Nothing").name)
+        assertEquals("UTC", zoneNamed("../../../etc/passwd").name)
+        assertTrue("Europe/Vienna" in zoneNames && "America/Argentina/Buenos_Aires" in zoneNames)
     }
 }

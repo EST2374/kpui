@@ -59,6 +59,48 @@ interface Folder {
 
     /** Deletes the file, or the empty folder, [path] and says whether it did. */
     fun delete(path: String): Boolean
+
+    /**
+     * Opens the file [path] to read it in pieces ([OpenFile]). Throws an [IOException] when it cannot
+     * be opened. A folder of a system that cannot hold a file open reads it whole once and gives
+     * the pieces from memory.
+     */
+    fun open(path: String): OpenFile = WholeFile(read(path))
+}
+
+/**
+ * A file held open and read at any place, without reading it whole: a log of gigabytes, of which a
+ * screen of lines shows. It may grow or be cut short while it is open. Reading waits for the disk
+ * as a [Folder]'s calls do, and several threads may read at once.
+ */
+interface OpenFile {
+    /** How many bytes the file has now. Throws an [IOException] when the system does not say. */
+    val size: Long
+
+    /**
+     * Reads up to [length] bytes from the place [at] on into [into], from its start, and gives how
+     * many came: fewer where the file ends before, none at its end and after it. Throws an
+     * [IOException] when the file cannot be read.
+     */
+    fun read(at: Long, into: ByteArray, length: Int = into.size): Int
+
+    /** Gives the file back to the system; nothing is read from it afterwards. */
+    fun close()
+}
+
+// A file that was read whole, for the folders that cannot hold one open.
+private class WholeFile(private val bytes: ByteArray) : OpenFile {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun read(at: Long, into: ByteArray, length: Int): Int {
+        if (at < 0) throw IOException("No place in a file: $at")
+        val count = minOf(length.toLong(), bytes.size - at).toInt()
+        if (count <= 0) return 0
+        bytes.copyInto(into, 0, at.toInt(), at.toInt() + count)
+        return count
+    }
+
+    override fun close() {}
 }
 
 /** The text of the file [path], which is UTF-8. Throws an [IOException] when it cannot be read. */

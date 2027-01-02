@@ -37,6 +37,7 @@ import dev.kpui.examples.apps.calendar.RemindLater
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +66,7 @@ fun phoneBackend(context: Context): Backend {
 class OwnCalendars private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val folder = File(context.filesDir, "calendars")
-    private val stored = StoredCalendars(folder, account = { CalendarSync.place(phoneBackend(context), "kpui, on this phone") })
+    private val stored = StoredCalendars(JavaFolder(folder), account = { CalendarSync.place(phoneBackend(context), "kpui, on this phone") })
 
     /** The sync, for the calendar's account screen. */
     val sync = CalendarSync(stored, phoneBackend(context), FileSyncStore(File(folder, ".kpui-sync.json")))

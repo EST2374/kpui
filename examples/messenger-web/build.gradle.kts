@@ -40,11 +40,11 @@ kotlin {
             // What of the apps that have moved off Java's classes still needs them, and their folder (examples/platform).
             kotlin.srcDir(rootProject.file("examples/apps/src/jvmMain/kotlin"))
             kotlin.srcDir(rootProject.file("examples/platform/src/jvmMain/kotlin"))
-            kotlin.include("dev/kpui/examples/platform/JavaFolder.kt")
+            kotlin.include("dev/kpui/examples/platform/JavaFolder.kt", "dev/kpui/examples/platform/NoChannels.kt")
             kotlin.srcDir(rootProject.file("examples/isle-web/src/commonMain/kotlin"))
             kotlin.srcDir(rootProject.file("examples/messenger-matrix/src/commonMain/kotlin"))
             kotlin.srcDir(rootProject.file("examples/backend-client/src/commonMain/kotlin"))
-            kotlin.include("java/**", "kotlinx/**", "dev/kpui/examples/apps/sync/FolderStore.kt", "dev/kpui/examples/apps/sync/JavaLang.kt")
+            kotlin.include("java/**", "kotlinx/**", "dev/kpui/examples/apps/sync/FolderStore.kt")
             kotlin.include(webAppSources.map { "dev/kpui/examples/apps/$it" })
             // The chats as a file are written here as everywhere, so the page of all the apps' stand-in stays out.
             kotlin.exclude((webJvmSources - "chat/ChatExport.kt").map { "dev/kpui/examples/apps/$it" })

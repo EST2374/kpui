@@ -2,7 +2,11 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.CalendarDate
 import dev.kpui.examples.apps.clock.two
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.name
+import dev.kpui.examples.platform.zoneNamed
+import dev.kpui.examples.platform.zoneNames
+import kotlin.math.abs
 
 /**
  * One line of an iCalendar object (RFC 5545), unfolded: [head] is what is before the colon, the
@@ -141,15 +145,18 @@ object ICalendar {
         var bytes = 0
         var i = 0
         while (i < line.length) {
-            val point = line.codePointAt(i)
-            val size = if (point < 0x80) 1 else if (point < 0x800) 2 else if (point < 0x10000) 3 else 4
+            // A character beyond the first 65,536 is two of Kotlin's, and four bytes.
+            val two = line[i].isHighSurrogate() && i + 1 < line.length && line[i + 1].isLowSurrogate()
+            val code = line[i].code
+            val size = if (two) 4 else if (code < 0x80) 1 else if (code < 0x800) 2 else 3
             if (bytes + size > 75) {
                 out.append("\r\n ")
                 bytes = 1
             }
-            out.appendCodePoint(point)
+            out.append(line[i])
+            if (two) out.append(line[i + 1])
             bytes += size
-            i += Character.charCount(point)
+            i += if (two) 2 else 1
         }
         out.append("\r\n")
     }
@@ -201,7 +208,7 @@ internal object UtcZone : IcalZone {
 }
 
 /** A zone the platform knows. */
-internal class PlatformZone(val zone: TimeZone) : IcalZone {
+internal class PlatformZone(val zone: Zone) : IcalZone {
     // As WallTime.millis, which counts minutes.
     override fun utc(local: Long): Long {
         val millis = local * 1000L
@@ -216,13 +223,13 @@ internal class PlatformZone(val zone: TimeZone) : IcalZone {
     override fun local(utc: Long): Long = utc + zone.getOffset(utc * 1000L) / 1000
 
     companion object {
-        private val known: Set<String> by lazy { TimeZone.getAvailableIDs().toHashSet() }
+        private val known: Set<String> by lazy { zoneNames.toHashSet() }
 
         /** The IANA zone [id] names, also behind the prefix of the program that wrote it (`/mozilla.org/.../Europe/Vienna`). */
-        fun named(id: String): TimeZone? {
+        fun named(id: String): Zone? {
             var rest = id.trim().trim('/')
             while (true) {
-                if (rest in known) return TimeZone.getTimeZone(rest)
+                if (rest in known) return zoneNamed(rest)
                 if ('/' !in rest) return null
                 rest = rest.substringAfter('/')
             }
@@ -411,7 +418,7 @@ internal class IcalDuration(val days: Long, val seconds: Long) {
  * (RFC 5545, 3.6.5): the offsets around [year], with a yearly rule for each when its changes
  * follow one, and the changes of the years to come one by one when they do not.
  */
-internal fun describeZone(zone: TimeZone, year: Int): IcalComponent {
+internal fun describeZone(zone: Zone, year: Int): IcalComponent {
     // Every change from the year before on, as the moment and the offsets before and after.
     class Change(val at: Long, val before: Int, val after: Int)
     val changes = ArrayList<Change>()
@@ -433,7 +440,7 @@ internal fun describeZone(zone: TimeZone, year: Int): IcalComponent {
         day += 86_400_000L
     }
     fun offset(millis: Int): String {
-        val seconds = Math.abs(millis / 1000)
+        val seconds = abs(millis / 1000)
         return (if (millis < 0) "-" else "+") + two(seconds / 3600) + two(seconds / 60 % 60) + if (seconds % 60 == 0) "" else two(seconds % 60)
     }
     val usual = (changes.map { it.before } + zone.getOffset(first)).min()
@@ -458,7 +465,7 @@ internal fun describeZone(zone: TimeZone, year: Int): IcalComponent {
             }
         }
     }
-    return IcalComponent("VTIMEZONE", listOf(IcalLine("TZID", zone.id)), parts)
+    return IcalComponent("VTIMEZONE", listOf(IcalLine("TZID", zone.name)), parts)
 }
 
 // The rule changes that come every year on the same weekday of the same month follow, or null.

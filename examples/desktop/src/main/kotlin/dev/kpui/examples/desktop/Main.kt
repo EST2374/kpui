@@ -263,7 +263,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             if (file != null) {
                 // Read where it lies and followed as it grows; another file opened from the viewer replaces it.
                 model.openFile(file.name, follow = true) {
-                    dev.kpui.examples.apps.logs.LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath()))
+                    dev.kpui.examples.apps.logs.logFile(java.nio.channels.FileChannel.open(file.toPath()))
                 }
             } else {
                 model.append(dev.kpui.examples.apps.logs.SampleLogs.text(20_000))
@@ -491,7 +491,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             )
             val backend = backend()
             val stored = dev.kpui.examples.apps.contacts.stored.StoredContacts(
-                folder, starting = true, place = { dev.kpui.examples.apps.contacts.stored.ContactsSync.place(backend, "This computer") },
+                JavaFolder(folder), starting = true, place = { dev.kpui.examples.apps.contacts.stored.ContactsSync.place(backend, "This computer") },
             )
             val sync = dev.kpui.examples.apps.contacts.stored.ContactsSync(stored, backend, dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json")))
             val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, stored, settings = Kpui.settings("contacts"), contactsOnly = true)
@@ -503,6 +503,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val model = dev.kpui.examples.apps.messages.MessagesModel(
                 MadeUpPhone,
                 links = dev.kpui.examples.apps.links.WebLinks(
+                    dev.kpui.examples.apps.links.UrlLinkHttp(),
                     // A picture of a sensible size only: Skia reads the size before the pixels.
                     decode = { bytes -> dev.kpui.decodeImage(bytes).takeIf { it.width.toLong() * it.height <= 40_000_000L } },
                     opener = { target ->

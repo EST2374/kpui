@@ -22,6 +22,10 @@ class JavaFolder(private val root: File) : Folder {
 
     override fun read(path: String): ByteArray = at(path).readBytes()
 
+    // Held open where there is a disk (ChannelFile.kt). A page in a browser, which compiles this file over
+    // its own files in memory, has nothing to hold: there it is read whole, as a folder does by itself.
+    override fun open(path: String): OpenFile = opened(at(path)) ?: super.open(path)
+
     override fun write(path: String, bytes: ByteArray, modified: Long?) {
         val temp = at(besides(path))
         temp.parentFile?.mkdirs()

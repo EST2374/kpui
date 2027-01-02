@@ -1,0 +1,150 @@
+package dev.kpui.examples.apps.native
+
+import dev.kpui.CalendarDate
+import dev.kpui.PlatformRequest
+import dev.kpui.SettingsStore
+import dev.kpui.ThemeMode
+import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.calendar.BirthdayCalendar
+import dev.kpui.examples.apps.calendar.CalendarModel
+import dev.kpui.examples.apps.calendar.CalendarView
+import dev.kpui.examples.apps.calendar.EditScope
+import dev.kpui.examples.apps.calendar.EventDraft
+import dev.kpui.examples.apps.calendar.MemoryCalendars
+import dev.kpui.examples.apps.calendar.Repeat
+import dev.kpui.examples.apps.calendar.RepeatUnit
+import dev.kpui.examples.apps.calendar.StoredBirthdays
+import dev.kpui.examples.apps.calendar.StoredCalendars
+import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.apps.calendar.calendarThemes
+import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.apps.contacts.ContactDraft
+import dev.kpui.examples.apps.contacts.DraftNumber
+import dev.kpui.examples.apps.contacts.stored.StoredContacts
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.PosixFolder
+import dev.kpui.examples.platform.readText
+import dev.kpui.examples.platform.zoneNamed
+import dev.kpui.kpuiTest
+import dev.kpui.native.HeadlessWindow
+import kotlin.random.Random
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import platform.posix.mkdir
+
+/**
+ * The calendar as a program for Linux has it: its views drawn without Skia, its calendars and the
+ * contacts' cards in files without Java, by the time zones the system has.
+ */
+class CalendarTest {
+    private val place = "/tmp/kpui-calendar-${Random.nextLong().toULong()}"
+    private val calendars = PosixFolder("$place/calendar")
+    private val contacts = PosixFolder("$place/contacts")
+    private val vienna = zoneNamed("Europe/Vienna")
+
+    // Wednesday, 24 March 2027, ten in the morning in Vienna: its summer time begins on Sunday.
+    private val today = CalendarDate(2027, 3, 24).epochDay
+    private val time = SetClockTime(WallTime.millis(today * WallTime.DAY + 10 * 60, vienna), vienna)
+
+    private val asker = object : PlatformAsker {
+        override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+        override suspend fun openSettings() {}
+    }
+
+    @AfterTest
+    fun clean() {
+        fun empty(folder: Folder, path: String) {
+            for (entry in folder.list(path).orEmpty()) {
+                val inside = if (path.isEmpty()) entry.name else "$path/${entry.name}"
+                if (entry.isFolder) empty(folder, inside)
+                folder.delete(inside)
+            }
+        }
+        for (folder in listOf(calendars, contacts)) {
+            empty(folder, "")
+            folder.delete("")
+        }
+        PosixFolder(place).delete("")
+    }
+
+    private fun stored() = StoredCalendars(calendars, { vienna }, time::now, Dispatchers.Unconfined, StoredCalendars.first)
+
+    private fun at(day: Long, hour: Int) = day * WallTime.DAY + hour * 60
+
+    @Test
+    fun theSamplesAreDrawn() = kpuiTest {
+        for ((name, mode) in listOf("calendar" to ThemeMode.Light, "calendar-dark" to ThemeMode.Dark)) {
+            val model = CalendarModel(MemoryCalendars.sample(today), asker, time, SettingsStore.inMemory())
+            val host = HeadlessWindow(1000, 760, scale = 2f) { CalendarView(model, calendarThemes(mode)) }
+            model.resume()
+            host.settle()
+            assertTrue(host.shows("Mathematics"))
+            picture(host, name)
+            model.pause()
+            model.release()
+            host.dispose()
+        }
+    }
+
+    @Test
+    fun eventsAreFilesThatComeBackByTheClockOfTheirPlace() = kpuiTest {
+        val monday = today - 2
+        val first = stored()
+        val key = runBlocking {
+            val calendar = first.calendars().single().id
+            first.save(EventDraft(calendar = calendar, title = "Training", start = at(monday, 18), end = at(monday, 19), location = "Hall 2", repeat = Repeat(RepeatUnit.Week)), EditScope.All)
+        }
+        assertNotNull(key)
+        // One folder for the calendar with its name beside the events, as khal and vdirsyncer keep them.
+        assertEquals("Personal", calendars.readText("personal/displayname"))
+        val text = calendars.readText("personal/$key.ics")
+        assertTrue("DTSTART;TZID=Europe/Vienna:20270322T180000" in text && "RRULE:FREQ=WEEKLY" in text, text)
+
+        // Read anew, as the program does at its next start: six in the evening before and after the clocks change.
+        val again = stored()
+        val times = runBlocking { again.events(monday, monday + 13) }
+        assertEquals(listOf(at(monday, 18), at(monday + 7, 18)), times.map { it.start })
+        assertEquals(listOf(17 * 3_600_000L, 16 * 3_600_000L), times.map { WallTime.millis(it.start, vienna) - WallTime.day(it.start) * 86_400_000L }, "an hour earlier for the rest of the world")
+
+        val model = CalendarModel(again, asker, time, SettingsStore.inMemory(), hasOwn = { true })
+        val host = HeadlessWindow(1000, 760, scale = 2f) { CalendarView(model, calendarThemes(ThemeMode.Light)) }
+        model.resume()
+        host.settle()
+        assertTrue(host.shows("Training"))
+        picture(host, "calendar-own")
+        model.pause()
+        model.release()
+        host.dispose()
+    }
+
+    @Test
+    fun aContactIsACardAndItsBirthdayADayInTheCalendar() = kpuiTest {
+        val people = StoredContacts(contacts, time::now, Dispatchers.Unconfined)
+        val id = runBlocking { people.save(ContactDraft(name = "Anna Berg", numbers = listOf(DraftNumber("+43 660 1234567", "Mobile")), birthday = "1997-03-26")) }
+        assertNotNull(id)
+        val card = contacts.list("personal").orEmpty().single { it.name.endsWith(".vcf") }
+        assertTrue("FN:Anna Berg" in contacts.readText("personal/${card.name}"))
+
+        // Read anew: the same person under the same number, which apps remember her by.
+        val again = StoredContacts(contacts, time::now, Dispatchers.Unconfined)
+        val read = runBlocking { again.contacts() }.single()
+        assertEquals(listOf(id, "Anna Berg", "+43 660 1234567"), listOf(read.id, read.name, read.numbers.single().number))
+
+        val birthdays = BirthdayCalendar(StoredBirthdays(contacts, Dispatchers.Unconfined), SettingsStore.inMemory())
+        birthdays.add()
+        val day = CalendarDate(2027, 3, 26).epochDay
+        val shown = runBlocking { birthdays.events(day, day) }.single()
+        assertTrue("Anna Berg" in shown.title && shown.allDay, shown.toString())
+    }
+
+    private fun picture(host: HeadlessWindow, name: String) {
+        mkdir("build", 0x1FFu)
+        mkdir("build/apps", 0x1FFu)
+        assertTrue(host.screenshot("build/apps/$name.png"))
+    }
+}

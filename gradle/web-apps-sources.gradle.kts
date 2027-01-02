@@ -8,13 +8,15 @@ extra["webAppSources"] = listOf(
     "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
     "db/**", "chat/**", "phone/**", "contacts/**", "messages/**", "settings/**",
-    "maps/**", "health/**", "steps/**", "installer/**",
+    "maps/**", "health/**", "steps/**", "installer/**", "links/**",
 )
 
 // Of these apps, what keeps contacts, calendars and notes in step with a server, contacts with a phone's, chats in a file,
-// and what starts programs: it needs the JVM's files and sockets, and No*.kt stand in for what the views name of it.
+// what fetches calendars and the pages behind links from the web, what starts programs and what hands the log viewer
+// Java's channels and streams: it needs the JVM's files and sockets. The views name interfaces, which nothing fills in a page; NoChatExport.kt
+// stands in for what the chat names of it.
 extra["webJvmSources"] = listOf(
     "calendar/CalendarSync.kt", "calendar/IcalMerge.kt", "calendar/StoreEvent.kt", "calendar/SubscribedCalendars.kt", "chat/ChatExport.kt",
     "contacts/stored/ContactsSync.kt", "contacts/stored/Phone*.kt",
-    "launcher/ShellRunner.kt", "notes/NotesSync.kt",
+    "launcher/ShellRunner.kt", "links/UrlLinkHttp.kt", "logs/JavaLogFiles.kt", "notes/NotesSync.kt",
 )

@@ -8,7 +8,7 @@ import dev.kpui.examples.apps.contacts.ContactDraft
 import dev.kpui.examples.apps.contacts.ContactLabels
 import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.PhoneNumber
-import java.util.Base64
+import kotlin.io.encoding.Base64
 
 /**
  * A person as a vCard 3.0 (RFC 2426), the format in which kpui-backend and every CardDAV server
@@ -63,7 +63,8 @@ internal class VCard(val text: String) {
         }
         if (inside.isBlank()) return null
         return try {
-            Base64.getMimeDecoder().decode(inside)
+            // As other programs write it: in lines, and now and then without the signs that fill its end.
+            Base64.Mime.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(inside)
         } catch (e: IllegalArgumentException) {
             null
         }
@@ -183,7 +184,7 @@ internal class VCard(val text: String) {
         if (picture != null) {
             // One only, whatever there was.
             out.removeAll { it.name == "PHOTO" }
-            picture.bytes?.let { out += Property(listOf(IcalLine("PHOTO;ENCODING=b;TYPE=" + if (it.size > 1 && it[0] == 0x89.toByte()) "PNG" else "JPEG", Base64.getEncoder().encodeToString(it)))) }
+            picture.bytes?.let { out += Property(listOf(IcalLine("PHOTO;ENCODING=b;TYPE=" + if (it.size > 1 && it[0] == 0x89.toByte()) "PNG" else "JPEG", Base64.encode(it)))) }
         }
         return out
     }

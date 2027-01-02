@@ -3,7 +3,8 @@ package dev.kpui.shell
 import dev.kpui.examples.apps.calendar.CalendarFile
 import dev.kpui.examples.apps.calendar.IcalItem
 import dev.kpui.examples.apps.sync.FolderStore
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.systemZone
 
 /**
  * What the kpui Calendar app of this user keeps in [folder], read and never written: a folder for
@@ -16,7 +17,7 @@ import java.util.TimeZone
 internal class CalendarFolder(
     private val folder: String,
     private val switches: String,
-    private val zone: () -> TimeZone = TimeZone::getDefault,
+    private val zone: () -> Zone = ::systemZone,
 ) {
     private data class Calendar(val id: String, val key: String, val name: String, val color: Int, val order: Int)
 
@@ -31,7 +32,7 @@ internal class CalendarFolder(
     private data class File(val calendar: Calendar, val id: String?, val kept: Kept)
 
     private var kept = HashMap<String, Kept>()
-    private var keptZone: TimeZone? = null
+    private var keptZone: Zone? = null
 
     /** What the last answer was made of beside the files, and that answer: while a month shows it is asked for again and again, and mostly nothing changed. */
     private var asked: Any? = null

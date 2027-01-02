@@ -1,10 +1,14 @@
 package dev.kpui.examples.apps.sync
 
 import dev.kpui.Subscription
-import java.io.File
-import java.io.IOException
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.readText
+import dev.kpui.examples.platform.waitingDispatcher
+import kotlin.time.Instant
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -19,10 +23,10 @@ import kotlinx.coroutines.withContext
  * of each text; the calls and the changes are the UI thread's.
  */
 internal class FolderStore<T>(
-    private val folder: File,
+    private val folder: Folder,
     /** What the files are called, `.ics` for one. */
     private val extension: String,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = waitingDispatcher,
     /** The shelf that is there from the start, for a device that has no other place for new things. */
     private val starting: Shelf? = null,
     private val read: (String) -> T,
@@ -104,18 +108,21 @@ internal class FolderStore<T>(
         val foundShelves = ArrayList<Shelf>()
         val foundItems = ArrayList<Kept<T>>()
         withContext(io) {
-            if (!folder.isDirectory && !folder.mkdirs()) throw IOException("${folder.name} cannot be made")
-            for (dir in (folder.listFiles() ?: throw IOException("${folder.name} cannot be read")).sortedBy { it.name }) {
-                if (!dir.isDirectory || dir.name.startsWith(".")) continue
-                val name = File(dir, NAME).takeIf(File::isFile)?.readText()?.trim()
+            // A folder that is not there yet is made with the first thing written into it.
+            val dirs = folder.list() ?: if (folder.exists("")) throw IOException("The folder cannot be read") else emptyList()
+            for (dir in dirs.sortedBy { it.name }) {
+                if (!dir.isFolder || dir.name.startsWith(".")) continue
+                val files = (folder.list(dir.name) ?: throw IOException("${dir.name} cannot be read")).filter { !it.isFolder }.map { it.name }.sorted()
+                fun line(name: String): String? = if (name in files) folder.readText("${dir.name}/$name").trim() else null
+                val name = line(NAME)
                 // A folder with an id and no name holds things whose shelf has not come yet.
                 if (name != null || !isId(dir.name)) {
-                    foundShelves += Shelf(dir.name, name?.ifEmpty { null } ?: dir.name, readColor(File(dir, COLOR)), File(dir, ORDER).takeIf(File::isFile)?.readText()?.trim()?.toIntOrNull())
+                    foundShelves += Shelf(dir.name, name?.ifEmpty { null } ?: dir.name, color(line(COLOR)), line(ORDER)?.toIntOrNull())
                 }
-                for (file in (dir.listFiles() ?: throw IOException("${dir.name} cannot be read")).sortedBy { it.name }) {
-                    if (!file.name.endsWith(extension) || file.name.startsWith(".")) continue
-                    val key = file.name.removeSuffix(extension)
-                    val text = file.readText()
+                for (file in files) {
+                    if (!file.endsWith(extension) || file.startsWith(".")) continue
+                    val key = file.removeSuffix(extension)
+                    val text = folder.readText("${dir.name}/$file")
                     foundItems += known[key]?.takeIf { it.shelf == dir.name && it.text == text } ?: Kept(key, dir.name, text, read(text))
                 }
             }
@@ -171,52 +178,41 @@ internal class FolderStore<T>(
 
     fun write(shelf: Shelf) {
         writes++
-        val dir = File(folder, shelf.key)
-        write(File(dir, NAME), shelf.name)
-        if (shelf.color != null) write(File(dir, COLOR), hex(shelf.color))
-        if (shelf.order != null) write(File(dir, ORDER), shelf.order.toString())
+        write("${shelf.key}/$NAME", shelf.name)
+        if (shelf.color != null) write("${shelf.key}/$COLOR", hex(shelf.color))
+        if (shelf.order != null) write("${shelf.key}/$ORDER", shelf.order.toString())
         shelvesByKey[shelf.key] = shelf
     }
 
     fun write(key: String, shelf: String, text: String) {
         writes++
         val old = itemsByKey[key]
-        if (old == null || old.shelf != shelf || old.text != text) write(File(File(folder, shelf), key + extension), text)
-        if (old != null && old.shelf != shelf) delete(File(File(folder, old.shelf), key + extension))
+        if (old == null || old.shelf != shelf || old.text != text) write("$shelf/$key$extension", text)
+        if (old != null && old.shelf != shelf) delete("${old.shelf}/$key$extension")
         itemsByKey[key] = Kept(key, shelf, text, read(text))
     }
 
-    // Written beside it and renamed, so that a crash leaves the old one whole.
-    private fun write(file: File, text: String) {
-        val dir = file.parentFile
-        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("${dir.name} cannot be made")
-        val temp = File(dir, ".${file.name}.tmp")
-        temp.writeText(text)
-        if (!temp.renameTo(file)) {
-            file.delete()
-            if (!temp.renameTo(file)) throw IOException("${file.name} cannot be written")
-        }
-    }
+    // The folder writes it beside its place and moves it there, so that a crash leaves the old one whole.
+    private fun write(path: String, text: String) = folder.write(path, text.encodeToByteArray())
 
     fun remove(key: String) {
         val kept = itemsByKey[key] ?: return
         writes++
-        delete(File(File(folder, kept.shelf), key + extension))
+        delete("${kept.shelf}/$key$extension")
         itemsByKey.remove(key)
     }
 
     fun removeShelf(key: String) {
         if (key !in shelvesByKey) return
         writes++
-        val dir = File(folder, key)
-        for (name in listOf(NAME, COLOR, ORDER)) delete(File(dir, name))
+        for (name in listOf(NAME, COLOR, ORDER)) delete("$key/$name")
         // Goes only when nothing is left in it.
-        dir.delete()
+        folder.delete(key)
         shelvesByKey.remove(key)
     }
 
-    private fun delete(file: File) {
-        if (!file.delete() && file.exists()) throw IOException("${file.name} cannot be deleted")
+    private fun delete(path: String) {
+        if (!folder.delete(path) && folder.exists(path)) throw IOException("${path.substringAfterLast('/')} cannot be deleted")
     }
 
     companion object {
@@ -236,6 +232,11 @@ internal class FolderStore<T>(
         /** `#RRGGBB`, or `null`. */
         fun color(text: String?): Int? = text?.trim()?.takeIf { it.length >= 7 && it[0] == '#' }?.substring(1, 7)?.toIntOrNull(16)
 
-        private fun readColor(file: File): Int? = color(file.takeIf(File::isFile)?.readText())
+        /**
+         * The key of something new, made at the moment [millis]: a UUID of version 7, as the server's
+         * ids are, which begins with the time, so that what is made later sorts later.
+         */
+        @OptIn(ExperimentalUuidApi::class)
+        fun newKey(millis: Long): String = Uuid.generateV7NonMonotonicAt(Instant.fromEpochMilliseconds(millis)).toString()
     }
 }

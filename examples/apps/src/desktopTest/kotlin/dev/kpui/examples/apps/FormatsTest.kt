@@ -266,7 +266,7 @@ class FormatsTest {
     @Test
     fun aFolderOfCalendarsOfVersion1Loads() = runBlocking {
         val folder = folder("calendars-v1")
-        val stored = StoredCalendars(folder, { vienna }, { morning }, Dispatchers.Unconfined)
+        val stored = StoredCalendars(JavaFolder(folder), { vienna }, { morning }, Dispatchers.Unconfined)
         val calendars = stored.calendars()
         assertEquals(setOf("Personal" to 0x2E8B57, "Work" to 0x3367D6), calendars.map { it.name to it.color }.toSet())
         val events = stored.events(day, day + 7).associateBy { "${it.title} ${it.firstDay - day}" }

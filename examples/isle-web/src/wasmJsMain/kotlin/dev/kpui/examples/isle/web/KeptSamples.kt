@@ -55,7 +55,7 @@ internal fun keptCalendars(today: Long): CalendarSource {
     val (own, others) = sample.infos.partition { it.writable }
     firstTime(folder) {
         val zone = TimeZone.getDefault()
-        val store = FolderStore(folder, ".ics") { it }
+        val store = FolderStore(JavaFolder(folder), ".ics") { it }
         own.forEachIndexed { index, it -> store.write(FolderStore.Shelf(it.id, it.name, it.color, index)) }
         for (event in sample.all.filter { event -> own.any { it.id == event.calendar } }) {
             val key = Sync.uuid7(now())
@@ -67,7 +67,7 @@ internal fun keptCalendars(today: Long): CalendarSource {
         }
     }
     val fixed = MemoryCalendars(others, sample.all.filter { event -> others.any { it.id == event.calendar } })
-    val stored = StoredCalendars(folder, account = { PLACE })
+    val stored = StoredCalendars(JavaFolder(folder), account = { PLACE })
     followOthers(folder, stored.store)
     return JoinedCalendars(fixed, stored)
 }
@@ -76,7 +76,7 @@ internal fun keptCalendars(today: Long): CalendarSource {
 internal val contactsFolder = File(KeptFiles.FOLDER, "contacts")
 
 /** The birthdays of the page's contacts, for its calendar. */
-internal object KeptBirthdays : BirthdaySource by StoredBirthdays(contactsFolder) {
+internal object KeptBirthdays : BirthdaySource by StoredBirthdays(JavaFolder(contactsFolder)) {
     // Of what the contacts in this page change the calendar hears when it is opened again.
     override fun observe(onChange: () -> Unit): Subscription = KeptFiles.onOthers(contactsFolder, onChange)
 }
@@ -87,7 +87,7 @@ internal val pageContacts: ContactSource by lazy { keptContacts() }
 /** The contacts in [contactsFolder], [SampleContacts] at first. */
 internal fun keptContacts(): ContactSource {
     firstTime(contactsFolder) {
-        val store = FolderStore(contactsFolder, ".vcf") { it }
+        val store = FolderStore(JavaFolder(contactsFolder), ".vcf") { it }
         store.write(StoredContacts.first)
         for (person in SampleContacts.defaults) {
             val key = Sync.uuid7(now())
@@ -95,7 +95,7 @@ internal fun keptContacts(): ContactSource {
             store.write(key, StoredContacts.first.key, VCard.create(draft, key, now()))
         }
     }
-    return StoredContacts(contactsFolder, place = { PLACE }).also { followOthers(contactsFolder, it.store) }
+    return StoredContacts(JavaFolder(contactsFolder), place = { PLACE }).also { followOthers(contactsFolder, it.store) }
 }
 
 // What the apps call the place where the page's things are.

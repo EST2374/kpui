@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calendar
 
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
+
 
 /**
  * A task as a server keeps it (`VTODO`), the way [IcalItem] is an event: what it says on the clock
@@ -10,7 +11,7 @@ import java.util.TimeZone
  * A task that is due is the same thing as an event that begins then, so its words, its time and
  * its rule are read and written by an [IcalItem] of such an event ([seen]).
  */
-internal class IcalTask private constructor(private val root: IcalComponent, private val task: IcalComponent, private val device: TimeZone) {
+internal class IcalTask private constructor(private val root: IcalComponent, private val task: IcalComponent, private val device: Zone) {
     private val clock = PlatformZone(device)
     private val zones = IcalZones(root, clock)
     private val start: IcalTime? = zones.time(task.line(START))
@@ -210,13 +211,13 @@ internal class IcalTask private constructor(private val root: IcalComponent, pri
         private val SAME = listOf(TITLE, PLACE, "DESCRIPTION", COLOR, RULE, DATES, EXCEPT, "DTSTAMP", "LAST-MODIFIED", "CREATED", "SEQUENCE")
 
         /** The task in the object [root], or `null` when it holds an event, or nothing this app knows. */
-        fun of(root: IcalComponent?, device: TimeZone): IcalTask? {
+        fun of(root: IcalComponent?, device: Zone): IcalTask? {
             if (root == null || root.children.any { it.name == "VEVENT" }) return null
             return root.children.firstOrNull { it.name == TASK && it.line(RECURRENCE) == null }?.let { IcalTask(root, it, device) }
         }
 
         /** A new item for [draft], made at [now] (milliseconds) on a device in [device]. */
-        fun create(draft: EventDraft, uid: String, device: TimeZone, now: Long): String {
+        fun create(draft: EventDraft, uid: String, device: Zone, now: Long): String {
             val at = IcalTime.moment(now / 1000L) + "Z"
             val task = IcalComponent(TASK, listOf(IcalLine("UID", uid), IcalLine("DTSTAMP", at), IcalLine("CREATED", at), IcalLine(STATUS, "NEEDS-ACTION")))
             val root = IcalComponent("VCALENDAR", listOf(IcalLine("VERSION", "2.0"), IcalLine("PRODID", IcalItem.PRODUCT)), listOf(task))

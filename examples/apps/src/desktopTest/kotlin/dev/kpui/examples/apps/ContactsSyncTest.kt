@@ -17,6 +17,7 @@ import dev.kpui.examples.apps.contacts.stored.VCard
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.phoneThemes
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.util.Base64
 import kotlin.io.path.createTempDirectory
@@ -48,7 +49,7 @@ class ContactsSyncTest {
         val source = open()
         val sync = ContactsSync(source, backend, MemorySyncStore(), { now }, listen = false)
 
-        fun open() = StoredContacts(File(folder, name), { now }, Dispatchers.Unconfined) { ContactsSync.place(backend, name) }
+        fun open() = StoredContacts(JavaFolder(File(folder, name)), { now }, Dispatchers.Unconfined) { ContactsSync.place(backend, name) }
 
         fun signIn() = runBlocking { assertTrue(backend.signIn("localhost:8080", "anna", "secret-password"), backend.signInError) }
 

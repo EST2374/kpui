@@ -34,6 +34,18 @@ actual val waitingDispatcher: CoroutineDispatcher get() = Dispatchers.IO
 
 actual val systemLanguage: String get() = java.util.Locale.getDefault().language
 
+actual val systemCountry: String get() = java.util.Locale.getDefault().country
+
+actual fun sha1(bytes: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-1").digest(bytes)
+
+actual fun memoryLeft(): Long? = Runtime.getRuntime().let { it.maxMemory() - (it.totalMemory() - it.freeMemory()) }
+
+// The JVM keeps such text as its bytes, so this is a copy and no work for each character.
+actual fun latin1(bytes: ByteArray, from: Int, length: Int): String = String(bytes, from, length, Charsets.ISO_8859_1)
+
+actual fun textIn(bytes: ByteArray, charset: String): String? =
+    runCatching { java.nio.charset.Charset.forName(charset) }.getOrNull()?.let { String(bytes, it) }
+
 actual val systemClock: WallClock = object : WallClock {
     override fun now(): Long = System.currentTimeMillis()
 
