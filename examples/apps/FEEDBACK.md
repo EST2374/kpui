@@ -2185,12 +2185,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     that width the text had no room at all: the row was measured as high as "Before" with a letter on
     each line, and that height stayed when the box became 280 wide. The dialog had a hand's width of nothing under its
     buttons. Workaround: a width of its own for the dialog. *Would help:* a column without a width
-    that measures its children again once `minW` or its widest child has given it one, as CSS does.
+    that measures its children again once `minW` or its widest child has given it one, as CSS does. *Done.*
 260. **A canvas takes `opacity` and does nothing with it (weather).** The radar's bands lie over
     each other and should cover the map as one, so its `canvas` got `opacity(0.7f)`: it compiles,
     since `Canvas` is `Styled`, and paints as before. Only a `div` makes a layer. Workaround: a
     `div` with the opacity around the canvas. *Would help:* the canvas painting into a layer
-    itself, or a style that says it is not used here.
+    itself, or a style that says it is not used here. *Done:* a canvas paints into a layer. The
+    radar keeps its `div`, which cuts the bands off at the map's edge as well.
 261. **`opacity` on a small element costs a layer as large as what clips it (calendar).** The days
     of the months beside the shown one were pale by `opacity(0.55f)`, a dozen cells a month and
     three months in the pager. Android's renderer opens each with `saveLayerAlpha(null, …)`, so
@@ -2224,7 +2225,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `metrics.controlHeight`; the apps' search pills are 44 high, so a plain `h(44.px)` in `field`
     left both too high up. Workaround: `searchPill` in `Common.kt` wraps the field in a theme
     with that height. *Would help:* a `height` parameter, or the glass centred in whatever
-    height the field's block gives.
+    height the field's block gives. *Done:* both are centred in the field. `searchPill` keeps the
+    height in the theme, since the room before the words still goes by it.
 266. **A list with top padding leaves that padding empty when scrolled back (every app's top).**
     With the content running on under the bar, each list got `pt(room)`. Scrolled down and back a
     little, the rows that belonged in the padding were missing: `list` built only the rows from

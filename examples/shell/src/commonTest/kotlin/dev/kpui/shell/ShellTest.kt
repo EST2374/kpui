@@ -192,6 +192,23 @@ class ShellTest {
     fun systemMode() { SystemAppearance.isDark = false }
 
     @Test
+    fun aLevelsValueStandsAsFarFromTheEdgeAsItsSign() {
+        // The height of a button on the desktop and on a phone.
+        for (button in listOf(32f, 44f)) {
+            val look = shellThemes(ThemeMode.Dark).let { it.dark.copy(metrics = it.dark.metrics.copy(controlHeight = button.px)) }
+            val window = HeadlessWindow(300, 60) {
+                object : View() {
+                    override fun render(): Element = surface(Themes(look, look)) { col(); level(ShellIcons.Sun, "Brightness", 0.45f) { } }
+                }
+            }
+            window.render()
+            val value = window.window.find { it.text == "45%" }.single().bounds
+            assertEquals((button - 20f) / 2f, 300f - value.right, 0.1f, "beside a button of $button")
+            window.dispose()
+        }
+    }
+
+    @Test
     fun picturesOfTheBarAndItsPanels() {
         for (mode in listOf(ThemeMode.Dark, ThemeMode.Light)) {
             val look = shellThemes(mode)

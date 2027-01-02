@@ -71,6 +71,10 @@ class CardEdgesTest {
             window.check("files", "category-Image", "category-Video")
             assertEquals(CARD_EDGE, window.boundsOf("recent-${model.recent(1).first().path}").left, 0.1f, "the recent files begin there too")
             assertEquals(CARD_GAP, window.boundsOf("category-Video").left - window.boundsOf("category-Image").right, 0.1f)
+            // The heading with a button beside it is as far below what is over it as one without.
+            fun heading(words: String) = window.find { it.text == words }.single().bounds.top
+            val first = heading("Recent files") - window.boundsOf("file-search").bottom
+            assertEquals(heading("Categories") - window.boundsOf("recent-${model.recent(1).first().path}").bottom, first, 5f, "the gap above \"Recent files\"")
             assertEquals(CARD_GAP, window.boundsOf("open-trash").top - window.boundsOf("storage").bottom, 0.1f)
         } finally {
             root.deleteRecursively()
@@ -100,6 +104,8 @@ class CardEdgesTest {
         val (day, events) = list.agenda.first()
         check(events.isNotEmpty()) { "$day is empty" }
         window.check("calendar's list", "event-${events[0].id}-${events[0].start}")
+        fun height(task: Boolean) = list.agenda.flatMap { it.second }.first { (it.task != null) == task }.let { window.boundsOf("event-${it.id}-${it.start}").height }
+        assertEquals(height(task = false), height(task = true), 0.1f, "the card of a task beside that of an event")
         val new = calendar()
         open(CalendarView(new), new::resume) { new.newEvent() }.apply {
             check("new event", "edit-title")

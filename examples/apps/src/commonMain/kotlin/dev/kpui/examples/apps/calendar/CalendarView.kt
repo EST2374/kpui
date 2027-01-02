@@ -620,13 +620,15 @@ internal fun ParentElement.eventRow(model: CalendarModel, event: CalendarEvent, 
     val palette = theme.palette
     val late = event.task?.dated == true && !event.isDone && event.lastDay < model.today
     id("event-${event.id}-${event.start}"); row(); itemsCenter(); mb(CARD_GAP.px); pr(16.px); minH(52.px); flexNone(); cursorPointer()
-    if (event.task != null) { gap(2.px); pl(4.px); py(4.px) } else { gap(12.px); pl(16.px); py(12.px) }
+    if (event.task != null) { gap(2.px); pl(4.px) } else { gap(12.px); pl(16.px) }
     drop(palette.surface, 18f); asButton()
     active { bg(palette.surfacePressed) }
     onClick { model.open(event) }
     if (event.task != null) tickBox(model, event) else div { size(10.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(event))) }
     div {
-        col(); flex1(); minW(0.px); gap(2.px)
+        // Here and not around the row: the box to tick is higher than the two lines, and a task's card
+        // would have another height than an event's.
+        col(); flex1(); minW(0.px); gap(2.px); py(12.px)
         // A task is not over with its time, only when it is done.
         val over = if (event.task != null) event.isDone else event.lastDay < model.today || !event.allDay && maxOf(event.end, event.start) <= model.now
         text(event.title.ifBlank { "Untitled" }) { size(16.px); color(if (over) palette.textMuted else palette.text); ellipsis(); if (event.isDone) lineThrough() }
