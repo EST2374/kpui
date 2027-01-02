@@ -62,6 +62,8 @@ new contributors.
 | The same of the apps that need no JVM (`movedApps` in `examples/apps`), on Kotlin/Native, with what they need of a system | `./gradlew :examples:platform:linuxX64Test :examples:apps:linuxX64Test :examples:apps-native:linuxX64Test` |
 | Run the notes without a JVM (made-up ones, or a folder of Markdown files with `-PrunArgs=--folder=<path>`) | `./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64` |
 | Run the weather without a JVM (needs the system's libcurl; made-up weather with `-PrunArgs=--sample`) | `./gradlew :examples:apps-native:runWeatherReleaseExecutableLinuxX64` |
+| Run the calculator or the clock without a JVM (the calculator follows a skin with `-PrunArgs=--skin=<path>`; the clock reads the system's zone files and rings while it runs) | `./gradlew :examples:apps-native:runCalculatorReleaseExecutableLinuxX64` / `runClockReleaseExecutableLinuxX64` |
+| The decimal numbers and time zones the apps count with where there is no JVM, against Java's answers: on the JVM, on Linux and in a headless Chrome | `./gradlew :examples:platform:desktopTest :examples:platform:linuxX64Test :examples:platform:wasmJsBrowserTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery, `?repo=github.com/owner/name` opens a public repository), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
@@ -122,8 +124,9 @@ benchmarks/        frame-cost scenarios and their runner, JVM and native (see be
 examples/gallery/  shared demo view (KMP)
 examples/apps/     the example apps: home-screen launcher, phone, messages, notes, weather, maps, ... and
                    the tools (KMP; FEEDBACK.md)
-examples/platform/  what the apps need of a system (files, requests, work in the background, the clock), an
-                   interface each and an adapter per system; apps move to it off Java's classes (M11)
+examples/platform/  what the apps need of a system (files, requests, work in the background, the clock,
+                   decimal numbers, time zones), an interface each and an adapter per system; apps move
+                   to it off Java's classes (M11)
 examples/apps-native/  the apps that have moved, as Kotlin/Native programs for Linux
 examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; with examples/messenger-web the only module with the Matrix library
 examples/desktop/  JVM app + the `screenshots` task

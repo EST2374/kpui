@@ -340,10 +340,18 @@ class NotesSavingTest {
         val anna = server.addUser("anna", "secret-password")
         val state = MemorySyncStore()
         val backend = Backend(SettingsStore.inMemory(), DeviceInfo("Phone", "linux"), MemoryVault()) { server.transport("Phone") }
+        lateinit var store: FolderNoteStore
         fun start(): Triple<HeadlessWindow, NotesModel, NotesSync> {
             lateinit var sync: NotesSync
-            val (window, model) = window(FolderNoteStore(disk)) { NotesSync(it, backend, state, listen = false).also { s -> sync = s } }
+            store = FolderNoteStore(disk)
+            val (window, model) = window(store) { NotesSync(it, backend, state, listen = false).also { s -> sync = s } }
             return Triple(window, model, sync)
+        }
+        // The sync's state is written behind the notes, on the store's thread. Read before that, the next process
+        // would send the notes anew, and what the server then answers brings back the file that is deleted below.
+        fun end(sync: NotesSync) {
+            store.flush()
+            sync.release()
         }
         fun titles() = server.items(anna, "notes").values.map { it["title"] }.toSet()
         dir.resolve("a.md").writeText("# Shopping")
@@ -352,7 +360,7 @@ class NotesSavingTest {
         runBlocking { assertTrue(backend.signIn("localhost:8080", "anna", "secret-password"), backend.signInError) }
         runBlocking { sync.sync.syncNow() }
         assertEquals(setOf<Any?>("Shopping", "Door code"), titles())
-        sync.release()
+        end(sync)
         // One note, then the whole folder, at the start of the next process.
         for (unreadable in listOf("a.md", "")) {
             disk.unreadable = setOf(unreadable)
@@ -360,7 +368,7 @@ class NotesSavingTest {
             runBlocking { next.sync.syncNow() }
             assertEquals(setOf<Any?>("Shopping", "Door code"), titles(), "without $unreadable")
             assertTrue("could not be read" in (next.sync.status as SyncStatus.Failed).message)
-            next.release()
+            end(next)
         }
         // It goes on once they can be read, and a deletion is one again.
         disk.unreadable = setOf("a.md")

@@ -633,7 +633,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             // One that draws itself (a timer) may say neither: it is still there to be tapped.
             title = if (title.isEmpty() && text.isEmpty()) appName(sbn) else title,
             text = listOf(text, progress).filter { it.isNotEmpty() }.joinToString(" · "),
-            age = age(sbn.postTime),
+            age = age(sbn.shownTime(System.currentTimeMillis())),
             glyph = sbn.notification.smallIcon?.let { glyph(sbn, it) },
             picture = sbn.notification.getLargeIcon()?.let { icon -> picture(sbn, icon) },
             actions = buttons.map { it.title.toString() },
@@ -882,4 +882,16 @@ internal fun hideSystemBar(view: AndroidView, hidden: Boolean, ownSwipes: Boolea
     controller.systemBarsBehavior =
         if (ownSwipes) WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE else WindowInsetsController.BEHAVIOR_DEFAULT
     if (hidden) controller.hide(WindowInsets.Type.statusBars()) else controller.show(WindowInsets.Type.statusBars())
+}
+
+/**
+ * The time a notification's age counts from. The one it names itself, where it means that to be
+ * seen: an app that posts yesterday's missed calls once more still says yesterday, as in Android's
+ * own panel. Otherwise when it was posted, also for one that names a time still to [now] come, an
+ * appointment's, which has no age.
+ */
+internal fun StatusBarNotification.shownTime(now: Long): Long {
+    val named = notification.`when`
+    val shows = notification.extras.getBoolean(Notification.EXTRA_SHOW_WHEN)
+    return if (shows && named in 1..now) named else postTime
 }

@@ -178,7 +178,7 @@ class CalculatorModel(private val settings: SettingsStore = SettingsStore.inMemo
     }
 
     // A value as the expression writes it: no grouping, a point, the calculator's minus.
-    private fun written(value: java.math.BigDecimal): String =
+    private fun written(value: dev.kpui.examples.platform.Decimal): String =
         Arithmetic.format(value, group = "").let { if (it.startsWith("-")) "−" + it.drop(1) else it }
 
     private fun clear() {
