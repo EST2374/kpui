@@ -134,7 +134,8 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/zip"
           mkdir -p "$dir"
-          unzip -q examples/native/build/dist/kpui-gallery-windows-x86_64.zip -d "$dir"
+          # Windows' own tar, which reads zips: the runner's Git Bash has no unzip.
+          /c/Windows/System32/tar.exe -xf examples/native/build/dist/kpui-gallery-windows-x86_64.zip -C "$dir"
           cd "$dir/kpui-gallery"
           env PATH="/c/Windows/System32:/c/Windows" ./kpui-gallery.exe --bench
 
