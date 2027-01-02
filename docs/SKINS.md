@@ -456,14 +456,19 @@ Each step is a branch of its own and leaves the app working.
   a skin looks as before, every skin opens, searches, arranges and turns pages alike, and a switch keeps the page,
   the open drawer and what was typed in it.
 - [ ] **SK5 On a phone.** The skins on a real phone, with a large font and with TalkBack.
-  - The prototype before this engine was on a Galaxy S24 Ultra on 2026-12-31, with three skins that
-    could arrange less. This engine has been on no phone yet.
-  - Open from then: TalkBack itself, turned on and listened to. And three stalls of 1 to 3 seconds within
+  - On a Galaxy S24 on 2027-01-02: the calculator, the phone, the notes and the launcher in every skin,
+    upright and on their side, with the system's large font, in dark mode. All that was tried did the same
+    in each, nothing was cut off, a switch took at most 33 ms, and the slowest frame, the launcher's drawer
+    opening in Rail, 36 ms. Three things were wrong there that no picture had shown, and are mended: Rail's
+    buttons while the home screen is arranged were lost on a busy wallpaper, a line of the drawer took the
+    finger only as high as its icon, and Pocket's keys for programmers had odd sizes.
+  - *Open:* TalkBack, turned on and listened to, light mode, and the phone's pages in a real call.
+  - The prototype before this engine was on a phone on 2026-12-31. Open from then: three stalls of 1 to 3 seconds within
     14 seconds (choosing Numpad, turning the phone, opening the choice), seen in one process and in
     none of the turns and switches repeated afterwards: the cause is not known.
 - [x] **SK6 A skin from a file.** Pick, drop or open a file, see its issues, keep it. Only clean ones are
-  taken; a skin can be removed again. *Open:* "Open with" on a real phone; the simulated Android has it
-  (`SkinFileTest`).
+  taken; a skin can be removed again. On a real phone it was picked in the calculator, the notes and the launcher,
+  and opened from Samsung's "My Files" with the calculator; the simulated Android has the rest (`SkinFileTest`).
 - [ ] **SK9 Pictures and fonts.** A skin as a ZIP with a list of its files. Needs limits for the size
   of a picture once unpacked and a decision about fonts, whose readers are a target for attacks.
 - [ ] **SK10 A tool for designers.** The web page of the calculator with a manifest beside it and the

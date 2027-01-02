@@ -194,6 +194,9 @@ private const val DRAWER_ROW_LANDSCAPE = 84f
 private const val LINE_ROW = 60f
 private const val LINE_ICON = 40f
 
+/** What of a line takes the press: all of it but a little room to the next, not only as much as the icon is high. */
+private const val LINE_PRESS = 56f
+
 /** How high a row of the search's other results is. */
 private const val RESULT_ROW = 44f
 
@@ -2223,7 +2226,7 @@ class LauncherView(
     /** An icon's name is under it, or beside it where the skin makes lines of the apps. */
     private fun Div.stands(inLine: Boolean) {
         itemsCenter()
-        if (inLine) { row(); gap(14.px) } else { col(); gap(6.px) }
+        if (inLine) { row(); gap(14.px); minH(LINE_PRESS.px) } else { col(); gap(6.px) }
     }
 
     /** The name of an app or a folder, in [ink] where it is not on the home screen's or the drawer's ground. */

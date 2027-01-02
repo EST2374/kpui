@@ -499,6 +499,8 @@ private class SkinDrawing(
         val hasEdge = isOn == true && isFilled && look.fillOn == null
         if (look.face == null) {
             if (lit.fill != null) bg(lit.fill)
+            // The shadow that an app gives its text on a wallpaper is not for text on a ground of its own.
+            if (lit.fill?.alpha == 255) textShadow(TextShadow.None)
             if (hasEdge) border((2 * scale).px, palette.accent)
             sign(slot, lit, binding)
         } else {

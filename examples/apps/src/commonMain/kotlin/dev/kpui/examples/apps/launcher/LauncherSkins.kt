@@ -342,7 +342,8 @@ private const val RAIL = """{
     "rail":       { "fill": "veil", "alpha": [0.42, 0.5], "radius": 26 },
     "dock":       { "fill": "none", "text": "ink", "radius": 0 },
     "apps":       { "fill": "accent", "text": "onAccent", "size": 24, "word": "none", "radius": 22 },
-    "edit":       { "fill": "veil", "alpha": [0.42, 0.55], "text": "ink", "size": 22, "word": "none", "radius": 22, "corners": "round" },
+    "edit":       { "fill": "#ffffff", "text": "#101418", "size": 20, "radius": 18, "corners": "round" },
+    "editWord":   { "text": "#101418", "size": 10 },
     "search":     { "fill": "#ffffff", "text": "#101418", "size": 16, "radius": 24 },
     "panel":      { "fill": "surface", "alpha": 0.97, "text": "text", "radius": 26, "corners": "round" }
   },
@@ -375,11 +376,10 @@ private const val RAIL = """{
         { "weight": 1, "column": [
           { "slot": "home.pages", "weight": 1 },
           { "slot": "home.dots" },
-          { "height": 56, "pad": [6, 8], "gap": 2, "row": [
-            { "slot": "edit.wallpaper", "weight": 1 }, { "slot": "edit.add-page", "weight": 1 }, { "slot": "edit.widgets", "weight": 1 },
-            { "slot": "edit.remove-page", "weight": 1 }, { "slot": "edit.settings", "weight": 1 }
-          ] },
-          { "height": 52, "pad": [0, 8, 4, 8], "row": [{ "slot": "edit.done", "weight": 1 }] }
+          { "height": 124, "pad": [4, 8, 0, 8], "gap": 6, "grid": [
+            ["edit.wallpaper", "edit.add-page", "edit.widgets"],
+            ["edit.remove-page", "edit.settings", "edit.done"]
+          ] }
         ] }
       ] } }
     ],

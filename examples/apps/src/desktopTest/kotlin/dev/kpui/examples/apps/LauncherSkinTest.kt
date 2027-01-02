@@ -113,6 +113,21 @@ class LauncherSkinTest {
         }
     }
 
+    /** Where a skin has the apps in lines, the line takes the finger and not only the height of the icon in it. */
+    @Test
+    fun aLineOfTheDrawerIsHighEnoughForAFinger() {
+        for (skin in launcherSkins().skins) {
+            val opened = open(skin = skin.name)
+            opened.model.openDrawer()
+            opened.window.settle()
+            val window = opened.window
+            val app = window.find { it.key == "sample.calculator" && it.isVisible && it.bounds.height > 0f }.last().bounds
+            assertTrue(app.height >= 48f, "${app.height} in ${skin.name}")
+            window.click(app.x + app.width / 2f, app.bottom - 2f)
+            assertTrue("sample.calculator" in opened.catalog.launched, skin.name)
+        }
+    }
+
     /** The page is turned and an app is dragged where the skin has the pages, and not at the window's sides. */
     @Test
     fun aPageTurnsAsFarAsItIsWide() {

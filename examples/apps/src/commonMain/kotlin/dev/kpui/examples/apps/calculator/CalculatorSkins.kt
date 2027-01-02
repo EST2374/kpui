@@ -503,9 +503,9 @@ private const val POCKET = """{
         ["keypad.hex.a", "keypad.hex.b",   "keypad.hex.c",   "keypad.and", "keypad.or",     "keypad.clear"],
         ["keypad.hex.d", "keypad.hex.e",   "keypad.hex.f",   "keypad.xor", "keypad.not",    "keypad.divide"],
         ["keypad.digit.7", "keypad.digit.8", "keypad.digit.9", "keypad.shl", "keypad.shr",  "keypad.times"],
-        ["keypad.digit.4", "keypad.digit.5", "keypad.digit.6", "keypad.mod",  "keypad.equals", "keypad.minus"],
-        ["keypad.digit.1", "keypad.digit.2", "keypad.digit.3", "keypad.mod",  "keypad.equals", "keypad.plus"],
-        ["keypad.digit.0", "keypad.digit.0", "keypad.digit.0", "keypad.sign", "keypad.equals", "keypad.plus"]
+        ["keypad.digit.4", "keypad.digit.5", "keypad.digit.6", "keypad.mod", "keypad.sign",   "keypad.minus"],
+        ["keypad.digit.1", "keypad.digit.2", "keypad.digit.3", "keypad.equals", "keypad.equals", "keypad.plus"],
+        ["keypad.digit.0", "keypad.digit.0", "keypad.digit.0", "keypad.equals", "keypad.equals", "keypad.plus"]
       ], "gap": 6, "weight": 1.6 }
     ], "gap": 4, "pad": [10, 12] } }]
   }
