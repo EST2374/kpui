@@ -119,4 +119,23 @@ class LockTest {
         assertEquals(listOf("own", "other"), tried)
         assertFalse(lockWith(emptyList()))
     }
+
+    @Test
+    fun aLockProgramThatEndsAtOnceHasNotLocked() = kotlinx.coroutines.runBlocking {
+        val started = ArrayList<String>()
+        suspend fun lock(installed: Set<String>, staying: Set<String>) =
+            lockWithProgram(listOf("hyprlock", "swaylock"), { it in installed }, { started.add(it) }, { it in staying }) { }
+        // The first one is there and stays: nothing else is started.
+        assertTrue(lock(setOf("hyprlock", "swaylock"), setOf("hyprlock")))
+        assertEquals(listOf("hyprlock"), started)
+        started.clear()
+        // It ends at once, as under a compositor it does not know: the next one is tried.
+        assertTrue(lock(setOf("hyprlock", "swaylock"), setOf("swaylock")))
+        assertEquals(listOf("hyprlock", "swaylock"), started)
+        started.clear()
+        // None stays, or none is installed: not locked, so that the user is told.
+        assertFalse(lock(setOf("hyprlock", "swaylock"), emptySet()))
+        assertFalse(lock(emptySet(), setOf("hyprlock")))
+        assertEquals(listOf("hyprlock", "swaylock"), started)
+    }
 }

@@ -133,7 +133,7 @@ private fun ParentElement.grid(phone: PhoneModel, apps: List<App>, onPicture: Bo
 private fun ParentElement.appButton(phone: PhoneModel, app: App, named: Boolean) = div {
     id("app-${app.name}"); role(Role.Button); label(app.name)
     col(); itemsCenter(); gap(6.px); w(76.px); minW(0.px); active { opacity(0.6f) }
-    picture(phone.shell.system, app.icon, app.name, 54f)
+    picture(phone.shell.system, app.icon, PictureKind.Kept, app.name, 54f)
     if (named) text(app.name) { size(12.px); textCenter(); ellipsis(); maxW(76.px) }
     onClick { phone.open(app) }
 }

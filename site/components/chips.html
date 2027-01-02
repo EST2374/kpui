@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chips, select and badge · kpui</title>
+  <meta name="description" content="Chips, a segmented button, a select and a badge in kpui: one of a few, one of many, and how much is waiting.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html" aria-current="page">Chips, select and badge</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+      </details>
+    </nav>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Component · <code>chip</code>, <code>segmentedButton</code>, <code>select</code>, <code>badge</code></p>
+<h1>Chips, select and badge</h1>
+<p class="lead">Three ways to choose from a list: chips side by side, a <code>segmentedButton</code> where exactly one is chosen, and a <code>select</code> that opens a menu for many. A <code>badge</code> says how much is waiting.</p>
+<p class="version"><span class="state">on main, not in 0.1.0</span> All of this page came after the release 0.1.0. <a href="../downloads/#newer">How to build with main</a>.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/chips-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/chips-light.png" width="640" height="320" alt="Three chips, a segmented button, a select and a badge, as a picture">
+  </picture>
+  <canvas data-kpui-demo="chips" aria-label="Live demo: Three chips, a segmented button, a select and a badge"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li><strong>Chips</strong> for filters and for a few short choices; several may be chosen.</li>
+  <li>A <strong>segmented button</strong> for two to five choices of which one always holds, such as day, week and month.</li>
+  <li>A <strong>select</strong> where the list is longer than that, such as languages or countries.</li>
+  <li>For choices written out one below the other, <a href="selection.html">radio buttons</a>.</li>
+</ul>
+
+<h2 id="chips">Chips</h2>
+<p><code>chip(label, selected)</code> is a small rounded button for one of a few choices shown side by side: a converter's units, a set of filters, the tables of a database. A selected chip is filled with the accent colour. It only shows whether it is selected; whether one or several may be selected is up to the caller. <code>icon</code> puts an outlined icon before the label.</p>
+<pre class="code"><code class="language-kotlin">class ChipsSample : View() {
+    private var unit by state(&quot;Metres&quot;)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        for (choice in listOf(&quot;Metres&quot;, &quot;Feet&quot;, &quot;Miles&quot;)) {
+            chip(choice, selected = choice == unit) { onClick { unit = choice } }
+        }
+    }
+}</code></pre>
+<p>Style selectors: <code>chip</code>, and <code>chip.selected</code> while it is selected.</p>
+
+<h2 id="segmented-button">Segmented button</h2>
+<p><code>segmentedButton(options, selected) { option -&gt; }</code> chooses one of a few options as segments of one rounded bar: units, a list or a grid, day, week and month. Unlike chips, exactly one is chosen, and it is controlled like every input. The chosen segment is filled with the accent colour; the segments are as wide as the widest, or share a width the bar is given. <code>label</code> writes an option and <code>icon</code> puts an outlined icon before it. The bar takes the focus once, and Left and Right (Home, End) choose like a group of radio buttons, which is also what a screen reader hears.</p>
+<pre class="code"><code class="language-kotlin">class SegmentedSample : View() {
+    private var range by state(&quot;Week&quot;)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf(&quot;Day&quot;, &quot;Week&quot;, &quot;Month&quot;), range) { range = it }
+        caption(&quot;Showing a $range&quot;.lowercase())
+    }
+}</code></pre>
+<p>Style selectors: <code>segmented</code> on the bar, <code>segmented.segment</code> on every segment and <code>segmented.segment.selected</code> on the chosen one.</p>
+
+<h2 id="select">Select</h2>
+<p><code>select(options, selected, open, onOpenChange) { option -&gt; }</code> chooses one of a list of options in a field that opens a menu: a language, a country, a sort order, where a segmented button would have too many segments. The field shows the chosen option (or <code>placeholder</code>) and a chevron; the menu checks the chosen option and opens with the focus on it. It is controlled twice: the choice, and whether the menu is open; choosing closes it. With the keyboard, Enter, Space or Alt+Down open the menu, and Up and Down change the choice without opening it. <code>name</code> is what a screen reader says before the choice.</p>
+<pre class="code"><code class="language-kotlin">class SelectSample : View() {
+    private var language by state(&quot;English&quot;)
+    private var open by state(false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        select(listOf(&quot;English&quot;, &quot;German&quot;, &quot;Italian&quot;), language, open, onOpenChange = { open = it }, name = &quot;Language&quot;) {
+            language = it
+        }
+        caption(&quot;Writing in $language&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>select</code> on the field; the menu takes the menu's (<code>menu</code>, <code>menu.item</code>) and <code>select.option.selected</code> on the chosen option.</p>
+
+<h2 id="badge">Badge</h2>
+<p><code>badge(count)</code> marks that something new is waiting: a round pill with the number, &quot;99+&quot; past <code>max</code>, in the theme's danger colour. <code>badge()</code> without a count is a dot. A count of 0 shows nothing, so the badge can stay in the tree. It flows like any element; on the corner of an icon or a navigation item it is placed with <code>absolute()</code>. <code>label</code> is what a screen reader hears, and a button or row it is in reads it as part of its own label.</p>
+<pre class="code"><code class="language-kotlin">class BadgeSample : View() {
+    private var unread by state(3)
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text(&quot;$unread unread&quot;) }
+        navigationBar {
+            navigationItem(&quot;Inbox&quot;, BELL, selected = true, style = {
+                badge(unread, label = &quot;$unread unread&quot;) { absolute(); top(6.px); left(50.percent); ml(4.px) }
+            }) { unread = 0 }
+            navigationItem(&quot;Timer&quot;, HOURGLASS, selected = false) {}
+        }
+    }
+}</code></pre>
+<p>Style selectors: <code>badge</code>, then <code>badge.dot</code> for a dot.</p>
+
+<p class="next">Next: <a href="sliders.html">Slider and progress</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

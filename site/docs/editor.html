@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The code editor · kpui</title>
+  <meta name="description" content="The kpui editor: what it can do, its keys, and how to build it.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/" aria-current="true">Docs</a>
+        <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html" aria-current="page">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+      </details>
+    </nav>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Programs</p>
+<h1>The code editor</h1>
+<p class="lead">The kpui editor is a code editor with the way of working and the keys of IntelliJ, built only with
+kpui. It is what kpui is tested on: large files, small changes, a fast start. There is no download of
+it yet; it is built from the source, and a smaller version runs in the browser.</p>
+
+<h2 id="get">Getting it</h2>
+<ul class="commands">
+  <li><strong>In the browser.</strong> <a href="../editor/">Open it</a> with a sample project or a folder of your own,
+    which stays on your computer. <code>?repo=github.com/owner/name</code> in the address opens a public repository to read.
+    What needs a program beside it is missing there: language servers, Git, the terminal, running and debugging.</li>
+  <li><strong>On the desktop, with a JVM.</strong>
+    <code>./gradlew :examples:editor:desktop:run --args=path/to/project</code>
+    On Linux <code>./gradlew :examples:editor:desktop:installEditor</code> puts it into the application menu and the file
+    manager. On Windows and macOS the terminal is missing, and with it running and debugging.</li>
+  <li><strong>On Linux, without a JVM.</strong>
+    <code>./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/project</code>
+    The same editor. Only pressing Shift twice does nothing here; the Navigate menu opens that search.</li>
+  <li><strong>On Android</strong> <span class="state">in development</span><br>
+    Only inside the <a href="../downloads/#source">development build</a> of all apps. It edits with touch and completes
+    without a network. The terminal, running and debugging are missing. Gboard, Japanese input and a real Bluetooth
+    keyboard have not been tried by hand yet.</li>
+</ul>
+<p>What to install for a build is under <a href="../downloads/#source">Downloads</a>.</p>
+
+<h2 id="can">What it can do</h2>
+<ul>
+  <li><strong>Writing:</strong> several carets and columns, folding, soft wrap, live templates, templates behind a
+    value (<code>users.for</code>), imports that come by themselves, and the project's <code>.editorconfig</code>. Files save
+    themselves, and the texts they had before are kept.</li>
+  <li><strong>Finding:</strong> files, classes, symbols and commands in one field, find and replace in the whole
+    project, usages, bookmarks, and a list of what is marked <code>TODO</code>.</li>
+  <li><strong>Changing code:</strong> rename, extract a variable or a method, inline a variable, surround, unwrap, and
+    generating constructors, <code>equals</code> and the like. Moving a file changes the imports that name it.</li>
+  <li><strong>Git:</strong> committing whole files or single lines, branches, worktrees, the log, stash, conflicts in the
+    text, changing the last commits, and who wrote a line. It uses the <code>git</code> program.</li>
+  <li><strong>Running and debugging:</strong> a terminal, programs and tests started from the code, and a debugger with
+    breakpoints, conditions, steps and variables for Kotlin, Java, Python, C, C++, JavaScript and TypeScript.</li>
+  <li><strong>Other files:</strong> Markdown, AsciiDoc and SVG beside their text, CSV as a table, pictures, and PDF
+    (on Linux with poppler).</li>
+  <li><strong>From a phone to a computer:</strong> <code>--serve path/to/project</code> lets the editor on a phone work on a
+    project on the computer, over an encrypted connection with a token.</li>
+</ul>
+
+<h2 id="languages">Languages</h2>
+<p>Colours, structure, folding and completion from the open files work without anything installed, for more than
+sixty languages. <a href="https://github.com/EST2374/kpui/blob/main/examples/editor/LANGUAGES.md">A JSON file</a>
+describes one more.</p>
+<p>Problems, completion, usages and renaming across files come from a language server. The editor brings none:
+it starts the one it finds installed.</p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>Language</th><th>Server it looks for</th></tr></thead>
+  <tbody>
+    <tr><td>Kotlin</td><td><code>kotlin-lsp</code></td></tr>
+    <tr><td>Java</td><td><code>jdtls</code></td></tr>
+    <tr><td>C, C++</td><td><code>clangd</code></td></tr>
+    <tr><td>C#</td><td><code>csharp-ls</code></td></tr>
+    <tr><td>JavaScript, TypeScript</td><td>TypeScript 7's <code>tsc</code>, <code>vtsls</code> or <code>typescript-language-server</code></td></tr>
+    <tr><td>Python</td><td><code>basedpyright</code>, <code>pyright</code>, <code>pylsp</code> or <code>jedi-language-server</code></td></tr>
+    <tr><td>Rust</td><td><code>rust-analyzer</code></td></tr>
+    <tr><td>Go</td><td><code>gopls</code></td></tr>
+    <tr><td>HTML, CSS, JSON, YAML, shell scripts</td><td>those of VS Code</td></tr>
+  </tbody>
+</table>
+</div>
+<p><code>--lsp=</code> starts another one.</p>
+
+<h2 id="keys">Keys</h2>
+<p>They are IntelliJ's for Linux and Windows. The command palette (Ctrl+Shift+A) lists every command with its key.</p>
+<table>
+  <thead><tr><th>Key</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Shift twice</td><td>Search everywhere (JVM and browser)</td></tr>
+    <tr><td>Ctrl+Shift+N, Ctrl+N</td><td>Go to a file, to a class</td></tr>
+    <tr><td>Ctrl+Shift+F, Ctrl+Shift+R</td><td>Find, replace in all files</td></tr>
+    <tr><td>Ctrl+B, Alt+F7</td><td>Go to the declaration, find usages</td></tr>
+    <tr><td>Shift+F6</td><td>Rename</td></tr>
+    <tr><td>Alt+Enter</td><td>What can be done here</td></tr>
+    <tr><td>Alt+Insert</td><td>Generate code</td></tr>
+    <tr><td>Ctrl+Alt+V, Ctrl+Alt+M, Ctrl+Alt+N</td><td>Extract a variable, a method, inline a variable</td></tr>
+    <tr><td>Ctrl+Alt+L</td><td>Reformat</td></tr>
+    <tr><td>Ctrl+K, Ctrl+Shift+K, Ctrl+T</td><td>Commit, push, pull</td></tr>
+    <tr><td>Shift+F10, Shift+F9</td><td>Run, debug</td></tr>
+    <tr><td>Alt+F12</td><td>Terminal</td></tr>
+    <tr><td>Ctrl+Shift+O, Ctrl+O</td><td>Open a folder, a file</td></tr>
+  </tbody>
+</table>
+<p>A browser keeps some keys for itself. There Alt+Shift+N goes to a file, Alt+Shift+C to a class, and Alt+Q
+closes a tab.</p>
+
+<h2 id="open">What is not there</h2>
+<ul>
+  <li>Plugins, and a build system of its own: it runs Gradle and the others as you would in a terminal.</li>
+  <li>Debugging C#, and debugging the tests of Python and JavaScript.</li>
+  <li>A package to install. What it costs in time and memory is under <a href="../numbers/#editor">Measurements</a>.</li>
+</ul>
+<p>What is done and what is open, item by item, is in track E of the
+<a href="https://github.com/EST2374/kpui/blob/main/docs/ROADMAP.md">roadmap</a>.</p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>
