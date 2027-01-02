@@ -29,4 +29,31 @@ class AwtTypedKeysTest {
         assertEquals(null, typed(KeyEvent.VK_DELETE, '\u007f'))
         assertEquals(null, typed(KeyEvent.VK_LEFT, KeyEvent.CHAR_UNDEFINED))
     }
+
+    private fun named(code: Int, char: Char = KeyEvent.CHAR_UNDEFINED, modifiers: Int = 0): String? =
+        keyName(KeyEvent(source, KeyEvent.KEY_PRESSED, 0, modifiers, code, char))
+
+    @Test
+    fun theNumberPadsKeysAreTheOnesTheyStandFor() {
+        assertEquals("4", named(KeyEvent.VK_NUMPAD4, '4'))
+        assertEquals("+", named(KeyEvent.VK_ADD, '+'))
+        assertEquals("-", named(KeyEvent.VK_SUBTRACT, '-'))
+        assertEquals("*", named(KeyEvent.VK_MULTIPLY, '*'))
+        assertEquals("/", named(KeyEvent.VK_DIVIDE, '/'))
+        // With NumLock off, as X11 tells them.
+        assertEquals("left", named(KeyEvent.VK_KP_LEFT))
+        assertEquals("right", named(KeyEvent.VK_KP_RIGHT))
+        assertEquals("up", named(KeyEvent.VK_KP_UP))
+        assertEquals("down", named(KeyEvent.VK_KP_DOWN))
+    }
+
+    @Test
+    fun aKeyThatControlMakesAControlCharacterOfKeepsItsName() {
+        val control = InputEvent.CTRL_DOWN_MASK
+        assertEquals("[", named(KeyEvent.VK_OPEN_BRACKET, '\u001b', control))
+        assertEquals("]", named(KeyEvent.VK_CLOSE_BRACKET, '\u001d', control))
+        assertEquals("\\", named(KeyEvent.VK_BACK_SLASH, '\u001c', control))
+        assertEquals("[", named(KeyEvent.VK_OPEN_BRACKET, '['))
+        assertEquals(null, named(KeyEvent.VK_SHIFT))
+    }
 }

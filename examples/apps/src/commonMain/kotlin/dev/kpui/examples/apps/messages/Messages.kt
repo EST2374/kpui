@@ -208,6 +208,26 @@ data class Message(
  */
 data class MessageHit(val conversation: Long, val messageId: String, val text: String, val at: Long, val outgoing: Boolean)
 
+/**
+ * How much later than its last message here a conversation has to be before something else came
+ * after it: the phone writes a message down a moment after the time it bears.
+ */
+const val LATER_MILLIS = 60_000L
+
+/**
+ * When the last message of a conversation came. The phone keeps a date for each of its threads
+ * ([thread]), but that is when something was last written into it, whatever it was: a draft, or a
+ * message of last year that a backup brought back. So it is the time of the [newest] message here,
+ * except after a chat message (RCS), which moves the thread on, leaves it without a [snippet] and
+ * is nowhere else. A restored MMS leaves it without one too, so the date that a restore left on
+ * the thread is known ([restored]) and not taken for a message's.
+ */
+fun conversationTime(thread: Long, newest: Long?, snippet: String, restored: Long?): Long = when {
+    newest == null -> thread
+    snippet.isNotBlank() || thread == restored || thread <= newest + LATER_MILLIS -> newest
+    else -> thread
+}
+
 /** How many messages of a conversation are read at once; the older ones follow as the user scrolls up to them. */
 const val MESSAGES_PAGE = 500
 
