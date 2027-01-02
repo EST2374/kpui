@@ -186,20 +186,23 @@ class SdlWindowTest {
 
     @Test
     fun aFileLetGoOverTheWindowCanBeRead() = runBlocking {
-        val path = "/tmp/kpui-drop-ä.txt"
+        // Not /tmp: Windows has none.
+        val folder = TestFolder()
+        val path = "${folder.path}/kpui-drop-ä.txt"
         val bytes = "hello".encodeToByteArray()
         assertTrue(bytes.usePinned { SDL_SaveFile(path, it.addressOf(0), bytes.size.convert()) })
         try {
             memScoped {
                 send(SDL_EVENT_DROP_BEGIN) { }
                 // A folder is only among the paths.
-                for (sent in listOf(path.cstr.ptr, "/tmp".cstr.ptr)) send(SDL_EVENT_DROP_FILE) { drop.x = 40f; drop.y = 50f; drop.data = sent }
+                for (sent in listOf(path.cstr.ptr, folder.path.cstr.ptr)) send(SDL_EVENT_DROP_FILE) { drop.x = 40f; drop.y = 50f; drop.data = sent }
                 send(SDL_EVENT_DROP_COMPLETE) { drop.x = 40f; drop.y = 50f }
             }
             assertEquals(listOf("kpui-drop-ä.txt"), probe.files.map { it.name })
             assertEquals("hello", probe.files[0].read().decodeToString())
         } finally {
             SDL_RemovePath(path)
+            folder.clear()
         }
     }
 
