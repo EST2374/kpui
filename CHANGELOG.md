@@ -38,6 +38,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `wheel` or a `zoomPan` on its way.
 - `kpui-components`: only the left button moves a `slider` or the hand of a `timePicker`, and only it
   folds or opens a row of a `tree`. A right click moved the slider without `onChangeEnd`.
+- `kpui-core`: `Window.maxFrameRate` is the most frames a second a window draws while something in
+  it keeps moving, for apps that spare the battery; 0, the default, draws as many as the screen
+  shows. The first frame after a pause and the frame after a key, typed text or a click are never
+  held back. The desktop's windows follow it (JVM and Kotlin/Native); a host of its own asks
+  `Window.frameWaitNanos()` before it draws (`@ExperimentalKpuiApi`).
 - `kpui-web`: `BrowserStorage.keepSecrets(app)` gives a page a place for `Kpui.secrets`,
   `BrowserSecrets`: each value encrypted under a WebCrypto key that the browser hands out to no
   script, key and values in the site's IndexedDB. For pages that serve no scripts but their own.

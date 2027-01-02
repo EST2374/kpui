@@ -203,6 +203,13 @@ enum class Appearance { System, Light, Dark }
 /** What shows of a file that can be read as a page (Markdown, AsciiDoc): its text, the page, or both beside each other where there is room. */
 enum class PageSide { Text, Both, Page }
 
+/**
+ * How many pictures a second the editor draws at most while the system saves power ([rate], 0
+ * for as many as the screen shows). Fewer pictures of a text that scrolls cost less battery;
+ * a key or a click still shows at once (`Window.maxFrameRate`).
+ */
+enum class SavingFrames(val rate: Int) { Thirty(30), Sixty(60), All(0) }
+
 /** What the editor's settings dialog changes, for every open file. */
 data class EditorSettings(
     val fontSize: Float = 13f,
@@ -220,6 +227,8 @@ data class EditorSettings(
     val wrapText: Boolean = true,
     /** Whether they do in all other files. */
     val wrapCode: Boolean = false,
+    /** How many pictures a second are drawn at most while the system saves power. */
+    val savingFrames: SavingFrames = SavingFrames.Thirty,
 ) {
     init {
         require(fontSize in MIN_FONT..MAX_FONT) { "fontSize $fontSize outside $MIN_FONT..$MAX_FONT" }
@@ -233,7 +242,7 @@ data class EditorSettings(
     fun wraps(name: String): Boolean = if (name.substringAfterLast('.', "").lowercase() in TEXT_FILES) wrapText else wrapCode
 
     /** The settings as text, one `name=value` a line, for keeping them across starts. */
-    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n$PAGE_SIDE=${pageSide.name}\n$HINTS=$hints\n$STICKY_LINES=$stickyLines\n$WRAP_TEXT=$wrapText\n$WRAP_CODE=$wrapCode\n"
+    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n$PAGE_SIDE=${pageSide.name}\n$HINTS=$hints\n$STICKY_LINES=$stickyLines\n$WRAP_TEXT=$wrapText\n$WRAP_CODE=$wrapCode\n$SAVING_FRAMES=${savingFrames.name}\n"
 
     companion object {
         const val MIN_FONT = 8f
@@ -248,6 +257,7 @@ data class EditorSettings(
         private const val STICKY_LINES = "stickyLines"
         private const val WRAP_TEXT = "wrapText"
         private const val WRAP_CODE = "wrapCode"
+        private const val SAVING_FRAMES = "savingFrames"
         private val TEXT_FILES = setOf("md", "markdown", "txt", "rst", "adoc", "asciidoc")
 
         /**
@@ -268,6 +278,7 @@ data class EditorSettings(
                 stickyLines = values[STICKY_LINES]?.toBooleanStrictOrNull() ?: default.stickyLines,
                 wrapText = values[WRAP_TEXT]?.toBooleanStrictOrNull() ?: default.wrapText,
                 wrapCode = values[WRAP_CODE]?.toBooleanStrictOrNull() ?: default.wrapCode,
+                savingFrames = SavingFrames.entries.firstOrNull { it.name == values[SAVING_FRAMES] } ?: default.savingFrames,
             )
         }
     }
