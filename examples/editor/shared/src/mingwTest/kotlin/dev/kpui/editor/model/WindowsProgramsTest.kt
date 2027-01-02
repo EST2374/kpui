@@ -113,16 +113,22 @@ class WindowsProgramsTest {
             val shell = WindowsShells.start("C:/Windows", 80, 24)
             val out = StringBuilder()
             val running = async { shell.run { out.append(it.decodeToString()) } }
-            suspend fun until(text: String) = withTimeout(30_000) { while (text !in out) delay(5) }
-            shell.send("echo ('re' + 'ady')\r".encodeToByteArray())
-            until("ready")
-            shell.resize(120, 40)
-            shell.send("echo ('' + \$Host.UI.RawUI.WindowSize.Width + 'x' + \$Host.UI.RawUI.WindowSize.Height)\r".encodeToByteArray())
-            until("120x40")
-            // More than one write takes, in one paste.
-            shell.send(("\$t = '" + "x".repeat(99_999) + "'; echo ('' + \$t.Length + ' long')\r").encodeToByteArray())
-            until("99999 long")
-            shell.hangUp()
+            suspend fun until(text: String, millis: Long = 30_000) = withTimeout(millis) { while (text !in out) delay(5) }
+            try {
+                shell.send("echo ('re' + 'ady')\r".encodeToByteArray())
+                until("ready")
+                shell.resize(120, 40)
+                shell.send("echo ('' + \$Host.UI.RawUI.WindowSize.Width + 'x' + \$Host.UI.RawUI.WindowSize.Height)\r".encodeToByteArray())
+                until("120x40")
+                // More than one write takes, in one paste. PowerShell shows the line anew for every
+                // few characters of it, which took 24 s for 100,000 of them on an idle runner.
+                shell.send(("\$t = '" + "x".repeat(69_999) + "'; echo ('' + \$t.Length + ' long')\r").encodeToByteArray())
+                until("69999 long", 180_000)
+            } finally {
+                // Nothing else ends the shell: without this the test would wait for it for good
+                // where it should fail.
+                shell.hangUp()
+            }
             // Ended with the console, whatever code Windows gives for that.
             withTimeout(30_000) { running.await() }
         }
