@@ -1175,6 +1175,7 @@ public abstract class dev/kpui/ImageRequest {
 
 public final class dev/kpui/Image_androidKt {
 	public static final fun decodeImage ([B)Ldev/kpui/Image;
+	public static final fun decodeImage ([BII)Ldev/kpui/Image;
 }
 
 public abstract interface class dev/kpui/ImeEditable {

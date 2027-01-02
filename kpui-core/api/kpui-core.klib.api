@@ -4682,6 +4682,7 @@ final fun <#A: kotlin/Any?> dev.kpui/provide(dev.kpui/Inherited<#A>, #A, kotlin/
 final fun dev.kpui/canvas(kotlin/Function1<dev.kpui/Canvas, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/PaintScope, kotlin/Unit>): dev.kpui/Canvas // dev.kpui/canvas|canvas(kotlin.Function1<dev.kpui.Canvas,kotlin.Unit>;kotlin.Function1<dev.kpui.PaintScope,kotlin.Unit>){}[0]
 final fun dev.kpui/contentSize(): dev.kpui/Size // dev.kpui/contentSize|contentSize(){}[0]
 final fun dev.kpui/decodeImage(kotlin/ByteArray): dev.kpui/Image // dev.kpui/decodeImage|decodeImage(kotlin.ByteArray){}[0]
+final fun dev.kpui/decodeImage(kotlin/ByteArray, kotlin/Int, kotlin/Int): dev.kpui/Image // dev.kpui/decodeImage|decodeImage(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
 final fun dev.kpui/div(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/div|div(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/filterNameOf(kotlin/String): kotlin/String // dev.kpui/filterNameOf|filterNameOf(kotlin.String){}[0]
 final fun dev.kpui/floating(kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/floating|floating(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]

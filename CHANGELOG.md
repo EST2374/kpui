@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `decodeImage(bytes, width, height)` decodes a picture for a place of that size, as
+  `ImageRequest.load` is to give it: scaled down so that it still covers the place, and never larger than
+  it is. On the native desktop and in the browser, where kpui reads JPEG itself, a photo for a place of at
+  most an eighth of its size comes in less than half the time and a fraction of the memory.
+- `kpui-core`, native desktop and browser: `decodeImage` reads a GIF's first frame, as on the JVM and
+  on Android.
 - `kpui-core`: a picture whose `ImageRequest.load` ends in a timeout counts as one that cannot be read
   and makes room for the next. Four of them stopped `Kpui.images` for good.
 - `kpui-core`: `Entity.own` forgets a subscription once the one it returned is cancelled, so an

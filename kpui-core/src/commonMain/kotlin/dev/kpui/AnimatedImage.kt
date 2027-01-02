@@ -153,7 +153,7 @@ class AnimatedImage internal constructor(
             else -> throw IllegalArgumentException("This is neither a GIF, a WebP nor a PNG")
         }
 
-        private fun isGif(bytes: ByteArray): Boolean =
+        internal fun isGif(bytes: ByteArray): Boolean =
             bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte()
 
         /**

@@ -34,11 +34,15 @@ internal fun jpegImage(bytes: ByteArray): Image = JpegReader(bytes).read()
  * every renderer. A file that ends early shows what was there and grey below, as with
  * libjpeg. Not read are arithmetic coding, lossless files and twelve bits, which hardly anything
  * writes; colour profiles are not looked at.
+ *
+ * A picture that is to cover only [coverWidth] × [coverHeight] pixels comes at an eighth of its
+ * size where that is enough: each block of eight by eight begins with the mean of its pixels, and
+ * that is all that is made of it. Most of the time goes into the rest, and nearly all of the memory.
  */
-internal class JpegReader(private val data: ByteArray) {
+internal class JpegReader(private val data: ByteArray, private val coverWidth: Int = Int.MAX_VALUE, private val coverHeight: Int = Int.MAX_VALUE) {
     /** One of the picture's channels, at its own size. */
     private class Component(val id: Int, val h: Int, val v: Int, val table: Int) {
-        /** Its size in pixels, and in blocks of eight by eight. */
+        /** Its size in [plane], and in blocks of eight by eight. */
         var width = 0
         var height = 0
         var blocksX = 0
@@ -47,10 +51,10 @@ internal class JpegReader(private val data: ByteArray) {
         /** Blocks in a row of [plane] and [coefficients]: filled up to whole groups of the interleaved blocks. */
         var stride = 0
 
-        /** The channel's pixels, `8 * stride` to a row. */
+        /** The channel's pixels, `side * stride` to a row. */
         var plane = ByteArray(0)
 
-        /** With a progressive file, the 64 numbers of each block, which the scans fill in bit by bit. */
+        /** With a progressive file, the 64 numbers of each block (the first alone at an eighth), which the scans fill in bit by bit. */
         var coefficients: ShortArray? = null
         var quantization: IntArray? = null
 
@@ -103,6 +107,9 @@ internal class JpegReader(private val data: ByteArray) {
     private var at = 0
     private var width = 0
     private var height = 0
+
+    /** How many pixels a block is wide and high in the picture that is made: eight, or one. */
+    private var side = 8
     private var progressive = false
     private var components = emptyList<Component>()
     private var maxH = 1
@@ -243,6 +250,9 @@ internal class JpegReader(private val data: ByteArray) {
             require(h in 1..4 && v in 1..4 && byte(p + 2) < 4) { "The JPEG image is damaged" }
             Component(byte(p), h, v, byte(p + 2))
         }
+        // The camera's note stands before the picture, so which way it is turned is known here.
+        val turned = liesOnItsSide(orientation)
+        if (ceilDiv(width, 8) >= (if (turned) coverHeight else coverWidth) && ceilDiv(height, 8) >= (if (turned) coverWidth else coverHeight)) side = 1
         maxH = components.maxOf { it.h }
         maxV = components.maxOf { it.v }
         for (component in components) {
@@ -251,10 +261,14 @@ internal class JpegReader(private val data: ByteArray) {
             component.blocksX = ceilDiv(component.width, 8)
             component.blocksY = ceilDiv(component.height, 8)
             component.stride = ceilDiv(width, 8 * maxH) * component.h
-            val rows = ceilDiv(height, 8 * maxV) * component.v
-            if (progressive) component.coefficients = ShortArray(64 * component.stride * rows)
+            val blocks = component.stride * ceilDiv(height, 8 * maxV) * component.v
+            if (side == 1) {
+                component.width = component.blocksX
+                component.height = component.blocksY
+            }
+            if (progressive) component.coefficients = ShortArray(side * side * blocks)
             // What the file does not say is grey.
-            component.plane = ByteArray(64 * component.stride * rows).also { it.fill(128.toByte()) }
+            component.plane = ByteArray(side * side * blocks).also { it.fill(128.toByte()) }
         }
     }
 
@@ -286,6 +300,9 @@ internal class JpegReader(private val data: ByteArray) {
             require(last == 0 || component.ac != null) { "The JPEG image is damaged" }
             require(progressive || component.quantization != null) { "The JPEG image is damaged" }
         }
+
+        // All but the means is of no use at an eighth; the next mark is looked for from here.
+        if (side == 1 && first > 0) return
 
         // A channel alone comes block by block, several in groups that cover the same pixels.
         val alone = shown.singleOrNull()
@@ -347,7 +364,7 @@ internal class JpegReader(private val data: ByteArray) {
         if (coefficients == null) {
             sequential(component, x, y)
         } else {
-            val from = 64 * (y * component.stride + x)
+            val from = side * side * (y * component.stride + x)
             if (first == 0) {
                 if (high == 0) {
                     component.predicted += signed(symbol(component.dc!!))
@@ -371,6 +388,11 @@ internal class JpegReader(private val data: ByteArray) {
         component.predicted += signed(symbol(component.dc!!))
         block[0] = component.predicted * quantization[0]
         val ac = component.ac!!
+        if (side == 1) {
+            skip(ac)
+            pixels(component, x, y, true)
+            return
+        }
         var flat = true
         var k = 1
         while (k < 64) {
@@ -390,6 +412,22 @@ internal class JpegReader(private val data: ByteArray) {
             k++
         }
         pixels(component, x, y, flat)
+    }
+
+    /** Goes past all numbers of a block but the first, which tells where the next block begins. */
+    private fun skip(ac: Codes) {
+        var k = 1
+        while (k < 64) {
+            val symbol = symbol(ac)
+            val size = symbol and 15
+            if (size == 0) {
+                if (symbol != 0xF0) break
+                k += 16
+            } else {
+                k += (symbol shr 4) + 1
+                take(size)
+            }
+        }
     }
 
     /** What a progressive file says first of the numbers [first] to [last] of a block. */
@@ -526,9 +564,13 @@ internal class JpegReader(private val data: ByteArray) {
         val quantization = component.quantization ?: return
         for (y in 0 until component.blocksY) {
             for (x in 0 until component.blocksX) {
-                val from = 64 * (y * component.stride + x)
+                val from = side * side * (y * component.stride + x)
                 var others = 0
                 block[0] = coefficients[from] * quantization[0]
+                if (side == 1) {
+                    pixels(component, x, y, true)
+                    continue
+                }
                 for (i in 1 until 64) {
                     val value = coefficients[from + i].toInt()
                     others = others or value
@@ -547,11 +589,15 @@ internal class JpegReader(private val data: ByteArray) {
      */
     private fun pixels(component: Component, x: Int, y: Int, flat: Boolean) {
         val plane = component.plane
-        val row = 8 * component.stride
-        var to = 8 * (y * row + x)
+        val row = side * component.stride
+        var to = side * (y * row + x)
         val b = block
         if (flat) {
             val value = level(((b[0] shl 2) + 16) shr 5)
+            if (side == 1) {
+                plane[to] = value
+                return
+            }
             for (i in 0 until 8) {
                 plane.fill(value, to, to + 8)
                 to += row
@@ -639,6 +685,8 @@ internal class JpegReader(private val data: ByteArray) {
 
     /** The picture as RGBA, row after row, from its channels. */
     private fun colours(): ByteArray {
+        val width = ceilDiv(width, 8 / side)
+        val height = ceilDiv(height, 8 / side)
         val out = ByteArray(4 * width * height)
         val rows = Array(components.size) { IntArray(width + 2 * maxH) }
         // YCbCr as JFIF has it, unless Adobe's mark or the channels' names say otherwise.
@@ -648,7 +696,7 @@ internal class JpegReader(private val data: ByteArray) {
             else -> adobe == 2
         }
         for (y in 0 until height) {
-            for ((i, component) in components.withIndex()) enlarge(component, y, rows[i])
+            for ((i, component) in components.withIndex()) enlarge(component, y, rows[i], width)
             var to = 4 * width * y
             val first = rows[0]
             for (x in 0 until width) {
@@ -692,9 +740,9 @@ internal class JpegReader(private val data: ByteArray) {
      * as wide or as high is mixed from the nearer pixel, three parts, and the one beyond, one part,
      * as libjpeg does (`jdsample.c`, "fancy upsampling"), roundings included; anything else repeats pixels.
      */
-    private fun enlarge(component: Component, y: Int, into: IntArray) {
+    private fun enlarge(component: Component, y: Int, into: IntArray, width: Int) {
         val plane = component.plane
-        val stride = 8 * component.stride
+        val stride = side * component.stride
         val twiceWide = maxH == 2 * component.h
         val twiceHigh = maxV == 2 * component.v
         val sameHigh = maxV == component.v
@@ -739,6 +787,8 @@ internal class JpegReader(private val data: ByteArray) {
 
     /** The picture the way up that [orientation] says. */
     private fun turned(rgba: ByteArray): Image {
+        val width = ceilDiv(width, 8 / side)
+        val height = ceilDiv(height, 8 / side)
         if (orientation == 1) return Image(width, height, rgba)
         val out = ByteArray(rgba.size)
         turnUpright(width, height, orientation) { from, to -> for (i in 0 until 4) out[4 * to + i] = rgba[4 * from + i] }
