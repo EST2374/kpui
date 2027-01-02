@@ -17,9 +17,9 @@ import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.reasonOf
 import kotlin.concurrent.Volatile
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -125,7 +125,7 @@ class MessagesModel(
     /** What opens and reads the links in messages (S1), or `null` where they are only text. */
     links: LinkReader? = null,
     /** Where backups are written and read; the tests pass `Dispatchers.Unconfined`, which works at once. */
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = waitingDispatcher,
 ) : Entity() {
     /** The messages, and the contacts for the names. */
     val access = AccessModel(Need(listOf(MessagePermissions.ReadSms, MessagePermissions.ReadContacts)), asker)

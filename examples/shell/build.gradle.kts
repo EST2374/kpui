@@ -52,7 +52,7 @@ kotlin {
             kotlin.srcDir(rootProject.file("examples/apps/src/commonMain/kotlin"))
             kotlin.include("java/**", "dev/kpui/shell/**", "**/JavaLang.kt")
             kotlin.include(
-                listOf("ICalendar", "IcalItem", "IcalTask", "EventColors", "RecurrenceRule", "Repeat", "Calendars", "CalendarFile")
+                listOf("ICalendar", "IcalItem", "IcalTask", "EventColors", "RecurrenceRule", "Repeat", "Calendars", "CalendarText", "CalendarFile")
                     .map { "dev/kpui/examples/apps/calendar/$it.kt" },
             )
         }

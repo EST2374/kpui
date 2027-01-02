@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.steps
 
 import dev.kpui.CalendarDate
 import dev.kpui.SettingsStore
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
 import kotlin.math.abs
 
 /**
@@ -86,7 +86,7 @@ class StepLog(private val settings: SettingsStore) {
      * spread evenly over the time between, by the clock of [zone]: with a gap over midnight,
      * after hours without the app, that is the best guess at which day they belong to.
      */
-    fun add(reading: StepReading, zone: TimeZone): Boolean {
+    fun add(reading: StepReading, zone: Zone): Boolean {
         val before = last
         if (before == null) {
             // Steps before the first reading belong to nobody's day: the counter has gone since
@@ -144,7 +144,7 @@ class StepLog(private val settings: SettingsStore) {
      * They count as far as the counter did not tell of them since [watch]. Of the two the one that
      * saw more of the walk is right.
      */
-    fun find(steps: Int, from: Long, to: Long, zone: TimeZone): Boolean {
+    fun find(steps: Int, from: Long, to: Long, zone: Zone): Boolean {
         if (borneOut(to)) {
             believe(steps, from, to, zone)
             return true
@@ -159,13 +159,13 @@ class StepLog(private val settings: SettingsStore) {
         return false
     }
 
-    private fun believe(steps: Int, from: Long, to: Long, zone: TimeZone): Boolean {
+    private fun believe(steps: Int, from: Long, to: Long, zone: Zone): Boolean {
         val known = maxOf(counted, found)
         found += steps
         return give(maxOf(counted, found) - known, from, to, zone)
     }
 
-    private fun give(steps: Long, from: Long, to: Long, zone: TimeZone): Boolean {
+    private fun give(steps: Long, from: Long, to: Long, zone: Zone): Boolean {
         if (steps <= 0L) return false
         spread(steps, from, to, zone)
         return true
@@ -194,7 +194,7 @@ class StepLog(private val settings: SettingsStore) {
     // began anew is not what was walked since.
     private fun believable(steps: Long, from: Long, to: Long): Boolean = steps <= (to - from).coerceAtLeast(0L) / 1000L * 5L + 20L
 
-    private fun spread(steps: Long, from: Long, to: Long, zone: TimeZone) {
+    private fun spread(steps: Long, from: Long, to: Long, zone: Zone) {
         val start = maxOf(from, to - LONGEST_GAP)
         val length = to - start
         if (length <= 0L) {
@@ -214,7 +214,7 @@ class StepLog(private val settings: SettingsStore) {
         }
     }
 
-    private fun put(at: Long, steps: Long, zone: TimeZone) {
+    private fun put(at: Long, steps: Long, zone: Zone) {
         val local = at + zone.getOffset(at)
         val day = local.floorDiv(DAY)
         val hours = recent[day]
@@ -324,6 +324,6 @@ class StepLog(private val settings: SettingsStore) {
         private const val YEAR = "year."
 
         /** The epoch day [millis] falls on in [zone]. */
-        fun dayOf(millis: Long, zone: TimeZone): Long = (millis + zone.getOffset(millis)).floorDiv(DAY)
+        fun dayOf(millis: Long, zone: Zone): Long = (millis + zone.getOffset(millis)).floorDiv(DAY)
     }
 }
