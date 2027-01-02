@@ -132,7 +132,8 @@ class MovedAppsTest {
         val host = HeadlessWindow(390, 800, scale = 2f) { SettingsView(model, settingsThemes(ThemeMode.Light)) }
         model.resume()
         host.settle()
-        assertTrue(host.shows("Settings"), host.texts())
+        // The search field stands where the title was.
+        assertTrue(host.find { it.key == "settings-search" }.isNotEmpty() && host.shows("Connections"), host.texts())
         assertTrue(host.shows("Display") || host.shows("Sound") || host.shows("Battery"), host.texts())
         picture(host, "settings")
         model.release()
