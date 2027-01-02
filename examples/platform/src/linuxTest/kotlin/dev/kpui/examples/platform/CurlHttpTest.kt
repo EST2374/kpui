@@ -137,6 +137,44 @@ class CurlHttpTest {
     }
 
     @Test
+    fun anAnswerLargerThanItsAskerTakesEndsTheRequest() {
+        if (kpuiHasCurl() == 0) return
+        val server = serve { answer("200 OK", ByteArray(300_000) { 7 }) }
+        assertEquals(300_000, runBlocking { curl(server, "kpui-test", emptyMap(), null, 5.seconds, plain = true, most = 300_000) }.body.size)
+        val failure = assertFailsWith<IOException> { runBlocking { curl(server, "kpui-test", emptyMap(), null, 5.seconds, plain = true, most = 299_999) } }
+        assertEquals("More than 299999 bytes", failure.message)
+    }
+
+    @Test
+    fun aPackedAnswerCountsAsItIsUnpacked() {
+        if (kpuiHasCurl() == 0) return
+        // A few packed bytes can claim to be gigabytes: these 55 are "kpui " a thousand times.
+        val packed = Base64.decode("H4sIAAAAAAAC/+3EIREAAAgEsCrU495g6E8K3CaW2a5IkiRJkiRJ+uwAbN8DcYgTAAA=")
+        val server = serve { answer("200 OK", packed, "Content-Encoding: gzip") }
+        val ask: suspend (Map<String, String>) -> HttpAnswer = { curl(server, "kpui-test", it, null, 5.seconds, plain = true, most = 5000) }
+        assertFailsWith<IOException> { runBlocking { unpackedAnswer(emptyMap(), ask, 4999) } }
+        assertEquals(5000, runBlocking { unpackedAnswer(emptyMap(), ask, 5000) }.body.size)
+    }
+
+    @Test
+    fun aServerWithNothingNewSaysSoAndSendsNothing() {
+        if (kpuiHasCurl() == 0) return
+        var asked = ""
+        val server = serve {
+            asked = it
+            if ("If-None-Match: \"1\"" in it) "HTTP/1.1 304 Not Modified\r\nETag: \"1\"\r\nConnection: close\r\n\r\n".encodeToByteArray()
+            else answer("200 OK", "new".encodeToByteArray(), "ETag: \"1\"")
+        }
+        val first = runBlocking { curl(server, "kpui-test", emptyMap(), null, 5.seconds, plain = true) }
+        assertEquals("new", first.textOrThrow())
+        val second = runBlocking { curl(server, "kpui-test", mapOf("If-None-Match" to first.headers.getValue("etag")), null, 5.seconds, plain = true) }
+        assertEquals(304, second.status)
+        assertEquals(0, second.body.size)
+        assertEquals("\"1\"", second.headers["etag"])
+        assertTrue("If-None-Match: \"1\"" in asked)
+    }
+
+    @Test
     fun aRedirectIsFollowedAndItsHeadersAreGone() {
         if (kpuiHasCurl() == 0) return
         val server = serve { if ("GET /old" in it) answer("302 Found", ByteArray(0), "Location: /new", "X-Old: 1") else answer("404 Not Found", "no".encodeToByteArray()) }

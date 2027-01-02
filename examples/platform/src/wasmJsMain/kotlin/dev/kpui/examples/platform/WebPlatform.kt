@@ -54,6 +54,8 @@ actual val systemCountry: String get() = browserLanguage().split('-').drop(1).fi
 
 actual fun sha1(bytes: ByteArray): ByteArray = bytes.toByteString().sha1().toByteArray()
 
+actual fun sha256(bytes: ByteArray): ByteArray = bytes.toByteString().sha256().toByteArray()
+
 // A browser does not say what a page may take.
 actual fun memoryLeft(): Long? = null
 
@@ -78,5 +80,5 @@ private fun jsPut(array: JsAny, index: Int, value: Int) {
 
 private fun jsDecode(decoder: JsAny, bytes: JsAny): String = js("decoder.decode(bytes)")
 
-internal actual suspend fun get(address: String, agent: String, headers: Map<String, String>, wait: Duration): HttpAnswer =
+internal actual suspend fun get(address: String, agent: String, headers: Map<String, String>, wait: Duration, most: Int): HttpAnswer =
     throw IOException("A page asks through its browser: $address")

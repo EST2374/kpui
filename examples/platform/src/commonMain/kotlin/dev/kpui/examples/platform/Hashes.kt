@@ -6,3 +6,10 @@ package dev.kpui.examples.platform
  * Java's own, elsewhere Okio's.
  */
 expect fun sha1(bytes: ByteArray): ByteArray
+
+/**
+ * The SHA-256 of [bytes], 32 bytes: the keys of the folders the calendars from the web are kept in are
+ * made of it, and have to be the same on every system that opens such a folder. Java's own on the JVM
+ * and on Android, elsewhere Okio's.
+ */
+expect fun sha256(bytes: ByteArray): ByteArray

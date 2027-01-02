@@ -23,23 +23,35 @@ class HttpAnswer(val status: Int, val body: ByteArray, val headers: Map<String, 
  * The answer may come packed with gzip and is unpacked here, as a browser and Android do it: text
  * is a small part of its size then, and the German radar's service answers nobody who does not
  * offer it. Who puts an `Accept-Encoding` into [headers] gets the bytes as the server sent them.
+ *
+ * An answer of more than [most] bytes, as it came or unpacked, is an [IOException] too, and no more
+ * of it is read: who knows how large the thing asked for can be says so, and a server that never
+ * ends fills nobody's memory.
  */
-suspend fun httpGet(address: String, agent: String, headers: Map<String, String> = emptyMap(), wait: Duration = 20.seconds): HttpAnswer {
+suspend fun httpGet(
+    address: String, agent: String, headers: Map<String, String> = emptyMap(), wait: Duration = 20.seconds, most: Int = MOST_ANSWER,
+): HttpAnswer {
     if (!address.startsWith("https://")) throw IOException("Not an https address: $address")
-    return unpackedAnswer(headers) { get(address, agent, it, wait) }
+    return unpackedAnswer(headers, { get(address, agent, it, wait, most) }, most)
 }
 
-/** What [ask] answers when gzip is offered besides [headers], unpacked; as it came if they say themselves what they take. */
-internal suspend fun unpackedAnswer(headers: Map<String, String>, ask: suspend (Map<String, String>) -> HttpAnswer): HttpAnswer {
+/** The most bytes of an answer whose asker names no other bound: nothing an app asks for comes near it. */
+const val MOST_ANSWER: Int = 64 * 1024 * 1024
+
+/** What [ask] answers when gzip is offered besides [headers], unpacked to at most [most] bytes; as it came if they say themselves what they take. */
+internal suspend fun unpackedAnswer(
+    headers: Map<String, String>, ask: suspend (Map<String, String>) -> HttpAnswer, most: Int = MOST_ANSWER,
+): HttpAnswer {
     if (headers.keys.any { it.equals("Accept-Encoding", ignoreCase = true) }) return ask(headers)
     val answer = ask(headers + ("Accept-Encoding" to "gzip"))
     if (answer.headers["content-encoding"]?.equals("gzip", ignoreCase = true) != true || answer.body.isEmpty()) return answer
     // The headers speak of the packed bytes.
-    val body = withContext(waitingDispatcher) { unpacked(answer.body) }
+    val body = withContext(waitingDispatcher) { unpacked(answer.body, most) }
     return HttpAnswer(answer.status, body, answer.headers - "content-encoding" - "content-length")
 }
 
-internal expect suspend fun get(address: String, agent: String, headers: Map<String, String>, wait: Duration): HttpAnswer
+/** One request for [httpGet]; a body of more than [most] bytes is an [IOException]. */
+internal expect suspend fun get(address: String, agent: String, headers: Map<String, String>, wait: Duration, most: Int): HttpAnswer
 
 /**
  * Sends [json] to [address] in a `POST` and gives the answer's status. Nothing else goes along but

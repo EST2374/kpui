@@ -82,6 +82,8 @@ internal fun countryOf(locale: String?): String =
 
 actual fun sha1(bytes: ByteArray): ByteArray = bytes.toByteString().sha1().toByteArray()
 
+actual fun sha256(bytes: ByteArray): ByteArray = bytes.toByteString().sha256().toByteArray()
+
 // "MemAvailable" is the kernel's own estimate of what a program can take without others being swapped out.
 actual fun memoryLeft(): Long? = try {
     availableIn(PosixFolder("/proc").read("meminfo").decodeToString())
