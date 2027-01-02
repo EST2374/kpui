@@ -475,7 +475,8 @@ internal fun toneOf(colors: WallpaperColors?): WallpaperTone {
     if (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0) return WallpaperTone.Light
     if (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME != 0) return WallpaperTone.Dark
     // Since Android 12 the main colour is the one to make a theme of, a strong colour and not
-    // the one most of the picture has: of a pale pink picture it is a dark magenta.
+    // the one most of the picture has: of a pale pink picture with a few lines of a dark magenta
+    // it is the magenta.
     return sharesOf(colors)?.let(WallpaperTone::ofShares) ?: WallpaperTone.Unknown
 }
 

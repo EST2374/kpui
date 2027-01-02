@@ -197,12 +197,13 @@ class SystemWallpaperTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aPalePictureIsBrightThoughItsMainColourIsAStrongOne() {
-        // A pale pink with lines of a dark magenta, as on the Galaxy S24 where the launcher
-        // wrote white on it: Android names the magenta as its main colour and gives no hint.
+        // A pale pink with a few lines of a dark magenta: Android names the magenta as its main
+        // colour and gives no hint.
         val pink = WallpaperColors.fromBitmap(picture(0xFFF6B4C6.toInt(), 40..45 to 0xFFB05478.toInt()))
         assertEquals(0, pink.colorHints and (WallpaperColors.HINT_SUPPORTS_DARK_TEXT or WallpaperColors.HINT_SUPPORTS_DARK_THEME))
         val shares = assertNotNull(sharesOf(pink), "what Android counted in it")
         assertEquals(100 * 100, shares.sumOf { it.second }, "every pixel in one of the colours")
+        assertTrue(pink.primaryColor.luminance() < 0.18f, "by its main colour it would be a dark picture")
         assertEquals(WallpaperTone.Bright, toneOf(pink))
 
         // Half of it dark: white text with the stronger shadow reads on both halves.

@@ -1663,8 +1663,9 @@ class LauncherView(
         val fill = if (systemWallpaper || !look.worn.skin.isDefault) fillOf("drawer") else LauncherColors.Night
         animateDrawer { t ->
             fill?.let { bg(it.withAlpha(it.alpha / 255f * t)) }
-            // Where the system can, the wallpaper goes out of focus as the shade comes.
-            model.wallpaperCoveredBy(t)
+            // Where the system can, the wallpaper goes out of focus as the shade comes. Under a
+            // skin's ground that hides it, that would be work for nothing.
+            model.wallpaperCoveredBy(if (fill?.alpha == 0xFF) 0f else t)
         }
     }
 

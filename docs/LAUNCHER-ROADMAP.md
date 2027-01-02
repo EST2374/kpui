@@ -140,8 +140,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   with a light glow around the text for its dark places; one in between, or light with more than
   a third of it dark, is `Unknown`, as a live wallpaper that says nothing, and its white text gets
   a stronger shadow than a dark wallpaper's. The main colour does not tell: since Android 12 it
-  is the one to make a theme of, and of a pale pink picture an Android 12 emulator named a dark
-  magenta. Android counts the colours and keeps the count in `WallpaperColors`, but shows an app
+  is the one to make a theme of, and of a pale pink picture with a few lines of a dark magenta it
+  is the magenta. Android counts the colours and keeps the count in `WallpaperColors`, but shows an app
   the three main ones only. `sharesOf` reads the rest from the way the colours are packed for
   another process, and takes it only when all of it is as expected; otherwise the tone is
   `Unknown`. Before Android 12 the main colour is the one most of the picture has and decides
@@ -866,7 +866,8 @@ home app is also the one that tells the wallpaper what goes on over it.
 - **Blur behind the drawer.** From Android 12 on the wallpaper goes out of focus as the drawer
   comes, with the drawer's own motion (`FLAG_BLUR_BEHIND`, `blurBehindRadius`), on phones that
   blur behind windows and while they do (`addCrossWindowBlurEnabledListener`: not while saving
-  power). The dark shade stays, so nothing changes where there is no blur.
+  power). The dark shade stays, so nothing changes where there is no blur. A skin whose drawer
+  hides the wallpaper (Paper, Mono) asks for none.
 - **What Android keeps for itself.** The wallpaper's zoom when an app opens
   (`setWallpaperZoomOut`) is not for apps. And Android blurs behind a whole window, not behind a
   part of one: the dock keeps its frosted look. A blurred copy of the picture in the dock would

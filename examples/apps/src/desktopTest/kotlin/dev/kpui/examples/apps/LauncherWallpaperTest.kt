@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.WallpaperHost
 import dev.kpui.examples.apps.launcher.WallpaperShift
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.launcher.launcherSkins
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.AfterTest
@@ -50,8 +51,15 @@ class LauncherWallpaperTest {
         model = LauncherModel(
             SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(three), wallpaperHost = told,
         )
-        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { view(model) }
         host.renderPng()
+    }
+
+    /** The launcher as an Android activity shows it: over the system's wallpaper, which it lets through. */
+    private fun view(model: LauncherModel, skin: String = "kpui"): LauncherView {
+        val skins = launcherSkins()
+        skins.choose(skins.skins.first { it.name == skin })
+        return LauncherView(model, systemWallpaper = true, skins = skins)
     }
 
     @AfterTest
@@ -206,6 +214,32 @@ class LauncherWallpaperTest {
     }
 
     @Test
+    fun aDrawerThatHidesTheWallpaperLeavesItInFocus() {
+        for ((skin, seen) in listOf("Paper" to false, "Mono" to false, "Rail" to true)) {
+            told.covers.clear()
+            host.dispose()
+            val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, wallpaperHost = told)
+            host = HeadlessWindow(390, 800, clock = VirtualClock()) { view(model, skin) }
+            host.renderPng()
+            model.openDrawer()
+            settle()
+            assertEquals(if (seen) 1f else 0f, told.covers.last(), "$skin: ${told.covers}")
+        }
+    }
+
+    @Test
+    fun theSkinsTakeABrightWallpaperForALightOne() {
+        for (skin in listOf("kpui", "Rail")) {
+            val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" })
+            val view = view(model, skin)
+            for ((tone, dark) in listOf(WallpaperTone.Light to true, WallpaperTone.Bright to true, WallpaperTone.Unknown to false)) {
+                model.wallpaperTone = tone
+                assertEquals(dark, view.darkSigns, "$skin on $tone")
+            }
+        }
+    }
+
+    @Test
     fun aPictureOfWhichOnlyTheMainColourIsKnownIsNeverCalledLightAllOver() {
         assertEquals(WallpaperTone.Dark, WallpaperTone.ofMainColour(0.05f))
         assertEquals(WallpaperTone.Unknown, WallpaperTone.ofMainColour(0.3f))
@@ -249,7 +283,7 @@ class LauncherWallpaperTest {
         host.dispose()
         val pink = linearGradient(160f, 0f to rgb(0xFBD3DD), 0.5f to rgb(0xF6B4C6), 1f to rgb(0xE994AE))
         model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" })
-        host = HeadlessWindow(390, 800, clock = VirtualClock()) { Over(pink, LauncherView(model, systemWallpaper = true)) }
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { Over(pink, view(model)) }
         File("build/launcher").mkdirs()
 
         /** The strongest contrast of a pixel of the clock's numbers against the wallpaper beside them. */

@@ -26,6 +26,7 @@ interface WallpaperHost {
     /**
      * How far the drawer has come over the wallpaper, from 0 (the home screen) to 1 (the drawer
      * is open). The launcher darkens the wallpaper itself; a host that can takes it out of focus too.
+     * In a skin whose drawer hides the wallpaper it stays 0: there is nothing to see of it.
      */
     fun covered(amount: Float) {}
 }
