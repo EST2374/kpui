@@ -194,7 +194,10 @@ class SystemWallpaperTest {
         return picture
     }
 
+    // Android 12, the first to pack the count this way, and a newer one. 13, 14 and 16 passed
+    // too when this was written; each is a large download, so they are not run every time.
     @Test
+    @Config(sdk = [31, 35], shadows = [Placed::class])
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aPalePictureIsBrightThoughItsMainColourIsAStrongOne() {
         // A pale pink with a few lines of a dark magenta: Android names the magenta as its main

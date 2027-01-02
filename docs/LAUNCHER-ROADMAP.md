@@ -146,7 +146,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   another process, and takes it only when all of it is as expected; otherwise the tone is
   `Unknown`. Before Android 12 the main colour is the one most of the picture has and decides
   (`ofMainColour`). Tests: `LauncherWallpaperTest` (the clock's contrast on such a picture, in
-  pixels), `SystemWallpaperTest` (the tone of pictures as Android counts them).
+  pixels), `SystemWallpaperTest` (the tone of pictures as Android counts them, with the code of
+  Android 12 and 15; 13, 14 and 16 passed by hand).
 
 ### H3 · App shortcuts and a fuller app menu
 
@@ -881,8 +882,9 @@ home app is also the one that tells the wallpaper what goes on over it.
   with a picture two screens wide and five pages: the window manager has the offsets
   (`mLastWallpaperX=0.25` on the second page, steps of 0.25), the picture stands a quarter of its
   way further, the open drawer's window has `blurBehindRadius=66` and the picture's lines are
-  gone behind it, and closed it has neither radius nor flag. Not tried: a phone, a live
-  wallpaper that answers taps, and what the blur costs in frames and battery.
+  gone behind it, and closed it has neither radius nor flag. Not tried: a phone, the
+  dark text on a device (the emulator kept the colours of its old picture), a live wallpaper that
+  answers taps, and what the blur costs in frames and battery.
 
 ## How each item is checked
 
