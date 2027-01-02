@@ -3,6 +3,7 @@ package dev.kpui.examples.desktop
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.calculatorSkins
+import dev.kpui.skin.SkinHost
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.SampleCamera
@@ -58,7 +59,7 @@ import kotlin.system.exitProcess
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
- * `--app=health` (a made-up day), `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
+ * `--app=health` (a made-up day), `--app=phone` (with `--skin=...` as the calculator) and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
  * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
@@ -166,13 +167,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         "calculator" -> run {
             val model = CalculatorModel(Kpui.settings("calculator"))
             val skins = calculatorSkins(Kpui.settings("calculator"))
-            // `--skin=my-skin.json` shows a designer's manifest and follows it as it is saved (docs/SKINS.md).
-            args.firstOrNull { it.startsWith("--skin=") }?.substringAfter('=')?.let { path ->
-                skins.follow(read = { withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() } }) { check ->
-                    println(if (check.isClean) "$path: ${check.skin?.name} is fine" else "$path:")
-                    check.issues.forEach { println("  $it") }
-                }
-            }
+            skins.followFile(args)
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }.whenClosed {
                 skins.release()
                 model.release()
@@ -229,7 +224,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val sync = folder?.let {
                 dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
-            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
+            val skins = dev.kpui.examples.apps.notes.notesSkins(Kpui.settings("notes"))
+            skins.followFile(args)
+            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync, skins = skins) }.also { model.start() }.whenClosed {
+                skins.release()
                 // The note being written is saved by it, and is on the disk before the program ends.
                 model.release()
                 sync?.release()
@@ -371,7 +369,12 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 // Windows has no such shell, and so no commands.
                 commandRunner = if (File("/bin/sh").canExecute()) ShellRunner("/bin/sh", File(System.getProperty("user.home"))) else null,
             )
-            window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
+            val skins = dev.kpui.examples.apps.launcher.launcherSkins(Kpui.settings("launcher"))
+            skins.followFile(args)
+            window(title = "Launcher", width = 400, height = 820) { LauncherView(model, skins = skins) }.also { model.startClock() }.whenClosed {
+                model.release()
+                skins.release()
+            }
         }
         "isle" -> run {
             // The showcase launcher, with the same made-up apps; settings of its own.
@@ -472,9 +475,11 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             lateinit var model: dev.kpui.examples.apps.phone.PhoneModel
             val line = dev.kpui.examples.apps.phone.MadeUpCalls(dates, log) { model.contacts.contacts }
             model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, line = line, callLog = log, dates = dates, settings = Kpui.settings("phone"))
+            val skins = dev.kpui.examples.apps.phone.phoneSkins(Kpui.settings("phone"))
+            skins.followFile(args)
             window(title = "Phone", width = 420, height = 820) {
-                dev.kpui.examples.apps.phone.PhoneWithCalls(dev.kpui.examples.apps.phone.PhoneView(model), line)
-            }.also { model.resume() }
+                dev.kpui.examples.apps.phone.PhoneWithCalls(dev.kpui.examples.apps.phone.PhoneView(model, skins = skins), line)
+            }.also { model.resume() }.whenClosed { skins.release() }
         }
         "contacts" -> run {
             // The user's contacts in a folder (`--folder=`), as the calendar's: vCards that khard and
@@ -593,6 +598,15 @@ internal object MadeUpPhone : PlatformAsker {
     }
 
     override suspend fun openSettings() {}
+}
+
+/** `--skin=my-skin.json` shows a designer's manifest and follows it as it is saved (docs/SKINS.md). */
+private fun SkinHost.followFile(args: Array<String>) {
+    val path = args.firstOrNull { it.startsWith("--skin=") }?.substringAfter('=') ?: return
+    follow(read = { withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() } }) { check ->
+        println(if (check.isClean) "$path: ${check.skin.name} is fine" else "$path:")
+        check.issues.forEach { println("  $it") }
+    }
 }
 
 /**

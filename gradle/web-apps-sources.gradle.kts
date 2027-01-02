@@ -5,7 +5,7 @@
 
 // The launchers and the apps.
 extra["webAppSources"] = listOf(
-    "*.kt", "isle/**", "launcher/**", "calculator/**", "skin/**", "weather/**",
+    "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
     "db/**", "chat/**", "phone/**", "contacts/**", "messages/**", "settings/**",
     "maps/**", "health/**", "steps/**", "installer/**", "links/**",

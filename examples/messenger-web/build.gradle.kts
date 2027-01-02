@@ -56,6 +56,7 @@ kotlin {
             kotlin.include("dev/kpui/backend/Json.kt", "dev/kpui/backend/NoSync.kt", "dev/kpui/backend/JavaLang.kt", "dev/kpui/backend/Web*.kt")
             dependencies {
                 implementation(project(":kpui-components"))
+                implementation(project(":kpui-skin"))
                 implementation(project(":examples:platform"))
                 implementation(libs.coroutines.core)
                 implementation(libs.trixnity.client)

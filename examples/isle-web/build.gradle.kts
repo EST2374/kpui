@@ -45,6 +45,7 @@ kotlin {
             kotlin.include("dev/kpui/examples/platform/JavaFolder.kt", "dev/kpui/examples/platform/NoChannels.kt")
             dependencies {
                 implementation(project(":kpui-components"))
+                implementation(project(":kpui-skin"))
                 implementation(project(":examples:platform"))
                 implementation(libs.coroutines.core)
             }

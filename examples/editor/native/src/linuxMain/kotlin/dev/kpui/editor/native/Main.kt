@@ -5,6 +5,7 @@ import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.FolderHistoryStore
 import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.PosixBrowser
+import dev.kpui.editor.model.PosixPowerProfile
 import dev.kpui.editor.model.PosixProjectFs
 import dev.kpui.editor.model.PosixShells
 import dev.kpui.editor.model.ReadAhead
@@ -89,6 +90,8 @@ fun main(args: Array<String>) {
     application {
         // The title stays as it is: an SDL window of kpui cannot be given another one (FEEDBACK.md 63).
         window(title = "kpui Editor", width = 1200, height = 800) { bench }
+        // While the system saves power the window draws fewer pictures, as the settings say.
+        PosixPowerProfile(onChange = bench::systemSavesPower)
         bench.start(plan)
     }
     // The last window was closed: which files were open is written down for the next start.

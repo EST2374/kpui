@@ -136,7 +136,7 @@ class SideBySideTest {
             assertTrue(window.shows("Choose a note, or write a new one."))
             window.press("note-shopping.md")
             assertTrue(window.has("note-door-code.md"), "the list is still there")
-            assertFalse(window.has("note-back"), "nothing to go back to")
+            assertFalse(window.has("note.back"), "nothing to go back to")
 
             // Its card again changes nothing, so what is being written stays.
             val draft = model.draft!!
@@ -148,9 +148,9 @@ class SideBySideTest {
             assertEquals(listOf(NotesScreen.List, NotesScreen.Open("door-code.md")), model.nav.stack)
             assertTrue(model.notes.first { it.name == "shopping.md" }.text.startsWith("# Market"))
 
-            window.press("open-trash")
+            window.press("list.trash")
             assertEquals(listOf<NotesScreen>(NotesScreen.List, NotesScreen.Trash), model.nav.stack)
-            window.press("new-note")
+            window.press("list.new")
             assertTrue(model.nav.top is NotesScreen.Open)
             window.back()
             assertTrue(window.shows("Choose a note, or write a new one."))
@@ -158,7 +158,7 @@ class SideBySideTest {
         val model = notes()
         val window = open(phone[0], model::start) { NotesView(model) }
         window.press("note-shopping.md")
-        assertTrue(window.has("note-back"))
+        assertTrue(window.has("note.back"))
         assertFalse(window.has("note-door-code.md"))
     }
 

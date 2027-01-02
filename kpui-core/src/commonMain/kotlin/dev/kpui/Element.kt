@@ -450,6 +450,9 @@ open class Div : Element(), Styled, ParentElement {
 
     private var key: Any? = null
 
+    // Whether [key] stands for the element in its whole view ([movableId]).
+    private var moves = false
+
     // Indices of the children that were marked (Element.dirtyBelow) since this element was
     // laid out: on a marked way, only they are visited, without looking at the others.
     private var dirtyChildren: IntArray? = null
@@ -707,7 +710,30 @@ open class Div : Element(), Styled, ParentElement {
      * parent is used, which is fine for static layouts; set an id on items of lists that can
      * reorder so scroll position, focus and animations follow the item.
      */
-    fun id(key: Any): Div = apply { this.key = key }
+    fun id(key: Any): Div = apply {
+        this.key = key
+        moves = false
+    }
+
+    /**
+     * Gives the element an identity in the whole view that builds it, not only among its
+     * siblings: in another container, or in one more, it is still the same element. Its scroll
+     * position, its caret and the focus go with it, and so do those of the elements in it. For
+     * an arrangement that changes while it is shown:
+     *
+     * ```
+     * fun Div.notes() = div { movableId("notes"); overflowYScroll(); ... }
+     *
+     * div { if (wide) { row(); notes(); preview() } else div { toolbar(); notes() } }
+     * ```
+     *
+     * No two elements of one view may have the same [key] here. Otherwise it is as [id], which
+     * is enough for what only changes its place among its siblings.
+     */
+    fun movableId(key: Any): Div = apply {
+        this.key = key
+        moves = true
+    }
 
     fun enabled(value: Boolean): Div = apply { enabled = value }
 
@@ -1489,13 +1515,16 @@ open class Div : Element(), Styled, ParentElement {
     /** Whether [elementId] is from an earlier layout and still says where this element is. */
     private fun hasCurrentId(cx: Window): Boolean {
         if (!::elementId.isInitialized || elementId.parent !== cx.currentId) return false
+        if (elementId.moves != moves) return false
         val own = key
         return if (own != null) elementId.key == own else (elementId.key as? Int) == indexInParent
     }
 
     override fun buildLayout(cx: Window): LayoutNode {
         if (dirtyBelow) dirtyBelow = false
-        if (hasCurrentId(cx)) cx.pushId(elementId) else elementId = cx.pushId(key ?: indexInParent)
+        val own = key
+        if (hasCurrentId(cx)) cx.pushId(elementId)
+        else elementId = if (moves && own != null) cx.pushMovingId(own) else cx.pushId(own ?: indexInParent)
         val outerValues = cx.inherited
         val values = provided
         if (values != null) cx.inherited = values

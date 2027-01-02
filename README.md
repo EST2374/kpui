@@ -271,6 +271,7 @@ made: [docs/RELEASING.md](docs/RELEASING.md).
 ```
 kpui-core/         framework: elements, layout, state, input, scene; desktop and Android backends
 kpui-components/   theme system and component set
+kpui-skin/         skins: an app's look and arrangement as data (not published yet)
 kpui-gpu/          the GPU renderer: batching, glyph atlas, shaders and their CPU reference
 kpui-wgpu/         its WebGPU backend (wgpu-native through Java's FFM, Java 22+)
 kpui-native/       Kotlin/Native on Linux (and Windows, built there): text, SDL3 windows, the

@@ -76,6 +76,7 @@ import dev.kpui.editor.model.PlainTokenizer
 import dev.kpui.editor.model.RenameLocal
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.WebAddresses
+import dev.kpui.editor.model.SavingFrames
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
@@ -328,6 +329,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Starts the shells of the terminal under the editors; `null` leaves the terminal out. Set before the view shows. */
     var shells: Shells? by state(null)
+
+    /**
+     * Whether the settings offer how many pictures a second are drawn while the system saves
+     * power ([EditorSettings.savingFrames]). Whoever shows this view in a window that follows
+     * the system's power profile sets it; elsewhere the choice would change nothing.
+     */
+    var offersSavingFrames: Boolean by state(false)
 
     /** The project's terminals, from the first time one is asked for. */
     var terminals: TerminalTool? by state(null)
@@ -5834,6 +5842,26 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             checkbox(now.wrapText, "Wrap long lines in Markdown and text files") { changeSettings(now.copy(wrapText = it)) }
             checkbox(now.wrapCode, "Wrap long lines in all other files") { changeSettings(now.copy(wrapCode = it)) }
             checkbox(now.stickyLines, "Keep the lines of the class and function in view at the top") { changeSettings(now.copy(stickyLines = it)) }
+            if (offersSavingFrames) savingFrames(this, now)
+        }
+    }
+
+    // How many pictures a second while the system saves power.
+    private fun savingFrames(box: Div, now: EditorSettings) {
+        val muted = theme.palette.textMuted
+        box.apply {
+            text("Pictures a second while the system saves power") { medium() }
+            div {
+                row(); gap(16.px)
+                for (frames in SavingFrames.entries) {
+                    val name = if (frames.rate == 0) "No limit" else "At most ${frames.rate}"
+                    radio(now.savingFrames == frames, name) { changeSettings(now.copy(savingFrames = frames)) }
+                }
+            }
+            // What a limit costs and what it does not, which its name cannot say.
+            text("Scrolling and animations are drawn less often then. Keys and clicks show at once as always.") {
+                textColor(muted); textSize(12.px)
+            }
         }
     }
 

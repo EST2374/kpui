@@ -57,6 +57,7 @@ kotlin {
             kotlin.include(movedFiles.map { "$appsFolder/$it" })
             dependencies {
                 api(project(":kpui-components"))
+                api(project(":kpui-skin"))
                 api(project(":examples:platform"))
             }
         }

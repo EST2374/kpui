@@ -383,6 +383,14 @@ of keys from the root: the value given to `id(...)`, or the element's index amon
 with every `View` contributing itself as a key. Positional ids are enough for static layouts;
 items of a list that can reorder should get an explicit `id`.
 
+`movableId(...)` is for an element that changes its container, as the parts of a screen do when
+another arrangement of it is chosen: its id counts from the view around it and leaves out the
+containers between, so its state, the focus and the state of everything in it go along. Such an
+`ElementId` still knows its `parent`, which keys and focus go outwards by; two equal ones can
+therefore have different elements around them (`ElementId.isPlacedAs`). A cached view inside a
+moved element renders again, since its elements hold the old way outwards, and a state holds the
+id it was asked for with last, not the one it was made with.
+
 ## Virtualised lists
 
 Two elements build only the rows in view. `uniformList` takes one row height, so the rows in
@@ -1535,6 +1543,29 @@ screen really is that slow, a canvas is woken half a refresh before its time, no
 with those a phone on its battery drew one picture in nine too few, since a timer that comes too
 late for a refresh waits 33 ms for the next.
 
+### Fewer frames to save power
+
+On the desktop an app can ask for the opposite: `Window.maxFrameRate` is the most frames a
+second the window draws while something in it keeps moving, 0 for as many as the screen shows.
+The editor sets 30 while the system's power profile is "power saver", as its settings say: a
+text that scrolls at 120 frames a second costs four times the frames of one at 30, and each
+costs the CPU and the GPU work.
+
+What is limited are frames that follow one another. The window keeps when the next one may
+start (`frameDueNanos`), a step of `1 / maxFrameRate` after the last; a frame that comes within
+a step of its time keeps the steps, so that a timer which fires a millisecond late does not
+slow the rate, and one that comes later starts them anew. So the first frame after a pause is
+never held back. Nor is the frame after a key, typed text, or a button pressed or let go
+(`showAtOnce`): what the user does shows as soon as without a limit, also in the middle of an
+animation. Moving the pointer, the wheel and a key that is held do not count as that.
+
+The window cannot hold a frame back itself, since it is the host that draws. A host asks
+`Window.frameWaitNanos()` when it is about to draw for a request and waits that long: the AWT
+window with a Swing timer (`HeldFrames`, which lets a frame through at once when input ended
+the wait), the SDL window in its loop (`SdlWindow.drawIfWanted`). The frames a host draws for
+its own reasons, a window that is resized or uncovered, are not held. Android and the browser
+draw in the screen's own step and do not follow the limit.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
@@ -2370,6 +2401,29 @@ What `surface` knows about the look behind the system bars (dark or light, the w
 goes to the window being drawn (`reportContentBehindBars`), not to process-wide state: two
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
+
+### Skins
+
+`kpui-skin` lets a file decide how an app's screen looks and is arranged, while the app runs
+(`docs/SKINS.md`). Four parts, each of which knows only the one before it:
+
+- **The contract** (`SkinContract`): the names of what an app shows, its slots, and its own look as a
+  manifest. An app writes one as an object.
+- **The manifest** (`SkinManifest`, `SkinReader`): data classes and the JSON they are read from, with
+  kotlinx.serialization. Reading is where types, names and ranges are checked; a part that is wrong is
+  left out with an issue, and what is left out is the app's own (`ResolvedSkin`).
+- **The engine** (`skinned`): turns an arrangement into the usual elements, each slot connected to the
+  app by `bind`. A slot has a `movableId`, so with another arrangement it is the same element in
+  another box and keeps its `ElementState`. `SkinHost` holds the choice in a `state` of its own, and
+  `SkinThemes` makes it a theme, so a switch is one assignment and an ordinary new render. A `Page` is the
+  components' `underTop` with its bars at either end and where the skin has them: the engine adds up their
+  heights and hands them to the part that scrolls (`SlotLook.inset`). A part that is ordered by numbers, as the
+  launcher's pages are, has to know its box before anything is laid out: `Rooms` works the boxes out of the
+  arrangement (`SlotLook.box`, `BoundScreen.boxOf`), and `WallpaperTest` compares them with the real layout.
+- **The validator** (`SkinValidator`) uses the engine itself: it lays the screen out in a `Window` whose
+  host shows nothing and asks it for the boxes of the slots. So what was measured is what is drawn, however
+  an arrangement is nested. Its text system knows no fonts, or a skin would pass on one machine and fail
+  on the next.
 
 ### Behind the system's bars
 
