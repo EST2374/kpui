@@ -139,7 +139,8 @@ object FreeTypeFonts : FontSystem {
     }
 
     override fun emoji(font: FontId, codePoint: Int): FontId? {
-        emojiFonts[font.value]?.let { if (covers(it, codePoint)) return it }
+        // Only for what is an emoji anyway: Windows' font of them has letters too, without colour.
+        if (isEmoji(codePoint)) emojiFonts[font.value]?.let { if (covers(it, codePoint)) return it }
         val key = key(font, codePoint)
         if (key in emoji) return emoji[key]
         val found = findFallback(faces[font.value], codePoint, inColor = true)?.takeIf { faces[it.value].color }
