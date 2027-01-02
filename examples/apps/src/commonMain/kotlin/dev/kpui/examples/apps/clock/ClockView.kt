@@ -279,7 +279,6 @@ class ClockView(
     private fun Div.editor(alarm: Alarm) = underTop(height = HEADER.px, bar = { editorBar() }) { room -> editorBody(alarm, room) }
 
     private fun Div.editorBar() {
-        val palette = theme.palette
         div {
             row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
             topHeading(back = { barButton("edit-cancel", ClockIcons.Close, "Cancel") { leaveEditor() } }) { text(if (model.draftIsNew) "New alarm" else "Edit alarm") { ellipsis() } }
@@ -435,7 +434,6 @@ class ClockView(
     private fun Div.addCity() = underTop(height = HEADER.px, bar = { cityBar() }) { room -> cityList(room) }
 
     private fun Div.cityBar() {
-        val palette = theme.palette
         div {
             row(); itemsCenter(); h(60.px); px(12.px); gap(8.px); flexNone()
             topActions { barButton("city-back", AppIcons.Back, "Back") { model.nav.pop() } }

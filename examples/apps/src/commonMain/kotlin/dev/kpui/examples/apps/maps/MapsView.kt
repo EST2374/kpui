@@ -875,7 +875,6 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     }
 
     private fun Div.settingsBar() {
-        val palette = theme.palette
         div {
             row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
             topHeading(back = { barButton("settings-back", AppIcons.Back, "Back") { model.back() } }) { text("Map settings") { role(Role.Heading); ellipsis() } }

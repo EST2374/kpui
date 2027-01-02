@@ -780,7 +780,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun Div.wifiList() {
-        val palette = theme.palette
         model.wifiDetails?.let { details ->
             heading("This network")
             card {
@@ -973,7 +972,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     // What [app] takes and how long it was used, or the note that this waits for usage access.
     private fun Div.appUsage(app: InstalledApp) {
-        val palette = theme.palette
         if (model.needsUsageAccess) {
             div { h(16.px); flexNone() }
             usageNote("app-usage", "With usage access, this page shows what the app takes and how long it was used.")
@@ -1034,7 +1032,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         none: String,
         value: (AppUsage) -> String,
     ) {
-        val palette = theme.palette
         if (model.needsUsageAccess) {
             div { h(16.px); flexNone() }
             usageNote("$key-usage", words)
@@ -1055,7 +1052,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     // What the caches take, and the way to the system's dialog that empties them.
     private fun Div.caches() {
-        val palette = theme.palette
         val bytes = model.sharedCacheBytes ?: return
         div { h(16.px); flexNone() }
         card {
@@ -1070,7 +1066,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     /** The storage page's apps that take the most, each leading to its page. */
     private fun Div.biggestApps() {
-        val palette = theme.palette
         if (model.needsUsageAccess) {
             div { h(16.px); flexNone() }
             usageNote("storage-usage", "With usage access, this page shows which apps take the most space.")
