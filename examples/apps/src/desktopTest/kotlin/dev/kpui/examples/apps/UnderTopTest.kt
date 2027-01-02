@@ -148,7 +148,7 @@ class UnderTopTest {
     }
 
     @Test
-    fun theNotesRunUnderTheTitleAndTheSearch() {
+    fun theNotesRunUnderTheSearch() {
         for (mode in ThemeMode.entries.filter { it != ThemeMode.System }) {
             val model = NotesModel(MemoryNoteStore(SampleNotes.notes, SampleNotes.trash), SettingsStore.inMemory(mapOf("pinned" to SampleNotes.pinned)), SampleDates(), object : dev.kpui.examples.apps.notes.NotesPlatform {}, Dispatchers.Unconfined)
             val window = open { NotesView(model, notesThemes(mode)) }
@@ -156,7 +156,7 @@ class UnderTopTest {
             window.advance(0)
             window.renderPng()
             val list = window.find { (it.key as? String)?.startsWith("note-") == true && it.key != "note-search" }.minBy { it.bounds.y }
-            checkTop(window, "notes-${mode.name.lowercase()}", "Notes", notesThemes(mode).current.palette.window, 112f, first = list.key)
+            checkTop(window, "notes-${mode.name.lowercase()}", "Search notes", notesThemes(mode).current.palette.window, 60f, first = list.key)
             // What is scrolled under the bar does not take its taps.
             window.click("open-trash")
             window.advance(400)
@@ -165,7 +165,7 @@ class UnderTopTest {
     }
 
     @Test
-    fun theFilesRunUnderTheTitleAndTheSearch() {
+    fun theFilesRunUnderTheSearch() {
         val now = SampleDates.DEC_6_2026_NOON
         for (mode in ThemeMode.entries.filter { it != ThemeMode.System }) {
             val root = kotlin.io.path.createTempDirectory("kpui-files").toFile()
@@ -175,17 +175,12 @@ class UnderTopTest {
                 val window = open { FilesView(model, filesThemes(mode)) }
                 window.settle()
                 window.renderPng()
-                checkTop(window, "files-${mode.name.lowercase()}", "Files", filesThemes(mode).current.palette.window, 112f, first = "recent-all")
-                // The app's name went with the page, and where it was the recent files' pictures
-                // are seen as they are.
-                assertTrue(window.find { it.text == "Files" && it.isVisible && it.bounds.y < STATUS_BAR + 60f }.isEmpty())
-                val image = ImageIO.read(ByteArrayInputStream(window.renderPng()))
-                val seen = window.find { it.text == "Recent files" && it.isVisible }.first().bounds
-                assertTrue(seen.y < STATUS_BAR + 60f, "the page's own heading is where the name was: $seen")
-                val palette = filesThemes(mode).current.palette
-                val strongest = (seen.x.toInt()..seen.right.toInt()).flatMap { x -> (seen.y.toInt()..seen.bottom.toInt()).map { y -> image.getRGB(x * 2, y * 2) } }
-                    .maxOf { contrast(it, palette.window.argb) }
-                assertTrue(strongest > 0.8 * contrast(palette.textMuted.argb, palette.window.argb), "the top is open: nothing dims what lies between its parts, $strongest")
+                // The field and the buttons beside it are the one row at the top; no name of the app is over them.
+                val field = window.boundsOf("file-search")
+                assertEquals(field.y + field.height / 2f, window.boundsOf("more").let { it.y + it.height / 2f }, 0.5f, "the buttons stand beside the field")
+                assertTrue(window.find { it.text == "Files" }.isEmpty())
+                checkTop(window, "files-${mode.name.lowercase()}", "Search all files", filesThemes(mode).current.palette.window, 60f, first = "recent-all")
+                assertEquals(field, window.boundsOf("file-search"), "the field stays while the page goes up under it")
             } finally {
                 root.deleteRecursively()
             }

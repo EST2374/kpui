@@ -15,7 +15,7 @@ import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.pageHeight
 import dev.kpui.examples.apps.pageWidth
-import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.searchTop
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.CARD_EDGE
@@ -33,11 +33,8 @@ fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 /** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
 private const val FAB_CLEARANCE = 64f
 
-/** The search field's row under the list's title: the 44 px field and 8 px under it. */
-private const val SEARCH_ROW = 52f
-
-/** The heights that leave the "+" its place below the list's search field: header, field, button, air. */
-private const val LIST_ROOM = 60f + 52f + 60f + 24f + 8f
+/** The heights that leave the "+" its place below the list's search field: its row, button, air. */
+private const val LIST_ROOM = 60f + 60f + 24f + 8f
 
 /** And the insert button its place on the page, with a line to write above it: header, bar, button, line. */
 private const val PAGE_ROOM = 60f + 52f + FAB_CLEARANCE + 40f
@@ -140,31 +137,21 @@ class NotesView(
     private fun Div.listScreen() {
         val palette = theme.palette
         // The screen's box is absolute already, which places the button and the bar below.
-        // The title and the search stay at the top; the notes run on under them and under the
-        // status bar (docs/LOOK.md, "The top is the page's").
-        val title = titleHeight()
-        underTop(height = (title + SEARCH_ROW).px, bar = {
-            div {
-                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-                row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
-                topTitle("Notes")
-                topActions {
-                    child(feedback)
-                    if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
-                    iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
-                    // The menu hangs from its button, so it opens below it.
-                    iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
-                        menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                            item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
-                            if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
-                        }
+        // The search and the buttons stay at the top, in one row; the notes run on under them and
+        // under the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = {
+            searchTop(model.query, "Search notes", "note-search", actions = {
+                child(feedback)
+                if (sideBySide()) iconButton("new-note", AppIcons.Plus, "New note") { model.create() }
+                iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
+                // The menu hangs from its button, so it opens below it.
+                iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
+                    menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                        item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                        if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
                     }
                 }
-            }
-            div {
-                px(12.px); pb(8.px); flexNone()
-                searchPill(model.query, "Search notes", "note-search") { model.query = it }
-            }
+            }) { model.query = it }
         }) { room ->
             val top = topNotices(room) {
                 sync?.apply { notice { mx(CARD_EDGE.px); mb(CARD_GAP.px) } }

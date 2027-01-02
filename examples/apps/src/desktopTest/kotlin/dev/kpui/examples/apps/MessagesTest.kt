@@ -125,7 +125,7 @@ class MessagesTest {
         assertTrue(window.window.back())
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertNull(model.open)
-        assertTrue(window.shows("Messages"))
+        assertTrue(window.shows("Search messages"))
     }
 
     @Test
@@ -139,7 +139,7 @@ class MessagesTest {
         assertTrue(window.window.back())
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertNull(model.open)
-        assertTrue(window.shows("Messages"))
+        assertTrue(window.shows("Search messages"))
         assertFalse(window.window.back(), "the list is the first screen: back leaves the app")
     }
 
@@ -159,7 +159,7 @@ class MessagesTest {
         assertTrue(again.shows("Grazie!"), "its messages are loaded")
         assertTrue(again.window.back())
         again.advance(Nav.SLIDE_MILLIS.toLong())
-        assertTrue(again.shows("Messages"))
+        assertTrue(again.shows("Search messages"))
     }
 
     @Test

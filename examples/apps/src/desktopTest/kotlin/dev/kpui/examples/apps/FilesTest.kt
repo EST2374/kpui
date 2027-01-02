@@ -547,17 +547,18 @@ class FilesTest {
         assertTrue(window.shows("train-tickets.pdf"))
         model.toggle(row.removePrefix("row-"))
         window.settle()
+        // What is selected has the top row to itself: the field makes way and is back with its words.
+        assertTrue(window.window.find { it.key == "file-search" }.isEmpty())
         window.click("end-selection")
         window.settle()
         assertTrue(model.selected.isEmpty())
         assertFalse(window.shows("1 selected"))
-        // Without words there is nothing left of it to see.
-        model.toggle(row.removePrefix("row-"))
-        window.settle()
+        assertTrue(window.shows("train-tickets.pdf"))
+        // Without words the start is back.
         window.click("file-search")
         repeat(5) { window.window.keyDown(Keys.Backspace) }
         window.settle()
-        assertTrue(model.selected.isEmpty())
+        assertEquals("", model.query)
         assertTrue(window.shows("Recent files"))
     }
 

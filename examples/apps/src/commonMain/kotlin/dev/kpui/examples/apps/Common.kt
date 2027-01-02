@@ -203,6 +203,32 @@ fun ParentElement.searchPill(
 internal const val SEARCH_HEIGHT = 44f
 
 /**
+ * The top of an app's first page where searching is how one gets about in it (files, notes,
+ * messages, chats, contacts, settings; docs/LOOK.md, "The top is the page's"): the [searchPill]
+ * where the app's name would stand, and the page's buttons, [actions], beside it in the one row,
+ * [HEADER] high. A name above the field left its row nearly empty and said what the field's
+ * placeholder says again ("Search notes").
+ *
+ * The row stays while the page scrolls and while one types, so it is the whole bar of an
+ * [underTop] of `HEADER.px`. [beside] adds what narrows the search between the field and the
+ * buttons; [field] is for the text field, as a [searchPill]'s.
+ */
+internal fun ParentElement.searchTop(
+    value: String,
+    placeholder: String,
+    key: String,
+    field: TextInput.() -> Unit = {},
+    beside: Div.() -> Unit = {},
+    actions: (Div.() -> Unit)? = null,
+    onChange: (String) -> Unit,
+): Div = div {
+    row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
+    searchPill(value, placeholder, key, style = { flex1(); minW(0.px) }, field = field, onChange = onChange)
+    beside()
+    if (actions != null) topActions(actions)
+}
+
+/**
  * Makes this box the page of a search that found nothing, in the same words in every app: "No note
  * matches." for a [what] of "note". [hint] says what else to try, where there is something.
  */

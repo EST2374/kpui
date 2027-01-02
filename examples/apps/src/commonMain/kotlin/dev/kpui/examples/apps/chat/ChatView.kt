@@ -6,13 +6,9 @@ import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.awayWhileTyping
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.searchPill
-import dev.kpui.examples.apps.titleHeight
-
-/** The search field's row under the list's title: the 44 px field and 8 px under it. */
-private const val SEARCH_ROW = 52f
+import dev.kpui.examples.apps.searchTop
 
 /**
  * A messenger: the chats with search and unread counts, the people to write to, the user's
@@ -123,19 +119,13 @@ class ChatView(
     private fun Div.chatsPage(selected: String?) {
         val forwarding = model.asksForChat
         if (forwarding) onBack { model.cancelForwarding() }
-        // The title and the search stay at the top; the filters and the chats run on under them and
-        // the status bar (docs/LOOK.md, "The top is the page's").
-        underTop(height = (titleHeight() + SEARCH_ROW).px, bar = {
-            chatsBar()
-            div {
-                px(12.px); pb(8.px); flexNone()
-                searchPill(model.search, "Search chats and messages", "search-chats") { model.search = it }
-            }
-        }) { room -> chatsList(selected, forwarding, room) }
+        // The search and the buttons stay at the top, in one row; the filters and the chats run on
+        // under them and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { chatsBar() }) { room -> chatsList(selected, forwarding, room) }
     }
 
     private fun Div.chatsBar() {
-        topBar("Chats", style = { awayWhileTyping() }) {
+        searchTop(model.search, "Search chats", "search-chats", actions = {
             child(feedback)
             tool(AppIcons.Edit, "New chat", "new-chat") { model.show(ChatTab.People) }
             val more = tool(AppIcons.MoreVertical, "More", "list-menu", filled = true) { menuOpen = !menuOpen }
@@ -143,7 +133,7 @@ class ChatView(
                 item("Mark all as read", enabled = model.chats.any { it.unread > 0 }) { model.markAllRead() }
                 if (model.bringsChats) item("Bring old chats along") { model.open(ChatPage.Import) }
             }
-        }
+        }) { model.search = it }
     }
 
     private fun Div.chatsList(selected: String?, forwarding: Boolean, room: Px) = div {

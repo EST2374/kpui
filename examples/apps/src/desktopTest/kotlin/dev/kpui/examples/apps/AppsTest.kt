@@ -172,12 +172,12 @@ class AppsTest {
 
         window.clickText("Maya Lindqvist")
         assertEquals("1", model.selectedId)
-        assertFalse(window.shows("Search chats and messages"), "the conversation alone")
+        assertFalse(window.shows("Search chats"), "the conversation alone")
 
         // The back arrow is the first thing in the conversation's header.
         window.click("back")
         assertNull(model.selectedId)
-        assertTrue(window.shows("Search chats and messages"))
+        assertTrue(window.shows("Search chats"))
 
         // The system's back does the same, and with the list showing it is the platform's.
         window.clickText("Maya Lindqvist")
@@ -195,7 +195,7 @@ class AppsTest {
         val window = open(1200, 780) { ChatView(model) }
         // Wide: the list and the first conversation side by side, without a way back.
         val first = model.chats.first().name
-        assertTrue(window.shows("Search chats and messages"))
+        assertTrue(window.shows("Search chats"))
         assertEquals(2, window.find { it.text == first }.size, "in the list and in the conversation's header")
         assertFalse(window.window.handlesBack)
 
@@ -204,12 +204,12 @@ class AppsTest {
         window.clickText(first)
         assertEquals(model.chats.first().id, model.selectedId)
         // Narrow: the conversation alone, and back returns to the list.
-        assertFalse(window.shows("Search chats and messages"))
+        assertFalse(window.shows("Search chats"))
         assertTrue(window.window.handlesBack)
 
         window.resize(1200, 780)
         window.renderPng()
-        assertTrue(window.shows("Search chats and messages"))
+        assertTrue(window.shows("Search chats"))
         assertFalse(window.window.handlesBack)
     }
 

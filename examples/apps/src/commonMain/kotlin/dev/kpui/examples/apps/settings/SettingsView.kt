@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.deleteButton
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.searchTop
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.choiceItem
@@ -32,7 +33,7 @@ import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.noMatchWords
 import dev.kpui.examples.apps.toggleItem
 
-// The search field's row under the list's title: the 44 px field and 8 px under it.
+// The search field's row under the title of the apps' page: the 44 px field and 8 px under it.
 private const val SEARCH_ROW = 52f
 
 /** The settings' accent: a slate blue. */
@@ -220,20 +221,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun Div.list() {
-        // The title and the search stay at the top, the settings run on under them and the
-        // status bar (docs/LOOK.md, "The top is the page's").
-        val title = titleHeight()
-        underTop(height = (title + SEARCH_ROW).px, bar = {
-            div {
-                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-                row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
-                topTitle("Settings")
-                topActions { child(feedback) }
-            }
-            div {
-                px(12.px); pb(8.px); flexNone()
-                searchPill(model.query, "Search settings", "settings-search") { model.query = it }
-            }
+        // The search and the button stay at the top, in one row; the settings run on under them and
+        // the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = {
+            searchTop(model.query, "Search settings", "settings-search", actions = { child(feedback) }) { model.query = it }
         }) { room -> listBody(room) }
     }
 

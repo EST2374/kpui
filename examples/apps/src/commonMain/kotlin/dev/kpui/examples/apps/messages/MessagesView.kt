@@ -9,7 +9,7 @@ import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.titleHeight
-import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.searchTop
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.FeedbackButton
@@ -38,9 +38,6 @@ fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes =
 
 /** From this many characters left in the last part on, the composer shows the count. */
 private const val COUNTER_FROM = 20
-
-// The search field's row under the list's title: the 44 px field and 8 px under it.
-private const val SEARCH_ROW = 52f
 
 /** How wide a link's preview is, on a screen with room for it. */
 private const val PREVIEW_WIDTH = 270f
@@ -161,37 +158,35 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // -----------------------------------------------------------------------------------------
 
     private fun Div.conversationsScreen() {
-        // The title and the search stay at the top, the conversations run on under them and the
-        // status bar (docs/LOOK.md, "The top is the page's").
-        val title = titleHeight()
-        val search = if (model.access.allowed) SEARCH_ROW else 0f
-        underTop(height = (title + search).px, bar = {
-            conversationsBar()
-            if (model.access.allowed) searchRow()
-        }) { room -> conversationsBody(room) }
+        // The search and the buttons stay at the top, in one row; the conversations run on under
+        // them and the status bar (docs/LOOK.md, "The top is the page's").
+        underTop(height = HEADER.px, bar = { conversationsBar() }) { room -> conversationsBody(room) }
     }
 
     private fun Div.conversationsBar() {
-        topBar("Messages", style = { awayWhileTyping() }) {
-            child(feedback)
-            if (model.access.allowed) {
-                val more = div {
-                    id("list-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                    label("More")
-                    active { bg(theme.palette.surfacePressed) }
-                    onClick { listMenuOpen = !listMenuOpen }
-                    icon(AppIcons.MoreVertical) { size(22.px) }
-                }
-                more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
-                    if (model.canBackUp) item("Back up and restore") { pageFromList { model.showBackup() } }
-                    if (model.canBlock) item("Blocked numbers") { pageFromList { model.showBlocked() } }
-                    val archivedCount = model.archivedConversations.size
-                    item(if (archivedCount == 0) "Archived" else "Archived ($archivedCount)") { leaveFromList { model.showArchived() } }
-                    item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { leaveFromList { model.showSpam() } }
-                    if (model.canShowChats) item("Chat messages (RCS)") { pageFromList { model.showChats() } }
-                }
-            }
+        // Without the messages there is nothing to search: the app's name stands there until then.
+        if (!model.access.allowed) {
+            topBar("Messages") { child(feedback) }
+            return
         }
+        searchTop(model.query, "Search messages", "message-search", actions = {
+            child(feedback)
+            val more = div {
+                id("list-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                label("More")
+                active { bg(theme.palette.surfacePressed) }
+                onClick { listMenuOpen = !listMenuOpen }
+                icon(AppIcons.MoreVertical) { size(22.px) }
+            }
+            more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
+                if (model.canBackUp) item("Back up and restore") { pageFromList { model.showBackup() } }
+                if (model.canBlock) item("Blocked numbers") { pageFromList { model.showBlocked() } }
+                val archivedCount = model.archivedConversations.size
+                item(if (archivedCount == 0) "Archived" else "Archived ($archivedCount)") { leaveFromList { model.showArchived() } }
+                item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { leaveFromList { model.showSpam() } }
+                if (model.canShowChats) item("Chat messages (RCS)") { pageFromList { model.showChats() } }
+            }
+        }) { model.search(it) }
     }
 
     private fun Div.conversationsBody(room: Px) {
@@ -234,13 +229,6 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     button("Change", ButtonVariant.Ghost) { id("become-default-banner"); onClick { model.showBecomeDefault() } }
                 }
             }
-    }
-
-    private fun Div.searchRow() {
-        div {
-            px(12.px); pb(8.px); flexNone()
-            searchPill(model.query, "Search messages", "message-search") { model.search(it) }
-        }
     }
 
     private fun Div.conversationList(top: Px) {

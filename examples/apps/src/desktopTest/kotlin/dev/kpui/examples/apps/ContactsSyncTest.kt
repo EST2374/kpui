@@ -281,7 +281,7 @@ class ContactsSyncTest {
             tap("sign-in")
             pc.syncNow()
             tap("back")
-            assertTrue(window.shows("Contacts"))
+            assertTrue(window.shows("Search contacts"))
             assertEquals(2, server.items(account, "contacts").size)
             window.clickText("Anna Berg"); window.advance(400)
             tap("contact-edit"); tap("editor-delete")

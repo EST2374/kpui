@@ -4,10 +4,8 @@ import dev.kpui.*
 import dev.kpui.examples.apps.groupTitle
 import dev.kpui.examples.apps.asButton
 import dev.kpui.examples.apps.emptyPage
-import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.HEADER
-import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.CARD_EDGE
@@ -20,6 +18,7 @@ import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.searchTop
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.noMatchWords
 
@@ -168,25 +167,13 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // -----------------------------------------------------------------------------------------
 
     private fun Div.homeScreen() {
-        // The title and the search stay at the top, what is below runs on under them and the
-        // status bar (docs/LOOK.md, "The top is the page's").
-        // What the search found is selected here as in any list.
-        val selecting = model.selected.isNotEmpty()
-        val title = if (selecting) HEADER else titleHeight()
-        underTop(height = (title + SEARCH_ROW).px, bar = {
-            if (selecting) selectionBar(FilesScreen.Home) else div {
-                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-                row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
-                topTitle("Files")
-                topActions {
-                    child(feedback)
-                    moreButton(null)
-                }
-            }
-            searchField("Search all files") {
-                // Without words the start shows its cards again, and nothing of what was selected.
-                if (it.isBlank()) model.clearSelection()
-            }
+        // The search and the buttons stay at the top, in one row; what is below runs on under them
+        // and the status bar (docs/LOOK.md, "The top is the page's").
+        // What the search found is selected here as in any list: the bar of what is selected
+        // takes the row then, and the words that found it are back when it ends.
+        underTop(height = HEADER.px, bar = {
+            if (model.selected.isNotEmpty()) selectionBar(FilesScreen.Home)
+            else searchTop(model.query, "Search all files", "file-search", actions = { child(feedback); moreButton(null) }) { model.query = it }
         }) { room -> homePage(room) }
     }
 
@@ -257,13 +244,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     /** What a tablet starts with beside the places: the recent files, and the search for all of them. */
     private fun Div.startBeside() {
         val screen = if (model.query.isBlank()) FilesScreen.Recent else FilesScreen.Home
-        underTop(height = (HEADER + SEARCH_ROW).px, bar = {
-            if (model.selected.isNotEmpty()) selectionBar(screen) else div {
-                row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
-                topTitle("Recent files")
-                topActions { moreButton(null) }
-            }
-            searchField("Search all files")
+        underTop(height = HEADER.px, bar = {
+            if (model.selected.isNotEmpty()) selectionBar(screen)
+            else searchTop(model.query, "Search all files", "file-search", actions = { moreButton(null) }) { model.query = it }
         }) { room ->
             fileList(screen, empty = if (model.query.isBlank()) "No files yet." else noMatchWords("file"), top = room)
         }
@@ -528,12 +511,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         }
     }
 
-    private fun Div.searchField(placeholder: String, onSearch: (String) -> Unit = {}) = div {
+    private fun Div.searchField(placeholder: String) = div {
         px(12.px); pb(8.px); flexNone()
-        searchPill(model.query, placeholder, "file-search") {
-            model.query = it
-            onSearch(it)
-        }
+        searchPill(model.query, placeholder, "file-search") { model.query = it }
     }
 
     private fun Div.fileList(screen: FilesScreen, empty: String, top: Px = 0.px) {

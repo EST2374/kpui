@@ -110,7 +110,8 @@ exception; a new one needs a line here.
   - Phone dial / keypad keys: `56.px`+
   - Top screen header (default apps): **`60.px`**, with no background of its own: build the
     screen with `underTop` so that its content runs on, open, under the header and the status
-    bar. The app's name is a `topTitle`, which goes up with the content; the title of a page
+    bar. The app's name is a `topTitle`, which goes up with the content, or, where the first page
+    is searched, the search field in its place (`searchTop`); the title of a page
     behind it a `topHeading` with the way back, which sets the title's size and weight itself; the buttons, four at the most, are in
     `topActions` (`LOOK.md`, "The top is the page's"). The header's
     height goes into `underTop(height = ...)`, a search field under it included, and the
@@ -166,7 +167,7 @@ exception; a new one needs a line here.
 - **Deleting:** The button that deletes what a page is about is `deleteButton("Delete alarm", "edit-delete")`: quiet, in `palette.danger`, last on the page. The button that saves is at the top right, filled, and says "Save".
 - **The floating button** is `floatingAction("new-note", AppIcons.Plus, "New note")`, `60.px`; only where a window has no room above its keyboard it lies in the bar, as high as the bar's buttons.
 - **Redundant handlers:** Put `onClick` on the single logical row/control container, not duplicated on nested visual indicators. The exception is the part that takes the focus: Enter and Space click only the focused element, so that part needs the handler (as the checkbox's box does).
-- **Searching:** Every app's search field is `searchPill(query, "Search notes", "note-search")` (`Common.kt`): the glass, the button that clears it, the drop and `44.px`. Its placeholder says "Search" and what for. Back empties it before it leaves the app; a page that is open only to search closes with one back (`backEmpties = false`). What finds nothing says so with `noMatch("note")`: "No note matches."
+- **Searching:** Every app's search field is `searchPill(query, "Search notes", "note-search")` (`Common.kt`): the glass, the button that clears it, the drop and `44.px`. On an app's first page it is the top row, with the buttons beside it and no name of the app over it: `searchTop(query, "Search notes", "note-search", actions = { ... })`. Its placeholder says "Search" and what for, in words short enough for the room three buttons leave it. Back empties it before it leaves the app; a page that is open only to search closes with one back (`backEmpties = false`). What finds nothing says so with `noMatch("note")`: "No note matches."
 - **Picture placeholders:** Use subtle geometric/layered `canvas` artwork rather than oversized centered initials; never repeat on every row of a list the picture that heads its page.
 
 ---

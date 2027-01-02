@@ -118,14 +118,17 @@ its own: the buttons, the search field, on a page behind the first one its title
   lies over the content, and the content's scroll container begins at the window's top and
   leaves the room of both at rest (`pt(room)`). A `topBar` in it has its parts float by itself; a
   bar built by hand uses `topTitle`, `topHeading { }` and `topActions { }`.
-- The name of an app ("Files", "Notes") belongs to its page: `topTitle` stands at the top left at
+- The name of an app ("Calendar", "Photos") belongs to its page: `topTitle` stands at the top left at
   rest, goes up with what is scrolled and fades out before it reaches the clock. It says where one
   is when the app opens; after that the content does. Nothing passes behind it, so it has no
   ground and no words ever lie over others.
+- An app whose first page is searched (below) has no name there: the search field stands in its
+  place, in one row with the buttons (`searchTop` in `examples/apps`). A name over the field left
+  its row nearly empty, and the field's placeholder says it again ("Search notes").
 - The title of a page behind the first one stays (`topHeading`), since there one wants to see
   which album, person or folder is open: in one pill with the way back, not beside it, so that the
   two read as one thing.
-- The buttons stand together on one ground (`topActions`), the search field below on another. Both
+- The buttons stand together on one ground (`topActions`), the search field beside them on another. Both
   and a title that stays are cut in the shape the user picked, the drop unless told otherwise
   ("The user's own shape and colour"). Every such ground, called a pill here whatever its corners,
   has the surface colour, opaque, since words that shine through would mix with its own, and an
@@ -135,8 +138,10 @@ its own: the buttons, the search field, on a page behind the first one its title
 - Four buttons are the most in a pill, the menu included; what is rarer goes into the menu. A menu
   is there only where it holds something.
 - A search field stands in the bar where searching is how one gets about in the app (files, notes,
-  messages, chats, contacts, settings). Where one looks through the page itself first (a calendar,
-  photos, a document), search is a button that opens a page with the field in the bar.
+  messages, chats, contacts, calls, settings): on the first page in the row of the buttons, where
+  the app's name would be, and on a page behind it, which has a title that stays, in a row of its
+  own under that. Where one looks through the page itself first (a calendar, photos, a document),
+  search is a button that opens a page with the field in the bar.
 - Only behind the status bar lies a shade, of the page's own colour or of what heads the page (the
   sky of the weather, black behind a photo), so that the clock and the signs can be read: 80 % of
   it at the window's edge, about 70 % behind the clock (4.5 to 1 at the least, over black or

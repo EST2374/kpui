@@ -270,7 +270,7 @@ class HeldSidewaysTest {
             val window = open { FilesView(model) }
             model.start()
             window.settle()
-            assertTrue(window.shows("Files"))
+            val field = window.boundsOf("file-search")
             window.press("file-search")
             keyboard(216f)
             window.settle()
@@ -278,10 +278,8 @@ class HeldSidewaysTest {
             window.settle()
             val hit = window.find { it.text == "Rechnung_2026-11.pdf" }.single()
             assertTrue(hit.isVisible && hit.visibleBounds.bottom <= page.bottom - 216f, "$hit")
-            // The title comes back with the room.
-            keyboard(0f)
-            window.settle()
-            assertTrue(window.find { it.text == "Files" }.single().isVisible)
+            // The field is the top row, with no title over it that would have to make way.
+            assertEquals(field, window.boundsOf("file-search"))
         } finally {
             root.deleteRecursively()
         }
