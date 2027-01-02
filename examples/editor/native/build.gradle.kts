@@ -15,7 +15,8 @@ val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 val linuxArm64Sysroot = rootProject.extra["linuxArm64Sysroot"] as File
 val wgpuNativeLinuxArm64Directory = rootProject.extra["wgpuNativeLinuxArm64Directory"] as File
 // Windows: as for the gallery, only on Windows with MSYS2 and -Pkpui.allNativeTargets.
-val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
+val mingwPrefix = rootProject.extra["msys2Prefix"] as File
+val windowsImportLibraries = rootProject.extra["windowsImportLibraries"] as File
 val windowsTarget = System.getProperty("os.name").lowercase().contains("windows") &&
     providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false) &&
     mingwPrefix.resolve("bin/pkg-config.exe").isFile
@@ -49,7 +50,7 @@ kotlin {
             entryPoint = "dev.kpui.editor.native.main"
             baseName = "kpui-editor"
             // A console program, as the gallery: --startup prints to it.
-            linkerOpts("-L${mingwPrefix.resolve("lib")}", wgpuNativeDirectory.resolve("lib/wgpu_native.dll.lib").path)
+            linkerOpts("-L$windowsImportLibraries", wgpuNativeDirectory.resolve("lib/wgpu_native.dll.lib").path)
         }
     }
 
@@ -64,6 +65,7 @@ kotlin {
 }
 
 tasks.matching { it.name.startsWith("link") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":collectWindowsImportLibraries") }
 tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.configureEach {
     dependsOn(":fetchLinuxArm64Sysroot", ":fetchWgpuNativeLinuxArm64")
 }

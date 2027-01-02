@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 val programBase = extra["windowsProgram"] as String
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
-val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
+val mingwPrefix = rootProject.extra["msys2Prefix"] as File
 val windowsTarget = System.getProperty("os.name").lowercase().contains("windows") &&
     providers.gradleProperty("kpui.allNativeTargets").map { it != "false" }.getOrElse(false) &&
     mingwPrefix.resolve("bin/pkg-config.exe").isFile
@@ -17,7 +17,8 @@ val windowsTarget = System.getProperty("os.name").lowercase().contains("windows"
 /**
  * Copies the DLLs a Windows program needs from MSYS2's `bin` next to it: those it imports, and
  * theirs, as far as they are found there. What is not there is the system's (`KERNEL32.dll`,
- * `msvcrt.dll`, ...) or wgpu-native's, which the zip takes from where the build fetched it.
+ * `msvcrt.dll`, `api-ms-win-crt-*.dll`, ...) or wgpu-native's, which the zip takes from where the
+ * build fetched it.
  * The imports are read from the programs' PE headers rather than with `ntldd` or `objdump`,
  * which MSYS2's packages that kpui-native needs do not bring.
  */
