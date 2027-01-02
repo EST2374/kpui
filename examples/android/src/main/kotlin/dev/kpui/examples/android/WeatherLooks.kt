@@ -74,9 +74,15 @@ object WeatherLooks {
      * Plans the looks that [choices] need, or none. Called again it changes nothing for the look
      * through the day. The day's look is put where its hour is now with [anew], after the choices
      * changed and after a look; without it only a look that is missing is planned, as when the
-     * app opens and an update may have taken the plans away.
+     * app opens and an update may have taken the plans away. [after] says that a look just ended:
+     * if the day's weather is still to tell then, no forecast came, and the next try waits a while.
      */
-    fun plan(context: Context, choices: NoticeChoices = WeatherNotices.choices(Kpui.settings("weather")), anew: Boolean = true) {
+    fun plan(
+        context: Context,
+        choices: NoticeChoices = WeatherNotices.choices(Kpui.settings("weather")),
+        anew: Boolean = true,
+        after: Boolean = false,
+    ) {
         val jobs = context.getSystemService(JobScheduler::class.java) ?: return
         val job = ComponentName(context, WeatherNoticeJob::class.java)
         if (!choices.watches) {
@@ -93,8 +99,10 @@ object WeatherLooks {
         }
         if (!anew && jobs.getPendingJob(DAILY) != null) return
         val now = System.currentTimeMillis()
-        // Its hour is now and nothing was told: the look just failed, or the hour was just chosen.
-        val wait = WeatherNotices.untilSummary(choices, Kpui.settings("weather"), now, zoneOffset(now)).takeIf { it > 0 } ?: AGAIN
+        // Its hour is now and nothing was told: the look just failed and tries again later, or the
+        // user just turned it on or chose this hour, and sees at once what they asked for.
+        val until = WeatherNotices.untilSummary(choices, Kpui.settings("weather"), now, zoneOffset(now))
+        val wait = if (until > 0) until else if (after) AGAIN else 0L
         jobs.schedule(
             JobInfo.Builder(DAILY, job).setMinimumLatency(wait).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build(),
         )
@@ -155,7 +163,7 @@ class WeatherNoticeJob : JobService() {
             } finally {
                 jobFinished(params, false)
                 // After the job has ended: planning the job that runs would stop it.
-                WeatherLooks.plan(app)
+                WeatherLooks.plan(app, after = true)
             }
         }
         return true
