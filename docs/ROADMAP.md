@@ -1862,8 +1862,18 @@ on-screen keyboard work in the gallery's text field.
     sync with kpui-backend, until `examples/backend-client` moves, the calendars fetched from the
     web, and what Android's own calendars and contacts are read with. The native program has no
     reminders yet and opens no calendar file.
-  - Next: the files, the log viewer and the links, which read and write through `java.io`; then
-    the calendars fetched from the web, whose requests `examples/platform` can make already.
+  - Done 2027-01-02: the log viewer, as the program `kpui-logs`, and what reads the page behind a
+    link. `examples/platform` got a file that is held open and read at any place (`OpenFile`, from
+    `Folder.open`; `pread` on Linux, a channel on the JVM), so a log of gigabytes is read where it
+    lies and followed as it grows on Linux too, what is left of memory (`memoryLeft`), and text
+    in the encodings the web names (`textIn`: Java's on the JVM, the C library's `iconv` on Linux,
+    the browser's `TextDecoder` in a page). The log viewer hands Java's channels and streams over
+    in `src/jvmMain` (`logFile`). Of the links, the pages and where they send on to are common
+    code; the client that fetches them stays with the JVM (`UrlLinkHttp`), since it is also what
+    keeps a message from making the phone talk to the user's own network, and Linux has no
+    messages to show a preview in yet.
+  - Next: the files, whose store reads, moves, packs and unpacks through `java.io`; then the
+    calendars fetched from the web, whose requests `examples/platform` can make already.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla

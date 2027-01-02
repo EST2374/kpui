@@ -49,11 +49,11 @@ The root `AGENTS.md` applies; besides it:
   package (`examples/isle-android`), no home app, nothing shared with the launcher but the
   `AppCatalog` interface.
 - **Off Java's classes** (roadmap M11, part 5). The apps in `movedApps` of the build file (the notes,
-  the weather, the calculator, the clock, the calendar, and the phone with its contacts, the messages, the
-  camera, the PDF reader, the settings, the database client, the status bar, the health app and the
-  step counter) and the files beside the apps' folders are common code: they take what they need of a
+  the weather, the calculator, the clock, the calendar, the log viewer, and the phone with its contacts, the
+  messages with what reads a link's page, the camera, the PDF reader, the settings, the database client, the
+  status bar, the health app and the step counter) and the files beside the apps' folders are common code: they take what they need of a
   system from `examples/platform` (files, requests, unpacking, work in the background, the clock, decimal
-  numbers as `Decimal`, time zones as `Zone`) and are built for Linux
+  numbers as `Decimal`, time zones as `Zone`, text in the web's encodings) and are built for Linux
   without a JVM too, where `examples/apps-native` has their programs. The compiler refuses `java.*`
   there; the few files of such an app that need the JVM lie in `src/jvmMain`. `movedFiles` names the single
   files of an app that has not moved which one that has needs (the maps' tiles under the weather's
@@ -65,7 +65,7 @@ The root `AGENTS.md` applies; besides it:
   add its program, or, where Linux has nothing yet to give it (calls, messages, a camera), a test in
   `examples/apps-native`'s `MovedAppsTest` that opens it there on what it makes up. Its tests that drive a window stay in `src/desktopTest`; those of its model alone
   go to `src/commonTest`, which runs on Linux and, through `examples/isle-web`, in a browser too
-  (`ClockModelTest`, `CalculatorSumsTest`, `StepLogTest`, `ScreenTimeTest`, `CalendarOnEverySystemTest`). What neither can see, the files and the
+  (`ClockModelTest`, `CalculatorSumsTest`, `StepLogTest`, `ScreenTimeTest`, `CalendarOnEverySystemTest`, `WebPagesTest`). What neither can see, the files and the
   drawing on Linux, is tested in `examples/platform` and `examples/apps-native`. `Decimal` and `Zone`
   are Java's `BigDecimal` and `TimeZone` on the JVM (`actual typealias`), so an app that has not moved
   hands its own to one that has; elsewhere they are written in Kotlin, and `examples/platform`'s tests
