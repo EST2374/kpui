@@ -263,7 +263,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             if (file != null) {
                 // Read where it lies and followed as it grows; another file opened from the viewer replaces it.
                 model.openFile(file.name, follow = true) {
-                    dev.kpui.examples.apps.logs.LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath()))
+                    dev.kpui.examples.apps.logs.logFile(java.nio.channels.FileChannel.open(file.toPath()))
                 }
             } else {
                 model.append(dev.kpui.examples.apps.logs.SampleLogs.text(20_000))
@@ -496,6 +496,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val model = dev.kpui.examples.apps.messages.MessagesModel(
                 MadeUpPhone,
                 links = dev.kpui.examples.apps.links.WebLinks(
+                    dev.kpui.examples.apps.links.UrlLinkHttp(),
                     // A picture of a sensible size only: Skia reads the size before the pixels.
                     decode = { bytes -> dev.kpui.decodeImage(bytes).takeIf { it.width.toLong() * it.height <= 40_000_000L } },
                     opener = { target ->

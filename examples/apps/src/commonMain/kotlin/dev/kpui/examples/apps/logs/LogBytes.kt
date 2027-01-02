@@ -1,14 +1,12 @@
 package dev.kpui.examples.apps.logs
 
-import java.io.EOFException
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
-import java.nio.channels.SeekableByteChannel
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.OpenFile
 
 /**
  * The bytes of a log as UTF-8: where [LogModel] reads a line's text when it is shown or filtered.
  * The model keeps only where each line ends; the text stays here, in a file where it lies when
- * there is one ([ChannelBytes]), or in memory as it was written ([MemoryBytes]), which is still
+ * there is one ([FileBytes]), or in memory as it was written ([MemoryBytes]), which is still
  * a third of what the lines taken apart took.
  */
 internal abstract class LogBytes {
@@ -49,7 +47,7 @@ internal class MemoryBytes : LogBytes() {
     }
 
     override fun read(at: Long, into: ByteArray, length: Int) {
-        if (at < 0 || at + length > size) throw EOFException("$length bytes at $at of $size")
+        if (at < 0 || at + length > size) throw IOException("$length bytes at $at of $size")
         var done = 0
         while (done < length) {
             val position = at + done
@@ -71,37 +69,26 @@ internal class ArrayBytes(private val bytes: ByteArray) : LogBytes() {
     override val size: Long get() = bytes.size.toLong()
 
     override fun read(at: Long, into: ByteArray, length: Int) {
-        if (at < 0 || at + length > size) throw EOFException("$length bytes at $at of $size")
+        if (at < 0 || at + length > size) throw IOException("$length bytes at $at of $size")
         bytes.copyInto(into, 0, at.toInt(), at.toInt() + length)
     }
 }
 
 /**
- * A file read where it lies, through a channel that can seek: the desktop's file, an Android
- * provider's file descriptor. The UI thread reads the lines in view while the reader reads on;
- * a [FileChannel] reads at a position without moving one shared, any other channel takes turns.
+ * A file read where it lies ([OpenFile]): the desktop's file, an Android provider's file
+ * descriptor, a file of a folder on Linux. The UI thread reads the lines in view while the reader
+ * reads on.
  */
-internal class ChannelBytes(private val channel: SeekableByteChannel) : LogBytes() {
-    override val size: Long get() = channel.size()
+internal class FileBytes(private val file: OpenFile) : LogBytes() {
+    override val size: Long get() = file.size
 
     override fun read(at: Long, into: ByteArray, length: Int) {
-        val buffer = ByteBuffer.wrap(into, 0, length)
-        if (channel is FileChannel) {
-            var position = at
-            while (buffer.hasRemaining()) {
-                val n = channel.read(buffer, position)
-                if (n < 0) throw EOFException("$length bytes at $at")
-                position += n
-            }
-        } else {
-            synchronized(channel) {
-                channel.position(at)
-                while (buffer.hasRemaining()) if (channel.read(buffer) < 0) throw EOFException("$length bytes at $at")
-            }
-        }
+        if (file.read(at, into, length) < length) throw IOException("$length bytes at $at")
     }
 
+    override fun readSome(at: Long, into: ByteArray, length: Int): Int = file.read(at, into, length)
+
     override fun close() {
-        channel.close()
+        file.close()
     }
 }

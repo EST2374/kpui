@@ -11,14 +11,15 @@ import dev.kpui.examples.apps.db.SampleDatabase
 import dev.kpui.examples.apps.db.SqliteEdits
 import dev.kpui.examples.apps.db.TableInfo
 import dev.kpui.examples.apps.db.dbThemes
-import dev.kpui.examples.apps.logs.LogFile
 import dev.kpui.examples.apps.logs.LogLevel
 import dev.kpui.examples.apps.logs.LogLine
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogParser
 import dev.kpui.examples.apps.logs.LogsView
 import dev.kpui.examples.apps.logs.SampleLogs
+import dev.kpui.examples.apps.logs.logFile
 import dev.kpui.examples.apps.logs.logsThemes
+import dev.kpui.examples.apps.logs.open
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -921,7 +922,7 @@ class ToolsTest {
         var closed = false
         model.openFile(file.name) {
             val channel = java.nio.channels.FileChannel.open(file.toPath())
-            LogFile.Seekable(object : java.nio.channels.SeekableByteChannel by channel {
+            logFile(object : java.nio.channels.SeekableByteChannel by channel {
                 override fun close() {
                     closed = true
                     channel.close()
@@ -976,7 +977,7 @@ class ToolsTest {
         var reads = 0
         model.openFile(file.name) {
             val channel = java.nio.channels.FileChannel.open(file.toPath())
-            LogFile.Seekable(object : java.nio.channels.SeekableByteChannel by channel {
+            logFile(object : java.nio.channels.SeekableByteChannel by channel {
                 override fun read(dst: java.nio.ByteBuffer): Int {
                     reads++
                     return channel.read(dst)
@@ -1004,7 +1005,7 @@ class ToolsTest {
         val model = LogModel("server.log", io = Dispatchers.Unconfined)
         val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
         host = window
-        model.openFile(file.name, follow = true) { LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath())) }
+        model.openFile(file.name, follow = true) { logFile(java.nio.channels.FileChannel.open(file.toPath())) }
         window.advance(0)
         window.renderFrame()
         assertTrue(model.reading, "a followed file is never through")

@@ -13,6 +13,7 @@ import dev.kpui.android.AndroidNotifications
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.launcher.AppJob
+import dev.kpui.examples.apps.links.UrlLinkHttp
 import dev.kpui.examples.apps.links.WebLinks
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
@@ -42,7 +43,7 @@ class MessagesActivity : Activity() {
             backups = AndroidMessageBackups(this, asker),
             blocker = AndroidBlockedNumbers(this),
             chats = AndroidChatAccess(this),
-            links = WebLinks(decode = ::previewPicture, opener = ::openLink),
+            links = WebLinks(UrlLinkHttp(), decode = ::previewPicture, opener = ::openLink),
         )
     }
 

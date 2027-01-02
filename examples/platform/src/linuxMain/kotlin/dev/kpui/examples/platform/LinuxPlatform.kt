@@ -82,6 +82,18 @@ internal fun countryOf(locale: String?): String =
 
 actual fun sha1(bytes: ByteArray): ByteArray = bytes.toByteString().sha1().toByteArray()
 
+// "MemAvailable" is the kernel's own estimate of what a program can take without others being swapped out.
+actual fun memoryLeft(): Long? = try {
+    availableIn(PosixFolder("/proc").read("meminfo").decodeToString())
+} catch (_: IOException) {
+    null
+}
+
+/** The bytes `/proc/meminfo` counts as available, or `null` where its text does not say. */
+internal fun availableIn(meminfo: String): Long? =
+    meminfo.lineSequence().firstOrNull { it.startsWith("MemAvailable:") }
+        ?.substringAfter(':')?.trim()?.substringBefore(' ')?.toLongOrNull()?.let { it * 1024 }
+
 actual val systemClock: WallClock = object : WallClock {
     override fun now(): Long = Clock.System.now().toEpochMilliseconds()
 

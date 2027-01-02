@@ -42,7 +42,7 @@ kotlin {
             kotlin.exclude(webJvmSources.map { "dev/kpui/examples/apps/$it" })
             // The folder of the apps that have moved off Java's classes (examples/platform), over the page's own files.
             kotlin.srcDir(rootProject.file("examples/platform/src/jvmMain/kotlin"))
-            kotlin.include("dev/kpui/examples/platform/JavaFolder.kt")
+            kotlin.include("dev/kpui/examples/platform/JavaFolder.kt", "dev/kpui/examples/platform/NoChannels.kt")
             dependencies {
                 implementation(project(":kpui-components"))
                 implementation(project(":examples:platform"))

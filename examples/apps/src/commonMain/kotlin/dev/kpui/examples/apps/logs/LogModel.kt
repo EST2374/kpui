@@ -2,14 +2,14 @@ package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
 import dev.kpui.examples.apps.reasonOf
-import java.io.IOException
-import java.io.InputStream
-import java.nio.channels.SeekableByteChannel
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.OpenFile
+import dev.kpui.examples.platform.latin1
+import dev.kpui.examples.platform.memoryLeft
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -189,10 +189,14 @@ class ShownLines internal constructor(private val items: IntArray, val size: Int
 /** What [LogModel.openFile] reads: a file that can seek, read where it lies, or a stream, kept in memory as it comes. */
 sealed class LogFile {
     /** A file read where it lies: lines are read from it when they are shown or filtered. */
-    class Seekable(val channel: SeekableByteChannel) : LogFile()
+    class Seekable(val file: OpenFile) : LogFile()
 
-    /** A stream (a pipe, a provider that hands over no file), whose bytes are kept in memory. */
-    class Stream(val input: InputStream) : LogFile()
+    /**
+     * A stream (a pipe, a provider that hands over no file), whose bytes are kept in memory.
+     * [read] fills what it can of the array it is given, from its start, and gives how many bytes
+     * came, less than none at the stream's end; [close] gives the stream back.
+     */
+    class Stream(val read: (into: ByteArray) -> Int, val close: () -> Unit = {}) : LogFile()
 }
 
 /**
@@ -213,7 +217,7 @@ class LogModel(
     /** What the log is, for the title: a file's name, "logcat", ... */
     title: String = "log",
     /** Where a file is read; the tests pass `Dispatchers.Unconfined`, which reads at once. */
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = waitingDispatcher,
     /** Whether memory has room for more of a file; the tests say no to see what happens then. */
     private val room: () -> Boolean = ::hasRoom,
 ) : Entity() {
@@ -410,9 +414,6 @@ class LogModel(
         if (selected >= 0) follow = false
     }
 
-    /** Shows the stream [input] gives in place of what the log held, as [openFile] does; its bytes are kept in memory. */
-    fun open(name: String, input: () -> InputStream) = openFile(name) { LogFile.Stream(input()) }
-
     /**
      * Shows the file called [name] in place of what the log held. [file] is asked for it away from
      * the UI thread; a [LogFile.Seekable] is read where it lies, in pieces whose lines are taken
@@ -426,15 +427,15 @@ class LogModel(
             val source = withContext(NonCancellable + io) { file() }
             when (source) {
                 is LogFile.Seekable -> {
-                    val store = ChannelBytes(source.channel)
+                    val store = FileBytes(source.file)
                     // Closed by whatever replaces it, so that the lines stay readable while shown.
                     if (opened == mine) bytes = store else store.close()
                     take(store, follow)
                 }
                 is LogFile.Stream -> try {
-                    take(source.input, bytes as MemoryBytes)
+                    take(source.read, bytes as MemoryBytes)
                 } finally {
-                    withContext(NonCancellable + io) { runCatching { source.input.close() } }
+                    withContext(NonCancellable + io) { runCatching { source.close() } }
                 }
             }
         }
@@ -521,10 +522,10 @@ class LogModel(
     }
 
     // A stream: its pieces kept in [memory] as they come.
-    private suspend fun take(stream: InputStream, memory: MemoryBytes) {
+    private suspend fun take(read: (ByteArray) -> Int, memory: MemoryBytes) {
         val buffer = ByteArray(PIECE)
         while (true) {
-            val n = withContext(io) { stream.read(buffer, 0, buffer.size) }
+            val n = withContext(io) { read(buffer) }
             if (n < 0) break
             if (n == 0) continue
             val base = memory.size
@@ -746,7 +747,7 @@ class LogModel(
         }
         // A byte a character: positions in it are those in the bytes, and the platform's fast
         // search for a character does the looking.
-        val latin = String(blockBuffer, 0, length, Charsets.ISO_8859_1)
+        val latin = latin1(blockBuffer, 0, length)
         if (holds.size < last - from) holds = IntArray(maxOf(last - from, CHECK))
         holds.fill(0, 0, last - from)
         for (word in words) word.mark(latin, blockBuffer, ends, start, from, last, holds)
@@ -879,10 +880,8 @@ class LogModel(
         /** The memory that must stay free while a file is read, for the frames and everything else. */
         const val RESERVE = 48L * 1024 * 1024
 
-        fun hasRoom(): Boolean {
-            val runtime = Runtime.getRuntime()
-            return runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()) > RESERVE
-        }
+        // Where the system does not say what is left, it is taken as enough.
+        fun hasRoom(): Boolean = memoryLeft().let { it == null || it > RESERVE }
     }
 }
 
@@ -891,7 +890,7 @@ private fun decode(bytes: ByteArray, from: Int, to: Int): String {
     var end = to
     if (end > from && bytes[end - 1] == '\n'.code.toByte()) end--
     if (end > from && bytes[end - 1] == '\r'.code.toByte()) end--
-    return String(bytes, from, end - from, Charsets.UTF_8)
+    return bytes.decodeToString(from, end)
 }
 
 
