@@ -102,6 +102,8 @@ class SkinTest {
             val at = "${skin.name}, ${screen.id}, $size"
             val window = open(size.width.toInt(), size.height.toInt(), skins = skins, model = CalculatorModel().apply(open))
             val labels = window.semantics().nodes.map { it.label }
+            val nameless = window.semantics().nodes.filter { AccessibilityAction.Default in it.actions && it.label.isBlank() && it.value.isNullOrBlank() }
+            assertEquals(emptyList(), nameless.map { "${it.role} ${it.bounds}" }, "$at: a screen reader stops at a button without a name")
             val hasGroups = window.find { it.key == "group-Trig" }.isNotEmpty()
             for (slot in screen.slots.filterIsInstance<ActionSlot>()) {
                 if (window.find { it.key == slot.id }.isEmpty()) {

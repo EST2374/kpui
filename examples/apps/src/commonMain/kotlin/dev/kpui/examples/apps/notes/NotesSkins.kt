@@ -35,7 +35,7 @@ object NotesContract : SkinContract("notes", version = 1, OWN_LOOK) {
     val title = value("list.title", role = "title", label = "Title", sample = "Notes", heading = true)
 
     /** The button for a wish or a fault, with the form it opens. */
-    val feedback = area("list.feedback", role = "tool", label = "Send feedback", room = Size(40f, 40f), clipped = false) { _, scale ->
+    val feedback = area("list.feedback", role = "tool", label = "Send feedback", room = Size(44f, 44f), clipped = false) { _, scale ->
         center()
         icon(FeedbackButton.FeedbackIcon) { size((20f * scale).px); stroke(1.8f) }
     }

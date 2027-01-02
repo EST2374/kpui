@@ -258,7 +258,7 @@ class FeedbackButton(
         // The form hangs here, and a skin writes the signs of the bar around it in a size of their own.
         flexNone(); textSize(theme.metrics.fontSize)
         div {
-            id("feedback"); size(40.px); roundedFull(); row(); center(); cursorPointer()
+            id("feedback"); size(44.px); roundedFull(); row(); center(); cursorPointer()
             asButton("Send feedback")
             active { opacity(0.7f) }
             look()
