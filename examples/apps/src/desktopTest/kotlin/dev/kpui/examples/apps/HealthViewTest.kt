@@ -88,13 +88,13 @@ class HealthViewTest {
         model.steps.read(StepReading(0, time.millis - HOUR, 1))
         model.steps.read(StepReading(4634, time.millis, 1))
         val window = window(model)
-        for (text in listOf("4,634", "of 8,000, 3.2 km", "1 h 25 min", "Unlocked twice, most in Firefox", "8 h 00 min", "Without the phone, 23:00 to 7:00", "0 ml", "of 2 l")) {
+        for (text in listOf("4,634", "of 8,000, 3.2 km", "1 h 25 min", "Unlocked twice, most in Firefox", "8 h", "Without the phone, 23:00 to 7:00", "0 ml", "of 2 l")) {
             assertTrue(window.shows(text), "'$text'")
         }
         window.click("card-ScreenTime")
         window.slide()
         assertEquals(HealthScreen.ScreenTime, model.nav.top)
-        assertTrue(window.shows("1 h 05 min"), "Firefox's")
+        assertTrue(window.shows("1 h 5 min"), "Firefox's")
         window.click("day-before")
         assertTrue(window.shows("Yesterday"))
         assertFalse(window.shows("Firefox"))

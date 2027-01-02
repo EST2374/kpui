@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.HEADER
+import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.maps.LabelKind
 import dev.kpui.examples.apps.maps.MapCamera
@@ -48,9 +50,9 @@ internal class RadarView(
         if (beside) row() else col()
         flex1(); minH(0.px); minW(0.px)
         val wide = if (beside) size.width - PANEL_WIDTH else size.width
-        val high = if (beside) size.height - BAR else size.height - BAR - PANEL
+        val high = if (beside) size.height - HEADER else size.height - HEADER - PANEL
         // What of the map lies under the bar and the status bar.
-        val room = SystemAppearance.safeArea.top + BAR
+        val room = SystemAppearance.safeArea.top + HEADER
         map(wide.coerceAtLeast(1f), high.coerceAtLeast(1f), room)
         panel(beside, room)
     }
@@ -200,11 +202,11 @@ internal class RadarView(
             id("radar-panel"); col(); justifyCenter(); gap(12.px); px(20.px); py(12.px); flexNone(); bg(palette.window)
             if (beside) { w(PANEL_WIDTH.px); pt((room + 12f).px) } else h(PANEL.px)
             if (rain == null || forecast == null) {
-                div {
+                // Where the button that plays and the line of the hours will be.
+                if (!model.failed) loadingRows("Loading the radar", rows = 1, lead = 44.px, round = true) { gap(14.px) } else div {
                     col(); itemsCenter(); gap(12.px)
-                    val what = if (model.failed) "The radar could not be loaded." else "Loading the radar..."
-                    text(what) { color(palette.textMuted); textCenter() }
-                    if (model.failed) button("Try again") { id("radar-retry"); onClick { model.retry() } }
+                    text("The radar could not be loaded.") { color(palette.textMuted); textCenter() }
+                    button("Try again") { id("radar-retry"); onClick { model.retry() } }
                 }
                 return@div
             }
@@ -278,9 +280,6 @@ internal class RadarView(
     private fun focusY(position: Point, bounds: Rect, room: Float): Float = position.y - bounds.y - (bounds.height + room) / 2f
 
     private companion object {
-        /** The page's top bar, which the weather's view draws over the map. */
-        const val BAR = 56f
-
         /** How high the panel under the map is, and how wide the one beside it. */
         const val PANEL = 176f
         const val PANEL_WIDTH = 320f

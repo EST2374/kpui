@@ -77,6 +77,7 @@ import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.ShellRunner
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.launcher.launcherSkins
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
 import java.io.ByteArrayInputStream
@@ -145,6 +146,9 @@ class LauncherActivity : Activity() {
     private var barHidden = false
     private val signs = ArrayList<Subscription>()
 
+    internal val skins by lazy { launcherSkins(Kpui.settings("launcher")) }
+    private lateinit var home: LauncherView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The side key, which can start kpui only as this activity: the app it stands for first,
@@ -165,7 +169,8 @@ class LauncherActivity : Activity() {
         )
         widgets.onKeptMade = model::addMadeWidget
         widgets.onGone = model::dropGoneWidgets
-        view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        home = LauncherView(model, systemWallpaper = true, skins = skins)
+        view = setKpuiContent { home }
         shown = view
         widgets.view = view
         // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
@@ -180,6 +185,7 @@ class LauncherActivity : Activity() {
         StatusBarOverlay.onCurrent = ::placeStatusBar
         signs += model.observe(::placeStatusBar)
         signs += model.observeDrawer(::placeStatusBar)
+        signs += skins.observe(::placeStatusBar)
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
             model.wallpaperTone = tone
@@ -200,6 +206,8 @@ class LauncherActivity : Activity() {
         }
         // Only the system may send these, so nobody else needs to be kept out.
         registerReceiver(profiles, filter)
+        // Not again when Android brings the activity back.
+        if (savedInstanceState == null) offerSkin(intent, skins)
     }
 
     /**
@@ -215,7 +223,7 @@ class LauncherActivity : Activity() {
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
         // Before Android 11 hideSystemBar leaves the system's where it is.
-        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns, model.signsNeedShade) else null)
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(home.darkSigns, home.signsNeedShade) else null)
     }
 
     /**
@@ -292,6 +300,8 @@ class LauncherActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         // Turned, another strip of the wallpaper is behind the bar.
         readWallpaper()
+        // In dark mode a skin may have another ground. The view hears of it after this.
+        window.decorView.post(::placeStatusBar)
     }
 
     override fun onPause() {
@@ -323,6 +333,7 @@ class LauncherActivity : Activity() {
         // A new language or wallpaper makes the launcher anew: the clock and the contacts of this
         // one would go on, and keep it and every app's icon in memory.
         model.release()
+        skins.release()
         super.onDestroy()
     }
 
@@ -408,6 +419,7 @@ class LauncherActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (SideKeyStart.handle(this, intent)) return
+        offerSkin(intent, skins, again = true)
         // The home button while the launcher is already in front. Pressed in an app, the same
         // intent brings the launcher to the front: then it shows what the user left ([leave]).
         // Android's launcher tells the two apart this way.
@@ -843,7 +855,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                 // No such question on this system: its settings, then.
             }
         }
-        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for \"default apps\" in its settings")
+        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for “default apps” in its settings")
     }
 
     override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
@@ -937,7 +949,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } catch (e: RuntimeException) {
             // Removed or disabled since the menu opened (ActivityNotFoundException,
             // IllegalStateException), or no longer the home app (SecurityException).
-            tell(context, "\"${shortcut.label}\" cannot be opened. ${app.label} may have taken it away")
+            tell(context, "“${shortcut.label}” cannot be opened. ${app.label} may have taken it away")
         }
     }
 
@@ -995,7 +1007,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         SettingsPage(Settings.ACTION_SOUND_SETTINGS, "Sound", listOf("Ton", "Volume", "Lautstärke", "Ringtone", "Klingelton")),
         SettingsPage(Intent.ACTION_POWER_USAGE_SUMMARY, "Battery", listOf("Akku", "Power")),
         SettingsPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Location", listOf("Standort", "GPS")),
-        SettingsPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Airplane mode", listOf("Flugmodus", "Flight")),
+        SettingsPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Aeroplane mode", listOf("Airplane mode", "Flugmodus", "Flight")),
         SettingsPage(Settings.ACTION_DATA_USAGE_SETTINGS, "Mobile data", listOf("Mobile Daten", "Data usage")),
         SettingsPage(Settings.ACTION_NFC_SETTINGS, "NFC", listOf("Contactless", "Kontaktlos")),
         SettingsPage(Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "Storage", listOf("Speicher")),
@@ -1011,7 +1023,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showContact(contact: Contact) =
         start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
 
-    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page \"${page.label}\" in its settings")
+    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page “${page.label}” in its settings")
 
     override suspend fun deviceValues(): List<DeviceValue> = withContext(Dispatchers.IO) { readDeviceValues(context) }
 

@@ -13,7 +13,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** The viewer's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /**
  * The animation viewer's page: the list of files and samples at the side (on a narrow window
@@ -104,16 +104,17 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         return (model.position + by * maxOf(length / 20f, 0.1f)).mod(length)
     }
 
-    private fun Div.header(narrow: Boolean) = div {
-        if (narrow) row().itemsCenter().justifyBetween() else col()
-        gap(12.px); px(20.px); pt(20.px); pb(if (narrow) 12.px else 16.px); flexNone()
-        div {
-            col(); gap(2.px); minW(0.px)
-            text("Animation viewer") { size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
-            if (!narrow) caption("glTF, Lottie, GIF, WebP, APNG")
+    private fun Div.header(narrow: Boolean) {
+        if (narrow) {
+            topBar("Animation viewer") { openButton {} }
+            return
         }
-        openButton { if (!narrow) wFull().justifyCenter() }
-        if (!narrow) caption("or drop them onto the window")
+        topBar("Animation viewer", subtitle = "glTF, Lottie, GIF, WebP, APNG")
+        div {
+            col(); gap(12.px); px(20.px); pt(8.px); pb(16.px); flexNone()
+            openButton { wFull().justifyCenter() }
+            caption("or drop them onto the window")
+        }
     }
 
     private fun Div.section(title: String, items: List<ViewerItem>) {

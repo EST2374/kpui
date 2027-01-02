@@ -65,7 +65,7 @@ class NotesSyncTest {
             if ('\n' in text) {
                 model.create(body = text)
             } else {
-                window.click("new-note")
+                window.click("list.new")
                 window.advance(Nav.SLIDE_MILLIS.toLong())
                 window.window.textInput(text)
                 window.advance(NotesModel.SAVE_DELAY_MILLIS)
@@ -212,7 +212,7 @@ class NotesSyncTest {
         phone.write("Mine")
         phone.syncNow()
         // The desktop's menu opens the account, which lists the devices.
-        desktop.window.click("list-menu")
+        desktop.window.click("list.menu")
         desktop.window.advance(300)
         desktop.window.click("menu-sync")
         desktop.window.advance(Nav.SLIDE_MILLIS.toLong())

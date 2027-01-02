@@ -147,7 +147,7 @@ internal fun ParentElement.guideCard(model: LauncherModel, visible: Boolean, bot
     div {
         id("guide-card")
         flex1(); maxW(CARD_WIDTH.px); minW(0.px); col(); gap(14.px); p(18.px); drop(LauncherShape.Panel)
-        bg(LauncherColors.Sheet); textColor(Color.White)
+        bg(LauncherColors.Sheet); textColor(LauncherColors.OnSheet)
         shadow(Color.Black.withAlpha(0.45f), 24.px)
         asControl()
         val drawerOpen = step == GuideStep.AllApps && guide.trying
@@ -157,7 +157,7 @@ internal fun ParentElement.guideCard(model: LauncherModel, visible: Boolean, bot
             div {
                 flex1(); minW(0.px); col(); gap(6.px)
                 text(titleOf(step, drawerOpen)) { size(18.px); weight(FontWeight.Medium) }
-                text(textOf(step, drawerOpen, model)) { size(14.px); lineHeight(1.4f); color(Color.White.withAlpha(0.78f)) }
+                text(textOf(step, drawerOpen, model)) { size(14.px); lineHeight(1.4f); color(LauncherColors.OnSheet.withAlpha(0.78f)) }
             }
         }
         if (step == GuideStep.Finish) offers(model)
@@ -219,7 +219,7 @@ private fun ParentElement.dots(step: GuideStep, steps: List<GuideStep>) = div {
     role(Role.Image); label("Step ${steps.indexOf(step) + 1} of ${steps.size}")
     for (each in steps) div {
         id("guide-dot-${each.ordinal}"); h(6.px); roundedFull()
-        bg(Color.White.withAlpha(if (each == step) 0.95f else 0.3f))
+        bg(LauncherColors.OnSheet.withAlpha(if (each == step) 0.95f else 0.3f))
         animate(if (each == step) 1f else 0f, 200, Easing.EaseOut) { t -> w((6f + 12f * t).px) }
     }
 }
@@ -230,7 +230,7 @@ private fun ParentElement.guideButton(key: String, label: String, primary: Boole
     if (primary) bg(LauncherColors.Accent)
     active { opacity(0.6f) }
     onClick { act() }
-    text(label) { size(14.px); weight(FontWeight.Medium); color(if (primary) Color.Black else Color.White.withAlpha(0.85f)) }
+    text(label) { size(14.px); weight(FontWeight.Medium); color(if (primary) LauncherColors.OnAccent else LauncherColors.OnSheet.withAlpha(0.85f)) }
 }
 
 /**

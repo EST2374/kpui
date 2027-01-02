@@ -2,6 +2,10 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.asButton
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.gallery.DOUBLE_TAP_ZOOM
@@ -28,6 +32,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
     // The poll that the user is asked about, whether they really want to end it.
     private var ends = ""
     private var ending by state(false)
+
+    // What is asked before a message is gone that nothing brings back.
+    private var asking by state<Confirmation?>(null)
 
     // The message whose menu is open and where its bubble was; whether the menu shows all emoji.
     private var menuOn by state<Pair<String, Rect>?>(null)
@@ -67,7 +74,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             val looking = searching == chat.id
             // The messages run on under the header and the status bar (docs/LOOK.md, "The top is the page's").
             underTop(
-                height = (if (looking) HEADER_HEIGHT.toFloat() else titleHeight(HEADER_HEIGHT.toFloat())).px,
+                height = (if (looking) HEADER else titleHeight()).px,
                 bar = { if (looking) searchBar(chat) else header(chat) },
             ) { room ->
                 timeline(chat, topNotices(room) { if (chat.knocking.isNotEmpty() && chat.rights?.add == true) knocking(chat) })
@@ -80,16 +87,17 @@ internal class ConversationView(private val model: ChatModel) : View() {
             confirm(ending, "End this poll?", "Nobody can vote after that, and it can't be opened again.", "End poll", danger = false, onClose = { ending = false }) {
                 model.endPoll(chat.id, ends)
             }
+            confirmDialog(asking, onClose = { asking = null }) { w(340.px) }
         }
     }
 
     /** Somebody waits to be let in, and the user may say yes. */
     private fun Div.knocking(chat: Chat) = div {
-        id("knocking"); row(); itemsCenter(); gap(14.px); mx(12.px); mb(6.px); pl(18.px); pr(10.px); py(8.px); flexNone(); drop(18f); bg(theme.palette.surface)
+        id("knocking"); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(18.px); pr(10.px); py(8.px); flexNone(); drop(18f); bg(theme.palette.surface)
         icon(ChatIcons.People) { size(20.px); stroke(1.8f); flexNone(); color(theme.palette.accent) }
         val first = chat.knocking.first()
         text(if (chat.knocking.size == 1) "${first.name} wants to join" else "${chat.knocking.size} people want to join") { size(15.px); flex1(); minW(0.px); ellipsis() }
-        button("Answer") { id("answer-knocking"); h(44.px); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
+        button("Answer") { id("answer-knocking"); px(14.px); flexNone(); onClick { model.open(ChatPage.Info) } }
     }
 
     /** Whether files dropped on the window go beside the draft of [chat]. */
@@ -103,7 +111,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         div {
             col(); itemsCenter(); gap(4.px); px(24.px); py(18.px); drop(18f); bg(palette.surface); raisedEdge()
             text(if (chat.group) "Drop for ${chat.name}" else "Drop for ${chat.firstName}") { size(17.px); weight(FontWeight.Medium) }
-            text("Nothing is sent yet") { size(13.px); color(palette.textMuted) }
+            text("Nothing is sent yet.") { size(13.px); color(palette.textMuted) }
         }
     }
 
@@ -113,16 +121,16 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     private fun Div.header(chat: Chat) = div {
         val palette = theme.palette
-        row(); itemsCenter(); gap(6.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px); awayWhileTyping()
+        row(); itemsCenter(); gap(6.px); h(HEADER.px); flexNone(); px(12.px); awayWhileTyping()
         topHeading(back = if (compact) ({ tool(AppIcons.Back, "Back", "back") { model.closeChat() } }) else null) {
-            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); minH(48.px); cursorPointer(); role(Role.Button); keepFocus()
+            id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); cursorPointer(); asButton(); keepFocus()
             onClick { model.open(ChatPage.Info) }
             face(model, chat, 40f)
             div {
                 col(); minW(0.px); gap(1.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 div {
-                    row(); itemsCenter(); gap(4.px)
+                    row(); itemsCenter(); gap(4.px); fontWeight(FontWeight.Normal)
                     when {
                         chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
                         chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); minW(0.px) }
@@ -154,7 +162,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         // Render's window: a field's change comes without one.
         val window = Kpui.currentWindow()
         val hits = hits(chat, words)
-        row(); itemsCenter(); gap(8.px); h(HEADER_HEIGHT.px); flexNone(); px(12.px)
+        row(); itemsCenter(); gap(8.px); h(HEADER.px); flexNone(); px(12.px)
         onBack { searching = null }
         topActions { tool(AppIcons.Back, "Close the search", "close-search") { searching = null } }
         textField(words, placeholder = "Search this chat", style = {
@@ -429,7 +437,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); control(18f); bg(palette.surface)
                 val attaches = editing == null
                 if (attaches) {
-                    val attach = tool(AppIcons.Plus, "Send something else", "attach") { attachOpen = !attachOpen }.my(3.px)
+                    val attach = tool(AppIcons.Plus, "Send something else", "attach", quiet = true) { attachOpen = !attachOpen }.my(3.px)
                     attach.popover(attachOpen, onClose = { attachOpen = false }, placement = Placement.AboveStart, gap = 10f) { attachments(chat) }
                 }
                 textArea(draft, placeholder = "Message", minLines = 1, style = {
@@ -447,7 +455,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
                         if (event.key == Keys.Enter && !event.modifiers.shift && atDesk) send(chat.id) else event.propagate()
                     }
                 }) { model.setDraft(chat.id, it) }
-                val smile = tool(AppIcons.Smile, "Emoji", "emoji") { emojiOpen = !emojiOpen }.my(3.px)
+                val smile = tool(AppIcons.Smile, "Emoji", "emoji", quiet = true) { emojiOpen = !emojiOpen }.my(3.px)
                 smile.popover(emojiOpen, onClose = { emojiOpen = false }, placement = Placement.AboveEnd, gap = 10f) {
                     drop(18f); p(8.px); bg(palette.surface); raisedEdge()
                     emojiGrid { model.setDraft(chat.id, model.draft(chat.id) + it) }
@@ -456,7 +464,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             val records = empty && editing == null && model.records
             div {
                 id(if (records) "record" else "send")
-                role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
+                asButton(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
                 size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
                 if (waits) opacity(0.5f)
                 // The field keeps the focus, and with it the keyboard and the word being typed.
@@ -507,7 +515,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             text(title) { size(13.px); weight(FontWeight.Medium) }
             text(line.replace('\n', ' ')) { size(13.px); color(theme.palette.textMuted); ellipsis() }
         }
-        tool(AppIcons.Close, stop, "about-stop") { onStop() }
+        tool(AppIcons.Close, stop, "about-stop", quiet = true) { onStop() }
     }
 
     private fun Div.recordingBar(chat: Chat) = div {
@@ -515,7 +523,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         id("recording"); row(); itemsCenter(); gap(8.px)
         div {
             row(); itemsCenter(); gap(10.px); flex1(); minW(0.px); h(CONTROL_HEIGHT.px); pl(4.px); pr(16.px); control(18f); bg(palette.surface)
-            tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording") { model.cancelRecording() }
+            tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording", quiet = true) { model.cancelRecording() }
             div { size(10.px); roundedFull(); flexNone(); bg(palette.danger) }
             text(clock((model.recordedMillis / 1_000).toInt())) { size(15.px); weight(FontWeight.Medium); flexNone() }
             val wave = model.recordedWave
@@ -530,7 +538,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             }
         }
         div {
-            id("send-recording"); role(Role.Button); label("Send the recording")
+            id("send-recording"); asButton("Send the recording")
             size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
             active { bg(palette.accent.mix(palette.text, 0.18f)) }
             onClick {
@@ -592,9 +600,9 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.pollDialog(chat: Chat) = dialog(pollFor == chat.id, onClose = { pollFor = null }, title = "Ask ${if (chat.group) "the group" else chat.firstName}", style = { w(360.px) }) {
         id("poll-form")
         val page = theme.palette.window
-        textField(question, placeholder = "Question", style = { id("poll-question"); autoFocus(); h(CONTROL.px); px(16.px); bg(page) }) { question = it }
+        textField(question, placeholder = "Question", style = { id("poll-question"); autoFocus(); px(16.px); bg(page) }) { question = it }
         for ((index, answer) in answers.withIndex()) {
-            textField(answer, placeholder = "Answer ${index + 1}", style = { id("poll-answer-$index"); h(CONTROL.px); px(16.px); bg(page) }) { text ->
+            textField(answer, placeholder = "Answer ${index + 1}", style = { id("poll-answer-$index"); px(16.px); bg(page) }) { text ->
                 answers = answers.mapIndexed { i, old -> if (i == index) text else old }
             }
         }
@@ -694,11 +702,19 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 ending = true
             })
         }
-        if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+        if (failed) add(Entry("delete", "Delete", ChatIcons.Trash, danger = true) {
+            asking = Confirmation("Delete this message?", "It was not sent, and what you wrote is lost.", "Delete") { model.delete(chat.id, message.id) }
+        })
+        // Without a question: the message would be on its way while one reads it.
         else if (message.state == MessageState.Sending && message.mine) add(Entry("stop", "Don't send", AppIcons.Close, danger = true) { model.delete(chat.id, message.id) })
         else if (message.mine && message.isOut) {
             if (message.text.isNotEmpty() && message.picture == null && message.file == null) add(Entry("edit", "Edit", AppIcons.Edit) { model.edit(chat.id, message.id); composer.focus() })
-            add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) { model.delete(chat.id, message.id) })
+            add(Entry("delete", "Delete for everyone", ChatIcons.Trash, danger = true) {
+                val who = if (chat.group) "Nobody in the group" else "Neither you nor ${chat.firstName}"
+                asking = Confirmation("Delete this message for everyone?", "$who can read it any more, and it cannot be brought back.", "Delete") {
+                    model.delete(chat.id, message.id)
+                }
+            })
         }
     }
 
@@ -800,8 +816,6 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     private companion object {
-        const val HEADER_HEIGHT = 64
-
         /** The composer's field and the button beside it. */
         const val CONTROL_HEIGHT = 50
 

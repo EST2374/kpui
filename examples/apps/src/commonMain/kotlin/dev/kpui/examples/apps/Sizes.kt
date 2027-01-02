@@ -1,6 +1,6 @@
-package dev.kpui.examples.apps.files
+package dev.kpui.examples.apps
 
-/** Sizes as a file manager shows them: `12 KB`, `3.4 MB`. */
+/** A size in every app: `12 KB`, `3.4 MB`, `154 MB`; a kilobyte is 1000 bytes, as phones and disks count. */
 fun formatSize(bytes: Long): String {
     if (bytes < 1000) return "$bytes B"
     val units = listOf("KB", "MB", "GB", "TB")

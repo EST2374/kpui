@@ -86,7 +86,7 @@ internal fun ParentElement.notice(
             role(Role.Button); label("Close ${title.trimEnd('?').replaceFirstChar { it.lowercase() }}")
             active { opacity(0.6f) }
             onClick { onClose() }
-            icon("M6 6l12 12M18 6 6 18") { size(18.px); stroke(1.8f) }
+            icon(AppIcons.Close) { size(18.px); stroke(1.8f) }
         }
     }
     add(box)

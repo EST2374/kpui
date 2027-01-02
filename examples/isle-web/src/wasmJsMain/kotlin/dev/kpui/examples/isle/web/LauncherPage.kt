@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.launcherSkins
 
 /**
  * A launcher as a web page, with the example apps that run in a browser ([webApps]): the
@@ -96,9 +97,10 @@ internal class LauncherPage(
 
         /** The kpui launcher. */
         fun launcher(host: WebHost) = LauncherPage("the launcher", host, { pictureOf(it.entry.icon, 192) }) { catalog ->
-            val model = LauncherModel(catalog, clock, store = SettingsLauncherStore(Kpui.settings("launcher")), guideNewUsers = true)
+            val settings = Kpui.settings("launcher")
+            val model = LauncherModel(catalog, clock, store = SettingsLauncherStore(settings), guideNewUsers = true)
             model.startClock()
-            LauncherView(model)
+            LauncherView(model, skins = launcherSkins(settings))
         }
     }
 }

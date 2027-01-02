@@ -123,6 +123,28 @@ class ChatTest {
     }
 
     @Test
+    fun aMessageIsDeletedForEveryoneOnlyAfterAQuestion() {
+        val window = openChat("1")
+        val mine = chat("1").messages.last { it.mine && it.isOut && window.has(it.id) }.id
+        window.menuOn(mine)
+        window.click("delete")
+        window.renderPng()
+        assertTrue(window.shows("Delete this message for everyone?"))
+        assertFalse(message("1", mine).deleted)
+        // Enter answers with the button that has the focus, "Cancel".
+        window.window.keyDown(Keys.Enter)
+        window.renderPng()
+        assertFalse(window.shows("Delete this message for everyone?"))
+        assertFalse(message("1", mine).deleted)
+        window.menuOn(mine)
+        window.click("delete")
+        window.renderPng()
+        window.click("confirm-action")
+        window.renderPng()
+        assertTrue(message("1", mine).deleted)
+    }
+
+    @Test
     fun theMenuStaysInTheWindowWhereverTheBubbleIs() {
         val window = open(390, 480)
         model.select("1")
@@ -264,6 +286,8 @@ class ChatTest {
         val window = openChat("1")
         window.menuOn("6")
         window.click("delete")
+        window.renderPng()
+        window.click("confirm-action")
         window.renderPng()
         assertTrue(window.shows("You deleted this message"))
         assertFalse(window.shows("lake loop"))
@@ -794,6 +818,10 @@ class ChatTest {
         assertTrue(window.find { it.key == "all-emoji" }.isEmpty())
         window.click("delete")
         window.renderPng()
+        // What was written is lost with it, so it is asked first.
+        assertEquals(10, model.chats.first().messages.size)
+        window.click("confirm-action")
+        window.renderPng()
         assertEquals(9, model.chats.first().messages.size)
         assertFalse(window.shows("You deleted this message"), "it leaves no trace")
     }
@@ -1077,6 +1105,42 @@ class ChatTest {
     }
 
     @Test
+    fun theSearchStaysWhileTheChatsScroll() {
+        val window = open(390, 480)
+        val field = window.boundsOf("search-chats")
+        val chips = window.boundsOf("filter-All")
+        assertTrue(chips.y >= field.bottom, "the filters begin below it")
+        window.window.scroll(195f, 400f, 0f, 200f)
+        window.renderPng()
+        assertEquals(field, window.boundsOf("search-chats"))
+        assertTrue(window.find { it.key == "filter-All" && it.isVisible }.all { it.bounds.y < chips.y }, "the filters go with the list")
+        window.click("search-chats")
+        window.window.textInput("maya")
+        window.renderPng()
+        assertEquals(listOf("1"), model.visibleChats.map { it.id })
+    }
+
+    /** Grey signs beside a black way back read as switched off; grey is only what stands beside the words one writes. */
+    @Test
+    fun theSignsInTheBarsAreInTheTextsColour() {
+        val window = open()
+        // The darkest a sign gets, of its red, on the light page.
+        fun darkest(key: String): Int {
+            val at = window.boundsOf(key)
+            val picture = javax.imageio.ImageIO.read(window.renderPng().inputStream())
+            val scale = picture.width / 390f
+            return (at.left.toInt()..at.right.toInt()).minOf { x ->
+                (at.top.toInt()..at.bottom.toInt()).minOf { y -> picture.getRGB((x * scale).toInt(), (y * scale).toInt()) shr 16 and 0xFF }
+            }
+        }
+        for (key in listOf("new-chat", "list-menu", "feedback")) assertTrue(darkest(key) < 0x40, "$key: ${darkest(key)}")
+        model.select("1")
+        window.renderPng()
+        for (key in listOf("search-chat", "conversation-menu", "back")) assertTrue(darkest(key) < 0x40, "$key: ${darkest(key)}")
+        assertTrue(darkest("emoji") > 0x50, "beside the message: ${darkest("emoji")}")
+    }
+
+    @Test
     fun theFiltersShowUnreadChatsAndGroups() {
         val window = open()
         window.click("filter-Unread")
@@ -1097,8 +1161,21 @@ class ChatTest {
         window.renderPng()
         assertEquals("Nora Haddad", model.chats.first().name)
         assertFalse(window.shows("wants to write to you"))
+        // Declining cannot be taken back, so it is asked first, and Enter alone declines nothing.
+        host?.dispose()
         val other = ChatModel()
-        other.decline(other.invites.single())
+        val second = open { ChatView(other) }
+        second.click("decline")
+        second.renderPng()
+        assertTrue(second.shows("Decline Nora Haddad?"))
+        second.window.keyDown(Keys.Enter)
+        second.renderPng()
+        assertEquals(1, other.invites.size)
+        second.click("decline")
+        second.renderPng()
+        second.click("confirm-action")
+        second.renderPng()
+        assertEquals(0, other.invites.size)
         assertEquals(8, other.chats.size)
     }
 

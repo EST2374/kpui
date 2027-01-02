@@ -127,20 +127,49 @@ interface WindowHost {
 
 /**
  * Identity of an element across frames: the chain of keys from the root down to the element.
- * A key is the value passed to `id(...)`, or the element's position among its siblings.
+ * A key is the value passed to `id(...)`, or the element's position among its siblings. One given
+ * with [Div.movableId] counts from the view the element is in, whatever containers are between.
  */
-class ElementId internal constructor(val parent: ElementId?, val key: Any) {
-    private val hash: Int = (parent?.hash ?: 17) * 31 + key.hashCode()
+class ElementId internal constructor(val parent: ElementId?, val key: Any, internal val moves: Boolean = false) {
+    // What the identity counts from: the element around it, or for one that moves the view it is in.
+    private val home: ElementId? = if (moves) viewAround(parent) else parent
+
+    /** Whether it or an element around it moves: then an equal id can stand for another place. */
+    internal val isInMoving: Boolean = moves || parent?.isInMoving == true
+
+    private val hash: Int = (home?.hash ?: 17) * 31 + key.hashCode() + (if (moves) 1 else 0)
 
     override fun hashCode(): Int = hash
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ElementId || other.hash != hash) return false
-        return key == other.key && parent == other.parent
+        return moves == other.moves && key == other.key && home == other.home
+    }
+
+    /** Whether the equal [other] has the same elements around it: not when one of them moved in between. */
+    internal fun isPlacedAs(other: ElementId): Boolean {
+        if (!isInMoving) return true
+        var a: ElementId? = this
+        var b: ElementId? = other
+        while (a !== b) {
+            if (a == null || b == null || a.key != b.key) return false
+            a = a.parent
+            b = b.parent
+        }
+        return true
     }
 
     override fun toString(): String = (parent?.toString()?.plus("/") ?: "") + key
+
+    internal companion object {
+        /** The view whose tree [id] is in. */
+        fun viewAround(id: ElementId?): ElementId? {
+            var around = id
+            while (around != null && around.key !is View) around = around.parent
+            return around
+        }
+    }
 }
 
 /** State that survives while an element with the same [ElementId] keeps being rendered. */
@@ -185,6 +214,9 @@ class ElementState internal constructor() {
      * elements are not visited, and their state lives on without being asked for.
      */
     internal var owner: Any? = null
+
+    /** The id it was last asked for with, which knows the elements around it now if one of them moved. */
+    internal var id: ElementId? = null
 
     /**
      * Free-form storage for custom elements and components. A change that should show needs
@@ -295,6 +327,12 @@ internal const val WAKE_EARLY_NANOS = 4_000_000L
 // until a frame came for something else.
 internal const val WAKE_SLACK_NANOS = 2_000_000L
 
+private const val NANOS_PER_SECOND = 1_000_000_000.0
+
+// A time for "no frame is waited for" that is more than any step before every time of the clock,
+// and far enough from the ends of a Long to be subtracted from one.
+private const val LONG_AGO = Long.MIN_VALUE / 2
+
 /**
  * The frames a second to ask a screen for whose picture changes every [paceNanos]
  * ([Window.paceNanos]): one that a screen at 60 Hz shows evenly, 30, 20, 15, 12 or 10. 0 for
@@ -392,6 +430,61 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Time of the frame being drawn, from a monotonic clock. */
     var frameTimeNanos = 0L
         private set
+
+    /**
+     * The most frames a second this window draws while something in it keeps moving (a list
+     * that scrolls, an animation, a pointer that drags), or 0, the default, for as many as the
+     * screen shows. An app lowers it to spare the battery, for example while the system saves
+     * power: a frame not drawn costs nothing.
+     *
+     * Only frames that follow one another are held back, to steps of a second divided by the
+     * rate. The first frame after a pause comes at once, and so does the frame after a key,
+     * typed text or a button that is pressed or let go: what the user does shows as soon as
+     * without a limit, also in the middle of an animation. The windows of the desktop follow it
+     * (JVM and Kotlin/Native); Android and the browser draw in the screen's own step.
+     */
+    @Volatile
+    var maxFrameRate: Float = 0f
+        set(value) {
+            require(value >= 0f) { "A frame rate cannot be negative: $value" }
+            field = value
+        }
+
+    // When the next frame of a window with a [maxFrameRate] may start, by [nowNanos].
+    private var frameDueNanos = LONG_AGO
+
+    /**
+     * How long a host waits before it draws the frame it was asked for, in nanoseconds: 0
+     * without a [maxFrameRate], after a pause and after input, the rest of the step otherwise.
+     * A host asks on the thread that draws, each time it is about to draw for a request, since
+     * input in between ends the wait; the frames it draws for its own reasons (a window that is
+     * resized or uncovered) need not ask.
+     */
+    @ExperimentalKpuiApi
+    fun frameWaitNanos(): Long {
+        val rate = maxFrameRate
+        if (rate <= 0f) return 0L
+        // Never longer than a step, whatever the rate was when the last frame was drawn.
+        return (frameDueNanos - nowNanos()).coerceIn(0L, (NANOS_PER_SECOND / rate).toLong())
+    }
+
+    // What the user did shows in the next frame, wherever the steps of [maxFrameRate] are.
+    private fun showAtOnce() {
+        frameDueNanos = LONG_AGO
+    }
+
+    // Puts the frame being drawn on the steps of [maxFrameRate].
+    private fun paceFrame() {
+        val rate = maxFrameRate
+        if (rate <= 0f) return
+        val now = nowNanos()
+        val every = (NANOS_PER_SECOND / rate).toLong()
+        val due = frameDueNanos
+        // A frame that comes within a step of its time keeps the steps, so that a timer which
+        // is a little late does not make the window slower than asked. One that comes later
+        // (a pause) or earlier (input, a frame of the host's own) starts them anew.
+        frameDueNanos = (if (now >= due && now - due < every) due else now) + every
+    }
 
     /** Text attributes the root starts with; elements refine them with `textColor`, `textSize`, ... */
     var defaultTextStyle = TextStyle()
@@ -1300,11 +1393,13 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     private fun appendPath(out: StringBuilder, id: ElementId): Boolean {
-        val parent = id.parent
+        // One that moves is found again wherever in its view it is by then.
+        val parent = if (id.moves) ElementId.viewAround(id.parent) else id.parent
         if (parent != null) {
             if (!appendPath(out, parent)) return false
             out.append('/')
         }
+        if (id.moves) out.append('m')
         when (val key = id.key) {
             is String -> {
                 out.append('s')
@@ -1390,6 +1485,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 detach()
             }
         }
+        paceFrame()
         // Its handlers run like those of a key, before the frame.
         finishSequenceInTime()
         // So do a long press whose time has come and the next step of a fling.
@@ -1569,6 +1665,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun pushId(key: Any): ElementId = ElementId(currentId, key).also { currentId = it }
 
+    /** [pushId] for an element that keeps its identity wherever in its view it is ([Div.movableId]). */
+    internal fun pushMovingId(key: Any): ElementId = ElementId(currentId, key, moves = true).also { currentId = it }
+
     /** A kept [container] got another node than [old] at [index]; layout checks whether it fits. */
     internal fun nodeReplaced(container: LayoutNode, index: Int, old: LayoutNode) {
         replacedNodes.add(container, index, old)
@@ -1649,6 +1748,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (savedElements != null) adoptSaved(id, state)
         }
         state.lastFrame = frame
+        state.id = id
         val view = currentView
         if (view != null) state.owner = view
         return state
@@ -2305,6 +2405,8 @@ class Window(private val host: WindowHost, private val root: View) {
         if (cache.window !== this || !sameId(cache.parentId, currentId)) {
             // The view is shown a second time, here or in another window.
             cache = viewCaches[ElementId(currentId, view)] ?: return renders("it is new here")
+            // Its elements know what was around them, for keys and focus to go outwards.
+            if (!sameId(cache.parentId, currentId)) return renders("it moved with an element around it")
         }
         // Used in this frame already: the view is shown twice under the same element. The two
         // share an id but need elements and layout nodes of their own, so the second one renders.
@@ -2419,6 +2521,7 @@ class Window(private val host: WindowHost, private val root: View) {
     private fun sameId(kept: ElementId?, current: ElementId?): Boolean {
         if (kept === current || (kept === matchedKept && current === matchedCurrent)) return true
         if (kept != current) return false
+        if (kept != null && current != null && !kept.isPlacedAs(current)) return false
         matchedKept = kept
         matchedCurrent = current
         return true
@@ -2960,7 +3063,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val entry = entries.next()
             val state = entry.value
             if (isInUse(state)) continue
-            if (statesHolders > 0 && heldInside(entry.key)) {
+            if (statesHolders > 0 && heldInside(state.id ?: entry.key)) {
                 // Only the state waits there, not the view whose elements used it last: that
                 // one was dropped with all its elements, and a state that named it would keep
                 // them for as long as the hidden element lives (a launcher's closed drawer kept
@@ -3070,6 +3173,8 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         val index = hitboxes.indexOf(id)
         if (index >= 0 && !hitboxes.isInert(index)) {
+            // An equal id, but one that knows the elements around it now, if it moved.
+            if (id.isInMoving) focused = hitboxes.ids[index]
             focusedHandle = hitboxes.elements[index]?.focusHandle
             return
         }
@@ -4921,6 +5026,7 @@ class Window(private val host: WindowHost, private val root: View) {
         touch: Boolean = false,
         sharedWith: Any? = null,
     ) {
+        showAtOnce()
         val point = Point(x, y)
         mouse = point
         // A press starts something new; a fling still running belongs to the last gesture.
@@ -4973,6 +5079,7 @@ class Window(private val host: WindowHost, private val root: View) {
         modifiers: Modifiers = Modifiers.None,
         clickCount: Int = 1,
     ) {
+        showAtOnce()
         val point = Point(x, y)
         mouse = point
         if (button == MouseButton.Left) touchLifted()
@@ -5134,6 +5241,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * [mouseDown].
      */
     fun touchDown(pointerId: Int, x: Float, y: Float, timeMillis: Long, sharedWith: Any? = null) {
+        showAtOnce()
         // An element with onTouch takes the finger as it is (K15), before any gesture sees it.
         if (takeFinger(pointerId, x, y, timeMillis)) return
         touch.down(pointerId, x, y, timeMillis, sharedWith)
@@ -5147,6 +5255,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Finger [pointerId] left the screen at ([x], [y]); see [touchDown]. */
     fun touchUp(pointerId: Int, x: Float, y: Float, timeMillis: Long) {
+        showAtOnce()
         if (fingers.isNotEmpty() && sendToFinger(pointerId, x, y, TouchPhase.Up, timeMillis)) return
         touch.up(pointerId, x, y, timeMillis)
     }
@@ -5605,6 +5714,8 @@ class Window(private val host: WindowHost, private val root: View) {
      * which [textInput] does.
      */
     fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false, text: String? = null): Boolean {
+        // A key that is held comes about as often as the frames of a low [maxFrameRate] anyway.
+        if (!isRepeat) showAtOnce()
         // A key that reaches the window was not taken by an input method: what follows is typed.
         echo = null
         val event = KeyEvent(key, modifiers, isRepeat, text)
@@ -6021,6 +6132,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Delivers typed text to the focused element. Returns `false` if nothing accepted it. */
     fun textInput(text: String): Boolean {
+        showAtOnce()
         if (isEcho(text)) return true
         // Typed past the input method: the text takes the place of what it composed.
         if (composition != null) return commitComposition(text)
@@ -6129,6 +6241,7 @@ class Window(private val host: WindowHost, private val root: View) {
     fun setComposition(text: String, cursor: Int = text.length): Boolean {
         val target = textTarget() ?: return false
         if (text.isEmpty() && composition == null) return true
+        showAtOnce()
         echo = null
         composition = text.ifEmpty { null }
         compose(target, text, cursor, commit = false)
@@ -6141,6 +6254,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * commits without composing it first. Returns `false` if the focused element takes no text.
      */
     fun commitComposition(text: String = composition.orEmpty()): Boolean {
+        showAtOnce()
         if (composition == null && isEcho(text)) return true
         composition = null
         val target = textTarget() ?: return false

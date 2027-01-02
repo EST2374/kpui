@@ -70,7 +70,7 @@ class MovedAppsTest {
         host.settle()
         model.tab = PhoneTab.Keypad
         host.settle()
-        for (key in listOf("key-0", "key-1", "key-7", "key-0")) host.click(key)
+        for (key in listOf("dial.key.0", "dial.key.1", "dial.key.7", "dial.key.0")) host.click(key)
         host.settle()
         assertEquals("0170", model.dial.typed)
         picture(host, "phone-keypad")
@@ -106,7 +106,7 @@ class MovedAppsTest {
         val host = HeadlessWindow(390, 800, scale = 2f) { CameraView(model) }
         model.resume()
         host.settle()
-        assertTrue(host.shows("PHOTO") && host.shows("VIDEO"), host.texts())
+        assertTrue(host.shows("Photo") && host.shows("Video"), host.texts())
         picture(host, "camera")
         model.release()
         host.dispose()

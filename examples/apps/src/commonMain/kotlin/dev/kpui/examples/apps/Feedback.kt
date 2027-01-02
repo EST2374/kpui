@@ -255,10 +255,11 @@ class FeedbackButton(
     private val way: FeedbackWay get() = if (mailInstead) FeedbackWay.Mail else Feedback.way
 
     override fun render(): Element = div {
-        flexNone()
+        // The form hangs here, and a skin writes the signs of the bar around it in a size of their own.
+        flexNone(); textSize(theme.metrics.fontSize)
         div {
             id("feedback"); size(40.px); roundedFull(); row(); center(); cursorPointer()
-            role(Role.Button); label("Send feedback")
+            asButton("Send feedback")
             active { opacity(0.7f) }
             look()
             onClick { open = true }
@@ -396,7 +397,7 @@ class FeedbackButton(
         } else {
             mailed = false
             noMailApp = true
-            problem = "No mail app took the report. You can write to ${Feedback.MAIL} from anywhere; \"Copy my text\" takes what you wrote along."
+            problem = "No mail app took the report. You can write to ${Feedback.MAIL} from anywhere; “Copy my text” takes what you wrote along."
         }
     }
 
@@ -413,7 +414,7 @@ class FeedbackButton(
         val insults = Insults.find(text)
         insulting = insults.isNotEmpty()
         if (insulting) {
-            val named = insults.take(3).joinToString(", ") { "\"$it\"" }
+            val named = insults.take(3).joinToString(", ") { "“$it”" }
             problem = "Please say it without insults or threats: $named. Nothing was sent, your text is still here."
         }
         return !insulting
@@ -443,7 +444,7 @@ class FeedbackButton(
         FeedbackKind.Other -> "What would you like to tell us?"
     }
 
-    private companion object {
+    internal companion object {
         /** A speech bubble with a line in it. */
         const val FeedbackIcon = "M4 6h16v11H9l-5 4zM8 10.5h8M8 13.5h5"
     }

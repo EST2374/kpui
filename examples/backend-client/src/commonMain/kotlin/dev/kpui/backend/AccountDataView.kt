@@ -30,7 +30,7 @@ internal class AccountDataView(private val backend: Backend) : View() {
                 size(13.px); color(palette.textMuted)
             }
             when (val download = backend.download) {
-                is Download.Running -> text("Downloading, ${size(download.bytes)} so far…") { size(13.px) }
+                is Download.Running -> text("Downloading, ${sizeWords(download.bytes)} so far…") { size(13.px) }
                 Download.Done -> text("Saved. The file is not locked: keep it where only you can open it.") { size(13.px) }
                 is Download.Failed -> text(download.message) { size(13.px); color(palette.danger) }
                 null -> {}
@@ -54,7 +54,7 @@ internal class AccountDataView(private val backend: Backend) : View() {
     private fun Div.panel(downloading: Boolean) {
         val palette = theme.palette
         div {
-            id("delete-panel"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.danger.withAlpha(0.10f))
+            id("delete-panel"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.danger.withAlpha(0.10f))
             text("Delete your account?") { size(16.px); weight(FontWeight.SemiBold) }
             text(
                 "The server deletes your account and all that it keeps for you, at once, and signs all your devices out. Nobody can bring it back. " +
@@ -107,11 +107,5 @@ internal class AccountDataView(private val backend: Backend) : View() {
         deleting = false
         password = ""
         error = null
-    }
-
-    private fun size(bytes: Long): String = when {
-        bytes < 1_000_000 -> "${bytes / 1000} KB"
-        bytes < 1_000_000_000 -> "${bytes / 1_000_000} MB"
-        else -> "${bytes / 1_000_000_000}.${bytes / 100_000_000 % 10} GB"
     }
 }

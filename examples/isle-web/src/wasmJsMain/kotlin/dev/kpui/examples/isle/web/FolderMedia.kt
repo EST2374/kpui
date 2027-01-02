@@ -45,6 +45,9 @@ internal class FolderMedia(
 
     private var found = emptyMap<Long, Found>()
     private var thrown = emptyMap<Long, Pair<TrashedFile, Found>>()
+
+    // What went to the trash since the page opened, by the id each had before: an Undo knows it by that one.
+    private val justThrown = HashMap<Long, TrashedFile>()
     private val watchers = ArrayList<() -> Unit>()
 
     private class Reading : Entity() {
@@ -194,7 +197,7 @@ internal class FolderMedia(
     }
 
     override suspend fun trash(items: List<MediaItem>): Boolean = changing {
-        for (item in items) files.trash((found[item.id] ?: continue).path, now())
+        for (item in items) justThrown[item.id] = files.trash((found[item.id] ?: continue).path, now())
     }
 
     override suspend fun trashed(): List<MediaItem> {
@@ -215,7 +218,7 @@ internal class FolderMedia(
     private fun pathOf(file: TrashedFile) = "${DiskFiles.TRASH}/${file.id}"
 
     override suspend fun restore(items: List<MediaItem>): Boolean = changing {
-        for (item in items) files.restore((thrown[item.id] ?: continue).first)
+        for (item in items) files.restore(thrown[item.id]?.first ?: justThrown.remove(item.id) ?: continue)
     }
 
     override suspend fun delete(items: List<MediaItem>): Boolean = changing {

@@ -938,7 +938,8 @@ class MapsTest {
         assertEquals(emptyList<String>(), server.searchesAsked, "typing does not ask Nominatim")
         assertNull(model.results)
 
-        window.click("search-go")
+        window.click("search-field")
+        window.window.keyDown(Keys.Enter)
         window.settle()
         assertEquals(1, server.searchesAsked.size)
         assertTrue(window.shows("Entity Park"))
@@ -960,22 +961,23 @@ class MapsTest {
         assertEquals(1, opened.settings.lines("recents").size)
 
         // The same words again cost no request; other words that find nothing say so.
-        window.click("search-go")
+        window.click("search-field")
+        window.window.keyDown(Keys.Enter)
         window.settle()
         assertEquals(1, server.searchesAsked.size)
         model.type("zebra")
         model.submit()
         window.settle()
         // The second request waits for its second.
-        assertTrue(window.shows("Searching..."))
+        assertNotNull(window.window.semantics().find("Searching"), "rows stand in for the places")
         assertEquals(1, server.searchesAsked.size)
         window.advance(Nominatim.GAP_MILLIS)
         window.settle()
         assertEquals(2, server.searchesAsked.size)
-        assertTrue(window.shows("Nothing found for \"zebra\"."))
+        assertTrue(window.shows("No place matches."))
 
         // With nothing typed, the panel offers the last places.
-        window.click("search-clear")
+        window.click("clear")
         window.settle()
         assertTrue(window.shows("Last places"))
         window.click(window.find { it.key.toString().startsWith("recent-Entity Park") }.single().key.toString())
@@ -1081,6 +1083,13 @@ class MapsTest {
         window.settle()
         assertEquals(emptyList(), model.savedPlaces.list)
         assertEquals(emptyList(), opened.settings.lines("savedPlaces"))
+        // Over the card, whose buttons stay in reach, and it comes back from there.
+        assertTrue(window.window.shows("Cottage removed"))
+        assertTrue(window.window.boundsOf("said").bottom <= window.window.boundsOf("place-card").y)
+        window.window.clickText("Undo")
+        window.settle()
+        assertEquals("Cottage", model.savedPlaces.list.single().title)
+        assertEquals("Cottage", SavedPlaces(opened.settings).list.single().title)
     }
 
     @Test
@@ -1128,8 +1137,9 @@ class MapsTest {
     private fun Opened.keys(text: String) {
         for (end in 1..text.length) {
             model.type(text.take(end))
-            window.settle()
+            // Not `settle`: it waits for the placeholder to fade in, longer than anybody waits between two keys.
             window.advance(100)
+            window.renderFrame()
         }
     }
 
@@ -1140,7 +1150,7 @@ class MapsTest {
         window.click("search-field")
         opened.keys("hit")
         assertEquals(emptyList(), server.suggestionsAsked, "nobody is asked between two keys")
-        assertTrue(window.shows("Searching..."))
+        assertNotNull(window.window.semantics().find("Searching"), "rows stand in for the places")
         window.advance(PlaceFinder.PAUSE_MILLIS)
         window.settle()
         // Without Enter, and without Nominatim, which must not be asked for this.
@@ -1470,6 +1480,33 @@ class MapsTest {
         assertNull(model.place)
         assertFalse(model.back())
         window.settle()
+    }
+
+    @Test
+    fun backEmptiesTheSearchBeforeItLeavesTheApp() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        assertFalse(model.closesOnBack)
+        window.click("search-field")
+        model.type("harbour")
+        window.settle()
+        assertTrue(window.window.back())
+        window.settle()
+        assertEquals("", model.query)
+        assertFalse(model.searchOpen, "one back closes the panel with its words")
+
+        // Words that led to a place stay beside its card, and go after it.
+        model.type("harbour")
+        model.choose(model.results?.firstOrNull() ?: MapPlace("Harbour", "", GeoPoint(0.0, 0.0), kind = PlaceKind.Pin), remember = false)
+        window.settle()
+        assertEquals("harbour", model.query)
+        assertTrue(window.window.back())
+        assertNull(model.place)
+        window.settle()
+        assertTrue(window.window.back())
+        assertEquals("", model.query)
+        window.settle()
+        assertFalse(window.window.handlesBack, "and only then the app")
     }
 
     @Test

@@ -52,12 +52,12 @@ class TabletTest {
     @Test
     fun theConverterAndTheBasesAreBelowTheStatusBar() {
         val window = open(1280, 800) { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
-        window.press("convert")
-        for (key in listOf("cat-Length", "cat-Data", "from-unit", "to-unit", "key-7", "key-equals")) {
+        window.press("tools.converter")
+        for (key in listOf("cat-Length", "cat-Data", "convert.from", "convert.to", "keypad.digit.7", "keypad.equals")) {
             assertTrue(window.boundsOf(key).let { it.top >= 24f && it.bottom <= 752f }, "$key at ${window.boundsOf(key)}")
         }
-        window.press("programmer")
-        for (key in listOf("base-Hex", "base-Bin", "key-7", "key-equals")) {
+        window.press("tools.programmer")
+        for (key in listOf("programmer.hex", "programmer.bin", "keypad.digit.7", "keypad.equals")) {
             assertTrue(window.boundsOf(key).let { it.top >= 24f && it.bottom <= 752f }, "$key at ${window.boundsOf(key)}")
         }
     }
@@ -96,8 +96,8 @@ class TabletTest {
             val window = open(width, height) { CallView(model) }
             model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Ringing)
             window.settle()
-            val decline = window.boundsOf("call-decline")
-            val answer = window.boundsOf("call-answer")
+            val decline = window.boundsOf("call.decline")
+            val answer = window.boundsOf("call.accept")
             assertTrue(answer.right - decline.left <= 480f, "$decline $answer")
             assertEquals(width / 2f, (decline.left + answer.right) / 2f, 2f)
             window.dispose()
