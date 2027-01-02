@@ -562,6 +562,21 @@ internal fun Div.takesFocus(flush: Boolean = false): Div = apply {
 internal fun Div.bareRow(gap: Float = 12f) { px(0.px); py(0.px); gap(gap.px); bg(Color.Transparent); rounded(12.px) }
 
 /**
+ * A title with a second line straight under it in a [topHeading], in the sizes a [topBar] with a
+ * subtitle gives the two: with more, they touch the edge of their pill. Without [under] the title
+ * is as large as any other.
+ */
+internal fun Div.twoLines(title: String, under: String?) {
+    val muted = theme.palette.textMuted
+    div {
+        col(); minW(0.px)
+        if (under != null) textSize(17.px)
+        text(title) { ellipsis() }
+        if (under != null) text(under) { size(12.px); weight(FontWeight.Normal); color(muted); ellipsis() }
+    }
+}
+
+/**
  * The round button with a sign in an app's bars and rows: an [iconButton] as large as a finger needs it in
  * every window, with a sign of 22 px. A press takes the focus, so it ends what is typed in a field as a press
  * beside one does.
