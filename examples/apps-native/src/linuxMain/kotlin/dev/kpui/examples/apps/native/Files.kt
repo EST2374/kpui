@@ -29,7 +29,7 @@ fun files(args: Array<String>) {
     val named = argument(args, "folder")?.let { given -> runCatching { FileSystem.SYSTEM.canonicalize(given.toPath()).toString() }.getOrDefault(given) }
     val folder = named ?: madeUpFolder()
     try {
-        val source = LinuxFiles(folder, if (named == null) "Internal storage" else folder.substringAfterLast('/').ifEmpty { "/" }, madeUp = named == null)
+        val source = linuxFiles(folder, if (named == null) "Internal storage" else folder.substringAfterLast('/').ifEmpty { "/" }, madeUp = named == null)
         if (named == null) source.writeSamples(systemClock.now())
         val model = FilesModel(source, Kpui.settings("files"), ClockDates(), OpensFiles(folder))
         application {

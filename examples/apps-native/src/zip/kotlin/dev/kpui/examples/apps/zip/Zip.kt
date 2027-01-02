@@ -1,23 +1,21 @@
-// Zip files written and read with Okio, whose own reader checks no check sums, says nothing of
+// Zip files written and read with Okio's deflate; its own reader of them checks no check sums, says nothing of
 // passwords, and takes the names in a zip for paths of its own. Nothing here needs a system: the
 // program for Linux packs and unpacks with it, and the tests of examples/apps compile this folder
 // once more for the JVM and hold it against Java's zip files.
 package dev.kpui.examples.apps.zip
 
 import dev.kpui.CalendarDate
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.NewFile
+import dev.kpui.examples.platform.OpenFile
 import dev.kpui.examples.platform.Zone
 import dev.kpui.examples.platform.moment
 import dev.kpui.examples.platform.wall
 import okio.Buffer
 import okio.Deflater
 import okio.DeflaterSink
-import okio.FileHandle
-import okio.FileSystem
-import okio.ForwardingSource
-import okio.IOException
 import okio.Inflater
 import okio.InflaterSource
-import okio.Path
 import okio.Sink
 import okio.Source
 import okio.Timeout
@@ -25,8 +23,7 @@ import okio.buffer
 import okio.use
 
 /**
- * Writes the zip file [path], which must not be there yet: [folder] and [file] for what it holds,
- * in the order it is to be listed, then [finish]. Files are made smaller with zlib's deflate,
+ * Writes a zip file into the new file [out]: [folder] and [file] for what it holds, in the order it is to be listed, then [finish]. Files are made smaller with zlib's deflate,
  * which Okio brings, as every program that reads a zip expects. [close] lets go of the file, also
  * of one that was not finished, which is then no zip and for its caller to delete.
  *
@@ -39,8 +36,7 @@ import okio.use
  * where that begins, lower only in tests.
  */
 class ZipWriter(
-    files: FileSystem,
-    path: Path,
+    private val out: NewFile,
     private val zone: Zone,
     private val wideFrom: Long = WIDE_FROM,
 ) {
@@ -58,7 +54,6 @@ class ZipWriter(
         var size = 0L
     }
 
-    private val handle: FileHandle = files.openReadWrite(path, mustCreate = true)
     private val entries = ArrayList<Entry>()
     private var at = 0L
     private var open = true
@@ -74,26 +69,25 @@ class ZipWriter(
     }
 
     /**
-     * Adds the file [name] with what [content] gives, which is read to its end but not closed.
-     * [expected] is how long the file is said to be, which decides the width of its numbers: one
-     * that turns out to need wider ones than it was given is an [IOException]. [step] is called
-     * before each piece, and ends the writing by throwing.
+     * Adds the file [name] with what [content] has, which is read to its end but not closed. How
+     * long it says it is decides the width of its numbers: one that grows meanwhile and then needs
+     * wider ones is an [IOException]. [step] is called before each piece, and ends the writing by
+     * throwing.
      */
-    fun file(name: String, modified: Long?, expected: Long, content: Source, step: () -> Unit = {}) {
-        val entry = entry(name, false, modified, wide = expected >= wideFrom)
+    fun file(name: String, modified: Long?, content: OpenFile, step: () -> Unit = {}) {
+        val entry = entry(name, false, modified, wide = content.size >= wideFrom)
         val head = local(entry)
         val length = head.size
         put(head)
         val start = at
-        val counted = Counted(handle.sink(start))
+        val counted = Counted(start)
         var crc = -1
         val piece = ByteArray(PIECE)
-        val from = content.buffer()
         DeflaterSink(counted, Deflater(DEFAULT_LEVEL, true)).buffer().use { packed ->
             while (true) {
                 step()
-                val count = from.read(piece, 0, PIECE)
-                if (count < 0) break
+                val count = content.read(entry.size, piece)
+                if (count == 0) break
                 crc = crc32(piece, count, crc)
                 entry.size += count
                 packed.write(piece, 0, count)
@@ -103,7 +97,7 @@ class ZipWriter(
         entry.packed = counted.bytes
         if (!entry.wide && (entry.size >= wideFrom || entry.packed >= WIDE)) throw IOException("$name is larger than it was said to be")
         // The header once more, now that the sizes and the check sum in it are known.
-        handle.write(entry.at, local(entry), length)
+        out.write(entry.at, local(entry).readByteArray(length))
         at = start + entry.packed
         entries += entry
     }
@@ -111,7 +105,7 @@ class ZipWriter(
     /** Leaves [bytes] of the file unused before what comes next, as an archive may; the tests reach four gigabytes so. */
     internal fun leave(bytes: Long) {
         at += bytes
-        handle.resize(at)
+        out.resize(at)
     }
 
     /** Writes the list of all that was added, which makes the file a zip, and closes it. */
@@ -131,7 +125,6 @@ class ZipWriter(
         end.writeShortLe(minOf(entries.size, MANY)).writeShortLe(minOf(entries.size, MANY))
         end.writeIntLe(minOf(length, WIDE).toInt()).writeIntLe(minOf(start, WIDE).toInt()).writeShortLe(0)
         put(end)
-        handle.flush()
         close()
     }
 
@@ -139,7 +132,7 @@ class ZipWriter(
     fun close() {
         if (!open) return
         open = false
-        handle.close()
+        out.close()
     }
 
     private fun entry(name: String, folder: Boolean, modified: Long?, wide: Boolean): Entry {
@@ -151,7 +144,7 @@ class ZipWriter(
 
     private fun put(bytes: Buffer) {
         val count = bytes.size
-        handle.write(at, bytes, count)
+        out.write(at, bytes.readByteArray())
         at += count
     }
 
@@ -206,18 +199,24 @@ class ZipWriter(
             ((second / 3600) shl 11) or (second / 60 % 60 shl 5) or (second % 60 / 2)
     }
 
-    // How many bytes went into the file, which is what the packed content takes there.
-    private class Counted(private val sink: Sink) : Sink {
+    // What is written into the file from [start] on, and how many [bytes] that were.
+    private inner class Counted(private val start: Long) : Sink {
+        private val piece = ByteArray(PIECE)
         var bytes = 0L
 
         override fun write(source: Buffer, byteCount: Long) {
-            sink.write(source, byteCount)
-            bytes += byteCount
+            var left = byteCount
+            while (left > 0) {
+                val count = source.read(piece, 0, minOf(left, PIECE.toLong()).toInt())
+                out.write(start + bytes, piece, count)
+                bytes += count
+                left -= count
+            }
         }
 
-        override fun flush() = sink.flush()
-        override fun timeout(): Timeout = sink.timeout()
-        override fun close() = sink.close()
+        override fun flush() {}
+        override fun timeout(): Timeout = Timeout.NONE
+        override fun close() {}
     }
 
     private companion object {
@@ -274,11 +273,11 @@ class ZipListed internal constructor(
 }
 
 /**
- * The end of the zip file [archive], or `null` where it has none: then it is no zip, or one that
- * was cut short ([startsAsZip] tells which).
+ * The end of the zip file that is open as [file], or `null` where it has none: then it is no zip, or
+ * one that was cut short ([startsAsZip] tells which).
  */
-fun zipEnd(files: FileSystem, archive: Path): ZipEnd? = files.openReadOnly(archive).use { file ->
-    val length = file.size()
+fun zipEnd(file: OpenFile): ZipEnd? {
+    val length = file.size
     // Behind the end only a comment may stand, of 65,535 bytes at most.
     val tail = ByteArray(minOf(length, END_LENGTH + 0xFFFFL).toInt())
     val from = length - tail.size
@@ -299,20 +298,20 @@ fun zipEnd(files: FileSystem, archive: Path): ZipEnd? = files.openReadOnly(archi
     if (recordAt < 0 || recordAt > length - record.size) throw ZipDamagedException("The end points outside the file")
     read(file, recordAt, record)
     if (number(record, 0, 4) != END_WIDE.toLong()) throw ZipDamagedException("The end points to something else")
-    ZipEnd(number(record, 32, 8), number(record, 40, 8), number(record, 48, 8))
+    return ZipEnd(number(record, 32, 8), number(record, 40, 8), number(record, 48, 8))
 }
 
-/** Whether [archive] begins as a zip file does, with a file's header: one without an end was a zip, then. */
-fun startsAsZip(files: FileSystem, archive: Path): Boolean = files.openReadOnly(archive).use { file ->
-    if (file.size() < 4) return false
+/** Whether [file] begins as a zip does, with a file's header: one without an end was a zip, then. */
+fun startsAsZip(file: OpenFile): Boolean {
+    if (file.size < 4) return false
     val start = ByteArray(4)
     read(file, 0, start)
-    number(start, 0, 4) == LOCAL.toLong()
+    return number(start, 0, 4) == LOCAL.toLong()
 }
 
-/** The list the zip file [archive] keeps of what it holds, which [end] says where to find; [ZipDamagedException] where it is not. */
-fun zipListed(files: FileSystem, archive: Path, end: ZipEnd): List<ZipListed> = files.openReadOnly(archive).use { file ->
-    if (end.at < 0 || end.length !in 0..MOST_LIST || end.entries < 0 || end.at > file.size() - end.length) {
+/** The list the zip [file] keeps of what it holds, which [end] says where to find; [ZipDamagedException] where it is not. */
+fun zipListed(file: OpenFile, end: ZipEnd): List<ZipListed> {
+    if (end.at < 0 || end.length !in 0..MOST_LIST || end.entries < 0 || end.at > file.size - end.length) {
         throw ZipDamagedException("The list is not where the end says")
     }
     val list = ByteArray(end.length.toInt())
@@ -354,76 +353,76 @@ fun zipListed(files: FileSystem, archive: Path, end: ZipEnd): List<ZipListed> = 
         )
         at = next
     }
-    out
+    return out
 }
 
 /**
- * Unpacks [entry] of the zip file that is open as [file] into [into], which is not closed.
- * [step] is told before each piece how many bytes the one before had, and ends the work by
- * throwing. Content that is not what the list says, in its size or its check sum, is a
- * [ZipDamagedException]; what was written until then is for the caller to delete.
+ * Unpacks [entry] of the zip [file] and gives its content to [into] in pieces: so many bytes from
+ * the start of the array, which is used again. [into] ends the work by throwing. Content that is not
+ * what the list says, in its size or its check sum, is a [ZipDamagedException]; what was given until
+ * then is for the caller to forget.
  */
-fun unpack(file: FileHandle, entry: ZipListed, into: Sink, step: (bytes: Int) -> Unit = {}) {
+fun unpack(file: OpenFile, entry: ZipListed, into: (bytes: ByteArray, count: Int) -> Unit) {
     val head = ByteArray(LOCAL_LENGTH)
     read(file, entry.at, head)
     if (number(head, 0, 4) != LOCAL.toLong()) throw ZipDamagedException("${entry.name} is not where the list says")
     // The name and the extra field stand here once more, the field often not as long as in the list.
     val start = entry.at + LOCAL_LENGTH + number(head, 26, 2) + number(head, 28, 2)
-    val packed = Packed(file.source(start), entry.packed)
+    val packed = Packed(file, start, entry.packed)
     val piece = Buffer()
     val bytes = ByteArray(PIECE)
     var crc = -1
     var size = 0L
-    var count = 0
     (if (entry.method == STORED) packed else InflaterSource(packed, Inflater(true))).use { content ->
         while (true) {
-            step(count)
             val came = try {
                 content.read(piece, PIECE.toLong())
-            } catch (e: IOException) {
-                // Only the disk's own failure is not the zip's.
+            } catch (e: okio.IOException) {
+                // Only the disk's own failure, which on the JVM is of the same kind, is not the zip's.
                 throw if (packed.failed) e else ZipDamagedException("${entry.name} cannot be unpacked", e)
             }
             if (came < 0) break
-            count = came.toInt()
+            val count = came.toInt()
             size += count
             if (size > entry.size) throw ZipDamagedException("${entry.name} is longer than the list says")
             var read = 0
             while (read < count) read += piece.read(bytes, read, count - read)
             crc = crc32(bytes, count, crc)
-            piece.write(bytes, 0, count)
-            into.write(piece, count.toLong())
+            into(bytes, count)
         }
     }
     if (size != entry.size) throw ZipDamagedException("${entry.name} is shorter than the list says")
     if (crc.inv() != entry.crc) throw ZipDamagedException("${entry.name} has another check sum than the list says")
 }
 
-// The [left] bytes of one entry, and whether reading them failed.
-private class Packed(source: Source, private var left: Long) : ForwardingSource(source) {
+// The [left] bytes of one entry from [at] on, and whether reading them failed.
+private class Packed(private val file: OpenFile, private var at: Long, private var left: Long) : Source {
+    private val piece = ByteArray(PIECE)
     var failed = false
         private set
 
     override fun read(sink: Buffer, byteCount: Long): Long {
         if (left == 0L) return -1
         val count = try {
-            super.read(sink, minOf(byteCount, left))
-        } catch (e: IOException) {
+            file.read(at, piece, minOf(byteCount, left, PIECE.toLong()).toInt())
+        } catch (e: Exception) {
             failed = true
             throw e
         }
-        if (count > 0) left -= count
-        return count
+        if (count == 0) return -1
+        sink.write(piece, 0, count)
+        at += count
+        left -= count
+        return count.toLong()
     }
+
+    override fun timeout(): Timeout = Timeout.NONE
+    override fun close() {}
 }
 
-private fun read(file: FileHandle, at: Long, into: ByteArray) {
-    var done = 0
-    while (done < into.size) {
-        val count = file.read(at + done, into, done, into.size - done)
-        if (count <= 0) throw ZipDamagedException("The file ends at ${at + done}")
-        done += count
-    }
+private fun read(file: OpenFile, at: Long, into: ByteArray) {
+    val count = file.read(at, into)
+    if (count < into.size) throw ZipDamagedException("The file ends at ${at + count}")
 }
 
 // A name is UTF-8 in nearly every zip, marked so or not. The others have it as zip files began, in

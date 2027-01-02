@@ -1909,8 +1909,19 @@ on-screen keyboard work in the gallery's text field.
     each block of eight by eight: twelve photos of 12 megapixels take 0.8 s and 54 MB together,
     where one took 0.39 s and 283 MB (x86-64, release build, two at a time). A large WebP is still
     read whole (0.7 s, some 150 MB).
-  - Next: one storage under the files of the JVM, Android and Linux, in place of the two that are
-    kept alike.
+  - Done 2027-01-02: one storage under the files of the JVM, Android, the browser and Linux, in
+    place of the two that were kept alike. `DiskFiles` is common code now and stands on
+    `examples/platform`'s `Disk`: a `Folder` that also tells a link, renames, copies and knows the
+    room that is left, with Java's files under it or the C library's. It does not stand on Okio's
+    file system, as `LinuxFiles` did: Okio has no path for a name with a `\` in it and takes
+    `B: bills` for a drive, and both are names a folder on Linux may hold. Only the zip files still
+    come twice (`Zips`), from Java's classes and from `examples/apps-native/src/zip`. The same
+    seventeen tests run on both and as a program for Linux (`DiskFilesTest`). Putting the two side
+    by side showed four faults, the second on Linux too: deleting a folder for good went through
+    the links in it and deleted what they led to; renaming `a.txt` to `A.txt` replaced another file
+    of that name; a search went round a link that leads back; and a zip could be written outside the
+    storage through a link that leads nowhere. Looking through 60,000 files for a search takes
+    0.08 s on a computer where it took 0.2 s, since the system is asked about each file once.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla

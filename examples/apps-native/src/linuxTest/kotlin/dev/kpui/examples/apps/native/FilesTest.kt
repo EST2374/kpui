@@ -4,6 +4,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.ThemeMode
 import dev.kpui.examples.apps.SaidException
 import dev.kpui.examples.apps.SampleDates
+import dev.kpui.examples.apps.files.DiskFiles
 import dev.kpui.examples.apps.files.FileItem
 import dev.kpui.examples.apps.files.FileKind
 import dev.kpui.examples.apps.files.FileSort
@@ -11,7 +12,6 @@ import dev.kpui.examples.apps.files.FilesModel
 import dev.kpui.examples.apps.files.FilesScreen
 import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.TRASH_FOLDER
-import dev.kpui.examples.apps.files.TrashedFile
 import dev.kpui.examples.apps.files.filesThemes
 import dev.kpui.kpuiTest
 import dev.kpui.native.HeadlessWindow
@@ -22,7 +22,6 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -31,18 +30,12 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okio.FileSystem
-import okio.ForwardingFileSystem
-import okio.IOException
 import okio.Path
 import okio.Path.Companion.toPath
 import platform.posix.chmod
-import platform.posix.fclose
-import platform.posix.fopen
-import platform.posix.fputs
 import platform.posix.mkdir
-import platform.posix.mkfifo
-import platform.posix.remove
 import platform.posix.symlink
+import platform.posix.system
 
 /**
  * The files app as a program for Linux has it: its views drawn without Skia, and a folder of the
@@ -57,9 +50,8 @@ class FilesTest {
     @AfterTest
     fun clean() {
         host?.dispose()
-        // Okio by itself would not find the files of aNameThatReadsAsAPathElsewhereIsAName.
-        LinuxNames(disk).deleteRecursively(place.toPath())
-        disk.deleteRecursively("$place-outside".toPath())
+        // Not with Okio, which has no path for some of the names here.
+        system("rm -rf '$place' '$place-outside'")
     }
 
     private fun at(path: String): Path = "$place/$path".toPath()
@@ -78,12 +70,12 @@ class FilesTest {
 
     // The made-up storage, read and written on this thread, so that a test sees what it did at once.
     private fun storage(samples: Boolean = true) =
-        LinuxFiles(place, "Internal storage", io = Dispatchers.Unconfined, madeUp = samples, pictures = Dispatchers.Unconfined).also {
+        linuxFiles(place, "Internal storage", io = Dispatchers.Unconfined, madeUp = samples, pictures = Dispatchers.Unconfined).also {
             disk.createDirectories(place.toPath())
             if (samples) it.writeSamples(now)
         }
 
-    private fun open(mode: ThemeMode = ThemeMode.Light, scale: Float = 1f, storage: LinuxFiles = storage()): Pair<HeadlessWindow, FilesModel> {
+    private fun open(mode: ThemeMode = ThemeMode.Light, scale: Float = 1f, storage: DiskFiles = storage()): Pair<HeadlessWindow, FilesModel> {
         val model = FilesModel(storage, SettingsStore.inMemory(), SampleDates())
         val window = HeadlessWindow(390, 800, scale = scale) { FilesView(model, filesThemes(mode)) }
         host = window
@@ -356,15 +348,6 @@ class FilesTest {
         write("notes.zip", "no zip at all")
         assertEquals("“notes.zip” is no zip file this app can open", assertFailsWith<SaidException> { files.extract("notes.zip") }.message)
         assertFalse(disk.exists(at("notes")))
-        // One that would hold too much is stopped, and what was unpacked of it goes.
-        val few = LinuxFiles(place, io = Dispatchers.Unconfined, mostEntries = 2)
-        assertEquals("“letters.zip” holds more than 2 files, too many to unpack", assertFailsWith<SaidException> { few.extract("letters.zip") }.message)
-        assertFalse(disk.exists(at("letters (3)")))
-        // So is one that would leave the disk too full: here all but nothing is free once it has begun.
-        var asked = 0
-        val full = LinuxFiles(place, io = Dispatchers.Unconfined, room = { if (asked++ == 0) 10_000_000L else 0L })
-        assertEquals("“letters.zip” is too large: unpacked, it would leave too little free space", assertFailsWith<SaidException> { full.extract("letters.zip") }.message)
-        assertFalse(disk.exists(at("letters (3)")))
     }
 
     // What is below [folder], with what the files hold.
@@ -400,132 +383,6 @@ class FilesTest {
     }
 
     @Test
-    fun aZipHoldsNothingFromOutsideTheFolder() = runBlocking {
-        val files = storage(samples = false)
-        val outside = "$place-outside".toPath()
-        disk.createDirectories(outside)
-        disk.write(outside / "secret.txt") { writeUtf8("theirs") }
-        write("mine/note.md", "mine")
-        write("other/plan.md", "a plan")
-        // Links out of the storage, to nothing, to a folder and a file of it, and two in which the way goes round.
-        for ((to, link) in listOf(
-            "$outside" to "mine/out", "$outside/secret.txt" to "mine/secret.txt", "$place/gone" to "mine/gone",
-            "$place/other" to "mine/other", "$place/other/plan.md" to "mine/plan.md", "$place/mine" to "mine/round", "$place/mine" to "other/back",
-        )) assertEquals(0, symlink(to, "$place/$link"))
-        files.compress(listOf("mine"), "", "mine.zip")
-        files.extract("mine.zip")
-        assertEquals(
-            mapOf("mine" to null, "mine/note.md" to "mine", "mine/other" to null, "mine/other/plan.md" to "a plan", "mine/plan.md" to "a plan"),
-            held("mine (2)"),
-        )
-        // A link to the storage itself brings all of it, but not what was deleted.
-        write("other/old.md", "deleted")
-        files.trash("other/old.md", now)
-        assertEquals(0, symlink(place, "$place/other/all"))
-        files.compress(listOf("other"), "", "other.zip")
-        files.extract("other.zip")
-        assertEquals("mine", held("other (2)")["other/all/mine/note.md"])
-        assertTrue(held("other (2)").keys.none { TRASH_FOLDER in it || "old.md" in it })
-        for (made in listOf("other.zip", "other (2)", "other/all", TRASH_FOLDER)) disk.deleteRecursively(at(made))
-        assertFailsWith<SaidException> { files.compress(listOf("mine/out"), "", "out.zip") }
-        assertFailsWith<SaidException> { files.compress(listOf("mine"), "mine/out", "mine.zip") }
-        assertEquals(listOf(outside / "secret.txt"), disk.list(outside))
-        // A link that leads nowhere and a file that is gone are said to be; what programs talk through is nothing to wait for.
-        for (gone in listOf("mine/gone", "lost.txt")) {
-            assertTrue("no longer there" in assertFailsWith<SaidException> { files.compress(listOf(gone), "", "gone.zip") }.message!!)
-        }
-        assertEquals(0, mkfifo("$place/pipe", 0x1A4u))
-        assertEquals("There is nothing in it that can be packed", assertFailsWith<SaidException> { files.compress(listOf("pipe"), "", "pipe.zip") }.message)
-        assertEquals(listOf("mine", "mine (2)", "mine.zip", "other", "pipe"), disk.list(place.toPath()).map { it.name }, "no half of a zip is left")
-    }
-
-    @Test
-    fun halfAZipIsNotLeft() = runBlocking {
-        write("trip/a.txt", "a")
-        write("trip/b.txt", "b")
-        write("trip/c/d.txt", "d")
-        // A file that may not be read, and a folder: a zip without them would look as if it held all.
-        val file = refusing { function, path -> function == "source" && path.name == "b.txt" }
-        assertFails { file.compress(listOf("trip"), "", "trip.zip") }
-        val folder = refusing { function, path -> function.startsWith("list") && path.name == "c" }
-        assertFails { folder.compress(listOf("trip"), "", "trip.zip") }
-        assertEquals(listOf("trip"), disk.list(place.toPath()).map { it.name })
-    }
-
-    @Test
-    fun aZipThatCannotBeUnpackedSaysWhatIsWrongWithIt() = runBlocking {
-        val files = storage(samples = false)
-        val noise = Random(7)
-        for (n in 0 until 3) disk.write(at("$n.bin")) { write(noise.nextBytes(20_000)) }
-        files.compress(listOf("0.bin", "1.bin", "2.bin"), "", "good.zip")
-        val good = disk.read(at("good.zip")) { readByteArray() }
-        suspend fun said(name: String, bytes: ByteArray): String {
-            disk.write(at("$name.zip")) { write(bytes) }
-            val failure = assertFailsWith<SaidException>(name) { files.extract("$name.zip") }
-            assertFalse(disk.exists(at(name)), "$name leaves nothing behind")
-            return failure.message!!
-        }
-        fun damaged(name: String) = "“$name.zip” is damaged and cannot be unpacked. If you can, download or copy it again"
-        fun cut(name: String) = "“$name.zip” ends too early, a part of it is missing. If you can, download or copy it again"
-
-        // The same zips, in the same words, as in the test of the JVM's.
-        assertEquals(damaged("hole"), said("hole", good.copyOfRange(0, 30_000) + good.copyOfRange(33_000, good.size)))
-        assertEquals(damaged("gone"), said("gone", good.copyOfRange(0, good.size / 3) + good.copyOfRange(good.size / 3 + 500, good.size)))
-        assertEquals(damaged("changed"), said("changed", good.copyOf().also { for (i in 30_000 until 30_100) it[i] = 0 }))
-        assertEquals(cut("half"), said("half", good.copyOf(good.size / 2)))
-        fun names(name: String) = good.indices.filter { at -> name.indices.all { at + it < good.size && good[at + it] == name[it].code.toByte() } }
-        val third = names("2.bin").first() - 30
-        assertEquals(cut("two"), said("two", good.copyOf(third)))
-        val list = names("0.bin").last() - 46
-        assertEquals(damaged("less"), said("less", good.copyOf(third) + good.copyOfRange(list, good.size)))
-        // A password and bzip2, by what the list says of the first file.
-        assertEquals("“secret.zip” is locked with a password, and this app cannot unlock it", said("secret", good.copyOf().also { it[list + 8] = 1 }))
-        assertEquals("“other.zip” is packed in a way this app does not know", said("other", good.copyOf().also { it[list + 10] = 12 }))
-
-        assertEquals("good", files.extract("good.zip"))
-        for (n in 0 until 3) assertEquals(disk.read(at("$n.bin")) { readByteString() }, disk.read(at("good/$n.bin")) { readByteString() })
-    }
-
-    @Test
-    fun aNameThatReadsAsAPathElsewhereIsAName() = runBlocking {
-        val files = storage(samples = false)
-        // On Windows this would be a drive, and Okio takes it for one.
-        assertEquals("B: bills", files.makeFolder("", "B: bills"))
-        assertTrue(disk.metadata(at("B: bills")).isDirectory)
-        write("letter.txt", "Dear Anna")
-        assertEquals("a:b.txt", files.rename("letter.txt", "a:b.txt"))
-        assertEquals("B: bills/a:b.txt", files.transfer("a:b.txt", "B: bills", move = false))
-        assertEquals(listOf("B: bills", "a:b.txt"), files.list("").map { it.path })
-        assertEquals(listOf("B: bills/a:b.txt"), files.list("B: bills").map { it.path })
-        assertEquals(9, files.measure("B: bills").bytes)
-        files.compress(listOf("B: bills", "a:b.txt"), "", "C: all.zip")
-        assertEquals("C: all", files.extract("C: all.zip"))
-        assertEquals(listOf("C: all/B: bills", "C: all/a:b.txt"), files.list("C: all").map { it.path })
-        files.deleteForever(files.trash("C: all", now))
-        assertEquals(listOf("B: bills", "C: all.zip", "a:b.txt"), files.list("").map { it.path })
-    }
-
-    @Test
-    fun aFileThatHasNoPathInOkioIsNotTakenForAnother() = runBlocking {
-        val files = storage(samples = false)
-        write("sub/not/a/folder.txt", "another")
-        val odd = fopen("$place/sub/not\\a\\folder.txt", "w")
-        fputs("odd", odd)
-        fclose(odd)
-        assertEquals(listOf("sub/not"), files.list("sub").map { it.path })
-        val said = assertFailsWith<SaidException> { files.trash("sub/not\\a\\folder.txt", now) }.message
-        assertEquals("This app cannot open what has “\\” in its name", said)
-        // Nor is it left out of a zip or a copy without a word.
-        for (failure in listOf(
-            assertFailsWith<SaidException> { files.compress(listOf("sub"), "", "sub.zip") },
-            assertFailsWith<SaidException> { files.transfer("sub", "", move = false) },
-        )) assertEquals("“sub” holds a file with “\\” in its name, which this app cannot read", failure.message)
-        assertEquals(listOf("sub"), disk.list(place.toPath()).map { it.name })
-        assertEquals("another", disk.read(at("sub/not/a/folder.txt")) { readUtf8() })
-        assertEquals(0, remove("$place/sub/not\\a\\folder.txt"))
-    }
-
-    @Test
     fun aLinkThatLeadsOutOfTheFolderIsNotFollowed() = runBlocking {
         val files = storage(samples = false)
         // Beside the folder, under a name that begins like its own.
@@ -549,7 +406,7 @@ class FilesTest {
         // A link that stays inside is the folder it leads to.
         assertEquals(listOf("in/note.md"), files.list("in").map { it.path })
         // A folder that is not there is said to be gone, not to be outside.
-        val gone = assertFailsWith<SaidException> { LinuxFiles("$place/nowhere", io = Dispatchers.Unconfined).list("") }
+        val gone = assertFailsWith<SaidException> { linuxFiles("$place/nowhere", io = Dispatchers.Unconfined).list("") }
         assertTrue("no longer there" in gone.message!!, gone.message)
         // The walk for the search and for a folder's size goes through no link, so it cannot go round.
         assertEquals(0, symlink(place, "$place/inside/round"))
@@ -574,89 +431,6 @@ class FilesTest {
         window.settle()
         assertTrue(window.shows("This folder is empty."))
         model.release()
-    }
-
-    @Test
-    fun aCopyThatFailsLeavesNoHalfBehind() = runBlocking {
-        val files = storage(samples = false)
-        write("trip/a.txt", "a")
-        // A link to nothing cannot be copied, as a file cannot for which the room ran out.
-        assertEquals(0, symlink("$place/gone", "$place/trip/b.txt"))
-        disk.createDirectory(at("into"))
-        assertFails { files.transfer("trip", "into", move = false) }
-        assertEquals(emptyList<Path>(), disk.list(at("into")))
-        assertTrue(isFile("trip/a.txt"), "what was to be copied stays")
-    }
-
-    // -----------------------------------------------------------------------------------------
-    // A trash that cannot take a file
-    // -----------------------------------------------------------------------------------------
-
-    // The disk, but one that fails where [refuse] says so by the name of Okio's function and the
-    // path it is given: a full storage, a file that may not be read, a trash on another storage.
-    private class Refusing(private val refuse: (function: String, path: Path) -> Boolean) : ForwardingFileSystem(FileSystem.SYSTEM) {
-        override fun onPathParameter(path: Path, functionName: String, parameterName: String): Path {
-            if (refuse(functionName, path)) throw IOException("$functionName is refused for $path")
-            return path
-        }
-    }
-
-    private fun inTrash(path: Path) = "/$TRASH_FOLDER" in path.toString()
-
-    private fun refusing(refuse: (function: String, path: Path) -> Boolean) =
-        LinuxFiles(place, io = Dispatchers.Unconfined, files = Refusing(refuse))
-
-    // A folder for a trash on another storage, into which nothing can be renamed: it is copied
-    // there, and then deleted from its place as far as that goes.
-    private fun trip() {
-        write("Trip/Photos/beach.jpg", "beach")
-        write("Trip/plan.txt", "plan")
-    }
-
-    @Test
-    fun aFileTheTrashCannotRecordStaysWhereItIs() = runBlocking {
-        write("letter.txt", "Dear Anna")
-        // The record is refused, as on a full storage, where a rename still works.
-        val files = refusing { function, path -> function == "sink" && path.name.endsWith(".info") }
-        val e = assertFailsWith<SaidException> { files.trash("letter.txt", now) }
-        assertTrue("was not deleted" in e.message!!, e.message)
-        assertEquals("Dear Anna", disk.read(at("letter.txt")) { readUtf8() })
-        assertEquals(emptyList<TrashedFile>(), files.trashed())
-        assertEquals(emptyList<Path>(), disk.list(at(TRASH_FOLDER)))
-    }
-
-    @Test
-    fun aFolderDeletedOnlyInPartIsWholeInTheTrash() = runBlocking {
-        trip()
-        val files = refusing { function, path -> function == "atomicMove" || function == "delete" && path.name == "plan.txt" && !inTrash(path) }
-        val e = assertFailsWith<SaidException> { files.trash("Trip", now) }
-        assertTrue("is in the trash" in e.message!!, e.message)
-        assertFalse(disk.exists(at("Trip/Photos")), "this one could be deleted")
-        assertTrue(isFile("Trip/plan.txt"))
-        val trashed = files.trashed().single()
-        assertEquals("Trip", trashed.from)
-        assertEquals("beach", disk.read(at("$TRASH_FOLDER/${trashed.id}/Photos/beach.jpg")) { readUtf8() })
-        assertEquals("plan", disk.read(at("$TRASH_FOLDER/${trashed.id}/plan.txt")) { readUtf8() })
-    }
-
-    @Test
-    fun aFolderThatCannotBeDeletedIsNotInTheTrashToo() = runBlocking {
-        trip()
-        val files = refusing { function, path -> function == "atomicMove" || function == "delete" && !inTrash(path) }
-        assertEquals("Could not delete “Trip”", assertFailsWith<SaidException> { files.trash("Trip", now) }.message)
-        assertEquals("beach", disk.read(at("Trip/Photos/beach.jpg")) { readUtf8() })
-        assertEquals("plan", disk.read(at("Trip/plan.txt")) { readUtf8() })
-        assertEquals(emptyList<Path>(), disk.list(at(TRASH_FOLDER)), "no copy and no record is left")
-    }
-
-    @Test
-    fun halfACopyIsNotLeftInTheTrash() = runBlocking {
-        trip()
-        val files = refusing { function, path -> function == "atomicMove" || function == "source" && path.name == "beach.jpg" }
-        assertFails { files.trash("Trip", now) }
-        assertEquals("beach", disk.read(at("Trip/Photos/beach.jpg")) { readUtf8() })
-        assertEquals("plan", disk.read(at("Trip/plan.txt")) { readUtf8() })
-        assertEquals(emptyList<Path>(), disk.list(at(TRASH_FOLDER)))
     }
 
     @Test

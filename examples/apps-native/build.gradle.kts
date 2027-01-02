@@ -46,7 +46,7 @@ kotlin {
             dependencies {
                 implementation(project(":kpui-native"))
                 implementation(project(":examples:apps"))
-                // The files app's folder on the disk (LinuxFiles): Okio's file system and its deflate.
+                // Zip files: Okio's deflate.
                 implementation(libs.okio)
             }
         }

@@ -8,6 +8,8 @@ import dev.kpui.examples.apps.zip.startsAsZip
 import dev.kpui.examples.apps.zip.unpack
 import dev.kpui.examples.apps.zip.zipEnd
 import dev.kpui.examples.apps.zip.zipListed
+import dev.kpui.examples.platform.JavaFolder
+import dev.kpui.examples.platform.OpenFile
 import dev.kpui.examples.platform.utcZone
 import dev.kpui.examples.platform.zoneNamed
 import java.io.ByteArrayOutputStream
@@ -31,9 +33,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import okio.Buffer
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 
 /**
  * The zip files of the programs for Linux (`examples/apps-native/src/zip`), which pack and unpack
@@ -57,11 +56,13 @@ class ZipTest {
         folder.deleteRecursively()
     }
 
+    private val disk = JavaFolder(folder)
+
     private fun file(name: String) = File(folder, name)
 
     private fun write(name: String, wideFrom: Long? = null, fill: ZipWriter.() -> Unit): File {
-        val path = file(name).toOkioPath()
-        val out = if (wideFrom == null) ZipWriter(FileSystem.SYSTEM, path, vienna) else ZipWriter(FileSystem.SYSTEM, path, vienna, wideFrom)
+        val made = disk.create(name)
+        val out = if (wideFrom == null) ZipWriter(made, vienna) else ZipWriter(made, vienna, wideFrom)
         try {
             out.fill()
             out.finish()
@@ -71,7 +72,18 @@ class ZipTest {
         return file(name)
     }
 
-    private fun ZipWriter.add(name: String, bytes: ByteArray, modified: Long? = noon) = file(name, modified, bytes.size.toLong(), Buffer().write(bytes))
+    // [bytes] as a file, which says at first that it is [said] long.
+    private class InMemory(private val bytes: ByteArray, said: Int = bytes.size) : OpenFile {
+        override val size = said.toLong()
+        override fun read(at: Long, into: ByteArray, length: Int): Int {
+            val count = minOf(length, bytes.size - at.toInt())
+            bytes.copyInto(into, 0, at.toInt(), at.toInt() + count)
+            return count
+        }
+        override fun close() {}
+    }
+
+    private fun ZipWriter.add(name: String, bytes: ByteArray, modified: Long? = noon) = file(name, modified, InMemory(bytes))
 
     private fun ZipWriter.addAll() {
         folder("Reise", noon)
@@ -79,10 +91,12 @@ class ZipTest {
         for ((name, bytes) in contents) add(name, bytes)
     }
 
-    private fun listed(zip: File): List<ZipListed> = zip.toOkioPath().let { zipListed(FileSystem.SYSTEM, it, assertNotNull(zipEnd(FileSystem.SYSTEM, it))) }
+    private fun <T> opened(zip: File, read: (OpenFile) -> T): T = disk.open(zip.name).run { try { read(this) } finally { close() } }
+
+    private fun listed(zip: File): List<ZipListed> = opened(zip) { zipListed(it, assertNotNull(zipEnd(it))) }
 
     private fun unpacked(zip: File, entry: ZipListed): ByteArray =
-        Buffer().also { into -> FileSystem.SYSTEM.openReadOnly(zip.toOkioPath()).use { unpack(it, entry, into) } }.readByteArray()
+        ByteArrayOutputStream().also { into -> opened(zip) { unpack(it, entry) { bytes, count -> into.write(bytes, 0, count) } } }.toByteArray()
 
     // By the list at the zip's end and by going through it from its start, which are two readers in Java.
     private fun javaReads(zip: File) {
@@ -153,15 +167,15 @@ class ZipTest {
     fun javaReadsAZipOfMoreFilesThanItsEndCanCount() {
         val zip = write("many.zip") { for (n in 0 until 70_000) folder("$n", null) }
         ZipFile(zip).use { assertEquals(70_000, it.size()) }
-        assertEquals(70_000L, zipEnd(FileSystem.SYSTEM, zip.toOkioPath())?.entries)
+        assertEquals(70_000L, opened(zip, ::zipEnd)?.entries)
         assertEquals("69999/", listed(zip).last().name)
     }
 
     @Test
     fun aFileThatGrewWhileItWasPackedIsRefusedWhereItsNumbersAreTooNarrow() {
         // Said to be small when its header was written, and then as long as one that needs wider numbers.
-        val failure = assertFailsWith<okio.IOException> {
-            write("grown.zip", wideFrom = 1000) { file("grown.log", noon, 10, Buffer().write(ByteArray(2000))) }
+        val failure = assertFailsWith<java.io.IOException> {
+            write("grown.zip", wideFrom = 1000) { file("grown.log", noon, InMemory(ByteArray(2000), said = 10)) }
         }
         assertTrue("grown.log" in failure.message!!, failure.message)
     }
@@ -244,12 +258,12 @@ class ZipTest {
         assertFailsWith<ZipDamagedException> { listed(changed("hole.zip") { it.copyOfRange(0, 50_000) + it.copyOfRange(60_000, it.size) }) }
         // Cut short it has no end, but begins as a zip; a letter does neither.
         val cut = changed("cut.zip") { it.copyOf(it.size - 30) }
-        assertNull(zipEnd(FileSystem.SYSTEM, cut.toOkioPath()))
-        assertTrue(startsAsZip(FileSystem.SYSTEM, cut.toOkioPath()))
+        assertNull(opened(cut, ::zipEnd))
+        assertTrue(opened(cut, ::startsAsZip))
         for (text in listOf("", "PK", "Dear Anna, this is no zip at all")) {
-            val letter = file("letter.zip").apply { writeText(text) }.toOkioPath()
-            assertNull(zipEnd(FileSystem.SYSTEM, letter))
-            assertFalse(startsAsZip(FileSystem.SYSTEM, letter))
+            val letter = file("letter.zip").apply { writeText(text) }
+            assertNull(opened(letter, ::zipEnd))
+            assertFalse(opened(letter, ::startsAsZip))
         }
     }
 
@@ -271,14 +285,8 @@ class ZipTest {
         for (n in 0 until 4) bytes[list + 24 + n] = if (n == 0) 1 else 0
         file("lies.zip").writeBytes(bytes)
         val out = ByteArrayOutputStream()
-        val into = object : okio.Sink {
-            override fun write(source: Buffer, byteCount: Long) = out.write(source.readByteArray(byteCount))
-            override fun flush() {}
-            override fun timeout() = okio.Timeout.NONE
-            override fun close() {}
-        }
         assertFailsWith<ZipDamagedException> {
-            FileSystem.SYSTEM.openReadOnly(file("lies.zip").toOkioPath()).use { unpack(it, listed(file("lies.zip")).single(), into) }
+            opened(file("lies.zip")) { unpack(it, listed(file("lies.zip")).single()) { piece, count -> out.write(piece, 0, count) } }
         }
         assertTrue(out.size() < 100_000, "stopped after ${out.size()} bytes")
     }

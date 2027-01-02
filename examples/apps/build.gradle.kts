@@ -76,6 +76,12 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.coroutines.test)
+        }
+        // The zip files of the programs for Linux, which the storage's tests need here too (DiskFilesTest).
+        getByName("linuxTest") {
+            kotlin.srcDir("../apps-native/src/zip/kotlin")
+            dependencies { implementation(libs.okio) }
         }
         getByName("desktopTest") {
             // What was written down of `adb` and of a repository, and the checks against it that examples/isle-web runs in a browser too.

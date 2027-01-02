@@ -835,20 +835,6 @@ class FilesTest {
         assertTrue(window.shows("This folder is empty."))
     }
 
-    @Test
-    fun aCopyThatFailsLeavesNoHalfBehind() {
-        root.mkdirs()
-        val from = File(root, "trip").apply { mkdir() }
-        File(from, "a.txt").writeText("a")
-        // A link to nothing cannot be copied, as a file cannot for which the room ran out.
-        Files.createSymbolicLink(File(from, "b.txt").toPath(), File(root, "gone").toPath())
-        File(root, "into").mkdir()
-        val source = DiskFiles(root)
-        assertFails { runBlocking { source.transfer("trip", "into", move = false) } }
-        assertEquals(emptyList(), File(root, "into").list()!!.toList())
-        assertTrue(File(from, "a.txt").exists(), "what was to be copied stays")
-    }
-
     // -----------------------------------------------------------------------------------------
     // A trash that cannot take a file
     // -----------------------------------------------------------------------------------------
