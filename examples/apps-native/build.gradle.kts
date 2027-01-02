@@ -40,11 +40,15 @@ kotlin {
     sourceSets {
         all { languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi") }
 
-        commonMain.dependencies {
-            implementation(project(":kpui-native"))
-            implementation(project(":examples:apps"))
-            // The files app's folder on the disk (LinuxFiles): Okio's file system and its zip reader.
-            implementation(libs.okio)
+        commonMain {
+            // Zip files, in a folder of their own: examples/apps tests them on the JVM against Java's.
+            kotlin.srcDir("src/zip/kotlin")
+            dependencies {
+                implementation(project(":kpui-native"))
+                implementation(project(":examples:apps"))
+                // The files app's folder on the disk (LinuxFiles): Okio's file system and its deflate.
+                implementation(libs.okio)
+            }
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

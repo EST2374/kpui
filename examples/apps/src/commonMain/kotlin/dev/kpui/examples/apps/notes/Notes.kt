@@ -110,14 +110,14 @@ private val allSaved = MutableStateFlow<Unsaved?>(null)
 /** When the picture [name] was added, from its name (`note-1765022400000-1.png`). */
 private fun addedAt(name: String): Long = name.removePrefix("note-").takeWhile { it.isDigit() }.toLongOrNull() ?: Long.MAX_VALUE
 
-/** A picture of [store], decoded whole; hosts that can decode to size show the file instead ([NotesPlatform.image]). */
+/** A picture of [store]; hosts that read one from its file without holding all of it show that instead ([NotesPlatform.image]). */
 private class StoredPicture(private val store: NoteStore, private val source: String) : ImageRequest() {
     // Its store too: two of them can have a picture of the same name.
     override val key: Any = store to source
 
     override suspend fun load(width: Int, height: Int): Image? {
         val bytes = store.readPicture(source) ?: return null
-        return withContext(Dispatchers.Default) { decodeImage(bytes) }
+        return withContext(Dispatchers.Default) { decodeImage(bytes, width, height) }
     }
 }
 

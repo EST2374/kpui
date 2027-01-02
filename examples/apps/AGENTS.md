@@ -64,7 +64,11 @@ The root `AGENTS.md` applies; besides it:
   `httpGet`); only the client the JVM's desktop app and Android fetch them with stays there (`UrlCalendarFetch`). The files' storage on a disk is written once per
   system behind `FileSource`, `DiskFiles` in `src/jvmMain` and `LinuxFiles` in `examples/apps-native`: a rule
   one of them keeps (no path, link or zip entry leads out of the folder, a zip leaves room on the disk,
-  the trash's layout, a tapped file is never started) is kept by both, with a test each. To move an app, add it
+  the trash's layout, a tapped file is never started) is kept by both, with a test each, and what is wrong
+  with a zip is said by both in `ZipTrouble`'s words. In `LinuxFiles` a name becomes a path with `below`, never
+  with Okio's `dir / name`, which takes `B: bills` for another drive. The zip files of the Linux program are
+  written and read by `examples/apps-native/src/zip`, which this module's `desktopTest` compiles too, to hold
+  it against Java's (`ZipTest`). To move an app, add it
   to `movedApps`, give `examples/platform` what is missing with an adapter for every system, and
   add its program, or, where Linux has nothing yet to give it (calls, messages, a camera), a test in
   `examples/apps-native`'s `MovedAppsTest` that opens it there on what it makes up. Its tests that drive a window stay in `src/desktopTest`; those of its model alone

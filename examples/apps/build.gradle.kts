@@ -80,8 +80,11 @@ kotlin {
         getByName("desktopTest") {
             // What was written down of `adb` and of a repository, and the checks against it that examples/isle-web runs in a browser too.
             kotlin.srcDir("src/recordedTest/kotlin")
+            // The zip files of the programs for Linux, held here against Java's, with the library they are made of.
+            kotlin.srcDir("../apps-native/src/zip/kotlin")
             dependencies {
                 implementation(kotlin("test"))
+                implementation(libs.okio)
                 implementation(skikoRuntime)
             }
         }

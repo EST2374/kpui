@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.native
 
+import dev.kpui.ImageRequest
 import dev.kpui.examples.apps.SaidException
 import dev.kpui.examples.apps.files.FileItem
 import dev.kpui.examples.apps.files.FileSource
@@ -8,7 +9,16 @@ import dev.kpui.examples.apps.files.MadeUpFiles
 import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.TRASH_FOLDER
 import dev.kpui.examples.apps.files.TrashedFile
+import dev.kpui.examples.apps.files.ZipTrouble
+import dev.kpui.examples.apps.zip.ZipDamagedException
+import dev.kpui.examples.apps.zip.ZipListed
+import dev.kpui.examples.apps.zip.ZipWriter
+import dev.kpui.examples.apps.zip.startsAsZip
+import dev.kpui.examples.apps.zip.unpack
+import dev.kpui.examples.apps.zip.zipEnd
+import dev.kpui.examples.apps.zip.zipListed
 import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.systemZone
 import dev.kpui.examples.platform.waitingDispatcher
 import kotlin.coroutines.coroutineContext
 import kotlinx.cinterop.alloc
@@ -19,10 +29,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okio.FileSystem
+import okio.ForwardingFileSystem
 import okio.Path
 import okio.Path.Companion.toPath
-import okio.buffer
-import okio.openZip
 import okio.use
 import platform.linux.statvfs
 import platform.posix.utimbuf
@@ -35,10 +44,7 @@ import platform.posix.utime
  * says where it came from.
  *
  * The files go through Okio's file system. What that has not comes from the C library: the room
- * on the disk and a copy's date. Zip files are unpacked with Okio's reader, which differs from
- * Java's in one thing: a file whose name would lead out of the zip (`../name`) is read from the
- * zip's own root and unpacked into the folder like the others, where `DiskFiles` refuses the whole
- * archive. Neither writes it anywhere else.
+ * on the disk and a copy's date. Zip files are packed and unpacked by [ZipWriter] and [unpack].
  */
 class LinuxFiles(
     root: String,
@@ -46,12 +52,15 @@ class LinuxFiles(
     /** Where the disk is read and written; a test's `settle()` waits for it. */
     private val io: CoroutineDispatcher = waitingDispatcher,
     override val madeUp: Boolean = false,
-    private val files: FileSystem = FileSystem.SYSTEM,
+    files: FileSystem = FileSystem.SYSTEM,
     /** How many bytes can still be written on the disk that the folder given is on. */
     private val room: (Path) -> Long = { spaceAt(it.toString())?.free ?: Long.MAX_VALUE },
     /** The most files and folders a zip may hold to be unpacked. */
     private val mostEntries: Int = MOST_ENTRIES,
+    /** Where pictures are decoded for their rows. */
+    private val pictures: CoroutineDispatcher = decoding,
 ) : FileSource {
+    private val files = LinuxNames(files)
     private val root: Path = root.toPath(normalize = true)
     private val trash: Path = this.root / TRASH_FOLDER
 
@@ -68,9 +77,10 @@ class LinuxFiles(
     }
 
     private fun at(path: String): Path {
-        val place = if (path.isEmpty()) root else (root / path).normalized()
         // A path is the app's own, but a name typed by the user must not lead out of the root,
-        if (!inside(place, root)) throw outside()
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        if (".." in parts) throw outside()
+        val place = parts.fold(root, ::below)
         // and neither must a link that lies in it: what there is of the path, followed to where it
         // is. (A link that leads nowhere is only itself.)
         var there = place
@@ -84,10 +94,9 @@ class LinuxFiles(
 
     private fun outside() = SaidException("This place is outside the storage the app shows")
 
-    private fun inside(place: Path, folder: Path): Boolean = place == folder || place.toString().startsWith(within(folder))
+    private fun inside(place: Path, folder: Path): Boolean = inside(place.toString(), folder.toString())
 
-    // "/" itself ends in the stroke every other folder needs.
-    private fun within(folder: Path): String = folder.toString().let { if (it.endsWith("/")) it else "$it/" }
+    private fun inside(place: String, folder: String): Boolean = place == folder || place.startsWith(within(folder))
 
     private fun pathOf(place: Path): String = if (place == root) "" else place.toString().removePrefix(within(root))
 
@@ -152,9 +161,13 @@ class LinuxFiles(
         FolderSize(count, bytes)
     }
 
+    // The made-up files have nothing in them but their size.
+    override fun preview(item: FileItem): ImageRequest? =
+        if (madeUp || item.folder || !StoredImage.reads(item.name)) null else StoredImage(files, item.path, item.modified, pictures) { at(item.path) }
+
     override suspend fun makeFolder(parent: String, name: String): String = onDisk {
         val clean = checkName(name)
-        val dir = at(parent) / clean
+        val dir = below(at(parent), clean)
         if (files.exists(dir)) throw SaidException("“$clean” is there already")
         files.createDirectory(dir, mustCreate = true)
         pathOf(dir)
@@ -163,7 +176,7 @@ class LinuxFiles(
     override suspend fun rename(path: String, name: String): String = onDisk {
         val clean = checkName(name)
         val from = at(path)
-        val to = (from.parent ?: root) / clean
+        val to = below(from.parent ?: root, clean)
         if (files.exists(to) && !to.toString().equals(from.toString(), ignoreCase = true)) throw SaidException("“$clean” is there already")
         files.atomicMove(from, to)
         pathOf(to)
@@ -211,23 +224,27 @@ class LinuxFiles(
         coroutineContext.ensureActive()
         if (isFolder(from)) {
             files.createDirectory(to, mustCreate = true)
-            for (child in files.list(from)) copy(child, to / child.name)
+            if (files.leavesOut(from)) throw unnamed(from)
+            for (child in files.list(from)) copy(child, below(to, child.name))
         } else {
             files.copy(from, to)
         }
     }
+
+    // A copy or a zip of [folder] would be without a file, and nobody would know.
+    private fun unnamed(folder: Path) = SaidException("“${folder.name}” holds a file with “\\” in its name, which this app cannot read")
 
     override suspend fun trash(path: String, now: Long): TrashedFile = onDisk {
         val from = at(path)
         if (path.isEmpty() || !files.exists(from)) throw SaidException("Nothing to delete")
         files.createDirectories(trash)
         val id = "$now-${from.name.hashCode().toUInt()}-${(0..9999).random()}"
-        val to = trash / id
+        val to = below(trash, id)
         val folder = isFolder(from)
         val size = if (folder) sizeOf(from) else about(from)?.size ?: 0
         // First of all where it came from: the trash shows only what has this, so a file moved there
         // before a full storage refuses it would be in no place the user can see.
-        val info = trash / "$id.info"
+        val info = below(trash, "$id.info")
         try {
             files.write(info) { writeUtf8("$now\n$folder\n$size\n$path\n") }
         } catch (e: okio.IOException) {
@@ -239,7 +256,15 @@ class LinuxFiles(
     }
 
     private fun sizeOf(folder: Path): Long =
-        files.listRecursively(folder).sumOf { place -> files.metadataOrNull(place)?.takeIf { it.isRegularFile }?.size ?: 0 }
+        allIn(folder).sumOf { place -> files.metadataOrNull(place)?.takeIf { it.isRegularFile }?.size ?: 0 }
+
+    // Everything below [folder], each folder before what is in it; links are not followed.
+    private fun allIn(folder: Path): Sequence<Path> = sequence {
+        for (place in files.listOrNull(folder).orEmpty()) {
+            yield(place)
+            if (files.metadataOrNull(place)?.isDirectory == true) yieldAll(allIn(place))
+        }
+    }
 
     // Into the trash on another storage, where a rename fails. A failure leaves the file where it was
     // and nothing in the trash, or, once some of a folder is gone from its place, all of it there.
@@ -257,7 +282,7 @@ class LinuxFiles(
         deleteWhatCanBe(from)
         if (!files.exists(from)) return
         // What is in the trash and no longer in its place has its only copy there.
-        if (files.listRecursively(to).any { !files.exists(from / it.toString().removePrefix(within(to))) }) {
+        if (allIn(to).any { !files.exists((within(from) + it.toString().removePrefix(within(to))).toPath()) }) {
             throw SaidException("Some of “${from.name}” could not be deleted. All of it is in the trash")
         }
         takeBack()
@@ -276,7 +301,7 @@ class LinuxFiles(
             val lines = runCatching { files.read(info) { readUtf8() } }.getOrNull()?.lines() ?: return@mapNotNull null
             if (lines.size < 4) return@mapNotNull null
             val id = info.name.removeSuffix(".info")
-            if (!files.exists(trash / id)) return@mapNotNull null
+            if (!files.exists(below(trash, id))) return@mapNotNull null
             TrashedFile(id, lines[3], lines[1].toBoolean(), lines[2].toLongOrNull() ?: 0, lines[0].toLongOrNull() ?: 0)
         }.sortedByDescending { it.trashed }
     }
@@ -285,83 +310,162 @@ class LinuxFiles(
         val parent = at(file.from.substringBeforeLast('/', ""))
         files.createDirectories(parent)
         val to = free(parent, file.name)
-        if (!moved(trash / file.id, to)) throw SaidException("Could not restore “${file.name}”")
-        runCatching { files.delete(trash / "${file.id}.info") }
+        if (!moved(below(trash, file.id), to)) throw SaidException("Could not restore “${file.name}”")
+        runCatching { files.delete(below(trash, "${file.id}.info")) }
         pathOf(to)
     }
 
     override suspend fun deleteForever(file: TrashedFile) = onDisk {
-        files.deleteRecursively(trash / file.id)
-        files.delete(trash / "${file.id}.info")
+        files.deleteRecursively(below(trash, file.id))
+        files.delete(below(trash, "${file.id}.info"))
+    }
+
+    override suspend fun compress(paths: List<String>, into: String, name: String): String = onDisk {
+        val zip = free(at(into), checkName(name))
+        val out = ZipWriter(files, zip, systemZone)
+        try {
+            for (path in paths) pack(at(path), zip, out)
+            if (out.count == 0) throw SaidException("There is nothing in it that can be packed")
+            out.finish()
+        } catch (e: Exception) {
+            // Half a zip is no zip: it goes, and the reason stays.
+            runCatching { out.close() }
+            runCatching { files.delete(zip) }
+            throw e
+        }
+        pathOf(zip)
+    }
+
+    // A file or folder on its way into a zip: its name there, where it is once links are followed, and
+    // the folder it was come to from.
+    private class Packing(val place: Path, val name: String, val real: String, val from: Packing?)
+
+    private fun real(place: Path): String? = runCatching { files.canonicalize(place) }.getOrNull()?.toString()
+
+    // [top] with all it holds, named from the folder it is in, so that it unpacks as it was. A link is
+    // packed as what it leads to, as it is copied, but for one that leads nowhere, out of the storage,
+    // whose other files nobody chose, or back to where the way came from, where it would not end.
+    private suspend fun pack(top: Path, zip: Path, out: ZipWriter) {
+        val context = coroutineContext
+        val storage = files.canonicalize(root).toString()
+        // The zip being written is not packed into itself, and what was deleted into none.
+        val never = setOf(files.canonicalize(zip).toString(), within(storage) + TRASH_FOLDER)
+        val start = real(top) ?: throw SaidException("“${top.name}” is no longer there. It may have been moved or deleted")
+        val stack = ArrayDeque<Packing>()
+        stack.add(Packing(top, top.name, start, null))
+        while (stack.isNotEmpty()) {
+            context.ensureActive()
+            val next = stack.removeLast()
+            if (next.real in never || !inside(next.real, storage)) continue
+            val found = about(next.place) ?: continue
+            if (found.isDirectory) {
+                if (generateSequence(next.from) { it.from }.any { it.real == next.real }) continue
+                out.folder(next.name, found.lastModifiedAtMillis)
+                val children = files.listOrNull(next.place)
+                    ?: throw SaidException("The folder “${next.place.name}” cannot be opened, so nothing was packed")
+                if (files.leavesOut(next.place)) throw unnamed(next.place)
+                for (child in children.sortedByDescending { it.name }) {
+                    val link = files.metadataOrNull(child)?.symlinkTarget != null
+                    val real = if (link) real(child) ?: continue else within(next.real) + child.name
+                    stack.add(Packing(child, "${next.name}/${child.name}", real, next))
+                }
+            } else if (found.isRegularFile) {
+                files.source(next.place).use { content ->
+                    out.file(next.name, found.lastModifiedAtMillis, found.size ?: 0, content) { context.ensureActive() }
+                }
+            }
+        }
     }
 
     override suspend fun extract(path: String): String = onDisk {
         val archive = at(path)
-        val folder = free(archive.parent ?: root, archive.name.removeSuffix(".zip").removeSuffix(".ZIP").ifEmpty { "archive" })
+        try {
+            unpacked(archive)
+        } catch (e: ZipDamagedException) {
+            throw ZipTrouble.damaged(archive.name, e)
+        }
+    }
+
+    private suspend fun unpacked(archive: Path): String {
+        val name = archive.name
+        val end = zipEnd(files, archive) ?: throw if (startsAsZip(files, archive)) ZipTrouble.cutShort(name) else ZipTrouble.notAZip(name)
+        if (end.entries > mostEntries) throw ZipTrouble.tooMany(name, mostEntries)
+        val entries = zipListed(files, archive, end)
+        // What only says zip is none, and one of nothing has nothing to show for it.
+        if (entries.isEmpty()) throw ZipTrouble.notAZip(name)
+        if (entries.any { it.locked }) throw ZipTrouble.locked(name)
+        if (entries.any { !it.known }) throw ZipTrouble.unknownPacking(name)
+        // "Zip slip": a name with ../ in it must not write outside the folder.
+        val parts = entries.map { entry -> partsOf(entry.name) ?: throw ZipTrouble.leadsOutside(name) }
+
+        val folder = free(archive.parent ?: root, name.removeSuffix(".zip").removeSuffix(".ZIP").ifEmpty { "archive" })
         files.createDirectory(folder, mustCreate = true)
         // A small zip can unpack to more than the storage holds, and a full one keeps every other
         // program from writing. Where little is free already, a small archive still may take some.
-        val spare = minOf(SPARE_ROOM, room(folder) / 2)
+        val before = room(folder)
+        val spare = minOf(SPARE_ROOM, before / 2)
         fun leaveRoom() {
-            if (room(folder) < spare) throw SaidException("“${archive.name}” is too large: unpacked, it would leave too little free space")
+            if (room(folder) < spare) throw ZipTrouble.tooLarge(name)
         }
         try {
-            val zip = try {
-                files.openZip(archive)
-            } catch (e: okio.IOException) {
-                throw SaidException("“${archive.name}” is no zip file this app can open", e)
-            }
-            var entries = 0
-            for (entry in zip.listRecursively("/".toPath())) {
-                coroutineContext.ensureActive()
-                if (++entries > mostEntries) throw SaidException("“${archive.name}” holds more than $mostEntries files, too many to unpack")
-                leaveRoom()
-                // "Zip slip": a name with ../ in it must not write outside the folder. Okio resolves
-                // such a name inside the zip's root already; should one get through, it is refused.
-                if (entry.segments.any { it == ".." }) throw SaidException("“${archive.name}” holds a file outside its folder, so it was not unpacked")
-                val to = folder / entry.toString().removePrefix("/")
-                val found = zip.metadataOrNull(entry) ?: continue
-                if (found.isDirectory) {
-                    files.createDirectories(to)
-                    continue
-                }
-                to.parent?.let { files.createDirectories(it) }
-                zip.source(entry).buffer().use { from ->
-                    files.sink(to).buffer().use { out ->
-                        var unchecked = 0L
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val count = from.read(out.buffer, PIECE)
-                            if (count < 0) break
-                            out.emitCompleteSegments()
-                            unchecked += count
+            // By what the zip says of itself, which need not be true: the room is looked at on the way too.
+            if (entries.sumOf { it.size.toDouble() } > before - spare) throw ZipTrouble.tooLarge(name)
+            val context = coroutineContext
+            val zone = systemZone
+            files.openReadOnly(archive).use { zip ->
+                for ((entry, way) in entries zip parts) {
+                    context.ensureActive()
+                    leaveRoom()
+                    val to = way.fold(folder, ::below)
+                    if (to == folder) continue
+                    if (entry.name.last() in SEPARATORS) {
+                        files.createDirectories(to)
+                        continue
+                    }
+                    to.parent?.let { files.createDirectories(it) }
+                    var unchecked = 0L
+                    files.sink(to).use { out ->
+                        unpack(zip, entry, out) { bytes ->
+                            context.ensureActive()
+                            unchecked += bytes
                             if (unchecked >= CHECKED_EVERY) {
                                 leaveRoom()
                                 unchecked = 0
                             }
                         }
                     }
+                    entry.modified(zone)?.takeIf { it > 0 }?.let { setModified(to, it) }
                 }
-                found.lastModifiedAtMillis?.takeIf { it > 0 }?.let { setModified(to, it) }
             }
-            if (entries == 0) throw SaidException("“${archive.name}” is no zip file this app can open")
         } catch (e: Exception) {
             // What was unpacked of it goes; why it failed (a full storage, say) is said as it is.
             runCatching { files.deleteRecursively(folder) }
             throw e
         }
-        pathOf(folder)
+        return pathOf(folder)
+    }
+
+    // The folders and the name an entry of a zip is called by, `null` where they lead out of it. Some
+    // programs for Windows write the folders with the strokes they have there.
+    private fun partsOf(name: String): List<String>? {
+        val out = ArrayList<String>()
+        for (part in name.split(*SEPARATORS)) when (part) {
+            "", "." -> {}
+            ".." -> out.removeLastOrNull() ?: return null
+            else -> out += part
+        }
+        return out
     }
 
     // A name in [dir] like [name] that is not taken: "photo.jpg", "photo (2).jpg", ...
     private fun free(dir: Path, name: String): Path {
-        var to = dir / name
+        var to = below(dir, name)
         if (!files.exists(to)) return to
         val dot = name.lastIndexOf('.').takeIf { it > 0 && !isFolder(to) } ?: name.length
         val stem = name.substring(0, dot)
         val ext = name.substring(dot)
         var n = 2
-        while (files.exists(to)) to = dir / "$stem (${n++})$ext"
+        while (files.exists(to)) to = below(dir, "$stem (${n++})$ext")
         return to
     }
 
@@ -383,7 +487,7 @@ class LinuxFiles(
         }
         for (dir in MadeUpFiles.emptyFolders) files.createDirectories(root / dir)
         // Folders take the time of what was last put in them, as on a phone; the innermost first.
-        for (dir in files.listRecursively(root).filter { isFolder(it) }.toList().sortedByDescending { it.segments.size }) {
+        for (dir in allIn(root).filter { isFolder(it) }.toList().sortedByDescending { it.segments.size }) {
             val latest = files.list(dir).mapNotNull { files.metadataOrNull(it)?.lastModifiedAtMillis }.maxOrNull()
             setModified(dir, latest ?: (now - MadeUpFiles.EMPTY_FOLDER_AGE))
         }
@@ -398,7 +502,36 @@ class LinuxFiles(
 
         const val MOST_ENTRIES = 100_000
 
-        const val PIECE = 1L shl 16
+        // What stands between the folders in a zip's names: the first as it should be.
+        val SEPARATORS = charArrayOf('/', '\\')
+    }
+}
+
+// "/" itself ends in the stroke every other folder needs.
+private fun within(folder: String): String = if (folder.endsWith("/")) folder else "$folder/"
+
+private fun within(folder: Path): String = within(folder.toString())
+
+// What is called [name] in the folder [dir]. Okio's own way to say so, `dir / name`, knows Windows too
+// and takes a name that begins as a drive there does, `B: bills`, for a path of its own, which leads
+// out of every folder. A `\`, a letter like others here, is a stroke between folders to it wherever it
+// stands: a file with one in its name has no path in Okio, and the one it is taken for is another's.
+private fun below(dir: Path, name: String): Path {
+    if ('\\' in name) throw SaidException("This app cannot open what has “\\” in its name")
+    return (within(dir) + name).toPath()
+}
+
+/** The disk with the files of a folder under the names they have (see [below]); those that Okio has no path for are left out. */
+internal class LinuxNames(files: FileSystem) : ForwardingFileSystem(files) {
+    override fun list(dir: Path): List<Path> = super.list(dir).mapNotNull { named(dir, it) }
+
+    override fun listOrNull(dir: Path): List<Path>? = super.listOrNull(dir)?.mapNotNull { named(dir, it) }
+
+    /** Whether something in [dir] is left out of its list. */
+    fun leavesOut(dir: Path): Boolean = super.listOrNull(dir).orEmpty().any { named(dir, it) == null }
+
+    private fun named(dir: Path, found: Path): Path? = found.toString().let { name ->
+        if (name.none { it == '/' || it == '\\' }) (within(dir) + name).toPath() else found.takeIf { it.parent == dir }
     }
 }
 

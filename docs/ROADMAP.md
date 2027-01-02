@@ -1882,8 +1882,8 @@ on-screen keyboard work in the gallery's text field.
     that leads out of it and a zip that would fill the disk, and neither writes a zip's file
     outside its folder. A tapped
     file is shown by the desktop's program for it (`xdg-open`), and never one the desktop would
-    start. The native program unpacks zip files and makes none yet (Okio reads them only), and
-    shows no previews of pictures.
+    start. The native program unpacked zip files and made none then, and showed no previews of
+    pictures (both since 2027-01-02, below).
   - Done 2027-01-02: the calendars fetched from the web (`SubscribedCalendars`), which the entry
     of the calendar above left with the JVM. They are common code, and `kpui-calendar` shows
     them when it has a folder: kept through `Folder`, each in the folder and under the name the
@@ -1895,8 +1895,22 @@ on-screen keyboard work in the gallery's text field.
     own client (`UrlCalendarFetch`), which also follows an old `http:` link. What an address is
     the app decides itself now, as strictly as `java.net.URI` did, which a test holds it to. The
     native program reminds of none of their events yet and opens no `webcal:` link.
-  - Next: zip files made on Linux and the pictures' previews in the files; then one storage on
-    Okio under the files of the JVM, Android and Linux, in place of the two that are kept alike.
+  - Done 2027-01-02: zip files and the pictures' previews in `kpui-files`. Okio brings the
+    packing (zlib's deflate) and no more: it writes no zip, and its reader checks no check sums,
+    names no password and takes the names in a zip for paths of its own. So
+    `examples/apps-native/src/zip` writes and reads the file around it, with the wider numbers
+    that more than four gigabytes or 65,535 files need, and the tests of `examples/apps` compile
+    that folder for the JVM and hold it against Java's zip files both ways. What is wrong with a
+    zip that cannot be unpacked is said in the JVM's words (`ZipTrouble`); what a link leads to
+    outside the storage is not packed. On the way a gap closed: Okio takes a name such as
+    `B: bills` for a path on another drive, so a folder of that name was made where the program
+    had been started. A preview is the picture itself at the size of its row. For that
+    `decodeImage` can be told the size (kpui-core), and kpui's JPEG reader then makes one pixel of
+    each block of eight by eight: twelve photos of 12 megapixels take 0.8 s and 54 MB together,
+    where one took 0.39 s and 283 MB (x86-64, release build, two at a time). A large WebP is still
+    read whole (0.7 s, some 150 MB).
+  - Next: one storage under the files of the JVM, Android and Linux, in place of the two that are
+    kept alike.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
@@ -2412,7 +2426,7 @@ K3 (text shadows) is described in the launcher's roadmap, and K12, K13, K16 (3D 
   through a `CancellationSignal`. The first `KpuiView` sets the limit to a quarter of the
   app's memory class (64 MB at most) and clears the cache on `onTrimMemory`.
   `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
-  `ImageLoadingTest`. Not done: other formats than PNG, JPEG and WebP on the native
+  `ImageLoadingTest`. Not done: other formats than PNG, JPEG, WebP and GIF on the native
   desktop, a fade-in, and tiles of very large pictures (K9).
 
 **K9 · Zoom and pan.**

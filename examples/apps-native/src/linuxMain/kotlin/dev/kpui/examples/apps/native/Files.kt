@@ -21,7 +21,7 @@ import platform.posix.mkdtemp
 /**
  * The files app. Without arguments it shows a made-up phone storage, written into a folder of its
  * own that goes when the window closes; `--folder=` names a folder of the user's, under the same
- * argument as in the JVM's desktop app, whose trash it shares. It makes no zip files yet.
+ * argument as in the JVM's desktop app, whose trash it shares.
  */
 fun files(args: Array<String>) {
     prepare()
