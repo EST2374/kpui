@@ -1,9 +1,13 @@
 package dev.kpui.examples.apps.calendar
 
+import dev.kpui.Div
+import dev.kpui.ParentElement
+import dev.kpui.Subscription
 import dev.kpui.View
 import dev.kpui.backend.Backend
 import dev.kpui.backend.Sync
 import dev.kpui.backend.SyncStore
+import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.sync.FolderStore
 import dev.kpui.examples.apps.sync.FolderSync
 import dev.kpui.examples.apps.sync.ShelvesCollection
@@ -26,7 +30,7 @@ class CalendarSync(
     store: SyncStore,
     now: () -> Long = System::currentTimeMillis,
     listen: Boolean = true,
-) {
+) : CalendarAccount {
     private val folder = FolderSync(
         source.store, backend,
         ShelvesCollection("calendars", source.store, backend, "Calendar") { TimeZone.getDefault().id.takeIf { '/' in it }?.let { mapOf("time_zone" to it) }.orEmpty() },
@@ -37,8 +41,7 @@ class CalendarSync(
     /** The sync itself; its status shows on the account screen. */
     val sync: Sync get() = folder.sync
 
-    /** Whether the calendars are on a server too. */
-    val signedIn: Boolean get() = backend.signedIn
+    override val signedIn: Boolean get() = backend.signedIn
 
     /** Keeps the calendars in step from now on, while the app is on screen. */
     fun start() = sync.start()
@@ -46,15 +49,18 @@ class CalendarSync(
     /** Stops listening while the app is not on screen; what was changed still goes. */
     fun pause() = sync.pause()
 
-    /** The account screen, with the back arrow of the calendar's screens. */
-    fun view(onBack: () -> Unit): View = accountView(sync, backend, onBack)
+    override fun view(onBack: () -> Unit): View = accountView(sync, backend, onBack)
+
+    override fun onAccountChange(changed: (signedIn: Boolean) -> Unit): Subscription = backend.onAccountChange(changed)
+
+    override fun ParentElement.notice(look: Div.() -> Unit) = outdatedNote(sync, look)
 
     /** Stops syncing; the account stays signed in. */
     fun release() = folder.release()
 
     companion object {
         /** The calendar a device or an account starts with. */
-        val first = CalendarInfo("", "Personal", 0x2E8B57)
+        val first: CalendarInfo get() = StoredCalendars.first
 
         /** Where the calendars are kept, as the app's list of them says it: on this device, or on the account's server too. */
         fun place(backend: Backend, device: String): String = FolderSync.place(backend, device)

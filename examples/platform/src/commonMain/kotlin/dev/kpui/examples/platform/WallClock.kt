@@ -17,3 +17,6 @@ expect val systemClock: WallClock
 
 /** The language of the user's system, as two or three small letters (ISO 639): "en", "de". */
 expect val systemLanguage: String
+
+/** The country the user's system is set to, as two capital letters (ISO 3166): "AT", "DE". Empty where it names none. */
+expect val systemCountry: String

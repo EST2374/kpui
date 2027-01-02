@@ -1981,7 +1981,7 @@ private fun appShots(shot: Shot) {
         val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
         val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
         val folder = kotlin.io.path.createTempDirectory("kpui-calendars").toFile()
-        val stored = dev.kpui.examples.apps.calendar.StoredCalendars(folder, { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
+        val stored = dev.kpui.examples.apps.calendar.StoredCalendars(dev.kpui.examples.platform.JavaFolder(folder), { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
         // A calendar that a city publishes, beside them.
         val bins = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Waste collection\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Paper\r\n" +
             "DTSTART;VALUE=DATE:20261203\r\nRRULE:FREQ=WEEKLY;INTERVAL=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
@@ -2073,7 +2073,7 @@ private fun appShots(shot: Shot) {
     // The contacts that a desktop keeps itself.
     fun ownContacts(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.phone.PhoneModel) -> Unit) {
         val folder = kotlin.io.path.createTempDirectory("kpui-contacts").toFile()
-        val source = dev.kpui.examples.apps.contacts.stored.StoredContacts(folder)
+        val source = dev.kpui.examples.apps.contacts.stored.StoredContacts(dev.kpui.examples.platform.JavaFolder(folder))
         kotlinx.coroutines.runBlocking {
             fun number(text: String, label: String) = listOf(dev.kpui.examples.apps.contacts.DraftNumber(text, label))
             fun email(text: String, label: String) = listOf(dev.kpui.examples.apps.contacts.DraftEmail(text, label))

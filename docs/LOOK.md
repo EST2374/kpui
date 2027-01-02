@@ -131,7 +131,8 @@ its own: the buttons, the search field, on a page behind the first one its title
   has the surface colour, opaque, since words that shine through would mix with its own, and an
   edge (`floatingEdge()`): a hairline, on a light page a little stronger and with a soft low
   shadow, since the cards that pass below are white too. All of it stands 12 px from the window's
-  edges. The one filled button of an editor ("Save") needs no pill around it.
+  edges. The one filled button of an editor ("Save") needs no pill around it. Over the weather's
+  scene the ground lets the sky through while the page is at its top, and is opaque once it is scrolled.
 - Four buttons are the most in a pill, the menu included; what is rarer goes into the menu. A menu
   is there only where it holds something.
 - A search field stands in the bar where searching is how one gets about in the app (files, notes,

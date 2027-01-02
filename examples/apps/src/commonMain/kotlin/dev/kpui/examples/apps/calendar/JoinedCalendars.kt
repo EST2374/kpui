@@ -84,7 +84,7 @@ class JoinedCalendars(
         fun isOwn(id: String): Boolean = id.startsWith(OWN)
 
         /** [source] with the calendars of [subscriptions] after its own. */
-        fun withSubscriptions(source: CalendarSource, subscriptions: SubscribedCalendars): CalendarSource =
+        fun withSubscriptions(source: CalendarSource, subscriptions: CalendarSubscriptions): CalendarSource =
             JoinedCalendars(source, subscriptions, WEB) { subscriptions.any }
 
         /** [source] with the [birthdays] after its own, once the user wants them. */

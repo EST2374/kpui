@@ -639,9 +639,11 @@ class CodeView : View() {
 
     /**
      * Makes the edits of a rename or a code action, which may reach into other files; returns
-     * whether it could. Without a handler only the edits of this file are made.
+     * `null` once all are made, else what there is to say of the others, which goes on from a
+     * sentence without its full stop and may be empty. Without a handler only the edits of this
+     * file are made.
      */
-    var onWorkspaceEdit: (suspend (WorkspaceEdit) -> Boolean)? = null
+    var onWorkspaceEdit: (suspend (WorkspaceEdit) -> String?)? = null
 
     /**
      * Opens a declaration found in another file; returns whether it could. The IDE opens the
@@ -2119,6 +2121,9 @@ class CodeView : View() {
         }
     }
 
+    /** Shows [text] at the caret, as the answer to something that was asked for there. */
+    internal fun note(text: String) = note(text, document.primary.head)
+
     private fun note(text: String, offset: Int) {
         hideHover()
         hoverCard = HoverCard(spotAt(offset), emptyList(), text)
@@ -2789,15 +2794,17 @@ class CodeView : View() {
                 note("Nothing to rename", rename.offset)
                 return@launch
             }
-            if (!applyWorkspaceEdit(edit, lsp)) note("Could not rename everywhere", rename.offset)
+            applyWorkspaceEdit(edit, lsp)?.let { note("Could not rename everywhere$it", rename.offset) }
             refresh(reveal = true)
         }
     }
 
-    // Makes [edit] in every file it names, through the IDE, or in this one without it.
-    private suspend fun applyWorkspaceEdit(edit: WorkspaceEdit, lsp: LspDocument): Boolean {
-        val apply = onWorkspaceEdit ?: return true.also { edit.changes[lsp.uri]?.let { document.applyEdits(it) } }
-        return apply(edit)
+    // Makes [edit] in every file it names, through the IDE, or in this one without it; returns what onWorkspaceEdit does.
+    private suspend fun applyWorkspaceEdit(edit: WorkspaceEdit, lsp: LspDocument): String? {
+        val apply = onWorkspaceEdit
+        if (apply != null) return apply(edit)
+        edit.changes[lsp.uri]?.let { document.applyEdits(it) }
+        return null
     }
 
     // -----------------------------------------------------------------------------------------
@@ -3705,7 +3712,7 @@ class CodeView : View() {
             try {
                 val chosen = if (action.needsResolve) lsp.resolve(action) else action
                 val edit = chosen.edit
-                if (edit != null && !edit.isEmpty && !applyWorkspaceEdit(edit, lsp)) note("Could not change every file", at)
+                if (edit != null && !edit.isEmpty) applyWorkspaceEdit(edit, lsp)?.let { note("Could not change every file$it", at) }
                 // A command's edits come back as the server's own `workspace/applyEdit`.
                 chosen.command?.let { lsp.executeCommand(it) }
             } catch (cancelled: CancellationException) {

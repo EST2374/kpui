@@ -2,7 +2,9 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.CalendarDate
 import dev.kpui.Subscription
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.systemZone
 
 /**
  * One calendar of the phone or of a server: "Family", "School". [color] is `0xRRGGBB`;
@@ -137,7 +139,7 @@ data class EventDraft(
 }
 
 /** The event as the text of a calendar file for somebody else, under a name made of its [id] here. */
-internal fun EventDraft.toFile(id: String, zone: TimeZone, now: Long): String? =
+internal fun EventDraft.toFile(id: String, zone: Zone, now: Long): String? =
     IcalItem(IcalItem.create(this, "kpui-$id", zone, now), zone).forOthers(null, start, EditScope.All, now)
 
 /** Which times of a repeating event a change is for. */
@@ -203,7 +205,7 @@ interface CalendarSource {
      */
     suspend fun file(id: String, start: Long, scope: EditScope): String? {
         val draft = draft(id, start) ?: return null
-        return (if (scope == EditScope.One) draft.copy(repeat = null, otherRule = null) else draft).toFile(id, TimeZone.getDefault(), System.currentTimeMillis())
+        return (if (scope == EditScope.One) draft.copy(repeat = null, otherRule = null) else draft).toFile(id, systemZone, systemClock.now())
     }
 
     /** The next [count] times of the event [id] from the day [from] on, for what must be planned ahead. */
@@ -237,13 +239,13 @@ object WallTime {
     fun ofDay(minute: Long): Int = minute.mod(DAY).toInt()
 
     /** What the clock in [zone] shows at [millis]. */
-    fun of(millis: Long, zone: TimeZone): Long = (millis + zone.getOffset(millis)).floorDiv(60_000L)
+    fun of(millis: Long, zone: Zone): Long = (millis + zone.getOffset(millis)).floorDiv(60_000L)
 
     /**
      * The moment the clock in [zone] shows [minute]. One that a change to summer time skips
      * comes out after the jump, and of an hour that comes twice it is the first.
      */
-    fun millis(minute: Long, zone: TimeZone): Long {
+    fun millis(minute: Long, zone: Zone): Long {
         val local = minute * 60_000L
         // The offsets well before and after: the earlier one holds up to a change.
         val before = zone.getOffset(local - 86_400_000L)
@@ -314,7 +316,7 @@ class MemoryCalendars(
     internal val infos: List<CalendarInfo> = listOf(CalendarInfo("personal", "Personal", 0x2E8B57, "This phone", tasks = true)),
     events: List<EventDraft> = emptyList(),
     /** What the clock shows, for ticks. */
-    private val now: () -> Long = { WallTime.of(System.currentTimeMillis(), TimeZone.getDefault()) },
+    private val now: () -> Long = { WallTime.of(systemClock.now(), systemZone) },
 ) : CalendarSource {
     /** An event with the days on which it does not take place although it would. */
     private class Kept(val event: EventDraft, val without: Set<Long> = emptySet())

@@ -288,7 +288,8 @@ internal fun ParentElement.shadeOnceScrolled(scrolled: () -> Float) {
     }
 }
 
-private const val SHADE_COMES = 16f
+/** How far a page is scrolled until what keeps its words apart from the bar over them is there whole. */
+internal const val SHADE_COMES = 16f
 
 /**
  * A stand-in for a picture that is not there, an app's icon above all: a diagonal blend of two
@@ -560,6 +561,21 @@ internal fun Div.takesFocus(flush: Boolean = false): Div = apply {
  * a ground, in line with what stands over and under it, and round where a press or the keyboard shows it.
  */
 internal fun Div.bareRow(gap: Float = 12f) { px(0.px); py(0.px); gap(gap.px); bg(Color.Transparent); rounded(12.px) }
+
+/**
+ * A title with a second line straight under it in a [topHeading], in the sizes a [topBar] with a
+ * subtitle gives the two: with more, they touch the edge of their pill. Without [under] the title
+ * is as large as any other.
+ */
+internal fun Div.twoLines(title: String, under: String?) {
+    val muted = theme.palette.textMuted
+    div {
+        col(); minW(0.px)
+        if (under != null) textSize(17.px)
+        text(title) { ellipsis() }
+        if (under != null) text(under) { size(12.px); weight(FontWeight.Normal); color(muted); ellipsis() }
+    }
+}
 
 /**
  * The round button with a sign in an app's bars and rows: an [iconButton] as large as a finger needs it in

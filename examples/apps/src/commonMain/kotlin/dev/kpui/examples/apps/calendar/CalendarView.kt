@@ -12,7 +12,6 @@ import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
-import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.CARD_EDGE
 import dev.kpui.examples.apps.CARD_GAP
@@ -72,7 +71,7 @@ class CalendarView(
     val model: CalendarModel,
     val themes: Themes = calendarThemes(),
     /** The sync with kpui-backend, where the host offers it: the menu opens its account screen. */
-    internal val sync: CalendarSync? = null,
+    internal val sync: CalendarAccount? = null,
 ) : View() {
     private val feedback = FeedbackButton("Calendar")
 
@@ -96,7 +95,7 @@ class CalendarView(
     private val account by lazy { sync?.view(onBack = { back() }) }
 
     init {
-        sync?.let { own(it.backend.onAccountChange(model::accountChanged)) }
+        sync?.let { own(it.onAccountChange(model::accountChanged)) }
         own(Subscription { drag.release() })
     }
 
@@ -195,7 +194,7 @@ class CalendarView(
 
     private fun Div.pagesBody(room: Px) {
         val top = topNotices(room) {
-            sync?.let { outdatedNote(it.sync) { mx(CARD_EDGE.px); mb(CARD_GAP.px) } }
+            sync?.apply { notice { mx(CARD_EDGE.px); mb(CARD_GAP.px) } }
             whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
         }
@@ -621,13 +620,15 @@ internal fun ParentElement.eventRow(model: CalendarModel, event: CalendarEvent, 
     val palette = theme.palette
     val late = event.task?.dated == true && !event.isDone && event.lastDay < model.today
     id("event-${event.id}-${event.start}"); row(); itemsCenter(); mb(CARD_GAP.px); pr(16.px); minH(52.px); flexNone(); cursorPointer()
-    if (event.task != null) { gap(2.px); pl(4.px); py(4.px) } else { gap(12.px); pl(16.px); py(12.px) }
+    if (event.task != null) { gap(2.px); pl(4.px) } else { gap(12.px); pl(16.px) }
     drop(palette.surface, 18f); asButton()
     active { bg(palette.surfacePressed) }
     onClick { model.open(event) }
     if (event.task != null) tickBox(model, event) else div { size(10.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(event))) }
     div {
-        col(); flex1(); minW(0.px); gap(2.px)
+        // Here and not around the row: the box to tick is higher than the two lines, and a task's card
+        // would have another height than an event's.
+        col(); flex1(); minW(0.px); gap(2.px); py(12.px)
         // A task is not over with its time, only when it is done.
         val over = if (event.task != null) event.isDone else event.lastDay < model.today || !event.allDay && maxOf(event.end, event.start) <= model.now
         text(event.title.ifBlank { "Untitled" }) { size(16.px); color(if (over) palette.textMuted else palette.text); ellipsis(); if (event.isDone) lineThrough() }

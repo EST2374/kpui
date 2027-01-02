@@ -20,6 +20,7 @@ import dev.kpui.examples.apps.calendar.RepeatUnit
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.describeZone
+import dev.kpui.examples.platform.JavaFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -49,7 +50,7 @@ class StoredCalendarsTest {
     private val tuesday = day(2026, 12, 1)
 
     private fun stored(zone: TimeZone = vienna) =
-        StoredCalendars(folder, { zone }, { now }, Dispatchers.Unconfined, CalendarInfo("", "Personal", 0x2E8B57))
+        StoredCalendars(JavaFolder(folder), { zone }, { now }, Dispatchers.Unconfined, CalendarInfo("", "Personal", 0x2E8B57))
 
     private fun ical(vararg lines: String) = (listOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//EN") + lines + "END:VCALENDAR").joinToString("\r\n", postfix = "\r\n")
     private fun item(text: String, zone: TimeZone = vienna) = IcalItem(text, zone)

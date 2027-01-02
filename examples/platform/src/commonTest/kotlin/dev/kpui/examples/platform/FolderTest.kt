@@ -85,6 +85,27 @@ abstract class FolderTest(private val folder: Folder) {
     }
 
     @Test
+    fun anOpenFileIsReadInPiecesAndSeenToGrow() {
+        assertFailsWith<IOException> { folder.open("day.log") }
+        val text = "line one\nline two\n"
+        folder.write("day.log", text.encodeToByteArray())
+        val file = folder.open("day.log")
+        try {
+            assertEquals(text.length.toLong(), file.size)
+            val piece = ByteArray(8)
+            assertEquals(3, file.read(5, piece, 3))
+            assertEquals("one", piece.decodeToString(0, 3))
+            // Less where the file ends before, nothing at its end and after it.
+            assertEquals(4, file.read(text.length - 4L, piece))
+            assertEquals("two\n", piece.decodeToString(0, 4))
+            assertEquals(0, file.read(text.length.toLong(), piece))
+            assertEquals(0, file.read(text.length + 100L, piece))
+        } finally {
+            file.close()
+        }
+    }
+
+    @Test
     fun aQueueKeepsTheOrder() {
         val queue = WorkQueue("test")
         for (n in 1..50) queue.execute { folder.write("n", "$n".encodeToByteArray()) }

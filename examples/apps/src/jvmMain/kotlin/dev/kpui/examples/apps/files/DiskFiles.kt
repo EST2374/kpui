@@ -17,191 +17,11 @@ import java.util.zip.ZipOutputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 
-/** What a file is, by its name: what the list draws for it and which category it is in. */
-enum class FileKind(val label: String) {
-    Folder("Folders"),
-    Image("Images"),
-    Video("Videos"),
-    Audio("Audio"),
-    Document("Documents"),
-    Archive("Archives"),
-    Apk("APK files"),
-    Other("Other files");
-
-    companion object {
-        private val byExtension: Map<String, FileKind> = buildMap {
-            for (e in listOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "svg", "dng", "avif")) put(e, Image)
-            for (e in listOf("mp4", "mkv", "webm", "mov", "3gp", "avi", "m4v")) put(e, Video)
-            for (e in listOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "amr", "mid")) put(e, Audio)
-            for (e in listOf("pdf", "txt", "md", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp", "epub", "html", "json", "xml", "kt", "java", "py")) put(e, Document)
-            for (e in listOf("zip", "rar", "7z", "tar", "gz", "tgz", "xz", "bz2")) put(e, Archive)
-            put("apk", Apk)
-            put("apks", Apk)
-            put("xapk", Apk)
-        }
-
-        /** The kind of a file called [name]. */
-        fun of(name: String): FileKind = byExtension[name.substringAfterLast('.', "").lowercase()] ?: Other
-    }
-}
-
 /**
- * A file or folder as the app shows it: [path] is its place from the storage's root, with `/`
- * between folders (`Download/report.pdf`); the root itself is `""`. [size] is in bytes, for a
- * folder the number of entries in it; [modified] in milliseconds, 0 where the system does not say.
+ * Whether a desktop that is asked to open [file] would start it instead of showing it
+ * ([startsWhenOpened] by its name), with what the disk says of it.
  */
-data class FileItem(
-    val path: String,
-    val folder: Boolean,
-    val size: Long,
-    val modified: Long,
-) {
-    /** The last part of [path]. */
-    val name: String get() = path.substringAfterLast('/')
-
-    /** The folder it is in, `""` at the root. */
-    val parent: String get() = path.substringBeforeLast('/', "")
-
-    /** What it is. */
-    val kind: FileKind get() = if (folder) FileKind.Folder else FileKind.of(name)
-
-    /** Whether its name starts with a dot, which file managers hide. */
-    val hidden: Boolean get() = name.startsWith(".")
-}
-
-/** A file in the trash: where it was ([from]) and when it went there ([trashed]). */
-data class TrashedFile(val id: String, val from: String, val folder: Boolean, val size: Long, val trashed: Long) {
-    /** The name it had. */
-    val name: String get() = from.substringAfterLast('/')
-}
-
-/** What a folder holds, all the way down: its [files] and their [bytes]. */
-data class FolderSize(val files: Int, val bytes: Long)
-
-/** Room on the storage, in bytes. */
-data class Space(val total: Long, val free: Long) {
-    /** What is used. */
-    val used: Long get() = (total - free).coerceAtLeast(0)
-}
-
-/**
- * The phone's storage, as the files app sees it (APPS-ROADMAP.md, W4). Paths are relative to its
- * root. Everything suspends and runs off the UI thread; what fails throws an [IOException] with a
- * message for the user.
- */
-interface FileSource {
-    /** What the storage is called: "Internal storage". */
-    val name: String
-
-    /**
-     * Whether the files are made up for a demo ([SampleFiles]): names and sizes with nothing in
-     * them. The app then opens none of them in another program, which could only fail on an
-     * empty file, or start it.
-     */
-    val madeUp: Boolean get() = false
-
-    /** Whether the files can only be looked at: the app then offers nothing that would change them. */
-    val readOnly: Boolean get() = false
-
-    /** The folder that downloads go to, or `null` where the storage has none. */
-    val downloads: String? get() = "Download"
-
-    /** The entries of the folder [path]; hidden ones too, the app filters them. */
-    suspend fun list(path: String): List<FileItem>
-
-    /**
-     * Every file of the storage, for the categories, the recent files and the search; the
-     * system's index where there is one, else a walk through the folders. Hidden folders and the
-     * trash are left out.
-     */
-    suspend fun all(): List<FileItem>
-
-    /** How much room there is, or `null` where the system does not say. */
-    suspend fun space(): Space?
-
-    /**
-     * What the folder [path] holds with everything in its folders, for its details. A big
-     * folder takes a while; the walk stops when the caller is cancelled.
-     */
-    suspend fun measure(path: String): FolderSize {
-        var files = 0
-        var bytes = 0L
-        val stack = ArrayDeque<String>()
-        stack.add(path)
-        while (stack.isNotEmpty()) {
-            coroutineContext.ensureActive()
-            for (item in list(stack.removeLast())) {
-                if (item.folder) stack.add(item.path) else {
-                    files++
-                    bytes += item.size
-                }
-            }
-        }
-        return FolderSize(files, bytes)
-    }
-
-    /**
-     * A picture of [item] for its row and its card, as Samsung's My Files shows one: the photo
-     * itself, a video's frame; `null` where the file has none (the kind's icon stands then).
-     */
-    fun preview(item: FileItem): ImageRequest? = null
-
-    /** Makes the folder [name] in [parent] and returns its path. */
-    suspend fun makeFolder(parent: String, name: String): String
-
-    /** Renames [path] to [name] in the same folder and returns the new path. */
-    suspend fun rename(path: String, name: String): String
-
-    /**
-     * Copies or moves (when [move]) [path] into the folder [into]; a name taken there gets a
-     * number (`photo (2).jpg`). Returns the new path.
-     */
-    suspend fun transfer(path: String, into: String, move: Boolean): String
-
-    /**
-     * Packs [paths], folders with all they hold, into the zip file [name] in the folder [into];
-     * a name taken there gets a number. Returns the zip's path.
-     */
-    suspend fun compress(paths: List<String>, into: String, name: String): String = throw SaidException("Cannot make zip files here")
-
-    /**
-     * Unpacks the zip file [path] into a new folder beside it, named as the zip without
-     * `.zip`, and returns the folder's path. An entry that would land outside it is refused.
-     */
-    suspend fun extract(path: String): String = throw SaidException("Cannot open zip files here")
-
-    /** Moves [path] to the trash, as it was at [now]. */
-    suspend fun trash(path: String, now: Long): TrashedFile
-
-    /** What is in the trash, the latest first. */
-    suspend fun trashed(): List<TrashedFile>
-
-    /** Puts [file] back where it was (with a number when that name is taken now); returns its path. */
-    suspend fun restore(file: TrashedFile): String
-
-    /** Deletes [file] from the trash for good. */
-    suspend fun deleteForever(file: TrashedFile)
-}
-
-/**
- * Whether a desktop that is asked to open [file] would start it instead of showing it: a
- * program, an installer, a script. A file manager that hands every tapped file to the system
- * (`Desktop.open`, `xdg-open`) must leave these out, or a tap runs what was only looked at; an
- * `.apk` is among them, since a desktop that knows no Android takes the archive for a Java
- * program. A file of no known kind counts when the disk marks it as a program.
- */
-fun startsWhenOpened(file: File): Boolean {
-    val extension = file.name.substringAfterLast('.', "").lowercase()
-    if (extension in STARTED) return true
-    if (FileKind.of(file.name) == FileKind.Apk) return true
-    // Not by the mark alone: on a FAT or NTFS disk every photo carries it.
-    return FileKind.of(file.name) == FileKind.Other && !WINDOWS && file.isFile && file.canExecute()
-}
-
-private val STARTED = setOf(
-    "jar", "sh", "bash", "zsh", "fish", "run", "bin", "appimage", "desktop", "exe", "msi", "bat", "cmd", "com",
-    "ps1", "vbs", "scr", "lnk", "command", "app", "deb", "rpm", "flatpakref",
-)
+fun startsWhenOpened(file: File): Boolean = startsWhenOpened(file.name, marked = !WINDOWS && file.isFile && file.canExecute())
 
 // There the mark says nothing: every file that can be read "can be executed".
 private val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows")
@@ -547,7 +367,7 @@ class DiskFiles(
 
     companion object {
         /** The trash's folder at the root. */
-        const val TRASH = ".kpui-trash"
+        const val TRASH = TRASH_FOLDER
 
         // What unpacking leaves free for everything else on the device.
         private const val SPARE_ROOM = 500L * 1024 * 1024
@@ -600,36 +420,18 @@ private fun unreadable(name: String, whole: Boolean, cause: Exception? = null) =
  * but have their sizes (sparse), so that nothing large is written.
  */
 object SampleFiles {
-    private const val HOUR = 3_600_000L
-    private const val DAY = 24 * HOUR
-
-    /** Writes the samples into [root], which should be empty. */
+    /** Writes the samples ([MadeUpFiles]) into [root], which should be empty. */
     fun create(root: File, now: Long) {
-        fun file(path: String, size: Long, age: Long) {
-            val f = File(root, path)
+        for (entry in MadeUpFiles.files) {
+            val f = File(root, entry.path)
             f.parentFile.mkdirs()
-            RandomAccessFile(f, "rw").use { it.setLength(size) }
-            f.setLastModified(now - age)
+            RandomAccessFile(f, "rw").use { it.setLength(entry.size) }
+            f.setLastModified(now - entry.age)
         }
-        file("DCIM/Camera/20261206_101512.jpg", 3_412_000, 2 * HOUR)
-        file("DCIM/Camera/20261205_183044.jpg", 2_980_000, DAY + 5 * HOUR)
-        file("DCIM/Camera/20261201_090210.mp4", 48_200_000, 5 * DAY)
-        file("DCIM/Screenshots/Screenshot_20261204_221501.png", 812_000, 2 * DAY)
-        file("Download/Rechnung_2026-11.pdf", 184_000, 3 * HOUR)
-        file("Download/train-tickets.pdf", 96_000, 4 * DAY)
-        file("Download/kpui-gallery.apk", 21_400_000, 9 * DAY)
-        file("Download/holiday-photos.zip", 154_000_000, 12 * DAY)
-        file("Documents/Lebenslauf.docx", 42_000, 30 * DAY)
-        file("Documents/Budget 2027.xlsx", 28_000, 6 * DAY)
-        file("Documents/Notes/garden.md", 2_100, 8 * DAY)
-        file("Music/Morning Walk.mp3", 6_200_000, 40 * DAY)
-        file("Music/Recordings/Voice 001.m4a", 1_150_000, 3 * DAY)
-        file("Pictures/Wallpapers/Lake.jpg", 1_900_000, 60 * DAY)
-        file("Movies/.thumbnails/1.jpg", 12_000, 60 * DAY)
-        for (dir in listOf("Alarms", "Android/data", "Podcasts", "Ringtones")) File(root, dir).mkdirs()
+        for (dir in MadeUpFiles.emptyFolders) File(root, dir).mkdirs()
         // Folders take the time of what was last put in them, as on a phone.
         root.walkBottomUp().filter { it.isDirectory && it != root }.forEach { dir ->
-            dir.listFiles()?.maxOfOrNull { it.lastModified() }?.let { dir.setLastModified(it) } ?: dir.setLastModified(now - 90 * DAY)
+            dir.listFiles()?.maxOfOrNull { it.lastModified() }?.let { dir.setLastModified(it) } ?: dir.setLastModified(now - MadeUpFiles.EMPTY_FOLDER_AGE)
         }
     }
 }

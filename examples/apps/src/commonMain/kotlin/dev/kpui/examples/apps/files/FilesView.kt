@@ -282,7 +282,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.sectionTitle(title: String, key: String?, onMore: () -> Unit) = div {
         val palette = theme.palette
-        row(); itemsCenter(); px(24.px); pt(18.px); pb(6.px)
+        // A button beside the heading brings room of its own over and under its words.
+        row(); itemsCenter(); px(24.px); if (key == null) { pt(18.px); pb(6.px) } else pt(8.px)
         groupTitle(title).flex1()
         if (key != null) {
             div {

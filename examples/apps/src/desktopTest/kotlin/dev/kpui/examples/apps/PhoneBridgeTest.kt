@@ -24,6 +24,7 @@ import dev.kpui.examples.apps.contacts.stored.VCard
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
@@ -111,7 +112,7 @@ class PhoneBridgeTest {
     private inner class Device(val name: String, val book: Book = Book()) {
         val files = File(folder, name)
         val backend = Backend(SettingsStore.inMemory(), DeviceInfo(name, "android"), MemoryVault()) { server.transport(name) }
-        val source = StoredContacts(files, { now }, Dispatchers.Unconfined)
+        val source = StoredContacts(JavaFolder(files), { now }, Dispatchers.Unconfined)
         val sync = ContactsSync(source, backend, MemorySyncStore(), { now }, listen = false)
         val bridge = PhoneBridge(source, book, files) { now }
 

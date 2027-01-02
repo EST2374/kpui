@@ -569,7 +569,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         languages.onChange = { serversChanged++ }
         languages.onProblems = { problemsChanged++ }
-        languages.onApplyEdit = { applyEdit(it) }
+        languages.onApplyEdit = { edit ->
+            val left = applyEdit(edit)
+            if (left != null) "Could not change every file$left".let { text -> activeEditor?.code?.note(text) ?: note(text) }
+            left == null
+        }
     }
 
     private var loadStarted = false
@@ -1376,34 +1380,69 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /**
      * Makes [edit], a language server's edits of several files (a rename): in the editor of a
-     * file that is open, as one step for its undo; in one that is not, on disk. Returns whether
-     * every file could be edited.
+     * file that is open, as one step for its undo; in one that is not, on disk. There a file that
+     * is not UTF-8 and one outside the project stay as they are, and the others are edited all the
+     * same. Returns `null` once every file is edited, else what [CodeView.onWorkspaceEdit] says of
+     * the others.
      */
-    suspend fun applyEdit(edit: WorkspaceEdit): Boolean {
+    suspend fun applyEdit(edit: WorkspaceEdit): String? {
         var all = edit.skipped == 0
+        val left = LeftAlone()
         for ((uri, edits) in edit.changes) {
             if (edits.isEmpty()) continue
-            val path = languages.pathOf(uri)
+            val path = editedPath(uri)
             if (path == null) {
                 all = false
                 continue
             }
-            val editor = editors[path]
+            val editor = editors[path]?.takeIf { it.path == path && !it.loading && !it.isNoText }
             try {
-                if (editor != null && editor.path == path && !editor.loading) {
+                if (editor != null) {
                     editor.code.document.applyEdits(edits)
                     editor.code.refresh()
                 } else {
-                    fs.write(path, applyEdits(fs.read(path), edits))
+                    editOnDisk(path, edits, left)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                all = false
+                left.problem = "${PathText.name(path)}: ${failure.message}"
             }
         }
         tabsChanged++
-        return all
+        val said = left.said()
+        return if (all && said.isEmpty()) null else said
+    }
+
+    // The files that a language server's edits were not made in.
+    private inner class LeftAlone {
+        val notUtf8 = ArrayList<String>()
+        val outside = ArrayList<String>()
+
+        // What kept the last file that failed from being edited.
+        var problem: String? = null
+
+        // To go on from a sentence without its full stop; empty where there is nothing to say.
+        fun said(): String = leftAlone("Not UTF-8", notUtf8) + leftAlone("Outside the project", outside) + problem?.let { ". $it" }.orEmpty()
+    }
+
+    // The path of the file that a server calls [uri], written as the editors' are.
+    private fun editedPath(uri: String): String? = languages.pathOf(uri)?.let { PathText.spelledAs(it, root) }
+
+    // Makes a server's [edits] in the file at [path], which is not open. Returns whether it did: a
+    // file that is not the project's or would not come back as it was goes to [left] instead.
+    private suspend fun editOnDisk(path: String, edits: List<TextEdit>, left: LeftAlone): Boolean {
+        if (!PathText.isInside(path, root) || withContext(fs.readsOn) { fs.leadsOut(root, path) }) {
+            left.outside += path
+            return false
+        }
+        val before = fs.readRope(path)
+        if (before.isDamaged) {
+            left.notUtf8 += relativeOf(path) ?: path
+            return false
+        }
+        fs.write(path, applyEdits(before.rope.toString(), edits))
+        return true
     }
 
     /**
@@ -1936,14 +1975,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             codeNote = null
         }
         val edits = LinkedHashMap<String, List<TextEdit>>()
-        for ((uri, changes) in edit.changes) languages.pathOf(uri)?.takeIf { !MovedCode.reads(PathText.name(it)) }?.let { edits[it] = changes }
+        for ((uri, changes) in edit.changes) editedPath(uri)?.takeIf { !MovedCode.reads(PathText.name(it)) }?.let { edits[it] = changes }
         return ServerChanges(edits, texts, if (edit.skipped > 0) "The language server wanted more than the editor can do" else null)
     }
 
     // Makes [changes] in the files, which are where [moves] put them by now.
     private suspend fun followServers(changes: ServerChanges, moves: List<Pair<String, String>>) {
         var changed = 0
-        var problem = changes.problem
+        val left = LeftAlone()
+        left.problem = changes.problem
         for ((before, edits) in changes.edits) {
             val path = moves.firstNotNullOfOrNull { (from, to) -> PathText.moved(before, from, to) } ?: before
             val name = PathText.name(path)
@@ -1955,19 +1995,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     if (rope !== changes.texts[before]) error("it was changed meanwhile")
                     val (ranges, texts) = rangesOf(rope, edits)
                     editor.code.change(ranges.mapIndexed { i, range -> TextChange(range.first, range.last + 1, texts[i]) })
-                } else {
-                    fs.write(path, applyEdits(fs.read(path), edits))
+                    changed++
+                } else if (editOnDisk(path, edits, left)) {
+                    changed++
                 }
-                changed++
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                problem = "$name: ${failure.message}"
+                left.problem = "$name: ${failure.message}"
             }
         }
         symbolsStale = true
         tabsChanged++
-        note(if (problem != null) "Could not change every import. $problem" else if (changed == 0) "No import had to change" else "Changed imports in ${count(changed, "file")}")
+        val said = left.said()
+        note(if (said.isNotEmpty()) "Could not change every import$said" else if (changed == 0) "No import had to change" else "Changed imports in ${count(changed, "file")}")
     }
 
     private fun isPackaged(path: String): Boolean = path.endsWith(".kt") || path.endsWith(".java")
@@ -2395,15 +2436,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (count > 0) changed++
             }
             findInFiles(query)
-            replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}" + notUtf8(spared)
+            replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}" + leftAlone("Not UTF-8", spared)
         }
     }
 
-    // What is said of the files that were left alone: the first few by name, there may be hundreds.
-    private fun notUtf8(files: List<String>): String {
+    // What is said of the files that were left alone, and [why]: the first few by name, there may be hundreds.
+    private fun leftAlone(why: String, files: List<String>): String {
         if (files.isEmpty()) return ""
         val more = files.size - SPARED_NAMED
-        return ". Not UTF-8 and left as ${if (files.size == 1) "it is" else "they are"}: " + files.take(SPARED_NAMED).joinToString() + if (more > 0) " and $more more" else ""
+        return ". $why and left as ${if (files.size == 1) "it is" else "they are"}: " + files.take(SPARED_NAMED).joinToString() + if (more > 0) " and $more more" else ""
     }
 
     // The texts of the open files as they are now, for a search on another thread.

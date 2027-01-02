@@ -47,7 +47,8 @@ fun ParentElement.toggle(id: String, path: String, title: String, on: Boolean, b
 
 /** An icon, a slider and its value. The icon is a button where [onIcon] says what it does. */
 fun ParentElement.level(path: String, name: String, value: Float, enabled: Boolean = true, onIcon: (() -> Unit)? = null, onChange: (Float) -> Unit): Div = div {
-    row(); itemsCenter(); gap(8.px)
+    // The value as far from the end as the sign, in the middle of its button, is from the start.
+    row(); itemsCenter(); gap(8.px); pr(((theme.metrics.controlHeight.value - 20f) / 2f).px)
     if (onIcon != null) iconButton(path, name) { id(name); onClick { onIcon() } }
     else div { size(theme.metrics.controlHeight); flexNone(); row(); center(); icon(path) { size(20.px); stroke(1.8f) } }
     slider(value.coerceIn(0f, 1f), enabled = enabled, style = { id("$name slider"); flex1(); label(name) }, onChange = onChange)

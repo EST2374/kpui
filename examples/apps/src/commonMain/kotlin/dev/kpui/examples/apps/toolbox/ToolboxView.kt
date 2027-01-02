@@ -97,7 +97,7 @@ class ToolboxView(
         div {
             col(); flex1(); minW(0.px); gap(2.px)
             text(app.name) { size(15.px); weight(FontWeight.Medium) }
-            caption(app.about) { maxLines(2) }
+            caption(app.about) { maxLines(2); ellipsis() }
         }
         if (running) {
             div {

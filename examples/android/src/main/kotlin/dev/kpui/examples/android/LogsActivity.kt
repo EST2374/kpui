@@ -9,9 +9,9 @@ import android.provider.OpenableColumns
 import android.util.Log
 import java.io.FileNotFoundException
 import dev.kpui.android.setKpuiContent
-import dev.kpui.examples.apps.logs.LogFile
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogsView
+import dev.kpui.examples.apps.logs.logFile
 
 /**
  * The log viewer on the phone: this app's own log, read from `logcat` as it is written. An app
@@ -49,7 +49,7 @@ class LogsActivity : Activity() {
         model.openFile(nameOf(uri)) {
             val descriptor = contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException(uri.toString())
             val input = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
-            if (descriptor.statSize >= 0) LogFile.Seekable(input.channel) else LogFile.Stream(input)
+            if (descriptor.statSize >= 0) logFile(input.channel) else logFile(input)
         }
     }
 

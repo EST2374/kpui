@@ -125,13 +125,13 @@ exception; a new one needs a line here.
 
 - **Default app scale (`LOOK.md`):**
   - Screen title: `24.px`, `FontWeight.Medium` (no bold uppercase titles)
-  - Title of a page behind the first one: `20.px`, `FontWeight.Medium`, `17.px` with a second line under it in a `topBar`
+  - Title of a page behind the first one: `20.px`, `FontWeight.Medium`, `17.px` with a second line of `12.px` straight under it in a `topBar`, and so in a `topHeading` (`twoLines` in the apps' `Common.kt`) and in the chat's bar, which is built by hand: with more, the two lines touch the edge of their pill
   - Card / section title: `17–18.px`, `FontWeight.Medium`
   - Heading over a group of rows or cards: `groupHeading("Default apps")` (`Pieces.kt` in the apps), `13.px`, `FontWeight.Medium`, `palette.textMuted`, `24.px` from the page's edge, and a heading for a screen reader; `groupTitle` is its words alone, for a row with something at its end
   - Body text: `14–15.px`, `FontWeight.Normal`
   - Secondary / metadata / timestamps: `12–13.px`, `palette.textMuted`
   - Tab labels: `11.px`, `FontWeight.Medium`
-- **No layout jumping on changing numbers:** Whenever numeric readouts change live (counters, timers, stopwatches, percentages, track positions), either reserve width (`minW(...)` + `textEnd()` / `textCenter()`) or use the fixed-width `digits()` helper until kpui exposes tabular figures.
+- **No layout jumping on changing numbers:** Whenever numeric readouts change live (counters, timers, stopwatches, percentages, track positions), either reserve width (`minW(...)` + `textEnd()` / `textCenter()`) or give the text `tabularNums()` (section 7), as the apps' `digits()` does for a large timer.
 - **Consistent units:** One format in all apps, from one function each (`Dates.kt` and `Sizes.kt` in the apps), which `WordingTest` holds as far as sources can show it:
   - a time is `clockText(...)` or `Dates.time(...)`: `9:05`, without a zero before the hour, or `9:05 AM` where the phone shows twelve hours (`TimeStyle`);
   - a date in a list is `Dates.shortDate(...)`, `30 Nov`, with the year when it is not this one; `Dates.timeOrDate(...)` is the time today and the date before;

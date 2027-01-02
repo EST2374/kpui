@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.Entity
 import dev.kpui.examples.apps.sync.FolderStore
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
 
 /**
  * One event, or one series, of a calendar file ([CalendarFile]): as an iCalendar object of its
@@ -43,19 +43,19 @@ object CalendarFile {
     }
 
     /** The text of a file's [bytes]: UTF-8, or Latin-1 where an old program wrote that. */
-    fun text(bytes: ByteArray): String =
-        runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrElse { String(bytes, Charsets.ISO_8859_1) }
+    fun text(bytes: ByteArray): String = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }
+        .getOrElse { CharArray(bytes.size) { (bytes[it].toInt() and 0xFF).toChar() }.concatToString() }
 
     /**
      * The events in the file's [text], by the clock of [device] and in the order they take place,
      * or `null` when it is no calendar file. Tasks are left out, and events that were called off.
      */
-    fun read(text: String, device: TimeZone): List<FileEvent>? {
+    fun read(text: String, device: Zone): List<FileEvent>? {
         return items(text, device)?.mapNotNull { it.inFile() }?.sortedBy { it.event.start }
     }
 
     /** The events in the file's [text], each with what was changed in it, or `null` when it is no calendar file. */
-    internal fun items(text: String, device: TimeZone): List<IcalItem>? =
+    internal fun items(text: String, device: Zone): List<IcalItem>? =
         roots(text)?.flatMap(::split)?.map { IcalItem(ICalendar.write(it), device) }?.distinctBy { it.uid }
 
     // Some programs write a calendar for each event, one after the other.

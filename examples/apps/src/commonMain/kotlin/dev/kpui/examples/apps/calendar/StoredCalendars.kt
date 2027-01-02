@@ -1,12 +1,14 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.Subscription
-import dev.kpui.backend.Sync
 import dev.kpui.examples.apps.sync.FolderStore
-import java.io.File
-import java.util.TimeZone
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.name
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.systemZone
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -18,10 +20,10 @@ import kotlinx.coroutines.withContext
  * The calls and the changes are the UI thread's.
  */
 class StoredCalendars(
-    folder: File,
-    private val zone: () -> TimeZone = TimeZone::getDefault,
-    private val now: () -> Long = System::currentTimeMillis,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    folder: Folder,
+    private val zone: () -> Zone = ::systemZone,
+    private val now: () -> Long = systemClock::now,
+    private val io: CoroutineDispatcher = waitingDispatcher,
     /** The calendar that is there from the start, for a device that has no other place for events. */
     starting: CalendarInfo? = null,
     /** What the app calls the place where these calendars are kept. */
@@ -33,11 +35,11 @@ class StoredCalendars(
     ) { IcalItem(it, zone()) }
 
     // What the events were read by.
-    private var readZone = zone().id
+    private var readZone = zone().name
 
     private suspend fun ready(): Boolean {
         if (!store.ready()) return false
-        val zone = zone().id
+        val zone = zone().name
         // On a journey: the same events by another clock.
         if (zone != readZone) store.readAgain()
         readZone = zone
@@ -57,7 +59,7 @@ class StoredCalendars(
 
     override suspend fun saveCalendar(id: String?, name: String, color: Int): String? {
         if (!ready()) return null
-        val key = id ?: Sync.uuid7(now())
+        val key = id ?: FolderStore.newKey(now())
         val old = store.shelf(key)
         if (id != null && old == null) return null
         return store.writing { store.write(FolderStore.Shelf(key, name, color, old?.order)); key }?.also { store.changedHere() }
@@ -125,7 +127,7 @@ class StoredCalendars(
         val id = draft.id
         if (id == null) {
             if (store.shelf(draft.calendar) == null) return null
-            val key = Sync.uuid7(now())
+            val key = FolderStore.newKey(now())
             return store.writing { store.write(key, draft.calendar, if (draft.task != null) IcalTask.create(draft, key, zone(), now()) else IcalItem.create(draft, key, zone(), now())); key }?.also { store.changedHere() }
         }
         val kept = store.item(id.substringBefore('/')) ?: return null
@@ -133,7 +135,7 @@ class StoredCalendars(
             val text = task.save(draft, now()) ?: return null
             return store.writing { store.write(kept.key, kept.shelf, text); kept.key }.also { store.changedHere() }
         }
-        val added = Sync.uuid7(now())
+        val added = FolderStore.newKey(now())
         val change = kept.item.save(draft, id.substringAfter('/', "").ifEmpty { null }, scope, now(), added) ?: return null
         return store.writing {
             // The new series first: should the second write fail, some times show twice and none is lost.
@@ -146,7 +148,7 @@ class StoredCalendars(
     /** Keeps the event as the file has it; one that is here already, under any calendar, is replaced by it: a timetable that changed. */
     override suspend fun add(event: FileEvent, calendar: String): String? {
         if (!ready() || store.shelf(calendar) == null) return null
-        val key = store.items.firstOrNull { it.item.uid == event.uid }?.key ?: Sync.uuid7(now())
+        val key = store.items.firstOrNull { it.item.uid == event.uid }?.key ?: FolderStore.newKey(now())
         return store.writing { store.write(key, calendar, event.text); key }?.also { store.changedHere() }
     }
 
@@ -193,10 +195,13 @@ class StoredCalendars(
 
     override fun observe(onChange: () -> Unit): Subscription = store.observe(onChange)
 
-    internal companion object {
+    companion object {
+        /** The calendar a device or an account starts with. */
+        val first = CalendarInfo("", "Personal", 0x2E8B57)
+
         private val COLORS = intArrayOf(0x3367D6, 0xD9822B, 0x8E44AD, 0xB3475E, 0x2E8B57, 0x00838F)
 
         // One that names no colour always gets the same.
-        fun colorFor(key: String): Int = COLORS[key.hashCode().mod(COLORS.size)]
+        internal fun colorFor(key: String): Int = COLORS[key.hashCode().mod(COLORS.size)]
     }
 }

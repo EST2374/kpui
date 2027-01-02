@@ -3,8 +3,9 @@ package dev.kpui.examples.apps.calendar
 import dev.kpui.SettingsStore
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.sync.FolderStore
-import java.util.Locale
-import java.util.TimeZone
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.systemCountry
+import dev.kpui.examples.platform.systemZone
 
 /**
  * The public holidays of the places the user chose, a calendar for each (APPS-ROADMAP.md, W12):
@@ -16,7 +17,7 @@ import java.util.TimeZone
  * Which places there are, their names, colours and reminders are in the app's [settings], on each
  * device. [home] is the country the device is set to, which is offered first.
  */
-class HolidayCalendar(private val settings: SettingsStore, private val home: String = Locale.getDefault().country) : CalendarSource {
+class HolidayCalendar(private val settings: SettingsStore, private val home: String = systemCountry) : CalendarSource {
     private class Look(val place: HolidayPlace, val name: String, val color: Int, val lead: Int?)
 
     private var listeners = emptyList<() -> Unit>()
@@ -91,7 +92,7 @@ class HolidayCalendar(private val settings: SettingsStore, private val home: Str
     }
 
     override suspend fun file(id: String, start: Long, scope: EditScope): String? =
-        draft(id, start)?.toFile(id, TimeZone.getDefault(), System.currentTimeMillis())
+        draft(id, start)?.toFile(id, systemZone, systemClock.now())
 
     override suspend fun save(draft: EventDraft, scope: EditScope): String? = null
     override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean = false

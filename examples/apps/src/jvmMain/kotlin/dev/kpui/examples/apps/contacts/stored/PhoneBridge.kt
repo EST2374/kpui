@@ -90,7 +90,8 @@ class PhoneBridge(
         if (!book.on || !store.ready()) return@withLock
         collect()
         apply()
-        if (!met.isFile) store.writing { met.writeText("") }
+        // The store makes its folder with the first contact it writes, and there may be none yet.
+        if (!met.isFile) store.writing { met.parentFile?.mkdirs(); met.writeText("") }
     }
 
     private suspend fun collect() {

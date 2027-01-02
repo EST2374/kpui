@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -47,13 +48,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * and public holidays.
  */
 internal class DesktopCalendars(val folder: File, val backend: Backend) {
-    val stored = StoredCalendars(folder, starting = CalendarSync.first, account = { CalendarSync.place(backend, "This computer") })
+    val stored = StoredCalendars(JavaFolder(folder), starting = CalendarSync.first, account = { CalendarSync.place(backend, "This computer") })
 
     val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER))
 
     /** The birthdays; `null` for a user without contacts on this computer. */
     val birthdays = File(folder.absoluteFile.parentFile, "contacts").takeIf(File::isDirectory)
-        ?.let { BirthdayCalendar(StoredBirthdays(it), Kpui.settings(OWN_CALENDAR_SETTINGS)) }
+        ?.let { BirthdayCalendar(StoredBirthdays(JavaFolder(it)), Kpui.settings(OWN_CALENDAR_SETTINGS)) }
 
     /** The public holidays of the places the user chose. */
     val holidays = HolidayCalendar(Kpui.settings(OWN_CALENDAR_SETTINGS))

@@ -25,6 +25,7 @@ import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.noMatch
 import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.twoLines
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -405,11 +406,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             row(); itemsCenter(); gap(6.px); h(TITLE_BAR.px); px(12.px); flexNone()
             topHeading(back = { headerButton("trash-back", GalleryIcons.Back, "Back") { model.back() } }) {
-                div {
-                    col(); minW(0.px)
-                    text("Trash")
-                    text(if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items))) { size(12.px); weight(FontWeight.Normal); color(palette.textMuted) }
-                }
+                twoLines("Trash", if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items)))
             }
             if (items.isNotEmpty()) topActions {
                 div {
@@ -467,11 +464,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         if (model.selecting) selectionBar() else div {
             row(); itemsCenter(); gap(6.px); h(TITLE_BAR.px); px(12.px); flexNone()
             topHeading(back = { headerButton("album-back", GalleryIcons.Back, "Back") { model.back() } }) {
-                div {
-                    col(); minW(0.px)
-                    text(album.name) { ellipsis() }
-                    text(albumCount(album)) { size(12.px); weight(FontWeight.Normal); color(theme.palette.textMuted) }
-                }
+                twoLines(album.name, albumCount(album))
             }
             if (album.own) topActions {
                 headerButton("album-add", GalleryIcons.Plus, "Add photos") { model.pickFor(album) }
@@ -522,11 +515,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             row(); itemsCenter(); gap(6.px); h(TITLE_BAR.px); px(12.px); flexNone()
             topHeading(back = { headerButton("pick-close", GalleryIcons.Close, "Cancel") { model.back() } }) {
-                div {
-                    col(); minW(0.px)
-                    text(if (count == 0) "Choose photos" else "$count selected") { ellipsis() }
-                    text("For ${album.name}") { size(12.px); weight(FontWeight.Normal); color(palette.textMuted); ellipsis() }
-                }
+                twoLines(if (count == 0) "Choose photos" else "$count selected", "For ${album.name}")
             }
             button("Add", ButtonVariant.Primary, enabled = count > 0) { id("pick-add"); flexNone(); onClick { model.addPicked() } }
         }

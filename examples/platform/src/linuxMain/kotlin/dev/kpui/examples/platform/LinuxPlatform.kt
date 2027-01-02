@@ -19,6 +19,7 @@ import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okio.ByteString.Companion.toByteString
 import platform.posix.LC_TIME
 import platform.posix.getenv
 import platform.posix.localtime_r
@@ -69,6 +70,29 @@ actual val systemLanguage: String by lazy {
 
 internal fun languageOf(locale: String?): String =
     locale.orEmpty().takeWhile { it in 'a'..'z' || it in 'A'..'Z' }.lowercase().takeIf { it.length in 2..3 } ?: "en"
+
+actual val systemCountry: String by lazy {
+    // LC_ADDRESS is the C library's own word for where the user lives; most systems say it with LANG alone.
+    countryOf(listOf("LC_ALL", "LC_ADDRESS", "LANG").firstNotNullOfOrNull { name -> getenv(name)?.toKString()?.takeIf { it.isNotEmpty() } })
+}
+
+/** The country in a locale's name: "AT" in `de_AT.UTF-8@euro`, nothing in `C` and in `de`. */
+internal fun countryOf(locale: String?): String =
+    locale.orEmpty().substringBefore('.').substringBefore('@').substringAfter('_', "").uppercase().takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } }.orEmpty()
+
+actual fun sha1(bytes: ByteArray): ByteArray = bytes.toByteString().sha1().toByteArray()
+
+// "MemAvailable" is the kernel's own estimate of what a program can take without others being swapped out.
+actual fun memoryLeft(): Long? = try {
+    availableIn(PosixFolder("/proc").read("meminfo").decodeToString())
+} catch (_: IOException) {
+    null
+}
+
+/** The bytes `/proc/meminfo` counts as available, or `null` where its text does not say. */
+internal fun availableIn(meminfo: String): Long? =
+    meminfo.lineSequence().firstOrNull { it.startsWith("MemAvailable:") }
+        ?.substringAfter(':')?.trim()?.substringBefore(' ')?.toLongOrNull()?.let { it * 1024 }
 
 actual val systemClock: WallClock = object : WallClock {
     override fun now(): Long = Clock.System.now().toEpochMilliseconds()
