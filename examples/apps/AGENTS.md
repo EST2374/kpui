@@ -61,7 +61,10 @@ The root `AGENTS.md` applies; besides it:
   calendars and the contacts' cards). A view of a moved app names what stays with the JVM by an
   interface (`CalendarAccount` for the calendar's sync, as `NotesAccount` for the notes'). The calendars
   from the web are common (`SubscribedCalendars`, fetched by `WebCalendarFetch` on `examples/platform`'s
-  `httpGet`); only the client the JVM's desktop app and Android fetch them with stays there (`UrlCalendarFetch`). The files' storage on a disk is common too
+  `httpGet`); only the client the JVM's desktop app and Android fetch them with stays there (`UrlCalendarFetch`). What reminds of
+  events on a computer is common as well (`FolderReminders`, over `examples/platform`'s `Programs` and `HeldFile`), for
+  the calendar with a JVM and the one without, which may have the same folder: the files in it, the lock and
+  the words one start tells another (`CalendarStart`) are the same for both. The files' storage on a disk is common too
   (`DiskFiles`, on `examples/platform`'s `Disk`), and with it the rules: no path, link or zip entry leads out of
   the folder, a zip leaves room on the disk, the trash's layout. A new rule gets its test in `DiskFilesTest`, which
   runs over every `Disk` and both kinds of `Zips`. Only zip files are written and read twice, by Java's classes

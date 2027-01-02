@@ -11,7 +11,9 @@ plugins {
 // calculator decimal numbers that stay exact (Decimal), the clock the time zones (Zone), the
 // contacts' store a checksum (Hashes.kt), the log viewer a file that is held open and read at any
 // place (OpenFile) and what is left of memory, the links text in the encodings the web names
-// (Text.kt: Java's on the JVM, the C library's iconv on Linux, the browser's in a page). On the JVM
+// (Text.kt: Java's on the JVM, the C library's iconv on Linux, the browser's in a page), the calendar's
+// reminders other programs to run and a file that programs take turns with (Programs.kt: on the desktop's
+// JVM and on Linux, which alone have them). On the JVM
 // and on Android the decimals and the zones are Java's own classes under another name, so nothing
 // changes there. On Linux and in a browser the decimals are written in Kotlin and held to Java's
 // answers by the tests; the zones are kotlinx-datetime's on Linux and the browser's own in a

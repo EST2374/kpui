@@ -3,6 +3,7 @@ package dev.kpui.examples.desktop
 import dev.kpui.examples.apps.calculator.CalculatorModel
 import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.calculatorSkins
+import dev.kpui.examples.apps.calendar.CalendarStart
 import dev.kpui.skin.SkinHost
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
@@ -97,7 +98,7 @@ fun main(args: Array<String>) {
     }
     val app = args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')
     val calendars = if (app == "calendar") args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File) else null
-    if (calendars != null && "--remind" in args) {
+    if (calendars != null && CalendarStart.REMIND in args) {
         remindOfEvents(calendars.absoluteFile, backend())
         exitProcess(0)
     }
@@ -109,14 +110,8 @@ fun main(args: Array<String>) {
         else -> null
     }
     // The calendar that is open would have done it itself.
-    val done = args.firstOrNull { it.startsWith("--done=") }
-    if (calendars != null && done != null) {
-        tickOff(calendars.absoluteFile, backend(), done.substringAfter('='))
-        exitProcess(0)
-    }
-    val later = args.firstOrNull { it.startsWith("--later=") }
-    if (calendars != null && later != null) {
-        remindLater(calendars.absoluteFile, backend(), later.substringAfter('='))
+    if (calendars != null && CalendarStart.isQuiet(calendarAsked(args))) {
+        answerReminder(calendars.absoluteFile, backend(), calendarAsked(args))
         exitProcess(0)
     }
     application {
@@ -412,48 +407,40 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let { File(it).absoluteFile }
             val calendars = folder?.let { DesktopCalendars(it, backend()) }
             val sync = calendars?.sync()
-            val settings = Kpui.settings(if (folder == null) "calendar" else OWN_CALENDAR_SETTINGS)
-            val reminders = if (calendars != null && DesktopNotifications.available) DesktopReminders(calendars, settings) else null
+            val settings = Kpui.settings(if (folder == null) "calendar" else dev.kpui.examples.apps.calendar.FolderCalendars.SETTINGS)
+            val reminders = calendars?.reminders?.takeIf { it.reminds }
             var opened: DesktopWindow? = null
             val holidays = calendars?.holidays ?: dev.kpui.examples.apps.calendar.HolidayCalendar(settings)
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
                 calendars?.all ?: dev.kpui.examples.apps.calendar.JoinedCalendars.withHolidays(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), holidays), ThisComputer { opened!! }, time, settings,
-                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays, holidays = holidays,
+                if (calendars != null) DesktopCalendarPlatform(calendars.reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays, holidays = holidays,
             )
-            fun open(asked: String) {
-                when {
-                    asked == "show" -> {}
-                    asked.startsWith("--event=") -> model.openLink(asked.substringAfter('='))
-                    asked.startsWith("--done=") -> model.doneLink(asked.substringAfter('='))
-                    asked.startsWith("--later=") -> laterAsked(asked.substringAfter('='))?.let { (link, minutes) -> reminders?.later(link, minutes) }
-                    asked.startsWith("webcal", ignoreCase = true) -> if (calendars != null) model.askSubscribe(asked)
-                    else -> {
-                        val file = File(asked)
-                        model.importFile(file.name) {
-                            withContext(Dispatchers.IO) {
-                                if (file.length() > dev.kpui.examples.apps.calendar.CalendarFile.MOST_BYTES) throw java.io.IOException("too large for a calendar")
-                                file.readBytes()
-                            }
-                        }
-                    }
+            fun open(asked: String) = CalendarStart.open(asked, model, reminders, hasOwn = calendars != null) { path ->
+                withContext(Dispatchers.IO) {
+                    val file = File(path)
+                    if (file.length() > dev.kpui.examples.apps.calendar.CalendarFile.MOST_BYTES) throw java.io.IOException("too large for a calendar")
+                    file.readBytes()
                 }
             }
             var reminding: Subscription? = null
+            var signing: Subscription? = null
             window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
                 opened = it
                 model.resume()
                 sync?.start()
                 reminding = reminders?.start()
+                signing = reminders?.let { calendars?.backend?.onAccountChange { _ -> it.changed() } }
                 open(calendarAsked(args))
                 instance?.onStartedAgain = { asked ->
                     javax.swing.SwingUtilities.invokeLater {
                         // A tick needs no window, and neither does a reminder that is put off.
-                        if (!asked.startsWith("--done=") && !asked.startsWith("--later=")) raise(it)
+                        if (!CalendarStart.isQuiet(asked)) raise(it)
                         open(asked)
                     }
                 }
             }.whenClosed {
                 reminding?.cancel()
+                signing?.cancel()
                 model.pause()
                 sync?.release()
                 model.release()
@@ -615,14 +602,8 @@ private fun SkinHost.followFile(args: Array<String>) {
  * its reminder names it; a task to tick off, `--done=...`; a reminder to show again, `--later=...`; or nothing but the calendar, "show". The one that
  * runs is told so too.
  */
-private fun calendarAsked(args: Array<String>): String {
-    args.firstOrNull { it.startsWith("--event=") || it.startsWith("--done=") || it.startsWith("--later=") }?.let { return it }
-    val named = args.firstOrNull { !it.startsWith("--") } ?: return "show"
-    return when {
-        named.startsWith("webcal", ignoreCase = true) && "://" in named -> named
-        named.startsWith("file:") -> File(java.net.URI(named)).path
-        else -> File(named).absolutePath
-    }
+private fun calendarAsked(args: Array<String>): String = CalendarStart.asked(args.asList()) { named ->
+    (if (named.startsWith("file:")) File(java.net.URI(named)) else File(named).absoluteFile).path
 }
 
 /** What the calendar asks of a computer: files come from the system's dialog, and one to share is saved, since there is no app to hand it to. */

@@ -1861,7 +1861,7 @@ on-screen keyboard work in the gallery's text field.
     stay, behind two interfaces the views name (`CalendarAccount`, `CalendarSubscriptions`): the
     sync with kpui-backend, until `examples/backend-client` moves, the calendars fetched from the
     web, and what Android's own calendars and contacts are read with. The native program has no
-    reminders yet and opens no calendar file.
+    reminders yet and opens no calendar file (since 2027-01-02 it does both, below).
   - Done 2027-01-02: the log viewer, as the program `kpui-logs`, and what reads the page behind a
     link. `examples/platform` got a file that is held open and read at any place (`OpenFile`, from
     `Folder.open`; `pread` on Linux, a channel on the JVM), so a log of gigabytes is read where it
@@ -1894,7 +1894,8 @@ on-screen keyboard work in the gallery's text field.
     counted as they arrive and once more unpacked. The JVM's desktop app and Android keep their
     own client (`UrlCalendarFetch`), which also follows an old `http:` link. What an address is
     the app decides itself now, as strictly as `java.net.URI` did, which a test holds it to. The
-    native program reminds of none of their events yet and opens no `webcal:` link.
+    native program reminds of none of their events yet and opens no `webcal:` link (it does
+    since the same day, below).
   - Done 2027-01-02: zip files and the pictures' previews in `kpui-files`. Okio brings the
     packing (zlib's deflate) and no more: it writes no zip, and its reader checks no check sums,
     names no password and takes the names in a zip for paths of its own. So
@@ -1922,6 +1923,16 @@ on-screen keyboard work in the gallery's text field.
     of that name; a search went round a link that leads back; and a zip could be written outside the
     storage through a link that leads nowhere. Looking through 60,000 files for a search takes
     0.08 s on a computer where it took 0.2 s, since the system is asked about each file once.
+  - Done 2027-01-02: `kpui-calendar` reminds of events, also while it is closed, and opens the
+    calendar files and `webcal:` links it is given. What did that for the JVM's calendar is common
+    code now (`FolderReminders`): a timer of the user's systemd starts the program for a moment
+    when something is due, which shows it through `notify-send` and sets the next one. A whole
+    such start takes 0.1 s, with a JVM 0.8 s. `examples/platform` got what it needs of a system: other
+    programs to run (`Programs`) and a file that programs take turns with (`HeldFile`). The
+    two calendars can have the same folder: they hold one lock, so nothing comes twice, and a second
+    start, of either, tells the window that is open. Only a program that is installed can be started
+    by a timer, so there is `:examples:apps-native:installCalendar`; without systemd, or run from
+    the build, the calendar reminds while it is open. Not there yet: the sync with kpui-backend.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla

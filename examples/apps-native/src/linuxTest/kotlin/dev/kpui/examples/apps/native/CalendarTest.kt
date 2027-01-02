@@ -7,17 +7,20 @@ import dev.kpui.ThemeMode
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.calendar.BirthdayCalendar
 import dev.kpui.examples.apps.calendar.CalendarModel
+import dev.kpui.examples.apps.calendar.CalendarRings
 import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.EditScope
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.FetchedCalendar
 import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
+import dev.kpui.examples.apps.calendar.ReminderProgram
 import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.RepeatUnit
 import dev.kpui.examples.apps.calendar.StoredBirthdays
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
+import dev.kpui.examples.apps.calendar.TaskState
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.calendarThemes
 import dev.kpui.examples.apps.clock.SetClockTime
@@ -26,6 +29,7 @@ import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.stored.StoredContacts
 import dev.kpui.examples.platform.Folder
 import dev.kpui.examples.platform.PosixFolder
+import dev.kpui.examples.platform.Programs
 import dev.kpui.examples.platform.readText
 import dev.kpui.examples.platform.zoneNamed
 import dev.kpui.kpuiTest
@@ -78,6 +82,31 @@ class CalendarTest {
     private fun stored() = StoredCalendars(calendars, { vienna }, time::now, Dispatchers.Unconfined, StoredCalendars.first)
 
     private fun at(day: Long, hour: Int) = day * WallTime.DAY + hour * 60
+
+    @Test
+    fun theProgramRemindsWithoutAWindow() {
+        val commands = ArrayList<List<String>>()
+        val programs = object : Programs {
+            override fun variable(name: String): String? = if (name == "XDG_CONFIG_HOME") "$place/contacts" else null
+            override fun run(command: List<String>): String? = "".also { commands += command }
+        }
+        fun calendar() = LinuxCalendars("$place/calendar", time, programs, ReminderProgram("$place/kpui-calendar", "kpui-native-calendar"))
+        val task = runBlocking {
+            stored().save(EventDraft(calendar = stored().calendars().first().id, title = "Water the flowers", start = at(today, 11), end = at(today, 11), notify = listOf(30), task = TaskState()))!!
+        }
+        remindOfEvents(calendar())
+        val timer = contacts.list("systemd/user")!!.single { it.name.endsWith(".timer") }.name
+        assertTrue("OnCalendar=2027-03-24 10:30:00\n" in contacts.readText("systemd/user/$timer"))
+        fun shown() = commands.count { command -> command.any { "notify-send --action" in it } }
+        assertEquals(0, shown())
+        time.millis += 30 * 60_000
+        remindOfEvents(calendar())
+        remindOfEvents(calendar())
+        assertEquals(1, shown())
+        // The button on it, pressed while the calendar is closed.
+        answerReminder(calendar(), "--done=" + CalendarRings.link(task, at(today, 11)))
+        assertTrue(runBlocking { stored().tasks() }.single().isDone)
+    }
 
     @Test
     fun theSamplesAreDrawn() = kpuiTest {

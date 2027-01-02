@@ -31,6 +31,7 @@ internal class MemoryFolder(var refuses: (path: String) -> Boolean = { false }) 
     }
 
     override fun entry(path: String): FolderEntry? {
+        if (path.isEmpty()) return FolderEntry("", true, 0)
         val name = path.substringAfterLast('/')
         files[path]?.let { return FolderEntry(name, false, it.modified, it.bytes.size.toLong()) }
         return if (path in folders) FolderEntry(name, true, 0) else null
