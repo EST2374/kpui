@@ -4,6 +4,7 @@ import dev.kpui.Notification
 import dev.kpui.NotificationChannel
 import dev.kpui.NotificationImportance
 import dev.kpui.SettingsStore
+import dev.kpui.examples.apps.clockText
 
 /**
  * Which notifications the weather sends, as the user chose on the places' page: none until one
@@ -26,8 +27,8 @@ data class NoticeChoices(
     /** Whether the weather has to be looked at through the day, not only once for [summary]. */
     val watches: Boolean get() = rain || warnings
 
-    /** [summaryAt] as a clock shows it: "07:00". */
-    val summaryClock: String get() = "${(summaryAt / 60).toString().padStart(2, '0')}:${(summaryAt % 60).toString().padStart(2, '0')}"
+    /** [summaryAt] as the apps write a time: "7:00". */
+    val summaryClock: String get() = clockText(summaryAt)
 
     /** The choices in a line for the settings, read again by [read]. */
     fun line(): String = listOf(summary, summaryAt, rain, warnings).joinToString("\t")

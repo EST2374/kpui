@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.messages
 
+import dev.kpui.examples.apps.formatDuration
 import dev.kpui.Entity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -193,7 +194,4 @@ class VoiceModel(private val audio: MessageAudio, private val onEnded: (String) 
 }
 
 /** A duration of [millis] as a voice message shows it: `0:07`, `1:23`. */
-fun clipTime(millis: Long): String {
-    val seconds = (maxOf(0, millis) + 500) / 1000
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-}
+fun clipTime(millis: Long): String = formatDuration(((maxOf(0, millis) + 500) / 1000).toInt())

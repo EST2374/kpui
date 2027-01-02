@@ -50,7 +50,7 @@ fun ParentElement.outdatedNote(sync: Sync, look: Div.() -> Unit = {}) {
     val palette = theme.palette
     val box = Div()
     box.apply {
-        id("outdated"); col(); gap(6.px); p(14.px); rounded(12.px); bg(palette.surface); flexNone()
+        id("outdated"); col(); gap(6.px); p(14.px); corners(14.px); bg(palette.surface); flexNone()
         look()
         text(if (outdated == Outdated.App) "Update to keep syncing" else "Your server needs an update") { size(16.px); weight(FontWeight.SemiBold) }
         text(

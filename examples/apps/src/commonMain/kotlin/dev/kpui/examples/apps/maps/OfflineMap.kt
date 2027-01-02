@@ -139,14 +139,6 @@ class OfflineMap internal constructor(private val maps: MapsModel) : Entity() {
         /** The most one route's map takes, in bytes: what OpenFreeMap allows a user to save at once. */
         const val MOST_BYTES = 50L * 1024 * 1024
 
-        /** [bytes] in words: "0.4 MB", "12 MB". */
-        fun size(bytes: Long): String {
-            // Something is never nothing.
-            val tenths = ((bytes * 10 + MEGABYTE / 2) / MEGABYTE).coerceAtLeast(if (bytes > 0) 1 else 0)
-            return if (tenths >= 100) "${(tenths + 5) / 10} MB" else "${tenths / 10}.${tenths % 10} MB"
-        }
-
-        private const val MEGABYTE = 1024L * 1024
     }
 }
 

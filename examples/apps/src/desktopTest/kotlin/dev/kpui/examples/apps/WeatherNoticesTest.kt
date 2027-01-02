@@ -76,7 +76,7 @@ class WeatherNoticesTest {
         val chosen = NoticeChoices(summary = true, summaryAt = 6 * 60 + 30, rain = true, warnings = false)
         WeatherNotices.keep(settings, chosen)
         assertEquals(chosen, WeatherNotices.choices(settings))
-        assertEquals("06:30", chosen.summaryClock)
+        assertEquals("6:30", chosen.summaryClock)
         // What nobody can read is what nobody chose.
         assertEquals(NoticeChoices(), NoticeChoices.read("true\t9999"))
         assertEquals(7 * 60, NoticeChoices.read("true\t9999\tfalse\tfalse").summaryAt)
@@ -197,13 +197,13 @@ class WeatherNoticesTest {
         val night = due(choices, settings, at(22, 30), warnings = listOf(storm, ice)).post.single()
         assertEquals(WeatherNotices.warningChannel, night.channel)
         assertEquals("Orange warning: wind", night.title)
-        assertEquals("Vienna. Until 06:00 tomorrow.", night.text)
+        assertEquals("Vienna. Until 6:00 tomorrow.", night.text)
         assertTrue(WeatherNotices.worthALook(choices, settings, at(3), zone), "a warning can come at any hour")
         assertEquals(emptyList(), due(choices, settings, at(23, 30), warnings = listOf(storm, ice)).post, "not twice")
 
         val morning = due(choices, settings, at(7, 5, day = 1), warnings = listOf(ice))
         assertEquals("Yellow warning: black ice", morning.post.single().title)
-        assertEquals("Vienna. Until 09:00 today.", morning.post.single().text)
+        assertEquals("Vienna. Until 9:00 today.", morning.post.single().text)
         assertEquals(listOf(night.id), morning.cancel, "the storm is over, and so is its notification")
 
         // The ice gets worse: that is a new warning.
@@ -281,7 +281,7 @@ class WeatherNoticesTest {
         window.clickText("The day's weather")
         assertEquals(NoticeChoices(summary = true), model.notices)
         assertEquals(NoticeChoices(summary = true), planner.plans.last())
-        assertTrue(window.shows("07:00"))
+        assertTrue(window.shows("7:00"))
         assertTrue(window.shows("once a day while the app is closed"))
 
         window.clickText("Rain soon")
@@ -313,7 +313,7 @@ class WeatherNoticesTest {
         window.settle()
         assertEquals(8 * 60, model.notices.summaryAt)
         assertEquals(8 * 60, planner.plans.last().summaryAt, "the look is planned for the new hour")
-        assertTrue(window.shows("08:00"))
+        assertTrue(window.shows("8:00"))
 
         window.click("notice-summary-time")
         window.settle()

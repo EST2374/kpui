@@ -4,7 +4,7 @@ import dev.kpui.CalendarDate
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.steps.StepLog
 import dev.kpui.examples.apps.steps.StepReading
-import java.util.TimeZone
+import dev.kpui.examples.platform.zoneNamed
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 
 /** W13 of APPS-ROADMAP.md: days and hours made from what the phone's step sensor says. */
 class StepLogTest {
-    private val vienna = TimeZone.getTimeZone("Europe/Vienna")
+    private val vienna = zoneNamed("Europe/Vienna")
     private val settings = SettingsStore.inMemory()
     private val log = StepLog(settings)
 

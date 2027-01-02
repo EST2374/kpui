@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.text.format.DateFormat
 import android.widget.Toast
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
@@ -13,6 +14,7 @@ import dev.kpui.android.AndroidSettingsHost
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Feedback
 import dev.kpui.examples.apps.Moving
+import dev.kpui.examples.apps.TimeStyle
 import dev.kpui.examples.apps.WhatsNew
 import dev.kpui.examples.statusbar.StatusBarTeller
 
@@ -32,6 +34,8 @@ class ExamplesApplication : Application() {
         Kpui.settingsHost = AndroidSettingsHost(this)
         // The shape and the colour the user picked for all apps, before the first one shows.
         AppLook.keepIn(Kpui.settings(AppLook.STORE))
+        // Times as the phone's own clock shows them, which the user can switch while an app is open.
+        TimeStyle.twelveHours = { !DateFormat.is24HourFormat(this) }
         LookProvider.announceChanges(this)
         LookFollower.start(this)
         // Over an app kpui's own status bar takes the app's colour.

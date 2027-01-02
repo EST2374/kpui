@@ -48,7 +48,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
                     section("A group's link")
                     settingRow(ChatIcons.People, "Join this group", "Or ask to, where somebody has to let you in", "group-link") {
                         button("Join", ButtonVariant.Primary) {
-                            id("join-group"); h(44.px)
+                            id("join-group")
                             onClick {
                                 model.joinGroup(query)
                                 query = ""
@@ -71,7 +71,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
                 for (person in contacts) {
                     val asked = person.name in model.invited
                     personRow(model, person, person.address) {
-                        button(if (asked) "Invited" else "Invite", enabled = !asked) { id("invite-${person.name}"); h(44.px); onClick { model.invite(person) } }
+                        button(if (asked) "Invited" else "Invite", enabled = !asked) { id("invite-${person.name}"); onClick { model.invite(person) } }
                     }
                 }
                 val found = model.found
@@ -113,7 +113,7 @@ internal class PeopleView(private val model: ChatModel) : View() {
         div {
             row(); itemsCenter(); gap(14.px)
             groupPicture()
-            textField(groupName, placeholder = "Name of the group", style = { id("group-name"); h(CONTROL.px); px(16.px); flex1(); minW(0.px); bg(theme.palette.window) }) { groupName = it }
+            textField(groupName, placeholder = "Name of the group", style = { id("group-name"); px(16.px); flex1(); minW(0.px); bg(theme.palette.window) }) { groupName = it }
         }
         if (model.groupPicture != null) text("Everybody in the group sees the picture, and so does your server.") {
             size(13.px); lineHeight(1.4f); color(theme.palette.textMuted)
@@ -221,7 +221,7 @@ internal class YouView(private val model: ChatModel) : View() {
                     if (model.exports) {
                         val running = model.exported
                         if (running == null) settingRow(ChatIcons.Import, "Save your chats", "All of them, as a file", "export", onClick = { saving = true }) { forth() }
-                        else settingRow(ChatIcons.Import, "Saving your chats", running, "export") { button("Cancel") { id("export-cancel"); h(44.px); onClick { model.cancelExport() } } }
+                        else settingRow(ChatIcons.Import, "Saving your chats", running, "export") { button("Cancel") { id("export-cancel"); onClick { model.cancelExport() } } }
                     }
                     switchRow(ChatIcons.Bell, "Words in notifications", "Otherwise only that someone wrote", "previews", model.previews) { model.previews = it }
                 }
@@ -267,7 +267,7 @@ internal class YouView(private val model: ChatModel) : View() {
 
 /** A row with a switch at its end; the whole row turns it. */
 private fun ParentElement.switchRow(icon: String, title: String, line: String, key: String, on: Boolean, change: (Boolean) -> Unit) =
-    settingRow(icon, title, line, key, onClick = { change(!on) }) { switch(on, style = { id("switch"); label(title) }) { change(it) } }
+    switchItem(title, on, line, icon, style = { id(key) }, onChange = change)
 
 /** Asks before something that can't be taken back. */
 internal fun Div.confirm(open: Boolean, title: String, line: String, yes: String, danger: Boolean = true, onClose: () -> Unit, run: () -> Unit) =
@@ -454,7 +454,7 @@ internal class PageView(private val model: ChatModel) : View() {
                 for (person in chat.knocking) personRow(model, person, person.address, side = 40f) {
                     px(16.px); gap(10.px); id("knocking-${person.address}")
                     if (person.address in rights.below) tool(AppIcons.Close, "Don't let ${person.name} in", "refuse") { model.removePerson(chat.id, person) }
-                    if (rights.add) button("Let in", ButtonVariant.Primary) { id("let-in"); h(44.px); label("Let ${person.name} in"); onClick { model.addPeople(chat.id, listOf(person)) } }
+                    if (rights.add) button("Let in", ButtonVariant.Primary) { id("let-in"); label("Let ${person.name} in"); onClick { model.addPeople(chat.id, listOf(person)) } }
                 }
             }
         }
@@ -554,7 +554,7 @@ internal class PageView(private val model: ChatModel) : View() {
             settingRow(ChatIcons.Phone, "This device", "In use now", "this-device")
             for (device in model.devices) {
                 settingRow(ChatIcons.Computer, device.name, device.lastUsed, "device-${device.id}") {
-                    button("Sign out", enabled = !model.proving) { id("sign-out-${device.id}"); h(44.px); onClick { model.signOutDevice(device) } }
+                    button("Sign out", enabled = !model.proving) { id("sign-out-${device.id}"); onClick { model.signOutDevice(device) } }
                 }
             }
         }

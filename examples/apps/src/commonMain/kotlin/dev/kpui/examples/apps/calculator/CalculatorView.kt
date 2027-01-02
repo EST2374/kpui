@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.pageHeight
 import dev.kpui.examples.apps.pageWidth
@@ -22,7 +23,7 @@ fun calculatorThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mo
 data class NumberSymbols(val decimal: Char, val group: Char) {
     companion object {
         /** The symbols of the system's language and country. */
-        fun system(): NumberSymbols = java.text.DecimalFormatSymbols.getInstance().let { NumberSymbols(it.decimalSeparator, it.groupingSeparator) }
+        fun system(): NumberSymbols = dev.kpui.examples.platform.systemNumberSigns.let { NumberSymbols(it.decimal, it.group) }
 
         /** A point and commas, as in English. */
         val English = NumberSymbols('.', ',')
@@ -533,7 +534,7 @@ class CalculatorView(
     private fun shown(value: Double): String {
         if (!value.isFinite()) return "—"
         // Twelve significant digits, as the display rounds, take a Double's conversion noise away.
-        val text = Arithmetic.format(java.math.BigDecimal(value), digits = 12, group = symbols.group.toString())
+        val text = Arithmetic.format(dev.kpui.examples.platform.Decimal(value), digits = 12, group = symbols.group.toString())
         return text.replace('.', symbols.decimal).replace('-', '−')
     }
 
@@ -649,10 +650,7 @@ class CalculatorView(
         onBack { model.historyOpen = false }
         val history = model.history
         if (history.isEmpty()) {
-            div {
-                col(); flex1(); center()
-                text("No history yet.") { color(palette.textMuted) }
-            }
+            div { emptyPage("No history yet.", "What you calculate is kept here.", AppIcons.Clock) }
             return@div
         }
         list(count = history.size, key = { "calc-${history.size - it}" }, estimatedHeight = 72.px, block = { flex1() }) { index ->

@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.clock
 
+import dev.kpui.examples.apps.clockText
+import dev.kpui.examples.apps.formatDuration
 import dev.kpui.Entity
 import dev.kpui.Notification
 import dev.kpui.NotificationAction
@@ -12,9 +14,14 @@ import dev.kpui.RecordedNotifications
 import dev.kpui.SettingsStore
 import dev.kpui.Nav
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.Said
+import dev.kpui.examples.platform.name
 import kotlinx.coroutines.Job
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.utcZone
+import dev.kpui.examples.platform.zoneNames
 import kotlinx.coroutines.delay
-import java.util.TimeZone
 
 /** The clock app's pages, as the bar at its bottom switches them. */
 enum class ClockTab { Alarms, World, Stopwatch, Timer }
@@ -52,7 +59,7 @@ interface ClockTime {
     fun now(): Long
 
     /** The zone the phone's clock shows. */
-    val zone: TimeZone
+    val zone: Zone
 
     /** Whether times read "19:02" rather than "7:02 PM". */
     val is24Hour: Boolean
@@ -61,7 +68,7 @@ interface ClockTime {
 /** A [ClockTime] that stands where it is put: the tests and the desktop's pictures. */
 class SetClockTime(
     var millis: Long,
-    override val zone: TimeZone = TimeZone.getTimeZone("UTC"),
+    override val zone: Zone = utcZone,
     override val is24Hour: Boolean = true,
 ) : ClockTime {
     override fun now(): Long = millis
@@ -137,7 +144,7 @@ class RecordedClockPlatform : ClockPlatform {
  */
 class ClockModel(
     private val settings: SettingsStore = SettingsStore.inMemory(),
-    val time: ClockTime = SetClockTime(System.currentTimeMillis()),
+    val time: ClockTime = SetClockTime(systemClock.now()),
     private val platform: ClockPlatform = RecordedClockPlatform(),
     private val notifications: NotificationHost = RecordedNotifications(),
 ) : Entity() {
@@ -415,7 +422,7 @@ class ClockModel(
      * Whether there was one.
      */
     private fun noteMissed(): Boolean {
-        val zone = time.zone.id
+        val zone = time.zone.name
         var found = false
         // In another zone the same hours are other moments: an alarm for tomorrow at 7:00 would seem to have been
         // due this morning, before the phone came here.
@@ -701,7 +708,7 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** The cities of the world clock, as time zone ids ("Asia/Tokyo"). */
-    var cities: List<String> by state(settings.lines(CITIES).filter { TimeZone.getAvailableIDs().contains(it) })
+    var cities: List<String> by state(zoneNames.toSet().let { known -> settings.lines(CITIES).filter { it in known } })
         private set
 
     /** What is typed into the city search. */
@@ -727,10 +734,24 @@ class ClockModel(
         if (nav.top == ClockScreen.AddCity) nav.pop()
     }
 
-    /** Takes [zone] off the world clock. */
+    /** What was just taken off the world clock, and the way back. */
+    val said = Said()
+
+    /** Takes [zone] off the world clock; [said] offers to put it back where it was. */
     fun removeCity(zone: String) {
+        val at = cities.indexOf(zone)
+        if (at < 0) return
         cities = cities - zone
         settings.setLines(CITIES, cities)
+        said.tell("${cityName(zone)} removed") {
+            if (zone !in cities) cities = cities.toMutableList().apply { add(at.coerceAtMost(size), zone) }
+            settings.setLines(CITIES, cities)
+        }
+    }
+
+    override fun release() {
+        said.release()
+        super.release()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -947,11 +968,7 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** [hour]:[minute] as the phone writes times: "7:05" or "7:05 AM". */
-    fun timeText(hour: Int, minute: Int): String = if (time.is24Hour) {
-        "$hour:${two(minute)}"
-    } else {
-        "${(hour + 11) % 12 + 1}:${two(minute)} ${if (hour < 12) "AM" else "PM"}"
-    }
+    fun timeText(hour: Int, minute: Int): String = clockText(hour * 60 + minute, !time.is24Hour)
 
     /** The hour of [millis] in the phone's zone. */
     fun hourOf(millis: Long): Int = ((millis + time.zone.getOffset(millis)).mod(DAY) / 3_600_000L).toInt()
@@ -1026,7 +1043,7 @@ class ClockModel(
 
         /** The time zones that name a city ("Europe/Vienna"), by the city's name. */
         val allCities: List<String> by lazy {
-            TimeZone.getAvailableIDs()
+            zoneNames
                 .filter { id -> id.count { it == '/' } >= 1 && REGIONS.any { id.startsWith("$it/") } }
                 .distinctBy { cityName(it) }
                 .sortedBy { cityName(it) }
@@ -1061,11 +1078,7 @@ fun secondsToDigits(seconds: Int): String {
 /** A length as the timer shows it: "4:05", "1:02:03". */
 fun durationText(millis: Long): String {
     // A running timer shows the second it is in, so it reads 0:01 until it ends.
-    val total = (millis + 999) / 1000
-    val h = total / 3600
-    val m = (total / 60 % 60).toInt()
-    val s = (total % 60).toInt()
-    return if (h > 0) "$h:${two(m)}:${two(s)}" else "$m:${two(s)}"
+    return formatDuration(((millis + 999) / 1000).toInt())
 }
 
 /** The stopwatch's time: "1:05.42", "1:02:03.40"; without [hundredths] "1:05". */

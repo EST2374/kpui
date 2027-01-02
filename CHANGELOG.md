@@ -6,6 +6,19 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a picture whose `ImageRequest.load` ends in a timeout counts as one that cannot be read
+  and makes room for the next. Four of them stopped `Kpui.images` for good.
+- `kpui-core`: `Entity.own` forgets a subscription once the one it returned is cancelled, so an
+  entity that watches one thing after another no longer holds on to all of them. Cancel the
+  returned one, not the one passed in.
+- `kpui-core`: the first read of a `saved` property reads the store and runs `decode` without
+  holding up the windows of other threads.
+- `kpui-core`, Android: a `KpuiView` in a layout with an `android:theme` shades the signs in the
+  system's bars and removes the scrim behind the buttons, as one directly in the activity does.
+- `kpui-core`, desktop: the arrows of the number pad work with NumLock off on Linux, and Ctrl
+  with `[`, `]` or `\` reaches key handlers.
+- `kpui-native`: the number pad's keys reach key handlers: its digits and signs, and with NumLock
+  off its arrows, Home, End and Delete.
 - `kpui-core`: a `uniformList` or a `list` taller than 16 million pixels (700,000 lines of 24) scrolls
   as smoothly as a short one, ten million rows down too. The small steps of a finger, a touchpad or
   the end of a fling were rounded away there, rows stood unevenly, and `scrollToItem` missed by some
@@ -88,6 +101,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   like that title. The content's scroll container leaves `room` at its top. Only behind the status
   bar lies a shade of the page's colour; `topShade(color)` is that shade alone, for a bar placed
   over a picture or a map.
+- `kpui-components`: a `topHeading { }` gives the text in it the size and the weight a `topBar` gives
+  its title there, 20 px in medium weight, so that a bar built by hand looks the same without saying
+  so. A second line in it takes a size and a weight of its own, and the style rule
+  `undertop.heading` changes both.
 - `kpui-core`: a screen reader finds what is in a sheet where it came to rest. The bounds it was
   told stayed those of a frame on the way in, and what was below the window's edge then had none.
 - `kpui-core`: `Div.focusBeforeSiblings()` puts what is in an element before what is in the ones

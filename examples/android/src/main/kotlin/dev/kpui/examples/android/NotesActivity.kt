@@ -62,6 +62,8 @@ class NotesActivity : Activity() {
             Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {
+                override val canShare: Boolean get() = true
+
                 override fun share(subject: String, text: String) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                     if (subject.isNotEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, subject)

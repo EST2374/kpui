@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 
 /**
  * The rain radar as the weather app knows it; [RadarModel] is the only one there is. An app without
@@ -33,7 +35,7 @@ private const val RADAR_ICON = "M12 7.5c1.9 2.3 3 3.9 3 5.4a3 3 0 0 1-6 0c0-1.5 
 internal fun Div.radarRow(open: () -> Unit) {
     val palette = theme.palette
     div {
-        id("open-radar"); row(); itemsCenter(); gap(14.px); mx(12.px); mb(12.px); px(16.px); h(64.px); flexNone(); cursorPointer(); glass()
+        id("open-radar"); row(); itemsCenter(); gap(14.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); px(16.px); h(64.px); flexNone(); cursorPointer(); glass()
         role(Role.Button); label(RADAR_TITLE)
         active { bg(palette.surfacePressed) }
         onClick { open() }

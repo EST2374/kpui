@@ -201,6 +201,29 @@ class ClockViewTest {
     }
 
     @Test
+    fun aCityIsTakenOffWithAMouseAndPutBack() {
+        for (zone in listOf("Asia/Tokyo", "Europe/London")) model.addCity(zone)
+        val window = window()
+        window.click("tab-world")
+        window.advance(0)
+        // A mouse holds nothing: a click opens what a held finger does, and so does its right button.
+        window.click("city-Asia/Tokyo")
+        window.advance(0)
+        window.clickText("Remove")
+        window.advance(0)
+        assertEquals(listOf("Europe/London"), model.cities)
+        assertTrue(window.shows("Tokyo removed"))
+        window.clickText("Undo")
+        window.advance(0)
+        assertEquals(listOf("Asia/Tokyo", "Europe/London"), model.cities)
+        val at = window.boundsOf("city-Europe/London").center
+        window.window.mouseDown(at.x, at.y, MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, MouseButton.Right)
+        window.advance(0)
+        assertTrue(window.shows("Remove"))
+    }
+
+    @Test
     fun aRingingAlarmIsSnoozedFromItsScreen() {
         model.requestAlarm(9, 42, label = "Tea", skipUi = true)
         time.millis += 60_000L

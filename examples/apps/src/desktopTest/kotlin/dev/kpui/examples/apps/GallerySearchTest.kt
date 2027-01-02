@@ -86,7 +86,7 @@ class GallerySearchTest {
         // Inside a word does not count: "apps" is not the start of one.
         window.search("x")
         assertTrue(model.found.isEmpty())
-        assertTrue(window.shows("Nothing found for \"whatsx\"."))
+        assertTrue(window.shows("No photo matches."))
     }
 
     @Test
@@ -141,14 +141,14 @@ class GallerySearchTest {
         window.click("open-search")
         window.advance(600)
         window.renderFrame()
-        assertTrue(window.shows("Album, month, year or file name"))
-        assertFalse(window.shows("Search by album, month, year or file name."), "not a second time under the field")
+        assertTrue(window.shows("Album, date or file name"))
+        assertFalse(window.shows("Search by album, date or file name."), "not a second time under the field")
 
         val (named, _) = open(towns = true)
         named.click("open-search")
         named.advance(600)
         named.renderFrame()
-        assertTrue(named.shows("Album, month, year, place or file name"))
+        assertTrue(named.shows("Album, date, place or file name"))
     }
 
     @Test

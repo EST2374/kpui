@@ -318,6 +318,9 @@ class PhoneModel(val shell: ShellModel, locked: Boolean = false) : Entity() {
         locked = true
     }
 
+    /** Those of the [screens], by their names, that still need the lock screen where [covered] have it: every one of a locked phone. */
+    internal fun screensToCover(screens: List<String>, covered: Set<String>): List<String> = if (locked) screens.distinct() - covered else emptyList()
+
     /** Called once the right PIN was given, or by the swipe where there is none. */
     fun unlock() {
         keypad.hide()

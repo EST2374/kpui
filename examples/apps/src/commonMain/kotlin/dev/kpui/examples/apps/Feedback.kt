@@ -258,7 +258,7 @@ class FeedbackButton(
         flexNone()
         div {
             id("feedback"); size(40.px); roundedFull(); row(); center(); cursorPointer()
-            role(Role.Button); label("Send feedback")
+            asButton("Send feedback")
             active { opacity(0.7f) }
             look()
             onClick { open = true }
@@ -396,7 +396,7 @@ class FeedbackButton(
         } else {
             mailed = false
             noMailApp = true
-            problem = "No mail app took the report. You can write to ${Feedback.MAIL} from anywhere; \"Copy my text\" takes what you wrote along."
+            problem = "No mail app took the report. You can write to ${Feedback.MAIL} from anywhere; “Copy my text” takes what you wrote along."
         }
     }
 
@@ -413,7 +413,7 @@ class FeedbackButton(
         val insults = Insults.find(text)
         insulting = insults.isNotEmpty()
         if (insulting) {
-            val named = insults.take(3).joinToString(", ") { "\"$it\"" }
+            val named = insults.take(3).joinToString(", ") { "“$it”" }
             problem = "Please say it without insults or threats: $named. Nothing was sent, your text is still here."
         }
         return !insulting

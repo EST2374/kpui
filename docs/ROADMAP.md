@@ -1822,8 +1822,36 @@ on-screen keyboard work in the gallery's text field.
     tiles, the store that keeps them and the look they are drawn in (`movedFiles` in
     `examples/apps`). `TilePainter` draws a tile in Kotlin alone, close to what Skia draws, but
     not the streets' names, which the radar never comes near enough for.
-  - Next: the calculator and the clock; named time zones
-    ([#576](https://github.com/EST2374/kpui/issues/576)) come with the clock.
+  - Done 2027-01-01: the calculator and the clock, as the programs `kpui-calculator` and
+    `kpui-clock`. `examples/platform` got what they took from Java: decimal numbers that stay
+    exact (`Decimal`), named time zones with their summer time (`Zone`,
+    [#576](https://github.com/EST2374/kpui/issues/576)) and the signs numbers are written with.
+    On the JVM and on Android the two are Java's own `BigDecimal` and `TimeZone` under another
+    name, so nothing changes on a phone and the apps that have not moved hand theirs over as they
+    are. On Linux and in a browser the decimals are written in Kotlin and give Java's digits and
+    scales (300,000 operations against `BigDecimal` on the JVM; a recorded list of them on Linux
+    and in Chrome). The zones on Linux are kotlinx-datetime's, which reads `/usr/share/zoneinfo`
+    (every zone of the system against the C library), and in a browser they are asked of the
+    browser, whose own are up to date and cost the page nothing, where the library would have it
+    carry a copy of the database.
+    `examples/isle-web` lost its own decimals and zones for these. The clock's model is tested on Linux and in the browser
+    too. Not done: the formatting of dates by locale that #576 also names, and the native clock
+    rings only while its program runs, with the desktop's sound player, which nobody has heard yet.
+  - Done 2027-01-01: the apps that needed little: the phone with its contacts, the messages, the
+    camera, the PDF reader, the settings, the database client and the status bar, which imported
+    nothing of Java's, and the health app with its step counter, which took only its zones from
+    there. They are in `movedApps`, so the compiler keeps Java's classes out of them, and
+    `examples/apps-native` opens each on Linux on what it makes up and uses it a little
+    (`MovedAppsTest`); the step counter's log and the screen time are tested on Linux and in the
+    browser too. They have no programs: nothing on Linux gives them calls, messages, a camera, a
+    PDF's pages, a phone's settings or steps yet, and calls and SMS through ModemManager are a
+    project of their own (below). The contacts' own store (`contacts/stored`) stays with the JVM
+    until the calendar's files and `examples/backend-client` move. Left where they are: Isle and
+    the toolbox, which start every other app, and the music player, which is left out for now.
+  - Next: the calendar, whose zones are there now, with the contacts' store; then the files, the
+    log viewer and the links, which read and write through `java.io`. The desktop shell's own
+    zone reader (`examples/shell/src/linuxMain/kotlin/java/util/TimeZone.kt`) can go for `Zone`
+    when the calendar moves.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla
