@@ -2088,10 +2088,19 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   no server, only the place shown is fetched, and a forecast younger than half an hour is not
   fetched again, whether the widgets or a look got it. The desktop, the native program and the
   browser have nothing that looks while they are closed and offer no such switches.
-  `WeatherNoticesTest` (twelve cases), `WeatherLooksTest` on the simulated Android (five),
-  screenshots `weather-notifications`, `-dark` and `-time`. Left for a phone: that Android
-  starts the looks as planned, also in Doze and with its battery saver, and what a day of them
-  costs.
+  `WeatherNoticesTest` (thirteen cases), `WeatherLooksTest` on the simulated Android (eight),
+  screenshots `weather-notifications`, `-dark` and `-time`. On a Galaxy S24 (2027-01-02, an app
+  of the weather alone) the switches, Android's question and its refusal, the dial and the day's
+  weather worked as meant, the notification a fifth of a second after "Done"; a look that needs
+  no request took 33 to 45 milliseconds. That app fell over at the first switch: Android throws
+  at a job that waits for a network from an app without `ACCESS_NETWORK_STATE`, which the
+  development APK has for the settings' sake. A look now asks only for what the manifest allows,
+  and an app of the weather alone needs that permission and `RECEIVE_BOOT_COMPLETED`. Also from
+  that test: a tap on a notification shows the weather, not the page the app was left on; the
+  hour's row stays in place, pale, while the day's weather is off; and the hourly look comes in
+  the last third of its hour, so two are about an hour apart. Left for a phone: that Android
+  starts the hourly look by itself, also in Doze and with its battery saver, what a look with a
+  request costs, and what a day of them does.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the

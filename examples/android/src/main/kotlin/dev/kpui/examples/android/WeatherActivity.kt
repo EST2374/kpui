@@ -3,6 +3,7 @@ package dev.kpui.examples.android
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
@@ -69,6 +70,19 @@ class WeatherActivity : Activity() {
         view = setKpuiContent { WeatherView(model, notifications = notifications) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
+        // Not when Android brings the activity back with the intent it once started with.
+        if (savedInstanceState == null) show(intent)
+    }
+
+    // A notification was tapped while the app was open somewhere.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        show(intent)
+    }
+
+    private fun show(intent: Intent?) {
+        if (intent?.getBooleanExtra(WeatherLooks.SHOW_WEATHER, false) == true) model.showWeather()
     }
 
     // Each time it comes to the front: the user may have allowed the location in the settings

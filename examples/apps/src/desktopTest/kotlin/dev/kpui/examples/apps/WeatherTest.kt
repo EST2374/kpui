@@ -485,6 +485,45 @@ class WeatherTest {
     }
 
     @Test
+    fun aLowThatComesTomorrowSaysSo() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val forecast = model.forecasts.getValue(vienna.id)
+        val coldest = forecast.nextHours().minBy { it.temperature }
+        // Over the hours stands today's low; from noon on, the next hours' comes the morning after.
+        assertEquals("tomorrow", forecast.dayWord(coldest.time, now))
+        assertTrue(window.shows("Low ${model.units.degrees(coldest.temperature)} tomorrow."))
+    }
+
+    @Test
+    fun theAgeOfTheForecastGoesOnWhileThePageStaysOpen() {
+        val model = WeatherModel(service, SettingsStore.inMemory(), clock = { now })
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model) }
+        host = window
+        model.resume()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Updated just now"))
+        now += 5 * 60_000L
+        window.advance(60_000)
+        assertTrue(window.shows("Updated 5 min ago"), "nobody came back to the app or fetched anything")
+    }
+
+    @Test
+    fun theWordsOfAPageWithoutPlacesStandAboveTheUnits() {
+        val (window, model) = open()
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.settle()
+        val hint = window.find { it.text == "Find a town by its name to add it." }.single().bounds
+        val words = window.find { it.text == "No places yet." }.single().bounds
+        val units = window.find { it.text == "Units" }.single().bounds
+        // The card begins 16 above its title, and keeps 16 from what is over it.
+        assertTrue(hint.y + hint.height + 32f <= units.y, "$hint is over $units")
+    }
+
+    @Test
     fun theRainOfTheNextTwoHoursHasACardWhileThereIsSome() {
         val (window, model) = open()
         model.add(vienna)

@@ -208,7 +208,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     repeat(3) { loadingBlock { w(RECENT_WIDTH.px); h(RECENT_CARD.px); drop(16f) } }
                 }
             } else if (recent.isEmpty()) {
-                div { emptyPage("No files yet.", "Photos, downloads and documents show up here."); flexNone(); py(24.px) }
+                div { emptyPage("No files yet.", "Photos, downloads and documents show up here.", fills = false) }
             } else {
                 div {
                     row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py(4.px); overflowXScroll()

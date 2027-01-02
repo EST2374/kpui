@@ -2472,7 +2472,7 @@ private fun appShots(shot: Shot) {
         window.renderFrame()
         window.window.scroll(195f, 400f, 0f, 420f)
     }
-    // The weather's notifications (W5): the switches under the places, two of them on, and the dial
+    // The weather's notifications (W5): the switches under the places, some of them on, and the dial
     // for the hour of the day's weather.
     for ((label, mode, dial) in listOf(Triple("weather-notifications", ThemeMode.Light, false), Triple("weather-notifications-dark", ThemeMode.Dark, false), Triple("weather-notifications-time", ThemeMode.Light, true))) {
         val model = dev.kpui.examples.apps.weather.WeatherModel(
@@ -2481,7 +2481,8 @@ private fun appShots(shot: Shot) {
         )
         shot(label, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
-            model.useNotices(dev.kpui.examples.apps.weather.NoticeChoices(summary = true, rain = true))
+            // In the dark one the day's weather is off, so its hour is pale.
+            model.useNotices(dev.kpui.examples.apps.weather.NoticeChoices(summary = mode == ThemeMode.Light, rain = true))
             model.openPlaces()
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
             window.renderFrame()

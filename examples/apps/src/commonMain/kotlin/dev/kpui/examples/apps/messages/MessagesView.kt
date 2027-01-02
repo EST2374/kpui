@@ -1086,7 +1086,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
                 val numbers = model.blocked
                 if (numbers.isEmpty()) {
-                    div { emptyPage("No numbers are blocked."); flexNone(); py(24.px) }
+                    div { emptyPage("No numbers are blocked.", fills = false) }
                 }
                 for ((i, number) in numbers.withIndex()) {
                     val person = model.conversations.firstOrNull { c -> !c.group && sameSender(c.people.first().number, number) }?.people?.first()

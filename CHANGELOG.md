@@ -441,6 +441,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   under the places and off as the app comes. For them the place's weather is looked up about once
   an hour while the app is closed, with Android's `JobScheduler`, and never twice in half an hour
   together with the widgets (roadmap W5).
+- A tap on a weather notification shows the weather, not the page the app was left on, and an app
+  of the weather alone no longer ends at the first switch for want of a permission. The words of
+  an empty list (places, files, blocked numbers) no longer lie under the card after them, the age
+  of a forecast goes on while the page stays open, and the hours say when their low is tomorrow's.
 - The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
   smooth lines instead of teeth, and nobody sinks into a seat.
 - The weather's people have hands with a thumb and four fingers, and fists where they run,

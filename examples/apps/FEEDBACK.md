@@ -2306,3 +2306,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     node of its own, so no node of `semantics()` is `focused`: a screen reader is not told where the
     keyboard is, and a test has to find it by where it lies (`RowsReachTest`). *Would help:* the row of
     the component reporting the focus of its box.
+279. **`flexNone()` after `flex1()` leaves a box without a height (every empty list with more under it).** `flex1()`
+    starts from a size of zero and `flexNone()` takes back growing and shrinking, not that zero, though it
+    says "keeps the element at its own size". The note "No places yet" had no height of its own, and the
+    card after it was drawn over its second line; the files, the blocked numbers of the phone and of the
+    messages had the same box. *Done here:* `emptyPage(fills = false)`. *Would help:* a `flexNone()` that
+    sets the basis back too, as CSS's `flex: none` does.

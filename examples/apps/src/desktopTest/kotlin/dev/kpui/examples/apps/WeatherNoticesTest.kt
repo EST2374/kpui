@@ -275,14 +275,20 @@ class WeatherNoticesTest {
         val settings = SettingsStore.inMemory()
         val (window, model) = open(planner, settings)
         assertTrue(window.shows("Notifications"))
-        assertFalse(window.shows("From"), "no hour to choose for what is off")
         assertFalse(model.notices.any, "nothing is on before somebody asks for it")
+        assertFalse(window.shows("while the app is closed"), "and nothing is looked up for none")
+        // The hour's row is there, so that nothing moves when a switch is turned, but it is pale
+        // and opens nothing while the day's weather is off.
+        val before = window.boundsOf("notice-rain")
+        window.click("notice-summary-time")
+        assertFalse(window.shows("The day's weather from"))
 
         window.clickText("The day's weather")
         assertEquals(NoticeChoices(summary = true), model.notices)
         assertEquals(NoticeChoices(summary = true), planner.plans.last())
         assertTrue(window.shows("7:00"))
         assertTrue(window.shows("once a day while the app is closed"))
+        assertEquals(before, window.boundsOf("notice-rain"), "the switches stay where they were")
 
         window.clickText("Rain soon")
         assertTrue(window.shows("about once an hour while the app is closed"), "what it costs is said")
@@ -297,6 +303,11 @@ class WeatherNoticesTest {
         window.clickText("The day's weather")
         assertEquals(listOf(WeatherNotices.SUMMARY), planner.gone, "turned off, it leaves the screen")
         assertFalse(model.notices.summary)
+
+        // A notification was tapped while the app stood on this page: it shows the weather.
+        model.showWeather()
+        window.settle()
+        assertFalse(window.shows("Notifications"))
     }
 
     @Test

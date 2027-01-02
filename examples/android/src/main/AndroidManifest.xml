@@ -18,7 +18,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
-    <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user. -->
+    <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user.
+         The second is also what lets a job wait for a network (the calendar's sync, the weather's
+         looks for its notifications): Android refuses such a job from an app without it. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The settings (SETTINGS-ROADMAP.md) change the brightness, the screen timeout, auto-rotate

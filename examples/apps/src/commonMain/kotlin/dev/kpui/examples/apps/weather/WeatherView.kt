@@ -194,7 +194,8 @@ class WeatherView(
     // The page of a place, which the line about a warning scrolls to the warnings.
     private val page = ScrollHandle()
 
-    // The minute the day's scene shows, moved on by a ticker while the view is shown.
+    // The minute the day's scene shows, moved on by a ticker while the view is shown, as the age
+    // of the forecast is.
     private var minute by state(0L)
 
     // How high the hours' card came out: the scene keeps its ground above it, however much a
@@ -210,6 +211,7 @@ class WeatherView(
             launch {
                 while (true) {
                     minute = model.clockNow() / 60_000
+                    model.minutePassed()
                     delay(60_000 - model.clockNow() % 60_000)
                 }
             }
@@ -420,12 +422,16 @@ class WeatherView(
         }
     }
 
-    /** What the next day brings in a line: the weather most of it, its low, and rain if likely. */
+    /**
+     * What the next hours bring in a line: the weather most of them, their low, and rain if
+     * likely. They reach into tomorrow, and a low that comes then says so: over them stands
+     * today's, which is another number.
+     */
     private fun summary(forecast: Forecast): String {
         val next = forecast.nextHours()
         if (next.isEmpty()) return forecast.now.kind.label + "."
         val most = next.groupingBy { it.kind }.eachCount().maxByOrNull { it.value }!!.key
-        val low = next.minOf { it.temperature }
+        val coldest = next.minBy { it.temperature }
         val lead = when (most) {
             WeatherKind.Overcast -> "Mostly cloudy"
             WeatherKind.PartlyCloudy -> "Partly cloudy"
@@ -433,7 +439,8 @@ class WeatherView(
             else -> most.label
         }
         val rain = forecast.likelyRain(next, model.clockNow())?.let { " $it." } ?: ""
-        return "$lead. Low ${units.degrees(low)}.$rain"
+        val day = forecast.dayWord(coldest.time, model.clockNow())
+        return "$lead. Low ${units.degrees(coldest.temperature)}${if (day == "today") "" else " $day"}.$rain"
     }
 
     // How much larger than designed the phone's user wants text of [size]: columns that hold a
@@ -679,7 +686,7 @@ class WeatherView(
         }
         for (place in model.shown) placeRow(place)
         if (model.shown.isEmpty()) {
-            div { emptyPage("No places yet.", "Find a town by its name to add it."); flexNone(); py(24.px) }
+            div { emptyPage("No places yet.", "Find a town by its name to add it.", fills = false) }
         }
         unitsSection()
     }
@@ -720,18 +727,20 @@ class WeatherView(
             switchItem("The day's weather", now.summary, detail = "Once a day: now, the low and the high, and when rain is likely", style = { id("notice-summary") }) {
                 turn(now.copy(summary = it))
             }
-            if (now.summary) {
-                div {
-                    id("notice-summary-time"); row(); itemsCenter(); gap(8.px); px(16.px); minH(48.px); cursorPointer()
-                    role(Role.Button); label("The day's weather comes from ${now.summaryClock}. Change the time")
-                    active { bg(palette.surfacePressed) }
-                    onClick {
-                        pickingPart = TimePart.Hours
-                        pickingAt = now.summaryAt
-                    }
-                    text("From") { flex1(); size(15.px) }
-                    text(now.summaryClock) { size(15.px); color(palette.accent); weight(FontWeight.Medium) }
+            // Always there, pale while the day's weather is off: a row that came and went moved the
+            // switches away under the finger that had just turned one.
+            div {
+                id("notice-summary-time"); row(); itemsCenter(); gap(8.px); px(16.px); minH(48.px)
+                role(Role.Button); label("The day's weather comes from ${now.summaryClock}. Change the time")
+                enabled(now.summary); whenDisabled { opacity(0.45f) }
+                cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick {
+                    pickingPart = TimePart.Hours
+                    pickingAt = now.summaryAt
                 }
+                text("From") { flex1(); size(15.px) }
+                text(now.summaryClock) { size(15.px); color(if (now.summary) palette.accent else palette.textMuted); weight(FontWeight.Medium) }
             }
             switchItem("Rain soon", now.rain, detail = "A word before rain or snow begins, by day", style = { id("notice-rain") }) {
                 turn(now.copy(rain = it))
@@ -752,8 +761,13 @@ class WeatherView(
                 }
             }
             if (place != null) {
-                val looks = if (now.watches) "about once an hour" else "once a day"
-                text("About ${place.name}, the place the app shows. For them the weather is looked up $looks while the app is closed.") {
+                // What they cost is said of those that are on; nothing is looked up for none.
+                val looks = when {
+                    !now.any -> ""
+                    now.watches -> " For them the weather is looked up about once an hour while the app is closed."
+                    else -> " For it the weather is looked up once a day while the app is closed."
+                }
+                text("About ${place.name}, the place the app shows.$looks") {
                     size(13.px); color(palette.textMuted); px(16.px); pt(10.px)
                 }
             }

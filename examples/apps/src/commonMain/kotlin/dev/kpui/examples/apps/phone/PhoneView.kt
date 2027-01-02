@@ -1054,7 +1054,7 @@ class PhoneView(
             }
             val numbers = model.blocked
             if (numbers.isEmpty()) {
-                div { emptyPage("No numbers are blocked."); flexNone(); py(24.px) }
+                div { emptyPage("No numbers are blocked.", fills = false) }
             }
             for ((i, number) in numbers.withIndex()) {
                 val person = model.contacts.contacts.firstOrNull { c -> c.numbers.any { PhoneNumbers.sameAnywhere(it.number, number) } }

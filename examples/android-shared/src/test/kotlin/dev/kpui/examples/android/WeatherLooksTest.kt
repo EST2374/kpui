@@ -1,6 +1,8 @@
 package dev.kpui.examples.android
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
 import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
@@ -47,6 +49,8 @@ class WeatherLooksTest {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         WeatherNotices.keep(Kpui.settings("weather"), NoticeChoices())
         jobs.cancelAll()
+        // As the app's manifest asks for them; this library's own, which the simulation reads, has neither.
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_NETWORK_STATE, Manifest.permission.RECEIVE_BOOT_COMPLETED)
     }
 
     @AfterTest
@@ -66,6 +70,7 @@ class WeatherLooksTest {
         val watch = assertNotNull(jobs.getPendingJob(WeatherLooks.WATCH))
         assertTrue(watch.isPeriodic)
         assertEquals(3_600_000L, watch.intervalMillis)
+        assertEquals(20 * 60_000L, watch.flexMillis, "in the last third of each hour, so two looks are about an hour apart")
         assertEquals(JobInfo.NETWORK_TYPE_ANY, watch.networkType, "no look without a network, which would only fail")
         assertTrue(watch.isRequireBatteryNotLow)
         assertTrue(watch.isPersisted, "it is there again after the phone was started anew")
@@ -77,6 +82,31 @@ class WeatherLooksTest {
 
         WeatherLooks.plan(app, NoticeChoices())
         assertTrue(jobs.allPendingJobs.isEmpty(), "turned off, nothing looks any more")
+    }
+
+    @Test
+    fun anAppWithoutThePermissionsForItLooksAllTheSameAndDoesNotFall() {
+        // Android throws at a job that waits for a network or outlives a restart from an app whose
+        // manifest lacks the permission for it (seen on a Galaxy S24 with an app of the weather alone).
+        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_NETWORK_STATE, Manifest.permission.RECEIVE_BOOT_COMPLETED)
+        WeatherLooks.plan(app, NoticeChoices(summary = true, rain = true))
+        val watch = assertNotNull(jobs.getPendingJob(WeatherLooks.WATCH))
+        assertEquals(JobInfo.NETWORK_TYPE_NONE, watch.networkType)
+        assertTrue(!watch.isPersisted)
+        assertNotNull(jobs.getPendingJob(WeatherLooks.DAILY))
+    }
+
+    @Test
+    fun aTapOnANotificationAsksForTheWeatherNotThePageTheAppWasLeftOn() {
+        WeatherLooks.notifications(app).post(
+            dev.kpui.Notification(WeatherNotices.SUMMARY, WeatherNotices.summaryChannel, "Vienna: 4°, partly cloudy", "Today 1° to 9°."),
+        )
+        val opens = shadowOf(shadowOf(manager).allNotifications.single().contentIntent).savedIntent
+        assertEquals(WeatherActivity::class.java.name, opens.component?.className)
+        assertTrue(opens.getBooleanExtra(WeatherLooks.SHOW_WEATHER, false))
+        // Reaches the activity that is open as a new intent, instead of only bringing it to the front.
+        val flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        assertEquals(flags, opens.flags and flags)
     }
 
     @Test

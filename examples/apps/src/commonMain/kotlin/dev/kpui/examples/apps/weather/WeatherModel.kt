@@ -157,9 +157,17 @@ class WeatherModel(
     var offline: Boolean by state(false)
         private set
 
-    /** The moment the ages ("Updated 5 min ago") count to, set by [resume] and [refresh]. */
+    /** The moment the ages ("Updated 5 min ago") count to, set by [resume], [refresh] and [minutePassed]. */
     var now: Long by state(clock())
         private set
+
+    /**
+     * Another minute went by with the app on screen: the age of the forecast goes on. It stood
+     * still before, and a page left open said "2 min ago" for as long as it was.
+     */
+    fun minutePassed() {
+        now = clock()
+    }
 
     /** The time now, from the model's clock, for what follows it by the minute (the day's scene). */
     fun clockNow(): Long = clock()
@@ -355,6 +363,14 @@ class WeatherModel(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
         }
+    }
+
+    /**
+     * Shows the weather of the place chosen, whatever page the app was left on: a notification
+     * about it was tapped.
+     */
+    fun showWeather() {
+        nav.popTo { it == WeatherScreen.Home }
     }
 
     /** Shows [place] on [WeatherScreen.Home]. */

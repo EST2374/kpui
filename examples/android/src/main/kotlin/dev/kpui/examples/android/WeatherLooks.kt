@@ -1,5 +1,6 @@
 package dev.kpui.examples.android
 
+import android.Manifest
 import android.app.NotificationManager
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -8,6 +9,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import dev.kpui.Kpui
 import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.weather.NoticeChoices
@@ -42,7 +44,13 @@ object WeatherLooks {
     /** The job that looks at the hour of the day's weather. */
     const val DAILY = 0x575453
 
+    /** The extra of the intent a notification opens the app with: show the weather, whatever page was left. */
+    const val SHOW_WEATHER = "dev.kpui.examples.weather.SHOW"
+
     private const val HOUR = 3_600_000L
+
+    // The part at the end of each hour in which the look through the day may run.
+    private const val FLEX = 20 * 60_000L
 
     // Once more after this long when the day's weather could not be told: no forecast came.
     private const val AGAIN = 20 * 60_000L
@@ -57,7 +65,11 @@ object WeatherLooks {
     internal fun notifications(context: Context): AppNotifications {
         val app = context.applicationContext
         return AppNotifications(app, WeatherActivity::class.java, smallIcon = R.drawable.ic_weather_notification, open = {
-            Intent(app, WeatherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // To the activity that is there, as a new intent: it shows the weather the notification
+            // was about, not the page the app was left on.
+            Intent(app, WeatherActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(SHOW_WEATHER, true)
         })
     }
 
@@ -88,10 +100,9 @@ object WeatherLooks {
         if (!choices.watches) {
             jobs.cancel(WATCH)
         } else if (jobs.getPendingJob(WATCH) == null) {
-            jobs.schedule(
-                JobInfo.Builder(WATCH, job).setPeriodic(HOUR).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setRequiresBatteryNotLow(true).setPersisted(true).build(),
-            )
+            // In the last third of each hour: two looks are about an hour apart then, where Android
+            // could otherwise run one at the end of an hour and the next at the start of the following.
+            schedule(context, jobs, JobInfo.Builder(WATCH, job).setPeriodic(HOUR, FLEX).setRequiresBatteryNotLow(true))
         }
         if (!choices.summary) {
             jobs.cancel(DAILY)
@@ -103,9 +114,22 @@ object WeatherLooks {
         // user just turned it on or chose this hour, and sees at once what they asked for.
         val until = WeatherNotices.untilSummary(choices, Kpui.settings("weather"), now, zoneOffset(now))
         val wait = if (until > 0) until else if (after) AGAIN else 0L
-        jobs.schedule(
-            JobInfo.Builder(DAILY, job).setMinimumLatency(wait).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build(),
-        )
+        schedule(context, jobs, JobInfo.Builder(DAILY, job).setMinimumLatency(wait))
+    }
+
+    // A look waits for a network and is there again after the phone was started anew. Android
+    // lets an app ask for either only with a permission in its manifest (ACCESS_NETWORK_STATE,
+    // RECEIVE_BOOT_COMPLETED) and throws without: an app that lacks one looks all the same, now
+    // and then in vain, and turning a switch on never takes it down.
+    private fun schedule(context: Context, jobs: JobScheduler, job: JobInfo.Builder) {
+        fun has(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        if (has(Manifest.permission.ACCESS_NETWORK_STATE)) job.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+        if (has(Manifest.permission.RECEIVE_BOOT_COMPLETED)) job.setPersisted(true)
+        try {
+            jobs.schedule(job.build())
+        } catch (e: RuntimeException) {
+            // What Android refuses for another reason: the widgets' fetches still tell what is due.
+        }
     }
 
     /**
