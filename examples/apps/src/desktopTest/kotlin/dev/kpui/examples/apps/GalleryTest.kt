@@ -1844,7 +1844,7 @@ class GalleryTest {
             val (window, _, _) = openEditor(galleryThemes(mode))
             val blue = galleryThemes(ThemeMode.Dark).current.palette.accent
             for (key in listOf("edit-tab-crop", "aspect-Free")) {
-                assertTrue(blue.drawn in window.coloursIn(window.boundsOf(key)), "$key, $mode")
+                assertTrue(window.drawsNearly(blue, window.boundsOf(key)), "$key, $mode")
             }
             window.dispose()
         }

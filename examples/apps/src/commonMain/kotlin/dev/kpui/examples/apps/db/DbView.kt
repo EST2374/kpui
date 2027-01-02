@@ -1,11 +1,11 @@
 package dev.kpui.examples.apps.db
 
 import dev.kpui.*
-import dev.kpui.examples.apps.logs.logsThemes
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 
-/** The database client's light and dark theme, starting in [mode]: the log viewer's. */
-fun dbThemes(mode: ThemeMode = ThemeMode.System): Themes = logsThemes(mode)
+/** The database client's light and dark theme, starting in [mode]: the default apps' look, as the log viewer's. */
+fun dbThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 internal object DbIcons {
     const val Table = "M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9"

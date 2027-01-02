@@ -3457,6 +3457,36 @@ class LauncherTest {
     }
 
     @Test
+    fun aWideWidgetsHandlesKeepTheBackGestureOff() {
+        openWith(MemoryStore("kpui-launcher 3\ndock sample.phone\nwidgets sample-Weather-1:0:0:2:0:4\npage\n"), RecordingWidgets())
+        // What the system is told: the headless window does not keep it.
+        var kept = emptyList<Rect>()
+        val phone = Window(
+            object : WindowHost by host {
+                override fun setSystemGestureExclusion(areas: List<Rect>) { kept = areas }
+            },
+            LauncherView(model),
+        )
+        fun draw() = phone.draw(390f, 800f, timeNanos = System.nanoTime())
+        draw()
+        assertEquals(emptyList(), kept, "back is the system's everywhere")
+        model.startEditing()
+        draw()
+        // Whole, where they are drawn and where they take a finger, and nothing else of the edges.
+        val handles = listOf("left", "right").map { phone.boundsOf("resize-$it-sample-Weather-1") }.map { box ->
+            val x = maxOf(box.x, 0f)
+            Rect(x, box.y, minOf(box.right, 390f) - x, box.height)
+        }
+        assertEquals(handles, kept)
+        assertTrue(handles[0].x == 0f && handles[1].right == 390f, "they reach to the edges")
+        assertTrue(handles.all { it.height < 200f }, "no more than Android grants an edge")
+        model.stopEditing()
+        draw()
+        assertEquals(emptyList(), kept)
+        phone.dispose()
+    }
+
+    @Test
     fun appsAndWidgetsMakeRoomForAWidgetThatGrows() {
         val apps = "sample.mail sample.calendar sample.maps sample.notes"
         val store = MemoryStore(

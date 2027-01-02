@@ -59,6 +59,8 @@ class LinuxZoneTest {
             assertEquals(systemClock.offset(summer), systemZone.getOffset(summer).toLong())
         }
         inZone("<+0545>-5:45") { assertEquals(20_700_000, systemZone.getOffset(winter)) }
+        // A name that is none is UTC to the C library.
+        inZone("No/Such_Place") { assertEquals(0, systemZone.getOffset(summer)) }
         if ("Asia/Tokyo" !in zoneNames) return
         inZone("Asia/Tokyo") {
             assertEquals("Asia/Tokyo", systemZone.name)

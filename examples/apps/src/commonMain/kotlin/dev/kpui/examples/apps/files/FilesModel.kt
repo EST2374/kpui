@@ -319,7 +319,10 @@ class FilesModel(
         return nav.pop()
     }
 
-    /** A tap on [item]: picks it while selecting, opens a folder, or opens a file in its app. */
+    /** The zip file that was tapped, while the app asks whether to unpack it. */
+    var unpacking: FileItem? by state(null)
+
+    /** A tap on [item]: picks it while selecting, opens a folder, offers to unpack a zip file, or opens a file in its app. */
     fun tap(item: FileItem) {
         if (selected.isNotEmpty()) {
             toggle(item.path)
@@ -328,6 +331,8 @@ class FilesModel(
         if (item.folder) openFolder(item.path)
         // Not even asked: a made-up file has a name and a size and nothing in it.
         else if (source.madeUp) show("A made-up file, with nothing in it to open")
+        // No other app is needed for it, and most phones have none.
+        else if (canExtract(item)) unpacking = item
         else if (!platform.open(item)) show("No app on this device can open “${item.name}”")
     }
 

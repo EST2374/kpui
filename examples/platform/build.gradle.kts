@@ -9,8 +9,9 @@ plugins {
 // small interfaces in commonMain and one adapter for each system. It grows with the apps that move
 // off Java's classes: the notes brought files, work in the background and the wall clock, the
 // calculator decimal numbers that stay exact (Decimal), the clock the time zones (Zone). On the JVM
-// and on Android these two are Java's own classes under another name, so nothing changes there; on
-// Linux and in a browser they are written in Kotlin and held to Java's answers by the tests.
+// and on Android these two are Java's own classes under another name, so nothing changes there. On
+// Linux and in a browser the decimals are written in Kotlin and held to Java's answers by the tests;
+// the zones are kotlinx-datetime's on Linux and the browser's own in a browser.
 kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -54,6 +55,13 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+        }
+        // The zones on Linux, from kotlinx-datetime, which reads the system's zone files. Only there: the JVM
+        // and Android have Java's own zones, and a browser its own, which cost the page nothing and are
+        // up to date, where the library would have the page carry a copy of the database (0.7 MB) in
+        // @js-joda/timezone.
+        linuxMain.dependencies {
+            implementation(libs.datetime)
         }
     }
 }

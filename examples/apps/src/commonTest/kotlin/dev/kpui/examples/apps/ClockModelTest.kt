@@ -465,7 +465,7 @@ class ClockModelTest {
     }
 
     @Test
-    fun worldClockCities() {
+    fun worldClockCities() = kpuiTest {
         val model = model()
         model.cityQuery = "tokyo"
         assertEquals(listOf("Asia/Tokyo"), model.foundCities)
