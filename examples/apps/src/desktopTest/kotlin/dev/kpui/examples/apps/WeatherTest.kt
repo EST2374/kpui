@@ -725,9 +725,10 @@ class WeatherTest {
             // Every card is the same pane of glass, so each has the same fine bright edge, 12 px
             // from the page's: down the page, the stretches where that column is brighter than
             // the pane beside it are the cards' straight left edges, between their round corners.
+            // Below the bar, whose buttons stand as far from the edge and have a fine edge too.
             val edges = ArrayList<IntRange>()
             var from = -1
-            for (y in 0 until picture.height) {
+            for (y in HEADER.toInt() until picture.height) {
                 val edge = light(12, y) - light(15, y) > 12
                 if (edge && from < 0) from = y
                 if (!edge && from >= 0) {
