@@ -35,7 +35,9 @@ fun interface Subscription {
 open class Entity {
     @Volatile private var observers: List<() -> Unit> = emptyList()
     @Volatile private var eventHandlers: List<(Any) -> Unit> = emptyList()
-    private val ownedSubscriptions = ArrayList<Subscription>()
+    // Made with the first one, since most entities own none. Changed under `Kpui.exclusive`: a
+    // `saved` property subscribes on the thread that reads it first.
+    private var ownedSubscriptions: LinkedHashSet<OwnedSubscription>? = null
     private var scope: CoroutineScope? = null
 
     /**
@@ -191,10 +193,21 @@ open class Entity {
         return Subscription { Kpui.exclusive { eventHandlers = withoutFirst(eventHandlers, filtered) } }
     }
 
-    /** Ties [subscription] to this entity's lifetime. */
+    /**
+     * Ties [subscription] to this entity's lifetime. To end it earlier cancel the one returned:
+     * the entity forgets it then, with all it holds.
+     */
     fun own(subscription: Subscription): Subscription {
-        ownedSubscriptions.add(subscription)
-        return subscription
+        val owned = OwnedSubscription(subscription)
+        Kpui.exclusive { (ownedSubscriptions ?: LinkedHashSet<OwnedSubscription>().also { ownedSubscriptions = it }).add(owned) }
+        return owned
+    }
+
+    private inner class OwnedSubscription(val subscription: Subscription) : Subscription {
+        override fun cancel() {
+            Kpui.exclusive { ownedSubscriptions?.remove(this) }
+            subscription.cancel()
+        }
     }
 
     /**
@@ -212,8 +225,8 @@ open class Entity {
     open fun release() {
         scope?.cancel()
         scope = null
-        for (subscription in ownedSubscriptions) subscription.cancel()
-        ownedSubscriptions.clear()
+        val owned = Kpui.exclusive { ownedSubscriptions.also { ownedSubscriptions = null } } ?: return
+        for (each in owned) each.subscription.cancel()
     }
 }
 
@@ -272,14 +285,25 @@ class SavedProperty<T> internal constructor(
 
     private fun load() {
         if (loaded) return
-        // Once only, also when two threads read it first at the same time.
-        Kpui.exclusive {
-            if (!loaded) {
-                value = settings[key]?.let(decode) ?: initial
-                owner.own(settings.observe(key, ::follow))
+        // The store may have to read its file, and [decode] is the app's: neither under the lock
+        // that every thread which shows something waits for. When two threads read it first at the
+        // same time, both do this, and the value of one of them counts.
+        val text = settings[key]
+        val saved = text?.let(decode) ?: initial
+        val first = Kpui.exclusive {
+            if (loaded) {
+                false
+            } else {
+                value = saved
                 loaded = true
+                true
             }
         }
+        if (!first) return
+        owner.own(settings.observe(key, ::follow))
+        // Nobody told of what was written in between.
+        val now = settings[key]
+        if (now != text) follow(now)
     }
 
     // A value written to the key, by this property (then it is this value already) or elsewhere.

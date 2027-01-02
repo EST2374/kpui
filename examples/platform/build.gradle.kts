@@ -7,7 +7,10 @@ plugins {
 
 // What the example apps need of a system and Kotlin's library does not have (roadmap M11, part 5):
 // small interfaces in commonMain and one adapter for each system. It grows with the apps that move
-// off Java's classes: the notes brought files, work in the background and the wall clock.
+// off Java's classes: the notes brought files, work in the background and the wall clock, the
+// calculator decimal numbers that stay exact (Decimal), the clock the time zones (Zone). On the JVM
+// and on Android these two are Java's own classes under another name, so nothing changes there; on
+// Linux and in a browser they are written in Kotlin and held to Java's answers by the tests.
 kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -29,7 +32,13 @@ kotlin {
 
     // For examples/isle-web, which has a disk of its own in the page's memory (JavaFolder over its File).
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
-    wasmJs { browser() }
+    wasmJs {
+        browser {
+            // A headless Chrome runs the common tests, the decimals among them, which are in Kotlin there
+            // (CHROME_BIN names one where none is on the path); containers have no sandbox for it.
+            testTask { useKarma { useChromeHeadlessNoSandbox() } }
+        }
+    }
 
     // What the desktop's JVM and Android have in common, Java's library, is jvmMain.
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
