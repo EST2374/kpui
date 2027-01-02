@@ -40,6 +40,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcel
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
@@ -80,6 +81,7 @@ import dev.kpui.examples.apps.launcher.launcherSkins
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
 import java.io.ByteArrayInputStream
+import java.util.function.Consumer
 import java.io.File
 import java.io.IOException
 import java.util.Calendar
@@ -98,6 +100,12 @@ class LauncherActivity : Activity() {
     private lateinit var model: LauncherModel
     private lateinit var widgets: AndroidWidgets
     private var wallpaper: WallpaperWatcher? = null
+    private lateinit var systemWallpaper: SystemWallpaper
+
+    // Whether the wallpaper's picture is wider than the screen shows of it, as last read: then
+    // another part of it is behind the bars on another page.
+    private var wideWallpaper = false
+    private val blurListener = Consumer<Boolean> { on -> systemWallpaper.blurs = on }
     private var packagesChanged = false
 
     // Apps installed, removed or updated while the launcher was out of sight are read again when
@@ -149,15 +157,21 @@ class LauncherActivity : Activity() {
         catalog = AndroidAppCatalog(this)
         widgets = AndroidWidgets(this, savedInstanceState)
         lateinit var view: KpuiView
+        // Asked before the view is made: the model is told of the wallpaper's host first.
+        var shown: KpuiView? = null
+        systemWallpaper = SystemWallpaper(WallpaperManager.getInstance(applicationContext), window) { shown }
+        systemWallpaper.onRest = { if (wideWallpaper) readWallpaper() }
         model = LauncherModel(
             catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
             contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view }, guideNewUsers = true,
             commandRunner = ShellRunner("/system/bin/sh", File(filesDir, "home"), cacheDir),
+            wallpaperHost = systemWallpaper,
         )
         widgets.onKeptMade = model::addMadeWidget
         widgets.onGone = model::dropGoneWidgets
         home = LauncherView(model, systemWallpaper = true, skins = skins)
         view = setKpuiContent { home }
+        shown = view
         widgets.view = view
         // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
         // free: the insets go on saying so, or the home screen would move up into it.
@@ -231,7 +245,9 @@ class LauncherActivity : Activity() {
             bars.right > 0 -> Pixels(width - bars.right, 0, width, height)
             else -> Pixels(0, 0, bars.left, height)
         }
+        val shift = systemWallpaper.offset
         thread(name = "wallpaper") {
+            var wide = false
             val grounds = try {
                 val manager = WallpaperManager.getInstance(applicationContext)
                 // A live one has a picture too, but not the one that is seen.
@@ -239,13 +255,15 @@ class LauncherActivity : Activity() {
                 else (manager.drawable as? BitmapDrawable)?.bitmap?.let { hardware ->
                     // A hardware bitmap has no pixels to read.
                     val picture = if (hardware.config == Bitmap.Config.HARDWARE) hardware.copy(Bitmap.Config.ARGB_8888, false) else hardware
-                    groundOf(picture, top, width, height) to groundOf(picture, buttons, width, height)
+                    wide = picture.width * height > picture.height * width
+                    groundOf(picture, top, width, height, shift) to groundOf(picture, buttons, width, height, shift)
                 }
             } catch (e: Exception) {
                 null
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
+                wideWallpaper = wide
                 model.behindStatusBar = grounds?.first
                 model.behindButtons = grounds?.second
                 placeStatusBar()
@@ -253,11 +271,15 @@ class LauncherActivity : Activity() {
         }
     }
 
-    /** What [picture] has at [bar] when it fills a screen of [width] by [height]; `null` for a bar that is not there. */
-    private fun groundOf(picture: Bitmap, bar: Pixels, width: Int, height: Int): BarGround? {
+    /**
+     * What [picture] has at [bar] when it fills a screen of [width] by [height]; `null` for a bar
+     * that is not there. Of a picture wider than the screen the part at [shift] shows, from its
+     * left edge (0) to its right one (1): it moves with the pages ([SystemWallpaper]).
+     */
+    private fun groundOf(picture: Bitmap, bar: Pixels, width: Int, height: Int, shift: Float): BarGround? {
         if (bar.isEmpty) return null
         val scale = maxOf(width / picture.width.toFloat(), height / picture.height.toFloat())
-        val left = ((picture.width - width / scale) / 2 + bar.left / scale).toInt().coerceIn(0, picture.width - 1)
+        val left = ((picture.width - width / scale) * shift + bar.left / scale).toInt().coerceIn(0, picture.width - 1)
         val top = ((picture.height - height / scale) / 2 + bar.top / scale).toInt().coerceIn(0, picture.height - 1)
         val part = Bitmap.createBitmap(
             picture, left, top,
@@ -286,6 +308,18 @@ class LauncherActivity : Activity() {
         super.onPause()
         inFront = false
         placeStatusBar()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        systemWallpaper.attached()
+        // Answers at once, and again when the phone starts or stops saving power.
+        if (Build.VERSION.SDK_INT >= 31) windowManager.addCrossWindowBlurEnabledListener(blurListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= 31) windowManager.removeCrossWindowBlurEnabledListener(blurListener)
+        super.onDetachedFromWindow()
     }
 
     override fun onDestroy() {
@@ -396,11 +430,6 @@ class LauncherActivity : Activity() {
 }
 
 /**
- * Tells [onTone] how light the system wallpaper is, now and whenever it changes. Android 12 and
- * later say whether dark text reads on it; before that, the wallpaper's main colour decides.
- */
-@TargetApi(27)
-/**
  * What [ask] answers about a profile, or [gone] when the profile was removed meanwhile: Android
  * answers a question about a user that is no longer there with a [SecurityException].
  */
@@ -410,6 +439,10 @@ internal inline fun <T> whileThere(gone: T, ask: () -> T): T = try {
     gone
 }
 
+/**
+ * Tells [onTone] how light the system wallpaper is, now and whenever it changes ([toneOf]).
+ */
+@TargetApi(27)
 private class WallpaperWatcher(context: Context, private val onTone: (WallpaperTone) -> Unit) {
     private val manager = WallpaperManager.getInstance(context)
     private val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
@@ -424,14 +457,63 @@ private class WallpaperWatcher(context: Context, private val onTone: (WallpaperT
 
     fun stop() = manager.removeOnColorsChangedListener(listener)
 
-    private fun toneOf(colors: WallpaperColors?): WallpaperTone = when {
-        // Live wallpapers often report nothing (Samsung's own on a Galaxy S24 does).
-        colors == null -> WallpaperTone.Unknown
-        Build.VERSION.SDK_INT >= 31 ->
-            if (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0) WallpaperTone.Light else WallpaperTone.Dark
-        else -> if (colors.primaryColor.luminance() > 0.5f) WallpaperTone.Light else WallpaperTone.Dark
+}
+
+/**
+ * How light a wallpaper of these [colors] is. Android 12 and later say of a picture whether dark
+ * text reads all over it, which they do of few: a twentieth of dark places is too much. They
+ * also say whether it is dark as a whole. A picture that is neither, a light one with dark places
+ * or one in between, goes by how much of it has which colour ([sharesOf]), and is of unknown tone
+ * where that cannot be told. Before Android 12 the main colour decides, the one most of the
+ * picture has.
+ */
+@TargetApi(27)
+internal fun toneOf(colors: WallpaperColors?): WallpaperTone {
+    // Live wallpapers often report nothing (Samsung's own on a Galaxy S24 does).
+    if (colors == null) return WallpaperTone.Unknown
+    if (Build.VERSION.SDK_INT < 31) return WallpaperTone.ofMainColour(colors.primaryColor.luminance())
+    if (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0) return WallpaperTone.Light
+    if (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_THEME != 0) return WallpaperTone.Dark
+    // Since Android 12 the main colour is the one to make a theme of, a strong colour and not
+    // the one most of the picture has: of a pale pink picture with a few lines of a dark magenta
+    // it is the magenta.
+    return sharesOf(colors)?.let(WallpaperTone::ofShares) ?: WallpaperTone.Unknown
+}
+
+/**
+ * The colours Android counted in the wallpaper's picture and how many of its pixels have each,
+ * or `null` where they cannot be read. Android keeps them in [colors] but shows an app the three
+ * main ones only; the rest travels with them when they are packed for another process. So this
+ * packs them and reads what is there, and takes it only if all of it is as expected: the main
+ * colour and the hints where they belong and nothing left over. Another Android that packs them
+ * another way gets `null`.
+ */
+@TargetApi(31)
+internal fun sharesOf(colors: WallpaperColors): List<Pair<Int, Int>>? {
+    val parcel = Parcel.obtain()
+    try {
+        colors.writeToParcel(parcel, 0)
+        parcel.setDataPosition(0)
+        fun has(ints: Int) = parcel.dataAvail() >= ints * Int.SIZE_BYTES
+        if (!has(1)) return null
+        val main = parcel.readInt()
+        if (main !in 1..MAIN_COLOURS || !has(main + 1)) return null
+        val first = parcel.readInt()
+        repeat(main - 1) { parcel.readInt() }
+        if (first != colors.primaryColor.toArgb()) return null
+        val all = parcel.readInt()
+        if (all !in 1..COUNTED_COLOURS || parcel.dataAvail() != (all * 2 + 1) * Int.SIZE_BYTES) return null
+        val shares = List(all) { parcel.readInt() to parcel.readInt() }
+        if (parcel.readInt() != colors.colorHints || shares.any { it.second < 0 }) return null
+        return shares
+    } finally {
+        parcel.recycle()
     }
 }
+
+/** How many main colours a wallpaper reports at most, and more colours than Android ever counts in one. */
+private const val MAIN_COLOURS = 3
+private const val COUNTED_COLOURS = 4096
 
 /** The request code of the question which app is the home app; its answer is looked up, not read. */
 private const val REQUEST_HOME = 0x6B74
