@@ -114,12 +114,13 @@ private fun premultiplied(picture: StillPixels): StillPixels {
 }
 
 /**
- * Refuses a size that no memory would hold. An empty picture takes hardly a byte however large it
+ * Refuses a size that an app could not hold ([MAX_PICTURE_PIXELS]), and one beyond what a file of
+ * so many [bytes] can be expected to show. An empty picture takes hardly a byte however large it
  * is, so a damaged file could ask for anything.
  */
 internal fun checkWebpSize(width: Int, height: Int, bytes: Int) {
     val pixels = width.toLong() * height
-    require(pixels * 4 <= Int.MAX_VALUE && pixels <= (1L shl 25) + 1024L * bytes) {
+    require(pixels <= MAX_PICTURE_PIXELS && pixels <= (1L shl 25) + 1024L * bytes) {
         "A WebP image of $width × $height pixels is too large"
     }
 }

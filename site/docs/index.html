@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/" aria-current="true">Docs</a>
         <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html" aria-current="page">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,41 +53,59 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <p class="eyebrow">Documentation</p>
 <h1>kpui documentation</h1>
 <p class="lead">Guides that take you from a first window to a tested app, and the API
-reference made from the libraries' KDoc. Every code sample on these pages is compiled and run by
-the test suite (<code>GuideSamplesTest</code>), so it builds with the version on
-<code>main</code>. These pages are for developers; if you want to use the apps, read
-<a href="../guide/">Using the kpui apps</a>.</p>
+reference made from the libraries' KDoc. These pages are for developers; if you want to use the
+apps, read <a href="../guide/">Using the kpui apps</a>.</p>
+<p class="version">The guides describe <code>main</code>. The release on Maven Central is 0.1.0 of 10 December 2026, and
+much came after it: such parts are marked <span class="state">on main, not in 0.1.0</span>.
+<a href="../downloads/#newer">How to build with main</a>.</p>
+<p>The test suite compiles and runs the code samples (<code>GuideSamplesTest</code>), so they work with
+<code>main</code>. A few need a real window, a phone or a shell, and no test runs those.</p>
 
 <div class="doc-cards">
-  <a href="getting-started.html"><h3>Getting started</h3><p>Add kpui to a build, open a window on the desktop, show a view in an Android activity.</p></a>
-  <a href="state.html"><h3>Views and state</h3><p>Entities, views, <code>state</code> properties, child views, events and coroutines.</p></a>
-  <a href="layout.html"><h3>Layout and styling</h3><p>Blocks, flexbox and grids, the spacing scale, hover and active styles, long lists, 3D models and animated pictures.</p></a>
-  <a href="styles.html"><h3>Colour, type, spacing and shape</h3><p>The palette's roles in light and dark, the type scale, the spacing steps and the drop shape.</p></a>
-  <a href="theming.html"><h3>Components and theming</h3><p>The component set and the three layers of a theme: palette, style rules, instance.</p></a>
-  <a href="input.html"><h3>Input, actions and popovers</h3><p>Clicks and keys, focus, typed actions with keymaps, menus, tooltips and dialogs, screens and back.</p></a>
-  <a href="system.html"><h3>Settings, files and the system</h3><p>Keeping settings and secrets, picking and sharing files, permissions, notifications, screen readers.</p></a>
-  <a href="testing.html"><h3>Testing</h3><p>Headless windows, finding elements by text, a virtual clock, the stale-read check and the inspector.</p></a>
-  <a class="api" href="../api/"><h3>API reference</h3><p>Every public declaration of <code>kpui-core</code>, <code>kpui-components</code>, <code>kpui-gpu</code> and <code>kpui-wgpu</code>.</p></a>
+  <a href="getting-started.html"><h2>Getting started</h2><p>Add kpui to a build, open a window on the desktop, show a view in an Android activity.</p></a>
+  <a href="state.html"><h2>Views and state</h2><p>Entities, views, <code>state</code> properties, child views, events and coroutines.</p></a>
+  <a href="layout.html"><h2>Layout and styling</h2><p>Blocks, flexbox and grids, the spacing scale, hover and active styles, long lists, 3D models and animated pictures.</p></a>
+  <a href="styles.html"><h2>Colour, type, spacing and shape</h2><p>The palette's roles in light and dark, the type scale, the spacing steps and the drop shape.</p></a>
+  <a href="theming.html"><h2>Components and theming</h2><p>The component set and the three layers of a theme: palette, style rules, instance.</p></a>
+  <a href="input.html"><h2>Input, actions and popovers</h2><p>Clicks and keys, focus, typed actions with keymaps, menus, tooltips and dialogs, screens and back.</p></a>
+  <a href="system.html"><h2>Settings, files and the system</h2><p>Keeping settings and secrets, picking and sharing files, permissions, notifications, screen readers.</p></a>
+  <a href="testing.html"><h2>Testing</h2><p>Headless windows, finding elements by text, a virtual clock, the stale-read check and the inspector.</p></a>
+  <a href="../platforms/"><h2>What works where</h2><p>System by system: what was checked, what is only compiled, and what is missing.</p></a>
+  <a href="../downloads/"><h2>Downloads and versions</h2><p>The libraries, the released apps, and what you build from the source.</p></a>
+  <a href="editor.html"><h2>The code editor</h2><p>What the editor made with kpui can do, its keys, and how to get it.</p></a>
+  <a href="shell.html"><h2>The Linux shell</h2><p>A bar, a control center and a lock screen for a Wayland desktop. A prototype.</p></a>
+  <a class="api" href="../api/"><h2>API reference</h2><p>Every public declaration of <code>kpui-core</code>, <code>kpui-components</code>, <code>kpui-gpu</code> and <code>kpui-wgpu</code>. The hosts for native programs and the browser, <code>kpui-native</code> and <code>kpui-web</code>, are not in it yet.</p></a>
 </div>
 
 <h2>Going deeper</h2>

@@ -108,9 +108,9 @@ class OwnRoomTest {
         model.nav.push(CalendarScreen.Calendars)
         window.settled()
         window.picture("calendars-sideways")
-        // 700 between the bars, so 30 on each side; the heading stands 4 further in.
+        // 700 between the bars, so 30 on each side; the heading stands 12 further in, over the words on the cards.
         val heading = window.find { it.text == "This phone" }.first().bounds
-        assertEquals(32f + 30f + 4f, heading.x, 0.5f)
+        assertEquals(32f + 30f + 12f, heading.x, 0.5f)
         model.release()
     }
 

@@ -655,41 +655,6 @@ class DesktopWindow internal constructor(
     private fun modifiers(e: InputEvent): Modifiers =
         Modifiers(control = e.isControlDown, shift = e.isShiftDown, alt = e.isAltDown, meta = e.isMetaDown)
 
-    private fun keyName(e: KeyEvent): String? = when (val code = e.keyCode) {
-        KeyEvent.VK_ENTER -> "enter"
-        KeyEvent.VK_ESCAPE -> "escape"
-        KeyEvent.VK_BACK_SPACE -> "backspace"
-        KeyEvent.VK_DELETE -> "delete"
-        KeyEvent.VK_TAB -> "tab"
-        KeyEvent.VK_SPACE -> "space"
-        KeyEvent.VK_LEFT -> "left"
-        KeyEvent.VK_RIGHT -> "right"
-        KeyEvent.VK_UP -> "up"
-        KeyEvent.VK_DOWN -> "down"
-        KeyEvent.VK_HOME -> "home"
-        KeyEvent.VK_END -> "end"
-        KeyEvent.VK_PAGE_UP -> "pageup"
-        KeyEvent.VK_PAGE_DOWN -> "pagedown"
-        KeyEvent.VK_INSERT -> "insert"
-        in KeyEvent.VK_F1..KeyEvent.VK_F12 -> "f${code - KeyEvent.VK_F1 + 1}"
-        in KeyEvent.VK_A..KeyEvent.VK_Z -> ('a' + (code - KeyEvent.VK_A)).toString()
-        in KeyEvent.VK_0..KeyEvent.VK_9 -> ('0' + (code - KeyEvent.VK_0)).toString()
-        // X11 turns Ctrl+/ into a control character, so the key is named by its code.
-        KeyEvent.VK_SLASH, KeyEvent.VK_DIVIDE -> "/"
-        // Named by their codes too, so that Shift does not turn a key into another one:
-        // Ctrl+Shift+Minus is "-" with Shift, not "_", on every layout.
-        KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> "-"
-        KeyEvent.VK_EQUALS -> "="
-        KeyEvent.VK_PLUS, KeyEvent.VK_ADD -> "+"
-        KeyEvent.VK_PERIOD -> "."
-        KeyEvent.VK_COMMA -> ","
-        KeyEvent.VK_SHIFT, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_META, KeyEvent.VK_ALT_GRAPH -> null
-        else -> {
-            val char = e.keyChar
-            if (char != KeyEvent.CHAR_UNDEFINED && !char.isISOControl()) char.lowercaseChar().toString() else null
-        }
-    }
-
     private companion object {
         /** Logical pixels scrolled per wheel notch. */
         const val WHEEL_STEP = 48.0
@@ -717,6 +682,51 @@ internal fun sidewaysNotches(button: Int, x11: Boolean): Int = when {
  * buttons of the wheel, of which AWT leaves out two.
  */
 internal fun backButton(x11: Boolean): Int = if (x11) 6 else 4
+
+/** kpui's name for the key of [e]; `null` for a modifier and for a key without a name or a character. */
+internal fun keyName(e: KeyEvent): String? = when (val code = e.keyCode) {
+    KeyEvent.VK_ENTER -> "enter"
+    KeyEvent.VK_ESCAPE -> "escape"
+    KeyEvent.VK_BACK_SPACE -> "backspace"
+    KeyEvent.VK_DELETE -> "delete"
+    KeyEvent.VK_TAB -> "tab"
+    KeyEvent.VK_SPACE -> "space"
+    // X11 gives the arrows of the number pad codes of their own, with NumLock off.
+    KeyEvent.VK_LEFT, KeyEvent.VK_KP_LEFT -> "left"
+    KeyEvent.VK_RIGHT, KeyEvent.VK_KP_RIGHT -> "right"
+    KeyEvent.VK_UP, KeyEvent.VK_KP_UP -> "up"
+    KeyEvent.VK_DOWN, KeyEvent.VK_KP_DOWN -> "down"
+    KeyEvent.VK_HOME -> "home"
+    KeyEvent.VK_END -> "end"
+    KeyEvent.VK_PAGE_UP -> "pageup"
+    KeyEvent.VK_PAGE_DOWN -> "pagedown"
+    KeyEvent.VK_INSERT -> "insert"
+    in KeyEvent.VK_F1..KeyEvent.VK_F12 -> "f${code - KeyEvent.VK_F1 + 1}"
+    in KeyEvent.VK_A..KeyEvent.VK_Z -> ('a' + (code - KeyEvent.VK_A)).toString()
+    in KeyEvent.VK_0..KeyEvent.VK_9 -> ('0' + (code - KeyEvent.VK_0)).toString()
+    // X11 turns Ctrl+/ into a control character, so the key is named by its code.
+    KeyEvent.VK_SLASH, KeyEvent.VK_DIVIDE -> "/"
+    // Named by their codes too, so that Shift does not turn a key into another one:
+    // Ctrl+Shift+Minus is "-" with Shift, not "_", on every layout.
+    KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> "-"
+    KeyEvent.VK_EQUALS -> "="
+    KeyEvent.VK_PLUS, KeyEvent.VK_ADD -> "+"
+    KeyEvent.VK_PERIOD -> "."
+    KeyEvent.VK_COMMA -> ","
+    KeyEvent.VK_SHIFT, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_META, KeyEvent.VK_ALT_GRAPH -> null
+    else -> {
+        val char = e.keyChar
+        if (char != KeyEvent.CHAR_UNDEFINED && !char.isISOControl()) char.lowercaseChar().toString() else signOf(code)
+    }
+}
+
+/** The sign on the key [code], for a key that Control makes a control character of: Ctrl+[ is Escape's. */
+private fun signOf(code: Int): String? = when (code) {
+    KeyEvent.VK_OPEN_BRACKET -> "["
+    KeyEvent.VK_CLOSE_BRACKET -> "]"
+    KeyEvent.VK_BACK_SLASH -> "\\"
+    else -> null
+}
 
 /** The character [e] types, or null for a key that types none or is part of a shortcut. */
 internal fun typedBy(e: KeyEvent): String? {

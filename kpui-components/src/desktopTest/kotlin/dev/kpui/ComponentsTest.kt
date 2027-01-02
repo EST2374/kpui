@@ -362,6 +362,35 @@ class ComponentsTest {
     }
 
     @Test
+    fun onlyTheLeftButtonMovesASlider() {
+        val page = object : View() {
+            var level by state(0.25f)
+            var ends = 0
+            var menus = 0
+            override fun render(): Element = div().sizeFull().onContextMenu { menus++ }
+                .child(slider(level, style = { id("level"); w(200.px) }, onChangeEnd = { ends++ }) { level = it })
+        }
+        val window = HeadlessWindow(320, 200, clock = VirtualClock()) { page }
+        try {
+            window.renderFrame()
+            val at = window.boundsOf("level").center
+            for (button in listOf(MouseButton.Right, MouseButton.Middle)) {
+                window.window.mouseDown(at.x, at.y, button)
+                window.window.mouseUp(at.x, at.y, button)
+                window.renderFrame()
+            }
+            assertEquals(0.25f, page.level)
+            assertEquals(0, page.ends)
+            assertEquals(1, page.menus, "the right click is for what is around it")
+            window.click("level")
+            assertEquals(0.5f, page.level, 0.01f)
+            assertEquals(1, page.ends)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun aFingerThatScrollsOverASliderLeavesItsValue() {
         val page = object : View() {
             var level by state(0.25f)
@@ -1560,6 +1589,41 @@ class TextAreaComponentTest {
             assertEquals(2, screen.under)
         } finally {
             SystemAppearance.safeArea = Edges(0f, 0f, 0f, 0f)
+            phone.dispose()
+        }
+    }
+
+    @Test
+    fun aSwipeFromTheEdgeCountsOnAPageThatChangesMeanwhile() {
+        val page = object : View() {
+            var seconds by state(0)
+            var swipes = 0
+            override fun render(): Element = surface {
+                relative(); sizeFull()
+                text("Playing for $seconds s")
+                edgeSwipe { swipes++ }
+            }
+        }
+        val phone = HeadlessWindow(320, 480, clock = VirtualClock()) { page }
+        try {
+            phone.renderFrame()
+            val w = phone.window
+            w.touchDown(0, 4f, 300f, 0)
+            for (step in 1..10) {
+                page.seconds++
+                phone.renderFrame()
+                w.touchMove(0, 4f + step * 20f, 300f, step * 16L)
+            }
+            w.touchUp(0, 204f, 300f, 200)
+            assertEquals(1, page.swipes, "once, wherever on the edge it began")
+            // One that goes up as far as to the side is still none.
+            w.touchDown(0, 4f, 300f, 1000)
+            page.seconds++
+            phone.renderFrame()
+            w.touchMove(0, 60f, 200f, 1016)
+            w.touchUp(0, 60f, 200f, 1032)
+            assertEquals(1, page.swipes)
+        } finally {
             phone.dispose()
         }
     }

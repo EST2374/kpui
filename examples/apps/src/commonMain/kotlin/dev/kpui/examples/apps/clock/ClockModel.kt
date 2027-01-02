@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.clock
 
+import dev.kpui.examples.apps.clockText
+import dev.kpui.examples.apps.formatDuration
 import dev.kpui.Entity
 import dev.kpui.Notification
 import dev.kpui.NotificationAction
@@ -12,9 +14,14 @@ import dev.kpui.RecordedNotifications
 import dev.kpui.SettingsStore
 import dev.kpui.Nav
 import dev.kpui.StateSaver
+import dev.kpui.examples.apps.Said
+import dev.kpui.examples.platform.name
 import kotlinx.coroutines.Job
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.utcZone
+import dev.kpui.examples.platform.zoneNames
 import kotlinx.coroutines.delay
-import java.util.TimeZone
 
 /** The clock app's pages, as the bar at its bottom switches them. */
 enum class ClockTab { Alarms, World, Stopwatch, Timer }
@@ -52,7 +59,7 @@ interface ClockTime {
     fun now(): Long
 
     /** The zone the phone's clock shows. */
-    val zone: TimeZone
+    val zone: Zone
 
     /** Whether times read "19:02" rather than "7:02 PM". */
     val is24Hour: Boolean
@@ -61,7 +68,7 @@ interface ClockTime {
 /** A [ClockTime] that stands where it is put: the tests and the desktop's pictures. */
 class SetClockTime(
     var millis: Long,
-    override val zone: TimeZone = TimeZone.getTimeZone("UTC"),
+    override val zone: Zone = utcZone,
     override val is24Hour: Boolean = true,
 ) : ClockTime {
     override fun now(): Long = millis
@@ -76,14 +83,17 @@ interface ClockPlatform {
     /**
      * Wakes the app at [at] (milliseconds since 1970), when it calls [ClockModel.fire], and
      * shows it as the next alarm in the status bar; it replaces the wake set before. `null`
-     * cancels it.
+     * cancels it. A moment that has passed wakes the app at once.
      */
     fun wakeForAlarm(at: Long?)
 
     /** Wakes the app at [at] for the end of the timer, which it hands to [ClockModel.fire]; `null` cancels it. */
     fun wakeForTimer(at: Long?)
 
-    /** Starts the sound [sound] (as [Alarm.sound] names it) and, with [vibrate], vibration, until [silence]. */
+    /**
+     * Starts the sound [sound] (as [Alarm.sound] names it) and, with [vibrate], vibration, until
+     * [silence]. What rang before, a timer an alarm takes over from, ends with it.
+     */
     fun ring(sound: String?, vibrate: Boolean)
 
     /** Stops what [ring] started. */
@@ -134,7 +144,7 @@ class RecordedClockPlatform : ClockPlatform {
  */
 class ClockModel(
     private val settings: SettingsStore = SettingsStore.inMemory(),
-    val time: ClockTime = SetClockTime(System.currentTimeMillis()),
+    val time: ClockTime = SetClockTime(systemClock.now()),
     private val platform: ClockPlatform = RecordedClockPlatform(),
     private val notifications: NotificationHost = RecordedNotifications(),
 ) : Entity() {
@@ -211,6 +221,12 @@ class ClockModel(
     var draftIsNew: Boolean by state(false)
         private set
 
+    // Up to when the alarms were looked through for one that did not ring, and the zone the phone was in then: what
+    // fell due after it, while the phone was off, is missed. 0 before the first look, when nothing is known of the
+    // time before.
+    private var looked = 0L
+    private var lookedZone = ""
+
     // The draft as the editor opened on it.
     private var draftBefore: Alarm? = null
 
@@ -258,7 +274,8 @@ class ClockModel(
 
     /** Saves the [draft] into the list, turned on, and closes the editor. */
     fun saveDraft() {
-        val saved = draft?.copy(on = true, snoozedUntil = 0L) ?: return
+        tick()
+        val saved = draft?.copy(on = true, snoozedUntil = 0L, rungAt = now) ?: return
         alarms = sorted(alarms.filter { it.id != saved.id } + saved)
         closeEditor()
         store()
@@ -271,6 +288,8 @@ class ClockModel(
      */
     fun setLinked(wanted: List<LinkedAlarm>) {
         tick()
+        // Before those whose time has passed go: one that did not ring is said to be missed.
+        if (noteMissed()) store()
         val before = alarms.filter { it.link.isNotEmpty() }.associateBy { it.link }
         var id = alarms.maxOfOrNull { it.id } ?: 0
         val now = wanted.distinctBy { it.link }.mapNotNull { ask ->
@@ -281,9 +300,7 @@ class ClockModel(
         // One that rings or is snoozed stays until the user has seen to it, whatever became of its
         // event; and one that is due this moment, which the calendar counts as past already.
         val busy = before.values.filter { old ->
-            val at = Alarm.moment(old.date!!, old.hour, old.minute, time.zone)
-            val due = old.on && at <= this.now && at > this.now - LATE && old.rungAt < at
-            now.none { it.id == old.id } && (due || old.snoozedUntil > this.now || (ringing as? Ringing.AlarmRings)?.alarm?.id == old.id)
+            now.none { it.id == old.id } && (dueAt(old) != null || old.snoozedUntil > this.now || (ringing as? Ringing.AlarmRings)?.alarm?.id == old.id)
         }
         val all = sorted(alarms.filter { it.link.isEmpty() } + now + busy)
         if (all == alarms) return
@@ -336,7 +353,8 @@ class ClockModel(
 
     /** Turns [alarm] on or off; off also ends a snooze. */
     fun setOn(alarm: Alarm, on: Boolean) {
-        replace(alarm.copy(on = on, snoozedUntil = 0L))
+        tick()
+        replace(alarm.copy(on = on, snoozedUntil = 0L, rungAt = if (on) now else alarm.rungAt))
         if (!on) notifications.cancel(snoozedId(alarm.id))
         store()
     }
@@ -353,7 +371,8 @@ class ClockModel(
             setOn(same, true)
             return
         }
-        val alarm = same ?: Alarm((alarms.maxOfOrNull { it.id } ?: 0) + 1, hour, minute, days, label, vibrate = vibrate)
+        tick()
+        val alarm = same ?: Alarm((alarms.maxOfOrNull { it.id } ?: 0) + 1, hour, minute, days, label, vibrate = vibrate, rungAt = now)
         if (skipUi) {
             alarms = sorted(alarms + alarm)
             store()
@@ -367,19 +386,73 @@ class ClockModel(
 
     /**
      * The platform woke the app: rings the alarm or timer that is due. A wake comes a little
-     * late at times, so an alarm counts as due for a few minutes after its time.
+     * late at times, so an alarm counts as due for a few minutes after its time. Of several that
+     * are due the first rings and the others wait their turn ([ring]): the next wake is for a time
+     * still to come, so one left out here would not ring at all. One that is overdue for longer
+     * is missed.
      */
     fun fire() {
         tick()
+        noteMissed()
+        // The alarms first: one that rings keeps the screen when the timer ends in the same moment.
+        val due = alarms.mapNotNull { alarm -> dueAt(alarm)?.let { alarm to it } }.sortedBy { it.second }
+        for ((alarm, at) in due) ring(alarm, at)
         val timerEnd = timerEndsAt
         if (timerEnd != null && timerEnd <= now + EARLY) {
             timerEnded(timerEnd)
         }
-        val due = alarms.filter { it.on }.mapNotNull { alarm ->
-            alarm.next(now - LATE, time.zone)?.takeIf { it <= now + EARLY && it > alarm.rungAt }?.let { alarm to it }
-        }.minByOrNull { it.second }
-        if (due != null) ring(due.first, due.second)
         store()
+    }
+
+    /**
+     * When [alarm] should ring now, or `null` when it is not due: its time has come, was not more
+     * than [LATE] ago, and it did not ring for it.
+     */
+    private fun dueAt(alarm: Alarm): Long? =
+        alarm.next(maxOf(now - LATE, handledUntil(alarm)), time.zone)?.takeIf { it <= now + EARLY }
+
+    // Up to when the rings of [alarm] are dealt with. A moment well ahead was written before the clock was set back,
+    // and says nothing about the time until then: believed, the alarm would stay silent all that while. One a little
+    // ahead counts: the network sets the clock back by seconds, and what just rang must not ring again for it.
+    private fun handledUntil(alarm: Alarm): Long = alarm.rungAt.takeIf { it <= now + LATE } ?: 0L
+
+    /**
+     * Says of every alarm that fell due while the phone was off, too long ago to ring now, that it
+     * was missed, and ends it as if it had rung: one for once would otherwise ring a day late.
+     * Whether there was one.
+     */
+    private fun noteMissed(): Boolean {
+        val zone = time.zone.name
+        var found = false
+        // In another zone the same hours are other moments: an alarm for tomorrow at 7:00 would seem to have been
+        // due this morning, before the phone came here.
+        if (looked > 0L && zone == lookedZone) {
+            for (alarm in alarms) {
+                val at = missedAt(alarm) ?: continue
+                // One that repeats and is due now rings, which says enough.
+                if (alarm.repeats && dueAt(alarm) != null) continue
+                end(alarm)
+                notifications.cancel(snoozedId(alarm.id))
+                postMissed(alarm, at)
+                found = true
+            }
+        }
+        // Never back: a phone that starts with a clock from years ago, before the network sets it, would have missed
+        // every alarm since.
+        looked = maxOf(looked, now - LATE)
+        lookedZone = zone
+        return found
+    }
+
+    /** The last time [alarm] should have rung since the alarms were [looked] through, or `null` when it missed none. */
+    private fun missedAt(alarm: Alarm): Long? {
+        var missed: Long? = null
+        var at = alarm.next(maxOf(looked, handledUntil(alarm)), time.zone)
+        while (at != null && at <= now - LATE) {
+            missed = at
+            at = if (alarm.repeats) alarm.next(at, time.zone) else null
+        }
+        return missed
     }
 
     /** Snoozes the ringing alarm for [SNOOZE_MINUTES], or stops the ringing timer. */
@@ -402,12 +475,7 @@ class ClockModel(
     /** Dismisses what rings: an alarm that does not repeat turns off. */
     fun dismiss() {
         when (val what = ringing) {
-            is Ringing.AlarmRings -> {
-                val alarm = alarms.firstOrNull { it.id == what.alarm.id }
-                // The calendar's alarm has done its work, and the calendar asks for the next one.
-                if (alarm?.link?.isNotEmpty() == true) alarms = alarms - alarm
-                else if (alarm != null) replace(alarm.copy(on = alarm.repeats, snoozedUntil = 0L))
-            }
+            is Ringing.AlarmRings -> alarms.firstOrNull { it.id == what.alarm.id }?.let(::end)
             is Ringing.TimerEnds -> {
                 timerEndsAt = null
                 timerLeft = null
@@ -418,10 +486,16 @@ class ClockModel(
         store()
     }
 
+    // The ring of [alarm] is over: one for once turns off. The calendar's has done its work, and the calendar asks
+    // for the next one.
+    private fun end(alarm: Alarm) {
+        if (alarm.link.isNotEmpty()) alarms = alarms - alarm else replace(alarm.copy(on = alarm.repeats, snoozedUntil = 0L))
+    }
+
     /** Ends a snooze of [alarm] before it rings again, from the snooze's notification. */
     fun dismissSnooze(alarm: Alarm) {
         val current = alarms.firstOrNull { it.id == alarm.id } ?: return
-        if (current.link.isNotEmpty()) alarms = alarms - current else replace(current.copy(on = current.repeats, snoozedUntil = 0L))
+        end(current)
         notifications.cancel(snoozedId(alarm.id))
         store()
     }
@@ -443,20 +517,31 @@ class ClockModel(
     fun ringTimedOut() {
         val what = ringing as? Ringing.AlarmRings
         dismiss()
-        if (what != null) {
-            notifications.post(Notification(
-                id = missedId(what.alarm.id), channel = running, title = "Missed alarm",
-                text = timeText(what.alarm.hour, what.alarm.minute) + what.alarm.label.let { if (it.isEmpty()) "" else " · $it" },
-                target = TARGET_ALARMS,
-            ))
-        }
+        if (what != null) postMissed(what.alarm)
+    }
+
+    /** Says that [alarm] was missed; [at] is when it should have rung, 0 for just now. */
+    private fun postMissed(alarm: Alarm, at: Long = 0L) {
+        notifications.post(Notification(
+            id = missedId(alarm.id), channel = running, title = "Missed alarm",
+            text = timeText(alarm.hour, alarm.minute) + alarm.label.let { if (it.isEmpty()) "" else " · $it" },
+            target = TARGET_ALARMS, time = at,
+        ))
     }
 
     private fun ring(alarm: Alarm, at: Long) {
-        // A second alarm while one rings waits its turn: it counts as rung and snoozed.
-        if (ringing != null) {
-            replace(alarm.copy(on = true, snoozedUntil = now + SNOOZE_MINUTES * 60_000L, rungAt = at))
-            return
+        when (ringing) {
+            // A second alarm while one rings waits its turn: it counts as rung and snoozed, and says so.
+            is Ringing.AlarmRings -> {
+                val until = now + SNOOZE_MINUTES * 60_000L
+                replace(alarm.copy(on = true, snoozedUntil = until, rungAt = at))
+                notifications.post(snoozedNotification(alarm, until))
+                return
+            }
+            // A timer has been heard already: the alarm takes over, and the timer has ended. One that
+            // another app started since then runs on.
+            is Ringing.TimerEnds -> if (timerLeft == 0L) timerLeft = null
+            null -> {}
         }
         ringing = Ringing.AlarmRings(alarm)
         replace(alarm.copy(snoozedUntil = 0L, rungAt = at))
@@ -623,7 +708,7 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** The cities of the world clock, as time zone ids ("Asia/Tokyo"). */
-    var cities: List<String> by state(settings.lines(CITIES).filter { TimeZone.getAvailableIDs().contains(it) })
+    var cities: List<String> by state(zoneNames.toSet().let { known -> settings.lines(CITIES).filter { it in known } })
         private set
 
     /** What is typed into the city search. */
@@ -649,10 +734,24 @@ class ClockModel(
         if (nav.top == ClockScreen.AddCity) nav.pop()
     }
 
-    /** Takes [zone] off the world clock. */
+    /** What was just taken off the world clock, and the way back. */
+    val said = Said()
+
+    /** Takes [zone] off the world clock; [said] offers to put it back where it was. */
     fun removeCity(zone: String) {
+        val at = cities.indexOf(zone)
+        if (at < 0) return
         cities = cities - zone
         settings.setLines(CITIES, cities)
+        said.tell("${cityName(zone)} removed") {
+            if (zone !in cities) cities = cities.toMutableList().apply { add(at.coerceAtMost(size), zone) }
+            settings.setLines(CITIES, cities)
+        }
+    }
+
+    override fun release() {
+        said.release()
+        super.release()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -686,11 +785,16 @@ class ClockModel(
         showRunning()
     }
 
-    /** Sets the platform's wakes and the notifications to what the model holds: after a start, a reboot or a change of the clock. */
+    /**
+     * Sets the platform's wakes and the notifications to what the model holds: after a start, a reboot or a change
+     * of the clock. An alarm that fell due meanwhile rings if that is a few minutes ago at most, through a wake that
+     * comes at once ([store]), and is said to be missed otherwise.
+     */
     fun refresh() {
         tick()
         // A ringing notification left by a process that ended while it rang.
         if (ringing == null) notifications.cancel(RING_ID)
+        noteMissed()
         store()
     }
 
@@ -757,7 +861,10 @@ class ClockModel(
         settings.setLines(ALARMS, alarms.map { it.line() })
         settings[TIMER] = listOf(timerEndsAt ?: 0L, timerLeft ?: -1L).joinToString("\t")
         settings[STOPWATCH] = (listOf(stopwatchBase, stopwatchStarted) + laps).joinToString("\t")
-        platform.wakeForAlarm(nextAlarm?.second)
+        settings[LOOKED] = if (looked > 0L) "$looked\t$lookedZone" else null
+        // An alarm that is due and did not ring yet wakes the app at once and rings in [fire], like any other. After a
+        // phone's start Android lets no app play a sound from the start's own broadcast, but from an alarm's.
+        platform.wakeForAlarm((alarms.mapNotNull(::dueAt) + listOfNotNull(nextAlarm?.second)).minOrNull())
         platform.wakeForTimer(timerEndsAt)
         if (ringing == null) restartTicking()
         showRunning()
@@ -779,6 +886,10 @@ class ClockModel(
             val left = parts.getOrNull(1)?.toLongOrNull() ?: -1L
             timerEndsAt = end.takeIf { it > 0L }
             timerLeft = left.takeIf { it >= 0L && end == 0L }
+        }
+        settings[LOOKED]?.split('\t')?.let { parts ->
+            looked = parts[0].toLongOrNull() ?: 0L
+            lookedZone = parts.getOrNull(1).orEmpty()
         }
         settings[STOPWATCH]?.split('\t')?.mapNotNull { it.toLongOrNull() }?.let { values ->
             stopwatchBase = values.getOrElse(0) { 0L }
@@ -857,11 +968,7 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** [hour]:[minute] as the phone writes times: "7:05" or "7:05 AM". */
-    fun timeText(hour: Int, minute: Int): String = if (time.is24Hour) {
-        "$hour:${two(minute)}"
-    } else {
-        "${(hour + 11) % 12 + 1}:${two(minute)} ${if (hour < 12) "AM" else "PM"}"
-    }
+    fun timeText(hour: Int, minute: Int): String = clockText(hour * 60 + minute, !time.is24Hour)
 
     /** The hour of [millis] in the phone's zone. */
     fun hourOf(millis: Long): Int = ((millis + time.zone.getOffset(millis)).mod(DAY) / 3_600_000L).toInt()
@@ -926,6 +1033,7 @@ class ClockModel(
         private const val TAB = "tab"
         private const val TIME_INPUT = "time-input"
         private const val ALARMS = "alarms"
+        private const val LOOKED = "alarms-looked"
         private const val TIMER = "timer"
         private const val TIMER_DIGITS = "timer-digits"
         private const val STOPWATCH = "stopwatch"
@@ -935,7 +1043,7 @@ class ClockModel(
 
         /** The time zones that name a city ("Europe/Vienna"), by the city's name. */
         val allCities: List<String> by lazy {
-            TimeZone.getAvailableIDs()
+            zoneNames
                 .filter { id -> id.count { it == '/' } >= 1 && REGIONS.any { id.startsWith("$it/") } }
                 .distinctBy { cityName(it) }
                 .sortedBy { cityName(it) }
@@ -970,11 +1078,7 @@ fun secondsToDigits(seconds: Int): String {
 /** A length as the timer shows it: "4:05", "1:02:03". */
 fun durationText(millis: Long): String {
     // A running timer shows the second it is in, so it reads 0:01 until it ends.
-    val total = (millis + 999) / 1000
-    val h = total / 3600
-    val m = (total / 60 % 60).toInt()
-    val s = (total % 60).toInt()
-    return if (h > 0) "$h:${two(m)}:${two(s)}" else "$m:${two(s)}"
+    return formatDuration(((millis + 999) / 1000).toInt())
 }
 
 /** The stopwatch's time: "1:05.42", "1:02:03.40"; without [hundredths] "1:05". */

@@ -65,7 +65,7 @@ class ClockViewTest {
         window.advance(0)
         window.click("edit-save")
         window.slide()
-        assertEquals(listOf(Alarm(1, 7, 45, days = 0b101)), model.alarms)
+        assertEquals(listOf(Alarm(1, 7, 45, days = 0b101, rungAt = time.millis)), model.alarms, "what was due before it was set is none of its rings")
         assertTrue(window.shows("7:45"))
         assertTrue(window.shows("Mon, Wed"))
         assertTrue(window.shows("Alarm in 1 d 22 h"), "Monday 7:45")
@@ -198,6 +198,29 @@ class ClockViewTest {
         assertTrue(window.shows("Tokyo"))
         assertTrue(window.shows("18:41"))
         assertTrue(window.shows("Today, +9 h"))
+    }
+
+    @Test
+    fun aCityIsTakenOffWithAMouseAndPutBack() {
+        for (zone in listOf("Asia/Tokyo", "Europe/London")) model.addCity(zone)
+        val window = window()
+        window.click("tab-world")
+        window.advance(0)
+        // A mouse holds nothing: a click opens what a held finger does, and so does its right button.
+        window.click("city-Asia/Tokyo")
+        window.advance(0)
+        window.clickText("Remove")
+        window.advance(0)
+        assertEquals(listOf("Europe/London"), model.cities)
+        assertTrue(window.shows("Tokyo removed"))
+        window.clickText("Undo")
+        window.advance(0)
+        assertEquals(listOf("Asia/Tokyo", "Europe/London"), model.cities)
+        val at = window.boundsOf("city-Europe/London").center
+        window.window.mouseDown(at.x, at.y, MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, MouseButton.Right)
+        window.advance(0)
+        assertTrue(window.shows("Remove"))
     }
 
     @Test

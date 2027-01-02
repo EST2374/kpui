@@ -168,6 +168,12 @@ object AndroidFiles {
      * it, the intent's clip data), as the app's activity receives it in `onCreate` and
      * `onNewIntent`. Shares of text only, and intents that share nothing, answer an empty list;
      * the text is the app's to read from the intent itself.
+     *
+     * Of a share only what may be another app's counts: a `content` address of a provider that is
+     * not this app's own. The file is read with this app's rights, so a path, or an address of its
+     * own provider, would have it open what only it may read. Whether the sender itself may read
+     * the address is known to the activity alone, from Android 15 on: an app that keeps or passes
+     * on what it is given asks its `initialCaller`, in `onNewIntent` its `currentCaller`.
      */
     fun received(intent: Intent): List<PickedFile> {
         val streams = when (intent.action) {
@@ -181,7 +187,15 @@ object AndroidFiles {
         val uris = streams.ifEmpty {
             if (clip == null) emptyList() else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
         }
-        return files(uris)
+        return files(uris.filter(::isAnothers))
+    }
+
+    private fun isAnothers(uri: Uri): Boolean {
+        val context = KpuiInitProvider.context ?: return false
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return false
+        // "10@authority" is the same provider for another user of the phone.
+        val authority = uri.authority?.substringAfterLast('@') ?: return false
+        return context.packageManager.resolveContentProvider(authority, 0)?.packageName != context.packageName
     }
 
     private fun files(uris: List<Uri>): List<PickedFile> {

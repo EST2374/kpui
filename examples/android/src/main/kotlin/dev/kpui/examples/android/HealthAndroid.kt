@@ -62,7 +62,7 @@ private class AndroidHealthPlatform(private val context: Context) : HealthPlatfo
 
     override fun askForUse() {
         startOrTell(
-            context, "This phone does not show the page. Look for \"usage access\" in its settings",
+            context, "This phone does not show the page. Look for “usage access” in its settings",
             UsageAccess.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }

@@ -10,17 +10,43 @@ import kotlin.native.ref.WeakReference
 /**
  * Finds the pictures the views name: files, icons of the system's themes, covers from the web and
  * pixels that came over D-Bus. kpui-native reads PNG; everything else goes through ImageMagick or
- * librsvg into PNG files under ~/.cache/kpui-shell, at the size it is shown.
+ * librsvg into PNG files at the size it is shown. Those of icons and wallpapers stay under
+ * ~/.cache/kpui-shell; of everything else ([PictureKind]) they are in the session's runtime folder,
+ * which is no disk, and only until they are read.
+ *
+ * Many of these pictures are named by other programs, so what is no ordinary file of a sensible
+ * size is none, and a tool that takes longer than [seconds] is ended.
  */
 @OptIn(ExperimentalNativeApi::class)
-internal class Pictures {
+internal class Pictures(private val seconds: Int = 20) {
     private val cache = (environment("XDG_CACHE_HOME") ?: "${environment("HOME")}/.cache") + "/kpui-shell"
+    /** Null without a runtime folder: what would have to be written there is not shown then. */
+    private val passing = environment("XDG_RUNTIME_DIR")?.let { "$it/kpui-shell-pictures" }
     private val pixels = LinkedHashMap<String, Image>()
     private val found = HashMap<String, String?>()
     private val dataDirectories = listOf(environment("XDG_DATA_HOME") ?: "${environment("HOME")}/.local/share") +
         (environment("XDG_DATA_DIRS") ?: "/usr/local/share:/usr/share").split(':')
 
-    init { makeDirectories(cache) }
+    init {
+        makeDirectories(cache)
+        passing?.let(::makeDirectories)
+    }
+
+    /**
+     * Removes what was not used for long, and what an earlier version left in the cache: that kept
+     * notifications' pictures and covers there too, which nothing tells from the others. The icons
+     * and wallpapers among them are made once more when they are shown.
+     */
+    fun tidy() {
+        for (name in listFiles(cache)) if (!name.startsWith(MADE)) unlink("$cache/$name")
+        removeUnused(cache, UNUSED_SECONDS)
+        passing?.let { removeUnused(it, COVER_SECONDS) }
+    }
+
+    private fun removeUnused(folder: String, seconds: Long) {
+        val now = time(null)
+        for (name in listFiles(folder)) if (now - modified("$folder/$name") > seconds) unlink("$folder/$name")
+    }
 
     /** Keeps [image] under a name of its own that [request] understands. On the UI thread, as all but the loading. */
     fun keep(name: String, image: Image): String {
@@ -31,15 +57,15 @@ internal class Pictures {
         return key
     }
 
-    fun request(source: String): ImageRequest? {
+    fun request(source: String, kind: PictureKind): ImageRequest? {
         if (source.startsWith(PIXELS)) return pixels[source]?.let { Kept(source, it) }
-        if (source.startsWith("https://")) return Web(source)
+        if (isWeb(source)) return if (kind == PictureKind.Cover && passing != null && source.startsWith("https://")) Web(source, passing) else null
         val path = when {
             source.startsWith("file://") -> decoded(source.removePrefix("file://"))
             source.startsWith("/") -> source
             else -> found.getOrPut(source) { findIcon(source) }
         }
-        return path?.takeIf { exists(it) }?.let(::File)
+        return path?.takeIf { exists(it) }?.let { File(it, kind) }
     }
 
     private fun findIcon(name: String): String? {
@@ -62,9 +88,9 @@ internal class Pictures {
         override suspend fun load(width: Int, height: Int): Image = image
     }
 
-    private inner class File(private val path: String) : ImageRequest() {
+    private inner class File(private val path: String, private val kind: PictureKind) : ImageRequest() {
         override val key: Any get() = path
-        override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) { read(path, width, height) }
+        override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) { read(path, width, height, kind) }
     }
 
     /** The wallpaper at [path]: small for the panel, or as large as the screen. */
@@ -90,10 +116,10 @@ internal class Pictures {
     private val grounds = HashMap<String, WeakReference<Image>>()
 
     /** For a screen that stands upright only what is seen there: most of a picture is to its left and right. */
-    private fun large(path: String, width: Int, height: Int, runner: String = "") = fitted(path, width, height, largest = 1, runner, cut = height > width)
+    private fun large(path: String, width: Int, height: Int, runner: String = "") = fitted(path, width, height, largest = 1, runner, cut = height > width, most = MOST_WALLPAPER)
 
     /** The file with the wallpaper at [path] as the panel shows it, which its colour is found in as well. */
-    private fun small(path: String, runner: String = "") = fitted(path, SMALL_WIDTH, SMALL_HEIGHT, largest = 1, runner)
+    private fun small(path: String, runner: String = "") = fitted(path, SMALL_WIDTH, SMALL_HEIGHT, largest = 1, runner, most = MOST_WALLPAPER)
 
     /**
      * Makes the files with the wallpaper at [path] that are not there yet: the small one, and one for
@@ -106,24 +132,39 @@ internal class Pictures {
         for ((width, height) in sizes) large(path, width, height, runner)
     }
 
-    private inner class Web(private val url: String) : ImageRequest() {
+    private inner class Web(private val url: String, private val folder: String) : ImageRequest() {
         override val key: Any get() = url
         override suspend fun load(width: Int, height: Int): Image? = withContext(Threads.picture()) {
-            val file = "$cache/web-${hash(url)}"
-            if (!exists(file)) output(downloadCommand(url, "$file.part")) ?: return@withContext null
-            if (!exists(file)) rename("$file.part", file)
-            read(file, width, height)
+            // It stays for a while, since it is shown in several places at different sizes.
+            val file = "$folder/web-${hash(url)}"
+            if (exists(file)) use(file) else {
+                removeUnused(folder, COVER_SECONDS)
+                val part = "$file.$own.part"
+                if (output(downloadCommand(url, part)) == null || rename(part, file) != 0) { unlink(part); return@withContext null }
+            }
+            read(file, width, height, PictureKind.Cover)
         }
     }
 
-    private fun read(path: String, width: Int, height: Int): Image? = fitted(path, width, height)?.let(::decode)
+    private fun read(path: String, width: Int, height: Int, kind: PictureKind): Image? {
+        val file = fitted(path, width, height, keep = kind == PictureKind.Kept) ?: return null
+        return decode(file).also { if (kind != PictureKind.Kept && file != path) unlink(file) }
+    }
+
+    /** What sets this thread's files apart from those another one, or the lock screen's process, makes of the same picture. */
+    private val own: String get() = "${getpid()}-${pthread_self().toString(16)}"
 
     /**
      * The file to read the picture at [path] from so that it covers [width] by [height] pixels:
      * itself where it is a PNG of up to [largest] times that, or else one that is made of it now or
-     * was before, by a command that begins with [runner]; with [cut] without what is left over.
+     * was before, by a command that begins with [runner]; with [cut] without what is left over. One
+     * that is not to be [keep]t is made for this caller alone, who removes it. Null for a file of
+     * more than [most] bytes.
      */
-    private fun fitted(path: String, width: Int, height: Int, largest: Int = 2, runner: String = "", cut: Boolean = false): String? {
+    private fun fitted(
+        path: String, width: Int, height: Int, largest: Int = 2, runner: String = "", cut: Boolean = false, keep: Boolean = true, most: Long = MOST_BYTES,
+    ): String? {
+        if (!isPicture(path, most)) return null
         val head = head(path) ?: return null
         // The format is told by the first bytes, never by the name, and named to ImageMagick, which
         // would otherwise follow whatever the file claims to be.
@@ -140,19 +181,22 @@ internal class Pictures {
             // Small enough to be read as it is.
             if (number(16) <= width * largest && number(20) <= height * largest) return path
         }
-        val made = "$cache/${hash("$path ${modified(path)} $width $height${if (cut) " cut" else ""}")}.png"
-        if (!exists(made)) {
+        val name = MADE + hash("$path ${modified(path)} $width $height${if (cut) " cut" else ""}")
+        val made = if (keep) "$cache/$name.png" else "${passing ?: return null}/$name.$own.png"
+        if (keep && exists(made)) use(made) else {
             // The same one may be made ahead just now.
-            val part = "$made.${pthread_self().toString(16)}.part"
-            val done = if (format == "svg") output("rsvg-convert -w $width -h $height --keep-aspect-ratio -o ${quote(part)} -- ${quote(path)}")
+            val part = "$made.$own.part"
+            // Nobody waits for one that is made ahead, and it is made while the machine is busy with something else.
+            val limit = "timeout ${if (runner.isEmpty()) seconds else seconds * 10} "
+            val done = if (format == "svg") output("${limit}rsvg-convert -w $width -h $height --keep-aspect-ratio -o ${quote(part)} -- ${quote(path)}")
             else output(
                 // A JPEG can be read at a part of its size, which is all that a small picture needs. Packing the
                 // result as tightly as it goes took most of the time, for a file that is a fifth smaller.
-                "${runner}magick -define jpeg:size=${width * 2}x${height * 2} $format:${quote("$path[0]")} -resize '${width}x$height^' " +
+                "$runner${limit}magick -define jpeg:size=${width * 2}x${height * 2} $format:${quote("$path[0]")} -resize '${width}x$height^' " +
                     (if (cut) "-gravity center -extent ${width}x$height " else "") +
                     "-strip -quality 10 png32:${quote(part)}",
             )
-            if (done == null || rename(part, made) != 0) return null
+            if (done == null || rename(part, made) != 0) { unlink(part); return null }
         }
         return made
     }
@@ -166,7 +210,17 @@ internal class Pictures {
         })
     }
 
-    private fun decode(path: String): Image? = try { readBytes(path)?.let(::decodeImage) } catch (_: Exception) { null }
+    // Not only an Exception: a picture there is no memory for is missing, and nothing else is.
+    private fun decode(path: String): Image? = try { readBytes(path)?.let(::decodeImage) } catch (_: Throwable) { null }
+
+    /** Whether [path] is an ordinary file with something in it, but not more than [most] bytes: to open a pipe would wait for somebody to write into it. */
+    private fun isPicture(path: String, most: Long): Boolean = memScoped {
+        val about = alloc<stat>()
+        stat(path, about.ptr) == 0 && about.st_mode and S_IFMT.toUInt() == S_IFREG.toUInt() && about.st_size in 1..most
+    }
+
+    /** Notes that the file [path] was used now, see [removeUnused]. */
+    private fun use(path: String) { utimes(path, null) }
 
     private fun head(path: String): ByteArray? {
         val file = fopen(path, "rbe") ?: return null
@@ -190,6 +244,17 @@ internal class Pictures {
     companion object {
         private const val PIXELS = "pixels:"
 
+        /** What the names of the files begin with that are made of pictures. */
+        private const val MADE = "made-"
+
+        /** The largest file another program can name as a picture, and the largest that somebody can choose as a wallpaper. */
+        private const val MOST_BYTES = 50_000_000L
+        private const val MOST_WALLPAPER = 500_000_000L
+
+        /** After how long without a use what is made for icons and wallpapers goes, and a cover from the web. */
+        private const val UNUSED_SECONDS = 30 * 24 * 3600L
+        private const val COVER_SECONDS = 3600L
+
         /** A wallpaper in the panel, on a screen with up to two and a half pixels to one. */
         private const val SMALL_WIDTH = 480
         private const val SMALL_HEIGHT = 270
@@ -211,6 +276,9 @@ internal class Pictures {
         }
     }
 }
+
+/** Whether [source] is an address in the web and no file or icon. */
+internal fun isWeb(source: String): Boolean = source.startsWith("https://") || source.startsWith("http://")
 
 /**
  * The command that fetches the picture at [url] into the file [to]. A player names the address, and a web

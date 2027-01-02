@@ -15,7 +15,6 @@ import android.webkit.MimeTypeMap
 import dev.kpui.ImageRequest
 import dev.kpui.Kpui
 import dev.kpui.android.ActivityResultRequest
-import dev.kpui.android.AndroidFiles
 import dev.kpui.android.ContentImage
 import dev.kpui.android.KpuiView
 import dev.kpui.android.drawBehindSystemBars
@@ -63,6 +62,8 @@ class NotesActivity : Activity() {
             Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {
+                override val canShare: Boolean get() = true
+
                 override fun share(subject: String, text: String) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                     if (subject.isNotEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, subject)
@@ -141,18 +142,21 @@ class NotesActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        receive(intent)
+        receive(intent, again = true)
     }
 
-    private fun receive(intent: Intent) {
+    private fun receive(intent: Intent, again: Boolean = false) {
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
         model.receive(
             intent.getStringExtra(Intent.EXTRA_SUBJECT),
             intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
             // A text file shared as text/plain is no picture, and was never taken.
-            if (intent.type?.startsWith("image/") == true) AndroidFiles.received(intent) else emptyList(),
+            if (intent.type?.startsWith("image/") == true) pictures(intent, again) else emptyList(),
         )
     }
+
+    private fun pictures(intent: Intent, again: Boolean) =
+        givenFiles(intent, again, sharedFiles(intent).ifEmpty { clippedFiles(intent) }).map(::picked)
 
     // What is typed reaches the disk before the app may be stopped and its process ended.
     override fun onPause() {

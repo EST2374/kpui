@@ -73,9 +73,13 @@ import kotlin.system.exitProcess
  *
  * Remote projects (stage EM4): `--serve` serves the folder (the one it was started in without a
  * path) to the editor on a phone instead of opening a window, on port 7341 of this machine only
- * (`--port=`, and `--listen=0.0.0.0` for the network); it prints the token the phone asks for,
- * which stays the same across starts. `--remote=host:port --token=...` opens such a served
- * project in a window here, as the phone does. The connection is sealed with keys from the
+ * (`--port=`, and `--listen=0.0.0.0` for the network); it prints the token the phone asks for.
+ * Whoever has the token can change the served files and so run programs on this computer. It
+ * stays the same across starts and projects, until `--new-token` replaces it, with `--serve` or
+ * alone: after a phone was lost, for one. `--remote=host:port` opens such a served project in a
+ * window here, as the phone does, with the token from the variable `KPUI_EDITOR_TOKEN` of the
+ * environment, or from `--token=...`, which other users of this computer can read in the list of
+ * its programs. The connection is sealed with keys from the
  * token (`RemoteProtocol`), so the network it crosses cannot read or change the code.
  *
  * Projects over SSH: File | Open over SSH… asks for `user@machine:/folder` and opens that folder
@@ -97,6 +101,11 @@ fun main(args: Array<String>) {
     val startup = "--startup" in args
     val remote = args.firstOrNull { it.startsWith("--remote=") }?.removePrefix("--remote=")
     val ssh = args.firstOrNull { it.startsWith("--ssh=") }?.removePrefix("--ssh=")
+    if ("--new-token" in args && "--serve" !in args) {
+        println("Token: ${newToken()}")
+        println("The one before is refused from now on, but by an editor that already serves only once it is started again.")
+        return
+    }
     if ("--serve" in args || startup || remote != null) {
         // One project for the whole run: served, measured, or on another machine.
         val given = paths.firstOrNull() ?: File(".").absoluteFile.normalize()
@@ -107,7 +116,7 @@ fun main(args: Array<String>) {
             serve(folder, installed.map { ProcessLspTransport.spec(it, log) }, args)
             return
         }
-        val project = remote?.let { openRemote(it, args.firstOrNull { a -> a.startsWith("--token=") }?.removePrefix("--token=").orEmpty()) }
+        val project = remote?.let { openRemote(it, Serving.tokenFor(args.toList(), System::getenv)) }
         // The file is read while the window is made, and is in its first picture.
         val near = ReadAhead(NioProjectFs, listOfNotNull(given.invariantSeparatorsPath.takeIf { project == null && given.isFile }))
         application {
@@ -225,19 +234,20 @@ private fun serve(folder: File, servers: List<dev.kpui.editor.model.lsp.Language
     val port = args.firstOrNull { it.startsWith("--port=") }?.removePrefix("--port=")?.toIntOrNull() ?: RemoteProtocol.DEFAULT_PORT
     val listen = args.firstOrNull { it.startsWith("--listen=") }?.removePrefix("--listen=")
     val address = if (listen == null) InetAddress.getLoopbackAddress() else InetAddress.getByName(listen)
-    val token = savedToken()
+    val token = if ("--new-token" in args) newToken() else savedToken()
     val host = RemoteHost(folder.invariantSeparatorsPath, recorded(System.getProperty("user.home")), token, servers, EditorServer::secureBytes) { println(it) }
     val server = EditorServer(host, port, address).start()
-    println("Serving ${folder.path} on ${address.hostAddress}:${server.port}")
-    println("Token: $token")
-    println("Language servers: ${servers.joinToString { it.name }.ifEmpty { "none installed" }}")
-    if (listen == null) println("From a phone on USB: adb reverse tcp:${server.port} tcp:${server.port}, then connect to 127.0.0.1:${server.port}")
+    Serving.words(folder.path, address, server.port, token, servers.map { it.name }).forEach(::println)
     Thread.currentThread().join()
 }
 
-// The token of this machine, made once and kept where only its user can read it.
-private fun savedToken(): String =
-    TokenFile.read(File(System.getProperty("user.home"), ".config/kpui-editor/token")) { RemoteProtocol.newToken(EditorServer::secureBytes) }
+// Where the token of this machine is, for its user alone to read.
+private val tokenFile: File get() = File(System.getProperty("user.home"), ".config/kpui-editor/token")
+
+// Made once, and kept.
+private fun savedToken(): String = TokenFile.read(tokenFile) { RemoteProtocol.newToken(EditorServer::secureBytes) }
+
+private fun newToken(): String = TokenFile.renew(tokenFile) { RemoteProtocol.newToken(EditorServer::secureBytes) }
 
 // Connects to a served project, or ends the program with the reason.
 private fun openRemote(address: String, token: String): RemoteProject {

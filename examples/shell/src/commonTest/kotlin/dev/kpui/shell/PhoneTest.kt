@@ -199,6 +199,106 @@ class PhoneTest {
         assertFalse(window.shows("Anna"))
     }
 
+    /** The surfaces of [PhoneLayers] as a compositor has them, the one on top last. */
+    private inner class Compositor(vararg screens: String) {
+        inner class Surface(val name: String, val closed: () -> Unit)
+        val surfaces = ArrayList<Surface>()
+        val shown: List<String> get() = surfaces.map { it.name }
+        var secured = 0
+        private var refuses = false
+        private val layers = PhoneLayers(
+            phone, secure = { secured++ },
+            openLock = { screen, closed -> if (refuses) null else Surface("lock $screen", closed).also { surfaces.add(it) } },
+            closeLock = { if (surfaces.remove(it)) it.closed() },
+            openPhone = { surfaces.add(Surface("phone") {}) },
+        )
+        init { layers.followScreens(screens.toList()) }
+
+        fun plug(vararg screens: String) = layers.followScreens(screens.toList())
+        fun takeAway(name: String) { val surface = surfaces.first { it.name == name }; surfaces.remove(surface); surface.closed() }
+        fun refuse(on: Boolean) { refuses = on }
+    }
+
+    @Test
+    fun theLockScreenIsThereFirstAndOverEverything() {
+        phone.lockNow()
+        val window = window()
+        val compositor = Compositor("phone", "dock")
+        assertEquals(listOf("lock phone", "lock dock"), compositor.shown, "and nothing that it would have to hide")
+        window.advance(1_000)
+        assertEquals(listOf("lock phone", "lock dock"), compositor.shown)
+
+        phone.unlock()
+        window.advance(50)
+        assertEquals(listOf("lock phone", "lock dock", "phone"), compositor.shown, "until the phone is drawn")
+        window.advance(1_000)
+        assertEquals(listOf("phone"), compositor.shown)
+
+        phone.lockNow()
+        window.advance(50)
+        assertEquals(listOf("phone", "lock phone", "lock dock"), compositor.shown)
+        phone.unlock()
+        window.advance(50)
+        assertEquals(listOf("phone"), compositor.shown)
+        assertEquals(2, compositor.secured, "once each time")
+    }
+
+    @Test
+    fun lockedAgainWhileItOpensForTheFirstTime() {
+        phone.lockNow()
+        val window = window()
+        val compositor = Compositor("phone")
+        phone.unlock()
+        window.advance(50)
+        phone.lockNow()
+        window.advance(1_000)
+        assertEquals(listOf("phone", "lock phone"), compositor.shown, "over what was made since, not below it")
+    }
+
+    @Test
+    fun aLockScreenThatWasTakenAwayComesBack() {
+        phone.lockNow()
+        val window = window()
+        val compositor = Compositor("phone")
+        phone.unlock()
+        window.advance(1_000)
+        phone.lockNow()
+        window.advance(50)
+        compositor.takeAway("lock phone")
+        window.advance(200)
+        assertEquals(listOf("phone", "lock phone"), compositor.shown)
+
+        // A screen that is plugged in, one that goes, and one that cannot have it at once.
+        compositor.plug("phone", "dock")
+        assertEquals(listOf("phone", "lock phone", "lock dock"), compositor.shown)
+        compositor.plug("phone")
+        compositor.takeAway("lock dock")
+        window.advance(1_000)
+        assertEquals(listOf("phone", "lock phone"), compositor.shown)
+        compositor.refuse(true)
+        compositor.plug("phone", "dock")
+        window.advance(500)
+        assertEquals(listOf("phone", "lock phone"), compositor.shown)
+        compositor.refuse(false)
+        window.advance(200)
+        assertEquals(listOf("phone", "lock phone", "lock dock"), compositor.shown)
+        assertEquals(2, compositor.secured, "what was typed meanwhile stays")
+
+        // Nothing comes back once it is open.
+        compositor.takeAway("lock dock")
+        phone.unlock()
+        window.advance(1_000)
+        assertEquals(listOf("phone"), compositor.shown)
+    }
+
+    @Test
+    fun everyScreenOfALockedPhoneIsCovered() {
+        assertEquals(emptyList(), phone.screensToCover(listOf("phone", "dock"), emptySet()))
+        phone.lockNow()
+        assertEquals(listOf("phone", "dock"), phone.screensToCover(listOf("phone", "dock"), emptySet()))
+        assertEquals(listOf("dock"), phone.screensToCover(listOf("phone", "dock"), setOf("phone", "gone")))
+    }
+
     @Test
     fun aSwipeUnlocksWithoutAPin() {
         val window = window()
@@ -371,6 +471,27 @@ class PhoneTest {
         window.swipe(Point(180f, HEIGHT - 6f), Point(180f, 300f))
         assertTrue(phone.drawer.open)
         assertFalse(phone.overview.showing)
+    }
+
+    @Test
+    fun aSwipeUpIsFollowedToItsEndWhileTheHomeScreenComesUnderIt() {
+        val phone = running("Maps", "Notes")
+        val window = phone.window()
+        phone.show(phone.windows.first())
+        window.rest()
+        assertFalse(phone.home.showing)
+        // Drawn after every step, as on a screen: the home screen is there from the first one on.
+        window.window.touchDown(1, 180f, HEIGHT - 6f, time)
+        for (i in 1..10) {
+            time += 16
+            window.window.touchMove(1, 180f, HEIGHT - 6f - 35f * i, time)
+            window.advance(16)
+            window.renderFrame()
+        }
+        window.window.touchUp(1, 180f, HEIGHT - 356f, time)
+        window.rest()
+        assertFalse(phone.home.held)
+        assertTrue(phone.home.open)
     }
 
     @Test

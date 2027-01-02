@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,32 +53,44 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html" aria-current="page">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
-<p class="eyebrow">Component · <code>textField</code>, <code>textArea</code>, <code>selectableText</code>, <code>textToolbar</code></p>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Component · <code>textField</code>, <code>textArea</code>, <code>searchField</code>, <code>selectableText</code>, <code>textToolbar</code></p>
 <h1>Text field</h1>
 <p class="lead">A single-line text input with a caret, selection, copy and paste, undo, input methods (composition in place, also on phones) and, on touch screens, handles and a toolbar. It is controlled: it shows <code>value</code> and reports each edit.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/text-field-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/text-field-light.png" width="640" height="320" alt="Text field: the live demo of this page">
+    <img src="images/text-field-light.png" width="640" height="320" alt="Text field, as a picture">
   </picture>
-  <canvas data-kpui-demo="text-field" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="text-field" aria-label="Live demo: Text field"></canvas>
   <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
 </figure>
 
@@ -95,9 +113,10 @@
 }</code></pre>
 
 <h2 id="states">States and input</h2>
+<p class="since"><code>selectAllOnFocus()</code>, <code>literal()</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p>Focus draws the accent ring; <code>enabled = false</code> shows the value without taking input. Ctrl+A, Ctrl+Z, double-click for a word and triple-click for the line work as elsewhere. With <code>selectAllOnFocus()</code> in its <code>style</code>, the text is selected whenever the field takes focus by a key or from code, so that typing replaces it: a rename field, a line number to go to. With <code>literal()</code> there, a phone's keyboard neither corrects nor capitalises what is typed: a command, an address, a user name.</p>
 
-<h2 id="bare">In a frame of your own</h2>
+<h2 id="bare">In a frame of your own <span class="state">on main, not in 0.1.0</span></h2>
 <p><code>bare()</code> in a field's <code>style</code> takes its fill, border and focus ring away, for a field that shares a frame with buttons, as a chat's composer does. <code>focusWithin { }</code> on that frame shows that one types in it:</p>
 <pre class="code"><code class="language-kotlin">class ComposerSample : View() {
     private var draft by state(&quot;&quot;)
@@ -139,7 +158,7 @@
     <tr><td><code>selectabletext, selectabletext.handle, selectabletext.magnifier</code></td><td>selectable text and its touch selection</td></tr>
   </tbody>
 </table>
-<h2 id="search-field">Search field</h2>
+<h2 id="search-field">Search field <span class="state">on main, not in 0.1.0</span></h2>
 <p><code>searchField(query) { query = it }</code> is a text field to search with: rounded, with a magnifying glass at its start and, while something is typed, a button at its end that clears it (the focus stays in the field). Escape clears it too, and with nothing typed Escape goes on to what is around it, a search page that closes, say. <code>onSubmit</code> runs on Enter. <code>style</code> sets the width of the whole; <code>field</code> styles the text field inside.</p>
 <pre class="code"><code class="language-kotlin">class SearchFieldSample : View() {
     private var query by state(&quot;&quot;)
@@ -169,7 +188,7 @@
         selectableText(&quot;Order 4711 ships today&quot;) { semibold() }
     }
 }</code></pre>
-<h2 id="text-toolbar">Text toolbar</h2>
+<h2 id="text-toolbar">Text toolbar <span class="state">on main, not in 0.1.0</span></h2>
 <p><code>textToolbar(actions)</code> is the toolbar a text field shows over a finger's selection, for an editor of your own that selects by touch as well (the code view of kpui's editor does). Each <code>TextAction</code> is an entry in a row with the raised look of a menu, and choosing one keeps the focus where it is. Put it in a popover above the selection, with <code>takesFocus = false</code>.</p>
 <pre class="code"><code class="language-kotlin">class ToolbarSample : View() {
     private var copied by state(0)

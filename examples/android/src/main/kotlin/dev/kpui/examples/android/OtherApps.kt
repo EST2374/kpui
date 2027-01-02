@@ -64,4 +64,4 @@ internal const val NO_APP = "No app on this device can open this"
 
 /** For the page where the user lets an app read notifications, which some phones leave out. */
 internal const val NO_NOTIFICATION_ACCESS_PAGE =
-    "This phone does not show the page. Look for \"notification access\" in its settings"
+    "This phone does not show the page. Look for “notification access” in its settings"

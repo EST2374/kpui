@@ -40,10 +40,6 @@ import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WallpaperTone
-import dev.kpui.examples.apps.music.MusicModel
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.Page
-import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
@@ -728,7 +724,7 @@ private fun overlayShots(shot: Shot) {
 private typealias Shot = (String, Int, Int, ThemeMode, (ThemeMode) -> View, (HeadlessWindow) -> Unit) -> Unit
 
 /**
- * The chat and the music player. Their models wait with `delay`, so on the shot's clock a shot
+ * The chat and the other apps. Their models wait with `delay`, so on the shot's clock a shot
  * shows the same moment every run. Each brings its own themes, in the shot's mode.
  */
 private fun appShots(shot: Shot) {
@@ -745,6 +741,11 @@ private fun appShots(shot: Shot) {
         window.renderPng()
     }
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    // Scrolled: the search stays in the bar, the filters go with the chats.
+    shot("chat-phone-scrolled", 390, 600, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) { window ->
+        window.window.scroll(195f, 400f, 0f, 160f)
+        window.advance(400)
+    }
     val phone = ChatModel().apply { select("1") }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
     // A search in the list: the pill with its cross, and the chats that match.
@@ -759,6 +760,16 @@ private fun appShots(shot: Shot) {
         }
     }
     phone("chat-phone-group") { _, model -> model.select("2") }
+    phone("chat-phone-delete") { window, model ->
+        model.select("1")
+        window.renderPng()
+        val mine = model.chats.first { it.id == "1" }.messages.last { it.mine && it.isOut }.id
+        val at = window.boundsOf(mine).center
+        window.window.mouseDown(at.x, at.y, dev.kpui.MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, dev.kpui.MouseButton.Right)
+        window.renderPng()
+        window.click("delete")
+    }
     phone("chat-phone-menu", ThemeMode.Dark) { window, model ->
         model.select("1")
         window.renderPng()
@@ -1132,6 +1143,22 @@ private fun appShots(shot: Shot) {
             window.advance(0)
         }
     }
+    // On a wide window: the rail with the tabs, the list and the contact beside each other, and the keypad of a phone held sideways.
+    fun phoneBeside(name: String, width: Int, height: Int, mode: ThemeMode, page: PhoneTab, contact: Long? = null) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = page }
+        shot(name, width, height, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (contact != null) model.open(model.contacts.contacts.first { it.id == contact })
+            window.advance(400)
+        }
+    }
+    phoneBeside("phone-wide", 1100, 720, ThemeMode.Light, PhoneTab.Contacts, contact = 2)
+    phoneBeside("phone-wide-recents-dark", 1100, 720, ThemeMode.Dark, PhoneTab.Recents)
+    phoneBeside("phone-sideways-keypad", 844, 390, ThemeMode.Light, PhoneTab.Keypad)
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
     // One with a photo: the light behind it is the photo's own colour.
@@ -1610,6 +1637,16 @@ private fun appShots(shot: Shot) {
         m.tab = dev.kpui.examples.apps.clock.ClockTab.World
         listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
     })
+    // One taken off the list, with the way back.
+    clock("clock-world-removed", ThemeMode.Light, { m, _ ->
+        m.tab = dev.kpui.examples.apps.clock.ClockTab.World
+        listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
+    }) { window ->
+        window.click("city-Asia/Tokyo")
+        window.settle()
+        window.clickText("Remove")
+        window.settle()
+    }
     clock("clock-stopwatch-dark", ThemeMode.Dark, { m, t ->
         m.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch
         m.stopwatchToggle()
@@ -1709,6 +1746,7 @@ private fun appShots(shot: Shot) {
         }
     }
     calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+    calendar("calendar-sideways", 844, 390, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     fun dev.kpui.examples.apps.calendar.CalendarModel.dentist() = open(on(today).first { it.title == "Dentist" })
     calendar("calendar-event", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.dentist() }
@@ -1988,7 +2026,10 @@ private fun appShots(shot: Shot) {
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
     fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList(), title: String? = null) {
-        val model = dev.kpui.examples.apps.notes.NotesModel()
+        // A phone's, which hands notes to other apps.
+        val model = dev.kpui.examples.apps.notes.NotesModel(platform = object : dev.kpui.examples.apps.notes.NotesPlatform {
+            override val canShare get() = true
+        })
         for ((note, colour) in colours) model.setColor(note, colour)
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
@@ -2142,6 +2183,7 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    logs("logs-phone-cleared", 390, 800, ThemeMode.Light) { model, _ -> model.clear() }
     // Half of a tiled screen: too narrow for the levels beside the field, so they get a row of their own.
     logs("logs-half", 736, 780, ThemeMode.Light) { model, _ -> model.append(dev.kpui.examples.apps.logs.SampleLogs.text(15_000)) }
     // W11's next steps: a line looked at with its Copy button, pressed once.
@@ -2225,7 +2267,10 @@ private fun appShots(shot: Shot) {
                     fileSwatch(file.name.hashCode() and 0xFFFF, width, height)
             }
         })
-        val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates())
+        // A phone's, which hands files to other apps.
+        val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates(), platform = object : dev.kpui.examples.apps.files.FilesPlatform {
+            override val canShare get() = true
+        })
         shot(name, width, height, mode, { dev.kpui.examples.apps.files.FilesView(model, dev.kpui.examples.apps.files.filesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -2242,7 +2287,13 @@ private fun appShots(shot: Shot) {
     files("files", 390, 800, ThemeMode.Light)
     files("files-camera", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera") }
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
+    files("files-search-selected", 390, 800, ThemeMode.Light) {
+        it.query = "2026"
+        it.itemsOf(dev.kpui.examples.apps.files.FilesScreen.Home)!!.take(2).forEach { file -> it.toggle(file.path) }
+    }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
+    // What was just moved to the trash, at once and with the way back.
+    files("files-trashed", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk"); it.deleteSelection() }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
     // The camera's folder as a grid, and the details of a folder (W4).
     files("files-grid", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera"); if (!it.grid) it.toggleGrid() }
@@ -2260,6 +2311,7 @@ private fun appShots(shot: Shot) {
         places: Boolean = false,
         search: String = "",
         units: dev.kpui.examples.apps.weather.WeatherUnits? = null,
+        removed: Boolean = false,
     ) {
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
@@ -2276,6 +2328,7 @@ private fun appShots(shot: Shot) {
                     model.search(search)
                     window.advance(dev.kpui.examples.apps.weather.WeatherModel.SEARCH_DELAY_MILLIS + 10)
                 }
+                if (removed) model.remove(model.places.last())
             }
         }
     }
@@ -2284,6 +2337,7 @@ private fun appShots(shot: Shot) {
     weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
     weather("weather-places", ThemeMode.Light, noon, places = true)
     weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+    weather("weather-place-removed", ThemeMode.Light, noon, places = true, removed = true)
     // Fahrenheit, miles an hour and inches (W5): the page, and the choices under the places.
     val us = dev.kpui.examples.apps.weather.WeatherUnits(
         dev.kpui.examples.apps.weather.TemperatureUnit.Fahrenheit,
@@ -2641,6 +2695,13 @@ private fun appShots(shot: Shot) {
         model.locate()
         window.advance(0)
         model.openSearch()
+    }
+    maps("maps-saved-removed", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        val home = model.savedPlaces.list.first()
+        model.choose(home.place)
+        window.advance(400)
+        model.savedPlaces.remove(home)
     }
     maps("maps-saved-on-map", ThemeMode.Light, zoom = 14f) { model, _ ->
         savePlaces(model)
@@ -3311,12 +3372,22 @@ private fun appShots(shot: Shot) {
         model.video!!.pause()
         model.video!!.seek(12_000, dragging = false)
     }
+    photo("photos-viewer-trashed") { model, _ -> model.trashShown() }
+    photo("photos-trashed") { model, window ->
+        model.back()
+        window.advance(400)
+        model.media.take(3).forEach(model::select)
+        window.renderFrame()
+        window.click("selection-trash")
+    }
     photo("photos-trash") { model, window ->
         repeat(5) {
             model.open(model.media.first())
             model.trashShown()
             window.advance(0)
         }
+        // Past the line that says so.
+        window.advance(5_000)
         model.back()
         model.openTrash()
         window.advance(0)
@@ -3324,6 +3395,8 @@ private fun appShots(shot: Shot) {
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)
+    photos("photos-wide-albums-dark", 1100, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-wide-selecting", 1100, ThemeMode.Light) { model -> model.media.take(3).forEach(model::select) }
     // Selecting (G7), and the grid pinched to three and to seven columns.
     photos("photos-selecting", 390, ThemeMode.Light) { model ->
         val today = model.dates.day(model.media.first().taken)
@@ -3503,27 +3576,6 @@ private fun appShots(shot: Shot) {
     cameraCode("camera-qr", "https://kpui.dev/docs/getting-started")
     cameraCode("camera-qr-wifi", "WIFI:T:WPA;S:Home network;P:secret;;")
 
-    fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null, search: String = "") {
-        val model = MusicModel()
-        if (page != null) model.open(page)
-        model.search = search
-        shot(name, width, 800, mode, { MusicView(model, musicThemes(it)) }) { window ->
-            // The second song of the first playlist, 1:23 in. It starts here, not where the model
-            // is made: an entity's coroutines stay on the dispatcher of the first one, and the
-            // shot's clock is installed with its window.
-            model.play(1, 1)
-            window.advance(83_000)
-        }
-    }
-    music("music-dark", 1280, ThemeMode.Dark)
-    music("music-playlist", 1280, ThemeMode.Dark, Page.OfPlaylist(1))
-    music("music-light", 1280, ThemeMode.Light, Page.OfPlaylist(3))
-    music("music-phone", 390, ThemeMode.Dark)
-    music("music-phone-playlist", 390, ThemeMode.Dark, Page.OfPlaylist(1))
-    music("music-search", 1280, ThemeMode.Light, Page.Search)
-    music("music-phone-search", 390, ThemeMode.Dark, Page.Search, search = "night")
-    music("music-phone-library", 390, ThemeMode.Dark, Page.Library)
-
     // The toolbox: every app on its page, two of them open, a search, and a phone's width.
     fun toolbox(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.toolbox.ToolboxModel, HeadlessWindow) -> Unit = { _, _ -> }) {
         lateinit var model: dev.kpui.examples.apps.toolbox.ToolboxModel
@@ -3535,7 +3587,7 @@ private fun appShots(shot: Shot) {
     }
     toolbox("toolbox", 1000, 700, ThemeMode.Light)
     toolbox("toolbox-dark", 1000, 700, ThemeMode.Dark) { _, window ->
-        window.clickText("Music")
+        window.clickText("Photos")
         window.clickText("Notes")
     }
     toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
@@ -3582,6 +3634,8 @@ private fun appShots(shot: Shot) {
                 model.trashShown()
                 window.advance(0)
             }
+            // Past the line that says so.
+            window.advance(5_000)
             model.back()
             model.openTrash()
             window.advance(0)
@@ -3601,7 +3655,6 @@ private fun appShots(shot: Shot) {
         clock("foot-clock-laps-$m", mode, { c, time -> c.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch; c.stopwatchToggle(); repeat(20) { time.millis += 61_300L; c.tick(); c.lap() } })
         messages("foot-messages-$m", mode, 1L, writing = true)
         photos("foot-photos-$m", 390, mode)
-        music("foot-music-$m", 390, mode, Page.OfPlaylist(1))
     }
 }
 

@@ -70,11 +70,11 @@ class CalendarWidgetPlan private constructor(
                 lines += CalendarWidgetLine.Words(text)
                 room -= CalendarWidgetLine.WORDS
             }
-            if (days.isEmpty()) words("Nothing is planned")
+            if (days.isEmpty()) words("Nothing is planned.")
             for ((day, there) in days) {
                 // Today's date stands beside its events already; a name with no event under it says nothing.
                 if (day != today) {
-                    if (lines.isEmpty() && room >= 2 * CalendarWidgetLine.WORDS + CalendarWidgetLine.EVENT) words("Nothing more today")
+                    if (lines.isEmpty() && room >= 2 * CalendarWidgetLine.WORDS + CalendarWidgetLine.EVENT) words("Nothing more today.")
                     if (room < CalendarWidgetLine.WORDS + CalendarWidgetLine.EVENT) break
                     words(if (day == today + 1) "Tomorrow" else CalendarText.medium(day, CalendarText.year(today)))
                 }
@@ -94,7 +94,7 @@ class CalendarWidgetPlan private constructor(
                     break
                 }
             }
-            if (lines.isEmpty()) words("Nothing more today")
+            if (lines.isEmpty()) words("Nothing more today.")
             return CalendarWidgetPlan(now, is24Hour, wide, lines)
         }
 

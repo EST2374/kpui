@@ -562,6 +562,25 @@ class PagerTest {
         assertEquals(listOf(1), view.changes, "a new gesture at the end is")
     }
 
+    @Test
+    fun aRightPressDoesNotStopThePagesOnTheirWay() {
+        val (window, view, host) = window { view ->
+            div {
+                pager(count = 3, page = view.page, onPageChange = { view.take(it) }, block = { h(100.px) }) { index -> text("p$index") }
+            }
+        }
+        window.mouseDown(150f, 50f)
+        window.mouseMove(20f, 50f)
+        window.mouseUp(20f, 50f)
+        assertEquals(1, view.page)
+        window.redraw(16L)
+        window.redraw(48L)
+        window.mouseDown(100f, 50f, MouseButton.Right)
+        // Let go of below the pager, which does not hear of it.
+        window.mouseUp(100f, 150f, MouseButton.Right)
+        assertEquals(0f, window.settleAsAHostDraws(host, 48L).pageXs()["p1"])
+    }
+
     // -----------------------------------------------------------------------------------------
     // The snap's rule, on its own
     // -----------------------------------------------------------------------------------------

@@ -8,22 +8,30 @@ plugins {
 apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
 val skikoRuntime: String by extra
 
-// Two apps in the style of well-known ones (a messenger and a music player) and a phone's home
+// An app in the style of a well-known one (a messenger) and a phone's home
 // screen (a launcher, which on Android replaces the system's), shared by the
 // desktop and the Android example, and more of a phone's apps and tools. They began for the JVM's
 // desktop and Android only, and most of them use Java's classes. Those that no longer do (roadmap
 // M11, part 5) are built for Linux without a JVM too; examples/apps-native has their programs.
 
-// The apps that take what they need of a system from examples/platform. They and what lies beside
+// The apps that take what they need of a system from examples/platform (`skin` is the calculator's
+// skins, which other apps are to get). They and what lies beside
 // the apps' folders are commonMain, which the compiler keeps free of `java.*`. The other apps lie
 // in the same folder and are compiled as jvmMain, for the JVM's desktop and Android. An app that
 // moves is added here; its few files that need the JVM go to src/jvmMain.
-val movedApps = setOf("notes", "weather")
+val movedApps = setOf("calculator", "camera", "clock", "contacts", "db", "health", "messages", "notes", "pdf", "phone", "settings", "skin", "statusbar", "steps", "weather")
 val appsFolder = "dev/kpui/examples/apps"
 
 // Of an app that has not moved, what those that have need of it: the maps' tiles, which lie under
-// the weather's rain.
-val movedFiles = listOf("LegMode", "MapCamera", "MapStyle", "MapTiles", "TileNames", "TilePainter", "VectorTile", "VectorTiles").map { "maps/$it.kt" }
+// the weather's rain, the files' icons and sizes for the messages and the settings, and the
+// launcher's large clock for the status bar's panel, and the calendar's words for a day, with which
+// the health app and the step counter write theirs.
+val movedFiles = listOf("LegMode", "MapCamera", "MapStyle", "MapTiles", "TileNames", "TilePainter", "VectorTile", "VectorTiles").map { "maps/$it.kt" } +
+    listOf("calendar/CalendarText.kt", "files/FileIcons.kt", "files/Sizes.kt", "launcher/ClockText.kt")
+
+// Of an app that has moved, what has not: the contacts' own store, which reads and writes files as
+// the calendar's does and sends them to the backend.
+val stayedFolders = listOf("contacts/stored")
 
 kotlin {
     jvm("desktop") {
@@ -51,6 +59,7 @@ kotlin {
             kotlin.include("$appsFolder/*.kt")
             kotlin.include(movedApps.map { "$appsFolder/$it/**" })
             kotlin.include(movedFiles.map { "$appsFolder/$it" })
+            kotlin.exclude(stayedFolders.map { "$appsFolder/$it/**" })
             dependencies {
                 api(project(":kpui-components"))
                 api(project(":examples:platform"))
@@ -60,12 +69,14 @@ kotlin {
             val shared = file("src/commonMain/kotlin")
             val moved = movedApps
             val files = movedFiles
+            val stayed = stayedFolders.map { "$it/" }
             val depth = appsFolder.count { it == '/' } + 1
             kotlin.srcDir(shared)
             kotlin.exclude { element ->
                 val below = element.relativePath.segments.drop(depth)
-                element.file.startsWith(shared) && !element.isDirectory &&
-                    (below.size == 1 || below.firstOrNull() in moved || below.joinToString("/") in files)
+                val path = below.joinToString("/")
+                element.file.startsWith(shared) && !element.isDirectory && stayed.none { path.startsWith(it) } &&
+                    (below.size == 1 || below.firstOrNull() in moved || path in files)
             }
             dependencies { api(project(":examples:backend-client")) }
         }

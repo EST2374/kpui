@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -294,27 +296,30 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         load.job = current.launch(Kpui.uiDispatcher) {
             val moving = load.key as? Moving
             if (moving != null) {
-                val animation = try {
-                    load.request.loadAnimation()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Damaged, or no longer there: the still picture stays, as far as it can be read.
-                    null
-                }
-                finish(load, moving, animation)
-                return@launch
-            }
-            val image = try {
-                load.request.load(load.width, load.height)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
+                // Damaged, or no longer there: the still picture stays, as far as it can be read.
+                finish(load, moving, orNull({ finish(load, moving, null) }) { load.request.loadAnimation() })
+            } else {
                 // A picture that cannot be read keeps its placeholder; the others go on.
-                null
+                finish(load, orNull({ finish(load, null) }) { load.request.load(load.width, load.height) })
             }
-            finish(load, image)
         }
+    }
+
+    /**
+     * What [read] gives, or `null` when it fails, a timeout of its own included, which is a
+     * cancellation as well. Only the load that was given up ends here: [release] has counted it
+     * out. An error goes on to whoever handles those, after [broken] has given its place to the next.
+     */
+    private suspend fun <T> orNull(broken: () -> Unit, read: suspend () -> T?): T? = try {
+        read()
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        null
+    } catch (e: Exception) {
+        null
+    } catch (e: Throwable) {
+        broken()
+        throw e
     }
 
     private fun finish(load: Load, moving: Moving, animation: AnimatedImage?) {

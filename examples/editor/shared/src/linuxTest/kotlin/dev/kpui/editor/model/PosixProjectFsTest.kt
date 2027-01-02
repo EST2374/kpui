@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -24,11 +25,14 @@ import platform.posix.SIGXFSZ
 import platform.posix.SIG_IGN
 import platform.posix.W_OK
 import platform.posix.access
+import platform.posix.getenv
 import platform.posix.mkdir
 import platform.posix.mkdtemp
+import platform.posix.setenv
 import platform.posix.signal
 import platform.posix.stat
 import platform.posix.system
+import platform.posix.unsetenv
 
 @OptIn(ExperimentalForeignApi::class)
 class PosixProjectFsTest {
@@ -287,6 +291,14 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun saysWhereALinkLeadsOutOfAFolder() {
+        assertEquals(0, system("cd '$root' && mkdir -p app/src beside && ln -s ../beside app/out && ln -s ../beside/new app/nothing && ln -s src app/in && ln -s app link"))
+        for (inside in listOf("app", "app/src", "app/in", "app/in/New.kt", "app/new/deep/New.kt")) assertEquals(false, PosixProjectFs.leadsOut("$root/app", "$root/$inside"), inside)
+        for (outside in listOf("app/out", "app/out/x", "app/out/deep/x", "app/nothing", "beside")) assertEquals(true, PosixProjectFs.leadsOut("$root/app", "$root/$outside"), outside)
+        assertEquals(false, PosixProjectFs.leadsOut("$root/link", "$root/link/src"))
+    }
+
+    @Test
     fun asksGitWhatChanged() = runBlocking {
         checkGit(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
     }
@@ -296,6 +308,18 @@ class PosixProjectFsTest {
         checkCommits(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
         assertEquals(0, system("rm -rf '$root' && mkdir '$root'"))
         checkWorktrees(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+    }
+
+    @Test
+    fun startsNoProgramThatARepositoryNames() = runBlocking {
+        val before = listOf("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM").associateWith { getenv(it)?.toKString() }
+        try {
+            setenv("GIT_CONFIG_GLOBAL", "$root/settings", 1)
+            setenv("GIT_CONFIG_SYSTEM", "/dev/null", 1)
+            checkProgramsOfSettings(assertNotNull(PosixProjectFs.git), PosixProjectFs, root, "$root/settings") { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+        } finally {
+            for ((name, value) in before) if (value == null) unsetenv(name) else setenv(name, value, 1)
+        }
     }
 
     @Test

@@ -66,6 +66,12 @@ class FolderMediaTest {
         assertEquals(listOf(false, true), media.all().map { it.favorite })
         assertTrue(FolderMedia(files, settings).all().last().favorite, "also at the next visit")
 
+        // An Undo knows the photo as it was in the grid, not as the trash has it.
+        assertTrue(media.trash(listOf(a)))
+        assertTrue(media.restore(listOf(a)))
+        assertEquals(listOf("b.jpg", "a.jpg"), media.all().map { it.name })
+        assertEquals(emptyList(), media.trashed())
+
         assertTrue(media.trash(listOf(a)))
         assertEquals(listOf(b), media.all())
         val thrown = media.trashed().single()
@@ -79,7 +85,7 @@ class FolderMediaTest {
         media.trash(listOf(a, b))
         assertTrue(media.delete(media.trashed()))
         assertEquals(emptyList(), files.trashed())
-        assertEquals(5, told)
+        assertEquals(7, told)
     }
 
     @Test

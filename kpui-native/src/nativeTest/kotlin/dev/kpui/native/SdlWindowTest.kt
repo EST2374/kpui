@@ -453,6 +453,24 @@ class SdlWindowTest {
         assertEquals(null, keyName(SDLK_LCTRL))
     }
 
+    @Test
+    fun theNumberPadsKeysAreTheOnesTheyStandFor() {
+        click(50f, 50f)
+        // As SDL makes a key event's code of a key, with the hint the event loop gave it.
+        fun press(scancode: SDL_Scancode, mod: UInt) {
+            val code = SDL_GetKeyFromScancode(scancode, mod.toUShort(), true)
+            send(SDL_EVENT_KEY_DOWN) { key.key = code; key.scancode = scancode; key.mod = mod.toUShort(); key.down = true }
+        }
+        for (scancode in listOf(SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_PLUS, SDL_SCANCODE_KP_DIVIDE, SDL_SCANCODE_KP_ENTER)) press(scancode, SDL_KMOD_NUM)
+        // With NumLock off, and with Control for a shortcut.
+        for (scancode in listOf(SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_PERIOD)) press(scancode, 0u)
+        press(SDL_SCANCODE_KP_MINUS, SDL_KMOD_NUM or SDL_KMOD_LCTRL)
+        assertEquals(
+            listOf("click", "key 4 types 4", "key + types +", "key / types /", "key enter", "key left", "key home", "key delete", "key - ctrl"),
+            probe.log,
+        )
+    }
+
     /** SDL's own layout, which the offscreen driver has, is the US one. */
     @Test
     fun aKeyWithShiftKeepsItsNameAndTypesItsSign() {

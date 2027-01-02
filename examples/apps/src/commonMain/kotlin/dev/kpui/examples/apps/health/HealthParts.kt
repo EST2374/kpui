@@ -1,7 +1,13 @@
 package dev.kpui.examples.apps.health
 
 import dev.kpui.*
+import dev.kpui.examples.apps.hourText
+import dev.kpui.examples.apps.barButton
+import dev.kpui.examples.apps.clockText
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.card
 import dev.kpui.examples.apps.calendar.CalendarText
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.drop
@@ -11,16 +17,17 @@ object HealthIcons {
     const val Phone = "M8.500 2.500h7a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18.500h2"
     const val Moon = "M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"
     const val Drop = "M12 3s6.500 7 6.500 11.500a6.500 6.500 0 0 1-13 0C5.500 10 12 3 12 3z"
-    const val Forward = "M9 5l7 7-7 7"
-    const val Plus = "M12 5v14M5 12h14"
-    const val Minus = "M5 12h14"
-    const val Settings = "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"
+    const val Forward = AppIcons.Chevron
+    const val Plus = AppIcons.Plus
+    const val Minus = AppIcons.Minus
+    const val Settings = AppIcons.Settings
 }
 
 // The pieces the pages of kpui Health are made of, the steps' among them.
 
-internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = div {
-    id(key); col(); p(16.px); drop(theme.palette.surface, 20f); block()
+/** A [card] of one thing, in the column of a [page], which stands [CARD_EDGE] from the edge already. */
+internal fun ParentElement.healthCard(key: String, block: Div.() -> Unit) = card(edge = 0f) {
+    id(key); gap(0.px); p(16.px); bg(theme.palette.surface); block()
 }
 
 /**
@@ -33,7 +40,7 @@ internal fun Div.underHeader(header: Div.() -> Unit, content: Div.(room: Px) -> 
 /** The bar on top of a page below the overview: back, its [title], and what [actions] adds. */
 internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> Unit = {}) = div {
     row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-    topHeading(back = { roundButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { size(20.px); weight(FontWeight.Medium); ellipsis() } }
+    topHeading(back = { barButton("back", AppIcons.Back, "Back") { back() } }) { text(title) { ellipsis() } }
     actions()
 }
 
@@ -43,28 +50,11 @@ internal fun Div.pageHeader(title: String, back: () -> Unit, actions: Div.() -> 
  */
 internal fun Div.page(key: String, top: Px = 0.px, block: Div.() -> Unit) = div {
     id(key); col(); flex1(); minH(0.px); overflowYScroll(); itemsCenter(); pt(top); scrollPadding(top = top)
-    div { col(); wFull(); maxW(560.px); px(12.px); pb(24.px); gap(8.px); flexNone(); block() }
+    div { col(); wFull(); maxW(560.px); px(CARD_EDGE.px); pb(24.px); gap(CARD_GAP.px); flexNone(); block() }
 }
 
-internal fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-    id(key); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-    role(Role.Button); label(label)
-    active { bg(theme.palette.surfacePressed) }
-    onClick { onTap() }
-    icon(path) { size(22.px); stroke(1.8f) }
-}
-
-internal fun ParentElement.arrow(key: String, path: String, label: String, enabled: Boolean, onTap: () -> Unit) = div {
-    id(key); size(44.px); row(); center(); roundedFull(); flexNone(); enabled(enabled)
-    role(Role.Button); label(label)
-    whenDisabled { opacity(0.25f) }
-    if (enabled) {
-        cursorPointer()
-        active { bg(theme.palette.surfacePressed) }
-        onClick { onTap() }
-    }
-    icon(path) { size(20.px); stroke(2f) }
-}
+internal fun ParentElement.arrow(key: String, path: String, label: String, enabled: Boolean, onTap: () -> Unit) =
+    barButton(key, path, label, enabled = enabled, style = { p(12.px); whenDisabled { opacity(0.25f) } }, onTap = onTap)
 
 /** The name of a day between the arrows to its neighbours. */
 internal fun ParentElement.dayArrows(day: Long, today: Long, hasBefore: Boolean, show: (Long) -> Unit) = div {
@@ -85,7 +75,7 @@ internal fun ParentElement.notice(key: String, says: String, action: String, onT
     id(key); row(); itemsCenter(); gap(8.px); pl(16.px); pr(8.px); py(6.px)
     drop(theme.palette.surface, 20f)
     text(says) { flex1(); size(14.px); color(theme.palette.textMuted) }
-    button(action, ButtonVariant.Ghost) { id("$key-action"); h(44.px); onClick { onTap() } }
+    button(action, ButtonVariant.Ghost) { id("$key-action"); onClick { onTap() } }
 }
 
 /** A bar for each of the 24 [values] of a day, and the hours below. [says] is a value in words. */
@@ -157,7 +147,7 @@ internal fun weekName(start: Long, current: Long, today: Long): String {
 
 /** "14:00", or "2 PM" where the phone shows twelve hours. */
 internal fun hourName(hour: Int, time: ClockTime): String =
-    if (time.is24Hour) "$hour:00" else "${(hour + 11) % 12 + 1} ${if (hour < 12) "AM" else "PM"}"
+    hourText(hour, !time.is24Hour)
 
 /** The hour from which a night without a longer rest counts as one: before it, the night goes on. */
 internal const val MORNING = 6
@@ -166,9 +156,5 @@ internal const val MORNING = 6
 internal fun hourOf(millis: Long, time: ClockTime): Int = ((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 3_600_000L).toInt()
 
 /** The time of day at [millis]: "7:05", or "7:05 AM". */
-internal fun clockName(millis: Long, time: ClockTime): String {
-    val minutes = ((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 60_000L).toInt()
-    val hour = minutes / 60
-    val minute = (minutes % 60).toString().padStart(2, '0')
-    return if (time.is24Hour) "$hour:$minute" else "${(hour + 11) % 12 + 1}:$minute ${if (hour < 12) "AM" else "PM"}"
-}
+internal fun clockName(millis: Long, time: ClockTime): String =
+    clockText(((millis + time.zone.getOffset(millis)).mod(86_400_000L) / 60_000L).toInt(), !time.is24Hour)

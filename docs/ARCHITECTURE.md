@@ -417,6 +417,14 @@ where the offset ended up (kept within the range, maybe moved by a `ScrollHandle
 for another frame if rows are missing at an edge: on the first frame, which guesses the size
 from the window's, after a jump into rows never seen, or when the list got a new size.
 
+Both lists lay the rows in view out near the top, wherever they are scrolled to: a million rows
+down a `Float`, which layout and painting count in, has no room for parts of a pixel (2^24
+pixels are 700,000 rows of 24), so small steps would be lost and the rows would stand unevenly. The
+filler above therefore leaves out what is far above, in steps of 65,536 pixels
+(`Div.leftOutAbove`), and the one below is taller by as much, so that the content keeps its
+height. The scroll offset and its range are kept as `Double`s in the `ElementState`
+(`offsetY`, `rangeY`), and `scrollY` is the offset rounded to the `Float` its API has.
+
 `Div.prepare` runs after the element's own text style and inherited values are in place, so a
 row measured there sees what it sees when it is laid out with the others. Heights are kept per
 width: a new width makes them estimates, and the rows in view are measured again.
@@ -2378,7 +2386,7 @@ is the process-wide `Themes` that every window starts with. `window.themes = The
 one window its own; `themed(theme) { }` and `themed(themes) { }` add a `Div` with its own, for
 part of a window, and give its text the theme's colour, which text otherwise inherits from the
 box around it; and `surface(themes) { }` is the root of an app that brings its look along,
-which is how the chat and the music player keep theirs in one process. `themes()` in `render`
+which is how the chat and the camera keep theirs in one process. `themes()` in `render`
 returns the pair in effect, for a settings page to switch.
 
 What `surface` knows about the look behind the system bars (dark or light, the window colour)

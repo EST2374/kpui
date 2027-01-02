@@ -98,7 +98,7 @@ class RoutesTest {
     private fun recorded(name: String): String =
         RoutesTest::class.java.getResource("/transitous/$name")!!.readText(Charsets.UTF_8)
 
-    private fun clock(millis: Long): String = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(millis).atZone(vienna))
+    private fun clock(millis: Long): String = java.time.format.DateTimeFormatter.ofPattern("H:mm").format(Instant.ofEpochMilli(millis).atZone(vienna))
 
     // -----------------------------------------------------------------------------------------
     // Reading Transitous's answers
@@ -123,7 +123,7 @@ class RoutesTest {
 
         val train = plan.transit[0]
         assertEquals(listOf(LegMode.Walk, LegMode.RegionalRail, LegMode.Walk), train.legs.map { it.mode })
-        assertEquals("09:14", clock(train.start))
+        assertEquals("9:14", clock(train.start))
         assertEquals("11:48", clock(train.end))
         assertEquals(0, train.transfers)
         val ride = train.rides.single()
@@ -196,7 +196,7 @@ class RoutesTest {
         assertEquals("Wien Schönbrunn", u4.to.name)
         assertEquals(5, u4.stops.size)
         assertEquals("Wien Kettenbrückengasse", u4.stops.first().name)
-        assertEquals("09:14", clock(u4.stops.first().departure!!))
+        assertEquals("9:14", clock(u4.stops.first().departure!!))
         assertEquals(1, change.transfers)
         assertEquals("33 min", Directions.duration(change.duration))
 
@@ -663,8 +663,8 @@ class RoutesTest {
         window.click("time-done")
         window.answered()
         assertFalse(directions.timeOpen)
-        assertEquals("Arrive by 09:30 tomorrow", directions.timeLabel)
-        assertTrue(window.shows("Arrive by 09:30 tomorrow"))
+        assertEquals("Arrive by 9:30 tomorrow", directions.timeLabel)
+        assertTrue(window.shows("Arrive by 9:30 tomorrow"))
         val asked = server.plansAsked.last()
         // 09:30 in Vienna is 08:30 in UTC.
         assertTrue("time=2026-12-22T08%3A30%3A00Z" in asked && "arriveBy=true" in asked, asked)
@@ -728,7 +728,7 @@ class RoutesTest {
         assertEquals("Point on the map", directions.to?.name)
         // The phone did not say where it is yet: the route waits for it.
         assertTrue(directions.waiting)
-        assertTrue(window.shows("Waiting for the phone to say where it is..."))
+        assertTrue(window.shows("Waiting for the phone to say where it is…"))
         assertEquals(emptyList(), server.plansAsked)
         opened.phone!!.report()
         window.answered()

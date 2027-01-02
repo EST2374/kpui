@@ -26,13 +26,7 @@ class KeyboardSettingsView(
         col(); bg(palette.window)
         div {
             row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-            div {
-                id("keyboard-settings-back"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
-                label("Back")
-                active { bg(palette.surfacePressed) }
-                onClick { onClose() }
-                icon(SettingsIcons.Back) { size(22.px); stroke(2f) }
-            }
+            iconButton(SettingsIcons.Back, "Back") { id("keyboard-settings-back"); size(48.px); p(13.px); onClick { onClose() } }
             text("Keyboard") { flex1(); size(22.px); weight(FontWeight.Medium) }
         }
         div {
