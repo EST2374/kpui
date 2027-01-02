@@ -8,10 +8,10 @@ enum class NumberBase(val radix: Int, val label: String) {
 
     /** [value] written in this base: hexadecimal, octal and binary as the 64 bits are (two's complement), decimal signed. */
     fun write(value: Long): String = when (this) {
-        Hex -> java.lang.Long.toHexString(value).uppercase()
+        Hex -> value.toULong().toString(16).uppercase()
         Dec -> value.toString().replace('-', '−')
-        Oct -> java.lang.Long.toOctalString(value)
-        Bin -> java.lang.Long.toBinaryString(value)
+        Oct -> value.toULong().toString(8)
+        Bin -> value.toULong().toString(2)
     }
 }
 

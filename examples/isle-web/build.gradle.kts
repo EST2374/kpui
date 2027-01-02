@@ -58,6 +58,8 @@ kotlin {
         wasmJsTest {
             // The checks of the installer against what was written down of `adb` and of a repository, which the JVM runs too.
             kotlin.srcDir(rootProject.file("examples/apps/src/recordedTest/kotlin"))
+            // The tests of the apps that need no JVM, which the desktop and Linux run too: the calculator's sums, the alarms.
+            kotlin.srcDir(rootProject.file("examples/apps/src/commonTest/kotlin"))
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.coroutines.test)

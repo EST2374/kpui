@@ -173,6 +173,40 @@ class SettingsTest {
     }
 
     @Test
+    fun anEntityForgetsASubscriptionThatWasCancelled() {
+        val watched = Grid()
+        val entity = Entity()
+        var ended = 0
+        val early = entity.own { ended++ }
+        entity.own(watched.observe { })
+        early.cancel()
+        assertEquals(1, ended)
+        entity.release()
+        assertEquals(1, ended, "it was not there any more to be ended with the entity")
+        // One that nobody cancelled ends with the entity, once.
+        val late = Entity()
+        late.own { ended++ }
+        late.release()
+        late.release()
+        assertEquals(2, ended)
+    }
+
+    @Test
+    fun aValueWrittenWhileItIsReadFirstIsNotLost() {
+        val store = SettingsStore.inMemory(mapOf("size" to "1"))
+        val entity = object : Entity() {
+            var size by saved("size", 0, store, encode = Int::toString, decode = { text ->
+                // Somebody else is quicker than the reading.
+                if (text == "1") store["size"] = "2"
+                text.toIntOrNull()
+            })
+        }
+        assertEquals(2, entity.size)
+        store["size"] = "3"
+        assertEquals(3, entity.size)
+    }
+
+    @Test
     fun savedPropertiesReadLazily() {
         val grid = Grid()
         Kpui.settings["grid.title"] = "Albums"
