@@ -85,3 +85,78 @@ jobs:
         with:
           name: test-reports-${{ matrix.os }}
           path: "**/build/reports/tests/"
+
+  # kpui-native and the native gallery on Windows (roadmap M6 part 6). They are built only on
+  # Windows, against MSYS2's mingw64 packages, so the job above, which has no MSYS2, leaves them
+  # out. The runner has no GPU: the WebGPU tests skip themselves without an adapter, and SDL's
+  # offscreen driver stands in for a display, as on Linux.
+  native-windows:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'os:windows-macos')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # 25 builds the desktop example, whose screenshots the native gallery is held against.
+          java-version: |
+            25
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The mingw64 environment, which links against msvcrt as Kotlin/Native's toolchain does
+      # (docs/WINDOWS-MACOS.md); ucrt64's packages would put two C runtimes in one program.
+      - uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-icu
+            mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf
+
+      - name: Native tests and the zips
+        env:
+          MSYS2: ${{ steps.msys2.outputs.msys2-location }}
+        run: >-
+          ./gradlew --stacktrace --continue -Pkpui.allNativeTargets "-Pkpui.msys2=$MSYS2"
+          :examples:desktop:screenshots :kpui-native:mingwX64Test :examples:native:windowsZip
+          :examples:editor:shared:mingwX64Test :examples:editor:native:windowsZip
+
+      # The zip on its own, as on a machine without MSYS2: only Windows' directories on PATH, so
+      # a DLL left out of it fails here. --bench draws offscreen and needs no display.
+      - name: Run the zipped gallery
+        run: |
+          dir="$RUNNER_TEMP/zip"
+          mkdir -p "$dir"
+          unzip -q examples/native/build/dist/kpui-gallery-windows-x86_64.zip -d "$dir"
+          cd "$dir/kpui-gallery"
+          env PATH="/c/Windows/System32:/c/Windows" ./kpui-gallery.exe --bench
+
+      - name: Upload the zip
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kpui-gallery-windows-x86_64
+          path: examples/native/build/dist/kpui-gallery-windows-x86_64.zip
+
+      - name: Upload native gallery pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-gallery-windows
+          path: kpui-native/build/native-gallery/
+          if-no-files-found: ignore
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-native-windows
+          path: "**/build/reports/tests/"

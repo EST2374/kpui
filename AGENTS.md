@@ -26,6 +26,7 @@ new contributors.
 | `kpui-web`'s tests, or its bench, in Firefox (Nightly has WebGPU on Linux) | `FIREFOX_BIN=... ./gradlew :kpui-web:wasmJsBrowserTest -Pkpui.webBrowser=firefox` |
 | The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
+| The same on Windows, as a zip with its DLLs (needs MSYS2, `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :examples:native:windowsZip` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
 | Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather and the map) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
 | Its tests in a headless Chrome (every app starts; the notes, the calendar and the contacts keep what is written, and it goes into a backup file and back; the page opens without a network; the stand-ins for Java's classes against the JVM's answers), or in Firefox as `kpui-web`'s | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
@@ -74,6 +75,7 @@ new contributors.
 | The editor's common tests on Kotlin/Native, optimized as the program is shipped (the compiler has broken code there that passed otherwise) | `./gradlew :examples:editor:shared:linuxX64ReleaseTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
+| The same on Windows, its tests there, and its zip (needs MSYS2, `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :examples:editor:native:runReleaseExecutableMingwX64`, `:examples:editor:shared:mingwX64Test`, `:examples:editor:native:windowsZip` |
 | Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
 | The shell of a phone in a window, with made-up apps (PIN 1234) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo` |
 | Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
@@ -121,7 +123,7 @@ kpui-components/   Theme/Palette/StyleSheet and the component set (button, slide
 kpui-skin/         skins (docs/SKINS.md): an app's contract of named slots, the manifest and its reader, the
                    engine that draws a screen from it, and the validator; not published yet
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
-kpui-native/       Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
+kpui-native/       Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, ICU; fontconfig or DirectWrite), SDL3 host, WebGPU renderer (M6)
 kpui-web/          the browser (M10): fonts, HarfBuzz shaping, glyphs hinted and drawn in Kotlin as FreeType does,
                    the canvas host (BrowserWindow) and the WebGPU and WebGL 2 renderers
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)

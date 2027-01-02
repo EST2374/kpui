@@ -1,0 +1,18 @@
+# The process's working set on Windows, for --startup. Kotlin/Native's platform.windows does not
+# bind psapi.h, where Windows declares it.
+linkerOpts = -lpsapi
+
+---
+
+#include <windows.h>
+#include <psapi.h>
+
+/* The working set now and at its peak, in bytes. Returns 0 if Windows did not say. */
+static inline int kpui_working_set(unsigned long long *now, unsigned long long *peak) {
+    PROCESS_MEMORY_COUNTERS counters;
+    counters.cb = sizeof(counters);
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) return 0;
+    *now = counters.WorkingSetSize;
+    *peak = counters.PeakWorkingSetSize;
+    return 1;
+}
