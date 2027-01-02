@@ -141,8 +141,12 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             }
         }
         dialogs()
-        confirmDialog(asking, onClose = { asking = null })
+        confirmDialog(asking ?: model.unpacking?.let(::unpackQuestion), onClose = { asking = null; model.unpacking = null })
     }
+
+    private fun unpackQuestion(zip: FileItem) = Confirmation(
+        "Unpack “${zip.name}”?", "What is in it goes into a folder beside it. The zip file stays.", "Extract", danger = false,
+    ) { model.extract(zip) }
 
     // -----------------------------------------------------------------------------------------
     // Access

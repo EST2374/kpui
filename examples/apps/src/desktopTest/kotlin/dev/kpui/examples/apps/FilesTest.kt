@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
+import dev.kpui.examples.apps.files.zipTrouble
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -482,7 +483,7 @@ class FilesTest {
         val (window, model) = open(object : FilesPlatform {
             override fun hasAccess() = allowed
             override fun askAccess() { asked++ }
-            override fun open(item: FileItem): Boolean { opened += item.path; return item.kind != FileKind.Archive }
+            override fun open(item: FileItem): Boolean { opened += item.path; return item.kind == FileKind.Document }
             override val canShare get() = true
             override fun share(items: List<FileItem>) { shared += items.map { it.path } }
         })
@@ -497,9 +498,12 @@ class FilesTest {
         model.goTo("Download")
         window.settle()
         window.click("row-Download/train-tickets.pdf")
-        window.click("row-Download/holiday-photos.zip")
+        File(root, "Download/plan.xyz").writeText("?")
+        model.refresh()
         window.settle()
-        assertEquals(listOf("Download/train-tickets.pdf", "Download/holiday-photos.zip"), opened)
+        window.click("row-Download/plan.xyz")
+        window.settle()
+        assertEquals(listOf("Download/train-tickets.pdf", "Download/plan.xyz"), opened)
         assertTrue(window.shows("No app on this device can open"))
         model.toggle("Download/train-tickets.pdf")
         model.toggle("Download/kpui-gallery.apk")
@@ -681,6 +685,90 @@ class FilesTest {
         window.settle()
         assertTrue(model.message!!.contains("no zip file"))
         assertFalse(File(root, "Download/holiday-photos").exists())
+    }
+
+    @Test
+    fun aTapOnAZipOffersToUnpackIt() {
+        zip("Download/plan.zip", "plan.txt" to "Meet at noon".toByteArray())
+        val (window, model) = open()
+        model.goTo("Download")
+        window.settle()
+        window.click("row-Download/plan.zip")
+        window.settle()
+        assertTrue(window.shows("Unpack “plan.zip”?"))
+        assertNull(model.message, "not a word of other apps")
+        window.click("confirm-cancel")
+        window.settle()
+        assertFalse(File(root, "Download/plan").exists())
+        assertFalse(window.shows("Unpack “plan.zip”?"))
+
+        window.click("row-Download/plan.zip")
+        window.settle()
+        window.click("confirm-action")
+        window.settle()
+        assertEquals("Meet at noon", File(root, "Download/plan/plan.txt").readText())
+        assertEquals("Unpacked into plan", model.message)
+        assertTrue(File(root, "Download/plan.zip").isFile)
+    }
+
+    /** Packs [files] into a zip at [path] and returns its bytes. */
+    private fun zip(path: String, vararg files: Pair<String, ByteArray>): ByteArray {
+        val zip = File(root, path)
+        zip.parentFile.mkdirs()
+        java.util.zip.ZipOutputStream(zip.outputStream()).use { out ->
+            for ((name, bytes) in files) {
+                out.putNextEntry(java.util.zip.ZipEntry(name))
+                out.write(bytes)
+            }
+        }
+        return zip.readBytes()
+    }
+
+    @Test
+    fun aZipThatCannotBeUnpackedSaysWhatIsWrongWithIt() = runBlocking {
+        val noise = kotlin.random.Random(7)
+        val files = List(3) { "$it.bin" to noise.nextBytes(20_000) }
+        val good = zip("Documents/good.zip", *files.toTypedArray())
+        val disk = DiskFiles(root, io = Dispatchers.Unconfined)
+        suspend fun said(name: String, bytes: ByteArray): String {
+            File(root, "Documents/$name.zip").writeBytes(bytes)
+            val failure = assertFailsWith<SaidException>(name) { disk.extract("Documents/$name.zip") }
+            assertFalse(File(root, "Documents/$name").exists(), "$name leaves nothing behind")
+            return reasonOf(failure)
+        }
+        fun damaged(name: String) = "“$name.zip” is damaged and cannot be unpacked. If you can, download or copy it again."
+        fun cut(name: String) = "“$name.zip” ends too early, a part of it is missing. If you can, download or copy it again."
+
+        // A piece out of the middle of a file, and a whole file's start, after which nothing is found any more.
+        assertEquals(damaged("hole"), said("hole", good.copyOfRange(0, 30_000) + good.copyOfRange(33_000, good.size)))
+        assertEquals(damaged("gone"), said("gone", good.copyOfRange(0, good.size / 3) + good.copyOfRange(good.size / 3 + 500, good.size)))
+        assertEquals(damaged("changed"), said("changed", good.copyOf().also { for (i in 30_000 until 30_100) it[i] = 0 }))
+        // Cut within a file, and exactly behind the second of three: what is there reads well.
+        assertEquals(cut("half"), said("half", good.copyOf(good.size / 2)))
+        val third = good.indexOf("2.bin") - 30
+        assertEquals(cut("two"), said("two", good.copyOf(third)))
+        // Without the third, but with the end that counts it.
+        val end = good.lastIndexOf("0.bin") - 46
+        assertEquals(damaged("less"), said("less", good.copyOf(third) + good.copyOfRange(end, good.size)))
+
+        assertEquals("Documents/good", disk.extract("Documents/good.zip"))
+        for ((name, bytes) in files) assertTrue(bytes.contentEquals(File(root, "Documents/good/$name").readBytes()))
+    }
+
+    private fun ByteArray.indexOf(text: String): Int = decodeToLatin().indexOf(text)
+    private fun ByteArray.lastIndexOf(text: String): Int = decodeToLatin().lastIndexOf(text)
+    private fun ByteArray.decodeToLatin() = String(this, Charsets.ISO_8859_1)
+
+    @Test
+    fun theSystemsWordsOnAZipAreTranslated() {
+        fun said(failure: Exception) = zipTrouble("a.zip", failure) { true }?.let(::reasonOf)
+        // Android's own refusal of a name that leaves the folder, which Java does not have.
+        assertEquals("“a.zip” holds a file outside its folder, so it was not unpacked.", said(java.util.zip.ZipException("Invalid zip entry path: ../../a.txt")))
+        assertEquals("“a.zip” is locked with a password, and this app cannot unlock it.", said(java.util.zip.ZipException("encrypted ZIP entry not supported")))
+        assertEquals("“a.zip” is packed in a way this app does not know.", said(java.util.zip.ZipException("unsupported compression method")))
+        // A full storage is no fault of the zip's: its own words stay.
+        assertNull(said(java.io.IOException("write failed: ENOSPC (No space left on device)")))
+        assertNull(said(SaidException("“a.zip” is too large")))
     }
 
     @Test

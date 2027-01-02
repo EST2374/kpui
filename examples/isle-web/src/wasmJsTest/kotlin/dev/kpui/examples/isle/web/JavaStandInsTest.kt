@@ -1,5 +1,8 @@
 package dev.kpui.examples.isle.web
 
+import dev.kpui.examples.apps.SaidException
+import dev.kpui.examples.apps.files.DiskFiles
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -32,6 +35,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 /**
  * The classes of Java's library that stand in the page for the ones the example apps use: they
@@ -101,6 +105,53 @@ class JavaStandInsTest {
         RandomAccessFile(file, "rw").use { it.setLength(3) }
         assertContentEquals(ByteArray(3), file.readBytes())
         file.delete()
+    }
+
+    @Test
+    fun aFileIsReadFromAnyPlace() {
+        val file = File("/places-test")
+        assertFailsWith<IOException> { RandomAccessFile(file, "r") }
+        file.writeText("0123456789")
+        RandomAccessFile(file, "r").use {
+            assertEquals(10, it.length())
+            val three = ByteArray(3)
+            it.seek(4)
+            it.readFully(three)
+            assertEquals("456", three.decodeToString())
+            it.readFully(three)
+            assertEquals("789", three.decodeToString(), "it goes on behind what was read")
+            assertFailsWith<EOFException> { it.readFully(three) }
+            assertFailsWith<IOException> { it.setLength(3) }
+        }
+        assertEquals(10, file.length())
+        file.delete()
+    }
+
+    /** The files app tells a zip that was cut short from one that is none at all. */
+    @Test
+    fun aZipThatCannotBeUnpackedSaysWhatIsWrongWithItHereToo() = runTest {
+        val root = File("/zip-test")
+        val disk = DiskFiles(root)
+        root.mkdirs()
+        ZipOutputStream(File(root, "good.zip").outputStream()).use { out ->
+            for (name in listOf("a.txt", "b.txt")) {
+                out.putNextEntry(ZipEntry(name))
+                out.write(ByteArray(500) { 'x'.code.toByte() })
+                out.closeEntry()
+            }
+        }
+        val good = File(root, "good.zip").readBytes()
+        File(root, "half.zip").writeBytes(good.copyOf(700))
+        File(root, "first.zip").writeBytes(good.copyOf(30 + 5 + 500))
+        File(root, "none.zip").writeText("no archive at all, only a text that is long enough")
+        assertEquals("good", disk.extract("good.zip"))
+        assertEquals(500, File(root, "good/b.txt").length())
+        for ((name, said) in listOf("half" to "ends too early", "first" to "ends too early", "none" to "is no zip file")) {
+            val message = assertFailsWith<SaidException>(name) { disk.extract("$name.zip") }.message!!
+            assertTrue(said in message, message)
+            assertFalse(File(root, name).exists(), "$name leaves nothing behind")
+        }
+        root.deleteRecursively()
     }
 
     @Test
