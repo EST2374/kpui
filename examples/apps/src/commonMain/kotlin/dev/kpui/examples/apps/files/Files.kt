@@ -6,10 +6,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.cancellation.CancellationException
@@ -476,7 +478,7 @@ class DiskFiles(
                     val to = File(folder, entry.name).canonicalFile
                     // "Zip slip": a name with ../ in it must not write outside the folder.
                     if (to != base && !to.path.startsWith(base.path + File.separator)) {
-                        throw SaidException("\"${archive.name}\" holds a file outside its folder")
+                        throw outside(archive.name)
                     }
                     if (entry.isDirectory) {
                         to.mkdirs()
@@ -502,12 +504,26 @@ class DiskFiles(
             }
             // A file that is no zip reads as one without entries.
             if (entries == 0) throw SaidException("\"${archive.name}\" is no zip file this app can open")
+            // Where a piece is missing between two files, the reading ends there as if that were all.
+            val held = entriesSaid(archive)
+            if (held == null || held != MANY_ENTRIES && entries < held) throw unreadable(archive.name, whole = held != null)
         } catch (e: Exception) {
             folder.deleteRecursively()
-            if (e is IOException || e is CancellationException) throw e
-            throw SaidException("\"${archive.name}\" is no zip file this app can open", e)
+            if (e is CancellationException) throw e
+            throw zipTrouble(archive.name, e) { entriesSaid(archive) != null } ?: e
         }
         pathOf(folder)
+    }
+
+    // How many files and folders [archive] says it holds, in the record that closes a zip, behind
+    // which only a comment may stand; `null` without that record, as in a zip that was cut short.
+    private fun entriesSaid(archive: File): Int? = RandomAccessFile(archive, "r").use { file ->
+        val tail = ByteArray(minOf(file.length(), END_RECORD + 0xFFFFL).toInt())
+        file.seek(file.length() - tail.size)
+        file.readFully(tail)
+        fun at(i: Int) = tail[i].toInt() and 0xFF
+        val start = (tail.size - END_RECORD downTo 0).firstOrNull { at(it) == 'P'.code && at(it + 1) == 'K'.code && at(it + 2) == 5 && at(it + 3) == 6 }
+        start?.let { at(it + 10) or (at(it + 11) shl 8) }
     }
 
     // A name in [dir] like [name] that is not taken: "photo.jpg", "photo (2).jpg", ...
@@ -540,8 +556,43 @@ class DiskFiles(
         private const val CHECKED_EVERY = 4 * 1024 * 1024
 
         private const val MOST_ENTRIES = 100_000
+
+        // How long the record at a zip's end is without its comment, and what it says instead of a
+        // number of files that it has no room for.
+        private const val END_RECORD = 22
+        private const val MANY_ENTRIES = 0xFFFF
     }
 }
+
+/**
+ * What is wrong with the zip file [name], in words for whoever wanted it unpacked, after reading
+ * it ended in [failure]; `null` where that is not the zip's fault but, say, the storage's. [whole]
+ * tells whether the zip has its end. Java and Android have texts of their own for these, which
+ * name streams and headers.
+ */
+internal fun zipTrouble(name: String, failure: Exception, whole: () -> Boolean): SaidException? {
+    val said = failure.message.orEmpty()
+    return when {
+        failure is SaidException -> null
+        // Android refuses such a name itself, before the app sees it.
+        said.startsWith("Invalid zip entry path") -> outside(name, failure)
+        failure is ZipException && "encrypted" in said -> SaidException("\"$name\" is locked with a password, and this app cannot unlock it", failure)
+        failure is ZipException && ("compression method" in said || "EXT descriptor" in said) ->
+            SaidException("\"$name\" is packed in a way this app does not know", failure)
+        failure is ZipException || failure is EOFException -> unreadable(name, whole(), failure)
+        failure is IOException -> null
+        else -> SaidException("\"$name\" is no zip file this app can open", failure)
+    }
+}
+
+private fun outside(name: String, cause: Exception? = null) =
+    SaidException("\"$name\" holds a file outside its folder, so it was not unpacked", cause)
+
+private fun unreadable(name: String, whole: Boolean, cause: Exception? = null) = SaidException(
+    if (whole) "\"$name\" is damaged and cannot be unpacked. If you can, download or copy it again"
+    else "\"$name\" ends too early, a part of it is missing. If you can, download or copy it again",
+    cause,
+)
 
 /**
  * A made-up phone storage for the desktop, the tests and the screenshots, dated around [now]:
