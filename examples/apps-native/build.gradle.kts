@@ -8,8 +8,9 @@ plugins {
 // Example apps as native programs for Linux, without a JVM, on 64-bit x86 and ARM (roadmap M11,
 // part 5): one program for each app that has moved off Java's classes (movedApps in examples/apps).
 // Run the notes with ./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64, with
-// -PrunArgs=--folder=/path/to/notes for a folder of Markdown files instead of made-up ones.
-val apps = listOf("notes", "weather")
+// -PrunArgs=--folder=/path/to/notes for a folder of Markdown files instead of made-up ones; the others
+// likewise, runCalculatorReleaseExecutableLinuxX64 and so on.
+val apps = listOf("calculator", "clock", "notes", "weather")
 
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
