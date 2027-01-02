@@ -442,6 +442,8 @@ private class SkinDrawing(
             }
         }
         if (binding != null && binding.isEnabled?.invoke() == false) { opacity(DISABLED); enabled(false); return@div }
+        // A text that is not there is no button: a screen reader would stop at one without a name.
+        if (slot is ValueSlot && binding?.text?.invoke().isNullOrEmpty()) return@div
         binding?.action?.let { action -> onClick { action() } }
         binding?.touch?.let { touch ->
             onMouseDown { event -> touch.haptic?.let(event.window::performHaptic); touch.action() }

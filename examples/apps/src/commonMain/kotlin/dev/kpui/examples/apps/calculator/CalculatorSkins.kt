@@ -28,7 +28,7 @@ object CalculatorContract : SkinContract("calculator", version = 1, OWN_LOOK) {
     val converterButton = toggle("tools.converter", role = "tool", label = "Converter", icon = AppIcons.Convert)
     val programmerButton = toggle("tools.programmer", role = "tool", label = "Programmer", icon = ProgrammerIcon)
     val scientificButton = toggle("tools.scientific", role = "tool", label = "Scientific", icon = ScientificIcon)
-    val feedbackButton = area("tools.feedback", role = "tool", label = "Feedback", room = Size(40f, 48f))
+    val feedbackButton = area("tools.feedback", role = "tool", label = "Feedback", room = Size(44f, 48f))
     val backspaceButton = action("tools.backspace", role = "tool", label = "Delete", icon = AppIcons.Backspace)
 
     /** The way to another skin, and so out of every one. */
