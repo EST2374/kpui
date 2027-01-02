@@ -94,7 +94,10 @@ class JvmDebugger(link: ByteLink) : Debugger() {
     private val classes = HashMap<Long, JvmClass>()
 
     // Of the held program. Whatever asks about it holds [looking]; [pauses] tells an answer that comes too late.
-    private class Held(val thread: Long, val byEvent: Boolean, val condition: String? = null, val thrown: JdwpValue? = null, val caughtAt: JdwpLocation? = null)
+    private class Held(val thread: Long, val byEvent: Boolean, val condition: String? = null, val thrown: JdwpValue? = null, val caughtAt: JdwpLocation? = null) {
+        // The program was told to go on from here, all of it.
+        var isLeft = false
+    }
 
     private var held: Held? = null
     private val nextHeld = ArrayDeque<Held>()
@@ -479,6 +482,7 @@ class JvmDebugger(link: ByteLink) : Debugger() {
         val made = kept.toList()
         kept.clear()
         for (id in made) orNull { jvm.command(9, 8) { objectId(id) } }
+        now.isLeft = true
         letGo(ALL, now.thread)
         if (waiting != null) hold(waiting)
     }
@@ -967,6 +971,15 @@ class JvmDebugger(link: ByteLink) : Debugger() {
         return Invoked(came.value(), came.value())
     }
 
+    // Whether a thread is held more often than the stops explain that hold all of them.
+    private suspend fun isHeldTooOften(thread: Long): Boolean = try {
+        val times = jvm.command(11, 12) { objectId(thread) }.int()
+        times > nextHeld.size + if (held != null) 1 else 0
+    } catch (failure: JdwpException) {
+        // It has ended meanwhile.
+        false
+    }
+
     // The method goes on in the program. Its thread is held again at the end, by itself, also when
     // everything else runs by then.
     private fun awaitLate(answer: Deferred<JdwpReader>, asked: Held) {
@@ -980,7 +993,9 @@ class JvmDebugger(link: ByteLink) : Debugger() {
                 return@launch
             }
             invoking--
-            if (held !== asked) letGo(EVENT_THREAD, asked.thread)
+            // Before the program was told to go on, that lets go of this thread too. Let go of twice, it would run on
+            // past its next stop, which looks held then and is not.
+            if (asked.isLeft && isHeldTooOften(asked.thread)) letGo(EVENT_THREAD, asked.thread)
         }
     }
 

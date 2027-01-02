@@ -50,7 +50,7 @@ class JvmDebuggerTest {
         }
     }
 
-    private fun debug(vararg stops: String, arguments: List<String> = emptyList(), attach: suspend (StringBuilder) -> Unit = {}, isRunning: Boolean = false, test: suspend Session.() -> Unit) = runBlocking {
+    private fun debug(vararg stops: String, arguments: List<String> = emptyList(), attach: suspend (StringBuilder) -> Unit = {}, isRunning: Boolean = false, over: CoroutineScope.(ByteLink) -> ByteLink = { it }, test: suspend Session.() -> Unit) = runBlocking {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(
             listOf(java, "-agentlib:jdwp=transport=dt_socket,server=y,suspend=${if (isRunning) "n" else "y"},address=127.0.0.1:0", "-cp", System.getProperty("java.class.path"), Debuggee::class.java.name) + arguments,
@@ -63,7 +63,7 @@ class JvmDebuggerTest {
             Thread { runCatching { lines.forEachLine { synchronized(output) { output.appendLine(it) } } } }.apply { isDaemon = true }.start()
             attach(output)
             val link = assertNotNull(SocketLinks.connect(port))
-            val debugger = JvmDebugger(link)
+            val debugger = JvmDebugger(over(link))
             debugger.importsOf = { Imports.read(Rope.of(source.joinToString("\n")), ImportLanguage.Kotlin) }
             val session = Session(debugger, output, this)
             val run = launch { assertTrue(debugger.run(mapOf(file to stops.map { line(it) }.toSet()))) }
@@ -173,6 +173,35 @@ class JvmDebuggerTest {
         debugger.resume()
         until(DebugState.Ended)
         assertTrue("done" in output.toString(), output.toString())
+    }
+
+    /** A program that takes its time to answer that an object is not needed any more, which it is told before it goes on. */
+    private class SlowToForget(private val link: ByteLink, private val scope: CoroutineScope) : ByteLink by link {
+        override suspend fun send(bytes: ByteArray) {
+            val isForget = bytes.size > 10 && bytes[8].toInt() == 0 && bytes[9].toInt() == 9 && bytes[10].toInt() == 8
+            if (!isForget) return link.send(bytes)
+            scope.launch {
+                delay(800)
+                link.send(bytes)
+            }
+        }
+    }
+
+    @Test
+    fun aMethodThatEndsWhileTheProgramGoesOnHidesNoStop() = debug("slow", over = { SlowToForget(it, this) }) {
+        debugger.stopAtExceptions(true)
+        until(DebugState.Paused)
+        worth("after.toString()")
+        val asked = System.nanoTime()
+        debugger.variables(debugger.frames.first())
+        // The object's method takes 2.5 seconds, and so ends in the middle of this.
+        delay(2_200 - (System.nanoTime() - asked) / 1_000_000)
+        assertEquals(line("thrown"), stopAfter { debugger.resume() })
+        assertEquals("IllegalStateException: no tea", debugger.note)
+        // It is held, and stays so.
+        delay(1_000)
+        assertEquals(DebugState.Paused, debugger.state)
+        assertFalse("caught" in output.toString(), output.toString())
     }
 
     @Test
