@@ -1878,10 +1878,17 @@ class Window(private val host: WindowHost, private val root: View) {
      * what a clip keeps out of the bar, or what scrolls: a row that comes by the edge would
      * otherwise fill the bar for a moment ([pushScrolledClip]).
      */
+    /**
+     * Whether a box of this size could end at one of the system's bars at all, so that
+     * [intoBars] has something to look at. Asked first by a box that is painted: nearly every
+     * window has no bars or the box is a small one, and then its numbers need not become a [Rect].
+     */
+    internal fun mayReachBars(width: Float, height: Float): Boolean =
+        lastSafeArea !== Edges.Zero && hasSystemBars && turnDepth == 0 && width >= BAR_NEIGHBOUR && height >= BAR_NEIGHBOUR
+
     internal fun intoBars(bounds: Rect, radii: Corners, borders: Edges): Rect {
         val area = lastSafeArea
-        if (area === Edges.Zero || !hasSystemBars || turnDepth > 0) return bounds
-        if (bounds.width < BAR_NEIGHBOUR || bounds.height < BAR_NEIGHBOUR) return bounds
+        if (!mayReachBars(bounds.width, bounds.height)) return bounds
         val clip = currentClip
         val near = 0.5f / scale
         var left = bounds.left
@@ -2186,8 +2193,8 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Whether a turned layer is being painted in. */
     internal val isTurned: Boolean get() = turnDepth > 0
 
-    internal fun pushHitbox(id: ElementId, bounds: Rect, element: Div) {
-        currentHitbox = hitboxes.add(id, element, bounds, currentClip, currentHitbox, clips.size)
+    internal fun pushHitbox(id: ElementId, x: Float, y: Float, width: Float, height: Float, element: Div) {
+        currentHitbox = hitboxes.add(id, element, x, y, width, height, currentClip, currentHitbox, clips.size)
     }
 
     internal fun popHitbox() {
@@ -2721,12 +2728,12 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun recordSlot(
         outer: ViewCache, slot: Int,
         ops: Int, floats: Int, ints: Int, objects: Int, boxes: Int,
-        clip: Rect?, clipCount: Int, origin: Point,
+        clip: Rect?, clipCount: Int, originX: Float, originY: Float,
     ) {
         val map = outer.pictureMap ?: PictureMap().also { outer.pictureMap = it }
         val s = scene
         map.record(
-            slot, clipCount - outer.clipDepth, clip, origin.x, origin.y,
+            slot, clipCount - outer.clipDepth, clip, originX, originY,
             ops - outer.opStart, s.size - outer.opStart,
             floats - outer.floatStart, s.floatCount - outer.floatStart,
             ints - outer.intStart, s.intCount - outer.intStart,

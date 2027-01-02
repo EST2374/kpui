@@ -25,6 +25,30 @@ fun interface BaselineFunction {
 }
 
 /**
+ * A leaf's content that is measured from plain numbers: a size that is not known is NaN, and the
+ * answer is the width and the height in one number ([packSize]). What a page has thousands of,
+ * its texts, measures so: as a [MeasureFunction] each question made an object for every size
+ * that is known and one for the answer, and a new text is asked three times. One object does
+ * for the measuring and the baseline of an element.
+ */
+internal abstract class LeafMeasure : MeasureFunction, BaselineFunction {
+    abstract fun measurePacked(knownWidth: Float, knownHeight: Float, availableWidth: Float, availableHeight: Float): Long
+
+    final override fun measure(knownWidth: Float?, knownHeight: Float?, availableWidth: Float, availableHeight: Float): Size {
+        val size = measurePacked(knownWidth ?: Float.NaN, knownHeight ?: Float.NaN, availableWidth, availableHeight)
+        return Size(packedWidth(size), packedHeight(size))
+    }
+}
+
+/** A width and a height in one number, which a function can return without making an object. */
+internal fun packSize(width: Float, height: Float): Long =
+    (width.toRawBits().toLong() shl 32) or (height.toRawBits().toLong() and 0xFFFFFFFFL)
+
+internal fun packedWidth(size: Long): Float = Float.fromBits((size ushr 32).toInt())
+
+internal fun packedHeight(size: Long): Float = Float.fromBits(size.toInt())
+
+/**
  * One box in the layout tree. Elements create these, [Layout.compute] fills in the geometry.
  * Positions are relative to the parent's border box.
  */
@@ -415,11 +439,10 @@ internal class LayoutEngine {
     /** A limit on the outer size as a limit on the content box, or NaN. */
     private fun inner(outer: Float, insets: Float): Float = if (outer.isNaN()) Float.NaN else max(0f, outer - insets)
 
-    private fun pack(width: Float, height: Float): Long =
-        (width.toRawBits().toLong() shl 32) or (height.toRawBits().toLong() and 0xFFFFFFFFL)
+    private fun pack(width: Float, height: Float): Long = packSize(width, height)
 
-    private fun widthOf(size: Long): Float = Float.fromBits((size ushr 32).toInt())
-    private fun heightOf(size: Long): Float = Float.fromBits(size.toInt())
+    private fun widthOf(size: Long): Float = packedWidth(size)
+    private fun heightOf(size: Long): Float = packedHeight(size)
 
     private fun layoutNode(
         node: LayoutNode,
@@ -508,10 +531,20 @@ internal class LayoutEngine {
             if (innerW.isNaN() && !maxW.isNaN()) aW = min(aW, max(0f, maxW - horizontal))
             var aH = if (!innerH.isNaN()) innerH else max(0f, availH - vertical)
             if (innerH.isNaN() && !maxH.isNaN()) aH = min(aH, max(0f, maxH - vertical))
-            val m = measure.measure(if (innerW.isNaN()) null else innerW, if (innerH.isNaN()) null else innerH, aW, aH)
+            val contentW: Float
+            val contentH: Float
+            if (measure is LeafMeasure) {
+                val m = measure.measurePacked(innerW, innerH, aW, aH)
+                contentW = packedWidth(m)
+                contentH = packedHeight(m)
+            } else {
+                val m = measure.measure(if (innerW.isNaN()) null else innerW, if (innerH.isNaN()) null else innerH, aW, aH)
+                contentW = m.width
+                contentH = m.height
+            }
             pack(
-                if (!w.isNaN()) w else clamp(m.width + horizontal, minW, maxW),
-                if (!h.isNaN()) h else clamp(m.height + vertical, minH, maxH),
+                if (!w.isNaN()) w else clamp(contentW + horizontal, minW, maxW),
+                if (!h.isNaN()) h else clamp(contentH + vertical, minH, maxH),
             )
         } else {
             // The container's items and lines go on the stacks above those of its ancestors.

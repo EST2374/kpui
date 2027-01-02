@@ -333,7 +333,7 @@ class StandingSheet internal constructor(
         super.paint(origin, cx)
     }
 
-    override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
+    override fun pushChildTransform(childX: Float, childY: Float, cx: Window): Boolean {
         // The box keeps the layout it has and is painted lower, which costs a drag no layout.
         val shift = cx.snap(memoryOf(cx).offset)
         if (shift == 0f) return false

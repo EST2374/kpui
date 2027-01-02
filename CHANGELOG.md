@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a frame that scrolls leaves less behind for the garbage collector: a box no longer
+  makes an object for its bounds and one for its children's origin each time it is painted, and
+  measuring a text makes one object less and boxes no numbers. Scrolling a page of code text
+  allocated 39 kB a frame and allocates 23 kB, a feed 12.4 and 9.7 kB. Nothing is painted
+  differently, and a class made from `Div` is still asked through `paint` and `paintOverlay`.
 - `kpui-core`: a picture whose `ImageRequest.load` ends in a timeout counts as one that cannot be read
   and makes room for the next. Four of them stopped `Kpui.images` for good.
 - `kpui-core`: `bgImage(image, fit)` puts a picture behind what is in a box, over its `bg` and inside its

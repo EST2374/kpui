@@ -85,6 +85,14 @@ abstract class Element {
     abstract fun paint(origin: Point, cx: Window)
 
     /**
+     * [paint] with the origin as two numbers, which is how a box paints its children: a list
+     * that scrolls paints every row from another place in every frame, and a [Point] for each
+     * of them is most of what such a frame left behind. The elements that paint from numbers
+     * say so here; any other, one of another module among them, is given its point.
+     */
+    internal open fun paintAt(originX: Float, originY: Float, cx: Window) = paint(Point(originX, originY), cx)
+
+    /**
      * This element's border box as it paints, aligned to device pixels: [transformedBounds] of
      * where the layout puts it by [origin]. Every element that carries a style moves its paint
      * by what its [translate] says (a checkcast, not a lookup per frame: the few elements
@@ -108,9 +116,9 @@ abstract class Element {
      * box. Returns what [endLook] ends it by. Nearly every element is opaque and upright, and
      * for those this is two comparisons.
      */
-    internal fun beginLook(s: Style, origin: Point, cx: Window): Int {
+    internal fun beginLook(s: Style, originX: Float, originY: Float, cx: Window): Int {
         if (s.rotation != 0f) {
-            val bounds = boundsAt(origin, cx)
+            val bounds = boundsAt(Point(originX, originY), cx)
             cx.pushTurn(s.opacity, bounds.x + bounds.width / 2f, bounds.y + bounds.height / 2f, s.rotation)
             return LOOK_TURNED
         }
@@ -130,6 +138,11 @@ abstract class Element {
 // Over how many pixels of scrolling an element with [Div.scrollAway] fades out: a title is gone
 // before it reaches the clock in the status bar.
 private const val AWAY = 28f
+
+// What a `Div` knows of its own class, see `Div.isExactlyDiv`.
+private const val UNKNOWN: Byte = 0
+private const val EXACT: Byte = 1
+private const val DERIVED: Byte = 2
 
 // What [Element.beginLook] began.
 private const val LOOK_PLAIN = 0
@@ -334,14 +347,16 @@ class ViewElement(val view: View) : Element() {
         }
     }
 
-    override fun paint(origin: Point, cx: Window) {
+    override fun paint(origin: Point, cx: Window) = paintAt(origin.x, origin.y, cx)
+
+    internal override fun paintAt(originX: Float, originY: Float, cx: Window) {
         val cache = cache ?: return
         if (cache.content == null) return
         // Where this view's part of the picture of the view around it begins, so that a later
         // frame can paint this view alone and copy the rest (Window.repaintAround).
         val outer = cx.paintingView
         if (outer == null) {
-            paintView(cache, origin, cx)
+            paintView(cache, originX, originY, cx)
             return
         }
         val scene = cx.scene
@@ -359,9 +374,9 @@ class ViewElement(val view: View) : Element() {
         // from the place it is laid out at would leave that out, so the view around paints in
         // full when this one changes.
         if (cx.paintTransformDepth != outer.paintTransformDepth) outer.pictureLoose = true
-        if (paintView(cache, origin, cx)) return
+        if (paintView(cache, originX, originY, cx)) return
         if (outer === outerCache && outer.holdsAt(slot, cache)) {
-            cx.recordSlot(outer, slot, ops, floats, ints, objects, boxes, clip, clips, origin)
+            cx.recordSlot(outer, slot, ops, floats, ints, objects, boxes, clip, clips, originX, originY)
         }
     }
 
@@ -369,12 +384,12 @@ class ViewElement(val view: View) : Element() {
      * Puts the view into the scene, from its cache where it can. Returns whether it was left out
      * of the scene as lying outside the clip.
      */
-    private fun paintView(cache: ViewCache, origin: Point, cx: Window): Boolean {
+    private fun paintView(cache: ViewCache, originX: Float, originY: Float, cx: Window): Boolean {
         val content = cache.content ?: return false
         // A kept picture is placed where the view paints, not where it is laid out: a pager's
         // row or a zoom moves the view without laying it out again, and the picture follows.
-        val x = cx.paintedX(origin.x + node.x)
-        val y = cx.paintedY(origin.y + node.y)
+        val x = cx.paintedX(originX + node.x)
+        val y = cx.paintedY(originY + node.y)
         // A picture painted at another scale cannot be moved into place; under a zoom the
         // elements paint, and the picture they leave is not kept for a later frame.
         val scaled = cx.paintScale() != 1f
@@ -393,7 +408,7 @@ class ViewElement(val view: View) : Element() {
         cx.beginViewPaint(cache)
         var complete = false
         try {
-            content.paint(origin, cx)
+            content.paintAt(originX, originY, cx)
             complete = true
         } finally {
             cx.endViewPaint(cache, x, y, complete)
@@ -585,9 +600,38 @@ open class Div : Element(), Styled, ParentElement {
     protected lateinit var elementId: ElementId
         private set
 
+    // The border box as of the last paint, as numbers: a box that scrolls has another one in
+    // every frame, and few are ever asked for theirs. [paintedRect] is the same as an object,
+    // made when someone asks.
+    private var paintedLeft = 0f
+    private var paintedTop = 0f
+    private var paintedWidth = 0f
+    private var paintedHeight = 0f
+    private var paintedRect: Rect? = Rect.Zero
+
     /** Border box in window coordinates as of the last paint. */
-    protected var paintedBounds: Rect = Rect.Zero
-        private set
+    protected var paintedBounds: Rect
+        get() = paintedRect ?: Rect(paintedLeft, paintedTop, paintedWidth, paintedHeight).also { paintedRect = it }
+        private set(value) {
+            paintedLeft = value.x
+            paintedTop = value.y
+            paintedWidth = value.width
+            paintedHeight = value.height
+            paintedRect = value
+        }
+
+    // Whether this is a `Div` itself and not an element made from it, which may paint in its
+    // own way ([paint], [paintOverlay]): 0 until it is asked, then EXACT or DERIVED.
+    private var exactness: Byte = 0
+
+    private fun isExactlyDiv(): Boolean {
+        var known = exactness
+        if (known == UNKNOWN) {
+            known = if (this::class == Div::class) EXACT else DERIVED
+            exactness = known
+        }
+        return known == EXACT
+    }
 
     /** What a [Popover] inside this element is placed against. */
     internal val anchorBounds: Rect get() = paintedBounds
@@ -1658,20 +1702,32 @@ open class Div : Element(), Styled, ParentElement {
         }
     }
 
-    override fun paint(origin: Point, cx: Window) {
-        val by = if (scrollsAway) cx.scrolledUnder(boundsAt(origin, cx)) else 0f
+    override fun paint(origin: Point, cx: Window) = paintFrom(origin.x, origin.y, cx)
+
+    // A class made from `Div` may paint in its own way, so it is asked as every element is.
+    internal override fun paintAt(originX: Float, originY: Float, cx: Window) {
+        if (isExactlyDiv()) paintFrom(originX, originY, cx) else paint(Point(originX, originY), cx)
+    }
+
+    private fun paintFrom(originX: Float, originY: Float, cx: Window) {
+        val by = if (scrollsAway) cx.scrolledUnder(boundsAt(Point(originX, originY), cx)) else 0f
         when {
-            by <= 0f -> paintBox(origin, cx)
+            by <= 0f -> paintBox(originX, originY, cx)
             by >= AWAY -> cx.keepStatesInside(elementId)
             else -> {
                 cx.scene.pushLayer(1f - by / AWAY)
-                paintBox(Point(origin.x, origin.y - by), cx)
+                paintBox(originX, originY - by, cx)
                 cx.scene.popLayer()
             }
         }
     }
 
-    private fun paintBox(origin: Point, cx: Window) {
+    // The box and everything in it. What it needs of its place are numbers, from the origin to
+    // the children's: a box that scrolls is painted from another place in every frame, and an
+    // object for its box and one for its children's origin were most of what scrolling a page
+    // of text left behind. Only what asks for the box as a whole gets one ([paintedBounds]): a
+    // clip, a scrollbar, a bar of the system it ends at, a class made from this one.
+    private fun paintBox(originX: Float, originY: Float, cx: Window) {
         val s = node.style
         // Running from the right, the box is the mirror image of what its style says.
         val sides = if (node.rtl) mirrored(s) else s
@@ -1682,37 +1738,56 @@ open class Div : Element(), Styled, ParentElement {
             return
         }
         cx.keepsStatesInsideNoMore(elementId)
-        val bounds = boundsAt(origin, cx)
-        paintedBounds = bounds
+        // The same numbers as `boundsAt` gives: the corners made painted and put on device
+        // pixels, the size what lies between them.
+        val layoutX = originX + node.x + s.translateX
+        val layoutY = originY + node.y + s.translateY
+        val left = cx.transformedPointX(layoutX)
+        val top = cx.transformedPointY(layoutY)
+        val width = cx.transformedPointX(layoutX + node.width) - left
+        val height = cx.transformedPointY(layoutY + node.height) - top
+        if (left != paintedLeft || top != paintedTop || width != paintedWidth || height != paintedHeight) {
+            paintedLeft = left
+            paintedTop = top
+            paintedWidth = width
+            paintedHeight = height
+            paintedRect = null
+        }
+        val bottom = top + height
         val sized = sizeHandler
         if (sized != null) cx.reportSize(elementId, node.width, node.height, sized)
-        if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)
+        if (cx.inspector != null) cx.inspectBox(elementId, paintedBounds, if (key != null) "$kind #$key" else kind)
         cx.pushId(elementId)
 
         val turned = s.rotation != 0f
         val layered = !turned && s.opacity < 1f
         if (turned) {
-            cx.pushTurn(s.opacity, bounds.x + bounds.width / 2f, bounds.y + bounds.height / 2f, s.rotation)
+            cx.pushTurn(s.opacity, left + width / 2f, top + height / 2f, s.rotation)
         } else if (layered) {
             cx.scene.pushLayer(s.opacity)
         }
 
-        val radii = sides.radii.clampTo(bounds.width, bounds.height)
+        val radii = sides.radii.clampTo(width, height)
         val shadows = s.shadows
         val clips = s.overflowX != Overflow.Visible || s.overflowY != Overflow.Visible
         // What it fills goes on behind the system's bars where it ends at one; what it is, the
-        // box that is laid out, pressed and scrolled, does not.
+        // box that is laid out, pressed and scrolled, does not. `null` where it fills its box.
         val picture = s.backgroundImage
-        val filled = if (s.background != null || picture != null || clips || shadows.isNotEmpty()) cx.intoBars(bounds, radii, sides.borderWidths) else bounds
-        for (i in shadows.indices) cx.scene.shadow(filled, radii, shadows[i])
+        val reaches = (s.background != null || picture != null || clips || shadows.isNotEmpty()) && cx.mayReachBars(width, height)
+        val filled = if (reaches) cx.intoBars(paintedBounds, radii, sides.borderWidths).takeIf { it !== paintedRect } else null
+        val filledX = filled?.x ?: left
+        val filledY = filled?.y ?: top
+        val filledWidth = filled?.width ?: width
+        val filledHeight = filled?.height ?: height
+        for (i in shadows.indices) cx.scene.shadow(filledX, filledY, filledWidth, filledHeight, radii, shadows[i])
         val hasBorder = !sides.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
-            cx.scene.quad(filled, radii, s.background, sides.borderWidths, s.borderColor)
+            cx.scene.quad(filledX, filledY, filledWidth, filledHeight, radii, s.background, sides.borderWidths, s.borderColor)
         }
-        if (picture != null) paintImage(picture.image, filled.inset(sides.borderWidths), picture.fit, radii.shrink(sides.borderWidths), cx)
+        if (picture != null) paintImage(picture.image, (filled ?: paintedBounds).inset(sides.borderWidths), picture.fit, radii.shrink(sides.borderWidths), cx)
 
         val interactive = isInteractive
-        if (interactive) cx.pushHitbox(elementId, bounds, this)
+        if (interactive) cx.pushHitbox(elementId, left, top, width, height, this)
 
         val scrollsX = s.overflowX == Overflow.Scroll
         val scrollsY = s.overflowY == Overflow.Scroll
@@ -1742,49 +1817,47 @@ open class Div : Element(), Styled, ParentElement {
         }
         // Scrolled content goes on behind the bar at the foot, and ends at the others; what is in
         // a box that does not scroll may fill the place behind all of them.
-        val foot = if (scrollsY) cx.scrolledBottom(bounds, filled) else bounds.bottom
-        val underBar = foot > bounds.bottom
+        val foot = if (scrollsY) cx.scrolledBottom(paintedBounds, filled ?: paintedBounds) else bottom
+        val underBar = foot > bottom
         var ground = Color.Transparent
         if (underBar) {
-            ground = cx.scene.colorAt(bounds.x + bounds.width / 2f, (bounds.bottom + foot) / 2f)
-            val inner = bounds.inset(sides.borderWidths)
+            ground = cx.scene.colorAt(left + width / 2f, (bottom + foot) / 2f)
+            val inner = paintedBounds.inset(sides.borderWidths)
             cx.pushScrolledClip(Rect(inner.x, inner.y, inner.width, foot - inner.y))
         } else if (clips) {
-            if (scrollsY && s.footFade > 0f) ground = cx.scene.colorAt(bounds.x + bounds.width / 2f, bounds.bottom - 1f)
+            if (scrollsY && s.footFade > 0f) ground = cx.scene.colorAt(left + width / 2f, bottom - 1f)
             val open = when {
-                scrollsX || scrollsY -> bounds
+                scrollsX || scrollsY -> paintedBounds
                 // The pages beside the one shown lie where the bars at the sides are.
-                movesSideways -> Rect(bounds.x, filled.y, bounds.width, filled.height)
-                else -> filled
+                movesSideways -> Rect(left, filledY, width, filledHeight)
+                else -> filled ?: paintedBounds
             }
             cx.pushClip(open.inset(sides.borderWidths), radii.shrink(sides.borderWidths))
         }
 
         // The children start where the layout put them, untransformed: each of them makes its
         // own box painted from this, so a chain of containers applies a transform once.
-        val childX = origin.x + node.x + s.translateX - scrollX
-        val childY = origin.y + node.y + s.translateY - scrollY
-        // A box in the corner of the one around it (a view's own box, the first of a column)
-        // starts its children where it was told to start: the same point, not another one.
-        val childOrigin = if (childX == origin.x && childY == origin.y) origin else Point(childX, childY)
+        val childX = originX + node.x + s.translateX - scrollX
+        val childY = originY + node.y + s.translateY - scrollY
         // What is painted may read the values, as a `Canvas` that asks for the theme.
         val outerValues = cx.inherited
         val values = provided
         if (values != null) cx.inherited = values
-        val transformed = pushChildTransform(childOrigin, cx)
-        for (i in children.indices) children[i].paint(childOrigin, cx)
+        val transformed = pushChildTransform(childX, childY, cx)
+        for (i in children.indices) children[i].paintAt(childX, childY, cx)
         if (transformed) cx.popPaintTransform()
-        paintOverlay(bounds, cx)
+        // A `Div` itself draws nothing on top; only a class made from it can.
+        if (!isExactlyDiv()) paintOverlay(paintedBounds, cx)
         if (values != null) cx.inherited = outerValues
         if (underBar) {
-            if (scrollY < maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
+            if (scrollY < maxScrollY) cx.fadeUnderBar(ground, left, bottom, width)
         } else if (scrollsY && s.footFade > 0f) {
-            cx.fadeAtFoot(state!!, ground, bounds, s.footFade, maxScrollY - scrollY)
+            cx.fadeAtFoot(state!!, ground, paintedBounds, s.footFade, maxScrollY - scrollY)
         }
 
         if (clips) cx.popClip()
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.
-        if (state != null) state.scrollbarsShown = showScrollbars && paintScrollbars(bounds, state, s, cx)
+        if (state != null) state.scrollbarsShown = showScrollbars && paintScrollbars(paintedBounds, state, s, cx)
         if (interactive) cx.popHitbox()
         if (turned) cx.popTurn() else if (layered) cx.scene.popLayer()
 
@@ -1833,11 +1906,11 @@ open class Div : Element(), Styled, ParentElement {
      * the gesture says, through [Window.pushPaintTransform]. Returns whether it pushed one, which
      * [paint] pops after the children. The children's hitboxes follow what is painted, so a
      * press lands where it is seen. What is painted at another scale is the content moved and
-     * scaled as whole boxes; a text inside keeps its glyphs' size. [childOrigin] is where the
-     * children are laid out from, in the layout coordinates the transform is given in; the
-     * transforms of the containers around apply after it.
+     * scaled as whole boxes; a text inside keeps its glyphs' size. ([childX], [childY]) is
+     * where the children are laid out from, in the layout coordinates the transform is given
+     * in; the transforms of the containers around apply after it.
      */
-    internal open fun pushChildTransform(childOrigin: Point, cx: Window): Boolean = false
+    internal open fun pushChildTransform(childX: Float, childY: Float, cx: Window): Boolean = false
 
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}

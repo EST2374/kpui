@@ -258,7 +258,7 @@ class SwipeRow internal constructor(private val start: SwipeSide?, private val e
             cx.reportSize(elementId, 0f, 0f) { handler() }
         }
 
-        override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
+        override fun pushChildTransform(childX: Float, childY: Float, cx: Window): Boolean {
             val shift = cx.snap(this@SwipeRow.memoryOf(cx).offset)
             if (shift == 0f) return false
             cx.pushPaintTransform(1f, shift, 0f)

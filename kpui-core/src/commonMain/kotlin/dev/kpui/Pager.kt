@@ -414,7 +414,7 @@ class Pager internal constructor(
     // Paint: the row where the position says, one page's width, and the settle's next frame
     // -----------------------------------------------------------------------------------------
 
-    override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
+    override fun pushChildTransform(childX: Float, childY: Float, cx: Window): Boolean {
         val mem = memoryOf(cx)
         val width = mem.pageWidth
         // Page i is laid out at (i - from) widths and stands at (i - position) ones; the row is

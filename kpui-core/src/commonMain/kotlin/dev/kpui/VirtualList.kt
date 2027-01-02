@@ -331,7 +331,21 @@ class VirtualList internal constructor(
         super.describe(into)
     }
 
-    private fun keyAt(index: Int): Any = keyOf?.invoke(index) ?: index
+    // The numbers that stand as keys for the items of a list without keys, by their last digits:
+    // the heights are looked up for every row in view in every frame, and each lookup would box
+    // its number again. A viewport shows fewer rows than this holds.
+    private var numbers: Array<Int?>? = null
+
+    private fun keyAt(index: Int): Any {
+        val given = keyOf
+        if (given != null) return given(index)
+        val kept = numbers ?: arrayOfNulls<Int>(KEPT_NUMBERS).also { numbers = it }
+        val slot = index and (KEPT_NUMBERS - 1)
+        val known = kept[slot]
+        if (known != null && known == index) return known
+        kept[slot] = index
+        return kept[slot]!!
+    }
 
     // -----------------------------------------------------------------------------------------
     // Layout: decide where to be and build the rows for it
@@ -694,6 +708,9 @@ class VirtualList internal constructor(
         const val AFTER = "kpui.after"
         const val OVERSCAN = 2
         const val PRUNE_SLACK = 1024
+
+        // How many boxed item numbers a list keeps: a power of two, see `keyAt`.
+        const val KEPT_NUMBERS = 64
         const val COVER_SLOP = 0.5f
     }
 }

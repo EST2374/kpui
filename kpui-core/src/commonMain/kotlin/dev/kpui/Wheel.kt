@@ -310,7 +310,7 @@ class Wheel internal constructor(
     // Paint: the rows where the position says, and the glide's next frame
     // -----------------------------------------------------------------------------------------
 
-    override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
+    override fun pushChildTransform(childX: Float, childY: Float, cx: Window): Boolean {
         val mem = memoryOf(cx)
         if (mem.position.isNaN()) return false
         // The first row built stands at the top; the rows are moved to where they belong as they

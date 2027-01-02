@@ -278,6 +278,24 @@ private class PopoverRow : View() {
     }
 }
 
+/**
+ * A box made from [Div] that paints in its own way, as elements of apps do: it notes where its
+ * [paint] was asked to paint and which bounds its overlay was given.
+ */
+private class OwnPaintDiv : Div() {
+    var origin: Point? = null
+    var overlay: Rect? = null
+
+    override fun paint(origin: Point, cx: Window) {
+        this.origin = origin
+        super.paint(origin, cx)
+    }
+
+    override fun paintOverlay(bounds: Rect, cx: Window) {
+        overlay = bounds
+    }
+}
+
 /** A box that counts how often it is laid out and painted: a visited element from one that was not. */
 private class CountingDiv : Div() {
     var layouts = 0
@@ -4660,6 +4678,24 @@ class WindowTest {
         window.click(10f, 90f)
         assertEquals(80f, window.redraw().quad(rgb(2)).bounds.y)
         assertEquals(listOf("row 2"), view.log)
+    }
+
+    @Test
+    fun aBoxMadeFromDivIsPaintedThroughItsOwnPaint() {
+        // A plain box paints its children from numbers, without a Point and a Rect each. What
+        // an app made from Div overrides `paint` and `paintOverlay`, and must still be asked.
+        val box = OwnPaintDiv()
+        val (window, _, _) = window {
+            div {
+                p(10.px)
+                div { h(20.px) }
+                div { add(box).apply { size(30.px); bg(rgb(0x123456)) } }
+            }
+        }
+        val scene = window.redraw()
+        assertEquals(Point(10f, 30f), box.origin)
+        assertEquals(Rect(10f, 30f, 30f, 30f), box.overlay)
+        assertEquals(Rect(10f, 30f, 30f, 30f), scene.quad(rgb(0x123456)).bounds)
     }
 
     @Test
